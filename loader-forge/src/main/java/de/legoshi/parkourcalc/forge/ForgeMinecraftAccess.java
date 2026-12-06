@@ -240,6 +240,15 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
     }
 
     @Override
+    public boolean clickAimsWithLastTickYaw() {
+        //? if >=1.12 {
+        return false;
+        //?} else {
+        /*return true;
+        *///?}
+    }
+
+    @Override
     public Vec3dCore getLookVector(float yawDeg, float pitchDeg) {
         float f = MathHelper.cos(-yawDeg * 0.017453292F - (float) Math.PI);
         float f1 = MathHelper.sin(-yawDeg * 0.017453292F - (float) Math.PI);

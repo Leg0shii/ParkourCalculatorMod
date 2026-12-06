@@ -125,6 +125,8 @@ public final class Settings {
     private static final float DEFAULT_YAW_FLICK_SPEED = 7200.0f;
     public static final float MIN_YAW_FLICK_SPEED = 30.0f;
     public static final float MAX_YAW_FLICK_SPEED = 7200.0f;
+    private static final float DEFAULT_PITCH_FLICK_SPEED = 7200.0f;
+    private static final boolean DEFAULT_EXACT_REPLAY_CAMERA = false;
 
     private static final int DEFAULT_PATH_RENDER_DISTANCE = 128;
     public static final int MIN_PATH_RENDER_DISTANCE = 16;
@@ -217,6 +219,8 @@ public final class Settings {
     public boolean showColTeleport = DEFAULT_SHOW_COL_TELEPORT;
 
     public float yawFlickSpeed = DEFAULT_YAW_FLICK_SPEED;
+    public float pitchFlickSpeed = DEFAULT_PITCH_FLICK_SPEED;
+    public boolean exactReplayCamera = DEFAULT_EXACT_REPLAY_CAMERA;
 
     public int pathRenderDistance = DEFAULT_PATH_RENDER_DISTANCE;
     public boolean unlimitedPathRender = DEFAULT_UNLIMITED_PATH_RENDER;
@@ -363,6 +367,8 @@ public final class Settings {
         showColCloseInventory = DEFAULT_SHOW_COL_CLOSE_INVENTORY;
         showColTeleport = DEFAULT_SHOW_COL_TELEPORT;
         yawFlickSpeed = DEFAULT_YAW_FLICK_SPEED;
+        pitchFlickSpeed = DEFAULT_PITCH_FLICK_SPEED;
+        exactReplayCamera = DEFAULT_EXACT_REPLAY_CAMERA;
         pathRenderDistance = DEFAULT_PATH_RENDER_DISTANCE;
         unlimitedPathRender = DEFAULT_UNLIMITED_PATH_RENDER;
         showPath = DEFAULT_SHOW_PATH;

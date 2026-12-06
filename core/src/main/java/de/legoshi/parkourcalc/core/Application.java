@@ -148,6 +148,7 @@ public final class Application {
         );
         this.playback = new PlaybackController(inputData, runner, settings);
         this.playback.setStartRangeResolver(this::resolvePlaybackStartRange);
+        this.playback.setClickAimsWithLastTickYaw(mc.clickAimsWithLastTickYaw());
         this.blockOverrideWorld = new BlockOverrideWorld(inputData, selection);
         this.playback.setOnReplayRow(blockOverrideWorld::setReplayRow);
         this.blockOverrideWorld.setBlockReader(mc::describeBlockState);

@@ -36,6 +36,10 @@ public final class BlockOverrideCheck {
         String blockAt(int x, int y, int z);
 
         boolean chunkLoaded(int blockX, int blockZ);
+
+        default boolean clickAimsWithLastTickYaw() {
+            return false;
+        }
     }
 
     public static final class Pending {
@@ -110,6 +114,11 @@ public final class BlockOverrideCheck {
             public boolean chunkLoaded(int blockX, int blockZ) {
                 return mc.isChunkLoaded(blockX >> 4, blockZ >> 4);
             }
+
+            @Override
+            public boolean clickAimsWithLastTickYaw() {
+                return mc.clickAimsWithLastTickYaw();
+            }
         };
     }
 
@@ -145,7 +154,8 @@ public final class BlockOverrideCheck {
                 }
                 continue;
             }
-            Vec3dCore look = reach.look(states.get(row + 1).yaw, boxes.getPitch(row + 1));
+            float clickYaw = states.get(reach.clickAimsWithLastTickYaw() ? row : row + 1).yaw;
+            Vec3dCore look = reach.look(clickYaw, boxes.getPitch(row + 1));
             BlockHit hit = CollisionRayTrace.trace(worldAt(overrides, row, reach, shapes), eye, look, reach.blockReach());
             if (hit == null) {
                 out.put(b, problem(b, "the right click hits nothing in reach"));

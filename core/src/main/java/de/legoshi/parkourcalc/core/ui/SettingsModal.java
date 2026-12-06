@@ -55,7 +55,9 @@ public final class SettingsModal {
     private static final String TT_COL_LMB = "Left click / attack column.";
     private static final String TT_COL_RMB = "Right click / use column.";
     private static final String TT_COL_CLOSE_INVENTORY = "Adds a per-tick column that closes the open inventory or container screen on that tick during playback, like pressing Esc in it.";
-    private static final String TT_YAW_TURN_RATE = "Caps how fast the macro rotates the camera during playback (deg per second).";
+    private static final String TT_YAW_TURN_RATE = "Caps how fast the replay camera turns left and right (deg per second). Only changes what you see; the replayed movement always uses the exact yaw of each tick.";
+    private static final String TT_PITCH_TURN_RATE = "Caps how fast the replay camera looks up and down (deg per second). Only changes what you see; clicks always use the exact pitch of each tick.";
+    private static final String TT_EXACT_REPLAY_CAMERA = "Shows the yaw and pitch the game uses on each tick, with no easing, so the crosshair, the block highlight and the clicks line up as they would for a real player. The camera then snaps once per tick and the turn rates are ignored.";
     private static final String TT_PATH_DIST = "Maximum world distance for the simulated path overlay.";
     private static final String TT_PATH_UNLIMITED = "Disables the distance cap. Heavy on long TASes.";
     private static final String TT_SHOW_PATH = "Draws the simulated path (tick boxes, gizmos and constraints) in-world. Also toggled by the Toggle Path hotkey.";
@@ -103,6 +105,7 @@ public final class SettingsModal {
     private final int[] replayStartDelayBuf = new int[1];
     private final ImInt arrowModeBuf = new ImInt();
     private final float[] yawTurnCapBuf = new float[1];
+    private final float[] pitchTurnCapBuf = new float[1];
     private final int[] pathRenderDistanceBuf = new int[1];
     private final float[] scrollbarSizeBuf = new float[1];
     private final float[] scrollbarGrabBuf = new float[1];
@@ -369,14 +372,28 @@ public final class SettingsModal {
         ThemeManager.sectionSpacing();
         sectionHeader("Replay");
         if (beginLayoutTable("##settings_replay")) {
+            checkboxRow("Exact camera", "##exact_replay_camera", settings.exactReplayCamera, TT_EXACT_REPLAY_CAMERA, v -> settings.exactReplayCamera = v);
             row("Max yaw turn rate", () -> {
                 yawTurnCapBuf[0] = settings.yawFlickSpeed;
                 ImGui.setNextItemWidth(-1);
+                if (settings.exactReplayCamera) ImGui.beginDisabled(true);
                 if (Controls.sliderFloat("##yaw_turn_cap", yawTurnCapBuf, Settings.MIN_YAW_FLICK_SPEED, Settings.MAX_YAW_FLICK_SPEED, "%.0f deg/s")) {
                     settings.yawFlickSpeed = yawTurnCapBuf[0];
                 }
                 if (ImGui.isItemDeactivatedAfterEdit()) onChanged.run();
+                if (settings.exactReplayCamera) ImGui.endDisabled();
                 tooltipForLastItem(TT_YAW_TURN_RATE);
+            });
+            row("Max pitch turn rate", () -> {
+                pitchTurnCapBuf[0] = settings.pitchFlickSpeed;
+                ImGui.setNextItemWidth(-1);
+                if (settings.exactReplayCamera) ImGui.beginDisabled(true);
+                if (Controls.sliderFloat("##pitch_turn_cap", pitchTurnCapBuf, Settings.MIN_YAW_FLICK_SPEED, Settings.MAX_YAW_FLICK_SPEED, "%.0f deg/s")) {
+                    settings.pitchFlickSpeed = pitchTurnCapBuf[0];
+                }
+                if (ImGui.isItemDeactivatedAfterEdit()) onChanged.run();
+                if (settings.exactReplayCamera) ImGui.endDisabled();
+                tooltipForLastItem(TT_PITCH_TURN_RATE);
             });
             row("Delay before replay", () -> {
                 replayStartDelayBuf[0] = settings.replayStartDelayTicks;

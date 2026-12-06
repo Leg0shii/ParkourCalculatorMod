@@ -179,7 +179,17 @@ public class BlockPlacingTest {
     }
 
     private static BlockOverrideCheck.Reach reach(final FakeMinecraftAccess mc, final float pitch, final boolean chunksLoaded) {
+        return reach(mc, pitch, chunksLoaded, false);
+    }
+
+    private static BlockOverrideCheck.Reach reach(final FakeMinecraftAccess mc, final float pitch, final boolean chunksLoaded,
+                                                  final boolean lastTickYaw) {
         return new BlockOverrideCheck.Reach() {
+            @Override
+            public boolean clickAimsWithLastTickYaw() {
+                return lastTickYaw;
+            }
+
             @Override
             public double eyeHeight(boolean sneaking) {
                 return 1.62;
@@ -215,6 +225,26 @@ public class BlockPlacingTest {
                 return chunksLoaded;
             }
         };
+    }
+
+    @Test
+    public void aClickAimsWithTheYawOfTheTickBeforeWhereTheGameLagsTheHead() {
+        InputData data = rows(4);
+        data.getRows().get(1).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        FakeMinecraftAccess mc = new FakeMinecraftAccess();
+        mc.addBlock(0, -1, 3, new AABB(new Vec3dCore(0, -1, 3), new Vec3dCore(1, 0, 4)));
+        BoxController boxes = new BoxController();
+        float[] yaws = {90f, 90f, 0f, 0f};
+        for (float yaw : yaws) {
+            boxes.add(new TickState(new Vec3dCore(0.5, 0, 0.5), true, false, false, yaw, Collections.<Vec3dCore>emptyList(), Vec3dCore.ZERO, false, 0.0));
+        }
+        boxes.setPitches(new float[yaws.length]);
+        BlockOverride onTop = new BlockOverride(2, BlockOverride.NO_END, 0, 0, 3, "minecraft:stone", BlockOverride.AIR, true);
+        data.getBlockOverrides().add(onTop);
+
+        assertNull(BlockOverrideCheck.run(data, boxes, reach(mc, 27f, true, false)).get(onTop));
+        assertEquals("Not placed at tick 2: the right click hits nothing in reach",
+                BlockOverrideCheck.run(data, boxes, reach(mc, 27f, true, true)).get(onTop));
     }
 
     @Test
