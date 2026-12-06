@@ -216,6 +216,10 @@ public interface MinecraftAccess {
         return true;
     }
 
+    default boolean clickAimsWithLastTickYaw() {
+        return false;
+    }
+
     default String getRerunSimulationKeyName() {
         return null;
     }

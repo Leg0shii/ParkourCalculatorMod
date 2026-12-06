@@ -56,6 +56,7 @@ public final class PlaybackController {
     private IntConsumer onReplayRow = row -> {};
     private Runnable onStart = () -> { };
     private boolean firstTickOnGround;
+    private boolean clickAimsWithLastTickYaw;
 
     // currentTickYaw is the physics yaw, kept bit-identical to the simulator's rotationYaw:
     // the sine table quantizes 45 and -315 into different buckets, so a mod-360 offset
@@ -192,6 +193,10 @@ public final class PlaybackController {
 
     public void setOnStart(Runnable onStart) {
         this.onStart = onStart;
+    }
+
+    public void setClickAimsWithLastTickYaw(boolean clickAimsWithLastTickYaw) {
+        this.clickAimsWithLastTickYaw = clickAimsWithLastTickYaw;
     }
 
     public void start(int startIndex, int stopExclusive, Vec3dCore pos, Vec3dCore vel, float yaw, Checkpoint carry) {
@@ -396,6 +401,7 @@ public final class PlaybackController {
             bridge.setHotbarSlot(hotbarSlot - 1);
         }
         Float yaw = motion.getYaw();
+        float lastTickYaw = currentTickYaw;
         prevTickYaw = displayTargetYaw;
         if (yaw != null) {
             if (motion.isYawLocked()) {
@@ -409,10 +415,15 @@ public final class PlaybackController {
             }
         }
         bridge.setYaw(currentTickYaw);
-        bridge.setHeadYaw(currentTickYaw);
+        bridge.setHeadYaw(clickAimsWithLastTickYaw ? lastTickYaw : currentTickYaw);
         prevTickPitch = currentTickPitch;
         currentTickPitch = applyPitch(currentTickPitch, motion);
         bridge.setPitch(currentTickPitch);
+        if (settings.exactReplayCamera) {
+            displayedYaw = displayTargetYaw;
+            shownHeadYaw = displayTargetYaw;
+            displayedPitch = currentTickPitch;
+        }
         onReplayRow.accept(nextTick);
         turnYaw = displayTargetYaw - prevTickYaw;
         turnPitch = currentTickPitch - prevTickPitch;
@@ -478,10 +489,12 @@ public final class PlaybackController {
     /** Loader calls after MC's physics tick so the snap value never reaches a render. */
     public void postTick() {
         if (!running || bridge == null) return;
-        bridge.setYaw(displayedYaw);
-        bridge.settleHeadYaw(shownHeadYaw, displayedYaw);
-        shownHeadYaw = displayedYaw;
-        if (pitchEngaged) bridge.setPitch(displayedPitch);
+        if (!settings.exactReplayCamera) {
+            bridge.setYaw(displayedYaw);
+            bridge.settleHeadYaw(shownHeadYaw, displayedYaw);
+            shownHeadYaw = displayedYaw;
+            if (pitchEngaged) bridge.setPitch(displayedPitch);
+        }
         if (restorePending) return;
         if (DebugFlags.DUMP_TICK_STATE) {
             // Negative index = warmup tick, so state going into tick 0 is visible.
@@ -515,6 +528,12 @@ public final class PlaybackController {
         }
         lastFrameNanos = now;
 
+        if (settings.exactReplayCamera) {
+            bridge.setYaw(currentTickYaw);
+            if (pitchEngaged) bridge.setPitch(currentTickPitch);
+            return;
+        }
+
         long elapsed = now - tickEndNanos;
         float partial = elapsed / (float) tickNanos();
         if (partial < 0f) partial = 0f;
@@ -532,10 +551,11 @@ public final class PlaybackController {
 
         float idealPitch = prevTickPitch + (currentTickPitch - prevTickPitch) * partial;
         float pitchDelta = idealPitch - displayedPitch;
-        if (Math.abs(pitchDelta) <= maxStep) {
+        float maxPitchStep = settings.pitchFlickSpeed * dt;
+        if (Math.abs(pitchDelta) <= maxPitchStep) {
             displayedPitch = idealPitch;
         } else {
-            displayedPitch += Math.signum(pitchDelta) * maxStep;
+            displayedPitch += Math.signum(pitchDelta) * maxPitchStep;
         }
         if (pitchEngaged) bridge.setPitch(displayedPitch);
     }
