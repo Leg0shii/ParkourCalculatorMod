@@ -65,7 +65,11 @@
 #define SH_GRID 9
 #define SH_CSTRIDE 10
 #define SH_MSTRIDE 11
-#define SH_LIST 12
+#define SH_END0 12
+#define SH_END1 13
+#define SH_END2 14
+#define SH_END3 15
+#define SH_LIST 16
 
 inline int isRun(int c) {
     return c == 1 || c == 2 || c == 3;
@@ -95,52 +99,55 @@ typedef struct {
     float shiftNoU[MAX_W];
     float shiftJ[MAX_W];
     float s0[MAX_W];
-    int wk[MAX_W];
     int freeList[MAX_G];
     float4 box;
     int n;
     int nw;
+    int end0;
+    int end1;
+    int end2;
+    int end3;
     int ng;
     int mainGroup;
     int nfree;
 } St;
 
-inline float needsOf(const float* shift, const int* wk, int nw, float4 box, float4* out) {
+inline float needsOf(const float* shift, int end0, int end1, int end2, int end3, float4 box, float4* out) {
     float lox = box.x, hix = box.y, loz = box.z, hiz = box.w;
-    for (int w = 0; w < nw; w++) {
-        float s = shift[w];
-        int k = wk[w];
-        if (k == 0) hix = fmin(hix, s);
-        else if (k == 1) hiz = fmin(hiz, s);
-        else if (k == 2) lox = fmax(lox, s);
-        else if (k == 3) loz = fmax(loz, s);
-    }
+    for (int w = 0; w < end0; w++) hix = fmin(hix, shift[w]);
+    for (int w = end0; w < end1; w++) hiz = fmin(hiz, shift[w]);
+    for (int w = end1; w < end2; w++) lox = fmax(lox, shift[w]);
+    for (int w = end2; w < end3; w++) loz = fmax(loz, shift[w]);
     if (out) *out = (float4)(lox, hix, loz, hiz);
     return fmax(0.0f, fmax(lox - hix, loz - hiz));
 }
 
-inline float violAt(const float* shiftNoU, const float* Ag, const float* Bg, float c, float s, const int* wk, int nw, float4 box) {
-    float lox = box.x, hix = box.y, loz = box.z, hiz = box.w;
-    for (int w = 0; w < nw; w++) {
-        float sh = shiftNoU[w] - Ag[w] * c - Bg[w] * s;
-        int k = wk[w];
-        if (k == 0) hix = fmin(hix, sh);
-        else if (k == 1) hiz = fmin(hiz, sh);
-        else if (k == 2) lox = fmax(lox, sh);
-        else if (k == 3) loz = fmax(loz, sh);
-    }
-    return fmax(0.0f, fmax(lox - hix, loz - hiz));
+inline float violAtBelow(const float* shiftNoU, const float* Ag, const float* Bg, float c, float s,
+                         int end0, int end1, int end2, int end3, float4 box, float bound) {
+    float lox = box.x, hix = box.y;
+    for (int w = 0; w < end0; w++) hix = fmin(hix, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
+    for (int w = end1; w < end2; w++) lox = fmax(lox, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
+    float vx = lox - hix;
+    if (vx >= bound) return INFINITY;
+    float loz = box.z, hiz = box.w;
+    for (int w = end0; w < end1; w++) hiz = fmin(hiz, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
+    for (int w = end2; w < end3; w++) loz = fmax(loz, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
+    float vz = loz - hiz;
+    return fmax(0.0f, fmax(vx, vz));
 }
 
 inline void recomputeShift(St* st) {
-    for (int w = 0; w < st->nw; w++) {
+    int nw = st->nw;
+    int ng = st->ng;
+    for (int w = 0; w < nw; w++) {
         float s = st->s0[w];
-        for (int g = 0; g < st->ng; g++) s -= st->A[g * MAX_W + w] * st->cs[g] + st->B[g * MAX_W + w] * st->sn[g];
+        for (int g = 0; g < ng; g++) s -= st->A[g * MAX_W + w] * st->cs[g] + st->B[g * MAX_W + w] * st->sn[g];
         st->shiftAcc[w] = s;
     }
 }
 
-inline void jointCoarse(St* st) {
+inline float jointCoarse(St* st, float curViol) {
+    if (curViol <= 0.0f) return curViol;
     int g1 = st->freeList[0];
     int g2 = st->freeList[1];
     const float* A1 = st->A + g1 * MAX_W;
@@ -148,18 +155,21 @@ inline void jointCoarse(St* st) {
     const float* A2 = st->A + g2 * MAX_W;
     const float* B2 = st->B + g2 * MAX_W;
     int nw = st->nw;
+    int e0 = st->end0, e1 = st->end1, e2 = st->end2, e3 = st->end3;
+    float4 box = st->box;
+    float cs1 = st->cs[g1], sn1 = st->sn[g1], cs2 = st->cs[g2], sn2 = st->sn[g2];
     for (int w = 0; w < nw; w++) {
-        st->shiftNoU[w] = st->shiftAcc[w] + A1[w] * st->cs[g1] + B1[w] * st->sn[g1] + A2[w] * st->cs[g2] + B2[w] * st->sn[g2];
+        st->shiftNoU[w] = st->shiftAcc[w] + A1[w] * cs1 + B1[w] * sn1 + A2[w] * cs2 + B2[w] * sn2;
     }
-    float bestV = needsOf(st->shiftAcc, st->wk, nw, st->box, 0);
+    float bestV = curViol;
     int bi = -1;
     int bj = -1;
-    for (int i = 0; i < UNIT_STEPS; i++) {
+    for (int i = 0; i < UNIT_STEPS && bestV > 0.0f; i++) {
         float c1 = STEP_COS[i];
         float s1 = STEP_SIN[i];
         for (int w = 0; w < nw; w++) st->shiftJ[w] = st->shiftNoU[w] - A1[w] * c1 - B1[w] * s1;
-        for (int j = 0; j < UNIT_STEPS; j++) {
-            float v = violAt(st->shiftJ, A2, B2, STEP_COS[j], STEP_SIN[j], st->wk, nw, st->box);
+        for (int j = 0; j < UNIT_STEPS && bestV > 0.0f; j++) {
+            float v = violAtBelow(st->shiftJ, A2, B2, STEP_COS[j], STEP_SIN[j], e0, e1, e2, e3, box, bestV);
             if (v < bestV) {
                 bestV = v;
                 bi = i;
@@ -167,20 +177,30 @@ inline void jointCoarse(St* st) {
             }
         }
     }
-    if (bi < 0) return;
-    st->cs[g1] = STEP_COS[bi];
-    st->sn[g1] = STEP_SIN[bi];
-    st->cs[g2] = STEP_COS[bj];
-    st->sn[g2] = STEP_SIN[bj];
+    if (bi < 0) return bestV;
+    float nc1 = STEP_COS[bi];
+    float ns1 = STEP_SIN[bi];
+    float nc2 = STEP_COS[bj];
+    float ns2 = STEP_SIN[bj];
+    st->cs[g1] = nc1;
+    st->sn[g1] = ns1;
+    st->cs[g2] = nc2;
+    st->sn[g2] = ns2;
     for (int w = 0; w < nw; w++) {
-        st->shiftAcc[w] = st->shiftNoU[w] - A1[w] * st->cs[g1] - B1[w] * st->sn[g1] - A2[w] * st->cs[g2] - B2[w] * st->sn[g2];
+        st->shiftAcc[w] = st->shiftNoU[w] - A1[w] * nc1 - B1[w] * ns1 - A2[w] * nc2 - B2[w] * ns2;
     }
+    return bestV;
 }
 
-inline int sweepOnce(St* st, int glob, int levels) {
+inline int sweepOnce(St* st, int glob, int levels, float* curViol) {
     int moved = 0;
+    float viol = *curViol;
+    if (viol <= 0.0f) return 0;
     int nw = st->nw;
-    for (int fi = 0; fi < st->nfree; fi++) {
+    int e0 = st->end0, e1 = st->end1, e2 = st->end2, e3 = st->end3;
+    float4 box = st->box;
+    int maxLevels = levels < UNIT_LEVELS_FINE ? levels : UNIT_LEVELS_FINE;
+    for (int fi = 0; fi < st->nfree && viol > 0.0f; fi++) {
         int g = st->freeList[fi];
         const float* Ag = st->A + g * MAX_W;
         const float* Bg = st->B + g * MAX_W;
@@ -189,10 +209,10 @@ inline int sweepOnce(St* st, int glob, int levels) {
         for (int w = 0; w < nw; w++) st->shiftNoU[w] = st->shiftAcc[w] + Ag[w] * cc + Bg[w] * ss;
         float bestC = cc;
         float bestS = ss;
-        float bestV = violAt(st->shiftNoU, Ag, Bg, cc, ss, st->wk, nw, st->box);
+        float bestV = viol;
         if (glob) {
-            for (int kk = 0; kk < UNIT_STEPS; kk++) {
-                float v = violAt(st->shiftNoU, Ag, Bg, STEP_COS[kk], STEP_SIN[kk], st->wk, nw, st->box);
+            for (int kk = 0; kk < UNIT_STEPS && bestV > 0.0f; kk++) {
+                float v = violAtBelow(st->shiftNoU, Ag, Bg, STEP_COS[kk], STEP_SIN[kk], e0, e1, e2, e3, box, bestV);
                 if (v < bestV) {
                     bestV = v;
                     bestC = STEP_COS[kk];
@@ -200,17 +220,17 @@ inline int sweepOnce(St* st, int glob, int levels) {
                 }
             }
         }
-        int maxLevels = levels < UNIT_LEVELS_FINE ? levels : UNIT_LEVELS_FINE;
-        for (int level = 0; level < maxLevels; level++) {
+        for (int level = 0; level < maxLevels && bestV > 0.0f; level++) {
             float centerC = bestC;
             float centerS = bestS;
-            for (int j = 0; j <= 2 * UNIT_REFINE; j++) {
+            int base = level * (2 * UNIT_REFINE + 1);
+            for (int j = 0; j <= 2 * UNIT_REFINE && bestV > 0.0f; j++) {
                 if (j == UNIT_REFINE) continue;
-                float rc = REFINE_COS[level * (2 * UNIT_REFINE + 1) + j];
-                float rs = REFINE_SIN[level * (2 * UNIT_REFINE + 1) + j];
+                float rc = REFINE_COS[base + j];
+                float rs = REFINE_SIN[base + j];
                 float c = centerC * rc - centerS * rs;
                 float s = centerS * rc + centerC * rs;
-                float v = violAt(st->shiftNoU, Ag, Bg, c, s, st->wk, nw, st->box);
+                float v = violAtBelow(st->shiftNoU, Ag, Bg, c, s, e0, e1, e2, e3, box, bestV);
                 if (v < bestV) {
                     bestV = v;
                     bestC = c;
@@ -218,20 +238,26 @@ inline int sweepOnce(St* st, int glob, int levels) {
                 }
             }
         }
-        if (bestC != cc || bestS != ss) moved = 1;
-        st->cs[g] = bestC;
-        st->sn[g] = bestS;
-        for (int w = 0; w < nw; w++) st->shiftAcc[w] = st->shiftNoU[w] - Ag[w] * bestC - Bg[w] * bestS;
+        if (bestC != cc || bestS != ss) {
+            moved = 1;
+            st->cs[g] = bestC;
+            st->sn[g] = bestS;
+            for (int w = 0; w < nw; w++) st->shiftAcc[w] = st->shiftNoU[w] - Ag[w] * bestC - Bg[w] * bestS;
+            viol = bestV;
+        }
     }
+    *curViol = viol;
     return moved;
 }
 
 inline float solveFrom(St* st, float theta, float startC, float startS, const float* fromCs, const float* fromSn,
                        int glob, int fine) {
+    float cT, sT;
+    sT = sincos(theta, &cT);
     for (int g = 0; g < st->ng; g++) {
         if (g == st->mainGroup) {
-            st->cs[g] = cos(theta);
-            st->sn[g] = sin(theta);
+            st->cs[g] = cT;
+            st->sn[g] = sT;
         } else if (fromCs) {
             st->cs[g] = fromCs[g];
             st->sn[g] = fromSn[g];
@@ -241,13 +267,15 @@ inline float solveFrom(St* st, float theta, float startC, float startS, const fl
         }
     }
     recomputeShift(st);
+    float viol = needsOf(st->shiftAcc, st->end0, st->end1, st->end2, st->end3, st->box, 0);
+    if (viol <= 0.0f) return viol;
     int joint = glob && st->nfree == 2;
-    if (joint) jointCoarse(st);
+    if (joint) viol = jointCoarse(st, viol);
     int levels = fine ? UNIT_LEVELS_FINE : UNIT_LEVELS;
-    for (int pass = 0; pass < SWEEP_PASSES; pass++) {
-        if (!sweepOnce(st, glob && !joint, levels)) break;
+    for (int pass = 0; pass < SWEEP_PASSES && viol > 0.0f; pass++) {
+        if (!sweepOnce(st, glob && !joint, levels, &viol)) break;
     }
-    return needsOf(st->shiftAcc, st->wk, st->nw, st->box, 0);
+    return viol;
 }
 
 inline void keepFacings(const St* st, float* cs, float* sn) {
@@ -287,11 +315,15 @@ inline void accumulate(__global const uchar* c, int v, int firstRun, __global co
                        int objAxisX, St* st) {
     int n = st->n;
     int nw = st->nw;
-    for (int i = 0; i < MAX_G * MAX_W; i++) {
-        st->A[i] = 0.0f;
-        st->B[i] = 0.0f;
-    }
-    for (int g = 0; g < MAX_G; g++) {
+    int ng = st->ng;
+    int e0 = st->end0, e1 = st->end1, e2 = st->end2, e3 = st->end3;
+    for (int g = 0; g < ng; g++) {
+        float* Ag = st->A + g * MAX_W;
+        float* Bg = st->B + g * MAX_W;
+        for (int w = 0; w < nw; w++) {
+            Ag[w] = 0.0f;
+            Bg[w] = 0.0f;
+        }
         st->oA[g] = 0.0f;
         st->oB[g] = 0.0f;
     }
@@ -304,16 +336,26 @@ inline void accumulate(__global const uchar* c, int v, int firstRun, __global co
         int g = groupOf[t];
         float* Ag = st->A + g * MAX_W;
         float* Bg = st->B + g * MAX_W;
-        for (int w = 0; w < nw; w++) {
-            float cf = coefW[w * n + t];
-            int k = st->wk[w];
-            if (k == 0 || k == 2) {
-                Ag[w] += cf * gc;
-                Bg[w] += cf * gs;
-            } else {
-                Ag[w] -= cf * gs;
-                Bg[w] += cf * gc;
-            }
+        __global const float* row = coefW + t * nw;
+        for (int w = 0; w < e0; w++) {
+            float cf = row[w];
+            Ag[w] += cf * gc;
+            Bg[w] += cf * gs;
+        }
+        for (int w = e0; w < e1; w++) {
+            float cf = row[w];
+            Ag[w] -= cf * gs;
+            Bg[w] += cf * gc;
+        }
+        for (int w = e1; w < e2; w++) {
+            float cf = row[w];
+            Ag[w] += cf * gc;
+            Bg[w] += cf * gs;
+        }
+        for (int w = e2; w < e3; w++) {
+            float cf = row[w];
+            Ag[w] -= cf * gs;
+            Bg[w] += cf * gc;
         }
         float oc = objCoef[t];
         if (objAxisX) {
@@ -326,31 +368,32 @@ inline void accumulate(__global const uchar* c, int v, int firstRun, __global co
     }
 }
 
-inline void loadShape(__global const int* shape, __global const int* wallAxisX, __global const int* wallKind,
-                      __global const float* shift0, St* st) {
+inline void loadShape(__global const int* shape, __global const float* shift0, St* st) {
     st->n = shape[SH_N];
     st->nw = shape[SH_W];
+    st->end0 = shape[SH_END0];
+    st->end1 = shape[SH_END1];
+    st->end2 = shape[SH_END2];
+    st->end3 = shape[SH_END3];
     st->ng = shape[SH_G];
     st->mainGroup = shape[SH_MAIN];
     st->nfree = shape[SH_FREE];
     for (int i = 0; i < MAX_G; i++) st->freeList[i] = i < st->nfree ? shape[SH_LIST + i] : -1;
-    for (int w = 0; w < st->nw; w++) {
-        int k = wallKind[w];
-        int ax = wallAxisX[w];
-        st->wk[w] = k == 0 ? (ax ? 0 : 1) : k == 1 ? (ax ? 2 : 3) : 4;
-        st->s0[w] = shift0[w];
-    }
+    for (int w = 0; w < st->nw; w++) st->s0[w] = shift0[w];
 }
 
 __kernel void disk(const int count, __global const int* shape, __global const uchar* combos, __global const float* tab,
-                   __global const float* coefW, __global const float* shift0, __global const int* wallAxisX,
-                   __global const int* wallKind, __global const int* groupOf, __global const float* params,
-                   __global const float* cosG, __global const float* sinG, __global float* outViol,
-                   __global float* outTheta) {
+                   __global const float* coefW, __global const float* shift0, __global const int* groupOf,
+                   __global const float* params, __global const float* cosG, __global const float* sinG,
+                   __global float* outViol, __global float* outTheta) {
     int gid = get_global_id(0);
     if (gid >= count * 3) return;
     int n = shape[SH_N];
     int nw = shape[SH_W];
+    int e0 = shape[SH_END0];
+    int e1 = shape[SH_END1];
+    int e2 = shape[SH_END2];
+    int e3 = shape[SH_END3];
     int mainGroup = shape[SH_MAIN];
     int grid = shape[SH_GRID];
     int cstride = shape[SH_CSTRIDE];
@@ -373,14 +416,10 @@ __kernel void disk(const int count, __global const int* shape, __global const uc
     float Am[MAX_W];
     float Bm[MAX_W];
     float Sl[MAX_W];
-    int wk[MAX_W];
     for (int w = 0; w < nw; w++) {
         Am[w] = 0.0f;
         Bm[w] = 0.0f;
         Sl[w] = 0.0f;
-        int k = wallKind[w];
-        int ax = wallAxisX[w];
-        wk[w] = k == 0 ? (ax ? 0 : 1) : k == 1 ? (ax ? 2 : 3) : 4;
     }
     for (int t = 0; t < n; t++) {
         int cc = c[t];
@@ -389,23 +428,36 @@ __kernel void disk(const int count, __global const int* shape, __global const uc
         float gc = tab[(t * SLOTS + slot) * 3];
         float gs = tab[(t * SLOTS + slot) * 3 + 1];
         float mg = tab[(t * SLOTS + slot) * 3 + 2];
-        int main = groupOf[t] == mainGroup;
-        for (int w = 0; w < nw; w++) {
-            float cf = coefW[w * n + t];
-            if (main) {
-                int k = wk[w];
-                if (k == 0 || k == 2) {
-                    Am[w] += cf * gc;
-                    Bm[w] += cf * gs;
-                } else {
-                    Am[w] -= cf * gs;
-                    Bm[w] += cf * gc;
-                }
-            } else {
-                Sl[w] += fabs(cf) * mg;
+        __global const float* row = coefW + t * nw;
+        if (groupOf[t] == mainGroup) {
+            for (int w = 0; w < e0; w++) {
+                float cf = row[w];
+                Am[w] += cf * gc;
+                Bm[w] += cf * gs;
             }
+            for (int w = e0; w < e1; w++) {
+                float cf = row[w];
+                Am[w] -= cf * gs;
+                Bm[w] += cf * gc;
+            }
+            for (int w = e1; w < e2; w++) {
+                float cf = row[w];
+                Am[w] += cf * gc;
+                Bm[w] += cf * gs;
+            }
+            for (int w = e2; w < e3; w++) {
+                float cf = row[w];
+                Am[w] -= cf * gs;
+                Bm[w] += cf * gc;
+            }
+        } else {
+            for (int w = 0; w < nw; w++) Sl[w] += fabs(row[w]) * mg;
         }
     }
+    float netS[MAX_W];
+    for (int w = 0; w < e1; w++) netS[w] = shift0[w] + Sl[w];
+    for (int w = e1; w < e3; w++) netS[w] = shift0[w] - Sl[w];
+
     float4 box = (float4)(params[0], params[1], params[2], params[3]);
     float earlyOut = params[7];
     float minV = INFINITY;
@@ -433,17 +485,15 @@ __kernel void disk(const int count, __global const int* shape, __global const uc
             int g = ((center + d) % grid + grid) % grid;
             float cg = cosG[g];
             float sg = sinG[g];
-            float lox = box.x, hix = box.y, loz = box.z, hiz = box.w;
-            for (int w = 0; w < nw; w++) {
-                float setupLin = Am[w] * cg + Bm[w] * sg;
-                int k = wk[w];
-                float s = shift0[w] - setupLin;
-                if (k == 0) hix = fmin(hix, s + Sl[w]);
-                else if (k == 1) hiz = fmin(hiz, s + Sl[w]);
-                else if (k == 2) lox = fmax(lox, s - Sl[w]);
-                else if (k == 3) loz = fmax(loz, s - Sl[w]);
-            }
-            float vv = fmax(lox - hix, loz - hiz);
+            float lox = box.x, hix = box.y;
+            for (int w = 0; w < e0; w++) hix = fmin(hix, netS[w] - (Am[w] * cg + Bm[w] * sg));
+            for (int w = e1; w < e2; w++) lox = fmax(lox, netS[w] - (Am[w] * cg + Bm[w] * sg));
+            float vx = lox - hix;
+            if (vx > minV) continue;
+            float loz = box.z, hiz = box.w;
+            for (int w = e0; w < e1; w++) hiz = fmin(hiz, netS[w] - (Am[w] * cg + Bm[w] * sg));
+            for (int w = e2; w < e3; w++) loz = fmax(loz, netS[w] - (Am[w] * cg + Bm[w] * sg));
+            float vv = fmax(vx, loz - hiz);
             if (vv < minV || (vv == minV && g < minC)) {
                 minV = vv;
                 minC = g;
@@ -456,9 +506,9 @@ __kernel void disk(const int count, __global const int* shape, __global const uc
 
 __kernel void screen(const int m, __global const int* shape, __global const int* idx, __global const uchar* combos,
                      __global const float* tab, __global const float* coefW, __global const float* shift0,
-                     __global const int* wallAxisX, __global const int* wallKind, __global const int* groupOf,
-                     __global const float* objCoef, __global const float* params, __global const float* diskTheta,
-                     __global float* outViol, __global float* outTheta, __global float* outObj) {
+                     __global const int* groupOf, __global const float* objCoef, __global const float* params,
+                     __global const float* diskTheta, __global float* outViol, __global float* outTheta,
+                     __global float* outObj) {
     int i = get_global_id(0);
     if (i >= m) return;
     int gid = idx[i];
@@ -466,7 +516,7 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
     int v = gid - si * 3;
     St st;
     st.box = (float4)(params[0], params[1], params[2], params[3]);
-    loadShape(shape, wallAxisX, wallKind, shift0, &st);
+    loadShape(shape, shift0, &st);
     int n = st.n;
     int ng = st.ng;
     int objAxisX = shape[SH_OBJX];
@@ -511,7 +561,9 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
             int restarts = st.nfree == 2 ? 1 : 4;
             for (int o = 0; o < restarts; o++) {
                 float off = RESTART_OFF[o];
-                float vv = solveFrom(&st, theta, cos(theta + off), sin(theta + off), 0, 0, 1, 0);
+                float cO, sO;
+                sO = sincos(theta + off, &cO);
+                float vv = solveFrom(&st, theta, cO, sO, 0, 0, 1, 0);
                 if (vv < best) {
                     best = vv;
                     keepFacings(&st, coarseCs + k * MAX_G, coarseSn + k * MAX_G);
@@ -521,7 +573,9 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
             best = solveFrom(&st, theta, 0.0f, 0.0f, coarseCs + from * MAX_G, coarseSn + from * MAX_G, 0, 0);
             keepFacings(&st, coarseCs + k * MAX_G, coarseSn + k * MAX_G);
             if (k % RESTART_EVERY == 0) {
-                float vv = solveFrom(&st, theta, cos(theta), sin(theta), 0, 0, 1, 0);
+                float cT, sT;
+                sT = sincos(theta, &cT);
+                float vv = solveFrom(&st, theta, cT, sT, 0, 0, 1, 0);
                 if (vv < best) {
                     best = vv;
                     keepFacings(&st, coarseCs + k * MAX_G, coarseSn + k * MAX_G);
@@ -595,7 +649,9 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
         }
     }
     if (!any) {
-        solveFrom(&st, bestTheta, cos(bestTheta), sin(bestTheta), 0, 0, 1, 0);
+        float cT, sT;
+        sT = sincos(bestTheta, &cT);
+        solveFrom(&st, bestTheta, cT, sT, 0, 0, 1, 0);
         keepFacings(&st, winCs, winSn);
     }
     for (int g = 0; g < ng; g++) {
@@ -609,7 +665,7 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
         solveFrom(&st, bestTheta, 0.0f, 0.0f, winCs, winSn, 0, 0);
     }
     float4 needs;
-    viol = needsOf(st.shiftAcc, st.wk, st.nw, st.box, &needs);
+    viol = needsOf(st.shiftAcc, st.end0, st.end1, st.end2, st.end3, st.box, &needs);
     float dp;
     if (maximize) dp = objAxisX ? needs.y : needs.w;
     else dp = objAxisX ? needs.x : needs.z;
