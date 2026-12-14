@@ -22,6 +22,7 @@ final class SmoothFaceRecovery {
         List<JumpConstraint> repairRows = null;
         boolean[] repairHeld = null;
         JumpSpec repairSpec = null;
+        DeWiggle.RepairPrep repairPrep = null;
         ExecutorService pool = null;
         int parallelism = 1;
 
@@ -33,6 +34,7 @@ final class SmoothFaceRecovery {
             c.repairRows = repairRows;
             c.repairHeld = repairHeld;
             c.repairSpec = repairSpec;
+            c.repairPrep = repairPrep;
             c.pool = pool;
             c.parallelism = parallelism;
             return c;
@@ -166,43 +168,42 @@ final class SmoothFaceRecovery {
         return build(sc, spec, pat[0], pat[1]);
     }
 
-    private static double rowValue(Rows R, Row r, double[] gf) {
-        if (r.wall != null) return wallValue(R.lin, r.wall, gf);
+    private static double rowValue(Row r, double[] gf, double[] ux, double[] uz) {
+        if (r.wall != null) {
+            JumpLinearModel.Wall w = r.wall;
+            double[] wc = w.coef;
+            double[] u = w.axis == 0 ? ux : uz;
+            double s = 0.0;
+            for (int t = 0; t < wc.length; t++) {
+                double c = wc[t];
+                if (c != 0.0) s += c * u[t];
+            }
+            return s;
+        }
         double raw = gf[r.fT1] + (r.fT2 >= 0 ? r.fOp * gf[r.fT2] : 0.0) - r.fRhs;
         return r.fSign * Angles.wrap(raw);
     }
 
-    private static void rowGrad(Rows R, Row r, double[] gf, double[] out) {
-        java.util.Arrays.fill(out, 0.0);
+    private static void rowGrad(Row r, double[] ux, double[] uz, double[] out) {
         if (r.wall != null) {
-            wallGrad(R.lin, r.wall, gf, out);
+            JumpLinearModel.Wall w = r.wall;
+            double[] wc = w.coef;
+            if (w.axis == 0) {
+                for (int t = 0; t < wc.length; t++) {
+                    double c = wc[t];
+                    out[t] = c == 0.0 ? 0.0 : -c * uz[t] * RAD;
+                }
+            } else {
+                for (int t = 0; t < wc.length; t++) {
+                    double c = wc[t];
+                    out[t] = c == 0.0 ? 0.0 : c * ux[t] * RAD;
+                }
+            }
             return;
         }
+        java.util.Arrays.fill(out, 0.0);
         out[r.fT1] += r.fSign;
         if (r.fT2 >= 0) out[r.fT2] += r.fSign * r.fOp;
-    }
-
-    private static double wallValue(JumpLinearModel lin, JumpLinearModel.Wall w, double[] gf) {
-        double s = 0.0;
-        for (int t = 0; t < lin.n; t++) {
-            if (w.coef[t] == 0.0) continue;
-            double phi = lin.baseArg(t) + gf[t] * RAD;
-            double u = w.axis == 0 ? StrictMath.cos(phi) : StrictMath.sin(phi);
-            s += w.coef[t] * lin.mMag(t) * u;
-        }
-        return s;
-    }
-
-    private static void wallGrad(JumpLinearModel lin, JumpLinearModel.Wall w, double[] gf, double[] out) {
-        for (int t = 0; t < lin.n; t++) {
-            if (w.coef[t] == 0.0) {
-                out[t] = 0.0;
-                continue;
-            }
-            double phi = lin.baseArg(t) + gf[t] * RAD;
-            double d = w.axis == 0 ? -StrictMath.sin(phi) : StrictMath.cos(phi);
-            out[t] = w.coef[t] * lin.mMag(t) * d * RAD;
-        }
     }
 
     static double[] smoothToward(ExactJumpModel exact, JumpSpec spec, JumpConstraintCompiler.Compiled compiled,
@@ -212,13 +213,14 @@ final class SmoothFaceRecovery {
         double anchor = sc.startYaw;
         double[] y = seedYaws.clone();
         if (exactViol(exact, sc, compiled, y) > feasTol) return null;
+        JumpLinearModel baseLin = cfg.repairPrep != null ? cfg.repairPrep.lin : new JumpLinearModel(sc);
         if (target != null) {
             long tG = System.nanoTime();
-            globalToward(exact, sc, spec, compiled, y, anchor, target, cfg, cancel);
+            globalToward(exact, sc, spec, compiled, baseLin, y, anchor, target, cfg, cancel);
             SmoothProfile.add("sfr.globalToward", tG);
         } else {
             long tF = System.nanoTime();
-            faceWalk(exact, sc, spec, compiled, y, anchor, cfg, cancel);
+            faceWalk(exact, sc, spec, compiled, baseLin, y, anchor, cfg, cancel);
             SmoothProfile.add("sfr.faceWalk", tF);
         }
         return exactViol(exact, sc, compiled, y) <= feasTol ? Angles.wrapAll(y) : null;
@@ -227,17 +229,18 @@ final class SmoothFaceRecovery {
     private static final int GLOBAL_ITERS = 32;
 
     private static void globalToward(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec,
-                                     JumpConstraintCompiler.Compiled compiled, double[] y, double anchor,
-                                     double[] target, Config cfg, AtomicBoolean cancel) {
+                                     JumpConstraintCompiler.Compiled compiled, JumpLinearModel baseLin, double[] y,
+                                     double anchor, double[] target, Config cfg, AtomicBoolean cancel) {
         int n = sc.numTicks;
+        double[] dir = new double[n];
         for (int iter = 0; iter < GLOBAL_ITERS; iter++) {
             if (cancel.get() || expired(cfg)) break;
             TurnShape cur = TurnShape.of(anchor, y);
-            Rows R = build(sc, spec, patternOf(sc, exact, y));
+            Rows R = build(sc, spec, patternOf(sc, baseLin, exact, y));
             double[] gfNow = sc.toGameFacings(y);
-            double[] dir = new double[n];
             for (int t = 0; t < n; t++) dir[t] = Angles.wrapDelta(target[t] - y[t]);
-            double[] pdir = projectInward(R, gfNow, cfg.restoreMargin, dir);
+            InwardProjector proj = new InwardProjector(R, gfNow, cfg.restoreMargin);
+            double[] pdir = proj.project(dir);
             double pn = 0.0;
             for (double v : pdir) pn = Math.max(pn, Math.abs(v));
             if (pn < 1.0e-12) break;
@@ -250,17 +253,18 @@ final class SmoothFaceRecovery {
     }
 
     private static void faceWalk(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec,
-                                 JumpConstraintCompiler.Compiled compiled, double[] y, double anchor,
-                                 Config cfg, AtomicBoolean cancel) {
+                                 JumpConstraintCompiler.Compiled compiled, JumpLinearModel baseLin, double[] y,
+                                 double anchor, Config cfg, AtomicBoolean cancel) {
         int n = sc.numTicks;
         Set<String> stuck = new HashSet<String>();
         Map<String, Integer> touched = new HashMap<String, Integer>();
+        double[] dir = new double[n];
         int guard = 0;
         while (guard++ < 4 * n + 40) {
             if (cancel.get() || expired(cfg)) break;
             TurnShape cur = TurnShape.of(anchor, y);
             double[] dd = deltas(anchor, y);
-            List<int[]> rs = runSpans(anchor, y);
+            List<int[]> rs = runSpans(dd);
             int[] pick = null;
             double pickMass = 0.0;
             for (int[] r : rs) {
@@ -281,16 +285,16 @@ final class SmoothFaceRecovery {
             }
             touched.put(key, nSeen + 1);
 
-            Rows R = build(sc, spec, patternOf(sc, exact, y));
+            Rows R = build(sc, spec, patternOf(sc, baseLin, exact, y));
             double[] gfNow = sc.toGameFacings(y);
+            InwardProjector proj = new InwardProjector(R, gfNow, cfg.restoreMargin);
             List<Step> steps = new ArrayList<Step>();
             for (int grow = 0; grow <= 16; grow++) {
                 int lo = Math.max(0, pick[0] - grow);
                 int hi = Math.min(n - 1, pick[1] + grow);
                 double[] target = flattenYaw(anchor, y, lo, hi);
-                double[] dir = new double[n];
                 for (int t = 0; t < n; t++) dir[t] = Angles.wrapDelta(target[t] - y[t]);
-                double[] pdir = projectInward(R, gfNow, cfg.restoreMargin, dir);
+                double[] pdir = proj.project(dir);
                 double pn = 0.0;
                 for (double v : pdir) pn = Math.max(pn, Math.abs(v));
                 if (pn < 1.0e-12) continue;
@@ -307,11 +311,12 @@ final class SmoothFaceRecovery {
         }
     }
 
-    private static boolean[][] patternOf(JumpPhysicsInputs sc, ExactJumpModel exact, double[] yaws) {
+    private static boolean[][] patternOf(JumpPhysicsInputs sc, JumpLinearModel baseLin, ExactJumpModel exact,
+                                         double[] yaws) {
         int n = sc.numTicks;
         boolean[] zx = new boolean[n];
         boolean[] zz = new boolean[n];
-        new JumpLinearModel(sc).zeroingPattern(Angles.wrapAll(yaws), exact.inertiaThreshold(),
+        baseLin.zeroingPattern(Angles.wrapAll(yaws), exact.inertiaThreshold(),
                 exact.perAxisInertia(), zx, zz);
         return new boolean[][]{zx, zz};
     }
@@ -327,8 +332,9 @@ final class SmoothFaceRecovery {
                                         boolean[] frozen, Config cfg) {
         if (exactViol(exact, sc, comp, y) <= 0.0) return true;
         if (cfg != null && cfg.repairRows != null) {
-            double[] r = DeWiggle.repair(exact, sc, comp, cfg.repairSpec, cfg.repairRows, y, -1, -1, cfg.repairHeld, null);
-            if (r != null && exactViol(exact, sc, comp, r) <= 0.0) {
+            double[] r = DeWiggle.repair(exact, sc, comp, cfg.repairSpec, cfg.repairRows, cfg.repairPrep, y, -1, -1,
+                    cfg.repairHeld, null);
+            if (r != null) {
                 System.arraycopy(r, 0, y, 0, y.length);
                 return true;
             }
@@ -352,9 +358,8 @@ final class SmoothFaceRecovery {
         return d;
     }
 
-    private static List<int[]> runSpans(double anchor, double[] y) {
+    private static List<int[]> runSpans(double[] d) {
         List<int[]> out = new ArrayList<int[]>();
-        double[] d = deltas(anchor, y);
         int last = 0;
         int start = 0;
         for (int t = 0; t < d.length; t++) {
@@ -388,41 +393,70 @@ final class SmoothFaceRecovery {
 
     private static final int INWARD_SWEEPS = 6;
 
-    private static double[] projectInward(Rows R, double[] gf, double margin, double[] dir) {
-        int n = dir.length;
-        List<Row> act = new ArrayList<Row>();
-        for (Row r : R.rows) {
-            double v = rowValue(R, r, gf) - r.nb;
-            if (r.eq || v > -margin * 6.0) act.add(r);
-        }
-        double[] d = dir.clone();
-        if (act.isEmpty()) return d;
-        int m = act.size();
-        double[][] J = new double[m][n];
-        double[] gg = new double[m];
-        double[] grad = new double[n];
-        for (int i = 0; i < m; i++) {
-            rowGrad(R, act.get(i), gf, grad);
-            System.arraycopy(grad, 0, J[i], 0, n);
-            double s = 0.0;
-            for (int t = 0; t < n; t++) s += grad[t] * grad[t];
-            gg[i] = s;
-        }
-        for (int sweep = 0; sweep < INWARD_SWEEPS; sweep++) {
-            boolean changed = false;
-            for (int i = 0; i < m; i++) {
-                if (gg[i] < 1.0e-20) continue;
-                double s = 0.0;
-                for (int t = 0; t < n; t++) s += J[i][t] * d[t];
-                if (!act.get(i).eq && s <= 0.0) continue;
-                if (Math.abs(s) < 1.0e-15) continue;
-                double f = s / gg[i];
-                for (int t = 0; t < n; t++) d[t] -= f * J[i][t];
-                changed = true;
+    private static final class InwardProjector {
+        private final int m;
+        private final double[][] J;
+        private final double[] gg;
+        private final boolean[] eq;
+
+        InwardProjector(Rows R, double[] gf, double margin) {
+            int n = R.n;
+            double[] ux = new double[n];
+            double[] uz = new double[n];
+            JumpLinearModel lin = R.lin;
+            for (int t = 0; t < n; t++) {
+                double phi = lin.baseArg(t) + gf[t] * RAD;
+                double mag = lin.mMag(t);
+                ux[t] = mag * StrictMath.cos(phi);
+                uz[t] = mag * StrictMath.sin(phi);
             }
-            if (!changed) break;
+            List<Row> act = new ArrayList<Row>();
+            for (Row r : R.rows) {
+                double v = rowValue(r, gf, ux, uz) - r.nb;
+                if (r.eq || v > -margin * 6.0) act.add(r);
+            }
+            this.m = act.size();
+            if (m == 0) {
+                this.J = null;
+                this.gg = null;
+                this.eq = null;
+                return;
+            }
+            this.J = new double[m][n];
+            this.gg = new double[m];
+            this.eq = new boolean[m];
+            for (int i = 0; i < m; i++) {
+                Row r = act.get(i);
+                double[] row = J[i];
+                rowGrad(r, ux, uz, row);
+                double s = 0.0;
+                for (int t = 0; t < n; t++) s += row[t] * row[t];
+                gg[i] = s;
+                eq[i] = r.eq;
+            }
         }
-        return d;
+
+        double[] project(double[] dir) {
+            double[] d = dir.clone();
+            if (m == 0) return d;
+            int n = d.length;
+            for (int sweep = 0; sweep < INWARD_SWEEPS; sweep++) {
+                boolean changed = false;
+                for (int i = 0; i < m; i++) {
+                    if (gg[i] < 1.0e-20) continue;
+                    double[] row = J[i];
+                    double s = 0.0;
+                    for (int t = 0; t < n; t++) s += row[t] * d[t];
+                    if (!eq[i] && s <= 0.0) continue;
+                    if (Math.abs(s) < 1.0e-15) continue;
+                    double f = s / gg[i];
+                    for (int t = 0; t < n; t++) d[t] -= f * row[t];
+                    changed = true;
+                }
+                if (!changed) break;
+            }
+            return d;
+        }
     }
 
 }

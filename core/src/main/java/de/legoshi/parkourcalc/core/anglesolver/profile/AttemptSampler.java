@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.anglesolver.profile;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardModel;
+import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardPath;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraint;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraintCompiler;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
@@ -70,6 +71,34 @@ public final class AttemptSampler {
         JumpConstraintCompiler.Compiled comp = positionConstraints(spec);
         Random rng = new Random(seed);
         double[] yaws = new double[n];
+        double[] gf = new double[n];
+        double[] px = new double[n + 1];
+        double[] py = new double[n + 1];
+        double[] pz = new double[n + 1];
+        double[] vx = new double[n + 1];
+        double[] vy = new double[n + 1];
+        double[] vz = new double[n + 1];
+        px[0] = sc.startPos.x;
+        py[0] = sc.startPos.y;
+        pz[0] = sc.startPos.z;
+        vx[0] = sc.initialVelocity.x;
+        vy[0] = sc.initialVelocity.y;
+        vz[0] = sc.initialVelocity.z;
+        ForwardPath path = new ForwardPath(px, py, pz, vx, vy, vz);
+
+        int firstVary = 0;
+        while (firstVary < n) {
+            double[] e = errors != null && firstVary < errors.length ? errors[firstVary] : null;
+            if (e != null && e.length > 0) break;
+            firstVary++;
+        }
+        for (int t = 0; t < n; t++) yaws[t] = Angles.wrap(facing[t]);
+        sc.toGameFacingsInto(yaws, 0, n, gf, sc.startYaw, (double) sc.startYaw);
+        model.stepRange(sc, gf, 0, path);
+        float seedEnt = firstVary == 0 ? sc.startYaw : (float) gf[firstVary - 1];
+        double seedPrev = firstVary == 0 ? (double) sc.startYaw : yaws[firstVary - 1];
+        boolean constLands = firstVary == n && comp.maxViolation(gf, path) <= 0.0;
+
         double[][] landedPool = new double[RESERVOIR][];
         double[][] failedPool = new double[RESERVOIR][];
         int landedSeen = 0, failedSeen = 0;
@@ -82,13 +111,19 @@ public final class AttemptSampler {
         for (int a = 0; a < attempts; a++) {
             if (cancel != null && cancel.get()) break;
             done++;
-            for (int t = 0; t < n; t++) {
-                double[] e = errors != null && t < errors.length ? errors[t] : null;
-                double err = e == null || e.length == 0 ? 0.0 : e[rng.nextInt(e.length)];
-                yaws[t] = Angles.wrap(facing[t] + err);
+            boolean lands;
+            if (firstVary < n) {
+                for (int t = firstVary; t < n; t++) {
+                    double[] e = errors != null && t < errors.length ? errors[t] : null;
+                    double err = e == null || e.length == 0 ? 0.0 : e[rng.nextInt(e.length)];
+                    yaws[t] = Angles.wrap(facing[t] + err);
+                }
+                sc.toGameFacingsInto(yaws, firstVary, n, gf, seedEnt, seedPrev);
+                model.stepRange(sc, gf, firstVary, path);
+                lands = comp.maxViolation(gf, path) <= 0.0;
+            } else {
+                lands = constLands;
             }
-            double[] gf = sc.toGameFacings(yaws);
-            boolean lands = comp.maxViolation(gf, model.forward(sc, gf)) <= 0.0;
             if (lands) {
                 landings++;
                 for (int t = 0; t < n; t++) {
