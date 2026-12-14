@@ -565,62 +565,88 @@ final class TrigRowModel {
         long roundCost = (long) dim * dim * (rowCount + dim);
         double rho = warm ? RHO_WARM : RHO_START;
         if (!warm) Arrays.fill(mu, 0.0);
+        boolean[] hold = new boolean[dim];
+        for (int i = 0; i < dim; i++) hold[i] = i < vars ? fixed[i] : !freeStart;
         double[] grad = new double[dim];
-        double[][] hess = new double[dim][dim];
+        double[] hess = new double[dim * dim];
+        double[] chol = new double[dim * dim];
+        double[] cholY = new double[dim];
         double[] g = new double[rowCount];
+        double[] gNext = new double[rowCount];
         double[] dir = new double[dim];
-        double[] jac = new double[dim];
+        int[] nzIdx = new int[dim];
+        double[] nzVal = new double[dim];
         double[] next = new double[dim];
         double[] sn = new double[vars];
         double[] cs = new double[vars];
+        double[] snNext = new double[vars];
+        double[] csNext = new double[vars];
+        trig(z, sn, cs);
+        for (int r = 0; r < rowCount; r++) g[r] = row(r, z, sn, cs);
         double lastViolation = Double.POSITIVE_INFINITY;
         double lastObjective = Double.NaN;
         int stalled = 0;
         for (int outer = 0; outer < maxOuter; outer++) {
+            double merit = meritFromCached(z, mu, rho, g, sn, cs);
             for (int round = 0; round < NEWTON_ROUNDS; round++) {
                 SolveClock.charge(SolveClock.POLISH, roundCost);
                 if (!work.spend(roundCost)) return false;
-                double merit = merit(z, mu, rho, g, sn, cs);
                 Arrays.fill(grad, 0.0);
-                for (double[] h : hess) Arrays.fill(h, 0.0);
+                Arrays.fill(hess, 0.0);
                 for (int v = 0; v < vars; v++) {
+                    if (hold[v]) continue;
                     grad[v] = -oa[v] * sn[v] + ob[v] * cs[v];
-                    hess[v][v] = -oa[v] * cs[v] - ob[v] * sn[v];
+                    hess[v * dim + v] = -oa[v] * cs[v] - ob[v] * sn[v];
                 }
-                grad[vars] = opx;
-                grad[vars + 1] = opz;
+                if (freeStart) {
+                    grad[vars] = opx;
+                    grad[vars + 1] = opz;
+                }
                 for (int r = 0; r < rowCount; r++) {
                     double w = mu[r] + rho * g[r];
                     if (w <= 0.0) continue;
                     double[] ra = a[r];
                     double[] rb = b[r];
                     double[] rf = f[r];
+                    int nz = 0;
                     for (int v = 0; v < vars; v++) {
-                        jac[v] = -ra[v] * sn[v] + rb[v] * cs[v];
-                        hess[v][v] += w * (-ra[v] * cs[v] - rb[v] * sn[v]);
+                        if (hold[v]) continue;
+                        double jv = -ra[v] * sn[v] + rb[v] * cs[v];
+                        hess[v * dim + v] += w * (-ra[v] * cs[v] - rb[v] * sn[v]);
+                        if (rf != null) jv += rf[v];
+                        if (jv != 0.0) {
+                            nzIdx[nz] = v;
+                            nzVal[nz] = jv;
+                            nz++;
+                        }
                     }
-                    if (rf != null) {
-                        for (int v = 0; v < vars; v++) jac[v] += rf[v];
+                    if (freeStart) {
+                        double jx = px[r];
+                        if (jx != 0.0) {
+                            nzIdx[nz] = vars;
+                            nzVal[nz] = jx;
+                            nz++;
+                        }
+                        double jz = pz[r];
+                        if (jz != 0.0) {
+                            nzIdx[nz] = vars + 1;
+                            nzVal[nz] = jz;
+                            nz++;
+                        }
                     }
-                    jac[vars] = px[r];
-                    jac[vars + 1] = pz[r];
-                    for (int i = 0; i < dim; i++) {
-                        if (jac[i] == 0.0) continue;
-                        grad[i] += w * jac[i];
-                        double ri = rho * jac[i];
-                        double[] hi = hess[i];
-                        for (int j = 0; j < dim; j++) hi[j] += ri * jac[j];
+                    for (int ia = 0; ia < nz; ia++) {
+                        int ii = nzIdx[ia];
+                        double ja = nzVal[ia];
+                        grad[ii] += w * ja;
+                        double ri = rho * ja;
+                        int iOff = ii * dim;
+                        for (int ib = 0; ib <= ia; ib++) {
+                            hess[iOff + nzIdx[ib]] += ri * nzVal[ib];
+                        }
                     }
                 }
                 for (int i = 0; i < dim; i++) {
-                    boolean hold = i < vars ? fixed[i] : !freeStart;
-                    if (!hold) continue;
-                    grad[i] = 0.0;
-                    for (int j = 0; j < dim; j++) {
-                        hess[i][j] = 0.0;
-                        hess[j][i] = 0.0;
-                    }
-                    hess[i][i] = 1.0;
+                    if (hold[i]) hess[i * dim + i] = 1.0;
                 }
                 double gradMax = 0.0;
                 for (double v : grad) gradMax = Math.max(gradMax, Math.abs(v));
@@ -628,7 +654,7 @@ final class TrigRowModel {
                 double shift = 0.0;
                 boolean factored = false;
                 for (int tries = 0; tries < 40 && !factored; tries++) {
-                    factored = choleskySolve(hess, grad, dir, shift);
+                    factored = choleskySolveFlat(hess, chol, cholY, grad, dir, dim, shift);
                     if (!factored) shift = shift == 0.0 ? 1.0e-6 : shift * 10.0;
                 }
                 if (!factored) return false;
@@ -637,9 +663,11 @@ final class TrigRowModel {
                 if (0.5 * slope < DECREASE_FLOOR) break;
                 double step = 1.0;
                 boolean accepted = false;
+                double nextMerit = 0.0;
                 for (int ls = 0; ls < 40; ls++) {
                     for (int i = 0; i < dim; i++) next[i] = z[i] - step * dir[i];
-                    if (merit(next, mu, rho, null, sn, cs) <= merit - 1.0e-4 * step * slope) {
+                    nextMerit = merit(next, mu, rho, gNext, snNext, csNext);
+                    if (nextMerit <= merit - 1.0e-4 * step * slope) {
                         accepted = true;
                         break;
                     }
@@ -647,12 +675,21 @@ final class TrigRowModel {
                 }
                 if (!accepted) break;
                 System.arraycopy(next, 0, z, 0, dim);
+                merit = nextMerit;
+                double[] tmpG = g;
+                g = gNext;
+                gNext = tmpG;
+                double[] tmpSn = sn;
+                sn = snNext;
+                snNext = tmpSn;
+                double[] tmpCs = cs;
+                cs = csNext;
+                csNext = tmpCs;
             }
-            trig(z, sn, cs);
             double violation = 0.0;
             double moved = 0.0;
             for (int r = 0; r < rowCount; r++) {
-                double gr = row(r, z, sn, cs);
+                double gr = g[r];
                 double updated = Math.max(0.0, mu[r] + rho * gr);
                 moved = Math.max(moved, Math.abs(updated - mu[r]) / (1.0 + updated));
                 mu[r] = updated;
@@ -670,47 +707,77 @@ final class TrigRowModel {
             lastViolation = violation;
         }
         double worst = 0.0;
-        for (double v : rowValues(z)) worst = Math.max(worst, v);
+        for (int r = 0; r < rowCount; r++) worst = Math.max(worst, g[r]);
         return worst < FEASIBLE_VIOLATION;
+    }
+
+    private double meritFromCached(double[] z, double[] mu, double rho, double[] g, double[] sn, double[] cs) {
+        double value = objectiveAt(z, sn, cs);
+        double invTwoRho = 2.0 * rho;
+        for (int r = 0; r < rowCount; r++) {
+            double w = Math.max(0.0, mu[r] + rho * g[r]);
+            value += (w * w - mu[r] * mu[r]) / invTwoRho;
+        }
+        return value;
     }
 
     private double merit(double[] z, double[] mu, double rho, double[] gOut, double[] sn, double[] cs) {
         trig(z, sn, cs);
         double value = objectiveAt(z, sn, cs);
+        double invTwoRho = 2.0 * rho;
         for (int r = 0; r < rowCount; r++) {
             double gr = row(r, z, sn, cs);
             if (gOut != null) gOut[r] = gr;
             double w = Math.max(0.0, mu[r] + rho * gr);
-            value += (w * w - mu[r] * mu[r]) / (2.0 * rho);
+            value += (w * w - mu[r] * mu[r]) / invTwoRho;
         }
         return value;
     }
 
-    private static boolean choleskySolve(double[][] h, double[] g, double[] out, double shift) {
-        int dim = g.length;
-        double[][] l = new double[dim][dim];
+    private static boolean choleskySolveFlat(double[] h, double[] l, double[] y, double[] g, double[] out,
+                                             int dim, double shift) {
         for (int i = 0; i < dim; i++) {
-            for (int j = 0; j <= i; j++) {
-                double s = h[i][j] + (i == j ? shift : 0.0);
-                for (int k = 0; k < j; k++) s -= l[i][k] * l[j][k];
-                if (i == j) {
-                    if (s <= 1.0e-14) return false;
-                    l[i][i] = StrictMath.sqrt(s);
-                } else {
-                    l[i][j] = s / l[j][j];
+            int iOff = i * dim;
+            int j = 0;
+            for (; j + 1 < i; j += 2) {
+                int j0Off = j * dim;
+                int j1Off = j0Off + dim;
+                double s0 = h[iOff + j];
+                double s1 = h[iOff + j + 1];
+                for (int k = 0; k < j; k++) {
+                    double lik = l[iOff + k];
+                    s0 -= lik * l[j0Off + k];
+                    s1 -= lik * l[j1Off + k];
                 }
+                double lij = s0 / l[j0Off + j];
+                l[iOff + j] = lij;
+                s1 -= lij * l[j1Off + j];
+                l[iOff + j + 1] = s1 / l[j1Off + j + 1];
             }
+            if (j < i) {
+                int jOff = j * dim;
+                double s = h[iOff + j];
+                for (int k = 0; k < j; k++) s -= l[iOff + k] * l[jOff + k];
+                l[iOff + j] = s / l[jOff + j];
+            }
+            double s = h[iOff + i] + shift;
+            for (int k = 0; k < i; k++) {
+                double lik = l[iOff + k];
+                s -= lik * lik;
+            }
+            if (s <= 1.0e-14) return false;
+            l[iOff + i] = StrictMath.sqrt(s);
         }
-        double[] y = new double[dim];
         for (int i = 0; i < dim; i++) {
+            int iOff = i * dim;
             double s = g[i];
-            for (int k = 0; k < i; k++) s -= l[i][k] * y[k];
-            y[i] = s / l[i][i];
+            for (int k = 0; k < i; k++) s -= l[iOff + k] * y[k];
+            y[i] = s / l[iOff + i];
         }
         for (int i = dim - 1; i >= 0; i--) {
             double s = y[i];
-            for (int k = i + 1; k < dim; k++) s -= l[k][i] * out[k];
-            out[i] = s / l[i][i];
+            for (int k = i + 1; k < dim; k++) s -= l[k * dim + i] * out[k];
+            out[i] = s / l[i * dim + i];
         }
         return true;
     }

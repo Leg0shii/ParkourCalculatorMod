@@ -115,24 +115,20 @@ public final class FacingLattice {
             fLo = fHi;
             fHi = t;
         }
-        LinkedHashMap<Long, Float> cells = new LinkedHashMap<Long, Float>();
+        int est = Math.max(16, (sinDeltaHi - sinDeltaLo + 2) * 2);
+        CellSet cells = new CellSet(est);
         record(gfDeg, jointCellId(gfDeg, modern, jumpBoostTick), curSin, sinDeltaLo, sinDeltaHi, cells);
-        collectCells(fLo, fHi, curSin, sinDeltaLo, sinDeltaHi, modern, jumpBoostTick, cells, 0);
-        float[] out = new float[cells.size()];
-        int i = 0;
-        for (Float f : cells.values()) {
-            out[i++] = f.floatValue();
-        }
-        return out;
+        long idLo = jointCellId(fLo, modern, jumpBoostTick);
+        long idHi = jointCellId(fHi, modern, jumpBoostTick);
+        record(fLo, idLo, curSin, sinDeltaLo, sinDeltaHi, cells);
+        record(fHi, idHi, curSin, sinDeltaLo, sinDeltaHi, cells);
+        collectCells(fLo, idLo, fHi, idHi, curSin, sinDeltaLo, sinDeltaHi, modern, jumpBoostTick, cells, 0);
+        return cells.toArray();
     }
 
-    private static void collectCells(float a, float b, int curSin, int lo, int hi, boolean modern,
-                                     boolean jumpBoostTick, LinkedHashMap<Long, Float> cells, int depth) {
+    private static void collectCells(float a, long idA, float b, long idB, int curSin, int lo, int hi, boolean modern,
+                                     boolean jumpBoostTick, CellSet cells, int depth) {
         SolveClock.charge(SolveClock.LATTICE, 1L);
-        long idA = jointCellId(a, modern, jumpBoostTick);
-        long idB = jointCellId(b, modern, jumpBoostTick);
-        record(a, idA, curSin, lo, hi, cells);
-        record(b, idB, curSin, lo, hi, cells);
         if (idA == idB) {
             return;
         }
@@ -143,19 +139,18 @@ public final class FacingLattice {
             return;
         }
         float m = midFloat(a, b);
-        collectCells(a, m, curSin, lo, hi, modern, jumpBoostTick, cells, depth + 1);
-        collectCells(m, b, curSin, lo, hi, modern, jumpBoostTick, cells, depth + 1);
+        long idM = jointCellId(m, modern, jumpBoostTick);
+        record(m, idM, curSin, lo, hi, cells);
+        collectCells(a, idA, m, idM, curSin, lo, hi, modern, jumpBoostTick, cells, depth + 1);
+        collectCells(m, idM, b, idB, curSin, lo, hi, modern, jumpBoostTick, cells, depth + 1);
     }
 
-    private static void record(float f, long id, int curSin, int lo, int hi, LinkedHashMap<Long, Float> cells) {
+    private static void record(float f, long id, int curSin, int lo, int hi, CellSet cells) {
         int sinDelta = signed16(movementSinOf(id) - curSin);
         if (sinDelta < lo || sinDelta > hi) {
             return;
         }
-        Long key = Long.valueOf(id);
-        if (!cells.containsKey(key)) {
-            cells.put(key, Float.valueOf(f));
-        }
+        cells.addIfAbsent(id, f);
     }
 
     private static float midFloat(float a, float b) {
@@ -164,5 +159,66 @@ public final class FacingLattice {
             m = Math.nextUp(a);
         }
         return m;
+    }
+
+    private static final class CellSet {
+        private long[] keys;
+        private boolean[] used;
+        private int mask;
+        private int growAt;
+        private float[] vals;
+        private int size;
+
+        CellSet(int expected) {
+            int cap = 32;
+            while (cap < expected * 2) cap <<= 1;
+            keys = new long[cap];
+            used = new boolean[cap];
+            mask = cap - 1;
+            growAt = cap >>> 1;
+            vals = new float[Math.max(16, expected)];
+        }
+
+        void addIfAbsent(long id, float f) {
+            if (size >= growAt) rehash();
+            int slot = mixSlot(id, mask);
+            while (used[slot]) {
+                if (keys[slot] == id) return;
+                slot = (slot + 1) & mask;
+            }
+            used[slot] = true;
+            keys[slot] = id;
+            if (size == vals.length) vals = java.util.Arrays.copyOf(vals, vals.length * 2);
+            vals[size++] = f;
+        }
+
+        private void rehash() {
+            int newCap = keys.length << 1;
+            int newMask = newCap - 1;
+            long[] nk = new long[newCap];
+            boolean[] nu = new boolean[newCap];
+            for (int i = 0; i < keys.length; i++) {
+                if (!used[i]) continue;
+                long k = keys[i];
+                int slot = mixSlot(k, newMask);
+                while (nu[slot]) slot = (slot + 1) & newMask;
+                nu[slot] = true;
+                nk[slot] = k;
+            }
+            keys = nk;
+            used = nu;
+            mask = newMask;
+            growAt = newCap >>> 1;
+        }
+
+        private static int mixSlot(long id, int mask) {
+            long h = id ^ (id >>> 32);
+            h = (h ^ (h >>> 16)) * 0x9E3779B9L;
+            return (int) (h ^ (h >>> 16)) & mask;
+        }
+
+        float[] toArray() {
+            return size == vals.length ? vals : java.util.Arrays.copyOf(vals, size);
+        }
     }
 }

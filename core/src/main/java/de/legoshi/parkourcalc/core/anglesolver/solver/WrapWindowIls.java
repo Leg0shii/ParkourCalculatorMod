@@ -110,7 +110,7 @@ public final class WrapWindowIls {
         float[][] cands = new float[n][];
         Sweep sw = new Sweep(model, sc, compiled, transDomain, cfg, cancel, st, gf, inc, cands, gate, boostTick,
                 full, modern);
-        sw.curViol = score(model, sc, compiled, gf, transDomain, st, cfg);
+        sw.curViol = sw.scoreFull();
         double[] bestGf = gf.clone();
         double bestViol = sw.curViol;
         Random rng = new Random(cfg.rngSeed ^ SolveClock.seedMix());
@@ -131,10 +131,11 @@ public final class WrapWindowIls {
                     double cur = gf[t];
                     double bestV = sw.curViol;
                     double bestRep = cur;
+                    sw.preparePrefix(t);
                     for (float r : cands[t]) {
                         if (stopped(st, cancel)) break;
                         gf[t] = r;
-                        double v = score(model, sc, compiled, gf, transDomain, st, cfg);
+                        double v = sw.scoreFromWork(t);
                         if (v < bestV) {
                             bestV = v;
                             bestRep = r;
@@ -143,6 +144,7 @@ public final class WrapWindowIls {
                     gf[t] = cur;
                     if (bestV < sw.curViol) {
                         gf[t] = bestRep;
+                        sw.commitBase(t);
                         sw.curViol = bestV;
                         cands[t] = null;
                         sw.accepted = true;
@@ -174,7 +176,7 @@ public final class WrapWindowIls {
                 System.arraycopy(bestGf, 0, gf, 0, n);
                 int applied = applyKick(rng, gf, prio, cfg.span, modern, boostTick, cap);
                 if (applied == 0) break;
-                sw.curViol = score(model, sc, compiled, gf, transDomain, st, cfg);
+                sw.curViol = sw.scoreFull();
                 Arrays.fill(cands, null);
             }
         }
@@ -361,6 +363,17 @@ public final class WrapWindowIls {
         final boolean[] boostTick;
         final boolean full;
         final boolean modern;
+        final int n;
+        final boolean reaccum;
+        final boolean zeroDomainPlain;
+        final ForwardPath basePath;
+        final ForwardPath midPath;
+        final ForwardPath workPath;
+        final double[] wrappedBase;
+        final double[] wrappedWork;
+        final double[] effBase;
+        final double[] effMid;
+        final double[] effWork;
         double curViol;
         boolean accepted;
         int accepts;
@@ -382,6 +395,95 @@ public final class WrapWindowIls {
             this.boostTick = boostTick;
             this.full = full;
             this.modern = modern;
+            this.n = gf.length;
+            this.reaccum = cfg.reaccumScore;
+            this.zeroDomainPlain = cfg.legalObjective == null
+                    && transDomain[0] == 0.0 && transDomain[1] == 0.0
+                    && transDomain[2] == 0.0 && transDomain[3] == 0.0;
+            this.basePath = newPath(n);
+            this.midPath = newPath(n);
+            this.workPath = newPath(n);
+            if (reaccum) {
+                this.wrappedBase = new double[n];
+                this.wrappedWork = new double[n];
+                this.effBase = new double[n];
+                this.effMid = new double[n];
+                this.effWork = new double[n];
+            } else {
+                this.wrappedBase = null;
+                this.wrappedWork = null;
+                this.effBase = null;
+                this.effMid = null;
+                this.effWork = null;
+            }
+        }
+
+        double scoreFull() {
+            double[] eff;
+            if (reaccum) {
+                for (int t = 0; t < n; t++) wrappedBase[t] = Angles.wrap(gf[t]);
+                sc.toGameFacingsInto(wrappedBase, 0, n, effBase, sc.startYaw, (double) sc.startYaw);
+                eff = effBase;
+            } else {
+                eff = gf;
+            }
+            ForwardPath p = model.forward(sc, eff);
+            copyPrefix(p, basePath, n);
+            return evalPath(eff, basePath);
+        }
+
+        void preparePrefix(int from) {
+            copyPrefix(basePath, workPath, from);
+            if (reaccum) {
+                System.arraycopy(wrappedBase, 0, wrappedWork, 0, n);
+                System.arraycopy(effBase, 0, effWork, 0, from);
+            }
+        }
+
+        double scoreFromWork(int from) {
+            double[] eff;
+            if (reaccum) {
+                wrappedWork[from] = Angles.wrap(gf[from]);
+                double seedPrev = from > 0 ? wrappedWork[from - 1] : (double) sc.startYaw;
+                float seedEnt = from > 0 ? (float) effWork[from - 1] : sc.startYaw;
+                sc.toGameFacingsInto(wrappedWork, from, n, effWork, seedEnt, seedPrev);
+                eff = effWork;
+            } else {
+                eff = gf;
+            }
+            model.stepRange(sc, eff, from, workPath);
+            return evalPath(eff, workPath);
+        }
+
+        void commitBase(int from) {
+            double[] eff;
+            if (reaccum) {
+                for (int t = from; t < n; t++) wrappedBase[t] = Angles.wrap(gf[t]);
+                double seedPrev = from > 0 ? wrappedBase[from - 1] : (double) sc.startYaw;
+                float seedEnt = from > 0 ? (float) effBase[from - 1] : sc.startYaw;
+                sc.toGameFacingsInto(wrappedBase, from, n, effBase, seedEnt, seedPrev);
+                eff = effBase;
+            } else {
+                eff = gf;
+            }
+            model.stepRange(sc, eff, from, basePath);
+        }
+
+        double evalPath(double[] eff, ForwardPath p) {
+            st.evals++;
+            if (st.evalCap > 0 && st.evals >= st.evalCap) st.hitCap = true;
+            if (zeroDomainPlain) return compiled.maxViolation(eff, p);
+            PathTranslation.Trans tf = PathTranslation.bestTranslation(compiled, eff, p,
+                    transDomain[0], transDomain[1], transDomain[2], transDomain[3]);
+            if (cfg.legalObjective == null) return tf.viol;
+            if (tf.viol > 0.0) return LEGAL_HARD_INFEASIBLE + tf.viol;
+            Objective obj = cfg.legalObjective;
+            boolean max = obj.sense == Objective.Sense.MAX;
+            PathTranslation.Trans to = PathTranslation.bestTranslationObj(compiled, eff, p,
+                    transDomain[0], transDomain[1], transDomain[2], transDomain[3], obj);
+            if (to.viol > 0.0) return LEGAL_HARD_INFEASIBLE + to.viol;
+            double achieved = obj.evaluate(p, to.tx, to.tz);
+            return max ? cfg.legalGoalRhs - achieved : achieved - cfg.legalGoalRhs;
         }
 
         float[] candsOf(int t) {
@@ -389,34 +491,106 @@ public final class WrapWindowIls {
         }
 
         void pairSweep(boolean[] mask, boolean latticeJ) {
-            int n = gf.length;
+            float[][] latCache = latticeJ ? new float[n][] : null;
             for (int i = 0; i < n; i++) {
                 if (!mask[i] || cands[i] == null || cands[i].length == 0) continue;
                 for (int j = 0; j < n; j++) {
                     if (j == i || !mask[j]) continue;
                     if (!latticeJ && (cands[j] == null || cands[j].length == 0)) continue;
                     if (stopped(st, cancel)) return;
-                    float[] rj = latticeJ
-                            ? capFilter(FacingLattice.cellRepresentatives((float) gf[j], -cfg.span, cfg.span,
-                                    modern, boostTick[j]), cfg.maxAbsGf)
-                            : cands[j];
+                    float[] rj;
+                    if (latticeJ) {
+                        rj = latCache[j];
+                        if (rj == null) {
+                            rj = capFilter(FacingLattice.cellRepresentatives((float) gf[j], -cfg.span, cfg.span,
+                                    modern, boostTick[j]), cfg.maxAbsGf);
+                            latCache[j] = rj;
+                        }
+                    } else {
+                        rj = cands[j];
+                    }
+                    if (rj.length == 0) continue;
                     double si = gf[i];
                     double sj = gf[j];
                     double bestV = curViol;
                     double bi = si;
                     double bj = sj;
                     boolean found = false;
-                    for (float ci : cands[i]) {
-                        gf[i] = ci;
-                        for (float cj : rj) {
+                    if (i < j) {
+                        copyPrefix(basePath, midPath, i);
+                        if (reaccum) {
+                            System.arraycopy(wrappedBase, 0, wrappedWork, 0, n);
+                            System.arraycopy(effBase, 0, effMid, 0, i);
+                        }
+                        double seedPrevI = i > 0 ? (reaccum ? wrappedBase[i - 1] : 0.0) : (double) sc.startYaw;
+                        float seedEntI = i > 0 ? (reaccum ? (float) effBase[i - 1] : 0.0F) : sc.startYaw;
+                        for (float ci : cands[i]) {
                             if (stopped(st, cancel)) break;
-                            gf[j] = cj;
-                            double v = score(model, sc, compiled, gf, transDomain, st, cfg);
-                            if (v < bestV) {
-                                bestV = v;
-                                bi = ci;
-                                bj = cj;
-                                found = true;
+                            gf[i] = ci;
+                            gf[j] = sj;
+                            if (reaccum) {
+                                wrappedWork[i] = Angles.wrap(ci);
+                                wrappedWork[j] = wrappedBase[j];
+                                sc.toGameFacingsInto(wrappedWork, i, n, effMid, seedEntI, seedPrevI);
+                                model.stepRange(sc, effMid, i, midPath);
+                                System.arraycopy(effMid, 0, effWork, 0, j);
+                            } else {
+                                model.stepRange(sc, gf, i, midPath);
+                            }
+                            copyPrefix(midPath, workPath, j);
+                            double seedPrevJ = reaccum ? wrappedWork[j - 1] : 0.0;
+                            float seedEntJ = reaccum ? (float) effMid[j - 1] : 0.0F;
+                            for (float cj : rj) {
+                                if (stopped(st, cancel)) break;
+                                gf[j] = cj;
+                                double[] eff;
+                                if (reaccum) {
+                                    wrappedWork[j] = Angles.wrap(cj);
+                                    sc.toGameFacingsInto(wrappedWork, j, n, effWork, seedEntJ, seedPrevJ);
+                                    eff = effWork;
+                                } else {
+                                    eff = gf;
+                                }
+                                model.stepRange(sc, eff, j, workPath);
+                                double v = evalPath(eff, workPath);
+                                if (v < bestV) {
+                                    bestV = v;
+                                    bi = ci;
+                                    bj = cj;
+                                    found = true;
+                                }
+                            }
+                        }
+                    } else {
+                        copyPrefix(basePath, workPath, j);
+                        if (reaccum) {
+                            System.arraycopy(wrappedBase, 0, wrappedWork, 0, n);
+                            System.arraycopy(effBase, 0, effWork, 0, j);
+                        }
+                        double seedPrevJ = j > 0 ? (reaccum ? wrappedBase[j - 1] : 0.0) : (double) sc.startYaw;
+                        float seedEntJ = j > 0 ? (reaccum ? (float) effBase[j - 1] : 0.0F) : sc.startYaw;
+                        for (float ci : cands[i]) {
+                            gf[i] = ci;
+                            if (reaccum) wrappedWork[i] = Angles.wrap(ci);
+                            for (float cj : rj) {
+                                if (stopped(st, cancel)) break;
+                                gf[j] = cj;
+                                double[] eff;
+                                if (reaccum) {
+                                    wrappedWork[j] = Angles.wrap(cj);
+                                    sc.toGameFacingsInto(wrappedWork, j, n, effWork, seedEntJ, seedPrevJ);
+                                    eff = effWork;
+                                } else {
+                                    eff = gf;
+                                }
+                                model.stepRange(sc, eff, j, workPath);
+                                double v = evalPath(eff, workPath);
+                                if (v < bestV) {
+                                    bestV = v;
+                                    bi = ci;
+                                    bj = cj;
+                                    found = true;
+                                }
                             }
                         }
                     }
@@ -425,16 +599,37 @@ public final class WrapWindowIls {
                     if (found && bestV < curViol) {
                         gf[i] = bi;
                         gf[j] = bj;
+                        commitBase(Math.min(i, j));
                         curViol = bestV;
                         accepted = true;
                         accepts++;
                         if (curViol <= 0.0) return;
                         cands[i] = candsOf(i);
                         cands[j] = candsOf(j);
+                        if (latCache != null) {
+                            latCache[i] = null;
+                            latCache[j] = null;
+                        }
                     }
                 }
             }
         }
+    }
+
+    private static ForwardPath newPath(int n) {
+        int len = n + 1;
+        return new ForwardPath(new double[len], new double[len], new double[len],
+                new double[len], new double[len], new double[len]);
+    }
+
+    private static void copyPrefix(ForwardPath src, ForwardPath dst, int upTo) {
+        int len = upTo + 1;
+        System.arraycopy(src.posX, 0, dst.posX, 0, len);
+        System.arraycopy(src.posY, 0, dst.posY, 0, len);
+        System.arraycopy(src.posZ, 0, dst.posZ, 0, len);
+        System.arraycopy(src.velX, 0, dst.velX, 0, len);
+        System.arraycopy(src.velY, 0, dst.velY, 0, len);
+        System.arraycopy(src.velZ, 0, dst.velZ, 0, len);
     }
 
     private static final class State {

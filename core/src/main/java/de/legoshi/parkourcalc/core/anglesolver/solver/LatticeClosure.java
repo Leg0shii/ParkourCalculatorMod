@@ -44,6 +44,8 @@ final class LatticeClosure {
 
     private static final class Key {
         final double[] coef;
+        final int[] nzIdx;
+        final double[] nzCoef;
         final double constant;
         final double lossBelow;
         final double lossAbove;
@@ -55,6 +57,20 @@ final class LatticeClosure {
 
         Key(double[] coef, double constant, double lossBelow, double lossAbove, boolean separable) {
             this.coef = coef;
+            int cnt = 0;
+            for (int k = 0; k < coef.length; k++) {
+                if (coef[k] != 0.0) cnt++;
+            }
+            this.nzIdx = new int[cnt];
+            this.nzCoef = new double[cnt];
+            int p = 0;
+            for (int k = 0; k < coef.length; k++) {
+                if (coef[k] != 0.0) {
+                    this.nzIdx[p] = k;
+                    this.nzCoef[p] = coef[k];
+                    p++;
+                }
+            }
             this.constant = constant;
             this.lossBelow = lossBelow;
             this.lossAbove = lossAbove;
@@ -71,10 +87,17 @@ final class LatticeClosure {
     private final double startZ;
     private final JumpPhysicsInputs at;
     private final double sign;
+    private final JumpConstraintCompiler.Compiled compiled;
 
     private int[] rel;
     private double[] qx;
     private double[] qz;
+    private int[] colPerm;
+    private double[] qPacked;
+    private int plainEnd;
+    private int xPosEnd;
+    private int xNegEnd;
+    private int zPosEnd;
     private double txLo;
     private double txHi;
     private double tzLo;
@@ -83,6 +106,7 @@ final class LatticeClosure {
     private int[] topA;
     private int[] topB;
     private int topCount;
+    private double worstScore;
     private long scanUnits;
 
     private LatticeClosure(TrigRowModel m, double[] z, Config cfg, long deadline) {
@@ -95,6 +119,7 @@ final class LatticeClosure {
         this.startZ = m.refZ + z[vars + 1];
         this.at = m.scenario.pinnedAt(startX, startZ);
         this.sign = m.objective.sign;
+        this.compiled = JumpConstraintCompiler.compile(m.spec);
     }
 
     static Result run(TrigRowModel m, double[] z, double[] mu, double[] yaws, Config cfg, long deadline) {
@@ -191,34 +216,50 @@ final class LatticeClosure {
         }
         if (round > 0) loose.clear();
 
-        ForwardPath p0 = m.exact.forward(at, at.toGameFacings(base));
+        double[] gf0 = at.toGameFacings(base);
+        ForwardPath p0 = m.exact.forward(at, gf0);
         double[] e0 = new double[rows];
         for (int r = 0; r < rows; r++) e0[r] = m.rows[r].excess(p0, base);
         double o0 = sign * m.objective.value(p0);
-        for (int t : loose) {
-            double bestCost = 0.0;
-            int bestStep = 0;
-            for (int j = -1; j <= 1; j += 2) {
-                double[] y = base.clone();
-                y[t] = Angles.wrap(base[t] + j * TrigRowModel.STEP_DEG);
-                ForwardPath p = m.exact.forward(at, at.toGameFacings(y));
-                double cost = sign * m.objective.value(p) - o0;
-                boolean leaves = false;
-                for (int r = 0; r < rows; r++) {
-                    double e = m.rows[r].excess(p, y);
-                    if ((m.rows[r].facing || m.rows[r].gate) && e > 0.0 && e > e0[r]) leaves = true;
-                    if (mu[r] > 0.0) cost += mu[r] * (e - e0[r]);
+        if (!loose.isEmpty()) {
+            double[] yWork = base.clone();
+            double[] gfWork = new double[n];
+            ForwardPath pWork = newPath(n);
+            for (int t : loose) {
+                double bestCost = 0.0;
+                int bestStep = 0;
+                double keep = base[t];
+                System.arraycopy(gf0, 0, gfWork, 0, n);
+                copyPrefix(p0, pWork, t);
+                double seedPrev = t > 0 ? base[t - 1] : (double) at.startYaw;
+                float seedEnt = t > 0 ? (float) gf0[t - 1] : at.startYaw;
+                for (int j = -1; j <= 1; j += 2) {
+                    yWork[t] = Angles.wrap(keep + j * TrigRowModel.STEP_DEG);
+                    at.toGameFacingsInto(yWork, t, n, gfWork, seedEnt, seedPrev);
+                    m.exact.stepRange(at, gfWork, t, pWork);
+                    double cost = sign * m.objective.value(pWork) - o0;
+                    boolean leaves = false;
+                    for (int r = 0; r < rows; r++) {
+                        double e = m.rows[r].excess(pWork, yWork);
+                        if ((m.rows[r].facing || m.rows[r].gate) && e > 0.0 && e > e0[r]) leaves = true;
+                        if (mu[r] > 0.0) cost += mu[r] * (e - e0[r]);
+                    }
+                    if (!leaves && cost < bestCost) {
+                        bestCost = cost;
+                        bestStep = j;
+                    }
                 }
-                if (!leaves && cost < bestCost) {
-                    bestCost = cost;
-                    bestStep = j;
+                if (bestStep != 0) {
+                    double chosen = Angles.wrap(keep + bestStep * TrigRowModel.STEP_DEG);
+                    base[t] = chosen;
+                    yWork[t] = chosen;
+                    at.toGameFacingsInto(base, t, n, gf0, seedEnt, seedPrev);
+                    m.exact.stepRange(at, gf0, t, p0);
+                    for (int r = 0; r < rows; r++) e0[r] = m.rows[r].excess(p0, base);
+                    o0 = sign * m.objective.value(p0);
+                } else {
+                    yWork[t] = keep;
                 }
-            }
-            if (bestStep != 0) {
-                base[t] = Angles.wrap(base[t] + bestStep * TrigRowModel.STEP_DEG);
-                p0 = m.exact.forward(at, at.toGameFacings(base));
-                for (int r = 0; r < rows; r++) e0[r] = m.rows[r].excess(p0, base);
-                o0 = sign * m.objective.value(p0);
             }
         }
 
@@ -234,8 +275,8 @@ final class LatticeClosure {
         }
         int reach = count > 0 ? cfg.maxOffset : 0;
 
-        double[][][] tableA = table(base, p0, e0, o0, ticksA, reach);
-        double[][][] tableB = table(base, p0, e0, o0, ticksB, reach);
+        double[][][] tableA = table(base, gf0, p0, e0, o0, ticksA, reach);
+        double[][][] tableB = table(base, gf0, p0, e0, o0, ticksB, reach);
         double[] span = new double[rows];
         addSpan(span, tableA, rows);
         addSpan(span, tableB, rows);
@@ -247,12 +288,67 @@ final class LatticeClosure {
         rel = new int[width];
         qx = new double[width];
         qz = new double[width];
+        int plainCnt = 0, xPosCnt = 0, xNegCnt = 0, zPosCnt = 0, zNegCnt = 0;
+        boolean freeStart = m.freeStart;
         for (int i = 0; i < width; i++) {
             rel[i] = relevant.get(i);
-            qx[i] = m.px[rel[i]];
-            qz[i] = m.pz[rel[i]];
+            double qxi = m.px[rel[i]];
+            double qzi = m.pz[rel[i]];
+            qx[i] = qxi;
+            qz[i] = qzi;
+            if (!freeStart) {
+                plainCnt++;
+            } else if (qxi > 0.0) {
+                xPosCnt++;
+            } else if (qxi < 0.0) {
+                xNegCnt++;
+            } else if (qzi > 0.0) {
+                zPosCnt++;
+            } else if (qzi < 0.0) {
+                zNegCnt++;
+            } else {
+                plainCnt++;
+            }
         }
-        if (m.freeStart) {
+        colPerm = new int[width];
+        qPacked = new double[width];
+        plainEnd = plainCnt;
+        xPosEnd = plainEnd + xPosCnt;
+        xNegEnd = xPosEnd + xNegCnt;
+        zPosEnd = xNegEnd + zPosCnt;
+        int pi = 0, xpi = plainEnd, xni = xPosEnd, zpi = xNegEnd, zni = zPosEnd;
+        for (int i = 0; i < width; i++) {
+            double qxi = qx[i];
+            double qzi = qz[i];
+            if (!freeStart) {
+                colPerm[pi++] = i;
+            } else if (qxi > 0.0) {
+                qPacked[xpi] = qxi;
+                colPerm[xpi++] = i;
+            } else if (qxi < 0.0) {
+                qPacked[xni] = qxi;
+                colPerm[xni++] = i;
+            } else if (qzi > 0.0) {
+                qPacked[zpi] = qzi;
+                colPerm[zpi++] = i;
+            } else if (qzi < 0.0) {
+                qPacked[zni] = qzi;
+                colPerm[zni++] = i;
+            } else {
+                colPerm[pi++] = i;
+            }
+        }
+        for (int i = 1; i < plainEnd; i++) {
+            int col = colPerm[i];
+            double keyG = g[rel[col]];
+            int j = i - 1;
+            while (j >= 0 && g[rel[colPerm[j]]] < keyG) {
+                colPerm[j + 1] = colPerm[j];
+                j--;
+            }
+            colPerm[j + 1] = col;
+        }
+        if (freeStart) {
             txLo = m.box.pxLo - startX;
             txHi = m.box.pxHi - startX;
             tzLo = m.box.pzLo - startZ;
@@ -278,25 +374,34 @@ final class LatticeClosure {
         SolveClock.charge(SolveClock.POLISH, (long) countA * (64 - Long.numberOfLeadingZeros(countA)));
         Key key = chooseKey(mu, tight, sumsA, countA, stride);
         SolveClock.charge(SolveClock.POLISH, (long) countA * stride);
-        final double[] keyA = new double[countA];
+        double[] keyA = new double[countA];
         for (int i = 0; i < countA; i++) keyA[i] = keyOf(key, sumsA, i * stride) + key.constant;
-        Integer[] order = new Integer[countA];
+        int[] order = new int[countA];
         for (int i = 0; i < countA; i++) order[i] = i;
-        Arrays.sort(order, new Comparator<Integer>() {
-            @Override
-            public int compare(Integer u, Integer w) {
-                return Double.compare(keyA[u], keyA[w]);
-            }
-        });
+        sortByKey(order, new int[countA], keyA, 0, countA);
         double[] sorted = new double[countA];
-        for (int i = 0; i < countA; i++) sorted[i] = keyA[order[i]];
+        double[] sortedSumsA = new double[countA * stride];
+        int[] perm = this.colPerm;
+        for (int i = 0; i < countA; i++) {
+            int ia = order[i];
+            sorted[i] = keyA[ia];
+            int srcOff = ia * stride;
+            int dstOff = i * stride;
+            for (int k = 0; k < width; k++) sortedSumsA[dstOff + k] = sumsA[srcOff + perm[k]];
+            sortedSumsA[dstOff + width] = sumsA[srcOff + width];
+        }
 
         topScore = new double[cfg.verify];
         topA = new int[cfg.verify];
         topB = new int[cfg.verify];
         topCount = 0;
+        worstScore = Double.POSITIVE_INFINITY;
         double floor = m.objectiveAt(z) - PRUNE_SLOP;
         int scanned = cfg.window * SCAN_DEPTH;
+        int win = cfg.window;
+        double lossBelow = key.lossBelow;
+        double lossAbove = key.lossAbove;
+        double[] rowB = new double[stride];
         for (int ib = 0; ib < countB; ib++) {
             if ((ib & 255) == 0) {
                 SolveClock.charge(SolveClock.POLISH, scanUnits);
@@ -305,22 +410,44 @@ final class LatticeClosure {
             }
             int offB = ib * stride;
             scanUnits += 8;
+            for (int k = 0; k < width; k++) rowB[k] = sumsB[offB + perm[k]];
+            rowB[width] = sumsB[offB + width];
             if (key.separable) {
-                for (int i = 0, fits = 0; i < countA && i < scanned && fits < cfg.window; i++) {
-                    if (consider(sumsA, order[i] * stride, sumsB, offB, order[i], ib, width)) fits++;
+                int lim = countA < scanned ? countA : scanned;
+                if (!freeStart) {
+                    for (int i = 0, fits = 0; i < lim && fits < win; i++) {
+                        if (considerPinned(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
+                    }
+                } else {
+                    for (int i = 0, fits = 0; i < lim && fits < win; i++) {
+                        if (considerFree(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
+                    }
                 }
                 continue;
             }
             double target = -keyOf(key, sumsB, offB);
             int pos = upperBound(sorted, target);
-            for (int i = pos - 1, steps = 0, fits = 0; i >= 0 && steps < scanned && fits < cfg.window; i--, steps++) {
-                if (floor + key.lossBelow * (target - sorted[i]) > worst()) break;
-                if (consider(sumsA, order[i] * stride, sumsB, offB, order[i], ib, width)) fits++;
-            }
-            if (key.lossAbove < Double.POSITIVE_INFINITY) {
-                for (int i = pos, steps = 0, fits = 0; i < countA && steps < scanned && fits < cfg.window; i++, steps++) {
-                    if (floor + key.lossAbove * (sorted[i] - target) > worst()) break;
-                    if (consider(sumsA, order[i] * stride, sumsB, offB, order[i], ib, width)) fits++;
+            if (!freeStart) {
+                for (int i = pos - 1, steps = 0, fits = 0; i >= 0 && steps < scanned && fits < win; i--, steps++) {
+                    if (floor + lossBelow * (target - sorted[i]) > worstScore) break;
+                    if (considerPinned(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
+                }
+                if (lossAbove < Double.POSITIVE_INFINITY) {
+                    for (int i = pos, steps = 0, fits = 0; i < countA && steps < scanned && fits < win; i++, steps++) {
+                        if (floor + lossAbove * (sorted[i] - target) > worstScore) break;
+                        if (considerPinned(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
+                    }
+                }
+            } else {
+                for (int i = pos - 1, steps = 0, fits = 0; i >= 0 && steps < scanned && fits < win; i--, steps++) {
+                    if (floor + lossBelow * (target - sorted[i]) > worstScore) break;
+                    if (considerFree(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
+                }
+                if (lossAbove < Double.POSITIVE_INFINITY) {
+                    for (int i = pos, steps = 0, fits = 0; i < countA && steps < scanned && fits < win; i++, steps++) {
+                        if (floor + lossAbove * (sorted[i] - target) > worstScore) break;
+                        if (considerFree(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
+                    }
                 }
             }
         }
@@ -328,7 +455,6 @@ final class LatticeClosure {
         SolveClock.charge(SolveClock.POLISH, scanUnits);
         scanUnits = 0L;
 
-        JumpConstraintCompiler.Compiled compiled = JumpConstraintCompiler.compile(m.spec);
         Result best = null;
         for (int i = 0; i < topCount; i++) {
             if (best != null && topScore[i] > sign * best.objective + VERIFY_SLOP) break;
@@ -383,8 +509,12 @@ final class LatticeClosure {
         int rows = m.rows.length;
         double[] e0 = new double[rows];
         double[] e = new double[rows];
+        double[] yWork = base.clone();
+        double[] gfWork = new double[n];
+        ForwardPath pWork = newPath(n);
         for (int round = 0; round < GATE_ROUNDS; round++) {
-            ForwardPath p0 = m.exact.forward(at, at.toGameFacings(base));
+            double[] gf0 = at.toGameFacings(base);
+            ForwardPath p0 = m.exact.forward(at, gf0);
             int open = -1;
             for (int r = 0; r < rows; r++) {
                 e0[r] = m.rows[r].excess(p0, base);
@@ -397,17 +527,23 @@ final class LatticeClosure {
             int bestStep = 0;
             boolean bestCloses = false;
             double bestCost = Double.POSITIVE_INFINITY;
+            System.arraycopy(base, 0, yWork, 0, n);
             for (int t : lights) {
                 if (t >= gateTick) continue;
+                double keep = base[t];
+                System.arraycopy(gf0, 0, gfWork, 0, n);
+                copyPrefix(p0, pWork, t);
+                double seedPrev = t > 0 ? base[t - 1] : (double) at.startYaw;
+                float seedEnt = t > 0 ? (float) gf0[t - 1] : at.startYaw;
                 for (int j = -GATE_REACH; j <= GATE_REACH; j++) {
                     if (j == 0) continue;
-                    double[] y = base.clone();
-                    y[t] = Angles.wrap(base[t] + j * TrigRowModel.STEP_DEG);
-                    ForwardPath p = m.exact.forward(at, at.toGameFacings(y));
+                    yWork[t] = Angles.wrap(keep + j * TrigRowModel.STEP_DEG);
+                    at.toGameFacingsInto(yWork, t, n, gfWork, seedEnt, seedPrev);
+                    m.exact.stepRange(at, gfWork, t, pWork);
                     boolean leaves = false;
-                    double cost = sign * m.objective.value(p) - o0;
+                    double cost = sign * m.objective.value(pWork) - o0;
                     for (int r = 0; r < rows; r++) {
-                        e[r] = m.rows[r].excess(p, y);
+                        e[r] = m.rows[r].excess(pWork, yWork);
                         boolean held = m.rows[r].facing || (m.rows[r].gate && r < open);
                         if (held && e[r] > 0.0) leaves = true;
                         if (r != open) cost += Math.max(mu[r], MU_FLOOR) * Math.max(0.0, e[r] - Math.max(e0[r], 0.0));
@@ -422,6 +558,7 @@ final class LatticeClosure {
                         bestStep = j;
                     }
                 }
+                yWork[t] = keep;
             }
             if (bestTick < 0) return false;
             base[bestTick] = Angles.wrap(base[bestTick] + bestStep * TrigRowModel.STEP_DEG);
@@ -429,21 +566,32 @@ final class LatticeClosure {
         return false;
     }
 
-    private double[][][] table(double[] base, ForwardPath p0, double[] e0, double o0, int[] ticks, int reach) {
+    private double[][][] table(double[] base, double[] gf0, ForwardPath p0, double[] e0, double o0,
+                               int[] ticks, int reach) {
         int rows = m.rows.length;
         int options = 2 * reach + 1;
         double[][][] out = new double[ticks.length][options][rows + 1];
+        if (ticks.length == 0) return out;
+        double[] yWork = base.clone();
+        double[] gfWork = new double[n];
+        ForwardPath pWork = newPath(n);
         for (int i = 0; i < ticks.length; i++) {
             int t = ticks[i];
+            double keep = base[t];
+            System.arraycopy(gf0, 0, gfWork, 0, n);
+            copyPrefix(p0, pWork, t);
+            double seedPrev = t > 0 ? base[t - 1] : (double) at.startYaw;
+            float seedEnt = t > 0 ? (float) gf0[t - 1] : at.startYaw;
             for (int c = 0; c < options; c++) {
                 if (c == reach) continue;
-                double[] y = base.clone();
-                y[t] = Angles.wrap(base[t] + (c - reach) * TrigRowModel.STEP_DEG);
-                ForwardPath p = m.exact.forward(at, at.toGameFacings(y));
+                yWork[t] = Angles.wrap(keep + (c - reach) * TrigRowModel.STEP_DEG);
+                at.toGameFacingsInto(yWork, t, n, gfWork, seedEnt, seedPrev);
+                m.exact.stepRange(at, gfWork, t, pWork);
                 double[] d = out[i][c];
-                for (int r = 0; r < rows; r++) d[r] = m.rows[r].excess(p, y) - e0[r];
-                d[rows] = sign * m.objective.value(p) - o0;
+                for (int r = 0; r < rows; r++) d[r] = m.rows[r].excess(pWork, yWork) - e0[r];
+                d[rows] = sign * m.objective.value(pWork) - o0;
             }
+            yWork[t] = keep;
         }
         return out;
     }
@@ -501,33 +649,66 @@ final class LatticeClosure {
             if (closesAt[k] < 0 && carried[k] + seed[k] > 0.0) cur.count = 0;
         }
         int span = 2 * used + 1;
+        int[][] closeCols = new int[size][];
+        for (int d = 0; d < size; d++) {
+            int cnt = 0;
+            for (int k = 0; k < width; k++) {
+                if (closesAt[k] == d) cnt++;
+            }
+            int[] cc = new int[cnt];
+            int p = 0;
+            for (int k = 0; k < width; k++) {
+                if (closesAt[k] == d) cc[p++] = k;
+            }
+            closeCols[d] = cc;
+        }
+        double[][] tickRel = new double[span][stride];
         for (int d = 0; d < size; d++) {
             double[][] tick = own[d];
             if ((long) cur.count * span > (long) cfg.halfCap * LEVEL_SLACK) return null;
+            for (int s = 0; s < span; s++) {
+                double[] delta = tick[reach - used + s];
+                double[] dst = tickRel[s];
+                for (int k = 0; k < width; k++) dst[k] = delta[rel[k]];
+                dst[width] = delta[rows];
+            }
+            int[] cc = closeCols[d];
             Half next = new Half();
             next.reach = used;
             SolveClock.charge(SolveClock.POLISH, (long) cur.count * span * stride);
-            next.sums = new double[cur.count * span * stride];
-            next.picks = new int[cur.count * span * (d + 1)];
+            double[] curSums = cur.sums;
+            int[] curPicks = cur.picks;
+            double[] nextSums = new double[cur.count * span * stride];
+            int[] nextPicks = new int[cur.count * span * (d + 1)];
+            int nextCount = 0;
+            int cBase = reach - used;
             for (int i = 0; i < cur.count; i++) {
                 int from = i * stride;
-                for (int c = reach - used; c <= reach + used; c++) {
-                    double[] delta = tick[c];
-                    int to = next.count * stride;
+                for (int s = 0; s < span; s++) {
+                    double[] dRel = tickRel[s];
                     boolean open = true;
-                    for (int k = 0; k < width && open; k++) {
-                        double v = cur.sums[from + k] + delta[rel[k]];
-                        next.sums[to + k] = v;
-                        if (closesAt[k] == d) open = carried[k] + v <= 0.0;
+                    for (int p = 0; p < cc.length; p++) {
+                        int k = cc[p];
+                        if (carried[k] + (curSums[from + k] + dRel[k]) > 0.0) {
+                            open = false;
+                            break;
+                        }
                     }
                     if (!open) continue;
-                    next.sums[to + width] = cur.sums[from + width] + delta[rows];
-                    System.arraycopy(cur.picks, i * d, next.picks, next.count * (d + 1), d);
-                    next.picks[next.count * (d + 1) + d] = c;
-                    next.count++;
+                    int to = nextCount * stride;
+                    for (int k = 0; k < stride; k++) {
+                        nextSums[to + k] = curSums[from + k] + dRel[k];
+                    }
+                    int pDst = nextCount * (d + 1);
+                    if (d > 0) System.arraycopy(curPicks, i * d, nextPicks, pDst, d);
+                    nextPicks[pDst + d] = cBase + s;
+                    nextCount++;
                 }
             }
-            if (d == size - 1 && next.count > cfg.halfCap) return null;
+            next.sums = nextSums;
+            next.picks = nextPicks;
+            next.count = nextCount;
+            if (d == size - 1 && nextCount > cfg.halfCap) return null;
             cur = next;
         }
         if (cur.sums.length != cur.count * stride) cur.sums = Arrays.copyOf(cur.sums, cur.count * stride);
@@ -684,9 +865,10 @@ final class LatticeClosure {
 
     private static double keyOf(Key key, double[] sums, int off) {
         double v = 0.0;
-        double[] coef = key.coef;
-        for (int k = 0; k < coef.length; k++) {
-            if (coef[k] != 0.0) v += coef[k] * sums[off + k];
+        int[] idx = key.nzIdx;
+        double[] coef = key.nzCoef;
+        for (int p = 0; p < idx.length; p++) {
+            v += coef[p] * sums[off + idx[p]];
         }
         return v;
     }
@@ -702,39 +884,76 @@ final class LatticeClosure {
         return lo;
     }
 
-    private double worst() {
-        return topCount < topScore.length ? Double.POSITIVE_INFINITY : topScore[topCount - 1];
-    }
-
-    private boolean consider(double[] sumsA, int offA, double[] sumsB, int offB, int ia, int ib, int width) {
-        double loX = txLo;
-        double hiX = txHi;
-        double loZ = tzLo;
-        double hiZ = tzHi;
+    private boolean considerPinned(double[] sumsA, int offA, double[] rowB, int ia, int ib, int width) {
         scanUnits += width + 1;
         for (int k = 0; k < width; k++) {
-            double e = sumsA[offA + k] + sumsB[offB + k];
-            if (qx[k] > 0.0) {
-                double lim = -e / qx[k];
-                if (lim < hiX) hiX = lim;
-            } else if (qx[k] < 0.0) {
-                double lim = -e / qx[k];
-                if (lim > loX) loX = lim;
-            } else if (qz[k] > 0.0) {
-                double lim = -e / qz[k];
-                if (lim < hiZ) hiZ = lim;
-            } else if (qz[k] < 0.0) {
-                double lim = -e / qz[k];
-                if (lim > loZ) loZ = lim;
-            } else if (e > 0.0) {
-                return false;
+            if (sumsA[offA + k] + rowB[k] > 0.0) return false;
+        }
+        double score = sumsA[offA + width] + rowB[width];
+        if (score >= worstScore) return true;
+        insertTop(score, ia, ib);
+        return true;
+    }
+
+    private boolean considerFree(double[] sumsA, int offA, double[] rowB, int ia, int ib, int width) {
+        scanUnits += width + 1;
+        int pEnd = this.plainEnd;
+        for (int k = 0; k < pEnd; k++) {
+            if (sumsA[offA + k] + rowB[k] > 0.0) return false;
+        }
+        double[] qp = this.qPacked;
+        double loX = txLo;
+        double hiX = txHi;
+        int xpEnd = this.xPosEnd;
+        for (int k = pEnd; k < xpEnd; k++) {
+            double e = sumsA[offA + k] + rowB[k];
+            double q = qp[k];
+            double lim = q == 1.0 ? -e : -e / q;
+            if (lim < hiX) {
+                if (lim < loX) return false;
+                hiX = lim;
             }
         }
-        if (loX > hiX || loZ > hiZ) return false;
+        int xnEnd = this.xNegEnd;
+        for (int k = xpEnd; k < xnEnd; k++) {
+            double e = sumsA[offA + k] + rowB[k];
+            double q = qp[k];
+            double lim = q == -1.0 ? e : -e / q;
+            if (lim > loX) {
+                if (lim > hiX) return false;
+                loX = lim;
+            }
+        }
+        double loZ = tzLo;
+        double hiZ = tzHi;
+        int zpEnd = this.zPosEnd;
+        for (int k = xnEnd; k < zpEnd; k++) {
+            double e = sumsA[offA + k] + rowB[k];
+            double q = qp[k];
+            double lim = q == 1.0 ? -e : -e / q;
+            if (lim < hiZ) {
+                if (lim < loZ) return false;
+                hiZ = lim;
+            }
+        }
+        for (int k = zpEnd; k < width; k++) {
+            double e = sumsA[offA + k] + rowB[k];
+            double q = qp[k];
+            double lim = q == -1.0 ? e : -e / q;
+            if (lim > loZ) {
+                if (lim > hiZ) return false;
+                loZ = lim;
+            }
+        }
         double tx = m.opx > 0.0 ? loX : m.opx < 0.0 ? hiX : 0.5 * (loX + hiX);
         double tz = m.opz > 0.0 ? loZ : m.opz < 0.0 ? hiZ : 0.5 * (loZ + hiZ);
-        double score = sumsA[offA + width] + sumsB[offB + width] + m.opx * tx + m.opz * tz;
-        if (score >= worst()) return true;
+        double score = sumsA[offA + width] + rowB[width] + m.opx * tx + m.opz * tz;
+        if (score >= worstScore) return true;
+        insertTop(score, ia, ib);
+        return true;
+    }
+
+    private void insertTop(double score, int ia, int ib) {
         int slot = topCount < topScore.length ? topCount++ : topCount - 1;
         while (slot > 0 && topScore[slot - 1] > score) {
             topScore[slot] = topScore[slot - 1];
@@ -745,6 +964,53 @@ final class LatticeClosure {
         topScore[slot] = score;
         topA[slot] = ia;
         topB[slot] = ib;
-        return true;
+        if (topCount == topScore.length) worstScore = topScore[topCount - 1];
+    }
+
+    private static ForwardPath newPath(int n) {
+        int len = n + 1;
+        return new ForwardPath(new double[len], new double[len], new double[len],
+                new double[len], new double[len], new double[len]);
+    }
+
+    private static void copyPrefix(ForwardPath src, ForwardPath dst, int upTo) {
+        int len = upTo + 1;
+        System.arraycopy(src.posX, 0, dst.posX, 0, len);
+        System.arraycopy(src.posY, 0, dst.posY, 0, len);
+        System.arraycopy(src.posZ, 0, dst.posZ, 0, len);
+        System.arraycopy(src.velX, 0, dst.velX, 0, len);
+        System.arraycopy(src.velY, 0, dst.velY, 0, len);
+        System.arraycopy(src.velZ, 0, dst.velZ, 0, len);
+    }
+
+    private static void sortByKey(int[] order, int[] tmp, double[] key, int lo, int hi) {
+        int len = hi - lo;
+        if (len <= 16) {
+            for (int i = lo + 1; i < hi; i++) {
+                int idx = order[i];
+                double kv = key[idx];
+                int j = i - 1;
+                while (j >= lo && Double.compare(key[order[j]], kv) > 0) {
+                    order[j + 1] = order[j];
+                    j--;
+                }
+                order[j + 1] = idx;
+            }
+            return;
+        }
+        int mid = (lo + hi) >>> 1;
+        sortByKey(order, tmp, key, lo, mid);
+        sortByKey(order, tmp, key, mid, hi);
+        if (Double.compare(key[order[mid - 1]], key[order[mid]]) <= 0) return;
+        int i = lo;
+        int j = mid;
+        int k = lo;
+        while (i < mid && j < hi) {
+            if (Double.compare(key[order[i]], key[order[j]]) <= 0) tmp[k++] = order[i++];
+            else tmp[k++] = order[j++];
+        }
+        while (i < mid) tmp[k++] = order[i++];
+        while (j < hi) tmp[k++] = order[j++];
+        System.arraycopy(tmp, lo, order, lo, len);
     }
 }
