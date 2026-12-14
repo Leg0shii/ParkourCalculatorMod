@@ -390,36 +390,37 @@ public final class ClosedFormSolve {
         if (hard.isEmpty()) {
             for (double th = -180.0; th < 180.0; th += SCAN_COARSE_STEP) cands.add(th);
         } else {
-            List<double[]> arcs = new ArrayList<double[]>(4);
-            arcs.add(new double[]{-180.0, 180.0});
-            double maxR = 0.0;
-            for (double[] h : hard) {
-                double r = StrictMath.hypot(h[0], h[1]);
-                if (r > maxR) maxR = r;
-                if (arcs.isEmpty()) continue;
-                double phiDeg = StrictMath.atan2(h[1], h[0]) * (180.0 / Math.PI);
-                double tol = h[4] + SCAN_ARC_TOL;
-                arcs = intersectCosLe(arcs, phiDeg, (tol - h[2]) / r);
-                if (h[3] > 0.0 && !arcs.isEmpty()) {
-                    arcs = intersectCosLe(arcs, phiDeg + 180.0, (tol + h[2]) / r);
+            double bestViol = Double.POSITIVE_INFINITY;
+            double bestTh = 0.0;
+            boolean inArc = false;
+            double arcStart = 0.0;
+            double prev = 0.0;
+            for (double th = -180.0; th <= 180.0 + 1.0e-9; th += SCAN_ARC_STEP) {
+                double rad = th * Math.PI / 180.0;
+                double cos = StrictMath.cos(rad);
+                double sin = StrictMath.sin(rad);
+                double viol = 0.0;
+                for (double[] h : hard) {
+                    double s = h[0] * cos + h[1] * sin + h[2];
+                    double v = (h[3] > 0.0 ? Math.abs(s) : Math.max(0.0, s)) - h[4];
+                    if (v > viol) viol = v;
                 }
-            }
-            if (!arcs.isEmpty()) {
-                for (double[] arc : arcs) addArc(cands, arc[0], arc[1]);
-                double bestViol = Double.POSITIVE_INFINITY;
-                double bestTh = cands.get(0);
-                for (int i = 0; i < cands.size(); i++) {
-                    double th = cands.get(i);
-                    double v = hardViol(hard, th);
-                    if (v < bestViol) {
-                        bestViol = v;
-                        bestTh = th;
-                    }
+                if (viol < bestViol) {
+                    bestViol = viol;
+                    bestTh = th;
                 }
-                cands.add(bestTh);
-            } else {
-                cands.add(minHardViolTheta(hard, maxR));
+                boolean near = viol <= SCAN_ARC_TOL;
+                if (near && !inArc) {
+                    inArc = true;
+                    arcStart = th;
+                } else if (!near && inArc) {
+                    inArc = false;
+                    addArc(cands, arcStart, prev);
+                }
+                prev = th;
             }
+            if (inArc) addArc(cands, arcStart, prev);
+            cands.add(bestTh);
         }
         if (cands.size() > SCAN_MAX_CANDIDATES) {
             List<Double> thinned = new ArrayList<Double>(SCAN_MAX_CANDIDATES);
@@ -431,101 +432,6 @@ public final class ClosedFormSolve {
         double[] out = new double[cands.size()];
         for (int i = 0; i < out.length; i++) out[i] = cands.get(i);
         return out;
-    }
-
-    private static List<double[]> intersectCosLe(List<double[]> arcs, double phiDeg, double rhs) {
-        if (rhs >= 1.0) return arcs;
-        if (rhs < -1.0 - 1.0e-12) return new ArrayList<double[]>(0);
-        double clamped = rhs < -1.0 ? -1.0 : rhs;
-        double alphaDeg = StrictMath.acos(clamped) * (180.0 / Math.PI);
-        double pad = 1.0e-7;
-        double lo = phiDeg + alphaDeg - pad;
-        double hi = phiDeg + 360.0 - alphaDeg + pad;
-        if (hi - lo >= 360.0) return arcs;
-        while (lo < -180.0) { lo += 360.0; hi += 360.0; }
-        while (lo >= 180.0) { lo -= 360.0; hi -= 360.0; }
-        List<double[]> out = new ArrayList<double[]>(arcs.size() + 1);
-        if (hi <= 180.0) {
-            for (double[] a : arcs) {
-                double l = a[0] > lo ? a[0] : lo;
-                double r = a[1] < hi ? a[1] : hi;
-                if (l <= r) out.add(new double[]{l, r});
-            }
-        } else {
-            double hiWrap = hi - 360.0;
-            for (double[] a : arcs) {
-                double l1 = a[0] > -180.0 ? a[0] : -180.0;
-                double r1 = a[1] < hiWrap ? a[1] : hiWrap;
-                if (l1 <= r1) out.add(new double[]{l1, r1});
-                double l2 = a[0] > lo ? a[0] : lo;
-                double r2 = a[1] < 180.0 ? a[1] : 180.0;
-                if (l2 <= r2) out.add(new double[]{l2, r2});
-            }
-        }
-        return out;
-    }
-
-    private static double hardViol(List<double[]> hard, double thDeg) {
-        double rad = thDeg * (Math.PI / 180.0);
-        double cos = StrictMath.cos(rad);
-        double sin = StrictMath.sin(rad);
-        double viol = 0.0;
-        for (int i = 0; i < hard.size(); i++) {
-            double[] h = hard.get(i);
-            double s = h[0] * cos + h[1] * sin + h[2];
-            double v = (h[3] > 0.0 ? Math.abs(s) : Math.max(0.0, s)) - h[4];
-            if (v > viol) viol = v;
-        }
-        return viol;
-    }
-
-    private static double minHardViolTheta(List<double[]> hard, double maxR) {
-        double[] coarse = new double[361];
-        double bestViol = Double.POSITIVE_INFINITY;
-        double bestTh = 0.0;
-        for (int i = 0; i <= 360; i++) {
-            double th = -180.0 + i;
-            double v = hardViol(hard, th);
-            coarse[i] = v;
-            if (v < bestViol) {
-                bestViol = v;
-                bestTh = th;
-            }
-        }
-        double lip1 = maxR * (Math.PI / 180.0);
-        double lip01 = lip1 * 0.1;
-        double cutoff = bestViol + lip1;
-        for (int i = 0; i <= 360; i++) {
-            if (coarse[i] > cutoff) continue;
-            double center = -180.0 + i;
-            double lo1 = Math.max(-180.0, center - 0.5);
-            double hi1 = Math.min(180.0, center + 0.5);
-            double localBestV = Double.POSITIVE_INFINITY;
-            double localBestTh = center;
-            for (double th = lo1; th <= hi1 + 1.0e-9; th += 0.1) {
-                double v = hardViol(hard, th);
-                if (v < localBestV) {
-                    localBestV = v;
-                    localBestTh = th;
-                }
-                if (v < bestViol) {
-                    bestViol = v;
-                    bestTh = th;
-                }
-            }
-            if (localBestV <= bestViol + lip01) {
-                double lo2 = Math.max(-180.0, localBestTh - 0.1);
-                double hi2 = Math.min(180.0, localBestTh + 0.1);
-                for (double th = lo2; th <= hi2 + 1.0e-9; th += SCAN_ARC_STEP) {
-                    double v = hardViol(hard, th);
-                    if (v < bestViol) {
-                        bestViol = v;
-                        bestTh = th;
-                    }
-                }
-            }
-        }
-        return bestTh;
     }
 
     private static void addArc(List<Double> cands, double from, double to) {
