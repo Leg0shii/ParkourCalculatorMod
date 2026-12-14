@@ -187,6 +187,48 @@ public final class JumpLinearModel {
         }
     }
 
+    private JumpLinearModel(JumpLinearModel base, boolean[] zeroX, boolean[] zeroZ) {
+        this.floatFriction = base.floatFriction;
+        this.sc = base.sc;
+        this.n = base.n;
+        this.pConst = base.pConst;
+        this.qConst = base.qConst;
+        this.fwd = base.fwd;
+        this.boost = base.boost;
+        this.mMag = base.mMag;
+        this.baseArg = base.baseArg;
+        this.f4 = base.f4;
+        this.fPre = base.fPre;
+        this.sPre = base.sPre;
+        this.logPre = base.logPre;
+        this.tailSum = base.tailSum;
+        this.dmgTicks = base.dmgTicks;
+        this.dmgCut = base.dmgCut;
+        this.fsPre = base.fsPre;
+        this.packetConst = base.packetConst;
+        this.boostFrom = base.boostFrom;
+        this.boostGain = base.boostGain;
+        this.zero = new boolean[2][];
+        this.zero[0] = zeroX;
+        this.zero[1] = zeroZ;
+        this.zNext = new int[2][];
+        this.zFirst = new int[]{n + 1, n + 1};
+        for (int a = 0; a < 2; a++) {
+            int[] nx = new int[n];
+            int next = n + 1;
+            for (int t = n - 1; t >= 0; t--) {
+                nx[t] = next;
+                if (zero[a] != null && zero[a][t]) next = t;
+            }
+            zNext[a] = nx;
+            zFirst[a] = next;
+        }
+    }
+
+    public JumpLinearModel withPattern(boolean[] zeroX, boolean[] zeroZ) {
+        return new JumpLinearModel(this, zeroX, zeroZ);
+    }
+
     private int zeroAtOrAfter(int axis, int t) {
         if (t >= n) return n + 1;
         return zero[axis] != null && zero[axis][t] ? t : zNext[axis][t];

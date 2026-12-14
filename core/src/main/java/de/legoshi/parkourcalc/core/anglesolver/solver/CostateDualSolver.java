@@ -66,7 +66,10 @@ public final class CostateDualSolver {
     private final double[][] coef;  // [m][n] wall coupling (1D legacy)
     private final double[][] coefX; // [m][n] wall coupling X
     private final double[][] coefZ; // [m][n] wall coupling Z
+    private final int[] firstCoupled;
     private final int[] lastCoupled;
+    private final int[] repWall;
+    private final int[] repSign;
     private final double[] bBase;   // [m] margin-0 right-hand side
     private final boolean[] eq;     // [m]
     private final double[] p0coef;
@@ -76,19 +79,24 @@ public final class CostateDualSolver {
 
     // Preallocated scratch reused across iterations and across solve() calls.
     private final double[] gx, gz;     // costates g_t at current lambda
+    private final double[] curNrm;
+    private final double[] candNrm;
     private final double[] ux, uz;     // recovered inputs u*_t = m_t * ĝ_t
     private final double[] uPrevX, uPrevZ; // recovered inputs from the previous iterate
     private final double[] gradient;   // dual gradient [m]
+    private final double[] wallDot;
     private final double[] bPrime;     // margin-adjusted rhs [m]
     private final double[] lambda;     // dual vars [m]
     private final double[] cand;       // candidate lambda [m]
     private final double[] dir;        // search direction [m]
     private final double[] ngx, ngz;   // candidate costates
     private final int[] freeIdx;       // free-set indices
+    private final int[] freeSlot;
     private final double[] wOverNrm;   // per-tick m_t/‖g_t‖ for the Hessian build
     private final double[] gxHat, gzHat; // per-tick ĝ components for the Hessian build
-    private final double[][] H;        // free-set Hessian
-    private final double[][] Lwork;    // Cholesky factor of (H + damp·I)
+    private final double[] dXX, dZZ, dXZ;
+    private final double[] hFlat;
+    private final double[] lFlat;
     private final double[] step;       // damped-Newton step on the free set
     private double rhoRel;             // adaptive Levenberg damping (fraction of curvature), persisted across iters
 
@@ -108,7 +116,10 @@ public final class CostateDualSolver {
         this.coef = new double[m][];
         this.coefX = new double[m][];
         this.coefZ = new double[m][];
+        this.firstCoupled = new int[m];
         this.lastCoupled = new int[m];
+        this.repWall = new int[m];
+        this.repSign = new int[m];
         this.bBase = new double[m];
         this.eq = new boolean[m];
         this.p0coef = new double[m];
@@ -125,22 +136,68 @@ public final class CostateDualSolver {
             p0coef[j] = w.p0coef;
             p0coefX[j] = w.p0coefX;
             p0coefZ[j] = w.p0coefZ;
+            int first = n;
             int last = -1;
             int lim = Math.min(w.coef.length, n);
-            for (int t = 0; t < lim; t++) if (w.coef[t] != 0.0) last = t;
+            for (int t = 0; t < lim; t++) {
+                if (w.coef[t] != 0.0) {
+                    if (t < first) first = t;
+                    last = t;
+                }
+            }
             if (w.axis == 2 && w.coefX != null && w.coefZ != null) {
                 int limZ = Math.min(w.coefZ.length, n);
-                for (int t = 0; t < limZ; t++) if (w.coefZ[t] != 0.0 && t > last) last = t;
+                for (int t = 0; t < limZ; t++) {
+                    if (w.coefZ[t] != 0.0) {
+                        if (t < first) first = t;
+                        if (t > last) last = t;
+                    }
+                }
             }
+            firstCoupled[j] = first;
             lastCoupled[j] = last;
+            repWall[j] = -1;
+            repSign[j] = 1;
+            if (w.axis < 2 && last >= first) {
+                double[] cj = w.coef;
+                for (int p = 0; p < j; p++) {
+                    if (axis[p] != w.axis || firstCoupled[p] != first || lastCoupled[p] != last) continue;
+                    double[] cp = coef[p];
+                    double cj0 = cj[first];
+                    double cp0 = cp[first];
+                    int sgn;
+                    if (cj0 == cp0) sgn = 1;
+                    else if (cj0 == -cp0) sgn = -1;
+                    else continue;
+                    if (freeP0 != null && p0coef[j] != sgn * p0coef[p]) continue;
+                    boolean match = true;
+                    if (sgn > 0) {
+                        for (int t = first + 1; t <= last; t++) {
+                            if (cj[t] != cp[t]) { match = false; break; }
+                        }
+                    } else {
+                        for (int t = first + 1; t <= last; t++) {
+                            if (cj[t] != -cp[t]) { match = false; break; }
+                        }
+                    }
+                    if (match) {
+                        repWall[j] = p;
+                        repSign[j] = sgn;
+                        break;
+                    }
+                }
+            }
         }
         this.gx = new double[n];
         this.gz = new double[n];
+        this.curNrm = new double[n];
+        this.candNrm = new double[n];
         this.ux = new double[n];
         this.uz = new double[n];
         this.uPrevX = new double[n];
         this.uPrevZ = new double[n];
         this.gradient = new double[m];
+        this.wallDot = new double[m];
         this.bPrime = new double[m];
         this.lambda = new double[m];
         this.cand = new double[m];
@@ -148,12 +205,20 @@ public final class CostateDualSolver {
         this.ngx = new double[n];
         this.ngz = new double[n];
         this.freeIdx = new int[m];
-        this.H = new double[m][m];
-        this.Lwork = new double[m][m];
+        this.freeSlot = new int[m];
+        this.hFlat = new double[m * m];
+        this.lFlat = new double[m * m];
         this.step = new double[m];
         this.wOverNrm = new double[n];
         this.gxHat = new double[n];
         this.gzHat = new double[n];
+        this.dXX = new double[n];
+        this.dZZ = new double[n];
+        this.dXZ = new double[n];
+    }
+
+    public void setBBase(int idx, double val) {
+        bBase[idx] = val;
     }
 
     /** Result: the per-tick costate directions {@code (gx,gz)} (recover the yaw from these), the dual
@@ -226,12 +291,16 @@ public final class CostateDualSolver {
     private double rayViolation;
     private double[] prevLambda;
     private double[] rayDir;
+    private double[] prevGx;
+    private double[] prevGz;
 
     public CostateDualSolver stopOnRay(double minViolation) {
         stopOnRay = freeP0 == null;
         rayViolation = minViolation;
         prevLambda = new double[m];
         rayDir = new double[m];
+        prevGx = new double[n];
+        prevGz = new double[n];
         return this;
     }
 
@@ -252,7 +321,7 @@ public final class CostateDualSolver {
         if (m == 0) {
             // No walls: the optimum is every input along the objective (costate = c). Closed form.
             double[] empty = new double[0];
-            double v = costate(empty, gx, gz);
+            double v = costate(empty, gx, gz, curNrm);
             lastIters = 0;
             return new Result(gx.clone(), gz.clone(), empty, v, recoveredDelta(empty, 0), recoveredDelta(empty, 1));
         }
@@ -260,8 +329,8 @@ public final class CostateDualSolver {
         if (warm != null) System.arraycopy(warm, 0, lambda, 0, m);
         else java.util.Arrays.fill(lambda, 0.0);
 
-        double phi = costate(lambda, gx, gz);
-        grad(gx, gz, gradient);
+        double phi = costate(lambda, gx, gz, curNrm);
+        grad(gx, gz, curNrm, gradient);
         System.arraycopy(ux, 0, uPrevX, 0, n);
         System.arraycopy(uz, 0, uPrevZ, 0, n);
         rhoRel = RHO0;
@@ -299,21 +368,28 @@ public final class CostateDualSolver {
 
             if (stopOnRay) {
                 SolveClock.charge(SolveClock.DUAL, 2L * n * m);
-                boolean ray = recedes(lambda);
+                boolean ray = recedesFromCostate(lambda, cx, cz, gx, gz);
                 if (!ray && it > 0) {
                     for (int j = 0; j < m; j++) rayDir[j] = lambda[j] - prevLambda[j];
-                    ray = recedes(rayDir);
+                    ray = recedesFromCostate(rayDir, prevGx, prevGz, gx, gz);
                 }
                 if (ray) {
                     lastIters = it;
                     return null;
                 }
                 System.arraycopy(lambda, 0, prevLambda, 0, m);
+                System.arraycopy(gx, 0, prevGx, 0, n);
+                System.arraycopy(gz, 0, prevGz, 0, n);
             }
 
             int nf = 0;
             for (int j = 0; j < m; j++) {
-                if (eq[j] || lambda[j] > 0.0 || gradient[j] < 0.0) freeIdx[nf++] = j;
+                if (eq[j] || lambda[j] > 0.0 || gradient[j] < 0.0) {
+                    freeSlot[j] = nf;
+                    freeIdx[nf++] = j;
+                } else {
+                    freeSlot[j] = -1;
+                }
             }
 
             double newPhi = newtonStep(phi, nf);
@@ -349,7 +425,7 @@ public final class CostateDualSolver {
         if (nf == 0) return phi;
         buildHessian(nf);
         double maxDiag = 0.0;
-        for (int a = 0; a < nf; a++) maxDiag = Math.max(maxDiag, H[a][a]);
+        for (int a = 0; a < nf; a++) maxDiag = Math.max(maxDiag, hFlat[a * nf + a]);
         if (maxDiag <= 0.0) return phi; // no positive curvature anywhere -> defer to the gradient step
 
         for (int retry = 0; retry < 8; retry++) {
@@ -367,7 +443,7 @@ public final class CostateDualSolver {
                 double t = 1.0;
                 for (int ls = 0; ls < 22; ls++) {
                     for (int j = 0; j < m; j++) cand[j] = project(lambda[j] + t * dir[j], eq[j]);
-                    double cphi = costate(cand, ngx, ngz);
+                    double cphi = costate(cand, ngx, ngz, candNrm);
                     if (cphi <= phi + GAMMA * t * dphi) {
                         // accepted: shrink damping if it took a full step (trust Newton more next time)
                         rhoRel = (t == 1.0) ? Math.max(rhoRel * 0.5, RHO_MIN) : Math.min(rhoRel * 2.0, RHO_MAX);
@@ -417,7 +493,7 @@ public final class CostateDualSolver {
     /** D at the projected-gradient path point {@code P(λ − step·∇D)}, into {@code cand}/{@code ngx,ngz}. */
     private double pathValue(double s) {
         for (int j = 0; j < m; j++) cand[j] = project(lambda[j] - s * gradient[j], eq[j]);
-        return costate(cand, ngx, ngz);
+        return costate(cand, ngx, ngz, candNrm);
     }
 
     /** Adopt {@code cand}/{@code ngx,ngz} (a Newton candidate) as the new iterate and refresh the gradient. */
@@ -425,14 +501,15 @@ public final class CostateDualSolver {
         System.arraycopy(cand, 0, lambda, 0, m);
         System.arraycopy(ngx, 0, gx, 0, n);
         System.arraycopy(ngz, 0, gz, 0, n);
-        grad(gx, gz, gradient);
+        System.arraycopy(candNrm, 0, curNrm, 0, n);
+        grad(gx, gz, curNrm, gradient);
     }
 
     /** Adopt the projected-gradient path point at step {@code s} as the new iterate and refresh everything. */
     private void commitPath(double s) {
         for (int j = 0; j < m; j++) lambda[j] = project(lambda[j] - s * gradient[j], eq[j]);
-        costate(lambda, gx, gz);
-        grad(gx, gz, gradient);
+        costate(lambda, gx, gz, curNrm);
+        grad(gx, gz, curNrm, gradient);
     }
 
     // ---- math ---------------------------------------------------------------------------------------
@@ -450,6 +527,32 @@ public final class CostateDualSolver {
         return h;
     }
 
+    private boolean recedesFromCostate(double[] d, double[] refX, double[] refZ, double[] curX, double[] curZ) {
+        double sum = 0.0;
+        double f = 0.0;
+        for (int j = 0; j < m; j++) {
+            double dj = d[j];
+            if (dj < 0.0 && !eq[j]) return false;
+            sum += Math.abs(dj);
+            f += dj * bPrime[j];
+        }
+        if (sum == 0.0) return false;
+        double normSum = 0.0;
+        double scale = 0.0;
+        for (int t = 0; t < n; t++) {
+            double dx = refX[t] - curX[t];
+            double dz = refZ[t] - curZ[t];
+            double mt = mMag[t];
+            normSum += mt * StrictMath.sqrt(dx * dx + dz * dz);
+            scale += mt * (Math.abs(refX[t]) + Math.abs(curX[t]) + Math.abs(refZ[t]) + Math.abs(curZ[t]));
+        }
+        double approx = f + normSum;
+        double thresh = -rayViolation * sum;
+        double tol = 1.0e-11 * (scale + Math.abs(f) + sum + 1.0);
+        if (Math.abs(approx - thresh) <= tol) return recedes(d);
+        return approx < thresh;
+    }
+
     private boolean recedes(double[] d) {
         double sum = 0.0;
         double f = 0.0;
@@ -465,17 +568,20 @@ public final class CostateDualSolver {
         for (int j = 0; j < m; j++) {
             double dj = d[j];
             if (dj == 0.0) continue;
+            int first = firstCoupled[j];
+            int last = lastCoupled[j];
+            if (last < first) continue;
             if (axis[j] == 0) {
                 double[] cj = coef[j];
-                for (int t = 0; t < n; t++) ngx[t] += dj * cj[t];
+                for (int t = first; t <= last; t++) ngx[t] += dj * cj[t];
             } else if (axis[j] == 1) {
                 double[] cj = coef[j];
-                for (int t = 0; t < n; t++) ngz[t] += dj * cj[t];
+                for (int t = first; t <= last; t++) ngz[t] += dj * cj[t];
             } else {
                 double[] cxj = coefX[j];
                 double[] czj = coefZ[j];
-                if (cxj != null) for (int t = 0; t < n; t++) ngx[t] += dj * cxj[t];
-                if (czj != null) for (int t = 0; t < n; t++) ngz[t] += dj * czj[t];
+                if (cxj != null) for (int t = first; t <= last; t++) ngx[t] += dj * cxj[t];
+                if (czj != null) for (int t = first; t <= last; t++) ngz[t] += dj * czj[t];
             }
         }
         for (int t = 0; t < n; t++) f += mMag[t] * StrictMath.sqrt(ngx[t] * ngx[t] + ngz[t] * ngz[t]);
@@ -483,53 +589,72 @@ public final class CostateDualSolver {
     }
 
     /** D(λ) = Σ_t m_t·sqrt(‖g_t‖^2+eps) + Σ_j λ_j b'_j, filling {@code outX,outZ} with the costates g_t. */
-    private double costate(double[] lam, double[] outX, double[] outZ) {
+    private double costate(double[] lam, double[] outX, double[] outZ, double[] outNrm) {
         System.arraycopy(cx, 0, outX, 0, n);
         System.arraycopy(cz, 0, outZ, 0, n);
         for (int j = 0; j < m; j++) {
             double lj = lam[j];
             if (lj == 0.0) continue;
+            int first = firstCoupled[j];
+            int last = lastCoupled[j];
+            if (last < first) continue;
             if (axis[j] == 0) {
                 double[] cj = coef[j];
-                for (int t = 0; t < n; t++) outX[t] -= lj * cj[t];
+                for (int t = first; t <= last; t++) outX[t] -= lj * cj[t];
             } else if (axis[j] == 1) {
                 double[] cj = coef[j];
-                for (int t = 0; t < n; t++) outZ[t] -= lj * cj[t];
+                for (int t = first; t <= last; t++) outZ[t] -= lj * cj[t];
             } else {
                 double[] cxj = coefX[j];
                 double[] czj = coefZ[j];
-                if (cxj != null) for (int t = 0; t < n; t++) outX[t] -= lj * cxj[t];
-                if (czj != null) for (int t = 0; t < n; t++) outZ[t] -= lj * czj[t];
+                if (cxj != null) for (int t = first; t <= last; t++) outX[t] -= lj * cxj[t];
+                if (czj != null) for (int t = first; t <= last; t++) outZ[t] -= lj * czj[t];
             }
         }
         double d = 0.0;
-        for (int t = 0; t < n; t++) d += mMag[t] * StrictMath.sqrt(outX[t] * outX[t] + outZ[t] * outZ[t] + EPS2);
+        for (int t = 0; t < n; t++) {
+            double nrm = StrictMath.sqrt(outX[t] * outX[t] + outZ[t] * outZ[t] + EPS2);
+            outNrm[t] = nrm;
+            d += mMag[t] * nrm;
+        }
         for (int j = 0; j < m; j++) d += lam[j] * bPrime[j];
         if (freeP0 != null) d += freeP0.support(hAxis(lam, 0), 0) + freeP0.support(hAxis(lam, 1), 1);
         return d;
     }
 
     /** grad_j = b'_j − A_j·u*, with u*_t = m_t·g_t/‖g_t‖ (the recovered constraint slack, negated). */
-    private void grad(double[] gX, double[] gZ, double[] out) {
+    private void grad(double[] gX, double[] gZ, double[] nrmArr, double[] out) {
         for (int t = 0; t < n; t++) {
-            double nrm = StrictMath.sqrt(gX[t] * gX[t] + gZ[t] * gZ[t] + EPS2);
-            double w = mMag[t] / nrm;
+            double w = mMag[t] / nrmArr[t];
+            wOverNrm[t] = w;
             ux[t] = w * gX[t];
             uz[t] = w * gZ[t];
         }
         for (int j = 0; j < m; j++) {
             if (axis[j] < 2) {
-                double[] cj = coef[j];
-                double[] u = (axis[j] == 0) ? ux : uz;
-                double dot = 0.0;
-                for (int t = 0; t < n; t++) dot += cj[t] * u[t];
-                out[j] = bPrime[j] - dot;
+                int rp = repWall[j];
+                if (rp >= 0) {
+                    double prev = wallDot[rp];
+                    double dot = repSign[j] > 0 ? prev : (prev == 0.0 ? 0.0 : -prev);
+                    wallDot[j] = dot;
+                    out[j] = bPrime[j] - dot;
+                } else {
+                    double[] cj = coef[j];
+                    double[] u = (axis[j] == 0) ? ux : uz;
+                    double dot = 0.0;
+                    int last = lastCoupled[j];
+                    for (int t = firstCoupled[j]; t <= last; t++) dot += cj[t] * u[t];
+                    wallDot[j] = dot;
+                    out[j] = bPrime[j] - dot;
+                }
             } else {
                 double[] cxj = coefX[j];
                 double[] czj = coefZ[j];
                 double dot = 0.0;
-                if (cxj != null) for (int t = 0; t < n; t++) dot += cxj[t] * ux[t];
-                if (czj != null) for (int t = 0; t < n; t++) dot += czj[t] * uz[t];
+                int first = firstCoupled[j];
+                int last = lastCoupled[j];
+                if (cxj != null) for (int t = first; t <= last; t++) dot += cxj[t] * ux[t];
+                if (czj != null) for (int t = first; t <= last; t++) dot += czj[t] * uz[t];
                 out[j] = bPrime[j] - dot;
             }
         }
@@ -554,43 +679,75 @@ public final class CostateDualSolver {
             curvZ = freeP0.curvature(hAxis(lambda, 1), 1);
         }
         for (int t = 0; t < n; t++) {
-            double gxx = gx[t], gzz = gz[t];
-            double nrm = StrictMath.sqrt(gxx * gxx + gzz * gzz + EPS2);
-            wOverNrm[t] = mMag[t] / nrm;
-            gxHat[t] = gxx / nrm;
-            gzHat[t] = gzz / nrm;
+            double nrm = curNrm[t];
+            double gxh = gx[t] / nrm;
+            double gzh = gz[t] / nrm;
+            gxHat[t] = gxh;
+            gzHat[t] = gzh;
+            dXX[t] = 1.0 - gxh * gxh;
+            dZZ[t] = 1.0 - gzh * gzh;
+            dXZ[t] = 0.0 - gxh * gzh;
         }
         for (int a = 0; a < nf; a++) {
             int i = freeIdx[a];
+            int rowOff = a * nf;
+            int ri = repWall[i];
+            int a0 = ri >= 0 ? freeSlot[ri] : -1;
+            if (a0 >= 0) {
+                int sgn = repSign[i];
+                int a0Off = a0 * nf;
+                if (sgn > 0) {
+                    System.arraycopy(hFlat, a0Off, hFlat, rowOff, a0 + 1);
+                    for (int b = a0 + 1; b < a; b++) hFlat[rowOff + b] = hFlat[b * nf + a0];
+                } else {
+                    for (int b = 0; b <= a0; b++) {
+                        double v = hFlat[a0Off + b];
+                        hFlat[rowOff + b] = v == 0.0 ? 0.0 : -v;
+                    }
+                    for (int b = a0 + 1; b < a; b++) {
+                        double v = hFlat[b * nf + a0];
+                        hFlat[rowOff + b] = v == 0.0 ? 0.0 : -v;
+                    }
+                }
+                hFlat[rowOff + a] = hFlat[a0Off + a0];
+                continue;
+            }
             int ai = axis[i];
-            for (int b = a; b < nf; b++) {
+            int fi = firstCoupled[i];
+            int li = lastCoupled[i];
+            for (int b = 0; b <= a; b++) {
                 int j = freeIdx[b];
+                int rj = repWall[j];
+                int b0 = rj >= 0 ? freeSlot[rj] : -1;
+                if (b0 >= 0) {
+                    double v = hFlat[rowOff + b0];
+                    hFlat[rowOff + b] = repSign[j] > 0 ? v : (v == 0.0 ? 0.0 : -v);
+                    continue;
+                }
                 int aj = axis[j];
-                int bound = Math.min(lastCoupled[i], lastCoupled[j]) + 1;
+                int start = fi > firstCoupled[j] ? fi : firstCoupled[j];
+                int bound = (li < lastCoupled[j] ? li : lastCoupled[j]) + 1;
                 if (ai < 2 && aj < 2) {
                     double[] ci = coef[i];
                     double[] cj = coef[j];
                     boolean sameAxis = (ai == aj);
-                    double[] hatI = ai == 0 ? gxHat : gzHat;
-                    double[] hatJ = aj == 0 ? gxHat : gzHat;
+                    double[] dArr = sameAxis ? (ai == 0 ? dXX : dZZ) : dXZ;
                     double sum = 0.0;
-                    for (int t = 0; t < bound; t++) {
+                    for (int t = start; t < bound; t++) {
                         double cc = ci[t] * cj[t];
-                        if (cc == 0.0) continue;
-                        sum += wOverNrm[t] * cc * ((sameAxis ? 1.0 : 0.0) - hatI[t] * hatJ[t]);
+                        if (cc != 0.0) sum += wOverNrm[t] * cc * dArr[t];
                     }
                     if (freeP0 != null && sameAxis) {
                         sum += p0coef[i] * p0coef[j] * (ai == 0 ? curvX : curvZ);
                     }
-                    H[a][b] = sum;
-                    H[b][a] = sum;
+                    hFlat[rowOff + b] = sum;
                 } else {
                     double[] cxi = coefX[i];
                     double[] czi = coefZ[i];
                     double[] cxj = coefX[j];
                     double[] czj = coefZ[j];
                     double sum = 0.0;
-                    for (int t = 0; t < bound; t++) {
+                    for (int t = start; t < bound; t++) {
                         double cxit = (cxi != null) ? cxi[t] : 0.0;
                         double czit = (czi != null) ? czi[t] : 0.0;
                         double cxjt = (cxj != null) ? cxj[t] : 0.0;
@@ -606,8 +763,7 @@ public final class CostateDualSolver {
                     if (freeP0 != null) {
                         sum += p0coefX[i] * p0coefX[j] * curvX + p0coefZ[i] * p0coefZ[j] * curvZ;
                     }
-                    H[a][b] = sum;
-                    H[b][a] = sum;
+                    hFlat[rowOff + b] = sum;
                 }
             }
         }
@@ -616,9 +772,9 @@ public final class CostateDualSolver {
     /** Solve {@code (H + damp·I)·step = −grad_free} for the free set via Cholesky. {@code H} is PSD so the
      *  damped matrix is positive definite for {@code damp>0}; returns false only on numerical breakdown. */
     private boolean choleskySolve(int nf, double damp) {
-        if (!SpdCholesky.factor(H, Lwork, nf, damp)) return false;
+        if (!SpdCholesky.factor(hFlat, lFlat, nf, nf, damp)) return false;
         for (int a = 0; a < nf; a++) step[a] = -gradient[freeIdx[a]];
-        SpdCholesky.solveInPlace(Lwork, step, nf);
+        SpdCholesky.solveInPlace(lFlat, nf, step, nf);
         return true;
     }
 }
