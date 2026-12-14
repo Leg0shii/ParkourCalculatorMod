@@ -21,9 +21,15 @@ public final class GateProbe {
     private final double[] tx;
     private final double[] tz;
     private final double[] support;
+    private final double[] baseReach;
+    private final boolean[] hasInput;
+    private final boolean[] hasReach;
     private final double dualValue;
     private final double target;
     private final double firstStep;
+    private final int[] nzTick;
+    private final double[] nzAx;
+    private final double[] nzAz;
 
     public GateProbe(SineTableGeometry geom, ImpulseReach reach, double[] loDeg, double[] hiDeg, double[] gx, double[] gz,
               double[] tx, double[] tz, double[] support, double dualValue, double target, double firstStep) {
@@ -37,9 +43,21 @@ public final class GateProbe {
         this.tx = tx;
         this.tz = tz;
         this.support = support;
+        this.baseReach = new double[n];
+        this.hasInput = new boolean[n];
+        this.hasReach = new boolean[n];
+        for (int t = 0; t < n; t++) {
+            this.hasInput[t] = geom.hasInput(t);
+            boolean hr = reach.of(t, 1.0, 1.0) != 0.0;
+            this.hasReach[t] = hr;
+            this.baseReach[t] = hr ? reach.of(t, tx[t], tz[t]) : 0.0;
+        }
         this.dualValue = dualValue;
         this.target = target;
         this.firstStep = firstStep;
+        this.nzTick = new int[n];
+        this.nzAx = new double[n];
+        this.nzAz = new double[n];
     }
 
     public double valueWith(JumpLinearModel.Wall row, double multiplier) {
@@ -50,24 +68,50 @@ public final class GateProbe {
             double dx = ax != null && t < ax.length ? multiplier * ax[t] : 0.0;
             double dz = az != null && t < az.length ? multiplier * az[t] : 0.0;
             if (dx == 0.0 && dz == 0.0) continue;
-            v += geom.support(t, gx[t] - dx, gz[t] - dz, loDeg[t], hiDeg[t]) - support[t];
-            v += reach.of(t, tx[t] - dx, tz[t] - dz) - reach.of(t, tx[t], tz[t]);
+            if (hasInput[t]) v += geom.support(t, gx[t] - dx, gz[t] - dz, loDeg[t], hiDeg[t]) - support[t];
+            if (hasReach[t]) v += reach.of(t, tx[t] - dx, tz[t] - dz) - baseReach[t];
+        }
+        return v;
+    }
+
+    private double valueWithPrepared(double bPrime, int nzCount, double multiplier) {
+        double v = dualValue + multiplier * bPrime;
+        for (int k = 0; k < nzCount; k++) {
+            int t = nzTick[k];
+            double dx = multiplier * nzAx[k];
+            double dz = multiplier * nzAz[k];
+            if (hasInput[t]) v += geom.support(t, gx[t] - dx, gz[t] - dz, loDeg[t], hiDeg[t]) - support[t];
+            if (hasReach[t]) v += reach.of(t, tx[t] - dx, tz[t] - dz) - baseReach[t];
         }
         return v;
     }
 
     public boolean excludes(JumpLinearModel.Wall row) {
         if (row == null) return false;
+        double[] ax = row.coefX;
+        double[] az = row.coefZ;
+        int nzCount = 0;
+        for (int t = 0; t < n; t++) {
+            if (!hasInput[t] && !hasReach[t]) continue;
+            double x = ax != null && t < ax.length ? ax[t] : 0.0;
+            double z = az != null && t < az.length ? az[t] : 0.0;
+            if (x == 0.0 && z == 0.0) continue;
+            nzTick[nzCount] = t;
+            nzAx[nzCount] = x;
+            nzAz[nzCount] = z;
+            nzCount++;
+        }
+        double bPrime = row.bPrime;
         double a = 0.0;
         double fa = dualValue;
         double m = firstStep;
-        double fm = valueWith(row, m);
+        double fm = valueWithPrepared(bPrime, nzCount, m);
         if (fm <= target) return true;
         double b = m;
         double fb = fm;
         if (fm < fa) {
             b = 2.0 * m;
-            fb = valueWith(row, b);
+            fb = valueWithPrepared(bPrime, nzCount, b);
             if (fb <= target) return true;
             int grown = 0;
             while (fb < fm) {
@@ -77,15 +121,15 @@ public final class GateProbe {
                 m = b;
                 fm = fb;
                 b = 2.0 * b;
-                fb = valueWith(row, b);
+                fb = valueWithPrepared(bPrime, nzCount, b);
                 if (fb <= target) return true;
             }
         }
         double c = b - GOLDEN * (b - a);
         double d = a + GOLDEN * (b - a);
-        double fc = valueWith(row, c);
+        double fc = valueWithPrepared(bPrime, nzCount, c);
         if (fc <= target) return true;
-        double fd = valueWith(row, d);
+        double fd = valueWithPrepared(bPrime, nzCount, d);
         if (fd <= target) return true;
         for (int it = 0; it < SECTION_STEPS; it++) {
             if (convexFloor(a, fa, c, fc, d, fd, b, fb) > target) return false;
@@ -96,7 +140,7 @@ public final class GateProbe {
                 d = c;
                 fd = fc;
                 c = b - GOLDEN * (b - a);
-                fc = valueWith(row, c);
+                fc = valueWithPrepared(bPrime, nzCount, c);
                 if (fc <= target) return true;
             } else {
                 a = c;
@@ -104,7 +148,7 @@ public final class GateProbe {
                 c = d;
                 fc = fd;
                 d = a + GOLDEN * (b - a);
-                fd = valueWith(row, d);
+                fd = valueWithPrepared(bPrime, nzCount, d);
                 if (fd <= target) return true;
             }
         }
