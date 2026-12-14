@@ -210,58 +210,15 @@ public final class PathTranslation {
             if (pick == PICK_LO) return Math.min(upper, Math.max(lower, lower + OBJ_BACKOFF));
             return 0.5 * (lower + upper);
         }
-        double bestD = lo;
-        double bestV = evalEnvelope(cM2, cM1, c0, cP1, cP2, lo);
-        double vh = evalEnvelope(cM2, cM1, c0, cP1, cP2, hi);
-        if (vh < bestV) {
-            bestV = vh;
-            bestD = hi;
+        double clo = lo;
+        double chi = hi;
+        for (int it = 0; it < AXIS_TERNARY_ITERS; it++) {
+            double m1 = clo + (chi - clo) / 3.0;
+            double m2 = chi - (chi - clo) / 3.0;
+            if (evalEnvelope(cM2, cM1, c0, cP1, cP2, m1) < evalEnvelope(cM2, cM1, c0, cP1, cP2, m2)) chi = m2;
+            else clo = m1;
         }
-        if (cM1 > Double.NEGATIVE_INFINITY) {
-            if (cP1 > Double.NEGATIVE_INFINITY) {
-                double d = clamp((cM1 - cP1) * 0.5, lo, hi);
-                double v = evalEnvelope(cM2, cM1, c0, cP1, cP2, d);
-                if (v < bestV) { bestV = v; bestD = d; }
-            }
-            if (cP2 > Double.NEGATIVE_INFINITY) {
-                double d = clamp((cM1 - cP2) / 3.0, lo, hi);
-                double v = evalEnvelope(cM2, cM1, c0, cP1, cP2, d);
-                if (v < bestV) { bestV = v; bestD = d; }
-            }
-            double d0 = clamp(cM1 - c0, lo, hi);
-            double v0 = evalEnvelope(cM2, cM1, c0, cP1, cP2, d0);
-            if (v0 < bestV) { bestV = v0; bestD = d0; }
-        }
-        if (cM2 > Double.NEGATIVE_INFINITY) {
-            if (cP1 > Double.NEGATIVE_INFINITY) {
-                double d = clamp((cM2 - cP1) / 3.0, lo, hi);
-                double v = evalEnvelope(cM2, cM1, c0, cP1, cP2, d);
-                if (v < bestV) { bestV = v; bestD = d; }
-            }
-            if (cP2 > Double.NEGATIVE_INFINITY) {
-                double d = clamp((cM2 - cP2) * 0.25, lo, hi);
-                double v = evalEnvelope(cM2, cM1, c0, cP1, cP2, d);
-                if (v < bestV) { bestV = v; bestD = d; }
-            }
-            double d0 = clamp((cM2 - c0) * 0.5, lo, hi);
-            double v0 = evalEnvelope(cM2, cM1, c0, cP1, cP2, d0);
-            if (v0 < bestV) { bestV = v0; bestD = d0; }
-        }
-        if (cP1 > Double.NEGATIVE_INFINITY) {
-            double d0 = clamp(c0 - cP1, lo, hi);
-            double v0 = evalEnvelope(cM2, cM1, c0, cP1, cP2, d0);
-            if (v0 < bestV) { bestV = v0; bestD = d0; }
-        }
-        if (cP2 > Double.NEGATIVE_INFINITY) {
-            double d0 = clamp((c0 - cP2) * 0.5, lo, hi);
-            double v0 = evalEnvelope(cM2, cM1, c0, cP1, cP2, d0);
-            if (v0 < bestV) { bestV = v0; bestD = d0; }
-        }
-        return bestD;
-    }
-
-    private static double clamp(double d, double lo, double hi) {
-        return d < lo ? lo : (d > hi ? hi : d);
+        return 0.5 * (clo + chi);
     }
 
     static void solveAxis(double[] a, double[] b, int cnt, double lo, double hi, int pick, double[] out) {
