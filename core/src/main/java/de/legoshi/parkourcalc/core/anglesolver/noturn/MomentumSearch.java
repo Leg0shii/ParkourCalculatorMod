@@ -183,6 +183,9 @@ public final class MomentumSearch {
     private Cut[] cuts;
     private int cutCount;
     private double[] need;
+    private double[] needEps;
+    private double[][] cutXAt;
+    private double[][] cutYAt;
     private double[][][][] forward;
     private double[][] maxAir;
     private volatile boolean abort;
@@ -387,7 +390,22 @@ public final class MomentumSearch {
         suffixLimit = Math.max(1000L, Math.min(settings.maxSuffixes, room / (24L * cutCount + 112L + last)));
         finalsLimit = Math.max(1000L, Math.min(settings.maxFinals, room / (8L * cutCount + 16L)));
         need = new double[cutCount];
-        for (int c = 0; c < cutCount; c++) need[c] = -cuts[c].base - keep;
+        needEps = new double[cutCount];
+        for (int c = 0; c < cutCount; c++) {
+            need[c] = -cuts[c].base - keep;
+            needEps[c] = need[c] - EPS;
+        }
+        int totalAt = n * KEYS;
+        cutXAt = new double[totalAt][cutCount];
+        cutYAt = new double[totalAt][cutCount];
+        for (int c = 0; c < cutCount; c++) {
+            double[] cx = cuts[c].x;
+            double[] cy = cuts[c].y;
+            for (int at = 0; at < totalAt; at++) {
+                cutXAt[at][c] = cx[at];
+                cutYAt[at][c] = cy[at];
+            }
+        }
     }
 
     private interface IndexTask {
@@ -403,6 +421,17 @@ public final class MomentumSearch {
     }
 
     private void runWorkers(int count, IndexTask body) {
+        if (count == 1) {
+            try {
+                body.run(0);
+            } catch (OutOfMemoryError ex) {
+                tooLarge = true;
+            } catch (Throwable ex) {
+                abort = true;
+                throw new IllegalStateException(ex);
+            }
+            return;
+        }
         Thread[] workers = new Thread[count];
         final Throwable[] failure = new Throwable[1];
         for (int w = 0; w < count; w++) {
@@ -587,7 +616,7 @@ public final class MomentumSearch {
         final int t0;
         final int t1;
         final int firstEnd;
-        final double[][][][] support;
+        final double[][][][] supByT;
         final List<Suffix>[] sigma;
         final double[][] px;
         final double[][] py;
@@ -597,6 +626,7 @@ public final class MomentumSearch {
         final double[] headBound;
         final int[] combos = new int[n];
         final int[] order;
+        final int[] hintDir;
         final int[] key = new int[1];
         final double[][] head;
         final List<Suffix> out = new ArrayList<>();
@@ -614,7 +644,7 @@ public final class MomentumSearch {
         long solved;
         long passed;
 
-        Walker(int index, int k, double[][][][] support, List<Suffix>[] sigma) {
+        Walker(int index, int k, double[][][][] supByT, List<Suffix>[] sigma) {
             this.k = k;
             this.t0 = bounds[k - 1];
             this.t1 = bounds[k];
@@ -624,7 +654,7 @@ public final class MomentumSearch {
                 while (joins[end]) end++;
             }
             this.firstEnd = end;
-            this.support = support;
+            this.supByT = supByT;
             this.sigma = sigma;
             this.px = new double[t1 - t0 + 1][cutCount];
             this.py = new double[t1 - t0 + 1][cutCount];
@@ -633,6 +663,7 @@ public final class MomentumSearch {
             this.fy = new double[cutCount];
             this.headBound = new double[cutCount];
             this.order = new int[cutCount];
+            this.hintDir = new int[cutCount];
             for (int i = 0; i < cutCount; i++) order[i] = i;
             this.head = new double[cutCount][];
             this.total = new double[cutCount];
@@ -672,33 +703,40 @@ public final class MomentumSearch {
         int advance(int t, int state, int depth, int combo) {
             int next = rules.next(t, state, combo, variant, key);
             if (next < 0) return -1;
-            if (support[0][t + 1 - t0][next] == null) return -1;
+            if (supByT[depth + 1][next] == null) return -1;
             int at = t * KEYS + key[0];
+            double[] cx = cutXAt[at];
+            double[] cy = cutYAt[at];
             double[] x0 = px[depth];
             double[] y0 = py[depth];
             double[] s0 = ps[depth];
             double[] x1 = px[depth + 1];
             double[] y1 = py[depth + 1];
             double[] s1 = ps[depth + 1];
-            boolean ends = !joins[t + 1];
-            boolean firstEnds = ends && t + 1 == firstEnd;
-            for (int c = 0; c < cutCount; c++) {
-                double x = x0[c] + cuts[c].x[at];
-                double y = y0[c] + cuts[c].y[at];
-                if (!ends) {
-                    x1[c] = x;
-                    y1[c] = y;
+            int cc = cutCount;
+            if (joins[t + 1]) {
+                for (int c = 0; c < cc; c++) {
+                    x1[c] = x0[c] + cx[c];
+                    y1[c] = y0[c] + cy[c];
                     s1[c] = s0[c];
-                    continue;
                 }
-                x1[c] = 0.0;
-                y1[c] = 0.0;
-                if (firstEnds) {
+            } else if (t + 1 == firstEnd) {
+                for (int c = 0; c < cc; c++) {
+                    double x = x0[c] + cx[c];
+                    double y = y0[c] + cy[c];
+                    x1[c] = 0.0;
+                    y1[c] = 0.0;
                     fx[c] = x;
                     fy[c] = y;
                     headBound[c] = joined(head[c], x, y) * SEC;
                     s1[c] = s0[c];
-                } else {
+                }
+            } else {
+                for (int c = 0; c < cc; c++) {
+                    double x = x0[c] + cx[c];
+                    double y = y0[c] + cy[c];
+                    x1[c] = 0.0;
+                    y1[c] = 0.0;
                     s1[c] = s0[c] + len(x, y);
                 }
             }
@@ -716,38 +754,71 @@ public final class MomentumSearch {
         }
 
         boolean alive(int t, int state, int depth, int limit) {
+            double[][] supAt = supByT[depth][state];
+            if (supAt == null) return false;
+            double[] s = ps[depth];
+            double[] nEps = needEps;
+            if (!joins[t]) {
+                for (int i = 0; i < limit; i++) {
+                    int c = order[i];
+                    double[] after = supAt[c];
+                    if (after == null) return false;
+                    if (headBound[c] + s[c] + after[0] < nEps[c]) {
+                        promote(i);
+                        return false;
+                    }
+                }
+                return true;
+            }
             double[] x = px[depth];
             double[] y = py[depth];
-            double[] s = ps[depth];
-            boolean open = t < firstEnd;
-            boolean runs = joins[t];
-            for (int i = 0; i < limit; i++) {
-                int c = order[i];
-                double[] after = support[c][t - t0][state];
-                if (after == null) return false;
-                double value;
-                if (!runs) {
-                    value = headBound[c] + s[c] + after[0];
-                } else {
+            if (t < firstEnd) {
+                for (int i = 0; i < limit; i++) {
+                    int c = order[i];
+                    double[] after = supAt[c];
+                    if (after == null) return false;
                     double[] before = head[c];
                     double xc = x[c];
                     double yc = y[c];
-                    double best = Double.NEGATIVE_INFINITY;
-                    if (open) {
-                        for (int d = 0; d < DIRS; d++) {
-                            double v = before[d] + xc * DX[d] + yc * DY[d] + after[d];
-                            if (v > best) best = v;
+                    double needC = nEps[c];
+                    int hd = hintDir[c];
+                    if ((before[hd] + xc * DX[hd] + yc * DY[hd] + after[hd]) * SEC >= needC) continue;
+                    boolean ok = false;
+                    for (int d = 0; d < DIRS; d++) {
+                        double v = before[d] + xc * DX[d] + yc * DY[d] + after[d];
+                        if (v * SEC >= needC) {
+                            hintDir[c] = d;
+                            ok = true;
+                            break;
                         }
-                        value = best * SEC;
-                    } else {
-                        for (int d = 0; d < DIRS; d++) {
-                            double v = xc * DX[d] + yc * DY[d] + after[d];
-                            if (v > best) best = v;
-                        }
-                        value = headBound[c] + s[c] + best * SEC;
+                    }
+                    if (!ok) {
+                        promote(i);
+                        return false;
                     }
                 }
-                if (value < need[c] - EPS) {
+                return true;
+            }
+            for (int i = 0; i < limit; i++) {
+                int c = order[i];
+                double[] after = supAt[c];
+                if (after == null) return false;
+                double xc = x[c];
+                double yc = y[c];
+                double base = headBound[c] + s[c];
+                double needC = nEps[c];
+                int hd = hintDir[c];
+                if (base + (xc * DX[hd] + yc * DY[hd] + after[hd]) * SEC >= needC) continue;
+                boolean ok = false;
+                for (int d = 0; d < DIRS; d++) {
+                    double v = xc * DX[d] + yc * DY[d] + after[d];
+                    if (base + v * SEC >= needC) {
+                        hintDir[c] = d;
+                        ok = true;
+                        break;
+                    }
+                }
+                if (!ok) {
                     promote(i);
                     return false;
                 }
@@ -815,47 +886,71 @@ public final class MomentumSearch {
             List<Suffix> list = sigma[state];
             if (list == null) return;
             boolean open = t1 < firstEnd;
+            double[] nEps = needEps;
             for (Suffix suffix : list) {
                 if (abort || taskAbort) return;
                 boolean dead = false;
+                double[] svx = suffix.vx;
+                double[] svy = suffix.vy;
+                double[] svs = suffix.vs;
+                int sEnd = suffix.end;
                 for (int i = 0; i < cutCount; i++) {
                     int c = order[i];
-                    double sx = x[c] + suffix.vx[c];
-                    double sy = y[c] + suffix.vy[c];
-                    double value;
-                    if (open) value = joined(head[c], sx, sy) * SEC + suffix.vs[c];
-                    else value = headBound[c] + s[c] + len(sx, sy) + suffix.vs[c];
-                    if (value + maxAir[c][suffix.end] < need[c] - EPS) {
-                        dead = true;
-                        promote(i);
-                        break;
+                    double sx = x[c] + svx[c];
+                    double sy = y[c] + svy[c];
+                    double tail = svs[c] + maxAir[c][sEnd];
+                    double needC = nEps[c];
+                    if (open) {
+                        double[] before = head[c];
+                        int hd = hintDir[c];
+                        if ((before[hd] + sx * DX[hd] + sy * DY[hd]) * SEC + tail >= needC) continue;
+                        boolean ok = false;
+                        for (int d = 0; d < DIRS; d++) {
+                            double v = before[d] + sx * DX[d] + sy * DY[d];
+                            if (v * SEC + tail >= needC) {
+                                hintDir[c] = d;
+                                ok = true;
+                                break;
+                            }
+                        }
+                        if (!ok) {
+                            dead = true;
+                            promote(i);
+                            break;
+                        }
+                    } else {
+                        if (headBound[c] + s[c] + len(sx, sy) + tail < needC) {
+                            dead = true;
+                            promote(i);
+                            break;
+                        }
                     }
                 }
                 if (dead) continue;
                 if (k == 1) {
                     for (int c = 0; c < cutCount; c++) {
-                        total[c] = s[c] + len(x[c] + suffix.vx[c], y[c] + suffix.vy[c]) + suffix.vs[c];
+                        total[c] = s[c] + len(x[c] + svx[c], y[c] + svy[c]) + svs[c];
                     }
                     for (int t = t1; t < last; t++) combos[t] = suffix.combos[t - t1];
-                    finish(suffix.end);
+                    finish(sEnd);
                 } else {
                     Suffix made = new Suffix();
                     made.start = startState;
-                    made.end = suffix.end;
+                    made.end = sEnd;
                     made.vx = new double[cutCount];
                     made.vy = new double[cutCount];
                     made.vs = new double[cutCount];
                     for (int c = 0; c < cutCount; c++) {
-                        double sx = x[c] + suffix.vx[c];
-                        double sy = y[c] + suffix.vy[c];
+                        double sx = x[c] + svx[c];
+                        double sy = y[c] + svy[c];
                         if (open) {
                             made.vx[c] = sx;
                             made.vy[c] = sy;
-                            made.vs[c] = suffix.vs[c];
+                            made.vs[c] = svs[c];
                         } else {
                             made.vx[c] = fx[c];
                             made.vy[c] = fy[c];
-                            made.vs[c] = s[c] + len(sx, sy) + suffix.vs[c];
+                            made.vs[c] = s[c] + len(sx, sy) + svs[c];
                         }
                     }
                     made.combos = new byte[last - t0];
@@ -989,7 +1084,9 @@ public final class MomentumSearch {
             for (int t = last; t < n; t++) {
                 state = rules.next(t, state, combos[t], variant, key);
                 int at = t * KEYS + key[0];
-                for (int c = 0; c < cutCount; c++) air[c][f] += len(cuts[c].x[at], cuts[c].y[at]);
+                double[] cx = cutXAt[at];
+                double[] cy = cutYAt[at];
+                for (int c = 0; c < cutCount; c++) air[c][f] += len(cx[c], cy[c]);
             }
         }
         Integer[] order = new Integer[count];
@@ -1011,14 +1108,24 @@ public final class MomentumSearch {
     private List<Suffix>[] level(int k, List<Suffix>[] sigma) {
         final double[][][][] support = completions(k, sigma);
         int t0 = bounds[k - 1];
+        int length = bounds[k] - t0;
+        final double[][][][] supByT = new double[length + 1][states][][];
+        for (int dt = 0; dt <= length; dt++) {
+            for (int st = 0; st < states; st++) {
+                if (support[0][dt][st] == null) continue;
+                double[][] row = new double[cutCount][];
+                for (int c = 0; c < cutCount; c++) row[c] = support[c][dt][st];
+                supByT[dt][st] = row;
+            }
+        }
         final List<int[]> tasks = new ArrayList<>();
         for (int st = 0; st < states; st++) {
-            if (!reach[t0][st] || forward[k - 1][0][st] == null || support[0][0][st] == null) continue;
+            if (!reach[t0][st] || forward[k - 1][0][st] == null || supByT[0][st] == null) continue;
             for (int first : rules.alphabet) for (int second : rules.alphabet) tasks.add(new int[]{st, first, second});
         }
         Collections.shuffle(tasks, new Random(5));
         final Walker[] walkers = new Walker[threads];
-        for (int i = 0; i < threads; i++) walkers[i] = new Walker(i, k, support, sigma);
+        for (int i = 0; i < threads; i++) walkers[i] = new Walker(i, k, supByT, sigma);
         final AtomicInteger next = new AtomicInteger();
         runWorkers(threads, worker -> {
             Walker walker = walkers[worker];
