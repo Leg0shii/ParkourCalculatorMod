@@ -6,6 +6,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
@@ -18,6 +24,27 @@ public final class LatticePolish {
     private static final double[] BACK_OFF = {1.0e-6, 4.0e-6, 1.6e-5};
     private static final double FULL_TURN = 360.0;
     private static final double MAX_FACING = 720.0;
+
+    private static volatile ExecutorService subPool;
+
+    static ExecutorService subPool() {
+        ExecutorService p = subPool;
+        if (p != null) return p;
+        synchronized (LatticePolish.class) {
+            if (subPool == null) {
+                int threads = Math.max(1, Math.min(SolveClock.WORKERS, Runtime.getRuntime().availableProcessors()));
+                subPool = Executors.newFixedThreadPool(threads, new ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "pkc-lattice-polish");
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+            }
+            return subPool;
+        }
+    }
 
     public static final class Config {
         public int maxVars = 160;
@@ -177,7 +204,8 @@ public final class LatticePolish {
                 return expired(deadlineNanos, cancel);
             }
         });
-        model.build(yaws, startX, startZ);
+        TrigRowModel.Eval baseEval = model.evalAt(yaws, startX, startZ);
+        model.build(yaws, startX, startZ, baseEval);
         PriorityQueue<Hop> queue = new PriorityQueue<>(new Comparator<Hop>() {
             @Override
             public int compare(Hop u, Hop w) {
@@ -197,8 +225,8 @@ public final class LatticePolish {
             Hop hop = queue.poll();
             model.forcedX = hop.zeroX;
             model.forcedZ = hop.zeroZ;
-            model.build(yaws, startX, startZ);
-            double[] z = model.pointOf(model.effective(yaws, startX, startZ));
+            model.build(yaws, startX, startZ, baseEval);
+            double[] z = model.pointOf(model.effectiveFromGf(baseEval.gf));
             double[] mu = new double[model.rowCount];
             boolean solved = model.solve(z, mu, OUTER_ROUNDS, false, work);
             if (SolverTrace.on()) SolverTrace.log("POLISH", "repair pattern %s %s", hop.label(), solved ? "solved" : "miss");
@@ -299,7 +327,8 @@ public final class LatticePolish {
         TrigRowModel joint = new TrigRowModel(exact, spec);
         if (joint.vars > cfg.maxVars) return null;
         double sign = spec.objective.sense == Objective.Sense.MAX ? -1.0 : 1.0;
-        double asIs = verified(exact, spec, joint, yaws, startX, startZ);
+        TrigRowModel.Eval initEval = joint.evalAt(yaws, startX, startZ);
+        double asIs = verifiedEval(spec, joint, initEval, startX, startZ);
         boolean asIsWins = !Double.isNaN(toBeat) && !Double.isNaN(asIs) && sign * asIs < sign * toBeat;
         double incumbent = Double.isNaN(asIs) || (!Double.isNaN(toBeat) && !asIsWins) ? toBeat : asIs;
         if (Double.isNaN(incumbent)) return null;
@@ -310,12 +339,12 @@ public final class LatticePolish {
             if (joint.ticksInVar[v] > 1) heavy.add(v);
         }
 
-        joint.build(yaws, startX, startZ);
-        joint.calibrate(yaws, startX, startZ);
+        joint.build(yaws, startX, startZ, initEval);
+        joint.calibrate(yaws, startX, startZ, initEval);
         if (joint.onWrap) {
             return asIsWins ? new Result(yaws, startX, startZ, asIs, Double.NaN, 0, startYaw) : null;
         }
-        double[] z = joint.pointOf(joint.effective(yaws, startX, startZ));
+        double[] z = joint.pointOf(joint.effectiveFromGf(initEval.gf));
         double[] mu = new double[joint.rowCount];
         double[] centreYaws = yaws;
         double centreX = startX;
@@ -342,13 +371,86 @@ public final class LatticePolish {
 
         List<Sub> subs = new ArrayList<>();
         List<double[]> combos = heavyCombos(joint, heavy, centreYaws, yaws, cfg.heavyCombos);
-        for (double[] combo : combos) {
-            if (work.left < 0 || expired(deadlineNanos, cancel)) break;
-            Sub sub = subproblem(joint, heavy, combo, centreX, centreZ, yaws, startX, startZ, warm, work);
-            if (sub != null) subs.add(sub);
-            if (SolverTrace.on()) {
-                SolverTrace.log("POLISH", "tied step %d smooth=%s", subs.size(),
-                        sub == null ? "none" : String.format(java.util.Locale.ROOT, "%.9f", sign * sub.value));
+        SolveClock parentClock = SolveClock.current();
+        int workers = parentClock != null ? parentClock.workers() : Runtime.getRuntime().availableProcessors();
+        boolean parallel = combos.size() >= 2 && workers > 1;
+        if (!parallel) {
+            for (double[] combo : combos) {
+                if (work.left < 0 || expired(deadlineNanos, cancel)) break;
+                Sub sub = subproblem(joint, heavy, combo, centreX, centreZ, yaws, startX, startZ, warm, work);
+                if (sub != null) subs.add(sub);
+                if (SolverTrace.on()) {
+                    SolverTrace.log("POLISH", "tied step %d smooth=%s", subs.size(),
+                            sub == null ? "none" : String.format(java.util.Locale.ROOT, "%.9f", sign * sub.value));
+                }
+            }
+        } else {
+            ExecutorService pool = subPool();
+            int waveCap = Math.min(SolveClock.WORKERS, workers);
+            final double fCentreX = centreX;
+            final double fCentreZ = centreZ;
+            final double[] fWarm = warm;
+            for (int base = 0; base < combos.size(); base += waveCap) {
+                if (work.left < 0 || expired(deadlineNanos, cancel)) break;
+                int wave = Math.min(waveCap, combos.size() - base);
+                long waveBudget = work.left;
+                SolveClock[] childClocks = parentClock != null ? new SolveClock[wave] : null;
+                List<Callable<Object[]>> tasks = new ArrayList<>(wave);
+                for (int k = 0; k < wave; k++) {
+                    final double[] combo = combos.get(base + k);
+                    final AtomicBoolean childToken = new AtomicBoolean(false);
+                    final SolveClock childClock = parentClock != null ? parentClock.fork(childToken, deadlineNanos) : null;
+                    if (childClocks != null) childClocks[k] = childClock;
+                    final long taskBudget = waveBudget;
+                    tasks.add(new Callable<Object[]>() {
+                        @Override
+                        public Object[] call() {
+                            SolveClock prev = childClock != null ? childClock.enter() : null;
+                            try {
+                                TrigRowModel.Work childWork = new TrigRowModel.Work(taskBudget, new BooleanSupplier() {
+                                    @Override
+                                    public boolean getAsBoolean() {
+                                        if (childToken.get()) return true;
+                                        return expired(deadlineNanos, cancel);
+                                    }
+                                });
+                                Sub sub = subproblem(joint, heavy, combo, fCentreX, fCentreZ, yaws, startX, startZ,
+                                        fWarm, childWork);
+                                long spent = taskBudget - Math.max(0L, childWork.left);
+                                return new Object[]{sub, Long.valueOf(spent)};
+                            } finally {
+                                if (childClock != null) SolveClock.restore(prev);
+                            }
+                        }
+                    });
+                }
+                List<Future<Object[]>> futures;
+                try {
+                    futures = pool.invokeAll(tasks);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (parentClock != null) parentClock.join(childClocks);
+                for (int k = 0; k < wave; k++) {
+                    Object[] out;
+                    try {
+                        out = futures.get(k).get();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    } catch (ExecutionException e) {
+                        continue;
+                    }
+                    work.left -= ((Long) out[1]).longValue();
+                    Sub sub = (Sub) out[0];
+                    if (sub != null) subs.add(sub);
+                    if (SolverTrace.on()) {
+                        SolverTrace.log("POLISH", "tied step %d smooth=%s", subs.size(),
+                                sub == null ? "none" : String.format(java.util.Locale.ROOT, "%.9f", sign * sub.value));
+                    }
+                    if (work.left < 0 || expired(deadlineNanos, cancel)) break;
+                }
             }
         }
         subs.sort(new Comparator<Sub>() {
@@ -376,12 +478,16 @@ public final class LatticePolish {
                 Sub eased = backedOff(sub, BACK_OFF[rung], work);
                 if (eased == null) break;
                 r = LatticeClosure.run(eased.model, eased.z, eased.mu, eased.yaws, closure, deadlineNanos);
-                if (r != null) r = LatticeClosure.refine(sub.model, sub.z, sub.mu, r, closure, deadlineNanos);
+                if (r != null) {
+                    sub.model.backOff(0.0);
+                    r = LatticeClosure.refine(sub.model, sub.z, sub.mu, r, closure, deadlineNanos);
+                }
                 if (SolverTrace.on()) {
                     SolverTrace.log("POLISH", "search %d backed off %.1e smooth=%.9f exact=%s", ran + 1, BACK_OFF[rung],
                             sign * eased.value, r == null ? "none" : String.format(java.util.Locale.ROOT, "%.9f", r.objective));
                 }
             }
+            if (sub.model.backedOff != 0.0) sub.model.backOff(0.0);
             ran++;
             if (SolverTrace.on()) {
                 SolverTrace.log("POLISH", "search %d smooth=%.9f exact=%s", ran, sign * sub.value,
@@ -403,15 +509,16 @@ public final class LatticePolish {
 
     private static double verified(ExactJumpModel exact, JumpSpec spec, TrigRowModel shape,
                                    double[] yaws, double x, double z) {
+        return verifiedEval(spec, shape, shape.evalAt(yaws, x, z), x, z);
+    }
+
+    private static double verifiedEval(JumpSpec spec, TrigRowModel shape, TrigRowModel.Eval ev, double x, double z) {
         if (shape.freeStart) {
             StartBox box = shape.box;
             if (x < box.pxLo || x > box.pxHi || z < box.pzLo || z > box.pzHi) return Double.NaN;
         }
-        JumpPhysicsInputs at = shape.scenario.pinnedAt(x, z);
-        double[] gf = at.toGameFacings(yaws);
-        ForwardPath path = exact.forward(at, gf);
-        if (JumpConstraintCompiler.compile(spec).maxViolation(gf, path) > 0.0) return Double.NaN;
-        return spec.objective.evaluate(path);
+        if (JumpConstraintCompiler.compile(spec).maxViolation(ev.gf, ev.path) > 0.0) return Double.NaN;
+        return spec.objective.evaluate(ev.path);
     }
 
     private static List<double[]> heavyCombos(TrigRowModel shape, List<Integer> heavy, double[] centreYaws,
@@ -481,17 +588,23 @@ public final class LatticePolish {
         double[] yaws = target;
         double x = targetX;
         double zStart = targetZ;
-        if (!joint.sameStoppedAxes(yaws, x, zStart)) {
+        TrigRowModel.Eval ev = joint.evalAt(yaws, x, zStart);
+        if (!joint.sameStoppedAxes(ev)) {
             double reached = -1.0;
             double lo = 0.0;
             double hi = 1.0;
+            TrigRowModel.Eval bestEv = null;
+            double[] bestY = null;
             for (int i = 0; i <= PATTERN_BISECTIONS; i++) {
                 double share = i == 0 ? 0.0 : 0.5 * (lo + hi);
                 double[] y = between(model, incumbent, target, share);
                 double bx = incumbentX + share * (targetX - incumbentX);
                 double bz = incumbentZ + share * (targetZ - incumbentZ);
-                if (joint.sameStoppedAxes(y, bx, bz)) {
+                TrigRowModel.Eval candEv = joint.evalAt(y, bx, bz);
+                if (joint.sameStoppedAxes(candEv)) {
                     reached = share;
+                    bestEv = candEv;
+                    bestY = y;
                     lo = share;
                 } else if (i == 0) {
                     return null;
@@ -499,14 +612,15 @@ public final class LatticePolish {
                     hi = share;
                 }
             }
-            yaws = between(model, incumbent, target, reached);
+            yaws = bestY;
             x = incumbentX + reached * (targetX - incumbentX);
             zStart = incumbentZ + reached * (targetZ - incumbentZ);
+            ev = bestEv;
         }
-        model.build(yaws, x, zStart);
-        model.calibrate(yaws, x, zStart);
+        model.build(yaws, x, zStart, ev);
+        model.calibrate(yaws, x, zStart, ev);
         if (model.onWrap) return null;
-        double[] z = model.pointOf(model.effective(yaws, x, zStart));
+        double[] z = model.pointOf(model.effectiveFromGf(ev.gf));
         double[] mu = new double[model.rowCount];
         boolean warmed = warm != null && warm.length == mu.length;
         if (warmed) System.arraycopy(warm, 0, mu, 0, mu.length);
