@@ -95,9 +95,17 @@ public final class CostateDualSolver {
     private final double[] wOverNrm;   // per-tick m_t/‖g_t‖ for the Hessian build
     private final double[] gxHat, gzHat; // per-tick ĝ components for the Hessian build
     private final double[] dXX, dZZ, dXZ;
+    private final double[] rowTmpX, rowTmpZ;
     private final double[] hFlat;
     private final double[] lFlat;
     private final double[] step;       // damped-Newton step on the free set
+    private double[] woodV;
+    private double[] woodG;
+    private double[] woodL;
+    private double[] woodVtRhs;
+    private double[] woodZ;
+    private double[] woodV1X, woodV1Z, woodV2X, woodV2Z;
+    private int[] woodTickCol;
     private double rhoRel;             // adaptive Levenberg damping (fraction of curvature), persisted across iters
 
     public CostateDualSolver(int n, double[] cx, double[] cz, double[] mMag, List<JumpLinearModel.Wall> walls) {
@@ -215,6 +223,8 @@ public final class CostateDualSolver {
         this.dXX = new double[n];
         this.dZZ = new double[n];
         this.dXZ = new double[n];
+        this.rowTmpX = new double[n];
+        this.rowTmpZ = new double[n];
     }
 
     public void setBBase(int idx, double val) {
@@ -423,14 +433,23 @@ public final class CostateDualSolver {
      *  which also escapes a totally flat point). */
     private double newtonStep(double phi, int nf) {
         if (nf == 0) return phi;
-        buildHessian(nf);
+        boolean useWoodbury = nf > 2 * n + 16;
+        int rank = 0;
         double maxDiag = 0.0;
-        for (int a = 0; a < nf; a++) maxDiag = Math.max(maxDiag, hFlat[a * nf + a]);
-        if (maxDiag <= 0.0) return phi; // no positive curvature anywhere -> defer to the gradient step
+        if (useWoodbury) {
+            rank = buildWoodbury(nf);
+            maxDiag = woodMaxDiag;
+            if (rank == 0 || maxDiag <= 0.0) return phi;
+        } else {
+            buildHessian(nf);
+            for (int a = 0; a < nf; a++) maxDiag = Math.max(maxDiag, hFlat[a * nf + a]);
+            if (maxDiag <= 0.0) return phi;
+        }
 
         for (int retry = 0; retry < 8; retry++) {
             double damp = rhoRel * maxDiag;
-            if (!choleskySolve(nf, damp)) { rhoRel = Math.min(rhoRel * 4.0, RHO_MAX); continue; }
+            boolean solved = useWoodbury ? woodburySolve(nf, rank, damp) : choleskySolve(nf, damp);
+            if (!solved) { rhoRel = Math.min(rhoRel * 4.0, RHO_MAX); continue; }
 
             java.util.Arrays.fill(dir, 0.0);
             double dphi = 0.0;
@@ -669,6 +688,229 @@ public final class CostateDualSolver {
         }
     }
 
+    private double woodMaxDiag;
+
+    private int buildWoodbury(int nf) {
+        double curvX = 0.0;
+        double curvZ = 0.0;
+        if (freeP0 != null) {
+            curvX = freeP0.curvature(hAxis(lambda, 0), 0);
+            curvZ = freeP0.curvature(hAxis(lambda, 1), 1);
+        }
+        int maxRank = 2 * n + 2;
+        if (woodV == null) {
+            woodV = new double[m * maxRank];
+            woodG = new double[maxRank * maxRank];
+            woodL = new double[maxRank * maxRank];
+            woodVtRhs = new double[maxRank];
+            woodZ = new double[maxRank];
+            woodV1X = new double[n];
+            woodV1Z = new double[n];
+            woodV2X = new double[n];
+            woodV2Z = new double[n];
+            woodTickCol = new int[2 * n];
+        }
+        int rank = 0;
+        for (int t = 0; t < n; t++) {
+            double w = wOverNrm[t];
+            if (w <= 0.0) {
+                woodTickCol[2 * t] = -1;
+                woodTickCol[2 * t + 1] = -1;
+                continue;
+            }
+            double gxt = gx[t];
+            double gzt = gz[t];
+            double g2 = gxt * gxt + gzt * gzt;
+            double s1 = StrictMath.sqrt(w);
+            woodTickCol[2 * t] = rank++;
+            if (g2 > 0.0) {
+                double invG = 1.0 / StrictMath.sqrt(g2);
+                double ux0 = gxt * invG;
+                double uz0 = gzt * invG;
+                woodV1X[t] = -s1 * uz0;
+                woodV1Z[t] = s1 * ux0;
+                double nrm = curNrm[t];
+                double ratio = EPS2 / (nrm * nrm);
+                if (ratio > 1.0e-10) {
+                    woodTickCol[2 * t + 1] = rank++;
+                    double s2 = StrictMath.sqrt(w * ratio);
+                    woodV2X[t] = s2 * ux0;
+                    woodV2Z[t] = s2 * uz0;
+                } else {
+                    woodTickCol[2 * t + 1] = -1;
+                }
+            } else {
+                woodV1X[t] = s1;
+                woodV1Z[t] = 0.0;
+                woodTickCol[2 * t + 1] = rank++;
+                woodV2X[t] = 0.0;
+                woodV2Z[t] = s1;
+            }
+        }
+        int colP0X = -1;
+        int colP0Z = -1;
+        double sqrtCurvX = 0.0;
+        double sqrtCurvZ = 0.0;
+        if (curvX > 0.0) {
+            colP0X = rank++;
+            sqrtCurvX = StrictMath.sqrt(curvX);
+        }
+        if (curvZ > 0.0) {
+            colP0Z = rank++;
+            sqrtCurvZ = StrictMath.sqrt(curvZ);
+        }
+        if (rank == 0) {
+            woodMaxDiag = 0.0;
+            return 0;
+        }
+        SolveClock.charge(SolveClock.DUAL, (long) nf * rank * rank / 2L + (long) rank * rank * rank / 6L);
+        java.util.Arrays.fill(woodVtRhs, 0, rank, 0.0);
+        double maxDiag = 0.0;
+        for (int a = 0; a < nf; a++) {
+            int i = freeIdx[a];
+            int rowOff = a * rank;
+            int ri = repWall[i];
+            int a0 = ri >= 0 ? freeSlot[ri] : -1;
+            double rhsA = -gradient[i];
+            double diag = 0.0;
+            if (a0 >= 0) {
+                int a0Off = a0 * rank;
+                if (repSign[i] > 0) {
+                    for (int p = 0; p < rank; p++) {
+                        double vp = woodV[a0Off + p];
+                        woodV[rowOff + p] = vp;
+                        diag += vp * vp;
+                        woodVtRhs[p] += vp * rhsA;
+                    }
+                } else {
+                    for (int p = 0; p < rank; p++) {
+                        double vp = -woodV[a0Off + p];
+                        woodV[rowOff + p] = vp;
+                        diag += vp * vp;
+                        woodVtRhs[p] += vp * rhsA;
+                    }
+                }
+            } else {
+                java.util.Arrays.fill(woodV, rowOff, rowOff + rank, 0.0);
+                int ai = axis[i];
+                int fi = firstCoupled[i];
+                int li = lastCoupled[i];
+                if (ai == 0) {
+                    double[] ci = coef[i];
+                    for (int t = fi; t <= li; t++) {
+                        int col1 = woodTickCol[2 * t];
+                        if (col1 < 0) continue;
+                        double cit = ci[t];
+                        if (cit == 0.0) continue;
+                        double v1 = cit * woodV1X[t];
+                        woodV[rowOff + col1] = v1;
+                        diag += v1 * v1;
+                        woodVtRhs[col1] += v1 * rhsA;
+                        int col2 = woodTickCol[2 * t + 1];
+                        if (col2 >= 0) {
+                            double v2 = cit * woodV2X[t];
+                            woodV[rowOff + col2] = v2;
+                            diag += v2 * v2;
+                            woodVtRhs[col2] += v2 * rhsA;
+                        }
+                    }
+                    if (colP0X >= 0) {
+                        double vp = p0coef[i] * sqrtCurvX;
+                        woodV[rowOff + colP0X] = vp;
+                        diag += vp * vp;
+                        woodVtRhs[colP0X] += vp * rhsA;
+                    }
+                } else if (ai == 1) {
+                    double[] ci = coef[i];
+                    for (int t = fi; t <= li; t++) {
+                        int col1 = woodTickCol[2 * t];
+                        if (col1 < 0) continue;
+                        double cit = ci[t];
+                        if (cit == 0.0) continue;
+                        double v1 = cit * woodV1Z[t];
+                        woodV[rowOff + col1] = v1;
+                        diag += v1 * v1;
+                        woodVtRhs[col1] += v1 * rhsA;
+                        int col2 = woodTickCol[2 * t + 1];
+                        if (col2 >= 0) {
+                            double v2 = cit * woodV2Z[t];
+                            woodV[rowOff + col2] = v2;
+                            diag += v2 * v2;
+                            woodVtRhs[col2] += v2 * rhsA;
+                        }
+                    }
+                    if (colP0Z >= 0) {
+                        double vp = p0coef[i] * sqrtCurvZ;
+                        woodV[rowOff + colP0Z] = vp;
+                        diag += vp * vp;
+                        woodVtRhs[colP0Z] += vp * rhsA;
+                    }
+                } else {
+                    double[] cxi = coefX[i];
+                    double[] czi = coefZ[i];
+                    for (int t = fi; t <= li; t++) {
+                        int col1 = woodTickCol[2 * t];
+                        if (col1 < 0) continue;
+                        double cxit = cxi != null ? cxi[t] : 0.0;
+                        double czit = czi != null ? czi[t] : 0.0;
+                        if (cxit == 0.0 && czit == 0.0) continue;
+                        double v1 = cxit * woodV1X[t] + czit * woodV1Z[t];
+                        woodV[rowOff + col1] = v1;
+                        diag += v1 * v1;
+                        woodVtRhs[col1] += v1 * rhsA;
+                        int col2 = woodTickCol[2 * t + 1];
+                        if (col2 >= 0) {
+                            double v2 = cxit * woodV2X[t] + czit * woodV2Z[t];
+                            woodV[rowOff + col2] = v2;
+                            diag += v2 * v2;
+                            woodVtRhs[col2] += v2 * rhsA;
+                        }
+                    }
+                    if (colP0X >= 0) {
+                        double vp = p0coefX[i] * sqrtCurvX;
+                        woodV[rowOff + colP0X] = vp;
+                        diag += vp * vp;
+                        woodVtRhs[colP0X] += vp * rhsA;
+                    }
+                    if (colP0Z >= 0) {
+                        double vp = p0coefZ[i] * sqrtCurvZ;
+                        woodV[rowOff + colP0Z] = vp;
+                        diag += vp * vp;
+                        woodVtRhs[colP0Z] += vp * rhsA;
+                    }
+                }
+            }
+            if (diag > maxDiag) maxDiag = diag;
+        }
+        woodMaxDiag = maxDiag;
+        if (maxDiag <= 0.0) return rank;
+        java.util.Arrays.fill(woodG, 0, rank * rank, 0.0);
+        for (int a = 0; a < nf; a++) {
+            int rowOff = a * rank;
+            for (int p = 0; p < rank; p++) {
+                double vp = woodV[rowOff + p];
+                if (vp == 0.0) continue;
+                int gOff = p * rank;
+                for (int q = 0; q <= p; q++) woodG[gOff + q] += vp * woodV[rowOff + q];
+            }
+        }
+        return rank;
+    }
+
+    private boolean woodburySolve(int nf, int rank, double damp) {
+        if (!SpdCholesky.factor(woodG, woodL, rank, rank, damp)) return false;
+        System.arraycopy(woodVtRhs, 0, woodZ, 0, rank);
+        SpdCholesky.solveInPlace(woodL, rank, woodZ, rank);
+        double invDamp = 1.0 / damp;
+        for (int a = 0; a < nf; a++) {
+            int rowOff = a * rank;
+            double dot = 0.0;
+            for (int p = 0; p < rank; p++) dot += woodV[rowOff + p] * woodZ[p];
+            step[a] = (-gradient[freeIdx[a]] - dot) * invDamp;
+        }
+        return true;
+    }
+
     /** Free-set Hessian H_{ab} = Σ_t (m_t/‖g_t‖)·coef_i·coef_j·([axis equal] − ĝ_i·ĝ_j), i=free[a], j=free[b]. */
     private void buildHessian(int nf) {
         SolveClock.charge(SolveClock.DUAL, (long) nf * nf * n / 2L + (long) nf * nf * nf / 6L);
@@ -680,13 +922,14 @@ public final class CostateDualSolver {
         }
         for (int t = 0; t < n; t++) {
             double nrm = curNrm[t];
+            double w = wOverNrm[t];
             double gxh = gx[t] / nrm;
             double gzh = gz[t] / nrm;
             gxHat[t] = gxh;
             gzHat[t] = gzh;
-            dXX[t] = 1.0 - gxh * gxh;
-            dZZ[t] = 1.0 - gzh * gzh;
-            dXZ[t] = 0.0 - gxh * gzh;
+            dXX[t] = w * (1.0 - gxh * gxh);
+            dZZ[t] = w * (1.0 - gzh * gzh);
+            dXZ[t] = -w * gxh * gzh;
         }
         for (int a = 0; a < nf; a++) {
             int i = freeIdx[a];
@@ -715,6 +958,34 @@ public final class CostateDualSolver {
             int ai = axis[i];
             int fi = firstCoupled[i];
             int li = lastCoupled[i];
+            if (fi <= li) {
+                if (ai == 0) {
+                    double[] ci = coef[i];
+                    for (int t = fi; t <= li; t++) {
+                        double cit = ci[t];
+                        rowTmpX[t] = cit * dXX[t];
+                        rowTmpZ[t] = cit * dXZ[t];
+                    }
+                } else if (ai == 1) {
+                    double[] ci = coef[i];
+                    for (int t = fi; t <= li; t++) {
+                        double cit = ci[t];
+                        rowTmpX[t] = cit * dXZ[t];
+                        rowTmpZ[t] = cit * dZZ[t];
+                    }
+                } else {
+                    double[] cxi = coefX[i];
+                    double[] czi = coefZ[i];
+                    for (int t = fi; t <= li; t++) {
+                        double cxit = cxi != null ? cxi[t] : 0.0;
+                        double czit = czi != null ? czi[t] : 0.0;
+                        rowTmpX[t] = cxit * dXX[t] + czit * dXZ[t];
+                        rowTmpZ[t] = cxit * dXZ[t] + czit * dZZ[t];
+                    }
+                }
+            }
+            double p0xi = freeP0 != null ? (ai == 0 ? p0coef[i] : (ai == 2 ? p0coefX[i] : 0.0)) * curvX : 0.0;
+            double p0zi = freeP0 != null ? (ai == 1 ? p0coef[i] : (ai == 2 ? p0coefZ[i] : 0.0)) * curvZ : 0.0;
             for (int b = 0; b <= a; b++) {
                 int j = freeIdx[b];
                 int rj = repWall[j];
@@ -727,44 +998,30 @@ public final class CostateDualSolver {
                 int aj = axis[j];
                 int start = fi > firstCoupled[j] ? fi : firstCoupled[j];
                 int bound = (li < lastCoupled[j] ? li : lastCoupled[j]) + 1;
-                if (ai < 2 && aj < 2) {
-                    double[] ci = coef[i];
+                double sum = 0.0;
+                if (aj == 0) {
                     double[] cj = coef[j];
-                    boolean sameAxis = (ai == aj);
-                    double[] dArr = sameAxis ? (ai == 0 ? dXX : dZZ) : dXZ;
-                    double sum = 0.0;
-                    for (int t = start; t < bound; t++) {
-                        double cc = ci[t] * cj[t];
-                        if (cc != 0.0) sum += wOverNrm[t] * cc * dArr[t];
-                    }
-                    if (freeP0 != null && sameAxis) {
-                        sum += p0coef[i] * p0coef[j] * (ai == 0 ? curvX : curvZ);
-                    }
-                    hFlat[rowOff + b] = sum;
+                    for (int t = start; t < bound; t++) sum += rowTmpX[t] * cj[t];
+                    if (p0xi != 0.0) sum += p0xi * p0coef[j];
+                } else if (aj == 1) {
+                    double[] cj = coef[j];
+                    for (int t = start; t < bound; t++) sum += rowTmpZ[t] * cj[t];
+                    if (p0zi != 0.0) sum += p0zi * p0coef[j];
                 } else {
-                    double[] cxi = coefX[i];
-                    double[] czi = coefZ[i];
                     double[] cxj = coefX[j];
                     double[] czj = coefZ[j];
-                    double sum = 0.0;
-                    for (int t = start; t < bound; t++) {
-                        double cxit = (cxi != null) ? cxi[t] : 0.0;
-                        double czit = (czi != null) ? czi[t] : 0.0;
-                        double cxjt = (cxj != null) ? cxj[t] : 0.0;
-                        double czjt = (czj != null) ? czj[t] : 0.0;
-                        if (cxit == 0.0 && czit == 0.0) continue;
-                        if (cxjt == 0.0 && czjt == 0.0) continue;
-
-                        double dot = cxit * cxjt + czit * czjt;
-                        double hatI = cxit * gxHat[t] + czit * gzHat[t];
-                        double hatJ = cxjt * gxHat[t] + czjt * gzHat[t];
-                        sum += wOverNrm[t] * (dot - hatI * hatJ);
+                    if (cxj != null && czj != null) {
+                        for (int t = start; t < bound; t++) sum += rowTmpX[t] * cxj[t] + rowTmpZ[t] * czj[t];
+                    } else if (cxj != null) {
+                        for (int t = start; t < bound; t++) sum += rowTmpX[t] * cxj[t];
+                    } else if (czj != null) {
+                        for (int t = start; t < bound; t++) sum += rowTmpZ[t] * czj[t];
                     }
                     if (freeP0 != null) {
-                        sum += p0coefX[i] * p0coefX[j] * curvX + p0coefZ[i] * p0coefZ[j] * curvZ;
+                        sum += p0xi * p0coefX[j] + p0zi * p0coefZ[j];
                     }
-                    hFlat[rowOff + b] = sum;
                 }
+                hFlat[rowOff + b] = sum;
             }
         }
     }
