@@ -490,7 +490,7 @@ final class LatticeClosure {
         final boolean fFreeStart = freeStart;
         SolveClock parentClock = SolveClock.current();
         int workers = parentClock != null ? parentClock.workers() : Runtime.getRuntime().availableProcessors();
-        int chunks = Math.min(SolveClock.WORKERS, workers);
+        int chunks = Math.min(4, Math.min(SolveClock.WORKERS, workers));
         int mid = countB >>> 1;
         int preLo = Math.max(0, mid - 128);
         int preHi = Math.min(countB, mid + 128);
