@@ -1775,12 +1775,16 @@ public final class CertifiedBnb {
         JumpLinearModel.Wall[] walls;
         int[] wallAxis;
         double[][] wallCoefAt;
+        int[][] nzWallIdx;
+        double[][] nzWallCoef;
+        byte[][] nzWallAxis;
         double[] wallRhs;
         double[][] wallSuffixMin;
         double[][] wallSuffixAt;
         int[][] order;
         int[] pick;
         int[] bestPick;
+        double cutoff = Double.NEGATIVE_INFINITY;
         double bestVal = Double.NEGATIVE_INFINITY;
         long steps;
     }
@@ -1850,6 +1854,29 @@ public final class CertifiedBnb {
                 st.wallSuffixAt[t][j] = sm;
             }
         }
+        st.nzWallIdx = new int[n][];
+        st.nzWallCoef = new double[n][];
+        st.nzWallAxis = new byte[n][];
+        for (int t = 0; t < n; t++) {
+            int cnt = 0;
+            double[] ct = st.wallCoefAt[t];
+            for (int j = 0; j < mw; j++) if (ct[j] != 0.0) cnt++;
+            int[] idx = new int[cnt];
+            double[] coef = new double[cnt];
+            byte[] ax = new byte[cnt];
+            int k = 0;
+            for (int j = 0; j < mw; j++) {
+                if (ct[j] != 0.0) {
+                    idx[k] = j;
+                    coef[k] = ct[j];
+                    ax[k] = (byte) st.wallAxis[j];
+                    k++;
+                }
+            }
+            st.nzWallIdx[t] = idx;
+            st.nzWallCoef[t] = coef;
+            st.nzWallAxis[t] = ax;
+        }
         st.suffix = new double[n + 1];
         for (int t = n - 1; t >= 0; t--) {
             double best = Double.NEGATIVE_INFINITY;
@@ -1870,10 +1897,22 @@ public final class CertifiedBnb {
             st.order[t] = new int[ord.length];
             for (int i = 0; i < ord.length; i++) st.order[t][i] = ord[i];
         }
-        leafDfs(s, st, 0, 0.0, new double[n + 1][mw]);
-        if (st.steps >= LEAF_DFS_CAP) return false;
         double cp = lin.objectiveConst(s.spec.objective);
-        double latticeBound = st.bestVal + (s.max ? cp : -cp) + LEAF_REARRANGE;
+        if (closeBound && s.incYaws != null) {
+            st.cutoff = s.incScore - (s.max ? cp : -cp) - LEAF_REARRANGE;
+        }
+        boolean rootFeasible = true;
+        double[] ws0 = st.wallSuffixAt[0];
+        for (int j = 0; j < mw; j++) {
+            if (ws0[j] > st.wallRhs[j]) {
+                rootFeasible = false;
+                break;
+            }
+        }
+        if (rootFeasible) leafDfs(s, st, 0, 0.0, new double[n + 1][mw]);
+        if (st.steps >= LEAF_DFS_CAP) return false;
+        double effBest = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+        double latticeBound = effBest + (s.max ? cp : -cp) + LEAF_REARRANGE;
         if (st.bestVal > Double.NEGATIVE_INFINITY) {
             double[] yaws = realizeCombo(s, cands, st.bestPick);
             if (yaws != null) {
@@ -1956,37 +1995,51 @@ public final class CertifiedBnb {
         }
         st.steps++;
         int n = st.scores.length;
-        double[] wp = wallPref[t];
-        double[] ws = st.wallSuffixAt[t];
-        double[] wr = st.wallRhs;
-        for (int j = 0; j < mw; j++) {
-            if (wp[j] + ws[j] > wr[j]) return;
-        }
         if (t == n) {
-            if (prefix > st.bestVal) {
+            double lim = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+            if (prefix > lim) {
                 st.bestVal = prefix;
                 System.arraycopy(st.pick, 0, st.bestPick, 0, n);
             }
             return;
         }
-        if (prefix + st.suffix[t] <= st.bestVal) return;
-        int[] order = st.order[t];
-        double[] coefT = st.wallCoefAt[t];
-        int[] wAxis = st.wallAxis;
+        double lim = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+        if (prefix + st.suffix[t] <= lim) return;
+        double[] wp = wallPref[t];
         double[] wpNext = wallPref[t + 1];
+        if (mw > 0) System.arraycopy(wp, 0, wpNext, 0, mw);
+        int[] order = st.order[t];
+        int[] nzIdx = st.nzWallIdx[t];
+        double[] nzCoef = st.nzWallCoef[t];
+        byte[] nzAx = st.nzWallAxis[t];
+        int nzLen = nzIdx.length;
+        double[] wsNext = st.wallSuffixAt[t + 1];
+        double[] wr = st.wallRhs;
         double[] uxt = st.uxs[t];
         double[] uzt = st.uzs[t];
         double[] sct = st.scores[t];
+        double nextSuffix = st.suffix[t + 1];
         for (int oi = 0; oi < order.length; oi++) {
             int i = order[oi];
+            double nextPref = prefix + sct[i];
+            double curLim = st.bestVal > st.cutoff ? st.bestVal : st.cutoff;
+            if (nextPref + nextSuffix <= curLim) break;
             if (st.yawOrder != null && !leafOrderOk(st, t, i)) continue;
-            st.pick[t] = i;
             double ux = uxt[i];
             double uz = uzt[i];
-            for (int j = 0; j < mw; j++) {
-                wpNext[j] = wp[j] + coefT[j] * (wAxis[j] == 0 ? ux : uz);
+            boolean ok = true;
+            for (int k = 0; k < nzLen; k++) {
+                int j = nzIdx[k];
+                double v = wp[j] + nzCoef[k] * (nzAx[k] == 0 ? ux : uz);
+                if (v + wsNext[j] > wr[j]) {
+                    ok = false;
+                    break;
+                }
+                wpNext[j] = v;
             }
-            leafDfs(s, st, t + 1, prefix + sct[i], wallPref);
+            if (!ok) continue;
+            st.pick[t] = i;
+            leafDfs(s, st, t + 1, nextPref, wallPref);
         }
     }
 

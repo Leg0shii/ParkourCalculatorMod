@@ -350,18 +350,6 @@ public final class SineTableGeometry {
         return best;
     }
 
-    private double partSupportArcUncharged(TickPart p, double gx, double gz, int i0, int i1, int window) {
-        int center = peakIndex(p, gx, gz);
-        double best = Math.max(scanSupport(p, gx, gz, i0, i0 + window, false),
-                scanSupport(p, gx, gz, i1 - window, i1, false));
-        int inside = i0 + Math.floorMod(center - i0, SIZE);
-        if (inside <= i1) {
-            best = Math.max(best, scanSupport(p, gx, gz, Math.max(i0, inside - window),
-                    Math.min(i1, inside + window), false));
-        }
-        return best;
-    }
-
     private static int peakIndex(TickPart p, double gx, double gz) {
         double sD = strafeD(p);
         double fD = forwardD(p);
@@ -573,82 +561,156 @@ public final class SineTableGeometry {
         boolean any = false;
         float[] tab = this.table;
         int span = i1 - i0;
+        double[] mm = new double[5];
         for (int part = 0; part < 2; part++) {
             TickPart p = part == 0 ? fly[t] : boost[t];
             if (p == null) continue;
-            if (p.window > 0 && span > 6 * p.window) {
+            if (p.window > 0 && span > 4 * p.window) {
                 int win = p.window;
-                uxHi += partSupportArcUncharged(p, 1.0, 0.0, i0, i1, win);
-                uxLo += -partSupportArcUncharged(p, -1.0, 0.0, i0, i1, win);
-                uzHi += partSupportArcUncharged(p, 0.0, 1.0, i0, i1, win);
-                uzLo += -partSupportArcUncharged(p, 0.0, -1.0, i0, i1, win);
-                if (chordable) minProj += -partSupportArcUncharged(p, -cax, -caz, i0, i1, win);
+                mm[0] = Double.POSITIVE_INFINITY;
+                mm[1] = Double.NEGATIVE_INFINITY;
+                mm[2] = Double.POSITIVE_INFINITY;
+                mm[3] = Double.NEGATIVE_INFINITY;
+                mm[4] = Double.POSITIVE_INFINITY;
+                scanRangeBlock(p, i0, i0 + win, chordable, cax, caz, mm);
+                scanRangeBlock(p, i1 - win, i1, chordable, cax, caz, mm);
+                int midLo = i0 + win + 1;
+                int midHi = i1 - win - 1;
+                if (midLo <= midHi) {
+                    int inXp = i0 + Math.floorMod(peakIndex(p, 1.0, 0.0) - i0, SIZE);
+                    if (inXp <= i1) {
+                        int s0 = Math.max(midLo, inXp - win);
+                        int s1 = Math.min(midHi, inXp + win);
+                        if (s0 <= s1) {
+                            double v = scanSupport(p, 1.0, 0.0, s0, s1, false);
+                            if (v > mm[1]) mm[1] = v;
+                        }
+                    }
+                    int inXn = i0 + Math.floorMod(peakIndex(p, -1.0, 0.0) - i0, SIZE);
+                    if (inXn <= i1) {
+                        int s0 = Math.max(midLo, inXn - win);
+                        int s1 = Math.min(midHi, inXn + win);
+                        if (s0 <= s1) {
+                            double v = -scanSupport(p, -1.0, 0.0, s0, s1, false);
+                            if (v < mm[0]) mm[0] = v;
+                        }
+                    }
+                    int inZp = i0 + Math.floorMod(peakIndex(p, 0.0, 1.0) - i0, SIZE);
+                    if (inZp <= i1) {
+                        int s0 = Math.max(midLo, inZp - win);
+                        int s1 = Math.min(midHi, inZp + win);
+                        if (s0 <= s1) {
+                            double v = scanSupport(p, 0.0, 1.0, s0, s1, false);
+                            if (v > mm[3]) mm[3] = v;
+                        }
+                    }
+                    int inZn = i0 + Math.floorMod(peakIndex(p, 0.0, -1.0) - i0, SIZE);
+                    if (inZn <= i1) {
+                        int s0 = Math.max(midLo, inZn - win);
+                        int s1 = Math.min(midHi, inZn + win);
+                        if (s0 <= s1) {
+                            double v = -scanSupport(p, 0.0, -1.0, s0, s1, false);
+                            if (v < mm[2]) mm[2] = v;
+                        }
+                    }
+                    if (chordable) {
+                        int inCh = i0 + Math.floorMod(peakIndex(p, -cax, -caz) - i0, SIZE);
+                        if (inCh <= i1) {
+                            int s0 = Math.max(midLo, inCh - win);
+                            int s1 = Math.min(midHi, inCh + win);
+                            if (s0 <= s1) {
+                                double v = -scanSupport(p, -cax, -caz, s0, s1, false);
+                                if (v < mm[4]) mm[4] = v;
+                            }
+                        }
+                    }
+                }
+                uxLo += mm[0];
+                uxHi += mm[1];
+                uzLo += mm[2];
+                uzHi += mm[3];
+                if (chordable) minProj += mm[4];
                 any = true;
                 continue;
             }
-            double pxLo = Double.POSITIVE_INFINITY;
-            double pxHi = Double.NEGATIVE_INFINITY;
-            double pzLo = Double.POSITIVE_INFINITY;
-            double pzHi = Double.NEGATIVE_INFINITY;
-            double pProj = Double.POSITIVE_INFINITY;
-            if (p.legacyFloat) {
-                float sf = p.sf;
-                float ff = p.ff;
-                for (int i = i0; i <= i1; i++) {
-                    int idx = i & MASK;
-                    float sinD = tab[idx];
-                    float ffSin = ff * sinD;
-                    float sfSin = sf * sinD;
-                    int dStart = (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) ? -1 : 0;
-                    for (int d = dStart; d <= 1; d++) {
-                        float cosD = tab[(idx + COS_OFF + d) & MASK];
-                        double u0 = (double) (sf * cosD - ffSin);
-                        double u1 = (double) (ff * cosD + sfSin);
-                        if (u0 < pxLo) pxLo = u0;
-                        if (u0 > pxHi) pxHi = u0;
-                        if (u1 < pzLo) pzLo = u1;
-                        if (u1 > pzHi) pzHi = u1;
-                        if (chordable) {
-                            double proj = cax * u0 + caz * u1;
-                            if (proj < pProj) pProj = proj;
-                        }
-                    }
-                }
-            } else {
-                double sd = p.sd;
-                double fd = p.fd;
-                for (int i = i0; i <= i1; i++) {
-                    int idx = i & MASK;
-                    double sinD = (double) tab[idx];
-                    double fdSin = fd * sinD;
-                    double sdSin = sd * sinD;
-                    int dStart = (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) ? -1 : 0;
-                    for (int d = dStart; d <= 1; d++) {
-                        double cosD = (double) tab[(idx + COS_OFF + d) & MASK];
-                        double u0 = sd * cosD - fdSin;
-                        double u1 = fd * cosD + sdSin;
-                        if (u0 < pxLo) pxLo = u0;
-                        if (u0 > pxHi) pxHi = u0;
-                        if (u1 < pzLo) pzLo = u1;
-                        if (u1 > pzHi) pzHi = u1;
-                        if (chordable) {
-                            double proj = cax * u0 + caz * u1;
-                            if (proj < pProj) pProj = proj;
-                        }
-                    }
-                }
-            }
-            uxLo += pxLo;
-            uxHi += pxHi;
-            uzLo += pzLo;
-            uzHi += pzHi;
-            if (chordable) minProj += pProj;
+            mm[0] = Double.POSITIVE_INFINITY;
+            mm[1] = Double.NEGATIVE_INFINITY;
+            mm[2] = Double.POSITIVE_INFINITY;
+            mm[3] = Double.NEGATIVE_INFINITY;
+            mm[4] = Double.POSITIVE_INFINITY;
+            scanRangeBlock(p, i0, i1, chordable, cax, caz, mm);
+            uxLo += mm[0];
+            uxHi += mm[1];
+            uzLo += mm[2];
+            uzHi += mm[3];
+            if (chordable) minProj += mm[4];
             any = true;
         }
         if (!any) {
             return new RangeInfo(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false);
         }
         return new RangeInfo(uxLo, uxHi, uzLo, uzHi, cax, caz, minProj, chordable && minProj > 0.0);
+    }
+
+    private void scanRangeBlock(TickPart p, int a, int b, boolean chordable, double cax, double caz, double[] mm) {
+        double pxLo = mm[0];
+        double pxHi = mm[1];
+        double pzLo = mm[2];
+        double pzHi = mm[3];
+        double pProj = mm[4];
+        float[] tab = this.table;
+        if (p.legacyFloat) {
+            float sf = p.sf;
+            float ff = p.ff;
+            for (int i = a; i <= b; i++) {
+                int idx = i & MASK;
+                float sinD = tab[idx];
+                float ffSin = ff * sinD;
+                float sfSin = sf * sinD;
+                int dStart = (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) ? -1 : 0;
+                for (int d = dStart; d <= 1; d++) {
+                    float cosD = tab[(idx + COS_OFF + d) & MASK];
+                    double u0 = (double) (sf * cosD - ffSin);
+                    double u1 = (double) (ff * cosD + sfSin);
+                    if (u0 < pxLo) pxLo = u0;
+                    if (u0 > pxHi) pxHi = u0;
+                    if (u1 < pzLo) pzLo = u1;
+                    if (u1 > pzHi) pzHi = u1;
+                    if (chordable) {
+                        double proj = cax * u0 + caz * u1;
+                        if (proj < pProj) pProj = proj;
+                    }
+                }
+            }
+        } else {
+            double sd = p.sd;
+            double fd = p.fd;
+            for (int i = a; i <= b; i++) {
+                int idx = i & MASK;
+                double sinD = (double) tab[idx];
+                double fdSin = fd * sinD;
+                double sdSin = sd * sinD;
+                int dStart = (idx == 0 || idx >= FIRST_INDEX_WITH_NEGATIVE_SLIP) ? -1 : 0;
+                for (int d = dStart; d <= 1; d++) {
+                    double cosD = (double) tab[(idx + COS_OFF + d) & MASK];
+                    double u0 = sd * cosD - fdSin;
+                    double u1 = fd * cosD + sdSin;
+                    if (u0 < pxLo) pxLo = u0;
+                    if (u0 > pxHi) pxHi = u0;
+                    if (u1 < pzLo) pzLo = u1;
+                    if (u1 > pzHi) pzHi = u1;
+                    if (chordable) {
+                        double proj = cax * u0 + caz * u1;
+                        if (proj < pProj) pProj = proj;
+                    }
+                }
+            }
+        }
+        mm[0] = pxLo;
+        mm[1] = pxHi;
+        mm[2] = pzLo;
+        mm[3] = pzHi;
+        mm[4] = pProj;
     }
 
     public int bucketSpan(double loDeg, double hiDeg) {
