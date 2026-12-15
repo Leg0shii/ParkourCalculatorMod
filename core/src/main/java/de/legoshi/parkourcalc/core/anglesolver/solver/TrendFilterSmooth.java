@@ -77,30 +77,43 @@ public final class TrendFilterSmooth {
         cfg.deadlineNanos = deadlineNanos;
         cfg.frozen = frozen;
         int par = threads();
-        ExecutorService pool = par > 1 ? Executors.newFixedThreadPool(par, r -> {
-            Thread th = new Thread(r, "smoother");
-            th.setDaemon(true);
-            return th;
-        }) : null;
-        cfg.pool = pool;
+        cfg.pool = par > 1 ? sharedPool(par) : null;
         cfg.parallelism = par;
-        try {
-            return smoothWith(exact, spec, comp, guarded, guardedComp, sc, anchor, seed, reference, giveBack,
-                    deadlineNanos, cancel, cfg, tAll);
-        } finally {
-            if (pool != null) pool.shutdownNow();
-        }
+        return smoothWith(exact, spec, comp, guarded, guardedComp, sc, anchor, seed, reference, giveBack,
+                deadlineNanos, cancel, cfg, tAll);
     }
 
     private static volatile int threadOverride;
+    private static ExecutorService sharedPool;
+    private static int sharedPoolThreads;
 
     public static void setThreads(int n) {
         threadOverride = n;
     }
 
-    private static int threads() {
+    static int defaultThreads() {
+        int procs = Runtime.getRuntime().availableProcessors();
+        return Math.min(procs, Math.max(2, procs - 1));
+    }
+
+    static int threads() {
         if (threadOverride > 0) return threadOverride;
-        return Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+        return defaultThreads();
+    }
+
+    private static synchronized ExecutorService sharedPool(int par) {
+        if (sharedPool == null || sharedPoolThreads != par) {
+            if (sharedPool != null) {
+                sharedPool.shutdown();
+            }
+            sharedPool = Executors.newFixedThreadPool(par, r -> {
+                Thread th = new Thread(r, "smoother");
+                th.setDaemon(true);
+                return th;
+            });
+            sharedPoolThreads = par;
+        }
+        return sharedPool;
     }
 
     private static Report smoothWith(ExactJumpModel exact, JumpSpec spec, JumpConstraintCompiler.Compiled comp,
@@ -113,12 +126,13 @@ public final class TrendFilterSmooth {
         boolean[] held = DeWiggle.heldByFacing(sc.numTicks, spec);
         if (cfg.frozen != null) for (int t = 0; t < held.length; t++) held[t] |= cfg.frozen[t];
         cfg.repairHeld = held;
-        cfg.repairPrep = DeWiggle.prepare(sc, cfg.repairRows, held);
+        cfg.repairPrep = DeWiggle.prepare(exact, sc, cfg.repairRows, held);
+        cfg.baseRows = SmoothFaceRecovery.buildBase(sc, guarded, cfg.repairPrep.lin);
 
         double[] best = seed;
         TurnShape bestShape = TurnShape.of(anchor, best);
 
-        double[] deWiggled = DeWiggle.run(exact, spec, seed, cancel, giveBack);
+        double[] deWiggled = DeWiggle.run(exact, spec, seed, cancel, giveBack, deadlineNanos);
         if (deWiggled != null && deWiggled != seed) {
             double[] dgf = sc.toGameFacings(Angles.wrapAll(deWiggled));
             if (comp.maxViolation(dgf, exact.forward(sc, dgf)) <= FEAS_TOL) {
