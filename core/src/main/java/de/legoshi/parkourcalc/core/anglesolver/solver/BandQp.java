@@ -16,29 +16,33 @@ final class BandQp {
 
     static final class Factor {
         private final double[][] l;
+        private final double[] invDiag;
         private final int n;
 
-        private Factor(double[][] l, int n) {
+        private Factor(double[][] l, double[] invDiag, int n) {
             this.l = l;
+            this.invDiag = invDiag;
             this.n = n;
         }
 
         double[] solve(double[] b) {
             double[] y = new double[n];
+            double[][] l = this.l;
+            double[] invD = this.invDiag;
             for (int i = 0; i < n; i++) {
                 double s = b[i];
                 double[] li = l[i];
-                for (int k = 1; k <= BAND && k <= i; k++) {
-                    s -= li[k] * y[i - k];
-                }
-                y[i] = s / li[0];
+                if (i >= 1) s -= li[1] * y[i - 1];
+                if (i >= 2) s -= li[2] * y[i - 2];
+                if (i >= 3) s -= li[3] * y[i - 3];
+                y[i] = s * invD[i];
             }
             for (int i = n - 1; i >= 0; i--) {
                 double s = y[i];
-                for (int k = 1; k <= BAND && i + k < n; k++) {
-                    s -= l[i + k][k] * y[i + k];
-                }
-                y[i] = s / l[i][0];
+                if (i + 1 < n) s -= l[i + 1][1] * y[i + 1];
+                if (i + 2 < n) s -= l[i + 2][2] * y[i + 2];
+                if (i + 3 < n) s -= l[i + 3][3] * y[i + 3];
+                y[i] = s * invD[i];
             }
             return y;
         }
@@ -52,6 +56,7 @@ final class BandQp {
         }
         double reg = damping * Math.max(scale, 1.0e-6) + 1.0e-9;
         double[][] l = new double[n][BAND + 1];
+        double[] invDiag = new double[n];
         for (int i = 0; i < n; i++) {
             for (int k = Math.min(BAND, i); k >= 0; k--) {
                 int j = i - k;
@@ -60,13 +65,15 @@ final class BandQp {
                     s -= l[i][k + p] * l[j][p];
                 }
                 if (k == 0) {
-                    l[i][0] = StrictMath.sqrt(Math.max(s, 1.0e-300));
+                    double d = StrictMath.sqrt(Math.max(s, 1.0e-300));
+                    l[i][0] = d;
+                    invDiag[i] = 1.0 / d;
                 } else {
-                    l[i][k] = s / l[j][0];
+                    l[i][k] = s * invDiag[j];
                 }
             }
         }
-        return new Factor(l, n);
+        return new Factor(l, invDiag, n);
     }
 
     static double[] solve(Factor factor, double[] gradient, List<double[]> rows, List<Double> rhs, double multiplierCap) {
@@ -80,33 +87,75 @@ final class BandQp {
         if (m == 0) {
             return step;
         }
+        double[][] rowArr = new double[m][];
+        double[] rhsArr = new double[m];
+        for (int i = 0; i < m; i++) {
+            rowArr[i] = rows.get(i);
+            rhsArr[i] = rhs.get(i).doubleValue();
+        }
         double[][] ha = new double[m][];
-        double[] lam = new double[m];
         boolean[] active = new boolean[m];
         int[] work = new int[m];
+        double[][] q = new double[m][];
+        double[] lin = new double[m];
+        double[] cur = new double[m];
+        double[] res = new double[m];
+        double[] invQ = new double[m];
+        double[] sqrtQ = new double[m];
         int count = 0;
         for (int round = 0; round < MAX_ROUNDS; round++) {
-            int added = 0;
+            int prevCount = count;
             for (int i = 0; i < m; i++) {
                 if (active[i]) {
                     continue;
                 }
-                if (dot(rows.get(i), step, n) < rhs.get(i) - ROW_TOL) {
+                if (dot(rowArr[i], step, n) < rhsArr[i] - ROW_TOL) {
                     active[i] = true;
-                    ha[i] = factor.solve(rows.get(i));
+                    ha[i] = factor.solve(rowArr[i]);
                     work[count++] = i;
-                    added++;
                 }
             }
-            if (added == 0) {
+            if (count == prevCount) {
                 break;
             }
-            dualAscent(rows, rhs, ha, hg, lam, work, count, n, multiplierCap);
+            for (int i = prevCount; i < count; i++) {
+                int wi = work[i];
+                double[] ai = rowArr[wi];
+                lin[i] = dot(ai, hg, n) + rhsArr[wi];
+                cur[i] = 0.0;
+                double[] qi = new double[m];
+                q[i] = qi;
+                for (int k = 0; k <= i; k++) {
+                    double v = dot(ai, ha[work[k]], n);
+                    qi[k] = v;
+                    q[k][i] = v;
+                }
+                double diag = qi[i];
+                if (diag > 1.0e-18) {
+                    invQ[i] = 1.0 / diag;
+                    sqrtQ[i] = StrictMath.sqrt(diag);
+                } else {
+                    invQ[i] = 0.0;
+                    sqrtQ[i] = 0.0;
+                }
+            }
+            for (int i = 0; i < count; i++) {
+                double r = lin[i];
+                double[] qi = q[i];
+                for (int k = 0; k < prevCount; k++) {
+                    double ck = cur[k];
+                    if (ck != 0.0) {
+                        r -= qi[k] * ck;
+                    }
+                }
+                res[i] = r;
+            }
+            dualAscent(q, lin, cur, res, invQ, sqrtQ, count, multiplierCap);
             for (int x = 0; x < n; x++) {
                 step[x] = -hg[x];
             }
             for (int w = 0; w < count; w++) {
-                double l = lam[work[w]];
+                double l = cur[w];
                 if (l == 0.0) {
                     continue;
                 }
@@ -119,43 +168,58 @@ final class BandQp {
         return step;
     }
 
-    private static void dualAscent(List<double[]> rows, List<Double> rhs, double[][] ha, double[] hg, double[] lam,
-                                   int[] work, int count, int n, double cap) {
-        double[][] q = new double[count][count];
-        double[] lin = new double[count];
-        double[] cur = new double[count];
-        for (int i = 0; i < count; i++) {
-            double[] ai = rows.get(work[i]);
-            lin[i] = dot(ai, hg, n) + rhs.get(work[i]);
-            cur[i] = lam[work[i]];
-            for (int k = i; k < count; k++) {
-                double v = dot(ai, ha[work[k]], n);
-                q[i][k] = v;
-                q[k][i] = v;
-            }
-        }
+    private static void dualAscent(double[][] q, double[] lin, double[] cur, double[] res,
+                                   double[] invQ, double[] sqrtQ, int count, double cap) {
         for (int sweep = 0; sweep < MAX_SWEEPS; sweep++) {
             double change = 0.0;
             for (int i = 0; i < count; i++) {
-                double qi = q[i][i];
-                if (qi <= 1.0e-18) {
+                double inv = invQ[i];
+                if (inv == 0.0) {
                     continue;
                 }
-                double v = lin[i];
-                double[] qr = q[i];
-                for (int k = 0; k < count; k++) {
-                    v -= qr[k] * cur[k];
+                double old = cur[i];
+                double next = old + res[i] * inv;
+                if (next <= 0.0) {
+                    next = 0.0;
+                } else if (next >= cap) {
+                    next = cap;
                 }
-                double next = Math.min(cap, Math.max(0.0, cur[i] + v / qi));
-                change = Math.max(change, Math.abs(next - cur[i]) * StrictMath.sqrt(qi));
+                double delta = next - old;
+                if (delta == 0.0) {
+                    continue;
+                }
                 cur[i] = next;
+                double c = Math.abs(delta) * sqrtQ[i];
+                if (c > change) {
+                    change = c;
+                }
+                double[] qr = q[i];
+                for (int j = 0; j < count; j++) {
+                    res[j] -= delta * qr[j];
+                }
             }
             if (change < SWEEP_TOL) {
-                break;
+                if (sweep >= 64) {
+                    double maxDrift = 0.0;
+                    for (int i = 0; i < count; i++) {
+                        double r = lin[i];
+                        double[] qr = q[i];
+                        for (int k = 0; k < count; k++) {
+                            double ck = cur[k];
+                            if (ck != 0.0) {
+                                r -= qr[k] * ck;
+                            }
+                        }
+                        maxDrift = Math.max(maxDrift, Math.abs(r - res[i]));
+                        res[i] = r;
+                    }
+                    if (maxDrift * 1.0e2 <= SWEEP_TOL) {
+                        break;
+                    }
+                } else {
+                    break;
+                }
             }
-        }
-        for (int i = 0; i < count; i++) {
-            lam[work[i]] = cur[i];
         }
     }
 
