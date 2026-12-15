@@ -62,9 +62,19 @@ final class UnitScreen {
     private final int[] kindEnd = new int[KINDS];
     private final int[][] split;
     private final double[][][] coefWall;
+    private final int[][] coefNzLen;
+    private final JumpConstraint[] orderedWalls;
     private final boolean[] wallAxisX;
     private final double[][] runA;
     private final double[][] runB;
+    private final double[] txA;
+    private final double[] txB;
+    private final double[] tzA;
+    private final double[] tzB;
+    private final double[] gxA;
+    private final double[] gxB;
+    private final double[] gzA;
+    private final double[] gzB;
     private final double[] shiftBase;
     private final double[] shiftAcc;
     private final double[] shiftNoU;
@@ -84,7 +94,6 @@ final class UnitScreen {
     private final double[] bestFacing;
     private final int[] freeGroups;
     private final double[] shiftJoint;
-    private final double[] ab = new double[2];
     private double bestLoX;
     private double bestHiX;
     private double bestLoZ;
@@ -93,6 +102,11 @@ final class UnitScreen {
     private double baseHiX;
     private double baseLoZ;
     private double baseHiZ;
+    private int bindHiX;
+    private int bindLoX;
+    private int bindHiZ;
+    private int bindLoZ;
+    private double sweepViol;
 
     UnitScreen(StructurePoolDriver d, JumpLinearModel lm) {
         this.d = d;
@@ -133,34 +147,44 @@ final class UnitScreen {
         this.mainGroup = problem.mainUnit >= 0 && unitSize[problem.mainUnit] > 1 ? groupOfUnit[problem.mainUnit] : -1;
         int walls = d.byteWalls.size();
         this.order = sortWalls(d.byteWalls);
+        this.orderedWalls = new JumpConstraint[walls];
+        for (int i = 0; i < walls; i++) orderedWalls[i] = d.byteWalls.get(order[i]);
         int usedCount = 0;
         for (int k = 0; k < KINDS; k++) {
             kindStart[k] = usedCount;
-            while (usedCount < walls && kindOf(d.byteWalls.get(order[usedCount])) == k) usedCount++;
+            while (usedCount < walls && kindOf(orderedWalls[usedCount]) == k) usedCount++;
             kindEnd[k] = usedCount;
         }
         this.used = usedCount;
         this.groupTicks = new int[groups][];
         this.coefWall = new double[groups][walls][];
+        this.coefNzLen = new int[groups][walls];
         this.split = new int[groups][KINDS];
         this.wallAxisX = new boolean[walls];
-        for (int i = 0; i < walls; i++) wallAxisX[i] = d.byteWalls.get(order[i]).mode == JumpConstraint.Mode.X;
+        for (int i = 0; i < walls; i++) wallAxisX[i] = orderedWalls[i].mode == JumpConstraint.Mode.X;
         this.runA = new double[groups][walls];
         this.runB = new double[groups][walls];
+        int maxGroupLen = 0;
         for (int g = 0; g < groups; g++) {
             List<Integer> list = members.get(g);
             int[] ticks = new int[list.size()];
             for (int i = 0; i < ticks.length; i++) ticks[i] = list.get(i);
             groupTicks[g] = ticks;
+            if (ticks.length > maxGroupLen) maxGroupLen = ticks.length;
             boolean[] affects = new boolean[walls];
             for (int i = 0; i < walls; i++) {
-                int wallTick = d.byteWalls.get(order[i]).t1;
+                int wallTick = orderedWalls[i].t1;
                 double[] cw = new double[ticks.length];
+                int nzEnd = 0;
                 for (int j = 0; j < ticks.length; j++) {
                     cw[j] = lm.coef(ticks[j], wallTick);
-                    if (cw[j] != 0.0) affects[i] = true;
+                    if (cw[j] != 0.0) {
+                        affects[i] = true;
+                        nzEnd = j + 1;
+                    }
                 }
                 coefWall[g][i] = cw;
+                coefNzLen[g][i] = nzEnd;
             }
             for (int k = 0; k < KINDS; k++) {
                 int first = kindEnd[k];
@@ -173,6 +197,14 @@ final class UnitScreen {
                 split[g][k] = first;
             }
         }
+        this.txA = new double[n];
+        this.txB = new double[n];
+        this.tzA = new double[n];
+        this.tzB = new double[n];
+        this.gxA = new double[maxGroupLen];
+        this.gxB = new double[maxGroupLen];
+        this.gzA = new double[maxGroupLen];
+        this.gzB = new double[maxGroupLen];
         this.unitCos = new double[groups];
         this.unitSin = new double[groups];
         this.baseCos = new double[groups];
@@ -237,15 +269,54 @@ final class UnitScreen {
     }
 
     void computeCoefs(int[] combos, boolean[] sprint) {
+        double[][] gc = d.gc;
+        double[][] gs = d.gs;
+        double[][] gcz = d.gcz;
+        double[][] gsz = d.gsz;
+        int n = txA.length;
+        for (int t = 0; t < n; t++) {
+            int id = StructurePoolDriver.idx(combos[t], sprint[t], sprint[t]);
+            txA[t] = gc[t][id];
+            txB[t] = gs[t][id];
+            tzA[t] = gcz[t][id];
+            tzB[t] = gsz[t][id];
+        }
         for (int g = 0; g < groups; g++) {
+            int[] ticks = groupTicks[g];
+            int gl = ticks.length;
+            for (int j = 0; j < gl; j++) {
+                int t = ticks[j];
+                gxA[j] = txA[t];
+                gxB[j] = txB[t];
+                gzA[j] = tzA[t];
+                gzB[j] = tzB[t];
+            }
             int[] sp = split[g];
+            double[][] cwG = coefWall[g];
+            int[] nzG = coefNzLen[g];
+            double[] rA = runA[g];
+            double[] rB = runB[g];
             for (int k = 0; k < KINDS; k++) {
-                for (int i = sp[k]; i < kindEnd[k]; i++) {
-                    boolean axisX = wallAxisX[i];
-                    StructurePoolDriver.sumAB(axisX ? d.gc : d.gcz, axisX ? d.gs : d.gsz, coefWall[g][i], groupTicks[g],
-                            combos, sprint, ab);
-                    runA[g][i] = ab[0];
-                    runB[g][i] = ab[1];
+                int end = kindEnd[k];
+                for (int i = sp[k]; i < end; i++) {
+                    double[] cw = cwG[i];
+                    int len = nzG[i];
+                    double a = 0.0, b = 0.0;
+                    if (wallAxisX[i]) {
+                        for (int j = 0; j < len; j++) {
+                            double cf = cw[j];
+                            a += cf * gxA[j];
+                            b += cf * gxB[j];
+                        }
+                    } else {
+                        for (int j = 0; j < len; j++) {
+                            double cf = cw[j];
+                            a += cf * gzA[j];
+                            b += cf * gzB[j];
+                        }
+                    }
+                    rA[i] = a;
+                    rB[i] = b;
                 }
             }
         }
@@ -444,27 +515,30 @@ final class UnitScreen {
 
     private void linearize() {
         ByteForward bf = d.bf;
+        double[] groupDeg = bestFacing;
         for (int g = 0; g < groups; g++) {
             baseCos[g] = unitCos[g];
             baseSin[g] = unitSin[g];
+            groupDeg[g] = Angles.wrap(Angles.deg(StrictMath.atan2(baseSin[g], baseCos[g])));
         }
         for (int t = 0; t < bf.n; t++) {
-            int g = groupOf[t];
-            bf.wrapped[t] = Angles.wrap(Angles.deg(StrictMath.atan2(baseSin[g], baseCos[g])));
+            bf.wrapped[t] = groupDeg[groupOf[t]];
         }
         bf.run();
         for (int i = 0; i < used; i++) {
-            JumpConstraint wc = d.byteWalls.get(order[i]);
+            JumpConstraint wc = orderedWalls[i];
             shiftBase[i] = wc.rhs - bf.wallPos(wc);
         }
     }
 
     private double solveFrom(double theta, double startCos, double startSin, double[] fromCos, double[] fromSin,
                              boolean global, boolean fine) {
+        double cT = StrictMath.cos(theta);
+        double sT = StrictMath.sin(theta);
         for (int g = 0; g < groups; g++) {
             if (g == mainGroup) {
-                unitCos[g] = StrictMath.cos(theta);
-                unitSin[g] = StrictMath.sin(theta);
+                unitCos[g] = cT;
+                unitSin[g] = sT;
             } else if (fromCos != null) {
                 unitCos[g] = fromCos[g];
                 unitSin[g] = fromSin[g];
@@ -474,8 +548,7 @@ final class UnitScreen {
             }
         }
         resetShift();
-        sweepGroups(global, fine ? UNIT_LEVELS_FINE : UNIT_LEVELS);
-        return fullViol(false);
+        return sweepGroups(global, fine ? UNIT_LEVELS_FINE : UNIT_LEVELS);
     }
 
     private void resetShift() {
@@ -483,18 +556,22 @@ final class UnitScreen {
         for (int g = 0; g < groups; g++) {
             double dc = unitCos[g] - baseCos[g];
             double ds = unitSin[g] - baseSin[g];
+            if (dc == 0.0 && ds == 0.0) continue;
             double[] ua = runA[g];
             double[] ub = runB[g];
             for (int i = 0; i < used; i++) shiftAcc[i] -= ua[i] * dc + ub[i] * ds;
         }
     }
 
-    private void sweepGroups(boolean global, int levels) {
+    private double sweepGroups(boolean global, int levels) {
+        sweepViol = fullViol(false);
+        if (sweepViol <= 0.0) return sweepViol;
         boolean joint = global && freeGroups.length == 2;
         if (joint) jointCoarse();
-        for (int pass = 0; pass < SWEEP_PASSES; pass++) {
+        for (int pass = 0; pass < SWEEP_PASSES && sweepViol > 0.0; pass++) {
             if (!sweepOnce(global && !joint, levels)) break;
         }
+        return sweepViol;
     }
 
     private void jointCoarse() {
@@ -512,27 +589,31 @@ final class UnitScreen {
         int fromLeZ = Math.min(sp1[LE_Z], sp2[LE_Z]);
         int fromGeX = Math.min(sp1[GE_X], sp2[GE_X]);
         int fromGeZ = Math.min(sp1[GE_Z], sp2[GE_Z]);
-        for (int k = 0; k < KINDS; k++) {
-            int from = Math.min(sp1[k], sp2[k]);
-            for (int i = from; i < kindEnd[k]; i++) {
-                shiftNoU[i] = shiftAcc[i] + a1[i] * dc1 + b1[i] * ds1 + a2[i] * dc2 + b2[i] * ds2;
-            }
-        }
         baseHiX = minPlain(shiftAcc, kindStart[LE_X], fromLeX, d.hiShiftX);
         baseHiZ = minPlain(shiftAcc, kindStart[LE_Z], fromLeZ, d.hiShiftZ);
         baseLoX = maxPlain(shiftAcc, kindStart[GE_X], fromGeX, d.loShiftX);
         baseLoZ = maxPlain(shiftAcc, kindStart[GE_Z], fromGeZ, d.loShiftZ);
-        double bestV = fullViol(false);
+        double bestV = sweepViol;
+        double baseViol = Math.max(0.0, Math.max(baseLoX - baseHiX, baseLoZ - baseHiZ));
+        if (bestV <= baseViol) return;
+        for (int k = 0; k < KINDS; k++) {
+            int from = Math.min(sp1[k], sp2[k]);
+            int end = kindEnd[k];
+            for (int i = from; i < end; i++) {
+                shiftNoU[i] = shiftAcc[i] + a1[i] * dc1 + b1[i] * ds1 + a2[i] * dc2 + b2[i] * ds2;
+            }
+        }
         int bi = -1;
         int bj = -1;
-        for (int i = 0; i < UNIT_STEPS && bestV > 0.0; i++) {
+        for (int i = 0; i < UNIT_STEPS && bestV > baseViol; i++) {
             double sc1 = STEP_COS[i] - bc1;
             double ss1 = STEP_SIN[i] - bs1;
             for (int k = 0; k < KINDS; k++) {
                 int from = Math.min(sp1[k], sp2[k]);
-                for (int w = from; w < kindEnd[k]; w++) shiftJoint[w] = shiftNoU[w] - a1[w] * sc1 - b1[w] * ss1;
+                int end = kindEnd[k];
+                for (int w = from; w < end; w++) shiftJoint[w] = shiftNoU[w] - a1[w] * sc1 - b1[w] * ss1;
             }
-            for (int j = 0; j < UNIT_STEPS && bestV > 0.0; j++) {
+            for (int j = 0; j < UNIT_STEPS && bestV > baseViol; j++) {
                 double v = jointViolBelow(a2, b2, STEP_COS[j] - bc2, STEP_SIN[j] - bs2,
                         fromLeX, fromLeZ, fromGeX, fromGeZ, bestV);
                 if (v < bestV) {
@@ -550,19 +631,29 @@ final class UnitScreen {
         double nc1 = unitCos[g1] - bc1, ns1 = unitSin[g1] - bs1, nc2 = unitCos[g2] - bc2, ns2 = unitSin[g2] - bs2;
         for (int k = 0; k < KINDS; k++) {
             int from = Math.min(sp1[k], sp2[k]);
-            for (int i = from; i < kindEnd[k]; i++) {
+            int end = kindEnd[k];
+            for (int i = from; i < end; i++) {
                 shiftAcc[i] = shiftNoU[i] - a1[i] * nc1 - b1[i] * ns1 - a2[i] * nc2 - b2[i] * ns2;
             }
         }
+        sweepViol = bestV;
     }
 
     private boolean sweepOnce(boolean global, int levels) {
         boolean moved = false;
+        double curViol = sweepViol;
+        if (curViol <= 0.0) return false;
         for (int g = 0; g < groups; g++) {
             if (g == mainGroup) continue;
+            int[] sp = split[g];
+            baseLoX = maxPlain(shiftAcc, kindStart[GE_X], sp[GE_X], d.loShiftX);
+            baseHiX = minPlain(shiftAcc, kindStart[LE_X], sp[LE_X], d.hiShiftX);
+            baseLoZ = maxPlain(shiftAcc, kindStart[GE_Z], sp[GE_Z], d.loShiftZ);
+            baseHiZ = minPlain(shiftAcc, kindStart[LE_Z], sp[LE_Z], d.hiShiftZ);
+            double baseViol = Math.max(0.0, Math.max(baseLoX - baseHiX, baseLoZ - baseHiZ));
+            if (curViol <= baseViol) continue;
             double[] ua = runA[g];
             double[] ub = runB[g];
-            int[] sp = split[g];
             double bc = baseCos[g];
             double bs = baseSin[g];
             double cc = unitCos[g];
@@ -570,72 +661,190 @@ final class UnitScreen {
             double dc0 = cc - bc;
             double ds0 = cs - bs;
             for (int k = 0; k < KINDS; k++) {
-                for (int i = sp[k]; i < kindEnd[k]; i++) shiftNoU[i] = shiftAcc[i] + ua[i] * dc0 + ub[i] * ds0;
+                int end = kindEnd[k];
+                for (int i = sp[k]; i < end; i++) shiftNoU[i] = shiftAcc[i] + ua[i] * dc0 + ub[i] * ds0;
             }
-            baseLoX = maxPlain(shiftAcc, kindStart[GE_X], sp[GE_X], d.loShiftX);
-            baseHiX = minPlain(shiftAcc, kindStart[LE_X], sp[LE_X], d.hiShiftX);
-            baseLoZ = maxPlain(shiftAcc, kindStart[GE_Z], sp[GE_Z], d.loShiftZ);
-            baseHiZ = minPlain(shiftAcc, kindStart[LE_Z], sp[LE_Z], d.hiShiftZ);
             double bestC = cc;
             double bestS = cs;
             double bestV = affectedViol(sp, ua, ub, dc0, ds0);
-            if (global) {
-                for (int kk = 0; kk < UNIT_STEPS && bestV > 0.0; kk++) {
-                    double v = affectedViolBelow(sp, ua, ub, STEP_COS[kk] - bc, STEP_SIN[kk] - bs, bestV);
-                    if (v < bestV) {
-                        bestV = v;
-                        bestC = STEP_COS[kk];
-                        bestS = STEP_SIN[kk];
+            if (bestV > baseViol) {
+                if (global) {
+                    for (int kk = 0; kk < UNIT_STEPS && bestV > baseViol; kk++) {
+                        double v = affectedViolBelow(sp, ua, ub, STEP_COS[kk] - bc, STEP_SIN[kk] - bs, bestV);
+                        if (v < bestV) {
+                            bestV = v;
+                            bestC = STEP_COS[kk];
+                            bestS = STEP_SIN[kk];
+                        }
+                    }
+                }
+                for (int level = 0; level < levels && bestV > baseViol; level++) {
+                    double centerC = bestC;
+                    double centerS = bestS;
+                    double[] rc = REFINE_COS[level];
+                    double[] rs = REFINE_SIN[level];
+                    for (int j = 0; j <= 2 * UNIT_REFINE && bestV > baseViol; j++) {
+                        if (j == UNIT_REFINE) continue;
+                        double c = centerC * rc[j] - centerS * rs[j];
+                        double s = centerS * rc[j] + centerC * rs[j];
+                        double v = affectedViolBelow(sp, ua, ub, c - bc, s - bs, bestV);
+                        if (v < bestV) {
+                            bestV = v;
+                            bestC = c;
+                            bestS = s;
+                        }
                     }
                 }
             }
-            for (int level = 0; level < levels && bestV > 0.0; level++) {
-                double centerC = bestC;
-                double centerS = bestS;
-                double[] rc = REFINE_COS[level];
-                double[] rs = REFINE_SIN[level];
-                for (int j = 0; j <= 2 * UNIT_REFINE && bestV > 0.0; j++) {
-                    if (j == UNIT_REFINE) continue;
-                    double c = centerC * rc[j] - centerS * rs[j];
-                    double s = centerS * rc[j] + centerC * rs[j];
-                    double v = affectedViolBelow(sp, ua, ub, c - bc, s - bs, bestV);
-                    if (v < bestV) {
-                        bestV = v;
-                        bestC = c;
-                        bestS = s;
-                    }
+            if (bestC != cc || bestS != cs) {
+                moved = true;
+                unitCos[g] = bestC;
+                unitSin[g] = bestS;
+                double ndc = bestC - bc;
+                double nds = bestS - bs;
+                for (int k = 0; k < KINDS; k++) {
+                    int end = kindEnd[k];
+                    for (int i = sp[k]; i < end; i++) shiftAcc[i] = shiftNoU[i] - ua[i] * ndc - ub[i] * nds;
                 }
-            }
-            if (bestC != cc || bestS != cs) moved = true;
-            unitCos[g] = bestC;
-            unitSin[g] = bestS;
-            double ndc = bestC - bc;
-            double nds = bestS - bs;
-            for (int k = 0; k < KINDS; k++) {
-                for (int i = sp[k]; i < kindEnd[k]; i++) shiftAcc[i] = shiftNoU[i] - ua[i] * ndc - ub[i] * nds;
+                curViol = bestV;
+                sweepViol = curViol;
+                if (curViol <= 0.0) return true;
             }
         }
         return moved;
     }
 
     private double affectedViol(int[] sp, double[] ua, double[] ub, double dc, double ds) {
-        double hiX = minAff(shiftNoU, ua, ub, dc, ds, sp[LE_X], kindEnd[LE_X], baseHiX);
-        double hiZ = minAff(shiftNoU, ua, ub, dc, ds, sp[LE_Z], kindEnd[LE_Z], baseHiZ);
-        double loX = maxAff(shiftNoU, ua, ub, dc, ds, sp[GE_X], kindEnd[GE_X], baseLoX);
-        double loZ = maxAff(shiftNoU, ua, ub, dc, ds, sp[GE_Z], kindEnd[GE_Z], baseLoZ);
+        double[] sn = shiftNoU;
+        double hiX = baseHiX;
+        int bHiX = -1;
+        for (int i = sp[LE_X], end = kindEnd[LE_X]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s < hiX) {
+                hiX = s;
+                bHiX = i;
+            }
+        }
+        double loX = baseLoX;
+        int bLoX = -1;
+        for (int i = sp[GE_X], end = kindEnd[GE_X]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s > loX) {
+                loX = s;
+                bLoX = i;
+            }
+        }
+        double hiZ = baseHiZ;
+        int bHiZ = -1;
+        for (int i = sp[LE_Z], end = kindEnd[LE_Z]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s < hiZ) {
+                hiZ = s;
+                bHiZ = i;
+            }
+        }
+        double loZ = baseLoZ;
+        int bLoZ = -1;
+        for (int i = sp[GE_Z], end = kindEnd[GE_Z]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s > loZ) {
+                loZ = s;
+                bLoZ = i;
+            }
+        }
+        bindHiX = bHiX;
+        bindLoX = bLoX;
+        bindHiZ = bHiZ;
+        bindLoZ = bLoZ;
         return Math.max(0.0, Math.max(loX - hiX, loZ - hiZ));
     }
 
     private double affectedViolBelow(int[] sp, double[] ua, double[] ub, double dc, double ds, double bound) {
-        double hiX = minAffBelow(shiftNoU, ua, ub, dc, ds, sp[LE_X], kindEnd[LE_X], baseHiX, baseLoX, bound);
-        if (hiX != hiX) return Double.POSITIVE_INFINITY;
-        double loX = maxAffBelow(shiftNoU, ua, ub, dc, ds, sp[GE_X], kindEnd[GE_X], baseLoX, hiX, bound);
-        if (loX != loX) return Double.POSITIVE_INFINITY;
-        double hiZ = minAffBelow(shiftNoU, ua, ub, dc, ds, sp[LE_Z], kindEnd[LE_Z], baseHiZ, baseLoZ, bound);
-        if (hiZ != hiZ) return Double.POSITIVE_INFINITY;
-        double loZ = maxAffBelow(shiftNoU, ua, ub, dc, ds, sp[GE_Z], kindEnd[GE_Z], baseLoZ, hiZ, bound);
-        if (loZ != loZ) return Double.POSITIVE_INFINITY;
-        return Math.max(0.0, Math.max(loX - hiX, loZ - hiZ));
+        double[] sn = shiftNoU;
+        int bHiX = bindHiX;
+        double hHiX = baseHiX;
+        if (bHiX >= 0) {
+            double s = sn[bHiX] - ua[bHiX] * dc - ub[bHiX] * ds;
+            if (s < hHiX) hHiX = s;
+        }
+        int bLoX = bindLoX;
+        double hLoX = baseLoX;
+        if (bLoX >= 0) {
+            double s = sn[bLoX] - ua[bLoX] * dc - ub[bLoX] * ds;
+            if (s > hLoX) hLoX = s;
+        }
+        if (hLoX - hHiX >= bound) return Double.POSITIVE_INFINITY;
+        int bHiZ = bindHiZ;
+        double hHiZ = baseHiZ;
+        if (bHiZ >= 0) {
+            double s = sn[bHiZ] - ua[bHiZ] * dc - ub[bHiZ] * ds;
+            if (s < hHiZ) hHiZ = s;
+        }
+        int bLoZ = bindLoZ;
+        double hLoZ = baseLoZ;
+        if (bLoZ >= 0) {
+            double s = sn[bLoZ] - ua[bLoZ] * dc - ub[bLoZ] * ds;
+            if (s > hLoZ) hLoZ = s;
+        }
+        if (hLoZ - hHiZ >= bound) return Double.POSITIVE_INFINITY;
+
+        double hiX = hHiX;
+        for (int i = sp[LE_X], end = kindEnd[LE_X]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s < hiX) {
+                hiX = s;
+                bHiX = i;
+                if (hLoX - hiX >= bound) {
+                    bindHiX = i;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        double loX = hLoX;
+        for (int i = sp[GE_X], end = kindEnd[GE_X]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s > loX) {
+                loX = s;
+                bLoX = i;
+                if (loX - hiX >= bound) {
+                    bindLoX = i;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        double vx = loX - hiX;
+        if (vx >= bound) return Double.POSITIVE_INFINITY;
+        double hiZ = hHiZ;
+        for (int i = sp[LE_Z], end = kindEnd[LE_Z]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s < hiZ) {
+                hiZ = s;
+                bHiZ = i;
+                if (hLoZ - hiZ >= bound) {
+                    bindHiZ = i;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        double loZ = hLoZ;
+        for (int i = sp[GE_Z], end = kindEnd[GE_Z]; i < end; i++) {
+            double s = sn[i] - ua[i] * dc - ub[i] * ds;
+            if (s > loZ) {
+                loZ = s;
+                bLoZ = i;
+                if (loZ - hiZ >= bound) {
+                    bindLoZ = i;
+                    return Double.POSITIVE_INFINITY;
+                }
+            }
+        }
+        double vz = loZ - hiZ;
+        if (vz >= bound) return Double.POSITIVE_INFINITY;
+        bindHiX = bHiX;
+        bindLoX = bLoX;
+        bindHiZ = bHiZ;
+        bindLoZ = bLoZ;
+        return Math.max(0.0, Math.max(vx, vz));
     }
 
     private double jointViolBelow(double[] ua, double[] ub, double dc, double ds, int fromLeX, int fromLeZ,
@@ -680,52 +889,6 @@ final class UnitScreen {
         for (int i = from; i < to; i++) {
             double s = shift[i];
             if (s > m) m = s;
-        }
-        return m;
-    }
-
-    private static double minAff(double[] shift, double[] ua, double[] ub, double dc, double ds, int from, int to,
-                                 double init) {
-        double m = init;
-        for (int i = from; i < to; i++) {
-            double s = shift[i] - ua[i] * dc - ub[i] * ds;
-            if (s < m) m = s;
-        }
-        return m;
-    }
-
-    private static double maxAff(double[] shift, double[] ua, double[] ub, double dc, double ds, int from, int to,
-                                 double init) {
-        double m = init;
-        for (int i = from; i < to; i++) {
-            double s = shift[i] - ua[i] * dc - ub[i] * ds;
-            if (s > m) m = s;
-        }
-        return m;
-    }
-
-    private static double minAffBelow(double[] shift, double[] ua, double[] ub, double dc, double ds, int from, int to,
-                                      double init, double lo, double bound) {
-        double m = init;
-        for (int i = from; i < to; i++) {
-            double s = shift[i] - ua[i] * dc - ub[i] * ds;
-            if (s < m) {
-                m = s;
-                if (lo - m >= bound) return Double.NaN;
-            }
-        }
-        return m;
-    }
-
-    private static double maxAffBelow(double[] shift, double[] ua, double[] ub, double dc, double ds, int from, int to,
-                                      double init, double hi, double bound) {
-        double m = init;
-        for (int i = from; i < to; i++) {
-            double s = shift[i] - ua[i] * dc - ub[i] * ds;
-            if (s > m) {
-                m = s;
-                if (m - hi >= bound) return Double.NaN;
-            }
         }
         return m;
     }
