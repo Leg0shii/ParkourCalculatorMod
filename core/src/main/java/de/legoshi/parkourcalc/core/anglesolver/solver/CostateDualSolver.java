@@ -95,7 +95,6 @@ public final class CostateDualSolver {
     private final double[] wOverNrm;   // per-tick m_t/‖g_t‖ for the Hessian build
     private final double[] gxHat, gzHat; // per-tick ĝ components for the Hessian build
     private final double[] dXX, dZZ, dXZ;
-    private final double[] rowTmpX, rowTmpZ;
     private final double[] hFlat;
     private final double[] lFlat;
     private final double[] step;       // damped-Newton step on the free set
@@ -223,8 +222,6 @@ public final class CostateDualSolver {
         this.dXX = new double[n];
         this.dZZ = new double[n];
         this.dXZ = new double[n];
-        this.rowTmpX = new double[n];
-        this.rowTmpZ = new double[n];
     }
 
     public void setBBase(int idx, double val) {
@@ -922,14 +919,13 @@ public final class CostateDualSolver {
         }
         for (int t = 0; t < n; t++) {
             double nrm = curNrm[t];
-            double w = wOverNrm[t];
             double gxh = gx[t] / nrm;
             double gzh = gz[t] / nrm;
             gxHat[t] = gxh;
             gzHat[t] = gzh;
-            dXX[t] = w * (1.0 - gxh * gxh);
-            dZZ[t] = w * (1.0 - gzh * gzh);
-            dXZ[t] = -w * gxh * gzh;
+            dXX[t] = 1.0 - gxh * gxh;
+            dZZ[t] = 1.0 - gzh * gzh;
+            dXZ[t] = 0.0 - gxh * gzh;
         }
         for (int a = 0; a < nf; a++) {
             int i = freeIdx[a];
@@ -958,34 +954,6 @@ public final class CostateDualSolver {
             int ai = axis[i];
             int fi = firstCoupled[i];
             int li = lastCoupled[i];
-            if (fi <= li) {
-                if (ai == 0) {
-                    double[] ci = coef[i];
-                    for (int t = fi; t <= li; t++) {
-                        double cit = ci[t];
-                        rowTmpX[t] = cit * dXX[t];
-                        rowTmpZ[t] = cit * dXZ[t];
-                    }
-                } else if (ai == 1) {
-                    double[] ci = coef[i];
-                    for (int t = fi; t <= li; t++) {
-                        double cit = ci[t];
-                        rowTmpX[t] = cit * dXZ[t];
-                        rowTmpZ[t] = cit * dZZ[t];
-                    }
-                } else {
-                    double[] cxi = coefX[i];
-                    double[] czi = coefZ[i];
-                    for (int t = fi; t <= li; t++) {
-                        double cxit = cxi != null ? cxi[t] : 0.0;
-                        double czit = czi != null ? czi[t] : 0.0;
-                        rowTmpX[t] = cxit * dXX[t] + czit * dXZ[t];
-                        rowTmpZ[t] = cxit * dXZ[t] + czit * dZZ[t];
-                    }
-                }
-            }
-            double p0xi = freeP0 != null ? (ai == 0 ? p0coef[i] : (ai == 2 ? p0coefX[i] : 0.0)) * curvX : 0.0;
-            double p0zi = freeP0 != null ? (ai == 1 ? p0coef[i] : (ai == 2 ? p0coefZ[i] : 0.0)) * curvZ : 0.0;
             for (int b = 0; b <= a; b++) {
                 int j = freeIdx[b];
                 int rj = repWall[j];
@@ -998,30 +966,44 @@ public final class CostateDualSolver {
                 int aj = axis[j];
                 int start = fi > firstCoupled[j] ? fi : firstCoupled[j];
                 int bound = (li < lastCoupled[j] ? li : lastCoupled[j]) + 1;
-                double sum = 0.0;
-                if (aj == 0) {
+                if (ai < 2 && aj < 2) {
+                    double[] ci = coef[i];
                     double[] cj = coef[j];
-                    for (int t = start; t < bound; t++) sum += rowTmpX[t] * cj[t];
-                    if (p0xi != 0.0) sum += p0xi * p0coef[j];
-                } else if (aj == 1) {
-                    double[] cj = coef[j];
-                    for (int t = start; t < bound; t++) sum += rowTmpZ[t] * cj[t];
-                    if (p0zi != 0.0) sum += p0zi * p0coef[j];
+                    boolean sameAxis = (ai == aj);
+                    double[] dArr = sameAxis ? (ai == 0 ? dXX : dZZ) : dXZ;
+                    double sum = 0.0;
+                    for (int t = start; t < bound; t++) {
+                        double cc = ci[t] * cj[t];
+                        if (cc != 0.0) sum += wOverNrm[t] * cc * dArr[t];
+                    }
+                    if (freeP0 != null && sameAxis) {
+                        sum += p0coef[i] * p0coef[j] * (ai == 0 ? curvX : curvZ);
+                    }
+                    hFlat[rowOff + b] = sum;
                 } else {
+                    double[] cxi = coefX[i];
+                    double[] czi = coefZ[i];
                     double[] cxj = coefX[j];
                     double[] czj = coefZ[j];
-                    if (cxj != null && czj != null) {
-                        for (int t = start; t < bound; t++) sum += rowTmpX[t] * cxj[t] + rowTmpZ[t] * czj[t];
-                    } else if (cxj != null) {
-                        for (int t = start; t < bound; t++) sum += rowTmpX[t] * cxj[t];
-                    } else if (czj != null) {
-                        for (int t = start; t < bound; t++) sum += rowTmpZ[t] * czj[t];
+                    double sum = 0.0;
+                    for (int t = start; t < bound; t++) {
+                        double cxit = (cxi != null) ? cxi[t] : 0.0;
+                        double czit = (czi != null) ? czi[t] : 0.0;
+                        double cxjt = (cxj != null) ? cxj[t] : 0.0;
+                        double czjt = (czj != null) ? czj[t] : 0.0;
+                        if (cxit == 0.0 && czit == 0.0) continue;
+                        if (cxjt == 0.0 && czjt == 0.0) continue;
+
+                        double dot = cxit * cxjt + czit * czjt;
+                        double hatI = cxit * gxHat[t] + czit * gzHat[t];
+                        double hatJ = cxjt * gxHat[t] + czjt * gzHat[t];
+                        sum += wOverNrm[t] * (dot - hatI * hatJ);
                     }
                     if (freeP0 != null) {
-                        sum += p0xi * p0coefX[j] + p0zi * p0coefZ[j];
+                        sum += p0coefX[i] * p0coefX[j] * curvX + p0coefZ[i] * p0coefZ[j] * curvZ;
                     }
+                    hFlat[rowOff + b] = sum;
                 }
-                hFlat[rowOff + b] = sum;
             }
         }
     }
