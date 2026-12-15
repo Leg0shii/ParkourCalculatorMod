@@ -38,14 +38,18 @@ public final class DiskSocpKernel {
     private final int[] axis;
     private final double[][] coefX;
     private final double[][] coefZ;
+    private final int[] firstCoupled;
     private final int[] lastCoupled;
     private final double[] bPrime;
     private final boolean[] eq;
     private final double[] scale;
     private final double[] p0coef;
-    private final int[][] rowsAt;
-    private final double[][] coefXAt;
-    private final double[][] coefZAt;
+    private final int[] xRows;
+    private final int[] zRows;
+    private final int[] xzRows;
+    private final byte[] rowKind;
+    private final boolean hasEmptyRows;
+    private final int[][] boxRows;
     private final CostateDualSolver.FreeP0 freeP0;
     private final boolean[] cone;
     private final boolean[] boxOn = new boolean[2];
@@ -63,6 +67,7 @@ public final class DiskSocpKernel {
     private double[] tau;
     private double[] gx;
     private double[] gz;
+    private double[] gNorm;
     private double[] x1;
     private double[] x2;
     private final double[] boxV = new double[2];
@@ -79,6 +84,13 @@ public final class DiskSocpKernel {
     private double[] k11;
     private double[] k12;
     private double[] k22;
+    private double[] ck11;
+    private double[] ck12;
+    private double[] ck22;
+    private double[] schurW1;
+    private double[] schurW2;
+    private double[] schurW1b;
+    private double[] schurW2b;
     private double[] beta;
     private double[] vb0;
     private double[] vb1;
@@ -91,12 +103,14 @@ public final class DiskSocpKernel {
     private final double[] piPlus = new double[2];
     private final double[] piMinus = new double[2];
     private final double[] kappa = new double[2];
-    private double[][] schur;
-    private double[][] chol;
+    private double[] schur;
+    private double[] chol;
 
     private double[] q0;
     private double[] q1;
     private double[] q2;
+    private double[] qh1Buf;
+    private double[] qh2Buf;
     private double[] rowTarget;
     private final double[] targetPlus = new double[2];
     private final double[] targetMinus = new double[2];
@@ -114,6 +128,7 @@ public final class DiskSocpKernel {
         this.axis = new int[m];
         this.coefX = new double[m][];
         this.coefZ = new double[m][];
+        this.firstCoupled = new int[m];
         this.lastCoupled = new int[m];
         this.bPrime = new double[m];
         this.eq = new boolean[m];
@@ -132,22 +147,36 @@ public final class DiskSocpKernel {
             if (wz != null) for (int t = 0; t < Math.min(wz.length, n); t++) s = Math.max(s, Math.abs(wz[t]));
             if (s <= 0.0) s = 1.0;
             scale[j] = s;
+            int first = n;
             int last = -1;
             coefX[j] = wx == null ? null : new double[n];
             coefZ[j] = wz == null ? null : new double[n];
             if (wx != null) {
-                for (int t = 0; t < Math.min(wx.length, n); t++) {
-                    coefX[j][t] = wx[t] / s;
-                    if (coefX[j][t] != 0.0) last = Math.max(last, t);
+                int lim = Math.min(wx.length, n);
+                double[] cxj = coefX[j];
+                for (int t = 0; t < lim; t++) {
+                    double v = wx[t] / s;
+                    cxj[t] = v;
+                    if (v != 0.0) {
+                        if (t < first) first = t;
+                        if (t > last) last = t;
+                    }
                 }
             }
             if (wz != null) {
-                for (int t = 0; t < Math.min(wz.length, n); t++) {
-                    coefZ[j][t] = wz[t] / s;
-                    if (coefZ[j][t] != 0.0) last = Math.max(last, t);
+                int lim = Math.min(wz.length, n);
+                double[] czj = coefZ[j];
+                for (int t = 0; t < lim; t++) {
+                    double v = wz[t] / s;
+                    czj[t] = v;
+                    if (v != 0.0) {
+                        if (t < first) first = t;
+                        if (t > last) last = t;
+                    }
                 }
             }
             bPrime[j] = w.bPrime / s;
+            firstCoupled[j] = first;
             lastCoupled[j] = last;
             p0coef[j] = w.p0coef / s;
         }
@@ -167,20 +196,59 @@ public final class DiskSocpKernel {
             coefX[j] = cxr;
             coefZ[j] = czr;
             bPrime[j] = -ch.rhs / s;
+            firstCoupled[j] = ch.tick;
             lastCoupled[j] = ch.tick;
             p0coef[j] = 0.0;
         }
-        this.rowsAt = rowsPerTick();
-        this.coefXAt = new double[n][];
-        this.coefZAt = new double[n][];
-        for (int t = 0; t < n; t++) {
-            int[] rows = rowsAt[t];
-            coefXAt[t] = new double[rows.length];
-            coefZAt[t] = new double[rows.length];
-            for (int a = 0; a < rows.length; a++) {
-                int j = rows[a];
-                coefXAt[t][a] = coefX[j] != null ? coefX[j][t] : 0.0;
-                coefZAt[t][a] = coefZ[j] != null ? coefZ[j][t] : 0.0;
+        this.rowKind = new byte[m];
+        int xCnt = 0;
+        int zCnt = 0;
+        int xzCnt = 0;
+        boolean emptyAny = false;
+        for (int j = 0; j < m; j++) {
+            if (lastCoupled[j] < firstCoupled[j]) {
+                rowKind[j] = 3;
+                emptyAny = true;
+                continue;
+            }
+            boolean hasX = coefX[j] != null;
+            boolean hasZ = coefZ[j] != null;
+            if (hasX && !hasZ) {
+                rowKind[j] = 0;
+                xCnt++;
+            } else if (!hasX && hasZ) {
+                rowKind[j] = 1;
+                zCnt++;
+            } else if (hasX) {
+                rowKind[j] = 2;
+                xzCnt++;
+            } else {
+                rowKind[j] = 3;
+                emptyAny = true;
+            }
+        }
+        this.hasEmptyRows = emptyAny;
+        this.xRows = new int[xCnt];
+        this.zRows = new int[zCnt];
+        this.xzRows = new int[xzCnt];
+        int xi = 0;
+        int zi = 0;
+        int xzi = 0;
+        for (int j = 0; j < m; j++) {
+            byte k = rowKind[j];
+            if (k == 0) xRows[xi++] = j;
+            else if (k == 1) zRows[zi++] = j;
+            else if (k == 2) xzRows[xzi++] = j;
+        }
+        this.boxRows = new int[2][];
+        if (freeP0 != null) {
+            for (int a = 0; a < 2; a++) {
+                int cnt = 0;
+                for (int j = 0; j < m; j++) if (axis[j] == a && p0coef[j] != 0.0) cnt++;
+                int[] br = new int[cnt];
+                int bi = 0;
+                for (int j = 0; j < m; j++) if (axis[j] == a && p0coef[j] != 0.0) br[bi++] = j;
+                boxRows[a] = br;
             }
         }
         this.cone = new boolean[n];
@@ -201,30 +269,6 @@ public final class DiskSocpKernel {
             }
         }
         this.complementarityCount = cones + inequalities + boxPairs;
-    }
-
-    private int[][] rowsPerTick() {
-        int[] count = new int[n];
-        for (int j = 0; j < m; j++) {
-            for (int t = 0; t <= lastCoupled[j]; t++) {
-                if (couples(j, t)) count[t]++;
-            }
-        }
-        int[][] out = new int[n][];
-        for (int t = 0; t < n; t++) out[t] = new int[count[t]];
-        int[] fill = new int[n];
-        for (int j = 0; j < m; j++) {
-            for (int t = 0; t <= lastCoupled[j]; t++) {
-                if (couples(j, t)) out[t][fill[t]++] = j;
-            }
-        }
-        return out;
-    }
-
-    private boolean couples(int j, int t) {
-        double ax = coefX[j] != null ? coefX[j][t] : 0.0;
-        double az = coefZ[j] != null ? coefZ[j][t] : 0.0;
-        return !(ax == 0.0 && az == 0.0);
     }
 
     public static final class ChordRow {
@@ -342,10 +386,11 @@ public final class DiskSocpKernel {
         Step affine = new Step(n, m);
         Step step = new Step(n, m);
         double[] rhs = new double[m];
-        double[] bestLambda = null;
-        double[] bestX1 = null;
-        double[] bestX2 = null;
-        double[] bestV = null;
+        double[] bestLambda = new double[m];
+        double[] bestX1 = new double[n];
+        double[] bestX2 = new double[n];
+        double[] bestV = new double[2];
+        boolean hasBest = false;
         double bestValue = Double.POSITIVE_INFINITY;
         double lowBound = primalLowBound();
         int nearOptimumCount = 0;
@@ -355,31 +400,33 @@ public final class DiskSocpKernel {
             SolveClock.charge(SolveClock.KERNEL, stepUnits);
             measure();
             double mu = gap / complementarityCount;
-            double value = boundValue(lambda, gx, gz);
+            double value = boundValueCached();
             if (value < bestValue) {
                 bestValue = value;
-                bestLambda = lambda.clone();
-                bestX1 = x1.clone();
-                bestX2 = x2.clone();
-                bestV = boxV.clone();
+                System.arraycopy(lambda, 0, bestLambda, 0, m);
+                System.arraycopy(x1, 0, bestX1, 0, n);
+                System.arraycopy(x2, 0, bestX2, 0, n);
+                bestV[0] = boxV[0];
+                bestV[1] = boxV[1];
+                hasBest = true;
             }
             if (cutoff > Double.NEGATIVE_INFINITY && value <= cutoff) {
                 fail(FAIL_CUTOFF, iters, mu);
-                return emit(lambda, gx, gz, x1, x2, boxV, false, iters);
+                return emit(lambda, gx, gz, x1, x2, boxV, value, false, iters);
             }
             if (value < lowBound - UNBOUNDED_MARGIN * (1.0 + Math.abs(lowBound))) {
                 fail(FAIL_UNBOUNDED, iters, mu);
-                return emit(lambda, gx, gz, x1, x2, boxV, false, iters);
+                return emit(lambda, gx, gz, x1, x2, boxV, value, false, iters);
             }
             double valueScale = 1.0 + Math.abs(value);
             if (gap <= GAP_TOL * valueScale && residualMax <= RESIDUAL_TOL
                     && Math.abs(multiplierResidual) <= GAP_TOL * valueScale) {
-                return emit(lambda, gx, gz, x1, x2, boxV, true, iters);
+                return emit(lambda, gx, gz, x1, x2, boxV, value, true, iters);
             }
             boolean nearOptimum = gap <= STALL_TOL * valueScale && residualMax <= STALL_TOL
                     && Math.abs(multiplierResidual) <= STALL_TOL * valueScale;
             if (nearOptimum && ++nearOptimumCount >= STALL_ITERS) {
-                return emit(lambda, gx, gz, x1, x2, boxV, true, iters);
+                return emit(lambda, gx, gz, x1, x2, boxV, value, true, iters);
             }
             iters++;
             int broken = FAIL_NONE;
@@ -404,22 +451,22 @@ public final class DiskSocpKernel {
                 if (!(Math.max(alphaPrimal, alphaDual) > MIN_STEP)) broken = FAIL_STALLED;
             }
             if (broken != FAIL_NONE) {
-                if (nearOptimum) return emit(lambda, gx, gz, x1, x2, boxV, true, iters);
+                if (nearOptimum) return emit(lambda, gx, gz, x1, x2, boxV, value, true, iters);
                 fail(broken, iters, mu);
-                return emitBest(bestLambda, bestX1, bestX2, bestV, iters);
+                return hasBest ? emitBest(bestLambda, bestX1, bestX2, bestV, iters) : null;
             }
             int moved = advance(alphaPrimal, alphaDual, step);
             if (moved == FAIL_NAN) {
                 fail(FAIL_NAN, iters, mu);
-                return emitBest(bestLambda, bestX1, bestX2, bestV, iters);
+                return hasBest ? emitBest(bestLambda, bestX1, bestX2, bestV, iters) : null;
             }
             if (moved == FAIL_UNBOUNDED) {
                 fail(FAIL_UNBOUNDED, iters, mu);
-                return emit(lambda, gx, gz, x1, x2, boxV, false, iters);
+                return emit(lambda, gx, gz, x1, x2, boxV, boundValueCached(), false, iters);
             }
         }
         fail(FAIL_STALLED, iters, Double.NaN);
-        return emitBest(bestLambda, bestX1, bestX2, bestV, iters);
+        return hasBest ? emitBest(bestLambda, bestX1, bestX2, bestV, iters) : null;
     }
 
     private void start() {
@@ -428,12 +475,14 @@ public final class DiskSocpKernel {
         tau = new double[n];
         gx = new double[n];
         gz = new double[n];
+        gNorm = new double[n];
         x1 = new double[n];
         x2 = new double[n];
         for (int j = 0; j < m; j++) lambda[j] = eq[j] ? 0.0 : 1.0;
         costates(lambda, gx, gz);
         for (int t = 0; t < n; t++) {
             double norm = StrictMath.hypot(gx[t], gz[t]);
+            gNorm[t] = norm;
             tau[t] = cone[t] ? norm + 1.0 : norm;
         }
         if (freeP0 != null) {
@@ -455,6 +504,13 @@ public final class DiskSocpKernel {
         k11 = new double[n];
         k12 = new double[n];
         k22 = new double[n];
+        ck11 = new double[n];
+        ck12 = new double[n];
+        ck22 = new double[n];
+        schurW1 = new double[n];
+        schurW2 = new double[n];
+        schurW1b = new double[n];
+        schurW2b = new double[n];
         beta = new double[n];
         vb0 = new double[n];
         vb1 = new double[n];
@@ -462,11 +518,13 @@ public final class DiskSocpKernel {
         nu0 = new double[n];
         nu1 = new double[n];
         nu2 = new double[n];
-        schur = new double[m][m];
-        chol = new double[m][m];
+        schur = new double[m * m];
+        chol = new double[m * m];
         q0 = new double[n];
         q1 = new double[n];
         q2 = new double[n];
+        qh1Buf = new double[n];
+        qh2Buf = new double[n];
         rowTarget = new double[m];
     }
 
@@ -475,21 +533,42 @@ public final class DiskSocpKernel {
     }
 
     private void measure() {
-        Arrays.fill(residual, 0.0);
-        for (int t = 0; t < n; t++) {
-            if (!cone[t]) continue;
-            int[] rows = rowsAt[t];
-            double[] rx = coefXAt[t];
-            double[] rz = coefZAt[t];
-            for (int a = 0; a < rows.length; a++) residual[rows[a]] += rx[a] * x1[t] + rz[a] * x2[t];
+        double[] res = this.residual;
+        if (hasEmptyRows) Arrays.fill(res, 0.0);
+        double[] tx1 = this.x1;
+        double[] tx2 = this.x2;
+        for (int p = 0; p < xRows.length; p++) {
+            int j = xRows[p];
+            double[] cxj = coefX[j];
+            int last = lastCoupled[j];
+            double s = 0.0;
+            for (int t = firstCoupled[j]; t <= last; t++) s += cxj[t] * tx1[t];
+            res[j] = s;
+        }
+        for (int p = 0; p < zRows.length; p++) {
+            int j = zRows[p];
+            double[] czj = coefZ[j];
+            int last = lastCoupled[j];
+            double s = 0.0;
+            for (int t = firstCoupled[j]; t <= last; t++) s += czj[t] * tx2[t];
+            res[j] = s;
+        }
+        for (int p = 0; p < xzRows.length; p++) {
+            int j = xzRows[p];
+            double[] cxj = coefX[j];
+            double[] czj = coefZ[j];
+            int last = lastCoupled[j];
+            double s = 0.0;
+            for (int t = firstCoupled[j]; t <= last; t++) s += cxj[t] * tx1[t] + czj[t] * tx2[t];
+            res[j] = s;
         }
         residualMax = 0.0;
         multiplierResidual = 0.0;
         for (int j = 0; j < m; j++) {
-            double r = bPrime[j] + residual[j];
+            double r = bPrime[j] + res[j];
             if (touchesBox(j)) r += p0coef[j] * boxV[axis[j]];
             if (!eq[j]) r -= slack[j];
-            residual[j] = r;
+            res[j] = r;
             residualMax = Math.max(residualMax, Math.abs(r));
             multiplierResidual += lambda[j] * r;
         }
@@ -511,7 +590,8 @@ public final class DiskSocpKernel {
         for (int t = 0; t < n; t++) {
             if (!cone[t]) continue;
             double dx = coneDet(mMag[t], x1[t], x2[t]);
-            double dz = coneDet(tau[t], gx[t], gz[t]);
+            double gn = gNorm[t];
+            double dz = (tau[t] - gn) * (tau[t] + gn);
             if (!(dx > 0.0) || !(dz > 0.0)) return false;
             double sx = StrictMath.sqrt(dx);
             double sz = StrictMath.sqrt(dz);
@@ -552,31 +632,341 @@ public final class DiskSocpKernel {
     }
 
     private void assembleSchur() {
-        for (int j = 0; j < m; j++) Arrays.fill(schur[j], 0.0);
+        double[] sFlat = this.schur;
+        int stride = this.m;
+        double[] c11 = this.ck11;
+        double[] c12 = this.ck12;
+        double[] c22 = this.ck22;
         for (int t = 0; t < n; t++) {
-            if (!cone[t]) continue;
-            int[] rows = rowsAt[t];
-            double[] rx = coefXAt[t];
-            double[] rz = coefZAt[t];
-            for (int a = 0; a < rows.length; a++) {
-                double ka = k11[t] * rx[a] + k12[t] * rz[a];
-                double kb = k12[t] * rx[a] + k22[t] * rz[a];
-                double[] sj = schur[rows[a]];
-                for (int b = 0; b <= a; b++) sj[rows[b]] += ka * rx[b] + kb * rz[b];
+            if (cone[t]) {
+                c11[t] = k11[t];
+                c12[t] = k12[t];
+                c22[t] = k22[t];
+            } else {
+                c11[t] = 0.0;
+                c12[t] = 0.0;
+                c22[t] = 0.0;
             }
         }
-        for (int j = 0; j < m; j++) if (!eq[j]) schur[j][j] += slack[j] / lambda[j];
+        double[] w1 = this.schurW1;
+        double[] w2 = this.schurW2;
+        double[] w1b = this.schurW1b;
+        double[] w2b = this.schurW2b;
+        int[] xr = this.xRows;
+        int[] zr = this.zRows;
+        int[] xzr = this.xzRows;
+        int i = 0;
+        while (i < stride) {
+            if (i + 1 < stride && rowKind[i] != 3 && rowKind[i + 1] != 3
+                    && firstCoupled[i] == firstCoupled[i + 1]
+                    && Math.abs(lastCoupled[i] - lastCoupled[i + 1]) <= 64) {
+                int i0 = i;
+                int i1 = i + 1;
+                int fi = firstCoupled[i0];
+                int li0 = lastCoupled[i0];
+                int li1 = lastCoupled[i1];
+                int maxL = li0 > li1 ? li0 : li1;
+                fillRowW(i0, fi, li0, maxL, c11, c12, c22, w1, w2);
+                fillRowW(i1, fi, li1, maxL, c11, c12, c22, w1b, w2b);
+                int i0Off = i0 * stride;
+                int i1Off = i1 * stride;
+                assemblePairCols(sFlat, i0Off, i1Off, i0, i1, fi, maxL, w1, w1b, coefX, xr);
+                assemblePairCols(sFlat, i0Off, i1Off, i0, i1, fi, maxL, w2, w2b, coefZ, zr);
+                if (xzr.length > 0) {
+                    assembleRowXz(sFlat, i0Off, i0, fi, li0, w1, w2, xzr);
+                    assembleRowXz(sFlat, i1Off, i1, fi, li1, w1b, w2b, xzr);
+                }
+                if (hasEmptyRows) {
+                    for (int j = 0; j < i0; j++) {
+                        if (rowKind[j] == 3) {
+                            sFlat[i0Off + j] = 0.0;
+                            sFlat[i1Off + j] = 0.0;
+                        }
+                    }
+                }
+                i += 2;
+                continue;
+            }
+            int iOff = i * stride;
+            byte rk = rowKind[i];
+            if (rk == 3) {
+                for (int j = 0; j <= i; j++) sFlat[iOff + j] = 0.0;
+                i++;
+                continue;
+            }
+            int fi = firstCoupled[i];
+            int li = lastCoupled[i];
+            fillRowW(i, fi, li, li, c11, c12, c22, w1, w2);
+            assembleRowCols(sFlat, iOff, i, fi, li, w1, coefX, xr);
+            assembleRowCols(sFlat, iOff, i, fi, li, w2, coefZ, zr);
+            if (xzr.length > 0) assembleRowXz(sFlat, iOff, i, fi, li, w1, w2, xzr);
+            if (hasEmptyRows) {
+                for (int j = 0; j < i; j++) if (rowKind[j] == 3) sFlat[iOff + j] = 0.0;
+            }
+            i++;
+        }
+        for (int j = 0; j < stride; j++) if (!eq[j]) sFlat[j * stride + j] += slack[j] / lambda[j];
         for (int a = 0; a < 2; a++) {
             if (!boxOn[a]) continue;
             double d = wMinus[a] * piPlus[a] + wPlus[a] * piMinus[a];
-            kappa[a] = piPlus[a] * piMinus[a] / d;
-            for (int j = 0; j < m; j++) {
-                if (axis[j] != a || p0coef[j] == 0.0) continue;
-                for (int k = 0; k <= j; k++) {
-                    if (axis[k] != a || p0coef[k] == 0.0) continue;
-                    schur[j][k] += kappa[a] * p0coef[j] * p0coef[k];
+            double kap = piPlus[a] * piMinus[a] / d;
+            kappa[a] = kap;
+            int[] br = boxRows[a];
+            for (int bi = 0; bi < br.length; bi++) {
+                int j = br[bi];
+                double kj = kap * p0coef[j];
+                int rowOff = j * stride;
+                for (int bk = 0; bk <= bi; bk++) {
+                    int k = br[bk];
+                    sFlat[rowOff + k] += kj * p0coef[k];
                 }
             }
+        }
+    }
+
+    private void fillRowW(int row, int fi, int li, int padEnd, double[] c11, double[] c12, double[] c22,
+                          double[] w1, double[] w2) {
+        byte rk = rowKind[row];
+        if (rk == 0) {
+            double[] cx = coefX[row];
+            for (int t = fi; t <= li; t++) {
+                double v = cx[t];
+                w1[t] = c11[t] * v;
+                w2[t] = c12[t] * v;
+            }
+        } else if (rk == 1) {
+            double[] cz = coefZ[row];
+            for (int t = fi; t <= li; t++) {
+                double v = cz[t];
+                w1[t] = c12[t] * v;
+                w2[t] = c22[t] * v;
+            }
+        } else {
+            double[] cx = coefX[row];
+            double[] cz = coefZ[row];
+            for (int t = fi; t <= li; t++) {
+                double vx = cx[t];
+                double vz = cz[t];
+                w1[t] = c11[t] * vx + c12[t] * vz;
+                w2[t] = c12[t] * vx + c22[t] * vz;
+            }
+        }
+        for (int t = li + 1; t <= padEnd; t++) {
+            w1[t] = 0.0;
+            w2[t] = 0.0;
+        }
+    }
+
+    private void assembleRowXz(double[] sFlat, int iOff, int i, int fi, int li,
+                               double[] w1, double[] w2, int[] xzr) {
+        for (int p = 0; p < xzr.length; p++) {
+            int j = xzr[p];
+            if (j > i) break;
+            int t0 = fi > firstCoupled[j] ? fi : firstCoupled[j];
+            int t1 = li < lastCoupled[j] ? li : lastCoupled[j];
+            double s = 0.0;
+            if (t0 <= t1) {
+                double[] cxj = coefX[j];
+                double[] czj = coefZ[j];
+                for (int t = t0; t <= t1; t++) s += w1[t] * cxj[t] + w2[t] * czj[t];
+            }
+            sFlat[iOff + j] = s;
+        }
+    }
+
+    private void assemblePairCols(double[] sFlat, int i0Off, int i1Off, int i0, int i1, int fi, int maxLi,
+                                  double[] wa, double[] wb, double[][] cAll, int[] cols) {
+        int colLen = cols.length;
+        int p = 0;
+        for (; p + 3 < colLen; p += 4) {
+            int j3 = cols[p + 3];
+            if (j3 > i0) break;
+            int j0 = cols[p];
+            int j1 = cols[p + 1];
+            int j2 = cols[p + 2];
+            int f0 = firstCoupled[j0], l0 = lastCoupled[j0];
+            int f1 = firstCoupled[j1], l1 = lastCoupled[j1];
+            int f2 = firstCoupled[j2], l2 = lastCoupled[j2];
+            int f3 = firstCoupled[j3], l3 = lastCoupled[j3];
+            int minF = f0 < f1 ? f0 : f1;
+            if (f2 < minF) minF = f2;
+            if (f3 < minF) minF = f3;
+            int maxL = l0 > l1 ? l0 : l1;
+            if (l2 > maxL) maxL = l2;
+            if (l3 > maxL) maxL = l3;
+            int t0 = fi > minF ? fi : minF;
+            int t1 = maxLi < maxL ? maxLi : maxL;
+            if (t0 > t1) {
+                sFlat[i0Off + j0] = 0.0;
+                sFlat[i0Off + j1] = 0.0;
+                sFlat[i0Off + j2] = 0.0;
+                sFlat[i0Off + j3] = 0.0;
+                sFlat[i1Off + j0] = 0.0;
+                sFlat[i1Off + j1] = 0.0;
+                sFlat[i1Off + j2] = 0.0;
+                sFlat[i1Off + j3] = 0.0;
+                continue;
+            }
+            int minL = l0 < l1 ? l0 : l1;
+            if (l2 < minL) minL = l2;
+            if (l3 < minL) minL = l3;
+            if (maxL - minL <= 64) {
+                double[] c0 = cAll[j0];
+                double[] c1 = cAll[j1];
+                double[] c2 = cAll[j2];
+                double[] c3 = cAll[j3];
+                double s00 = 0.0, s01 = 0.0, s02 = 0.0, s03 = 0.0;
+                double s10 = 0.0, s11 = 0.0, s12 = 0.0, s13 = 0.0;
+                for (int t = t0; t <= t1; t++) {
+                    double a0 = wa[t];
+                    double a1 = wb[t];
+                    double b0 = c0[t];
+                    double b1 = c1[t];
+                    double b2 = c2[t];
+                    double b3 = c3[t];
+                    s00 += a0 * b0;
+                    s01 += a0 * b1;
+                    s02 += a0 * b2;
+                    s03 += a0 * b3;
+                    s10 += a1 * b0;
+                    s11 += a1 * b1;
+                    s12 += a1 * b2;
+                    s13 += a1 * b3;
+                }
+                sFlat[i0Off + j0] = s00;
+                sFlat[i0Off + j1] = s01;
+                sFlat[i0Off + j2] = s02;
+                sFlat[i0Off + j3] = s03;
+                sFlat[i1Off + j0] = s10;
+                sFlat[i1Off + j1] = s11;
+                sFlat[i1Off + j2] = s12;
+                sFlat[i1Off + j3] = s13;
+            } else {
+                for (int q = 0; q < 4; q++) {
+                    int j = cols[p + q];
+                    int sStart = fi > firstCoupled[j] ? fi : firstCoupled[j];
+                    int sEnd = maxLi < lastCoupled[j] ? maxLi : lastCoupled[j];
+                    double s0 = 0.0;
+                    double s1 = 0.0;
+                    if (sStart <= sEnd) {
+                        double[] cj = cAll[j];
+                        for (int t = sStart; t <= sEnd; t++) {
+                            double bt = cj[t];
+                            s0 += wa[t] * bt;
+                            s1 += wb[t] * bt;
+                        }
+                    }
+                    sFlat[i0Off + j] = s0;
+                    sFlat[i1Off + j] = s1;
+                }
+            }
+        }
+        for (; p < colLen; p++) {
+            int j = cols[p];
+            if (j > i1) break;
+            int t0 = fi > firstCoupled[j] ? fi : firstCoupled[j];
+            int t1 = maxLi < lastCoupled[j] ? maxLi : lastCoupled[j];
+            if (j <= i0) {
+                double s0 = 0.0;
+                double s1 = 0.0;
+                if (t0 <= t1) {
+                    double[] cj = cAll[j];
+                    for (int t = t0; t <= t1; t++) {
+                        double bt = cj[t];
+                        s0 += wa[t] * bt;
+                        s1 += wb[t] * bt;
+                    }
+                }
+                sFlat[i0Off + j] = s0;
+                sFlat[i1Off + j] = s1;
+            } else {
+                double s1 = 0.0;
+                if (t0 <= t1) {
+                    double[] cj = cAll[j];
+                    for (int t = t0; t <= t1; t++) s1 += wb[t] * cj[t];
+                }
+                sFlat[i1Off + j] = s1;
+            }
+        }
+    }
+
+    private void assembleRowCols(double[] sFlat, int iOff, int i, int fi, int li,
+                                 double[] wi, double[][] cAll, int[] cols) {
+        int colLen = cols.length;
+        int p = 0;
+        for (; p + 3 < colLen; p += 4) {
+            int j3 = cols[p + 3];
+            if (j3 > i) break;
+            int j0 = cols[p];
+            int j1 = cols[p + 1];
+            int j2 = cols[p + 2];
+            int f0 = firstCoupled[j0], l0 = lastCoupled[j0];
+            int f1 = firstCoupled[j1], l1 = lastCoupled[j1];
+            int f2 = firstCoupled[j2], l2 = lastCoupled[j2];
+            int f3 = firstCoupled[j3], l3 = lastCoupled[j3];
+            int minF = f0 < f1 ? f0 : f1;
+            if (f2 < minF) minF = f2;
+            if (f3 < minF) minF = f3;
+            int maxL = l0 > l1 ? l0 : l1;
+            if (l2 > maxL) maxL = l2;
+            if (l3 > maxL) maxL = l3;
+            int t0 = fi > minF ? fi : minF;
+            int t1 = li < maxL ? li : maxL;
+            if (t0 > t1) {
+                sFlat[iOff + j0] = 0.0;
+                sFlat[iOff + j1] = 0.0;
+                sFlat[iOff + j2] = 0.0;
+                sFlat[iOff + j3] = 0.0;
+                continue;
+            }
+            int minL = l0 < l1 ? l0 : l1;
+            if (l2 < minL) minL = l2;
+            if (l3 < minL) minL = l3;
+            if (maxL - minL <= 64) {
+                double[] c0 = cAll[j0];
+                double[] c1 = cAll[j1];
+                double[] c2 = cAll[j2];
+                double[] c3 = cAll[j3];
+                double s0 = 0.0;
+                double s1 = 0.0;
+                double s2 = 0.0;
+                double s3 = 0.0;
+                for (int t = t0; t <= t1; t++) {
+                    double wt = wi[t];
+                    s0 += wt * c0[t];
+                    s1 += wt * c1[t];
+                    s2 += wt * c2[t];
+                    s3 += wt * c3[t];
+                }
+                sFlat[iOff + j0] = s0;
+                sFlat[iOff + j1] = s1;
+                sFlat[iOff + j2] = s2;
+                sFlat[iOff + j3] = s3;
+            } else {
+                for (int q = 0; q < 4; q++) {
+                    int j = cols[p + q];
+                    int sStart = fi > firstCoupled[j] ? fi : firstCoupled[j];
+                    int sEnd = li < lastCoupled[j] ? li : lastCoupled[j];
+                    double s = 0.0;
+                    if (sStart <= sEnd) {
+                        double[] cj = cAll[j];
+                        for (int t = sStart; t <= sEnd; t++) s += wi[t] * cj[t];
+                    }
+                    sFlat[iOff + j] = s;
+                }
+            }
+        }
+        for (; p < colLen; p++) {
+            int j = cols[p];
+            if (j > i) break;
+            int t0 = fi > firstCoupled[j] ? fi : firstCoupled[j];
+            int t1 = li < lastCoupled[j] ? li : lastCoupled[j];
+            double s = 0.0;
+            if (t0 <= t1) {
+                double[] cj = cAll[j];
+                for (int t = t0; t <= t1; t++) s += wi[t] * cj[t];
+            }
+            sFlat[iOff + j] = s;
         }
     }
 
@@ -642,15 +1032,42 @@ public final class DiskSocpKernel {
     private void direction(Step d, double[] rhs) {
         double vHatX = 0.0;
         double vHatZ = 0.0;
-        for (int j = 0; j < m; j++) rhs[j] = -residual[j] + rowTarget[j];
+        double[] qh1 = this.qh1Buf;
+        double[] qh2 = this.qh2Buf;
         for (int t = 0; t < n; t++) {
-            if (!cone[t]) continue;
-            double qh1 = q1[t] - ratio1[t] * q0[t];
-            double qh2 = q2[t] - ratio2[t] * q0[t];
-            int[] rows = rowsAt[t];
-            double[] rx = coefXAt[t];
-            double[] rz = coefZAt[t];
-            for (int a = 0; a < rows.length; a++) rhs[rows[a]] -= rx[a] * qh1 + rz[a] * qh2;
+            if (cone[t]) {
+                qh1[t] = q1[t] - ratio1[t] * q0[t];
+                qh2[t] = q2[t] - ratio2[t] * q0[t];
+            } else {
+                qh1[t] = 0.0;
+                qh2[t] = 0.0;
+            }
+        }
+        for (int j = 0; j < m; j++) rhs[j] = -residual[j] + rowTarget[j];
+        for (int p = 0; p < xRows.length; p++) {
+            int j = xRows[p];
+            double r = rhs[j];
+            double[] cxj = coefX[j];
+            int last = lastCoupled[j];
+            for (int t = firstCoupled[j]; t <= last; t++) r -= cxj[t] * qh1[t];
+            rhs[j] = r;
+        }
+        for (int p = 0; p < zRows.length; p++) {
+            int j = zRows[p];
+            double r = rhs[j];
+            double[] czj = coefZ[j];
+            int last = lastCoupled[j];
+            for (int t = firstCoupled[j]; t <= last; t++) r -= czj[t] * qh2[t];
+            rhs[j] = r;
+        }
+        for (int p = 0; p < xzRows.length; p++) {
+            int j = xzRows[p];
+            double r = rhs[j];
+            double[] cxj = coefX[j];
+            double[] czj = coefZ[j];
+            int last = lastCoupled[j];
+            for (int t = firstCoupled[j]; t <= last; t++) r -= cxj[t] * qh1[t] + czj[t] * qh2[t];
+            rhs[j] = r;
         }
         for (int a = 0; a < 2; a++) {
             if (!boxOn[a]) continue;
@@ -658,34 +1075,74 @@ public final class DiskSocpKernel {
             double vHat = (piPlus[a] * targetMinus[a] - piMinus[a] * targetPlus[a]) / den;
             if (a == 0) vHatX = vHat;
             else vHatZ = vHat;
-            for (int j = 0; j < m; j++) if (axis[j] == a) rhs[j] -= p0coef[j] * vHat;
+            int[] br = boxRows[a];
+            for (int bi = 0; bi < br.length; bi++) {
+                int j = br[bi];
+                rhs[j] -= p0coef[j] * vHat;
+            }
         }
         System.arraycopy(rhs, 0, d.lambda, 0, m);
         solveFactored(chol, d.lambda);
         for (int j = 0; j < m; j++) {
             d.slack[j] = eq[j] ? 0.0 : rowTarget[j] - slack[j] / lambda[j] * d.lambda[j];
         }
-        for (int t = 0; t < n; t++) {
-            int[] rows = rowsAt[t];
-            double[] rx = coefXAt[t];
-            double[] rz = coefZAt[t];
-            double g0 = 0.0;
-            double g1 = 0.0;
-            for (int a = 0; a < rows.length; a++) {
-                g0 -= rx[a] * d.lambda[rows[a]];
-                g1 -= rz[a] * d.lambda[rows[a]];
+        double[] dgx = d.gx;
+        double[] dgz = d.gz;
+        Arrays.fill(dgx, 0.0);
+        Arrays.fill(dgz, 0.0);
+        if (xzRows.length == 0) {
+            for (int p = 0; p < xRows.length; p++) {
+                int j = xRows[p];
+                double dlj = d.lambda[j];
+                if (dlj == 0.0) continue;
+                double[] cxj = coefX[j];
+                int last = lastCoupled[j];
+                for (int t = firstCoupled[j]; t <= last; t++) dgx[t] -= cxj[t] * dlj;
             }
-            d.gx[t] = g0;
-            d.gz[t] = g1;
+            for (int p = 0; p < zRows.length; p++) {
+                int j = zRows[p];
+                double dlj = d.lambda[j];
+                if (dlj == 0.0) continue;
+                double[] czj = coefZ[j];
+                int last = lastCoupled[j];
+                for (int t = firstCoupled[j]; t <= last; t++) dgz[t] -= czj[t] * dlj;
+            }
+        } else {
+            for (int j = 0; j < m; j++) {
+                double dlj = d.lambda[j];
+                if (dlj == 0.0) continue;
+                byte rk = rowKind[j];
+                if (rk == 0) {
+                    double[] cxj = coefX[j];
+                    int last = lastCoupled[j];
+                    for (int t = firstCoupled[j]; t <= last; t++) dgx[t] -= cxj[t] * dlj;
+                } else if (rk == 1) {
+                    double[] czj = coefZ[j];
+                    int last = lastCoupled[j];
+                    for (int t = firstCoupled[j]; t <= last; t++) dgz[t] -= czj[t] * dlj;
+                } else if (rk == 2) {
+                    double[] cxj = coefX[j];
+                    double[] czj = coefZ[j];
+                    int last = lastCoupled[j];
+                    for (int t = firstCoupled[j]; t <= last; t++) {
+                        dgx[t] -= cxj[t] * dlj;
+                        dgz[t] -= czj[t] * dlj;
+                    }
+                }
+            }
+        }
+        for (int t = 0; t < n; t++) {
             if (!cone[t]) {
                 d.tau[t] = 0.0;
                 d.x1[t] = 0.0;
                 d.x2[t] = 0.0;
                 continue;
             }
+            double g0 = dgx[t];
+            double g1 = dgz[t];
             d.tau[t] = q0[t] / h00[t] - ratio1[t] * g0 - ratio2[t] * g1;
-            d.x1[t] = q1[t] - ratio1[t] * q0[t] - k11[t] * g0 - k12[t] * g1;
-            d.x2[t] = q2[t] - ratio2[t] * q0[t] - k12[t] * g0 - k22[t] * g1;
+            d.x1[t] = qh1[t] - k11[t] * g0 - k12[t] * g1;
+            d.x2[t] = qh2[t] - k12[t] * g0 - k22[t] * g1;
         }
         for (int a = 0; a < 2; a++) {
             if (!boxOn[a]) {
@@ -695,7 +1152,11 @@ public final class DiskSocpKernel {
                 continue;
             }
             double h = 0.0;
-            for (int j = 0; j < m; j++) if (axis[j] == a) h += p0coef[j] * d.lambda[j];
+            int[] br = boxRows[a];
+            for (int bi = 0; bi < br.length; bi++) {
+                int j = br[bi];
+                h += p0coef[j] * d.lambda[j];
+            }
             d.h[a] = h;
             double den = wMinus[a] * piPlus[a] + wPlus[a] * piMinus[a];
             d.v[a] = (a == 0 ? vHatX : vHatZ) + kappa[a] * h;
@@ -762,6 +1223,7 @@ public final class DiskSocpKernel {
         costates(lambda, gx, gz);
         for (int t = 0; t < n; t++) {
             double norm = StrictMath.hypot(gx[t], gz[t]);
+            gNorm[t] = norm;
             if (!cone[t]) {
                 tau[t] = norm;
                 continue;
@@ -786,11 +1248,11 @@ public final class DiskSocpKernel {
         double[] bestGx = new double[n];
         double[] bestGz = new double[n];
         costates(bestLambda, bestGx, bestGz);
-        return emit(bestLambda, bestGx, bestGz, bestX1, bestX2, bestV, false, iters);
+        return emit(bestLambda, bestGx, bestGz, bestX1, bestX2, bestV, boundValue(bestLambda, bestGx, bestGz), false, iters);
     }
 
     private Result emit(double[] lambda, double[] gx, double[] gz, double[] x1, double[] x2, double[] v,
-                        boolean converged, int iters) {
+                        double value, boolean converged, int iters) {
         double[] ux = new double[n];
         double[] uz = new double[n];
         for (int t = 0; t < n; t++) {
@@ -799,8 +1261,21 @@ public final class DiskSocpKernel {
         }
         double[] lambdaOut = new double[m];
         for (int j = 0; j < m; j++) lambdaOut[j] = lambda[j] / scale[j];
-        return new Result(gx.clone(), gz.clone(), ux, uz, lambdaOut, boundValue(lambda, gx, gz), converged, iters,
+        return new Result(gx.clone(), gz.clone(), ux, uz, lambdaOut, value, converged, iters,
                 gap, freeP0 != null ? v[0] : 0.0, freeP0 != null ? v[1] : 0.0);
+    }
+
+    private double boundValueCached() {
+        double value = 0.0;
+        for (int t = 0; t < n; t++) value += mMag[t] * gNorm[t];
+        for (int j = 0; j < m; j++) value += lambda[j] * bPrime[j];
+        if (freeP0 != null) {
+            double hx = hAxis(lambda, 0);
+            double hz = hAxis(lambda, 1);
+            value += hx >= 0.0 ? hx * freeP0.dvHiX : hx * freeP0.dvLoX;
+            value += hz >= 0.0 ? hz * freeP0.dvHiZ : hz * freeP0.dvLoZ;
+        }
+        return value;
     }
 
     private double boundValue(double[] lambda, double[] gx, double[] gz) {
@@ -862,22 +1337,28 @@ public final class DiskSocpKernel {
 
     private double hAxis(double[] lambda, int a) {
         double h = a == 0 ? freeP0.objDevX : freeP0.objDevZ;
-        for (int j = 0; j < Math.min(lambda.length, m); j++) {
-            if (axis[j] == a) h += lambda[j] * p0coef[j];
+        if (lambda.length == 0) return h;
+        int[] br = boxRows[a];
+        for (int bi = 0; bi < br.length; bi++) {
+            int j = br[bi];
+            if (j < lambda.length) h += lambda[j] * p0coef[j];
         }
         return h;
     }
 
     private void costates(double[] lambda, double[] gx, double[] gz) {
-        for (int t = 0; t < n; t++) { gx[t] = cx[t]; gz[t] = cz[t]; }
+        System.arraycopy(cx, 0, gx, 0, n);
+        System.arraycopy(cz, 0, gz, 0, n);
         for (int j = 0; j < m; j++) {
             double lj = lambda[j];
             if (lj == 0.0) continue;
+            int first = firstCoupled[j];
+            int last = lastCoupled[j];
+            if (last < first) continue;
             double[] cxj = coefX[j];
             double[] czj = coefZ[j];
-            int last = lastCoupled[j];
-            if (cxj != null) for (int t = 0; t <= last; t++) gx[t] -= lj * cxj[t];
-            if (czj != null) for (int t = 0; t <= last; t++) gz[t] -= lj * czj[t];
+            if (cxj != null) for (int t = first; t <= last; t++) gx[t] -= lj * cxj[t];
+            if (czj != null) for (int t = first; t <= last; t++) gz[t] -= lj * czj[t];
         }
     }
 
@@ -910,22 +1391,23 @@ public final class DiskSocpKernel {
         return best;
     }
 
-    private boolean factor(double[][] S, double[][] L) {
+    private boolean factor(double[] S, double[] L) {
         double maxDiag = 0.0;
         double minDiag = Double.POSITIVE_INFINITY;
         for (int j = 0; j < m; j++) {
-            maxDiag = Math.max(maxDiag, S[j][j]);
-            minDiag = Math.min(minDiag, S[j][j]);
+            double diag = S[j * m + j];
+            if (diag > maxDiag) maxDiag = diag;
+            if (diag < minDiag) minDiag = diag;
         }
         double jitter = 0.0;
         for (int attempt = 0; attempt < 12; attempt++) {
-            if (SpdCholesky.factor(S, L, m, jitter)) return true;
+            if (factorFlat(S, L, m, jitter)) return true;
             jitter = jitter == 0.0 ? 1.0e-12 * (maxDiag + 1.0) : jitter * 10.0;
         }
         if (DEBUG) {
             double probe = jitter;
             int extra = 0;
-            while (extra < 20 && !SpdCholesky.factor(S, L, m, probe)) {
+            while (extra < 20 && !factorFlat(S, L, m, probe)) {
                 probe *= 10.0;
                 extra++;
             }
@@ -935,7 +1417,168 @@ public final class DiskSocpKernel {
         return false;
     }
 
-    private void solveFactored(double[][] L, double[] x) {
-        SpdCholesky.solveInPlace(L, x, m);
+    private void solveFactored(double[] L, double[] x) {
+        solveFlat(L, x, m);
+    }
+
+    private static boolean factorFlat(double[] a, double[] l, int n, double diagAdd) {
+        int i = 0;
+        for (; i + 1 < n; i += 2) {
+            int i0 = i;
+            int i1 = i + 1;
+            int i0Off = i0 * n;
+            int i1Off = i0Off + n;
+            int j = 0;
+            for (; j + 3 < i0; j += 4) {
+                int j0Off = j * n;
+                int j1Off = j0Off + n;
+                int j2Off = j1Off + n;
+                int j3Off = j2Off + n;
+                double s00 = a[i0Off + j];
+                double s01 = a[i0Off + j + 1];
+                double s02 = a[i0Off + j + 2];
+                double s03 = a[i0Off + j + 3];
+                double s10 = a[i1Off + j];
+                double s11 = a[i1Off + j + 1];
+                double s12 = a[i1Off + j + 2];
+                double s13 = a[i1Off + j + 3];
+                for (int k = 0; k < j; k++) {
+                    double li0 = l[i0Off + k];
+                    double li1 = l[i1Off + k];
+                    double lj0 = l[j0Off + k];
+                    double lj1 = l[j1Off + k];
+                    double lj2 = l[j2Off + k];
+                    double lj3 = l[j3Off + k];
+                    s00 -= li0 * lj0;
+                    s01 -= li0 * lj1;
+                    s02 -= li0 * lj2;
+                    s03 -= li0 * lj3;
+                    s10 -= li1 * lj0;
+                    s11 -= li1 * lj1;
+                    s12 -= li1 * lj2;
+                    s13 -= li1 * lj3;
+                }
+                double d0 = l[j0Off + j];
+                double l00 = s00 / d0;
+                double l10 = s10 / d0;
+                l[i0Off + j] = l00;
+                l[i1Off + j] = l10;
+
+                double b10 = l[j1Off + j];
+                double b20 = l[j2Off + j];
+                double b30 = l[j3Off + j];
+                s01 -= l00 * b10;
+                s02 -= l00 * b20;
+                s03 -= l00 * b30;
+                s11 -= l10 * b10;
+                s12 -= l10 * b20;
+                s13 -= l10 * b30;
+
+                double d1 = l[j1Off + j + 1];
+                double l01 = s01 / d1;
+                double l11 = s11 / d1;
+                l[i0Off + j + 1] = l01;
+                l[i1Off + j + 1] = l11;
+
+                double b21 = l[j2Off + j + 1];
+                double b31 = l[j3Off + j + 1];
+                s02 -= l01 * b21;
+                s03 -= l01 * b31;
+                s12 -= l11 * b21;
+                s13 -= l11 * b31;
+
+                double d2 = l[j2Off + j + 2];
+                double l02 = s02 / d2;
+                double l12 = s12 / d2;
+                l[i0Off + j + 2] = l02;
+                l[i1Off + j + 2] = l12;
+
+                double b32 = l[j3Off + j + 2];
+                s03 -= l02 * b32;
+                s13 -= l12 * b32;
+
+                double d3 = l[j3Off + j + 3];
+                l[i0Off + j + 3] = s03 / d3;
+                l[i1Off + j + 3] = s13 / d3;
+            }
+            for (; j < i0; j++) {
+                int jOff = j * n;
+                double s0 = a[i0Off + j];
+                double s1 = a[i1Off + j];
+                for (int k = 0; k < j; k++) {
+                    double ljk = l[jOff + k];
+                    s0 -= l[i0Off + k] * ljk;
+                    s1 -= l[i1Off + k] * ljk;
+                }
+                double dj = l[jOff + j];
+                l[i0Off + j] = s0 / dj;
+                l[i1Off + j] = s1 / dj;
+            }
+            double d0 = a[i0Off + i0] + diagAdd;
+            double s10 = a[i1Off + i0];
+            double d1 = a[i1Off + i1] + diagAdd;
+            for (int k = 0; k < i0; k++) {
+                double li0 = l[i0Off + k];
+                double li1 = l[i1Off + k];
+                d0 -= li0 * li0;
+                s10 -= li1 * li0;
+                d1 -= li1 * li1;
+            }
+            if (d0 <= 0.0) return false;
+            double r0 = StrictMath.sqrt(d0);
+            l[i0Off + i0] = r0;
+            double l10 = s10 / r0;
+            l[i1Off + i0] = l10;
+            d1 -= l10 * l10;
+            if (d1 <= 0.0) return false;
+            l[i1Off + i1] = StrictMath.sqrt(d1);
+        }
+        if (i < n) {
+            int iOff = i * n;
+            int j = 0;
+            for (; j + 1 < i; j += 2) {
+                int j0Off = j * n;
+                int j1Off = j0Off + n;
+                double s0 = a[iOff + j];
+                double s1 = a[iOff + j + 1];
+                for (int k = 0; k < j; k++) {
+                    double lik = l[iOff + k];
+                    s0 -= lik * l[j0Off + k];
+                    s1 -= lik * l[j1Off + k];
+                }
+                double lij = s0 / l[j0Off + j];
+                l[iOff + j] = lij;
+                s1 -= lij * l[j1Off + j];
+                l[iOff + j + 1] = s1 / l[j1Off + j + 1];
+            }
+            if (j < i) {
+                int jOff = j * n;
+                double s = a[iOff + j];
+                for (int k = 0; k < j; k++) s -= l[iOff + k] * l[jOff + k];
+                l[iOff + j] = s / l[jOff + j];
+            }
+            double s = a[iOff + i] + diagAdd;
+            for (int k = 0; k < i; k++) {
+                double lik = l[iOff + k];
+                s -= lik * lik;
+            }
+            if (s <= 0.0) return false;
+            l[iOff + i] = StrictMath.sqrt(s);
+        }
+        return true;
+    }
+
+    private static void solveFlat(double[] l, double[] x, int n) {
+        for (int i = 0; i < n; i++) {
+            int iOff = i * n;
+            double s = x[i];
+            for (int k = 0; k < i; k++) s -= l[iOff + k] * x[k];
+            x[i] = s / l[iOff + i];
+        }
+        for (int i = n - 1; i >= 0; i--) {
+            double s = x[i];
+            for (int k = i + 1; k < n; k++) s -= l[k * n + i] * x[k];
+            x[i] = s / l[i * n + i];
+        }
     }
 }
