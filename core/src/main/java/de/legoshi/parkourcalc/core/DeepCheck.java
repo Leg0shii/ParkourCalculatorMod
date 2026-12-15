@@ -138,30 +138,58 @@ public final class DeepCheck {
             double start = slice.startYaw;
             double[] cur = new double[m];
             for (int k = 0; k < m; k++) cur[k] = snap(yawsAbs[k], start);
-            double best = eval(cur);
+            double[] curGf = slice.toGameFacings(cur);
+            ForwardPath curPath = exact.forward(slice, curGf);
+            double best = evalPath(curGf, curPath);
+            if (m == 0) return best;
+
+            double[] work = cur.clone();
+            double[] workGf = curGf.clone();
+            ForwardPath workPath = new ForwardPath(
+                    curPath.posX.clone(), curPath.posY.clone(), curPath.posZ.clone(),
+                    curPath.velX.clone(), curPath.velY.clone(), curPath.velZ.clone());
+
             boolean improved = true;
             while (improved && System.nanoTime() < deadline) {
                 improved = false;
                 for (int k = 0; k < m && System.nanoTime() < deadline; k++) {
+                    float seedEnt = k == 0 ? slice.startYaw : (float) curGf[k - 1];
+                    double seedPrev = k == 0 ? (double) slice.startYaw : cur[k - 1];
                     for (int step : STEPS) {
                         double d = step * pixelDeg;
-                        double[] one = cur.clone();
-                        one[k] = Angles.wrap(one[k] + d);
-                        double v = eval(one);
+                        work[k] = Angles.wrap(cur[k] + d);
+                        if (k + 1 < m) System.arraycopy(cur, k + 1, work, k + 1, m - k - 1);
+                        slice.toGameFacingsInto(work, k, m, workGf, seedEnt, seedPrev);
+                        exact.stepRange(slice, workGf, k, workPath);
+                        double v = evalPath(workGf, workPath);
                         if (v > best) {
                             best = v;
-                            cur = one;
+                            double[] tc = cur; cur = work; work = tc;
+                            double[] tg = curGf; curGf = workGf; workGf = tg;
+                            ForwardPath tp = curPath; curPath = workPath; workPath = tp;
                             improved = true;
                         }
-                        double[] tail = cur.clone();
-                        for (int j = k; j < m; j++) tail[j] = Angles.wrap(tail[j] + d);
-                        v = eval(tail);
+                        for (int j = k; j < m; j++) work[j] = Angles.wrap(cur[j] + d);
+                        slice.toGameFacingsInto(work, k, m, workGf, seedEnt, seedPrev);
+                        exact.stepRange(slice, workGf, k, workPath);
+                        v = evalPath(workGf, workPath);
                         if (v > best) {
                             best = v;
-                            cur = tail;
+                            double[] tc = cur; cur = work; work = tc;
+                            double[] tg = curGf; curGf = workGf; workGf = tg;
+                            ForwardPath tp = curPath; curPath = workPath; workPath = tp;
                             improved = true;
                         }
                     }
+                    work[k] = cur[k];
+                    workGf[k] = curGf[k];
+                    int k1 = k + 1;
+                    workPath.posX[k1] = curPath.posX[k1];
+                    workPath.posY[k1] = curPath.posY[k1];
+                    workPath.posZ[k1] = curPath.posZ[k1];
+                    workPath.velX[k1] = curPath.velX[k1];
+                    workPath.velY[k1] = curPath.velY[k1];
+                    workPath.velZ[k1] = curPath.velZ[k1];
                 }
             }
             return best;
@@ -171,9 +199,7 @@ public final class DeepCheck {
             return Angles.wrap(start + Math.round(Angles.wrapDelta(yaw - start) / pixelDeg) * pixelDeg);
         }
 
-        private double eval(double[] abs) {
-            double[] gf = slice.toGameFacings(abs.clone());
-            ForwardPath p = exact.forward(slice, gf);
+        private double evalPath(double[] gf, ForwardPath p) {
             double viol = comp.maxViolation(gf, p);
             double achieved = axisX ? p.posX[objTick] : p.posZ[objTick];
             double off = max ? achieved - rhs : rhs - achieved;
