@@ -108,6 +108,8 @@ final class TrigRowModel {
     double[][] a;
     double[][] b;
     double[][] f;
+    int[] rowEnd;
+    int objEnd;
     double[] px;
     double[] pz;
     double oc0;
@@ -196,9 +198,26 @@ final class TrigRowModel {
         return (StrictMath.floor(yawDeg / STEP_DEG) + 0.5) * STEP_DEG;
     }
 
-    private ForwardPath stoppedAxes(double[] yawsWrapped, double sx, double sz, boolean[] zeroX, boolean[] zeroZ) {
+    static final class Eval {
+        final ForwardPath path;
+        final double[] gf;
+        final boolean[] zeroX;
+        final boolean[] zeroZ;
+
+        Eval(ForwardPath path, double[] gf, boolean[] zeroX, boolean[] zeroZ) {
+            this.path = path;
+            this.gf = gf;
+            this.zeroX = zeroX;
+            this.zeroZ = zeroZ;
+        }
+    }
+
+    Eval evalAt(double[] yawsWrapped, double sx, double sz) {
         JumpPhysicsInputs at = scenario.pinnedAt(sx, sz);
-        ForwardPath path = exact.forward(at, at.toGameFacings(yawsWrapped));
+        double[] gf = at.toGameFacings(yawsWrapped);
+        ForwardPath path = exact.forward(at, gf);
+        boolean[] zeroX = new boolean[n];
+        boolean[] zeroZ = new boolean[n];
         double thr = exact.inertiaThreshold();
         for (int t = 0; t < n; t++) {
             double vx = path.velX[t];
@@ -212,30 +231,31 @@ final class TrigRowModel {
                 zeroZ[t] = z;
             }
         }
-        return path;
+        return new Eval(path, gf, zeroX, zeroZ);
     }
 
-    boolean sameStoppedAxes(double[] yawsWrapped, double sx, double sz) {
-        boolean[] zeroX = new boolean[n];
-        boolean[] zeroZ = new boolean[n];
-        stoppedAxes(yawsWrapped, sx, sz, zeroX, zeroZ);
+    boolean sameStoppedAxes(Eval ev) {
         for (int t = 1; t < n; t++) {
-            if (zeroX[t] != stoppedX[t] || zeroZ[t] != stoppedZ[t]) return false;
+            if (ev.zeroX[t] != stoppedX[t] || ev.zeroZ[t] != stoppedZ[t]) return false;
         }
         return true;
     }
 
+    boolean sameStoppedAxes(double[] yawsWrapped, double sx, double sz) {
+        return sameStoppedAxes(evalAt(yawsWrapped, sx, sz));
+    }
+
     void build(double[] yawsWrapped, double sx, double sz) {
+        build(yawsWrapped, sx, sz, evalAt(yawsWrapped, sx, sz));
+    }
+
+    void build(double[] yawsWrapped, double sx, double sz, Eval ev) {
         refX = sx;
         refZ = sz;
         JumpPhysicsInputs at = scenario.pinnedAt(sx, sz);
-        boolean[] zeroX = new boolean[n];
-        boolean[] zeroZ = new boolean[n];
-        ForwardPath path = stoppedAxes(yawsWrapped, sx, sz, zeroX, zeroZ);
-        if (forcedX != null) {
-            zeroX = forcedX.clone();
-            zeroZ = forcedZ.clone();
-        }
+        ForwardPath path = ev.path;
+        boolean[] zeroX = forcedX != null ? forcedX.clone() : ev.zeroX.clone();
+        boolean[] zeroZ = forcedZ != null ? forcedZ.clone() : ev.zeroZ.clone();
         stoppedX = zeroX;
         stoppedZ = zeroZ;
         double thr = exact.inertiaThreshold();
@@ -293,6 +313,7 @@ final class TrigRowModel {
         a = new double[rowCount][];
         b = new double[rowCount][];
         f = new double[rowCount][];
+        rowEnd = new int[rowCount];
         px = new double[rowCount];
         pz = new double[rowCount];
         for (int i = 0; i < rows.length; i++) {
@@ -304,12 +325,24 @@ final class TrigRowModel {
             f[i] = rf[r];
             px[i] = rows[i].sign * rows[i].shiftX;
             pz[i] = rows[i].sign * rows[i].shiftZ;
+            int end = 0;
+            double[] rai = ra[r];
+            double[] rbi = rb[r];
+            double[] rfi = rf[r];
+            for (int v = vars - 1; v >= 0; v--) {
+                if (rai[v] != 0.0 || rbi[v] != 0.0 || (rfi != null && rfi[v] != 0.0)) {
+                    end = v + 1;
+                    break;
+                }
+            }
+            rowEnd[i] = end;
         }
         if (freeStart) {
             int r = rows.length;
             for (int i = 0; i < 4; i++) {
                 a[r + i] = new double[vars];
                 b[r + i] = new double[vars];
+                rowEnd[r + i] = 0;
             }
             c0[r] = sx - box.pxHi;
             px[r] = 1.0;
@@ -327,6 +360,14 @@ final class TrigRowModel {
         oc0 = objective.sign * terms(objective, objective.sign, oa, ob);
         opx = objective.sign * objective.shiftX;
         opz = objective.sign * objective.shiftZ;
+        int oEnd = 0;
+        for (int v = vars - 1; v >= 0; v--) {
+            if (oa[v] != 0.0 || ob[v] != 0.0) {
+                oEnd = v + 1;
+                break;
+            }
+        }
+        objEnd = oEnd;
     }
 
     private static void crossAxisRows(List<Row> out, JumpConstraint c, ForwardPath path) {
@@ -440,7 +481,10 @@ final class TrigRowModel {
     }
 
     double[] effective(double[] yaws, double sx, double sz) {
-        double[] gf = scenario.pinnedAt(sx, sz).toGameFacings(yaws);
+        return effectiveFromGf(scenario.pinnedAt(sx, sz).toGameFacings(yaws));
+    }
+
+    double[] effectiveFromGf(double[] gf) {
         double[] e = new double[n];
         for (int t = 0; t < n; t++) {
             int idx = exact.sine262() ? FacingLattice.sinIndex262((float) gf[t])
@@ -469,9 +513,12 @@ final class TrigRowModel {
     }
 
     void calibrate(double[] yaws, double sx, double sz) {
-        JumpPhysicsInputs at = scenario.pinnedAt(sx, sz);
-        ForwardPath p = exact.forward(at, at.toGameFacings(yaws));
-        double[] z = pointOf(effective(yaws, sx, sz));
+        calibrate(yaws, sx, sz, evalAt(yaws, sx, sz));
+    }
+
+    void calibrate(double[] yaws, double sx, double sz, Eval ev) {
+        ForwardPath p = ev.path;
+        double[] z = pointOf(effectiveFromGf(ev.gf));
         z[vars] = sx - refX;
         z[vars + 1] = sz - refZ;
         double[] sn = new double[vars];
@@ -503,19 +550,21 @@ final class TrigRowModel {
 
     double row(int r, double[] z, double[] sn, double[] cs) {
         double v = c0[r] + px[r] * z[vars] + pz[r] * z[vars + 1];
+        int end = rowEnd[r];
         double[] ra = a[r];
         double[] rb = b[r];
-        for (int g = 0; g < vars; g++) v += ra[g] * cs[g] + rb[g] * sn[g];
+        for (int g = 0; g < end; g++) v += ra[g] * cs[g] + rb[g] * sn[g];
         double[] rf = f[r];
         if (rf != null) {
-            for (int g = 0; g < vars; g++) v += rf[g] * z[g];
+            for (int g = 0; g < end; g++) v += rf[g] * z[g];
         }
         return v;
     }
 
     double objectiveAt(double[] z, double[] sn, double[] cs) {
         double v = oc0 + opx * z[vars] + opz * z[vars + 1];
-        for (int g = 0; g < vars; g++) v += oa[g] * cs[g] + ob[g] * sn[g];
+        int end = objEnd;
+        for (int g = 0; g < end; g++) v += oa[g] * cs[g] + ob[g] * sn[g];
         return v;
     }
 
@@ -581,6 +630,8 @@ final class TrigRowModel {
         double[] cs = new double[vars];
         double[] snNext = new double[vars];
         double[] csNext = new double[vars];
+        int[] actRows = new int[rowCount];
+        double[] actW = new double[rowCount];
         trig(z, sn, cs);
         for (int r = 0; r < rowCount; r++) g[r] = row(r, z, sn, cs);
         double lastViolation = Double.POSITIVE_INFINITY;
@@ -592,70 +643,123 @@ final class TrigRowModel {
                 SolveClock.charge(SolveClock.POLISH, roundCost);
                 if (!work.spend(roundCost)) return false;
                 Arrays.fill(grad, 0.0);
-                Arrays.fill(hess, 0.0);
-                for (int v = 0; v < vars; v++) {
-                    if (hold[v]) continue;
-                    grad[v] = -oa[v] * sn[v] + ob[v] * cs[v];
-                    hess[v * dim + v] = -oa[v] * cs[v] - ob[v] * sn[v];
-                }
-                if (freeStart) {
-                    grad[vars] = opx;
-                    grad[vars + 1] = opz;
-                }
+                int actCnt = 0;
                 for (int r = 0; r < rowCount; r++) {
                     double w = mu[r] + rho * g[r];
-                    if (w <= 0.0) continue;
-                    double[] ra = a[r];
-                    double[] rb = b[r];
-                    double[] rf = f[r];
-                    int nz = 0;
+                    if (w > 0.0) {
+                        actRows[actCnt] = r;
+                        actW[actCnt] = w;
+                        actCnt++;
+                    }
+                }
+                boolean factored = false;
+                if (actCnt == 0) {
+                    double minDiag = Double.POSITIVE_INFINITY;
                     for (int v = 0; v < vars; v++) {
                         if (hold[v]) continue;
-                        double jv = -ra[v] * sn[v] + rb[v] * cs[v];
-                        hess[v * dim + v] += w * (-ra[v] * cs[v] - rb[v] * sn[v]);
-                        if (rf != null) jv += rf[v];
-                        if (jv != 0.0) {
-                            nzIdx[nz] = v;
-                            nzVal[nz] = jv;
-                            nz++;
-                        }
+                        grad[v] = -oa[v] * sn[v] + ob[v] * cs[v];
+                        double dv = -oa[v] * cs[v] - ob[v] * sn[v];
+                        cholY[v] = dv;
+                        if (dv < minDiag) minDiag = dv;
                     }
                     if (freeStart) {
-                        double jx = px[r];
-                        if (jx != 0.0) {
-                            nzIdx[nz] = vars;
-                            nzVal[nz] = jx;
-                            nz++;
-                        }
-                        double jz = pz[r];
-                        if (jz != 0.0) {
-                            nzIdx[nz] = vars + 1;
-                            nzVal[nz] = jz;
-                            nz++;
+                        grad[vars] = opx;
+                        grad[vars + 1] = opz;
+                        minDiag = Math.min(minDiag, 0.0);
+                    }
+                    double gradMax = 0.0;
+                    for (double v : grad) gradMax = Math.max(gradMax, Math.abs(v));
+                    if (gradMax == 0.0) break;
+                    double shift = 0.0;
+                    for (int tries = 0; tries < 40 && !factored; tries++) {
+                        if (minDiag + shift > 1.0e-14) {
+                            for (int v = 0; v < vars; v++) {
+                                if (hold[v]) {
+                                    dir[v] = 0.0;
+                                } else {
+                                    double lv = StrictMath.sqrt(cholY[v] + shift);
+                                    dir[v] = (grad[v] / lv) / lv;
+                                }
+                            }
+                            if (freeStart) {
+                                double ls = StrictMath.sqrt(shift);
+                                dir[vars] = (grad[vars] / ls) / ls;
+                                dir[vars + 1] = (grad[vars + 1] / ls) / ls;
+                            } else {
+                                dir[vars] = 0.0;
+                                dir[vars + 1] = 0.0;
+                            }
+                            factored = true;
+                        } else {
+                            shift = shift == 0.0 ? 1.0e-6 : shift * 10.0;
                         }
                     }
-                    for (int ia = 0; ia < nz; ia++) {
-                        int ii = nzIdx[ia];
-                        double ja = nzVal[ia];
-                        grad[ii] += w * ja;
-                        double ri = rho * ja;
-                        int iOff = ii * dim;
-                        for (int ib = 0; ib <= ia; ib++) {
-                            hess[iOff + nzIdx[ib]] += ri * nzVal[ib];
+                } else {
+                    Arrays.fill(hess, 0.0);
+                    for (int v = 0; v < vars; v++) {
+                        if (hold[v]) continue;
+                        grad[v] = -oa[v] * sn[v] + ob[v] * cs[v];
+                        hess[v * dim + v] = -oa[v] * cs[v] - ob[v] * sn[v];
+                    }
+                    if (freeStart) {
+                        grad[vars] = opx;
+                        grad[vars + 1] = opz;
+                    }
+                    for (int ai = 0; ai < actCnt; ai++) {
+                        int r = actRows[ai];
+                        double w = actW[ai];
+                        int end = rowEnd[r];
+                        double[] ra = a[r];
+                        double[] rb = b[r];
+                        double[] rf = f[r];
+                        int nz = 0;
+                        for (int v = 0; v < end; v++) {
+                            if (hold[v]) continue;
+                            double jv = -ra[v] * sn[v] + rb[v] * cs[v];
+                            hess[v * dim + v] += w * (-ra[v] * cs[v] - rb[v] * sn[v]);
+                            if (rf != null) jv += rf[v];
+                            if (jv != 0.0) {
+                                nzIdx[nz] = v;
+                                nzVal[nz] = jv;
+                                nz++;
+                            }
+                        }
+                        if (freeStart) {
+                            double jx = px[r];
+                            if (jx != 0.0) {
+                                nzIdx[nz] = vars;
+                                nzVal[nz] = jx;
+                                nz++;
+                            }
+                            double jz = pz[r];
+                            if (jz != 0.0) {
+                                nzIdx[nz] = vars + 1;
+                                nzVal[nz] = jz;
+                                nz++;
+                            }
+                        }
+                        for (int ia = 0; ia < nz; ia++) {
+                            int ii = nzIdx[ia];
+                            double ja = nzVal[ia];
+                            grad[ii] += w * ja;
+                            double ri = rho * ja;
+                            int iOff = ii * dim;
+                            for (int ib = 0; ib <= ia; ib++) {
+                                hess[iOff + nzIdx[ib]] += ri * nzVal[ib];
+                            }
                         }
                     }
-                }
-                for (int i = 0; i < dim; i++) {
-                    if (hold[i]) hess[i * dim + i] = 1.0;
-                }
-                double gradMax = 0.0;
-                for (double v : grad) gradMax = Math.max(gradMax, Math.abs(v));
-                if (gradMax == 0.0) break;
-                double shift = 0.0;
-                boolean factored = false;
-                for (int tries = 0; tries < 40 && !factored; tries++) {
-                    factored = choleskySolveFlat(hess, chol, cholY, grad, dir, dim, shift);
-                    if (!factored) shift = shift == 0.0 ? 1.0e-6 : shift * 10.0;
+                    for (int i = 0; i < dim; i++) {
+                        if (hold[i]) hess[i * dim + i] = 1.0;
+                    }
+                    double gradMax = 0.0;
+                    for (double v : grad) gradMax = Math.max(gradMax, Math.abs(v));
+                    if (gradMax == 0.0) break;
+                    double shift = 0.0;
+                    for (int tries = 0; tries < 40 && !factored; tries++) {
+                        factored = choleskySolveFlat(hess, chol, cholY, grad, dir, dim, shift);
+                        if (!factored) shift = shift == 0.0 ? 1.0e-6 : shift * 10.0;
+                    }
                 }
                 if (!factored) return false;
                 double slope = 0.0;

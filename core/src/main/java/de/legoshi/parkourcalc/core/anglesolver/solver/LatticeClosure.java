@@ -5,6 +5,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class LatticeClosure {
 
@@ -39,6 +43,36 @@ final class LatticeClosure {
             this.startX = startX;
             this.startZ = startZ;
             this.objective = objective;
+        }
+    }
+
+    private static final class TopBuf {
+        final double[] score;
+        final int[] a;
+        final int[] b;
+        int count;
+        double worst;
+        long units;
+
+        TopBuf(int cap, double seedWorst) {
+            this.score = new double[cap];
+            this.a = new int[cap];
+            this.b = new int[cap];
+            this.worst = seedWorst;
+        }
+
+        void insert(double s, int ia, int ib) {
+            int slot = count < score.length ? count++ : count - 1;
+            while (slot > 0 && score[slot - 1] > s) {
+                score[slot] = score[slot - 1];
+                a[slot] = a[slot - 1];
+                b[slot] = b[slot - 1];
+                slot--;
+            }
+            score[slot] = s;
+            a[slot] = ia;
+            b[slot] = ib;
+            if (count == score.length && score[count - 1] < worst) worst = score[count - 1];
         }
     }
 
@@ -102,12 +136,6 @@ final class LatticeClosure {
     private double txHi;
     private double tzLo;
     private double tzHi;
-    private double[] topScore;
-    private int[] topA;
-    private int[] topB;
-    private int topCount;
-    private double worstScore;
-    private long scanUnits;
 
     private LatticeClosure(TrigRowModel m, double[] z, Config cfg, long deadline) {
         this.m = m;
@@ -323,16 +351,16 @@ final class LatticeClosure {
             if (!freeStart) {
                 colPerm[pi++] = i;
             } else if (qxi > 0.0) {
-                qPacked[xpi] = qxi;
+                qPacked[xpi] = -1.0 / qxi;
                 colPerm[xpi++] = i;
             } else if (qxi < 0.0) {
-                qPacked[xni] = qxi;
+                qPacked[xni] = -1.0 / qxi;
                 colPerm[xni++] = i;
             } else if (qzi > 0.0) {
-                qPacked[zpi] = qzi;
+                qPacked[zpi] = -1.0 / qzi;
                 colPerm[zpi++] = i;
             } else if (qzi < 0.0) {
-                qPacked[zni] = qzi;
+                qPacked[zni] = -1.0 / qzi;
                 colPerm[zni++] = i;
             } else {
                 colPerm[pi++] = i;
@@ -380,87 +408,189 @@ final class LatticeClosure {
         for (int i = 0; i < countA; i++) order[i] = i;
         sortByKey(order, new int[countA], keyA, 0, countA);
         double[] sorted = new double[countA];
-        double[] sortedSumsA = new double[countA * stride];
+        double[][] colA = freeStart ? null : new double[stride][countA];
+        double[] sortedSumsA = freeStart ? new double[countA * stride] : null;
+        double[] minA = new double[stride];
+        double[] maxA = new double[stride];
+        double[] midA = freeStart ? null : new double[width];
         int[] perm = this.colPerm;
+        double[] qp = this.qPacked;
+        int pEnd = this.plainEnd;
         for (int i = 0; i < countA; i++) {
-            int ia = order[i];
-            sorted[i] = keyA[ia];
-            int srcOff = ia * stride;
-            int dstOff = i * stride;
-            for (int k = 0; k < width; k++) sortedSumsA[dstOff + k] = sumsA[srcOff + perm[k]];
-            sortedSumsA[dstOff + width] = sumsA[srcOff + width];
+            sorted[i] = keyA[order[i]];
+        }
+        if (!freeStart) {
+            for (int k = 0; k < width; k++) {
+                int pk = perm[k];
+                double[] ck = colA[k];
+                double lo = Double.POSITIVE_INFINITY;
+                double hi = Double.NEGATIVE_INFINITY;
+                for (int i = 0; i < countA; i++) {
+                    double v = sumsA[order[i] * stride + pk];
+                    ck[i] = v;
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
+                }
+                minA[k] = lo;
+                maxA[k] = hi;
+                midA[k] = 0.5 * (lo + hi);
+            }
+            double[] objCol = colA[width];
+            double lo = Double.POSITIVE_INFINITY;
+            double hi = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < countA; i++) {
+                double v = sumsA[order[i] * stride + width];
+                objCol[i] = v;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+            }
+            minA[width] = lo;
+            maxA[width] = hi;
+        } else {
+            Arrays.fill(minA, Double.POSITIVE_INFINITY);
+            Arrays.fill(maxA, Double.NEGATIVE_INFINITY);
+            for (int i = 0; i < countA; i++) {
+                int srcOff = order[i] * stride;
+                int dstOff = i * stride;
+                for (int k = 0; k < pEnd; k++) {
+                    double v = sumsA[srcOff + perm[k]];
+                    sortedSumsA[dstOff + k] = v;
+                    if (v < minA[k]) minA[k] = v;
+                    if (v > maxA[k]) maxA[k] = v;
+                }
+                for (int k = pEnd; k < width; k++) {
+                    double v = sumsA[srcOff + perm[k]] * qp[k];
+                    sortedSumsA[dstOff + k] = v;
+                    if (v < minA[k]) minA[k] = v;
+                    if (v > maxA[k]) maxA[k] = v;
+                }
+                double vo = sumsA[srcOff + width];
+                sortedSumsA[dstOff + width] = vo;
+                if (vo < minA[width]) minA[width] = vo;
+                if (vo > maxA[width]) maxA[width] = vo;
+            }
         }
 
-        topScore = new double[cfg.verify];
-        topA = new int[cfg.verify];
-        topB = new int[cfg.verify];
-        topCount = 0;
-        worstScore = Double.POSITIVE_INFINITY;
-        double floor = m.objectiveAt(z) - PRUNE_SLOP;
-        int scanned = cfg.window * SCAN_DEPTH;
-        int win = cfg.window;
-        double lossBelow = key.lossBelow;
-        double lossAbove = key.lossAbove;
-        double[] rowB = new double[stride];
-        for (int ib = 0; ib < countB; ib++) {
-            if ((ib & 255) == 0) {
-                SolveClock.charge(SolveClock.POLISH, scanUnits);
-                scanUnits = 0L;
-                if (deadline > 0 && SolveClock.nanoTime() > deadline) break;
-            }
-            int offB = ib * stride;
-            scanUnits += 8;
-            for (int k = 0; k < width; k++) rowB[k] = sumsB[offB + perm[k]];
-            rowB[width] = sumsB[offB + width];
-            if (key.separable) {
-                int lim = countA < scanned ? countA : scanned;
-                if (!freeStart) {
-                    for (int i = 0, fits = 0; i < lim && fits < win; i++) {
-                        if (considerPinned(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
-                    }
-                } else {
-                    for (int i = 0, fits = 0; i < lim && fits < win; i++) {
-                        if (considerFree(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
-                    }
+        final TopBuf mainTop = new TopBuf(cfg.verify, Double.POSITIVE_INFINITY);
+        final double floor = m.objectiveAt(z) - PRUNE_SLOP;
+        final int scanned = cfg.window * SCAN_DEPTH;
+        final int win = cfg.window;
+        final Key fKey = key;
+        final double[] fSorted = sorted;
+        final double[][] fColA = colA;
+        final double[] fSortedSumsA = sortedSumsA;
+        final double[] fMinA = minA;
+        final double[] fMaxA = maxA;
+        final double[] fMidA = midA;
+        final double[] fSumsB = sumsB;
+        final int[] fOrder = order;
+        final int fCountA = countA;
+        final int fWidth = width;
+        final int fStride = stride;
+        final boolean fFreeStart = freeStart;
+        SolveClock parentClock = SolveClock.current();
+        int workers = parentClock != null ? parentClock.workers() : Runtime.getRuntime().availableProcessors();
+        int chunks = Math.min(SolveClock.WORKERS, workers);
+        int mid = countB >>> 1;
+        int preLo = Math.max(0, mid - 128);
+        int preHi = Math.min(countB, mid + 128);
+        scanChunk(preLo, preHi, mainTop, null, fKey, fSorted, fColA, fSortedSumsA, fMinA, fMaxA, fMidA, fSumsB,
+                fOrder, fCountA, fWidth, fStride, fFreeStart, floor, scanned, win);
+        int remLeft = preLo;
+        int remRight = countB - preHi;
+        int remTotal = remLeft + remRight;
+        if (remTotal > 0 && (deadline <= 0 || SolveClock.nanoTime() <= deadline)) {
+            if (chunks <= 1 || remTotal < 4096 || countA < 64) {
+                if (remLeft > 0) {
+                    scanChunk(0, preLo, mainTop, null, fKey, fSorted, fColA, fSortedSumsA, fMinA, fMaxA, fMidA, fSumsB,
+                            fOrder, fCountA, fWidth, fStride, fFreeStart, floor, scanned, win);
                 }
-                continue;
-            }
-            double target = -keyOf(key, sumsB, offB);
-            int pos = upperBound(sorted, target);
-            if (!freeStart) {
-                for (int i = pos - 1, steps = 0, fits = 0; i >= 0 && steps < scanned && fits < win; i--, steps++) {
-                    if (floor + lossBelow * (target - sorted[i]) > worstScore) break;
-                    if (considerPinned(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
-                }
-                if (lossAbove < Double.POSITIVE_INFINITY) {
-                    for (int i = pos, steps = 0, fits = 0; i < countA && steps < scanned && fits < win; i++, steps++) {
-                        if (floor + lossAbove * (sorted[i] - target) > worstScore) break;
-                        if (considerPinned(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
-                    }
+                if (remRight > 0 && (deadline <= 0 || SolveClock.nanoTime() <= deadline)) {
+                    scanChunk(preHi, countB, mainTop, null, fKey, fSorted, fColA, fSortedSumsA, fMinA, fMaxA, fMidA, fSumsB,
+                            fOrder, fCountA, fWidth, fStride, fFreeStart, floor, scanned, win);
                 }
             } else {
-                for (int i = pos - 1, steps = 0, fits = 0; i >= 0 && steps < scanned && fits < win; i--, steps++) {
-                    if (floor + lossBelow * (target - sorted[i]) > worstScore) break;
-                    if (considerFree(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
-                }
-                if (lossAbove < Double.POSITIVE_INFINITY) {
-                    for (int i = pos, steps = 0, fits = 0; i < countA && steps < scanned && fits < win; i++, steps++) {
-                        if (floor + lossAbove * (sorted[i] - target) > worstScore) break;
-                        if (considerFree(sortedSumsA, i * stride, rowB, order[i], ib, width)) fits++;
+                int waves = 4;
+                int cap = cfg.verify;
+                final int fPreLo = preLo;
+                final int fPreHi = preHi;
+                for (int w = 0; w < waves; w++) {
+                    if (deadline > 0 && SolveClock.nanoTime() > deadline) break;
+                    int wLo = (int) ((long) remTotal * w / waves);
+                    int wHi = (int) ((long) remTotal * (w + 1) / waves);
+                    int wLen = wHi - wLo;
+                    if (wLen <= 0) continue;
+                    final double seedWorst = mainTop.worst;
+                    int activeChunks = Math.min(chunks, wLen);
+                    SolveClock[] childClocks = parentClock != null ? new SolveClock[activeChunks] : null;
+                    List<Callable<TopBuf>> tasks = new ArrayList<>(activeChunks);
+                    for (int c = 0; c < activeChunks; c++) {
+                        final int sLo = wLo + (int) ((long) wLen * c / activeChunks);
+                        final int sHi = wLo + (int) ((long) wLen * (c + 1) / activeChunks);
+                        final AtomicBoolean childToken = new AtomicBoolean(false);
+                        final SolveClock childClock = parentClock != null ? parentClock.fork(childToken, deadline) : null;
+                        if (childClocks != null) childClocks[c] = childClock;
+                        tasks.add(new Callable<TopBuf>() {
+                            @Override
+                            public TopBuf call() {
+                                SolveClock prev = childClock != null ? childClock.enter() : null;
+                                try {
+                                    TopBuf local = new TopBuf(cfg.verify, seedWorst);
+                                    if (sLo < fPreLo) {
+                                        int hi1 = Math.min(sHi, fPreLo);
+                                        scanChunk(sLo, hi1, local, childToken, fKey, fSorted, fColA, fSortedSumsA, fMinA,
+                                                fMaxA, fMidA, fSumsB, fOrder, fCountA, fWidth, fStride, fFreeStart, floor,
+                                                scanned, win);
+                                    }
+                                    if (sHi > fPreLo && !childToken.get()) {
+                                        int lo2 = fPreHi + Math.max(0, sLo - fPreLo);
+                                        int hi2 = fPreHi + (sHi - fPreLo);
+                                        scanChunk(lo2, hi2, local, childToken, fKey, fSorted, fColA, fSortedSumsA, fMinA,
+                                                fMaxA, fMidA, fSumsB, fOrder, fCountA, fWidth, fStride, fFreeStart, floor,
+                                                scanned, win);
+                                    }
+                                    return local;
+                                } finally {
+                                    if (childClock != null) SolveClock.restore(prev);
+                                }
+                            }
+                        });
+                    }
+                    List<Future<TopBuf>> futures;
+                    try {
+                        futures = LatticePolish.subPool().invokeAll(tasks);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    if (parentClock != null) parentClock.join(childClocks);
+                    for (int c = 0; c < activeChunks; c++) {
+                        TopBuf local;
+                        try {
+                            local = futures.get(c).get();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        } catch (ExecutionException e) {
+                            continue;
+                        }
+                        for (int j = 0; j < local.count; j++) {
+                            double sc = local.score[j];
+                            if (mainTop.count < cap || sc < mainTop.worst) {
+                                mainTop.insert(sc, local.a[j], local.b[j]);
+                            }
+                        }
                     }
                 }
             }
         }
 
-        SolveClock.charge(SolveClock.POLISH, scanUnits);
-        scanUnits = 0L;
-
         Result best = null;
-        for (int i = 0; i < topCount; i++) {
-            if (best != null && topScore[i] > sign * best.objective + VERIFY_SLOP) break;
+        for (int i = 0; i < mainTop.count; i++) {
+            if (best != null && mainTop.score[i] > sign * best.objective + VERIFY_SLOP) break;
             double[] y = base.clone();
-            place(y, base, ticksA, halfA, topA[i], reach);
-            place(y, base, ticksB, halfB, topB[i], reach);
+            place(y, base, ticksA, halfA, mainTop.a[i], reach);
+            place(y, base, ticksB, halfB, mainTop.b[i], reach);
             double[] gf = at.toGameFacings(y);
             ForwardPath p = m.exact.forward(at, gf);
             PathTranslation.Trans tr = PathTranslation.bestTranslationObj(compiled, gf, p,
@@ -614,21 +744,7 @@ final class LatticeClosure {
     }
 
     private Half widest(double[][][] own, double[][][] other, double[] seed, double[] carried, int reach) {
-        Half best = null;
-        for (int r = Math.min(1, reach); r <= reach; r++) {
-            Half h = enumerate(own, other, seed, carried, reach, r);
-            if (h == null) break;
-            best = h;
-            if (own.length == 0) break;
-        }
-        return best;
-    }
-
-    private Half enumerate(double[][][] own, double[][][] other, double[] seed, double[] carried, int reach,
-                           int used) {
-        int rows = m.rows.length;
         int width = rel.length;
-        int stride = width + 1;
         int size = own.length;
         boolean pinned = !m.freeStart;
         int[] closesAt = new int[width];
@@ -640,15 +756,6 @@ final class LatticeClosure {
             }
             closesAt[k] = fixable ? size : last;
         }
-        Half cur = new Half();
-        cur.sums = seed.clone();
-        cur.picks = new int[0];
-        cur.count = 1;
-        cur.reach = used;
-        for (int k = 0; k < width; k++) {
-            if (closesAt[k] < 0 && carried[k] + seed[k] > 0.0) cur.count = 0;
-        }
-        int span = 2 * used + 1;
         int[][] closeCols = new int[size][];
         for (int d = 0; d < size; d++) {
             int cnt = 0;
@@ -662,6 +769,35 @@ final class LatticeClosure {
             }
             closeCols[d] = cc;
         }
+        boolean deadSeed = false;
+        for (int k = 0; k < width; k++) {
+            if (closesAt[k] < 0 && carried[k] + seed[k] > 0.0) {
+                deadSeed = true;
+                break;
+            }
+        }
+        Half best = null;
+        for (int r = Math.min(1, reach); r <= reach; r++) {
+            Half h = enumerate(own, seed, carried, reach, r, closeCols, deadSeed);
+            if (h == null) break;
+            best = h;
+            if (own.length == 0) break;
+        }
+        return best;
+    }
+
+    private Half enumerate(double[][][] own, double[] seed, double[] carried, int reach, int used,
+                           int[][] closeCols, boolean deadSeed) {
+        int rows = m.rows.length;
+        int width = rel.length;
+        int stride = width + 1;
+        int size = own.length;
+        Half cur = new Half();
+        cur.sums = seed.clone();
+        cur.picks = new int[0];
+        cur.count = deadSeed ? 0 : 1;
+        cur.reach = used;
+        int span = 2 * used + 1;
         double[][] tickRel = new double[span][stride];
         for (int d = 0; d < size; d++) {
             double[][] tick = own[d];
@@ -676,10 +812,12 @@ final class LatticeClosure {
             Half next = new Half();
             next.reach = used;
             SolveClock.charge(SolveClock.POLISH, (long) cur.count * span * stride);
+            boolean lastLevel = d == size - 1;
+            int cap = lastLevel ? Math.min(cur.count * span, cfg.halfCap) : cur.count * span;
             double[] curSums = cur.sums;
             int[] curPicks = cur.picks;
-            double[] nextSums = new double[cur.count * span * stride];
-            int[] nextPicks = new int[cur.count * span * (d + 1)];
+            double[] nextSums = new double[cap * stride];
+            int[] nextPicks = new int[cap * (d + 1)];
             int nextCount = 0;
             int cBase = reach - used;
             for (int i = 0; i < cur.count; i++) {
@@ -695,6 +833,7 @@ final class LatticeClosure {
                         }
                     }
                     if (!open) continue;
+                    if (lastLevel && nextCount >= cfg.halfCap) return null;
                     int to = nextCount * stride;
                     for (int k = 0; k < stride; k++) {
                         nextSums[to + k] = curSums[from + k] + dRel[k];
@@ -708,7 +847,6 @@ final class LatticeClosure {
             next.sums = nextSums;
             next.picks = nextPicks;
             next.count = nextCount;
-            if (d == size - 1 && nextCount > cfg.halfCap) return null;
             cur = next;
         }
         if (cur.sums.length != cur.count * stride) cur.sums = Arrays.copyOf(cur.sums, cur.count * stride);
@@ -884,87 +1022,337 @@ final class LatticeClosure {
         return lo;
     }
 
-    private boolean considerPinned(double[] sumsA, int offA, double[] rowB, int ia, int ib, int width) {
-        scanUnits += width + 1;
-        for (int k = 0; k < width; k++) {
-            if (sumsA[offA + k] + rowB[k] > 0.0) return false;
-        }
-        double score = sumsA[offA + width] + rowB[width];
-        if (score >= worstScore) return true;
-        insertTop(score, ia, ib);
-        return true;
-    }
-
-    private boolean considerFree(double[] sumsA, int offA, double[] rowB, int ia, int ib, int width) {
-        scanUnits += width + 1;
-        int pEnd = this.plainEnd;
-        for (int k = 0; k < pEnd; k++) {
-            if (sumsA[offA + k] + rowB[k] > 0.0) return false;
-        }
+    private void scanChunk(int ibLo, int ibHi, TopBuf top, AtomicBoolean stopToken, Key key,
+                           double[] sorted, double[][] colA, double[] sortedSumsA, double[] minA, double[] maxA,
+                           double[] midA, double[] sumsB, int[] order, int countA, int width, int stride,
+                           boolean freeStart, double floor, int scanned, int win) {
+        int[] perm = this.colPerm;
         double[] qp = this.qPacked;
-        double loX = txLo;
-        double hiX = txHi;
+        int pEnd = this.plainEnd;
         int xpEnd = this.xPosEnd;
-        for (int k = pEnd; k < xpEnd; k++) {
-            double e = sumsA[offA + k] + rowB[k];
-            double q = qp[k];
-            double lim = q == 1.0 ? -e : -e / q;
-            if (lim < hiX) {
-                if (lim < loX) return false;
-                hiX = lim;
-            }
-        }
         int xnEnd = this.xNegEnd;
-        for (int k = xpEnd; k < xnEnd; k++) {
-            double e = sumsA[offA + k] + rowB[k];
-            double q = qp[k];
-            double lim = q == -1.0 ? e : -e / q;
-            if (lim > loX) {
-                if (lim > hiX) return false;
-                loX = lim;
-            }
-        }
-        double loZ = tzLo;
-        double hiZ = tzHi;
         int zpEnd = this.zPosEnd;
-        for (int k = xnEnd; k < zpEnd; k++) {
-            double e = sumsA[offA + k] + rowB[k];
-            double q = qp[k];
-            double lim = q == 1.0 ? -e : -e / q;
-            if (lim < hiZ) {
-                if (lim < loZ) return false;
-                hiZ = lim;
+        double lossBelow = key.lossBelow;
+        double lossAbove = key.lossAbove;
+        double[][] actCol = freeStart ? null : new double[width][];
+        double[] actVal = freeStart ? null : new double[width];
+        double[] actPri = freeStart ? null : new double[width];
+        double[] rowB = freeStart ? new double[stride] : null;
+        double[] objCol = freeStart ? null : colA[width];
+        double minObjA = minA[width];
+        double opx = m.opx;
+        double opz = m.opz;
+        for (int ib = ibLo; ib < ibHi; ib++) {
+            if (((ib - ibLo) & 255) == 0) {
+                SolveClock.charge(SolveClock.POLISH, top.units);
+                top.units = 0L;
+                if (stopToken != null && stopToken.get()) break;
+                if (deadline > 0 && SolveClock.nanoTime() > deadline) break;
+            }
+            int offB = ib * stride;
+            top.units += 8;
+            double worst = top.worst;
+            double rObj = sumsB[offB + width];
+            if (!freeStart && minObjA + rObj >= worst) continue;
+            double target = 0.0;
+            int pos = 0;
+            boolean doDown = false;
+            boolean doUp = false;
+            if (!key.separable) {
+                target = -keyOf(key, sumsB, offB);
+                if (lossAbove == Double.POSITIVE_INFINITY && target < sorted[0]) continue;
+                pos = upperBound(sorted, target);
+                doDown = pos > 0 && floor + lossBelow * (target - sorted[pos - 1]) <= worst;
+                doUp = lossAbove < Double.POSITIVE_INFINITY && pos < countA
+                        && floor + lossAbove * (sorted[pos] - target) <= worst;
+                if (!doDown && !doUp) continue;
+            }
+            if (!freeStart) {
+                boolean infeasible = false;
+                int actCnt = 0;
+                for (int k = 0; k < pEnd; k++) {
+                    double rk = sumsB[offB + perm[k]];
+                    if (minA[k] + rk > 0.0) {
+                        infeasible = true;
+                        break;
+                    }
+                    if (maxA[k] + rk > 0.0) {
+                        double pri = midA[k] + rk;
+                        int ins = actCnt++;
+                        while (ins > 0 && actPri[ins - 1] < pri) {
+                            actPri[ins] = actPri[ins - 1];
+                            actCol[ins] = actCol[ins - 1];
+                            actVal[ins] = actVal[ins - 1];
+                            ins--;
+                        }
+                        actPri[ins] = pri;
+                        actCol[ins] = colA[k];
+                        actVal[ins] = -rk;
+                    }
+                }
+                if (infeasible) continue;
+                if (key.separable) {
+                    int lim = countA < scanned ? countA : scanned;
+                    scanPinnedRange(0, lim, 1, scanned, win, false, 0.0, 0.0, 0.0, sorted,
+                            actCol, actVal, actCnt, objCol, rObj, order, ib, width, top);
+                } else {
+                    if (doDown) {
+                        scanPinnedRange(pos - 1, -1, -1, scanned, win, true, floor, lossBelow, target, sorted,
+                                actCol, actVal, actCnt, objCol, rObj, order, ib, width, top);
+                    }
+                    if (doUp) {
+                        scanPinnedRange(pos, countA, 1, scanned, win, true, floor, lossAbove, target, sorted,
+                                actCol, actVal, actCnt, objCol, rObj, order, ib, width, top);
+                    }
+                }
+                continue;
+            }
+            boolean infeasible = false;
+            for (int k = 0; k < pEnd; k++) {
+                double rk = sumsB[offB + perm[k]];
+                if (minA[k] + rk > 0.0) {
+                    infeasible = true;
+                    break;
+                }
+                rowB[k] = rk;
+            }
+            if (infeasible) continue;
+            double minLoX = txLo;
+            double maxHiX = txHi;
+            for (int k = pEnd; k < xpEnd; k++) {
+                double rk = sumsB[offB + perm[k]] * qp[k];
+                double hi = maxA[k] + rk;
+                if (hi < minLoX) {
+                    infeasible = true;
+                    break;
+                }
+                if (hi < maxHiX) maxHiX = hi;
+                rowB[k] = rk;
+            }
+            if (infeasible) continue;
+            for (int k = xpEnd; k < xnEnd; k++) {
+                double rk = sumsB[offB + perm[k]] * qp[k];
+                double lo = minA[k] + rk;
+                if (lo > maxHiX) {
+                    infeasible = true;
+                    break;
+                }
+                if (lo > minLoX) minLoX = lo;
+                rowB[k] = rk;
+            }
+            if (infeasible || minLoX > maxHiX) continue;
+            double minLoZ = tzLo;
+            double maxHiZ = tzHi;
+            for (int k = xnEnd; k < zpEnd; k++) {
+                double rk = sumsB[offB + perm[k]] * qp[k];
+                double hi = maxA[k] + rk;
+                if (hi < minLoZ) {
+                    infeasible = true;
+                    break;
+                }
+                if (hi < maxHiZ) maxHiZ = hi;
+                rowB[k] = rk;
+            }
+            if (infeasible) continue;
+            for (int k = zpEnd; k < width; k++) {
+                double rk = sumsB[offB + perm[k]] * qp[k];
+                double lo = minA[k] + rk;
+                if (lo > maxHiZ) {
+                    infeasible = true;
+                    break;
+                }
+                if (lo > minLoZ) minLoZ = lo;
+                rowB[k] = rk;
+            }
+            if (infeasible || minLoZ > maxHiZ) continue;
+            double objBound = minObjA + rObj
+                    + (opx > 0.0 ? opx * minLoX : opx < 0.0 ? opx * maxHiX : 0.0)
+                    + (opz > 0.0 ? opz * minLoZ : opz < 0.0 ? opz * maxHiZ : 0.0);
+            if (objBound >= worst) continue;
+            rowB[width] = rObj;
+            if (key.separable) {
+                int lim = countA < scanned ? countA : scanned;
+                scanFreeRange(0, lim, 1, scanned, win, false, 0.0, 0.0, 0.0, sorted,
+                        sortedSumsA, rowB, order, ib, width, stride, top);
+            } else {
+                if (doDown) {
+                    scanFreeRange(pos - 1, -1, -1, scanned, win, true, floor, lossBelow, target, sorted,
+                            sortedSumsA, rowB, order, ib, width, stride, top);
+                }
+                if (doUp) {
+                    scanFreeRange(pos, countA, 1, scanned, win, true, floor, lossAbove, target, sorted,
+                            sortedSumsA, rowB, order, ib, width, stride, top);
+                }
             }
         }
-        for (int k = zpEnd; k < width; k++) {
-            double e = sumsA[offA + k] + rowB[k];
-            double q = qp[k];
-            double lim = q == -1.0 ? e : -e / q;
-            if (lim > loZ) {
-                if (lim > hiZ) return false;
-                loZ = lim;
-            }
-        }
-        double tx = m.opx > 0.0 ? loX : m.opx < 0.0 ? hiX : 0.5 * (loX + hiX);
-        double tz = m.opz > 0.0 ? loZ : m.opz < 0.0 ? hiZ : 0.5 * (loZ + hiZ);
-        double score = sumsA[offA + width] + rowB[width] + m.opx * tx + m.opz * tz;
-        if (score >= worstScore) return true;
-        insertTop(score, ia, ib);
-        return true;
+        SolveClock.charge(SolveClock.POLISH, top.units);
+        top.units = 0L;
     }
 
-    private void insertTop(double score, int ia, int ib) {
-        int slot = topCount < topScore.length ? topCount++ : topCount - 1;
-        while (slot > 0 && topScore[slot - 1] > score) {
-            topScore[slot] = topScore[slot - 1];
-            topA[slot] = topA[slot - 1];
-            topB[slot] = topB[slot - 1];
-            slot--;
+    private void scanPinnedRange(int start, int end, int step, int maxSteps, int win, boolean useKey,
+                                 double floor, double loss, double target, double[] sorted,
+                                 double[][] actCol, double[] actVal, int actCnt,
+                                 double[] objCol, double rObj, int[] order, int ib, int width, TopBuf top) {
+        double worst = top.worst;
+        boolean down = step < 0;
+        double invLoss = useKey && loss > 0.0 ? 1.0 / loss : 0.0;
+        double keyLim = invLoss > 0.0 && worst < Double.POSITIVE_INFINITY
+                ? (down ? target - (worst - floor) * invLoss : target + (worst - floor) * invLoss)
+                : (down ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY);
+        int steps = 0;
+        int fits = 0;
+        if (actCnt == 0) {
+            for (int i = start; i != end && steps < maxSteps && fits < win; i += step) {
+                if (down ? sorted[i] < keyLim : sorted[i] > keyLim) break;
+                steps++;
+                double score = objCol[i] + rObj;
+                if (score < worst) {
+                    top.insert(score, order[i], ib);
+                    worst = top.worst;
+                    if (invLoss > 0.0 && worst < Double.POSITIVE_INFINITY) {
+                        keyLim = down ? target - (worst - floor) * invLoss : target + (worst - floor) * invLoss;
+                    }
+                }
+                fits++;
+            }
+        } else if (actCnt == 1) {
+            double[] c0 = actCol[0];
+            double l0 = actVal[0];
+            for (int i = start; i != end && steps < maxSteps && fits < win; i += step) {
+                if (down ? sorted[i] < keyLim : sorted[i] > keyLim) break;
+                steps++;
+                if (c0[i] > l0) continue;
+                double score = objCol[i] + rObj;
+                if (score < worst) {
+                    top.insert(score, order[i], ib);
+                    worst = top.worst;
+                    if (invLoss > 0.0 && worst < Double.POSITIVE_INFINITY) {
+                        keyLim = down ? target - (worst - floor) * invLoss : target + (worst - floor) * invLoss;
+                    }
+                }
+                fits++;
+            }
+        } else if (actCnt == 2) {
+            double[] c0 = actCol[0];
+            double l0 = actVal[0];
+            double[] c1 = actCol[1];
+            double l1 = actVal[1];
+            for (int i = start; i != end && steps < maxSteps && fits < win; i += step) {
+                if (down ? sorted[i] < keyLim : sorted[i] > keyLim) break;
+                steps++;
+                if (c0[i] > l0 || c1[i] > l1) continue;
+                double score = objCol[i] + rObj;
+                if (score < worst) {
+                    top.insert(score, order[i], ib);
+                    worst = top.worst;
+                    if (invLoss > 0.0 && worst < Double.POSITIVE_INFINITY) {
+                        keyLim = down ? target - (worst - floor) * invLoss : target + (worst - floor) * invLoss;
+                    }
+                }
+                fits++;
+            }
+        } else {
+            double[] c0 = actCol[0];
+            double l0 = actVal[0];
+            double[] c1 = actCol[1];
+            double l1 = actVal[1];
+            outer:
+            for (int i = start; i != end && steps < maxSteps && fits < win; i += step) {
+                if (down ? sorted[i] < keyLim : sorted[i] > keyLim) break;
+                steps++;
+                if (c0[i] > l0 || c1[i] > l1) continue;
+                for (int k = 2; k < actCnt; k++) {
+                    if (actCol[k][i] > actVal[k]) continue outer;
+                }
+                double score = objCol[i] + rObj;
+                if (score < worst) {
+                    top.insert(score, order[i], ib);
+                    worst = top.worst;
+                    if (invLoss > 0.0 && worst < Double.POSITIVE_INFINITY) {
+                        keyLim = down ? target - (worst - floor) * invLoss : target + (worst - floor) * invLoss;
+                    }
+                }
+                fits++;
+            }
         }
-        topScore[slot] = score;
-        topA[slot] = ia;
-        topB[slot] = ib;
-        if (topCount == topScore.length) worstScore = topScore[topCount - 1];
+        top.units += (long) steps * (width + 1);
+    }
+
+    private void scanFreeRange(int start, int end, int step, int maxSteps, int win, boolean useKey,
+                               double floor, double loss, double target, double[] sorted,
+                               double[] sumsA, double[] rowB, int[] order, int ib, int width, int stride, TopBuf top) {
+        double worst = top.worst;
+        boolean down = step < 0;
+        double invLoss = useKey && loss > 0.0 ? 1.0 / loss : 0.0;
+        double keyLim = invLoss > 0.0 && worst < Double.POSITIVE_INFINITY
+                ? (down ? target - (worst - floor) * invLoss : target + (worst - floor) * invLoss)
+                : (down ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY);
+        int pEnd = this.plainEnd;
+        int xpEnd = this.xPosEnd;
+        int xnEnd = this.xNegEnd;
+        int zpEnd = this.zPosEnd;
+        double xLo = txLo;
+        double xHi = txHi;
+        double zLo = tzLo;
+        double zHi = tzHi;
+        double opx = m.opx;
+        double opz = m.opz;
+        double rObj = rowB[width];
+        int steps = 0;
+        int fits = 0;
+        outer:
+        for (int i = start; i != end && steps < maxSteps && fits < win; i += step) {
+            if (down ? sorted[i] < keyLim : sorted[i] > keyLim) break;
+            steps++;
+            int offA = i * stride;
+            for (int k = 0; k < pEnd; k++) {
+                if (sumsA[offA + k] + rowB[k] > 0.0) continue outer;
+            }
+            double loX = xLo;
+            double hiX = xHi;
+            for (int k = pEnd; k < xpEnd; k++) {
+                double lim = sumsA[offA + k] + rowB[k];
+                if (lim < hiX) {
+                    if (lim < loX) continue outer;
+                    hiX = lim;
+                }
+            }
+            for (int k = xpEnd; k < xnEnd; k++) {
+                double lim = sumsA[offA + k] + rowB[k];
+                if (lim > loX) {
+                    if (lim > hiX) continue outer;
+                    loX = lim;
+                }
+            }
+            double loZ = zLo;
+            double hiZ = zHi;
+            for (int k = xnEnd; k < zpEnd; k++) {
+                double lim = sumsA[offA + k] + rowB[k];
+                if (lim < hiZ) {
+                    if (lim < loZ) continue outer;
+                    hiZ = lim;
+                }
+            }
+            for (int k = zpEnd; k < width; k++) {
+                double lim = sumsA[offA + k] + rowB[k];
+                if (lim > loZ) {
+                    if (lim > hiZ) continue outer;
+                    loZ = lim;
+                }
+            }
+            double tx = opx > 0.0 ? loX : opx < 0.0 ? hiX : 0.5 * (loX + hiX);
+            double tz = opz > 0.0 ? loZ : opz < 0.0 ? hiZ : 0.5 * (loZ + hiZ);
+            double score = sumsA[offA + width] + rObj + opx * tx + opz * tz;
+            if (score < worst) {
+                top.insert(score, order[i], ib);
+                worst = top.worst;
+                if (invLoss > 0.0 && worst < Double.POSITIVE_INFINITY) {
+                    keyLim = down ? target - (worst - floor) * invLoss : target + (worst - floor) * invLoss;
+                }
+            }
+            fits++;
+        }
+        top.units += (long) steps * (width + 1);
     }
 
     private static ForwardPath newPath(int n) {
