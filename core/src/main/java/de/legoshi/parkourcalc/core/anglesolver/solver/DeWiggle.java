@@ -271,6 +271,8 @@ public final class DeWiggle {
         double[][] z;
         double[] jjt;
         double[] chol;
+        boolean[] zx;
+        boolean[] zz;
 
         void ensure(int n, int nc, JumpPhysicsInputs sc) {
             if (n > nCap) {
@@ -284,6 +286,8 @@ public final class DeWiggle {
                 jRow = new double[n];
                 rhs = new double[n];
                 dyFree = new double[n];
+                zx = new boolean[n];
+                zz = new boolean[n];
                 int n1 = n + 1;
                 curPath = new ForwardPath(new double[n1], new double[n1], new double[n1],
                         new double[n1], new double[n1], new double[n1]);
@@ -424,6 +428,14 @@ public final class DeWiggle {
         step(model, plan, sc, gf, 0, path);
     }
 
+    private static boolean samePrefix(boolean[] a, boolean[] b, int len) {
+        if (b == null) return false;
+        for (int i = 0; i < len; i++) {
+            if (a[i] != b[i]) return false;
+        }
+        return true;
+    }
+
     private static double[] repair0(ForwardModel model, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
                                     JumpSpec spec, List<JumpConstraint> cs, RepairPrep prep, double[] start, int lo,
                                     int hi, boolean[] held, AtomicBoolean cancel) {
@@ -476,8 +488,8 @@ public final class DeWiggle {
         float seedEnt = firstFree == 0 ? sc.startYaw : (float) curGf[firstFree - 1];
         double seedPrev = firstFree == 0 ? (double) sc.startYaw : curY[firstFree - 1];
 
-        JumpLinearModel lin;
-        double[][] wallCoefs;
+        JumpLinearModel baseLin;
+        double[][] baseWallCoefs;
         int[] wallAxis;
         byte[] wallMode;
         byte[] wallCmp;
@@ -485,16 +497,16 @@ public final class DeWiggle {
         int[] wallTicks;
         int[] fullWallLim = useFull ? prep.fullWallLim : null;
         if (prep != null) {
-            lin = prep.lin;
-            wallCoefs = prep.wallCoefs;
+            baseLin = prep.lin;
+            baseWallCoefs = prep.wallCoefs;
             wallAxis = prep.wallAxis;
             wallMode = prep.wallMode;
             wallCmp = prep.wallCmp;
             wallRhs = prep.wallRhs;
             wallTicks = prep.wallTicks;
         } else {
-            lin = new JumpLinearModel(sc);
-            wallCoefs = new double[nc][];
+            baseLin = new JumpLinearModel(sc);
+            baseWallCoefs = new double[nc][];
             wallAxis = new int[nc];
             wallMode = new byte[nc];
             wallCmp = new byte[nc];
@@ -502,8 +514,8 @@ public final class DeWiggle {
             wallTicks = new int[nc];
             for (int i = 0; i < nc; i++) {
                 JumpConstraint c = cs.get(i);
-                JumpLinearModel.Wall w = lin.compileWall(c, 0.0, null);
-                wallCoefs[i] = w.coef;
+                JumpLinearModel.Wall w = baseLin.compileWall(c, 0.0, null);
+                baseWallCoefs[i] = w.coef;
                 wallAxis[i] = w.axis;
                 wallMode[i] = c.mode == JumpConstraint.Mode.X ? (byte) 0 : (byte) 1;
                 wallCmp[i] = c.cmp == JumpConstraint.Cmp.GE ? (byte) 0 : c.cmp == JumpConstraint.Cmp.LE ? (byte) 1 : (byte) 2;
@@ -511,6 +523,13 @@ public final class DeWiggle {
                 wallTicks[i] = c.t1;
             }
         }
+        double inertiaThr = model instanceof ExactJumpModel ? ((ExactJumpModel) model).inertiaThreshold() : 0.0;
+        boolean perAxisInertia = model instanceof ExactJumpModel && ((ExactJumpModel) model).perAxisInertia();
+        boolean[] zx = ws.zx;
+        boolean[] zz = ws.zz;
+        boolean[] cachedZx = null;
+        boolean[] cachedZz = null;
+        double[][] cachedCoefs = null;
 
         double[] r = ws.r;
         int[] activeIdx = ws.activeIdx;
@@ -548,12 +567,29 @@ public final class DeWiggle {
             }
             if (m == 0) break;
 
+            double[][] wallCoefs = baseWallCoefs;
+            if (inertiaThr > 0.0 && ShapeSmooth.extractZeroing(curPath, n, inertiaThr, perAxisInertia, zx, zz)) {
+                if (cachedCoefs == null || !samePrefix(zx, cachedZx, n) || !samePrefix(zz, cachedZz, n)) {
+                    cachedZx = new boolean[n];
+                    cachedZz = new boolean[n];
+                    System.arraycopy(zx, 0, cachedZx, 0, n);
+                    System.arraycopy(zz, 0, cachedZz, 0, n);
+                    JumpLinearModel patLin = baseLin.withPattern(cachedZx, cachedZz);
+                    cachedCoefs = new double[nc][];
+                    for (int i = 0; i < nc; i++) {
+                        JumpLinearModel.Wall w = patLin.compileWall(cs.get(i), 0.0, null);
+                        cachedCoefs[i] = w != null ? w.coef : baseWallCoefs[i];
+                    }
+                }
+                wallCoefs = cachedCoefs;
+            }
+
             int activeNf = nf;
             while (activeNf > 0 && free[activeNf - 1] >= maxTick) activeNf--;
             for (int x = 0; x < activeNf; x++) {
                 int t = free[x];
-                double phi = lin.baseArg(t) + curGf[t] * rad;
-                double mag = lin.mMag(t);
+                double phi = baseLin.baseArg(t) + curGf[t] * rad;
+                double mag = baseLin.mMag(t);
                 ux[t] = mag * StrictMath.cos(phi);
                 uz[t] = mag * StrictMath.sin(phi);
             }

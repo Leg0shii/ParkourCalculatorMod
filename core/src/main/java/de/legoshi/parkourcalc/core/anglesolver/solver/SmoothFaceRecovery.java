@@ -167,10 +167,6 @@ final class SmoothFaceRecovery {
         return R;
     }
 
-    private static Rows build(JumpPhysicsInputs sc, JumpSpec spec, boolean[] zx, boolean[] zz) {
-        return buildBase(sc, spec, zx == null ? new JumpLinearModel(sc) : new JumpLinearModel(sc, zx, zz));
-    }
-
     private static final class RowsCache {
         final Rows baseRows;
         final boolean[] zx;
@@ -186,16 +182,13 @@ final class SmoothFaceRecovery {
             this.zz = new boolean[n];
         }
 
-        Rows forYaws(JumpPhysicsInputs sc, JumpSpec spec, JumpLinearModel baseLin, ExactJumpModel exact, double[] y) {
-            baseLin.zeroingPattern(Angles.wrapAll(y), exact.inertiaThreshold(), exact.perAxisInertia(), zx, zz);
-            boolean anyZero = false;
-            for (int t = 0; t < zx.length; t++) {
-                if (zx[t] || zz[t]) {
-                    anyZero = true;
-                    break;
-                }
+        Rows forYaws(JumpPhysicsInputs sc, JumpSpec spec, JumpLinearModel baseLin, ExactJumpModel exact, double[] gfNow) {
+            double thr = exact.inertiaThreshold();
+            if (thr <= 0.0) {
+                return baseRows;
             }
-            if (!anyZero) {
+            ForwardPath fp = exact.forward(sc, gfNow);
+            if (!ShapeSmooth.extractZeroing(fp, sc.numTicks, thr, exact.perAxisInertia(), zx, zz)) {
                 return baseRows;
             }
             if (lastRows != null && Arrays.equals(zx, lastZx) && Arrays.equals(zz, lastZz)) {
@@ -203,7 +196,7 @@ final class SmoothFaceRecovery {
             }
             lastZx = zx.clone();
             lastZz = zz.clone();
-            lastRows = build(sc, spec, lastZx, lastZz);
+            lastRows = buildBase(sc, spec, baseLin.withPattern(lastZx, lastZz));
             return lastRows;
         }
     }
@@ -278,8 +271,8 @@ final class SmoothFaceRecovery {
         for (int iter = 0; iter < GLOBAL_ITERS; iter++) {
             if (cancel.get() || expired(cfg)) break;
             TurnShape cur = TurnShape.of(anchor, y);
-            Rows R = cache.forYaws(sc, spec, baseLin, exact, y);
             double[] gfNow = sc.toGameFacings(y);
+            Rows R = cache.forYaws(sc, spec, baseLin, exact, gfNow);
             for (int t = 0; t < n; t++) dir[t] = Angles.wrapDelta(target[t] - y[t]);
             InwardProjector proj = new InwardProjector(R, gfNow, cfg.restoreMargin);
             double[] pdir = proj.project(dir);
@@ -327,8 +320,8 @@ final class SmoothFaceRecovery {
             }
             touched.put(key, nSeen + 1);
 
-            Rows R = cache.forYaws(sc, spec, baseLin, exact, y);
             double[] gfNow = sc.toGameFacings(y);
+            Rows R = cache.forYaws(sc, spec, baseLin, exact, gfNow);
             InwardProjector proj = new InwardProjector(R, gfNow, cfg.restoreMargin);
             List<Step> steps = new ArrayList<Step>();
             int prevLo = -1;

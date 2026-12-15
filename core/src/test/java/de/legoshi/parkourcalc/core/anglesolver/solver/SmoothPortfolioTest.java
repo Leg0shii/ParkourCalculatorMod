@@ -161,4 +161,63 @@ public class SmoothPortfolioTest {
             assertTrue(norm + " did not calm the path", score(sc, out).betterThan(score(sc, seed)));
         }
     }
+
+    @Test
+    public void smoothsAcrossPerAxisInertiaZeroing() {
+        int ticks = 24;
+        JumpPhysicsInputs sc = new JumpPhysicsInputs(ticks);
+        sc.startYaw = -95f;
+        sc.initialVelocity = new de.legoshi.parkourcalc.core.sim.Vec3dCore(0.25, 0.0, 0.002);
+        sc.jumpTick = -1;
+        sc.jumpPerTick = new boolean[ticks];
+        sc.strafePerTick = new boolean[ticks];
+        sc.speedAmplifier = new int[ticks];
+        sc.slipPerTick = new double[ticks];
+        Arrays.fill(sc.slipPerTick, Double.NaN);
+        sc.slipPerTick[6] = 0.6;
+        sc.slipPerTick[7] = 0.6;
+        sc.slipPerTick[8] = 0.6;
+        sc.yawLockedPerTick = new boolean[ticks];
+
+        double[] deltas = {
+                0.6, 0.6, 0.8, 1.0, -5.0, 0.8, 1.2, 1.6,
+                2.2, 2.8, 0.5, 0.5, 0.5, 4.5, 3.5, 3.0,
+                2.0, 1.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0
+        };
+        double[] seed = new double[ticks];
+        double cur = sc.startYaw;
+        for (int k = 0; k < ticks; k++) {
+            cur += deltas[k];
+            seed[k] = Angles.wrap(cur);
+        }
+        ForwardPath fp = forward(sc, seed);
+        int zeroed = 0;
+        for (int t = 1; t < ticks; t++) {
+            if (Math.abs(fp.velZ[t]) < MODEL.inertiaThreshold()) {
+                zeroed++;
+            }
+        }
+        assertTrue("seed must exercise per-axis inertia zeroing", zeroed > 0);
+        List<JumpConstraint> cons = new ArrayList<JumpConstraint>();
+        cons.add(new JumpConstraint(JumpConstraint.Mode.Z, ticks, null, JumpConstraint.Op.PLUS,
+                JumpConstraint.Cmp.GE, fp.posZ[ticks] - 1.0e-4, "zmin"));
+        cons.add(new JumpConstraint(JumpConstraint.Mode.Z, ticks, null, JumpConstraint.Op.PLUS,
+                JumpConstraint.Cmp.LE, fp.posZ[ticks] + 1.0e-4, "zmax"));
+        cons.add(new JumpConstraint(JumpConstraint.Mode.X, ticks, null, JumpConstraint.Op.PLUS,
+                JumpConstraint.Cmp.GE, fp.posX[ticks] - 1.0e-4, "xmin"));
+        JumpSpec spec = new JumpSpec(sc, cons, new Objective(JumpPhysicsInputs.Axis.X, Objective.Sense.MAX, ticks));
+
+        WatchScore before = score(sc, seed);
+        assertTrue(before.shakes >= 1);
+        TrendFilterSmooth.Report first =
+                SmoothPortfolio.smoothReport(MODEL, spec, seed.clone(), 1.0e-3, 0L, new AtomicBoolean(false));
+        TrendFilterSmooth.Report second =
+                SmoothPortfolio.smoothReport(MODEL, spec, seed.clone(), 1.0e-3, 0L, new AtomicBoolean(false));
+
+        assertEquals(0.0, Math.max(0.0, violation(sc, spec, first.yaws)), 0.0);
+        assertTrue("smoothing across inertia zeroing must be deterministic", Arrays.equals(first.yaws, second.yaws));
+        WatchScore after = score(sc, first.yaws);
+        assertTrue("smoothing must lower watch score: " + before + " -> " + after, after.betterThan(before));
+        assertEquals("no shake left after smoothing: " + after, 0, after.shakes);
+    }
 }

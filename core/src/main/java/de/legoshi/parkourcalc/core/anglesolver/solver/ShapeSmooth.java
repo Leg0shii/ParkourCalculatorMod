@@ -198,6 +198,79 @@ public final class ShapeSmooth {
         return compiled.maxViolation(gf, p) <= 0.0;
     }
 
+    private static final double CLIFF_EPS = 2.0e-5;
+    private static final double CLIFF_HOLD_BAND = 1.0e-3;
+    private static final int MAX_GUARD_RETRIES = 4;
+
+    private final class WallCache {
+        final double thr = exact.inertiaThreshold();
+        final boolean perAxis = exact.perAxisInertia();
+        final boolean[] zx = new boolean[n];
+        final boolean[] zz = new boolean[n];
+        boolean[] lastZx;
+        boolean[] lastZz;
+        JumpLinearModel cachedLin;
+        double[][] cachedCoefs;
+        JumpLinearModel curLin = lin;
+        double[][] curCoefs = wallCoefs;
+
+        boolean resolve(ForwardPath p) {
+            if (thr <= 0.0) {
+                curLin = lin;
+                curCoefs = wallCoefs;
+                return false;
+            }
+            boolean any = extractZeroing(p, n, thr, perAxis, zx, zz);
+            if (!any) {
+                curLin = lin;
+                curCoefs = wallCoefs;
+                return false;
+            }
+            if (cachedLin != null && Arrays.equals(zx, lastZx) && Arrays.equals(zz, lastZz)) {
+                curLin = cachedLin;
+                curCoefs = cachedCoefs;
+                return true;
+            }
+            lastZx = zx.clone();
+            lastZz = zz.clone();
+            cachedLin = lin.withPattern(lastZx, lastZz);
+            int m = rows.size();
+            cachedCoefs = new double[m][];
+            for (int i = 0; i < m; i++) {
+                JumpLinearModel.Wall w = cachedLin.compileWall(rows.get(i), 0.0, null);
+                cachedCoefs[i] = w != null ? w.coef : null;
+            }
+            curLin = cachedLin;
+            curCoefs = cachedCoefs;
+            return true;
+        }
+    }
+
+    static boolean extractZeroing(ForwardPath fp, int n, double thr, boolean perAxis,
+                                  boolean[] zx, boolean[] zz) {
+        boolean any = false;
+        if (perAxis) {
+            for (int t = 0; t < n; t++) {
+                boolean x = Math.abs(fp.velX[t]) < thr;
+                boolean z = Math.abs(fp.velZ[t]) < thr;
+                zx[t] = x;
+                zz[t] = z;
+                any |= x | z;
+            }
+        } else {
+            double thrSq = thr * thr;
+            for (int t = 0; t < n; t++) {
+                double vx = fp.velX[t];
+                double vz = fp.velZ[t];
+                boolean z = vx * vx + vz * vz < thrSq;
+                zx[t] = z;
+                zz[t] = z;
+                any |= z;
+            }
+        }
+        return any;
+    }
+
     public double[] run(double[] seedAbsWrapped, Weights w, long deadlineNanos, AtomicBoolean cancel) {
         return run(seedAbsWrapped, w, MAX_ITERATIONS, deadlineNanos, cancel);
     }
@@ -222,16 +295,35 @@ public final class ShapeSmooth {
         double[] zero = new double[free.length];
         double[] ux = new double[n];
         double[] uz = new double[n];
+        double[] iterUx = new double[n];
+        double[] iterUz = new double[n];
         ForwardPath repairPath = allocPath();
         ForwardPath repairTryPath = allocPath();
+        WallCache cache = new WallCache();
+        boolean[] curZx = new boolean[n];
+        boolean[] curZz = new boolean[n];
+        boolean[] rawZx = new boolean[n];
+        boolean[] rawZz = new boolean[n];
+        boolean[] guardX = new boolean[n];
+        boolean[] guardZ = new boolean[n];
+        ForwardPath rawCandPath = allocPath();
+        boolean hasGuards = false;
         for (int it = 0; it < maxIterations; it++) {
             if (stopped(deadlineNanos, cancel)) {
                 break;
             }
+            if (hasGuards && cache.thr > 0.0) {
+                hasGuards = pruneGuards(p, cache.thr, cache.perAxis, guardX, guardZ);
+            }
             double[] r = residuals(p);
-            List<double[]> a = new ArrayList<>();
-            List<Double> b = new ArrayList<>();
-            buildWallRows(u, r, a, b, false, wrappedBuf, gfBuf, ux, uz);
+            cache.resolve(p);
+            System.arraycopy(cache.zx, 0, curZx, 0, n);
+            System.arraycopy(cache.zz, 0, curZz, 0, n);
+            JumpLinearModel iterLin = cache.curLin;
+            double[][] iterCoefs = cache.curCoefs;
+            List<double[]> baseA = new ArrayList<>();
+            List<Double> baseB = new ArrayList<>();
+            buildWallRows(u, r, iterLin, iterCoefs, baseA, baseB, false, wrappedBuf, gfBuf, iterUx, iterUz);
             for (int i = 0; i < free.length; i++) {
                 Arrays.fill(h[i], 0.0);
                 g[i] = 0.0;
@@ -242,7 +334,25 @@ public final class ShapeSmooth {
             ForwardPath acceptedPath = null;
             HeadingBand acceptedBand = null;
             double acceptedCost = Double.NaN;
-            for (int tries = 0; tries < STEP_TRIES && accepted == null; tries++) {
+            int guardRetries = 0;
+            List<double[]> a = baseA;
+            List<Double> b = baseB;
+            boolean rowsDirty = hasGuards;
+            for (int tries = 0; tries < STEP_TRIES && accepted == null; ) {
+                if (stopped(deadlineNanos, cancel)) {
+                    break;
+                }
+                if (rowsDirty) {
+                    if (hasGuards) {
+                        a = new ArrayList<>(baseA);
+                        b = new ArrayList<>(baseB);
+                        addCliffGuardRows(iterLin, p, curZx, curZz, guardX, guardZ, iterUx, iterUz, a, b);
+                    } else {
+                        a = baseA;
+                        b = baseB;
+                    }
+                    rowsDirty = false;
+                }
                 BandQp.Factor factor = BandQp.factor(h, damping);
                 if (damping >= REPAIR_DAMPING) {
                     repairFactor = factor;
@@ -251,6 +361,8 @@ public final class ShapeSmooth {
                 }
                 double[] step = BandQp.solve(factor, g, a, b, MULTIPLIER_CAP);
                 double alpha = 1.0;
+                int firstFlipX = -1;
+                int firstFlipZ = -1;
                 for (int ls = 0; ls < LINE_STEPS && accepted == null; ls++) {
                     if (stopped(deadlineNanos, cancel)) {
                         break;
@@ -262,8 +374,26 @@ public final class ShapeSmooth {
                     alpha *= LINE_SHRINK;
                     ForwardPath[] outPath = new ForwardPath[1];
                     cand = repair(cand, repairFactor, REPAIR_ROUNDS, REPAIR_SHRINK, zero, wrappedBuf, gfBuf, ux, uz,
-                            repairPath, repairTryPath, outPath);
+                            repairPath, repairTryPath, outPath, cache, hasGuards ? guardX : null,
+                            hasGuards ? guardZ : null, rawCandPath);
                     if (cand == null) {
+                        if (cache.thr > 0.0) {
+                            extractZeroing(rawCandPath, n, cache.thr, cache.perAxis, rawZx, rawZz);
+                            int fx = -1;
+                            int fz = -1;
+                            if (cache.perAxis) {
+                                for (int t = 1; t < n; t++) {
+                                    if (fx < 0 && rawZx[t] != curZx[t] && !guardX[t]) fx = t;
+                                    if (fz < 0 && rawZz[t] != curZz[t] && !guardZ[t]) fz = t;
+                                }
+                            } else {
+                                for (int t = 1; t < n; t++) {
+                                    if (fx < 0 && rawZx[t] != curZx[t] && !guardX[t]) fx = t;
+                                }
+                            }
+                            if (fx >= 0) firstFlipX = fx;
+                            if (fz >= 0) firstFlipZ = fz;
+                        }
                         continue;
                     }
                     ForwardPath cp = outPath[0];
@@ -282,7 +412,23 @@ public final class ShapeSmooth {
                     }
                 }
                 if (accepted == null) {
-                    damping *= 6.0;
+                    boolean added = false;
+                    if (firstFlipX >= 0) {
+                        guardX[firstFlipX] = true;
+                        added = true;
+                    }
+                    if (firstFlipZ >= 0) {
+                        guardZ[firstFlipZ] = true;
+                        added = true;
+                    }
+                    if (added && guardRetries < MAX_GUARD_RETRIES) {
+                        hasGuards = true;
+                        rowsDirty = true;
+                        guardRetries++;
+                    } else {
+                        damping *= 6.0;
+                        tries++;
+                    }
                 }
             }
             if (accepted == null) {
@@ -299,6 +445,40 @@ public final class ShapeSmooth {
             }
         }
         return Angles.wrapAll(u.clone());
+    }
+
+    private boolean pruneGuards(ForwardPath p, double thr, boolean perAxis, boolean[] guardX, boolean[] guardZ) {
+        boolean any = false;
+        if (perAxis) {
+            for (int t = 1; t < n; t++) {
+                if (guardX[t]) {
+                    if (Math.abs(Math.abs(p.velX[t]) - thr) > CLIFF_HOLD_BAND) {
+                        guardX[t] = false;
+                    } else {
+                        any = true;
+                    }
+                }
+                if (guardZ[t]) {
+                    if (Math.abs(Math.abs(p.velZ[t]) - thr) > CLIFF_HOLD_BAND) {
+                        guardZ[t] = false;
+                    } else {
+                        any = true;
+                    }
+                }
+            }
+        } else {
+            for (int t = 1; t < n; t++) {
+                if (guardX[t]) {
+                    double r = StrictMath.hypot(p.velX[t], p.velZ[t]);
+                    if (Math.abs(r - thr) > CLIFF_HOLD_BAND) {
+                        guardX[t] = false;
+                    } else {
+                        any = true;
+                    }
+                }
+            }
+        }
+        return any;
     }
 
     public double[] restore(double[] seedAbsWrapped, Weights w) {
@@ -318,7 +498,8 @@ public final class ShapeSmooth {
         double[] g = new double[free.length];
         assemble(u, w, band, h, g);
         double[] out = repair(u, BandQp.factor(h, REPAIR_DAMPING), RESTORE_ROUNDS, RESTORE_SHRINK,
-                new double[free.length], wrappedBuf, gfBuf, new double[n], new double[n], p, allocPath(), null);
+                new double[free.length], wrappedBuf, gfBuf, new double[n], new double[n], p, allocPath(), null,
+                new WallCache(), null, null, null);
         return out == null ? null : Angles.wrapAll(out);
     }
 
@@ -357,11 +538,13 @@ public final class ShapeSmooth {
         }
         BandQp.Factor factor = BandQp.factor(h, 0.0);
         double[] zero = new double[groups];
+        WallCache cache = new WallCache();
         for (int round = 0; round < RESTORE_ROUNDS && viol > 0.0; round++) {
             double[] r = residuals(curPath);
+            cache.resolve(curPath);
             List<double[]> a = new ArrayList<>();
             List<Double> b = new ArrayList<>();
-            buildWallRows(cand, r, a, b, true, wrappedBuf, gfBuf, ux, uz);
+            buildWallRows(cand, r, cache.curLin, cache.curCoefs, a, b, true, wrappedBuf, gfBuf, ux, uz);
             List<double[]> reduced = new ArrayList<>();
             List<Double> bounds = new ArrayList<>();
             for (int i = 0; i < a.size(); i++) {
@@ -414,14 +597,23 @@ public final class ShapeSmooth {
 
     private double[] repair(double[] candidate, BandQp.Factor factor, int rounds, double shrink, double[] zero,
                             double[] wrappedBuf, double[] gfBuf, double[] ux, double[] uz, ForwardPath curPath,
-                            ForwardPath tryPath, ForwardPath[] pathOut) {
+                            ForwardPath tryPath, ForwardPath[] pathOut, WallCache cache,
+                            boolean[] guardX, boolean[] guardZ, ForwardPath rawOut) {
         double[] cand = candidate;
         double viol = evalInto(cand, wrappedBuf, gfBuf, curPath);
+        if (rawOut != null && viol > 0.0) {
+            System.arraycopy(curPath.velX, 0, rawOut.velX, 0, n);
+            System.arraycopy(curPath.velZ, 0, rawOut.velZ, 0, n);
+        }
         for (int round = 0; round < rounds && viol > 0.0; round++) {
             double[] r = residuals(curPath);
+            cache.resolve(curPath);
             List<double[]> a = new ArrayList<>();
             List<Double> b = new ArrayList<>();
-            buildWallRows(cand, r, a, b, true, wrappedBuf, gfBuf, ux, uz);
+            buildWallRows(cand, r, cache.curLin, cache.curCoefs, a, b, true, wrappedBuf, gfBuf, ux, uz);
+            if (guardX != null) {
+                addCliffGuardRows(cache.curLin, curPath, cache.zx, cache.zz, guardX, guardZ, ux, uz, a, b);
+            }
             double[] step = BandQp.solve(factor, zero, a, b, MULTIPLIER_CAP);
             boolean stepped = false;
             for (double scale = 1.0; scale >= REPAIR_MIN_SCALE; scale *= 0.5) {
@@ -453,7 +645,8 @@ public final class ShapeSmooth {
         return null;
     }
 
-    private void buildWallRows(double[] unwrapped, double[] r, List<double[]> a, List<Double> b, boolean push,
+    private void buildWallRows(double[] unwrapped, double[] r, JumpLinearModel activeLin,
+                               double[][] activeCoefs, List<double[]> a, List<Double> b, boolean push,
                                double[] wrappedBuf, double[] gfBuf, double[] ux, double[] uz) {
         for (int t = 0; t < n; t++) {
             wrappedBuf[t] = Angles.wrap(unwrapped[t]);
@@ -462,8 +655,8 @@ public final class ShapeSmooth {
         int nf = free.length;
         for (int k = 0; k < nf; k++) {
             int t = free[k];
-            double phi = lin.baseArg(t) + Angles.rad(gfBuf[t]);
-            double mag = lin.mMag(t);
+            double phi = activeLin.baseArg(t) + Angles.rad(gfBuf[t]);
+            double mag = activeLin.mMag(t);
             ux[t] = mag * StrictMath.cos(phi);
             uz[t] = mag * StrictMath.sin(phi);
         }
@@ -474,8 +667,11 @@ public final class ShapeSmooth {
             if (lim == 0) {
                 continue;
             }
+            double[] wc = activeCoefs[i];
+            if (wc == null) {
+                continue;
+            }
             double[] row = new double[nf];
-            double[] wc = wallCoefs[i];
             double mul = -wallSign[i] * radPerDeg;
             boolean any = false;
             if (wallAxis[i] == 0) {
@@ -507,8 +703,114 @@ public final class ShapeSmooth {
                 b.add(r[i]);
             } else {
                 a.add(row);
-                b.add(push ? WALL_MARGIN - r[i] : Math.min(0.0, WALL_MARGIN - r[i]));
+                double rhs = push
+                        ? (r[i] < 0.0 ? WALL_MARGIN - r[i] : Math.min(0.0, WALL_MARGIN - r[i]))
+                        : Math.min(0.0, WALL_MARGIN - r[i]);
+                b.add(rhs);
             }
+        }
+    }
+
+    private void addCliffGuardRows(JumpLinearModel activeLin, ForwardPath p, boolean[] zx, boolean[] zz,
+                                   boolean[] guardX, boolean[] guardZ, double[] ux, double[] uz,
+                                   List<double[]> a, List<Double> b) {
+        double thr = exact.inertiaThreshold();
+        if (thr <= 0.0) {
+            return;
+        }
+        double radPerDeg = Angles.rad(1.0);
+        if (exact.perAxisInertia()) {
+            for (int axis = 0; axis < 2; axis++) {
+                double[] vel = axis == 0 ? p.velX : p.velZ;
+                boolean[] zArr = axis == 0 ? zx : zz;
+                boolean[] gArr = axis == 0 ? guardX : guardZ;
+                for (int tick = 1; tick < n; tick++) {
+                    if (!gArr[tick]) {
+                        continue;
+                    }
+                    double v = vel[tick];
+                    double sign;
+                    double slack;
+                    if (zArr[tick]) {
+                        if (v >= 0.0) {
+                            sign = -1.0;
+                            slack = (thr - CLIFF_EPS) - v;
+                        } else {
+                            sign = 1.0;
+                            slack = (thr - CLIFF_EPS) + v;
+                        }
+                    } else {
+                        if (v > 0.0) {
+                            sign = 1.0;
+                            slack = v - (thr + CLIFF_EPS);
+                        } else {
+                            sign = -1.0;
+                            slack = (-v) - (thr + CLIFF_EPS);
+                        }
+                    }
+                    addPerAxisCliffRow(activeLin, axis, tick, sign, slack, ux, uz, radPerDeg, a, b);
+                }
+            }
+        } else {
+            double thrLo = Math.max(0.0, thr - CLIFF_EPS);
+            double thrHi = thr + CLIFF_EPS;
+            double loSq = thrLo * thrLo;
+            double hiSq = thrHi * thrHi;
+            int nf = free.length;
+            for (int tick = 1; tick < n; tick++) {
+                if (!guardX[tick]) {
+                    continue;
+                }
+                double vx = p.velX[tick];
+                double vz = p.velZ[tick];
+                double r2 = vx * vx + vz * vz;
+                double norm = Math.max(StrictMath.sqrt(r2), thr);
+                double sign = zx[tick] ? -1.0 : 1.0;
+                double slack = zx[tick] ? 0.5 * (loSq - r2) / norm : 0.5 * (r2 - hiSq) / norm;
+                double[] row = new double[nf];
+                boolean any = false;
+                for (int k = 0; k < nf; k++) {
+                    int s = free[k];
+                    if (s >= tick) {
+                        break;
+                    }
+                    double cx = activeLin.velocityCoef(0, s, tick);
+                    double cz = activeLin.velocityCoef(1, s, tick);
+                    double dv = (vx * cx * (-uz[s]) + vz * cz * ux[s]) * radPerDeg / norm;
+                    double val = sign * dv;
+                    row[k] = val;
+                    any |= val != 0.0;
+                }
+                if (any) {
+                    a.add(row);
+                    b.add(Math.min(0.0, -slack));
+                }
+            }
+        }
+    }
+
+    private void addPerAxisCliffRow(JumpLinearModel activeLin, int axis, int tick, double sign, double slack,
+                                    double[] ux, double[] uz, double radPerDeg, List<double[]> a, List<Double> b) {
+        int nf = free.length;
+        double[] row = new double[nf];
+        boolean any = false;
+        for (int k = 0; k < nf; k++) {
+            int s = free[k];
+            if (s >= tick) {
+                break;
+            }
+            double c = activeLin.velocityCoef(axis, s, tick);
+            if (c == 0.0) {
+                continue;
+            }
+            double du = axis == 0 ? -uz[s] : ux[s];
+            double v = sign * c * du * radPerDeg;
+            row[k] = v;
+            any |= v != 0.0;
+        }
+        if (any) {
+            a.add(row);
+            b.add(Math.min(0.0, -slack));
         }
     }
 

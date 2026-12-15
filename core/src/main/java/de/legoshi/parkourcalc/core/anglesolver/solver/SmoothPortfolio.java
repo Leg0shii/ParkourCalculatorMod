@@ -76,7 +76,8 @@ public final class SmoothPortfolio {
                 List<Future<double[]>> seedFutures = new ArrayList<>(FROM_SEED.length);
                 for (int i = 0; i < FROM_SEED.length; i++) {
                     final ShapeSmooth.Weights[] chain = FROM_SEED[i];
-                    seedFutures.add(PoolHolder.POOL.submit(() -> runChain(shape, seed, chain, seedDeadline, token)));
+                    seedFutures.add(PoolHolder.POOL.submit(
+                            () -> runChain(shape, exact, sc, anchor, seed, chain, seedDeadline, token)));
                 }
                 Future<TrendFilterSmooth.Report> classicFuture = PoolHolder.POOL.submit(
                         () -> TrendFilterSmooth.smoothReport(exact, spec, seed, giveBack, classicDeadline, token));
@@ -90,7 +91,7 @@ public final class SmoothPortfolio {
                         break;
                     }
                     long chainDeadline = share(seedDeadline, 1.0 / (FROM_SEED.length - i));
-                    seedOuts[i] = runChain(shape, seed, FROM_SEED[i], chainDeadline, token);
+                    seedOuts[i] = runChain(shape, exact, sc, anchor, seed, FROM_SEED[i], chainDeadline, token);
                 }
                 classic = expired(deadlineNanos, token) ? null
                         : TrendFilterSmooth.smoothReport(exact, spec, seed, giveBack, share(deadlineNanos, CLASSIC_SHARE), token);
@@ -131,7 +132,8 @@ public final class SmoothPortfolio {
                     List<Future<double[]>> futures = new ArrayList<>(FROM_CLASSIC.length);
                     for (int i = 0; i < FROM_CLASSIC.length; i++) {
                         final ShapeSmooth.Weights[] chain = FROM_CLASSIC[i];
-                        futures.add(PoolHolder.POOL.submit(() -> runChain(shape, start, chain, deadlineNanos, token)));
+                        futures.add(PoolHolder.POOL.submit(
+                                () -> runChain(shape, exact, sc, anchor, start, chain, deadlineNanos, token)));
                     }
                     for (int i = 0; i < FROM_CLASSIC.length; i++) {
                         outs[i] = await(futures.get(i));
@@ -141,7 +143,7 @@ public final class SmoothPortfolio {
                         if (expired(deadlineNanos, token)) {
                             break;
                         }
-                        outs[i] = runChain(shape, start, FROM_CLASSIC[i], deadlineNanos, token);
+                        outs[i] = runChain(shape, exact, sc, anchor, start, FROM_CLASSIC[i], deadlineNanos, token);
                     }
                 }
                 for (double[] out : outs) {
@@ -173,13 +175,26 @@ public final class SmoothPortfolio {
         }
     }
 
-    private static double[] runChain(ShapeSmooth shape, double[] start, ShapeSmooth.Weights[] chain, long deadlineNanos,
+    private static double[] runChain(ShapeSmooth shape, ExactJumpModel exact, JumpPhysicsInputs sc, double anchor,
+                                     double[] start, ShapeSmooth.Weights[] chain, long deadlineNanos,
                                      AtomicBoolean cancel) {
         double[] cur = start;
+        if (chain.length == 1) {
+            return shape.run(cur, chain[0], deadlineNanos, cancel);
+        }
+        double[] best = null;
+        WatchScore bestScore = null;
         for (ShapeSmooth.Weights w : chain) {
             cur = shape.run(cur, w, deadlineNanos, cancel);
+            if (cur != null && shape.feasible(cur)) {
+                WatchScore s = score(exact, sc, anchor, cur);
+                if (bestScore == null || s.betterThan(bestScore)) {
+                    best = cur;
+                    bestScore = s;
+                }
+            }
         }
-        return cur;
+        return best != null ? best : cur;
     }
 
     private static WatchScore score(ExactJumpModel exact, JumpPhysicsInputs sc, double anchor, double[] absWrapped) {
