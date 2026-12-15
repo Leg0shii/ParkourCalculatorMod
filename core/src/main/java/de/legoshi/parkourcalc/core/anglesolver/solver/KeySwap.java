@@ -274,31 +274,70 @@ public final class KeySwap {
         if (whole != null) {
             return new Result(swap.scenario, whole, swap.changed);
         }
-        JumpPhysicsInputs scenario = TickInputs.cloneInputs(from);
-        double[] yaws = start.clone();
-        int kept = 0;
+        int[] diffTicks = new int[n];
+        TickInputs[] wants = new TickInputs[n];
+        double[] shifts = new double[n];
+        int diffCount = 0;
         for (int t = 0; t < n; t++) {
             TickInputs was = TickInputs.of(from, t);
             TickInputs want = TickInputs.of(swap.scenario, t);
             if (was == null || want == null || was.equals(want)) {
                 continue;
             }
-            if ((cancel != null && cancel.get()) || (deadlineNanos != 0L && System.nanoTime() >= deadlineNanos)) {
-                break;
-            }
-            JumpPhysicsInputs next = TickInputs.cloneInputs(scenario);
-            want.applyTo(next, t);
-            double[] moved = yaws.clone();
-            moved[t] = Angles.wrap(yaws[t] + Angles.wrapDelta(swap.yaws[t] - start[t]));
-            double[] landed = restored(exact, new JumpSpec(next, new ArrayList<>(guarded), source.objective), moved);
-            if (landed == null) {
-                continue;
-            }
-            scenario = next;
-            yaws = landed;
-            kept++;
+            diffTicks[diffCount] = t;
+            wants[diffCount] = want;
+            shifts[diffCount] = Angles.wrapDelta(swap.yaws[t] - start[t]);
+            diffCount++;
         }
-        return kept == 0 ? null : new Result(scenario, yaws, kept);
+        if (diffCount == 0) {
+            return null;
+        }
+        RealiseState state = new RealiseState(TickInputs.cloneInputs(from), start.clone());
+        realiseRange(exact, source, guarded, diffTicks, wants, shifts, 0, diffCount, true, state, deadlineNanos, cancel);
+        return state.kept == 0 ? null : new Result(state.scenario, state.yaws, state.kept);
+    }
+
+    private static final class RealiseState {
+        JumpPhysicsInputs scenario;
+        double[] yaws;
+        int kept;
+
+        RealiseState(JumpPhysicsInputs scenario, double[] yaws) {
+            this.scenario = scenario;
+            this.yaws = yaws;
+        }
+    }
+
+    private static void realiseRange(ExactJumpModel exact, JumpSpec source, List<JumpConstraint> guarded,
+                                     int[] diffTicks, TickInputs[] wants, double[] shifts, int lo, int hi,
+                                     boolean skipWhole, RealiseState state, long deadlineNanos, AtomicBoolean cancel) {
+        if (lo >= hi || stopped(deadlineNanos, cancel)) {
+            return;
+        }
+        if (!skipWhole) {
+            JumpPhysicsInputs next = TickInputs.cloneInputs(state.scenario);
+            double[] moved = state.yaws.clone();
+            for (int i = lo; i < hi; i++) {
+                int t = diffTicks[i];
+                wants[i].applyTo(next, t);
+                moved[t] = Angles.wrap(state.yaws[t] + shifts[i]);
+            }
+            double[] landed = restored(exact, new JumpSpec(next, new ArrayList<>(guarded), source.objective), moved);
+            if (landed != null) {
+                state.scenario = next;
+                state.yaws = landed;
+                state.kept += hi - lo;
+                return;
+            }
+            if (hi - lo == 1) {
+                return;
+            }
+        } else if (hi - lo == 1) {
+            return;
+        }
+        int mid = lo + ((hi - lo) >>> 1);
+        realiseRange(exact, source, guarded, diffTicks, wants, shifts, lo, mid, false, state, deadlineNanos, cancel);
+        realiseRange(exact, source, guarded, diffTicks, wants, shifts, mid, hi, false, state, deadlineNanos, cancel);
     }
 
     public static Result compensate(ExactJumpModel exact, JumpSpec source, Result swap, List<JumpConstraint> guarded,

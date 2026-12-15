@@ -35,14 +35,19 @@ public final class DeWiggle {
 
     public static double[] run(ForwardModel model, JumpSpec spec, double[] yawsAbsWrapped, AtomicBoolean cancel,
                                double giveBack) {
+        return run(model, spec, yawsAbsWrapped, cancel, giveBack, 0L);
+    }
+
+    static double[] run(ForwardModel model, JumpSpec spec, double[] yawsAbsWrapped, AtomicBoolean cancel,
+                        double giveBack, long deadlineNanos) {
         long t0 = System.nanoTime();
-        double[] r = run0(model, spec, yawsAbsWrapped, cancel, giveBack);
+        double[] r = run0(model, spec, yawsAbsWrapped, cancel, giveBack, deadlineNanos);
         SmoothProfile.add("dewiggle", t0);
         return r;
     }
 
     private static double[] run0(ForwardModel model, JumpSpec spec, double[] yawsAbsWrapped, AtomicBoolean cancel,
-                                 double giveBack) {
+                                 double giveBack, long deadlineNanos) {
         if (yawsAbsWrapped == null || yawsAbsWrapped.length < 3) return yawsAbsWrapped;
         JumpPhysicsInputs sc = spec.asScenario();
         JumpConstraintCompiler.Compiled compiled = JumpConstraintCompiler.compile(spec);
@@ -50,19 +55,19 @@ public final class DeWiggle {
         if (cs.isEmpty()) return yawsAbsWrapped;
         boolean[] held = heldByFacing(sc.numTicks, spec);
         double anchor = sc.startYaw;
-        RepairPrep prep = prepare(sc, cs, held);
+        RepairPrep prep = prepare(model, sc, cs, held);
         int n = sc.numTicks;
         double[] y = Angles.wrapAll(yawsAbsWrapped.clone());
         double[] gf = new double[n];
         ForwardPath fp = allocPath(sc);
-        evalPath(model, sc, y, gf, fp);
+        evalPath(model, prep.plan, sc, y, gf, fp);
         if (compiled.maxViolation(gf, fp) > FEAS_TOL) return yawsAbsWrapped;
         boolean maxObj = spec.objective.sense == Objective.Sense.MAX;
         double objFloor = spec.objective.evaluate(fp) + (maxObj ? -giveBack : giveBack);
 
         Set<String> stuck = new HashSet<>();
         while (true) {
-            if (cancel != null && cancel.get()) return y;
+            if ((cancel != null && cancel.get()) || (deadlineNanos != 0L && System.nanoTime() >= deadlineNanos)) return y;
             List<int[]> rs = runs(anchor, y);
             int arcs = rs.size();
             int[] pick = null;
@@ -79,6 +84,7 @@ public final class DeWiggle {
             if (pick == null) return y;
             double[] taken = null;
             for (int g = 0; g <= MAX_GROW && taken == null; g++) {
+                if ((cancel != null && cancel.get()) || (deadlineNanos != 0L && System.nanoTime() >= deadlineNanos)) return y;
                 for (int side = 0; side < 3 && taken == null; side++) {
                     int lo = pick[0];
                     int hi = pick[1];
@@ -87,14 +93,14 @@ public final class DeWiggle {
                     if (g > 0 && side > 0 && lo == pick[0] && hi == pick[1]) continue;
                     double[] c = flatten(anchor, y, lo, hi);
                     if (runs(anchor, c).size() >= arcs) continue;
-                    evalPath(model, sc, c, gf, fp);
+                    evalPath(model, prep.plan, sc, c, gf, fp);
                     double viol = compiled.maxViolation(gf, fp);
                     double cObj;
                     if (viol > FEAS_TOL) {
                         c = repair(model, sc, compiled, spec, cs, prep, c, lo, hi, held, cancel);
                         if (c == null) continue;
                         if (runs(anchor, c).size() >= arcs) continue;
-                        evalPath(model, sc, c, gf, fp);
+                        evalPath(model, prep.plan, sc, c, gf, fp);
                         cObj = spec.objective.evaluate(fp);
                     } else {
                         cObj = spec.objective.evaluate(fp);
@@ -217,39 +223,147 @@ public final class DeWiggle {
 
     static final class RepairPrep {
         final JumpLinearModel lin;
+        final ExactJumpModel.Plan plan;
         final JumpLinearModel.Wall[] walls;
+        final double[][] wallCoefs;
+        final int[] wallAxis;
+        final byte[] wallMode;
+        final byte[] wallCmp;
+        final double[] wallRhs;
         final int[] wallTicks;
+        final int[] fullWallLim;
         final BandFactor fullFactor;
 
-        RepairPrep(JumpLinearModel lin, JumpLinearModel.Wall[] walls, int[] wallTicks, BandFactor fullFactor) {
+        RepairPrep(JumpLinearModel lin, ExactJumpModel.Plan plan, JumpLinearModel.Wall[] walls,
+                   double[][] wallCoefs, int[] wallAxis, byte[] wallMode, byte[] wallCmp, double[] wallRhs,
+                   int[] wallTicks, int[] fullWallLim, BandFactor fullFactor) {
             this.lin = lin;
+            this.plan = plan;
             this.walls = walls;
+            this.wallCoefs = wallCoefs;
+            this.wallAxis = wallAxis;
+            this.wallMode = wallMode;
+            this.wallCmp = wallCmp;
+            this.wallRhs = wallRhs;
             this.wallTicks = wallTicks;
+            this.fullWallLim = fullWallLim;
             this.fullFactor = fullFactor;
         }
     }
 
+    private static final class RepairScratch {
+        int nCap;
+        int ncCap;
+        double[] curY;
+        double[] curGf;
+        double[] candY;
+        double[] candGf;
+        ForwardPath curPath;
+        ForwardPath candPath;
+        double[] ux;
+        double[] uz;
+        double[] jRow;
+        double[] rhs;
+        double[] dyFree;
+        double[] r;
+        int[] activeIdx;
+        double[] want;
+        double[][] z;
+        double[] jjt;
+        double[] chol;
+
+        void ensure(int n, int nc, JumpPhysicsInputs sc) {
+            if (n > nCap) {
+                nCap = n;
+                curY = new double[n];
+                curGf = new double[n];
+                candY = new double[n];
+                candGf = new double[n];
+                ux = new double[n];
+                uz = new double[n];
+                jRow = new double[n];
+                rhs = new double[n];
+                dyFree = new double[n];
+                int n1 = n + 1;
+                curPath = new ForwardPath(new double[n1], new double[n1], new double[n1],
+                        new double[n1], new double[n1], new double[n1]);
+                candPath = new ForwardPath(new double[n1], new double[n1], new double[n1],
+                        new double[n1], new double[n1], new double[n1]);
+                if (z != null) {
+                    for (int i = 0; i < z.length; i++) z[i] = null;
+                }
+            }
+            if (nc > ncCap) {
+                ncCap = nc;
+                r = new double[nc];
+                activeIdx = new int[nc];
+                want = new double[nc];
+                z = new double[nc][];
+                jjt = new double[nc * nc];
+                chol = new double[nc * nc];
+            }
+            initPathStart(curPath, sc);
+            initPathStart(candPath, sc);
+        }
+
+        private static void initPathStart(ForwardPath p, JumpPhysicsInputs sc) {
+            p.posX[0] = sc.startPos.x;
+            p.posY[0] = sc.startPos.y;
+            p.posZ[0] = sc.startPos.z;
+            p.velX[0] = sc.initialVelocity.x;
+            p.velY[0] = sc.initialVelocity.y;
+            p.velZ[0] = sc.initialVelocity.z;
+        }
+    }
+
+    private static final ThreadLocal<RepairScratch> SCRATCH = ThreadLocal.withInitial(RepairScratch::new);
+
     static RepairPrep prepare(JumpPhysicsInputs sc, List<JumpConstraint> cs, boolean[] held) {
+        return prepare(null, sc, cs, held);
+    }
+
+    static RepairPrep prepare(ForwardModel model, JumpPhysicsInputs sc, List<JumpConstraint> cs, boolean[] held) {
         JumpLinearModel lin = new JumpLinearModel(sc);
+        ExactJumpModel.Plan plan = model instanceof ExactJumpModel ? ((ExactJumpModel) model).compilePlan(sc) : null;
         int nc = cs.size();
         JumpLinearModel.Wall[] walls = new JumpLinearModel.Wall[nc];
+        double[][] wallCoefs = new double[nc][];
+        int[] wallAxis = new int[nc];
+        byte[] wallMode = new byte[nc];
+        byte[] wallCmp = new byte[nc];
+        double[] wallRhs = new double[nc];
         int[] wallTicks = new int[nc];
         for (int i = 0; i < nc; i++) {
             JumpConstraint c = cs.get(i);
-            walls[i] = lin.compileWall(c, 0.0, null);
+            JumpLinearModel.Wall w = lin.compileWall(c, 0.0, null);
+            walls[i] = w;
+            wallCoefs[i] = w.coef;
+            wallAxis[i] = w.axis;
+            wallMode[i] = c.mode == JumpConstraint.Mode.X ? (byte) 0 : (byte) 1;
+            wallCmp[i] = c.cmp == JumpConstraint.Cmp.GE ? (byte) 0 : c.cmp == JumpConstraint.Cmp.LE ? (byte) 1 : (byte) 2;
+            wallRhs[i] = c.rhs;
             wallTicks[i] = c.t1;
         }
         int n = sc.numTicks;
         int nf = 0;
         for (int t = 0; t < n; t++) if (!held[t]) nf++;
         BandFactor fullFactor = null;
+        int[] fullWallLim = null;
         if (nf > 0) {
             int[] free = new int[nf];
             int fi = 0;
             for (int t = 0; t < n; t++) if (!held[t]) free[fi++] = t;
             fullFactor = BandFactor.build(free, n);
+            fullWallLim = new int[nc];
+            for (int i = 0; i < nc; i++) {
+                int lim = nf;
+                int wt = wallTicks[i];
+                while (lim > 0 && free[lim - 1] >= wt) lim--;
+                fullWallLim[i] = lim;
+            }
         }
-        return new RepairPrep(lin, walls, wallTicks, fullFactor);
+        return new RepairPrep(lin, plan, walls, wallCoefs, wallAxis, wallMode, wallCmp, wallRhs, wallTicks,
+                fullWallLim, fullFactor);
     }
 
     static double[] repair(ForwardModel model, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
@@ -295,10 +409,19 @@ public final class DeWiggle {
         System.arraycopy(src.velZ, 0, dst.velZ, 0, len);
     }
 
-    private static void evalPath(ForwardModel model, JumpPhysicsInputs sc, double[] yWrapped, double[] gf,
-                                 ForwardPath path) {
-        sc.toGameFacingsInto(yWrapped, 0, yWrapped.length, gf, sc.startYaw, (double) sc.startYaw);
-        model.stepRange(sc, gf, 0, path);
+    private static void step(ForwardModel model, ExactJumpModel.Plan plan, JumpPhysicsInputs sc, double[] gf,
+                             int from, ForwardPath path) {
+        if (plan != null) {
+            ((ExactJumpModel) model).stepRange(plan, gf, from, path);
+        } else {
+            model.stepRange(sc, gf, from, path);
+        }
+    }
+
+    private static void evalPath(ForwardModel model, ExactJumpModel.Plan plan, JumpPhysicsInputs sc,
+                                 double[] yWrapped, double[] gf, ForwardPath path) {
+        sc.toGameFacingsInto(yWrapped, 0, sc.numTicks, gf, sc.startYaw, (double) sc.startYaw);
+        step(model, plan, sc, gf, 0, path);
     }
 
     private static double[] repair0(ForwardModel model, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
@@ -308,7 +431,8 @@ public final class DeWiggle {
         BandFactor factor;
         int[] free;
         int nf;
-        if (lo < 0 && hi < 0 && prep != null) {
+        boolean useFull = lo < 0 && hi < 0 && prep != null;
+        if (useFull) {
             factor = prep.fullFactor;
             if (factor == null) return null;
             free = factor.free;
@@ -323,17 +447,27 @@ public final class DeWiggle {
             factor = BandFactor.build(free, n);
         }
 
-        double[] curY = new double[n];
-        for (int t = 0; t < n; t++) curY[t] = Angles.wrap(start[t]);
-        double[] curGf = new double[n];
-        ForwardPath curPath = allocPath(sc);
-        evalPath(model, sc, curY, curGf, curPath);
-        double best = compiled.maxViolation(curGf, curPath);
-        if (best <= FEAS_TOL) return curY;
+        int nc = cs.size();
+        RepairScratch ws = SCRATCH.get();
+        ws.ensure(n, nc, sc);
+        ExactJumpModel.Plan plan = prep != null ? prep.plan
+                : (model instanceof ExactJumpModel ? ((ExactJumpModel) model).compilePlan(sc) : null);
 
-        double[] candY = new double[n];
-        double[] candGf = new double[n];
-        ForwardPath candPath = allocPath(sc);
+        double[] curY = ws.curY;
+        for (int t = 0; t < n; t++) curY[t] = Angles.wrap(start[t]);
+        double[] curGf = ws.curGf;
+        ForwardPath curPath = ws.curPath;
+        evalPath(model, plan, sc, curY, curGf, curPath);
+        double best = compiled.maxViolation(curGf, curPath);
+        if (best <= FEAS_TOL) {
+            double[] out = new double[n];
+            System.arraycopy(curY, 0, out, 0, n);
+            return out;
+        }
+
+        double[] candY = ws.candY;
+        double[] candGf = ws.candGf;
+        ForwardPath candPath = ws.candPath;
         int firstFree = free[0];
         if (firstFree > 0) {
             System.arraycopy(curGf, 0, candGf, 0, firstFree);
@@ -342,33 +476,53 @@ public final class DeWiggle {
         float seedEnt = firstFree == 0 ? sc.startYaw : (float) curGf[firstFree - 1];
         double seedPrev = firstFree == 0 ? (double) sc.startYaw : curY[firstFree - 1];
 
-        int nc = cs.size();
         JumpLinearModel lin;
-        JumpLinearModel.Wall[] walls;
+        double[][] wallCoefs;
+        int[] wallAxis;
+        byte[] wallMode;
+        byte[] wallCmp;
+        double[] wallRhs;
         int[] wallTicks;
+        int[] fullWallLim = useFull ? prep.fullWallLim : null;
         if (prep != null) {
             lin = prep.lin;
-            walls = prep.walls;
+            wallCoefs = prep.wallCoefs;
+            wallAxis = prep.wallAxis;
+            wallMode = prep.wallMode;
+            wallCmp = prep.wallCmp;
+            wallRhs = prep.wallRhs;
             wallTicks = prep.wallTicks;
         } else {
             lin = new JumpLinearModel(sc);
-            walls = new JumpLinearModel.Wall[nc];
+            wallCoefs = new double[nc][];
+            wallAxis = new int[nc];
+            wallMode = new byte[nc];
+            wallCmp = new byte[nc];
+            wallRhs = new double[nc];
             wallTicks = new int[nc];
             for (int i = 0; i < nc; i++) {
                 JumpConstraint c = cs.get(i);
-                walls[i] = lin.compileWall(c, 0.0, null);
+                JumpLinearModel.Wall w = lin.compileWall(c, 0.0, null);
+                wallCoefs[i] = w.coef;
+                wallAxis[i] = w.axis;
+                wallMode[i] = c.mode == JumpConstraint.Mode.X ? (byte) 0 : (byte) 1;
+                wallCmp[i] = c.cmp == JumpConstraint.Cmp.GE ? (byte) 0 : c.cmp == JumpConstraint.Cmp.LE ? (byte) 1 : (byte) 2;
+                wallRhs[i] = c.rhs;
                 wallTicks[i] = c.t1;
             }
         }
 
-        double[] r = new double[nc];
-        int[] activeIdx = new int[nc];
-        double[] ux = new double[n];
-        double[] uz = new double[n];
-        double[] jRow = new double[nf];
-        double[][] z = new double[nc][];
-        double[] rhs = new double[nf];
-        double[] dyFree = new double[nf];
+        double[] r = ws.r;
+        int[] activeIdx = ws.activeIdx;
+        double[] ux = ws.ux;
+        double[] uz = ws.uz;
+        double[] jRow = ws.jRow;
+        double[][] z = ws.z;
+        double[] rhs = ws.rhs;
+        double[] dyFree = ws.dyFree;
+        double[] want = ws.want;
+        double[] jjt = ws.jjt;
+        double[] chol = ws.chol;
         double rad = Math.PI / 180.0;
 
         double v0 = best;
@@ -377,13 +531,15 @@ public final class DeWiggle {
             if (it >= STUCK_ITERS && best > v0 * 0.5) break;
             int m = 0;
             int maxTick = 0;
+            double[] px = curPath.posX;
+            double[] pz = curPath.posZ;
             for (int i = 0; i < nc; i++) {
-                JumpConstraint c = cs.get(i);
-                double got = c.mode == JumpConstraint.Mode.X ? curPath.posX[c.t1] : curPath.posZ[c.t1];
+                double got = wallMode[i] == 0 ? px[wallTicks[i]] : pz[wallTicks[i]];
                 double ri;
-                if (c.cmp == JumpConstraint.Cmp.GE) ri = got - c.rhs;
-                else if (c.cmp == JumpConstraint.Cmp.LE) ri = c.rhs - got;
-                else ri = -Math.abs(got - c.rhs);
+                byte cm = wallCmp[i];
+                if (cm == 0) ri = got - wallRhs[i];
+                else if (cm == 1) ri = wallRhs[i] - got;
+                else ri = -Math.abs(got - wallRhs[i]);
                 r[i] = ri;
                 if (ri < MARGIN * 4.0) {
                     activeIdx[m++] = i;
@@ -402,16 +558,19 @@ public final class DeWiggle {
                 uz[t] = mag * StrictMath.sin(phi);
             }
 
-            double[] want = new double[m];
             for (int a = 0; a < m; a++) {
                 int idx = activeIdx[a];
                 want[a] = Math.max(0.0, MARGIN - r[idx]);
-                JumpLinearModel.Wall w = walls[idx];
-                double[] wc = w.coef;
-                int wLim = activeNf;
-                int wt = wallTicks[idx];
-                while (wLim > 0 && free[wLim - 1] >= wt) wLim--;
-                if (w.axis == 0) {
+                double[] wc = wallCoefs[idx];
+                int wLim;
+                if (fullWallLim != null) {
+                    wLim = fullWallLim[idx];
+                } else {
+                    wLim = activeNf;
+                    int wt = wallTicks[idx];
+                    while (wLim > 0 && free[wLim - 1] >= wt) wLim--;
+                }
+                if (wallAxis[idx] == 0) {
                     for (int x = 0; x < wLim; x++) {
                         int t = free[x];
                         jRow[x] = wc[t] * uz[t] * rad;
@@ -424,29 +583,37 @@ public final class DeWiggle {
                 }
                 for (int x = wLim; x < nf; x++) jRow[x] = 0.0;
                 double[] za = z[a];
-                if (za == null) {
-                    za = new double[nf];
+                if (za == null || za.length < nf) {
+                    za = new double[ws.nCap];
                     z[a] = za;
                 }
                 factor.solveForward(jRow, za);
             }
 
-            double[][] jjt = new double[m][m];
+            double scale = 0.0;
             for (int a = 0; a < m; a++) {
                 double[] za = z[a];
+                int aOff = a * m;
                 for (int b = 0; b <= a; b++) {
                     double[] zb = z[b];
                     double s = 0.0;
                     for (int x = 0; x < nf; x++) s += za[x] * zb[x];
-                    jjt[a][b] = s;
-                    jjt[b][a] = s;
+                    jjt[aOff + b] = s;
+                    jjt[b * m + a] = s;
                 }
+                double diag = Math.abs(jjt[aOff + a]);
+                if (diag > scale) scale = diag;
             }
-            double scale = 0.0;
-            for (int a = 0; a < m; a++) scale = Math.max(scale, Math.abs(jjt[a][a]));
-            double[] lam = solveSym(jjt, want, scale * 1.0e-8 + 1.0e-18);
+            double reg = scale * 1.0e-8 + 1.0e-18;
+            double[] lam;
+            if (SpdCholesky.factor(jjt, chol, m, m, reg)) {
+                SpdCholesky.solveInPlace(chol, m, want, m);
+                lam = want;
+            } else {
+                lam = solveSymFlat(jjt, want, m, reg);
+            }
 
-            java.util.Arrays.fill(rhs, 0.0);
+            for (int x = 0; x < nf; x++) rhs[x] = 0.0;
             for (int a = 0; a < m; a++) {
                 double la = lam[a];
                 if (la == 0.0) continue;
@@ -463,7 +630,7 @@ public final class DeWiggle {
                     candY[t] = Angles.wrap(curY[t] + damp * dyFree[x]);
                 }
                 sc.toGameFacingsInto(candY, firstFree, n, candGf, seedEnt, seedPrev);
-                model.stepRange(sc, candGf, firstFree, candPath);
+                step(model, plan, sc, candGf, firstFree, candPath);
                 double v = compiled.maxViolation(candGf, candPath);
                 if (v < best - 1.0e-15 || v <= FEAS_TOL) {
                     double[] ty = curY; curY = candY; candY = ty;
@@ -476,7 +643,12 @@ public final class DeWiggle {
             }
             if (!stepped) break;
         }
-        return best <= FEAS_TOL ? curY : null;
+        if (best <= FEAS_TOL) {
+            double[] out = new double[n];
+            System.arraycopy(curY, 0, out, 0, n);
+            return out;
+        }
+        return null;
     }
 
     static boolean[] heldByFacing(int n, JumpSpec spec) {
@@ -501,11 +673,10 @@ public final class DeWiggle {
         return out;
     }
 
-    private static double[] solveSym(double[][] a, double[] b, double reg) {
-        int m = b.length;
+    private static double[] solveSymFlat(double[] a, double[] b, int m, double reg) {
         double[][] w = new double[m][m + 1];
         for (int i = 0; i < m; i++) {
-            System.arraycopy(a[i], 0, w[i], 0, m);
+            System.arraycopy(a, i * m, w[i], 0, m);
             w[i][i] += reg;
             w[i][m] = b[i];
         }

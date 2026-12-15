@@ -89,9 +89,16 @@ final class BandQp {
         }
         double[][] rowArr = new double[m][];
         double[] rhsArr = new double[m];
+        int[] rowLen = new int[m];
         for (int i = 0; i < m; i++) {
-            rowArr[i] = rows.get(i);
+            double[] r = rows.get(i);
+            rowArr[i] = r;
             rhsArr[i] = rhs.get(i).doubleValue();
+            int len = n;
+            while (len > 0 && r[len - 1] == 0.0) {
+                len--;
+            }
+            rowLen[i] = len;
         }
         double[][] ha = new double[m][];
         boolean[] active = new boolean[m];
@@ -109,7 +116,7 @@ final class BandQp {
                 if (active[i]) {
                     continue;
                 }
-                if (dot(rowArr[i], step, n) < rhsArr[i] - ROW_TOL) {
+                if (dot(rowArr[i], step, rowLen[i]) < rhsArr[i] - ROW_TOL) {
                     active[i] = true;
                     ha[i] = factor.solve(rowArr[i]);
                     work[count++] = i;
@@ -121,12 +128,13 @@ final class BandQp {
             for (int i = prevCount; i < count; i++) {
                 int wi = work[i];
                 double[] ai = rowArr[wi];
-                lin[i] = dot(ai, hg, n) + rhsArr[wi];
+                int len = rowLen[wi];
+                lin[i] = dot(ai, hg, len) + rhsArr[wi];
                 cur[i] = 0.0;
                 double[] qi = new double[m];
                 q[i] = qi;
                 for (int k = 0; k <= i; k++) {
-                    double v = dot(ai, ha[work[k]], n);
+                    double v = dot(ai, ha[work[k]], len);
                     qi[k] = v;
                     q[k][i] = v;
                 }
