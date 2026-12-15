@@ -36,6 +36,7 @@ public final class NoTurnCertifier {
 
     private final ExactJumpModel model;
     private final boolean playable;
+    private final ThreadLocal<CascadeCheck> workerCascade;
 
     public NoTurnCertifier(ExactJumpModel model) {
         this(model, false);
@@ -44,6 +45,7 @@ public final class NoTurnCertifier {
     public NoTurnCertifier(ExactJumpModel model, boolean playable) {
         this.model = model;
         this.playable = playable;
+        this.workerCascade = ThreadLocal.withInitial(() -> new CascadeCheck(this.playable));
     }
 
     public static int reversals(double[] yaws) {
@@ -120,7 +122,7 @@ public final class NoTurnCertifier {
         SolveClock meter = SolveClock.meter();
         FastCheckVerdict v;
         try {
-            v = new CascadeCheck(playable).check(problem, spec, model, budgetNanos, cancel);
+            v = workerCascade.get().check(problem, spec, model, budgetNanos, cancel);
         } finally {
             if (meter != null) meter.uninstall();
         }

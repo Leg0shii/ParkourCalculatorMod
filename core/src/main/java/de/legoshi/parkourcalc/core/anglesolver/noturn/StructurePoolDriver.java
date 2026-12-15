@@ -279,6 +279,14 @@ public final class StructurePoolDriver {
     }
 
     public void prepare(NoTurnProblem problem) {
+        prepareCore(problem, true);
+    }
+
+    public void prepareLight(NoTurnProblem problem) {
+        prepareCore(problem, false);
+    }
+
+    private void prepareCore(NoTurnProblem problem, boolean full) {
         this.problem = problem;
         NoTurnModel nt = new NoTurnModel(problem);
         this.n = problem.n;
@@ -396,24 +404,26 @@ public final class StructurePoolDriver {
             slotA[c] = run ? slotRun[c] : slotNo[c];
         }
         int gCount = groups.length;
-        this.preA = new double[gCount][NoTurnKeys.COUNT][n + 1];
-        this.preB = new double[gCount][NoTurnKeys.COUNT][n + 1];
-        this.preS = new double[gCount][NoTurnKeys.COUNT][n + 1];
-        for (int gi = 0; gi < gCount; gi++) {
-            Group g = groups[gi];
-            boolean axisX = g.axis == 0;
-            fillPrefix(preA[gi], preB[gi], preS[gi], axisX ? gc : gcz, axisX ? gs : gsz, g.coefMain, g.coefOther);
+        if (full) {
+            this.preA = new double[gCount][NoTurnKeys.COUNT][n + 1];
+            this.preB = new double[gCount][NoTurnKeys.COUNT][n + 1];
+            this.preS = new double[gCount][NoTurnKeys.COUNT][n + 1];
+            for (int gi = 0; gi < gCount; gi++) {
+                Group g = groups[gi];
+                boolean axisX = g.axis == 0;
+                fillPrefix(preA[gi], preB[gi], preS[gi], axisX ? gc : gcz, axisX ? gs : gsz, g.coefMain, g.coefOther);
+            }
+            this.objPreA = new double[NoTurnKeys.COUNT][n + 1];
+            this.objPreB = new double[NoTurnKeys.COUNT][n + 1];
+            this.objPreS = new double[NoTurnKeys.COUNT][n + 1];
+            fillPrefix(objPreA, objPreB, objPreS, objAxisX ? gc : gcz, objAxisX ? gs : gsz, objCoefMain, objCoefOther);
+            this.segStart = new int[n];
+            this.segEnd = new int[n];
+            this.segCombo = new int[n];
+            this.aCoefVarA = new double[gCount];
+            this.bCoefVarA = new double[gCount];
+            this.slackVarA = new double[gCount];
         }
-        this.objPreA = new double[NoTurnKeys.COUNT][n + 1];
-        this.objPreB = new double[NoTurnKeys.COUNT][n + 1];
-        this.objPreS = new double[NoTurnKeys.COUNT][n + 1];
-        fillPrefix(objPreA, objPreB, objPreS, objAxisX ? gc : gcz, objAxisX ? gs : gsz, objCoefMain, objCoefOther);
-        this.segStart = new int[n];
-        this.segEnd = new int[n];
-        this.segCombo = new int[n];
-        this.aCoefVarA = new double[gCount];
-        this.bCoefVarA = new double[gCount];
-        this.slackVarA = new double[gCount];
         this.gA = new double[gCount];
         this.gB = new double[gCount];
         this.gSlack = new double[gCount];
@@ -448,7 +458,7 @@ public final class StructurePoolDriver {
         this.bf = new ByteForward(model, problem.base);
         this.screen = new UnitScreen(this, lm);
         prepareWatch();
-        this.gpuTables = PoolScreenAccelerator.get() != null ? buildTables(lm) : null;
+        this.gpuTables = full && PoolScreenAccelerator.get() != null ? buildTables(lm) : null;
     }
 
     private static int[] activeCounts(int[] idx, int gCount) {
@@ -1856,24 +1866,36 @@ public final class StructurePoolDriver {
         }
         int hi = minRest[0] + cfg.familyBandCost * band;
         int lo = band == 0 ? Integer.MIN_VALUE : hi - cfg.familyBandCost;
-        int rest = Math.min(2, count);
-        List<int[]> all = familyHeads(segments);
         List<int[]> heads = new ArrayList<>();
-        for (int[] head : all) {
-            int cost = segments[0].cost[head[0]] + (count > 1 ? segments[1].cost[head[1]] : 0);
-            if (cost + minRest[rest] > hi || cost + maxRest[rest] <= lo) continue;
-            heads.add(new int[]{head[0], head[1], cost});
+        int[] c0 = segments[0].cost;
+        if (count == 1) {
+            int mr = minRest[1];
+            int xr = maxRest[1];
+            for (int a = 0; a < c0.length; a++) {
+                int cost = c0[a];
+                if (cost + mr > hi) break;
+                if (cost + xr <= lo) continue;
+                heads.add(new int[]{a, 0, cost});
+            }
+            return heads;
+        }
+        int[] c1 = segments[1].cost;
+        if (c0.length == 0 || c1.length == 0) return heads;
+        int mr = minRest[2];
+        int xr = maxRest[2];
+        int bLo = c1.length;
+        int bHi = c1.length;
+        for (int a = 0; a < c0.length; a++) {
+            int ca = c0[a];
+            if (ca + c1[0] + mr > hi) break;
+            if (ca + c1[c1.length - 1] + xr <= lo) continue;
+            while (bLo > 0 && ca + c1[bLo - 1] + xr > lo) bLo--;
+            while (bHi > 0 && ca + c1[bHi - 1] + mr > hi) bHi--;
+            for (int b = bLo; b < bHi; b++) {
+                heads.add(new int[]{a, b, ca + c1[b]});
+            }
         }
         heads.sort((x, y) -> Integer.compare(x[2], y[2]));
-        return heads;
-    }
-
-    private static List<int[]> familyHeads(StratFamilies.Segment[] segments) {
-        List<int[]> heads = new ArrayList<>();
-        int second = segments.length > 1 ? segments[1].cost.length : 1;
-        for (int a = 0; a < segments[0].cost.length; a++) {
-            for (int b = 0; b < second; b++) heads.add(new int[]{a, b});
-        }
         return heads;
     }
 
