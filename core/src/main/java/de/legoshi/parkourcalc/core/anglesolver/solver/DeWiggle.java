@@ -273,6 +273,16 @@ public final class DeWiggle {
         double[] chol;
         boolean[] zx;
         boolean[] zz;
+        static final int PAT_CACHE = 4;
+        RepairPrep patPrep;
+        final boolean[][] patZx = new boolean[PAT_CACHE][];
+        final boolean[][] patZz = new boolean[PAT_CACHE][];
+        final JumpLinearModel[] patLin = new JumpLinearModel[PAT_CACHE];
+        final double[][][] patCoefs = new double[PAT_CACHE][][];
+        final int[] patFirstX = new int[PAT_CACHE];
+        final int[] patFirstZ = new int[PAT_CACHE];
+        int patCount;
+        int patNext;
 
         void ensure(int n, int nc, JumpPhysicsInputs sc) {
             if (n > nCap) {
@@ -310,6 +320,32 @@ public final class DeWiggle {
             initPathStart(candPath, sc);
         }
 
+        int resolvePattern(RepairPrep prep, JumpLinearModel baseLin, int n, int nc, boolean[] zxCur, boolean[] zzCur) {
+            if (patPrep != prep) {
+                patPrep = prep;
+                patCount = 0;
+                patNext = 0;
+            }
+            for (int i = 0; i < patCount; i++) {
+                if (samePrefix(zxCur, patZx[i], n) && samePrefix(zzCur, patZz[i], n)) {
+                    return i;
+                }
+            }
+            int slot = patCount < PAT_CACHE ? patCount++ : patNext;
+            patNext = (slot + 1) % PAT_CACHE;
+            boolean[] zxc = new boolean[n];
+            boolean[] zzc = new boolean[n];
+            System.arraycopy(zxCur, 0, zxc, 0, n);
+            System.arraycopy(zzCur, 0, zzc, 0, n);
+            patZx[slot] = zxc;
+            patZz[slot] = zzc;
+            patLin[slot] = baseLin.withPattern(zxc, zzc);
+            patCoefs[slot] = new double[nc][];
+            patFirstX[slot] = firstTrue(zxc, n);
+            patFirstZ[slot] = firstTrue(zzc, n);
+            return slot;
+        }
+
         private static void initPathStart(ForwardPath p, JumpPhysicsInputs sc) {
             p.posX[0] = sc.startPos.x;
             p.posY[0] = sc.startPos.y;
@@ -318,6 +354,13 @@ public final class DeWiggle {
             p.velY[0] = sc.initialVelocity.y;
             p.velZ[0] = sc.initialVelocity.z;
         }
+    }
+
+    private static int firstTrue(boolean[] a, int len) {
+        for (int i = 0; i < len; i++) {
+            if (a[i]) return i;
+        }
+        return len;
     }
 
     private static final ThreadLocal<RepairScratch> SCRATCH = ThreadLocal.withInitial(RepairScratch::new);
@@ -527,9 +570,12 @@ public final class DeWiggle {
         boolean perAxisInertia = model instanceof ExactJumpModel && ((ExactJumpModel) model).perAxisInertia();
         boolean[] zx = ws.zx;
         boolean[] zz = ws.zz;
-        boolean[] cachedZx = null;
-        boolean[] cachedZz = null;
-        double[][] cachedCoefs = null;
+        boolean[] localZx = null;
+        boolean[] localZz = null;
+        JumpLinearModel localPatLin = null;
+        double[][] localCoefs = null;
+        int localFirstX = n;
+        int localFirstZ = n;
 
         double[] r = ws.r;
         int[] activeIdx = ws.activeIdx;
@@ -567,21 +613,33 @@ public final class DeWiggle {
             }
             if (m == 0) break;
 
-            double[][] wallCoefs = baseWallCoefs;
+            JumpLinearModel curPatLin = null;
+            double[][] curPatCoefs = null;
+            int curFirstX = n;
+            int curFirstZ = n;
             if (inertiaThr > 0.0 && ShapeSmooth.extractZeroing(curPath, n, inertiaThr, perAxisInertia, zx, zz)) {
-                if (cachedCoefs == null || !samePrefix(zx, cachedZx, n) || !samePrefix(zz, cachedZz, n)) {
-                    cachedZx = new boolean[n];
-                    cachedZz = new boolean[n];
-                    System.arraycopy(zx, 0, cachedZx, 0, n);
-                    System.arraycopy(zz, 0, cachedZz, 0, n);
-                    JumpLinearModel patLin = baseLin.withPattern(cachedZx, cachedZz);
-                    cachedCoefs = new double[nc][];
-                    for (int i = 0; i < nc; i++) {
-                        JumpLinearModel.Wall w = patLin.compileWall(cs.get(i), 0.0, null);
-                        cachedCoefs[i] = w != null ? w.coef : baseWallCoefs[i];
+                if (prep != null) {
+                    int slot = ws.resolvePattern(prep, baseLin, n, nc, zx, zz);
+                    curPatLin = ws.patLin[slot];
+                    curPatCoefs = ws.patCoefs[slot];
+                    curFirstX = ws.patFirstX[slot];
+                    curFirstZ = ws.patFirstZ[slot];
+                } else {
+                    if (localCoefs == null || !samePrefix(zx, localZx, n) || !samePrefix(zz, localZz, n)) {
+                        localZx = new boolean[n];
+                        localZz = new boolean[n];
+                        System.arraycopy(zx, 0, localZx, 0, n);
+                        System.arraycopy(zz, 0, localZz, 0, n);
+                        localPatLin = baseLin.withPattern(localZx, localZz);
+                        localCoefs = new double[nc][];
+                        localFirstX = firstTrue(localZx, n);
+                        localFirstZ = firstTrue(localZz, n);
                     }
+                    curPatLin = localPatLin;
+                    curPatCoefs = localCoefs;
+                    curFirstX = localFirstX;
+                    curFirstZ = localFirstZ;
                 }
-                wallCoefs = cachedCoefs;
             }
 
             int activeNf = nf;
@@ -597,7 +655,22 @@ public final class DeWiggle {
             for (int a = 0; a < m; a++) {
                 int idx = activeIdx[a];
                 want[a] = Math.max(0.0, MARGIN - r[idx]);
-                double[] wc = wallCoefs[idx];
+                double[] wc;
+                if (curPatCoefs == null) {
+                    wc = baseWallCoefs[idx];
+                } else {
+                    wc = curPatCoefs[idx];
+                    if (wc == null) {
+                        int fz = wallAxis[idx] == 0 ? curFirstX : curFirstZ;
+                        if (wallTicks[idx] <= fz) {
+                            wc = baseWallCoefs[idx];
+                        } else {
+                            JumpLinearModel.Wall w = curPatLin.compileWall(cs.get(idx), 0.0, null);
+                            wc = w != null ? w.coef : baseWallCoefs[idx];
+                        }
+                        curPatCoefs[idx] = wc;
+                    }
+                }
                 int wLim;
                 if (fullWallLim != null) {
                     wLim = fullWallLim[idx];
