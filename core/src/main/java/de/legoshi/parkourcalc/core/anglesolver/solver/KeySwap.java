@@ -110,13 +110,18 @@ public final class KeySwap {
             List<Double> f = new ArrayList<>();
             k.add(current[t]);
             f.add(yaws[t]);
+            double curOff = Double.isNaN(look[t]) ? Double.NaN : Math.abs(Angles.wrapDelta(yaws[t] - look[t]));
             for (int c = 0; c < combos.size(); c++) {
                 TickInputs combo = combos.get(c);
                 if (combo.equals(current[t]) || models.get(c).mMag(t) <= 0.0) {
                     continue;
                 }
+                double nextFace = Angles.wrap(yaws[t] + Angles.deg(baseModel.baseArg(t) - models.get(c).baseArg(t)));
+                if (!Double.isNaN(curOff) && curOff <= 90.0 && Math.abs(Angles.wrapDelta(nextFace - look[t])) > 90.0) {
+                    continue;
+                }
                 k.add(combo);
-                f.add(Angles.wrap(yaws[t] + Angles.deg(baseModel.baseArg(t) - models.get(c).baseArg(t))));
+                f.add(nextFace);
             }
             keys[t] = k.toArray(new TickInputs[0]);
             face[t] = new double[k.size()];

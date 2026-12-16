@@ -146,6 +146,9 @@ final class SmoothFaceRecovery {
         JumpLinearModel lin;
         List<Row> rows;
         int n;
+        JumpConstraint[] rowCons;
+        int[] rowAxis;
+        int[] rowMaxTick;
     }
 
     static Rows buildBase(JumpPhysicsInputs sc, JumpSpec spec, JumpLinearModel lin) {
@@ -153,58 +156,135 @@ final class SmoothFaceRecovery {
         R.n = sc.numTicks;
         R.lin = lin != null ? lin : new JumpLinearModel(sc);
         R.rows = new ArrayList<Row>();
+        List<JumpConstraint> cons = new ArrayList<JumpConstraint>();
         for (JumpConstraint c : spec.constraints) {
             if (c.mode == JumpConstraint.Mode.X || c.mode == JumpConstraint.Mode.Z) {
                 JumpLinearModel.Wall w = R.lin.compileWall(c, 0.0, null);
-                if (w != null) R.rows.add(new Row(w));
+                if (w != null) {
+                    R.rows.add(new Row(w));
+                    cons.add(c);
+                }
             } else if (c.mode == JumpConstraint.Mode.F) {
                 double op = c.op == JumpConstraint.Op.PLUS ? 1.0 : -1.0;
                 int t2 = c.t2 == null ? -1 : c.t2;
                 double sign = c.cmp == JumpConstraint.Cmp.GE ? -1.0 : 1.0;
                 R.rows.add(new Row(c.t1, t2, sign, op, c.rhs, c.cmp == JumpConstraint.Cmp.EQ));
+                cons.add(c);
+            }
+        }
+        int sz = cons.size();
+        R.rowCons = new JumpConstraint[sz];
+        R.rowAxis = new int[sz];
+        R.rowMaxTick = new int[sz];
+        for (int i = 0; i < sz; i++) {
+            JumpConstraint c = cons.get(i);
+            R.rowCons[i] = c;
+            Row r = R.rows.get(i);
+            if (r.wall != null) {
+                R.rowAxis[i] = r.wall.axis;
+                int maxT = c.t1;
+                if (c.t2 != null && c.t2 > maxT) maxT = c.t2;
+                R.rowMaxTick[i] = maxT;
+            } else {
+                R.rowAxis[i] = -1;
+                R.rowMaxTick[i] = 0;
             }
         }
         return R;
     }
 
-    private static Rows build(JumpPhysicsInputs sc, JumpSpec spec, boolean[] zx, boolean[] zz) {
-        return buildBase(sc, spec, zx == null ? new JumpLinearModel(sc) : new JumpLinearModel(sc, zx, zz));
+    private static Rows buildWithPattern(Rows base, JumpLinearModel patLin, boolean[] zx, boolean[] zz) {
+        int n = base.n;
+        int fzX = firstTrue(zx, n);
+        int fzZ = firstTrue(zz, n);
+        Rows R = new Rows();
+        R.n = n;
+        R.lin = patLin;
+        int sz = base.rows.size();
+        R.rows = new ArrayList<Row>(sz);
+        for (int i = 0; i < sz; i++) {
+            int ax = base.rowAxis[i];
+            if (ax < 0 || base.rowMaxTick[i] <= (ax == 0 ? fzX : fzZ)) {
+                R.rows.add(base.rows.get(i));
+            } else {
+                JumpLinearModel.Wall w = patLin.compileWall(base.rowCons[i], 0.0, null);
+                if (w != null) R.rows.add(new Row(w));
+            }
+        }
+        return R;
+    }
+
+    private static int firstTrue(boolean[] a, int len) {
+        for (int i = 0; i < len; i++) {
+            if (a[i]) return i;
+        }
+        return len;
     }
 
     private static final class RowsCache {
+        private static final int CACHE_SIZE = 4;
         final Rows baseRows;
+        final ExactJumpModel.Plan plan;
         final boolean[] zx;
         final boolean[] zz;
-        boolean[] lastZx;
-        boolean[] lastZz;
-        Rows lastRows;
+        final boolean[][] keysX = new boolean[CACHE_SIZE][];
+        final boolean[][] keysZ = new boolean[CACHE_SIZE][];
+        final Rows[] cached = new Rows[CACHE_SIZE];
+        int count;
+        int next;
+        ForwardPath fpBuf;
 
         RowsCache(JumpPhysicsInputs sc, JumpSpec spec, JumpLinearModel baseLin, Config cfg) {
             int n = sc.numTicks;
             this.baseRows = cfg.baseRows != null ? cfg.baseRows : buildBase(sc, spec, baseLin);
+            this.plan = cfg.repairPrep != null ? cfg.repairPrep.plan : null;
             this.zx = new boolean[n];
             this.zz = new boolean[n];
         }
 
-        Rows forYaws(JumpPhysicsInputs sc, JumpSpec spec, JumpLinearModel baseLin, ExactJumpModel exact, double[] y) {
-            baseLin.zeroingPattern(Angles.wrapAll(y), exact.inertiaThreshold(), exact.perAxisInertia(), zx, zz);
-            boolean anyZero = false;
-            for (int t = 0; t < zx.length; t++) {
-                if (zx[t] || zz[t]) {
-                    anyZero = true;
-                    break;
-                }
+        private ForwardPath eval(JumpPhysicsInputs sc, ExactJumpModel exact, double[] gfNow) {
+            if (fpBuf == null) {
+                int n1 = sc.numTicks + 1;
+                fpBuf = new ForwardPath(new double[n1], new double[n1], new double[n1],
+                        new double[n1], new double[n1], new double[n1]);
             }
-            if (!anyZero) {
+            fpBuf.posX[0] = sc.startPos.x;
+            fpBuf.posY[0] = sc.startPos.y;
+            fpBuf.posZ[0] = sc.startPos.z;
+            fpBuf.velX[0] = sc.initialVelocity.x;
+            fpBuf.velY[0] = sc.initialVelocity.y;
+            fpBuf.velZ[0] = sc.initialVelocity.z;
+            if (plan != null) {
+                exact.stepRange(plan, gfNow, 0, fpBuf);
+            } else {
+                exact.stepRange(sc, gfNow, 0, fpBuf);
+            }
+            return fpBuf;
+        }
+
+        Rows forYaws(JumpPhysicsInputs sc, JumpSpec spec, JumpLinearModel baseLin, ExactJumpModel exact, double[] gfNow) {
+            double thr = exact.inertiaThreshold();
+            if (thr <= 0.0) {
                 return baseRows;
             }
-            if (lastRows != null && Arrays.equals(zx, lastZx) && Arrays.equals(zz, lastZz)) {
-                return lastRows;
+            ForwardPath fp = eval(sc, exact, gfNow);
+            if (!ShapeSmooth.extractZeroing(fp, sc.numTicks, thr, exact.perAxisInertia(), zx, zz)) {
+                return baseRows;
             }
-            lastZx = zx.clone();
-            lastZz = zz.clone();
-            lastRows = build(sc, spec, lastZx, lastZz);
-            return lastRows;
+            for (int i = 0; i < count; i++) {
+                if (Arrays.equals(zx, keysX[i]) && Arrays.equals(zz, keysZ[i])) {
+                    return cached[i];
+                }
+            }
+            int slot = count < CACHE_SIZE ? count++ : next;
+            next = (slot + 1) % CACHE_SIZE;
+            boolean[] zxc = zx.clone();
+            boolean[] zzc = zz.clone();
+            Rows built = buildWithPattern(baseRows, baseLin.withPattern(zxc, zzc), zxc, zzc);
+            keysX[slot] = zxc;
+            keysZ[slot] = zzc;
+            cached[slot] = built;
+            return built;
         }
     }
 
@@ -278,8 +358,8 @@ final class SmoothFaceRecovery {
         for (int iter = 0; iter < GLOBAL_ITERS; iter++) {
             if (cancel.get() || expired(cfg)) break;
             TurnShape cur = TurnShape.of(anchor, y);
-            Rows R = cache.forYaws(sc, spec, baseLin, exact, y);
             double[] gfNow = sc.toGameFacings(y);
+            Rows R = cache.forYaws(sc, spec, baseLin, exact, gfNow);
             for (int t = 0; t < n; t++) dir[t] = Angles.wrapDelta(target[t] - y[t]);
             InwardProjector proj = new InwardProjector(R, gfNow, cfg.restoreMargin);
             double[] pdir = proj.project(dir);
@@ -327,8 +407,8 @@ final class SmoothFaceRecovery {
             }
             touched.put(key, nSeen + 1);
 
-            Rows R = cache.forYaws(sc, spec, baseLin, exact, y);
             double[] gfNow = sc.toGameFacings(y);
+            Rows R = cache.forYaws(sc, spec, baseLin, exact, gfNow);
             InwardProjector proj = new InwardProjector(R, gfNow, cfg.restoreMargin);
             List<Step> steps = new ArrayList<Step>();
             int prevLo = -1;
