@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.profile.AttemptSampler;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardModel;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardPath;
+import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraint;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraintCompiler;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 
@@ -78,15 +79,58 @@ public final class LandingForecast {
         double[] abs = new double[m];
         abs[0] = Angles.wrap(yaw);
         for (int k = 1; k < m; k++) abs[k] = facing[t + k];
-        double[] game = new double[m];
-        game[0] = yaw;
-        double held = margin(slice, abs, game, 0.0, 1, t);
+        double[] baseGame = new double[m];
+        baseGame[0] = yaw;
+        slice.toGameFacingsInto(abs, 1, m, baseGame, slice.startYaw, facing[t]);
+        ForwardPath basePath = model.forward(slice, baseGame);
+
+        double[] gfFull = refGame.clone();
+        System.arraycopy(baseGame, 0, gfFull, t, m);
+        double[] pxFull = refPath.posX.clone();
+        double[] pyFull = refPath.posY.clone();
+        double[] pzFull = refPath.posZ.clone();
+        System.arraycopy(basePath.posX, 0, pxFull, t, m + 1);
+        System.arraycopy(basePath.posY, 0, pyFull, t, m + 1);
+        System.arraycopy(basePath.posZ, 0, pzFull, t, m + 1);
+        ForwardPath fullPath = new ForwardPath(pxFull, pyFull, pzFull);
+
+        double heldLanding = landing.margin(basePath.posX[m], basePath.posZ[m]);
+        double heldViol = compiled.maxViolation(gfFull, fullPath);
+        double held = heldViol > 0.0 ? Math.max(heldLanding, heldViol) : heldLanding;
         double best = held;
         double bestOffset = 0.0;
+
+        if (m <= 1) return new Result(held, best, bestOffset, false);
+
+        double[] aWork = abs.clone();
+        double[] game = baseGame.clone();
+        ForwardPath workPath = new ForwardPath(
+                basePath.posX.clone(), basePath.posY.clone(), basePath.posZ.clone(),
+                basePath.velX.clone(), basePath.velY.clone(), basePath.velZ.clone());
+
+        List<JumpConstraint> preIneq = new ArrayList<>();
+        List<JumpConstraint> preEq = new ArrayList<>();
+        List<JumpConstraint> tailIneq = new ArrayList<>();
+        List<JumpConstraint> tailEq = new ArrayList<>();
+        splitConstraints(compiled.ineq, t + 1, preIneq, tailIneq);
+        splitConstraints(compiled.eq, t + 1, preEq, tailEq);
+        double preViol1 = new JumpConstraintCompiler.Compiled(preIneq, preEq).maxViolation(gfFull, fullPath);
+        JumpConstraintCompiler.Compiled tailComp1 = new JumpConstraintCompiler.Compiled(tailIneq, tailEq);
+
         for (int i = -SWEEP_PX; i <= SWEEP_PX; i++) {
             if (i == 0) continue;
             double off = i * pixelDeg;
-            double v = margin(slice, abs, game, off, 1, t);
+            for (int k = 1; k < m; k++) aWork[k] = Angles.wrap(abs[k] + off);
+            slice.toGameFacingsInto(aWork, 1, m, game, slice.startYaw, facing[t]);
+            model.stepRange(slice, game, 1, workPath);
+            System.arraycopy(game, 1, gfFull, t + 1, m - 1);
+            System.arraycopy(workPath.posX, 2, pxFull, t + 2, m - 1);
+            System.arraycopy(workPath.posY, 2, pyFull, t + 2, m - 1);
+            System.arraycopy(workPath.posZ, 2, pzFull, t + 2, m - 1);
+            double lm = landing.margin(workPath.posX[m], workPath.posZ[m]);
+            double tv = tailComp1.maxViolation(gfFull, fullPath);
+            double viol = preViol1 > tv ? preViol1 : tv;
+            double v = viol > 0.0 ? Math.max(lm, viol) : lm;
             if (v < best) {
                 best = v;
                 bestOffset = off;
@@ -94,10 +138,42 @@ public final class LandingForecast {
         }
         int turnFrom = mainTurn + 1 - t;
         if (turnFrom > 1 && turnFrom < m) {
+            System.arraycopy(baseGame, 1, game, 1, turnFrom - 1);
+            System.arraycopy(basePath.posX, 2, workPath.posX, 2, turnFrom - 1);
+            System.arraycopy(basePath.posY, 2, workPath.posY, 2, turnFrom - 1);
+            System.arraycopy(basePath.posZ, 2, workPath.posZ, 2, turnFrom - 1);
+            System.arraycopy(basePath.velX, 2, workPath.velX, 2, turnFrom - 1);
+            System.arraycopy(basePath.velY, 2, workPath.velY, 2, turnFrom - 1);
+            System.arraycopy(basePath.velZ, 2, workPath.velZ, 2, turnFrom - 1);
+            System.arraycopy(baseGame, 1, gfFull, t + 1, turnFrom - 1);
+            System.arraycopy(basePath.posX, 2, pxFull, t + 2, turnFrom - 1);
+            System.arraycopy(basePath.posY, 2, pyFull, t + 2, turnFrom - 1);
+            System.arraycopy(basePath.posZ, 2, pzFull, t + 2, turnFrom - 1);
+            List<JumpConstraint> preIneq2 = new ArrayList<>();
+            List<JumpConstraint> preEq2 = new ArrayList<>();
+            List<JumpConstraint> tailIneq2 = new ArrayList<>();
+            List<JumpConstraint> tailEq2 = new ArrayList<>();
+            splitConstraints(tailIneq, t + turnFrom, preIneq2, tailIneq2);
+            splitConstraints(tailEq, t + turnFrom, preEq2, tailEq2);
+            double preViol2 = Math.max(preViol1, new JumpConstraintCompiler.Compiled(preIneq2, preEq2).maxViolation(gfFull, fullPath));
+            JumpConstraintCompiler.Compiled tailComp2 = new JumpConstraintCompiler.Compiled(tailIneq2, tailEq2);
+            float seedEnt = (float) baseGame[turnFrom - 1];
+            double seedPrev = abs[turnFrom - 1];
+            int tailLen = m - turnFrom;
             for (int i = -SWEEP_PX; i <= SWEEP_PX; i++) {
                 if (i == 0) continue;
                 double off = i * pixelDeg;
-                double v = margin(slice, abs, game, off, turnFrom, t);
+                for (int k = turnFrom; k < m; k++) aWork[k] = Angles.wrap(abs[k] + off);
+                slice.toGameFacingsInto(aWork, turnFrom, m, game, seedEnt, seedPrev);
+                model.stepRange(slice, game, turnFrom, workPath);
+                System.arraycopy(game, turnFrom, gfFull, t + turnFrom, tailLen);
+                System.arraycopy(workPath.posX, turnFrom + 1, pxFull, t + turnFrom + 1, tailLen);
+                System.arraycopy(workPath.posY, turnFrom + 1, pyFull, t + turnFrom + 1, tailLen);
+                System.arraycopy(workPath.posZ, turnFrom + 1, pzFull, t + turnFrom + 1, tailLen);
+                double lm = landing.margin(workPath.posX[m], workPath.posZ[m]);
+                double tv = tailComp2.maxViolation(gfFull, fullPath);
+                double viol = preViol2 > tv ? preViol2 : tv;
+                double v = viol > 0.0 ? Math.max(lm, viol) : lm;
                 if (v < best) {
                     best = v;
                     bestOffset = off;
@@ -107,31 +183,14 @@ public final class LandingForecast {
         return new Result(held, best, bestOffset, false);
     }
 
-    private double margin(JumpPhysicsInputs slice, double[] abs, double[] game, double offset, int from, int t) {
-        int m = abs.length;
-        double[] a = abs;
-        if (offset != 0.0) {
-            a = abs.clone();
-            for (int k = from; k < m; k++) a[k] = Angles.wrap(abs[k] + offset);
+    private static void splitConstraints(List<JumpConstraint> src, int maxConstPosTick,
+                                         List<JumpConstraint> pre, List<JumpConstraint> tail) {
+        for (JumpConstraint c : src) {
+            boolean isConst = c.mode != JumpConstraint.Mode.F
+                    && c.t1 <= maxConstPosTick && (c.t2 == null || c.t2 <= maxConstPosTick);
+            if (isConst) pre.add(c);
+            else tail.add(c);
         }
-        slice.toGameFacingsInto(a, 1, m, game, slice.startYaw, facing[t]);
-        ForwardPath p = model.forward(slice, game);
-        double landingMargin = landing.margin(p.posX[m], p.posZ[m]);
-        double violation = violation(t, game, p);
-        return violation > 0.0 ? Math.max(landingMargin, violation) : landingMargin;
-    }
-
-    private double violation(int t, double[] game, ForwardPath p) {
-        int m = game.length;
-        double[] gf = refGame.clone();
-        System.arraycopy(game, 0, gf, t, m);
-        double[] px = refPath.posX.clone();
-        double[] py = refPath.posY.clone();
-        double[] pz = refPath.posZ.clone();
-        System.arraycopy(p.posX, 0, px, t, m + 1);
-        System.arraycopy(p.posY, 0, py, t, m + 1);
-        System.arraycopy(p.posZ, 0, pz, t, m + 1);
-        return compiled.maxViolation(gf, new ForwardPath(px, py, pz));
     }
 
     public static String failedSummary(List<TurnAttempt> attempts, int limit) {

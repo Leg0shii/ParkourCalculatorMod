@@ -138,6 +138,11 @@ public final class ReleasePlan {
     private final double[] fixX;
     private final double[] fixZ;
     private final double[] face;
+    private final double[] relaxCost;
+    private final double[] relaxRadius;
+    private final double[][] relaxAx;
+    private final double[][] relaxAz;
+    private final List<ThrustPlan.Row> relaxRows;
     private double[] debt;
     private ThrustPlan.Result current;
     private int loose;
@@ -170,6 +175,9 @@ public final class ReleasePlan {
         this.allowed = new boolean[COMBOS.length];
         for (int combo = 0; combo < COMBOS.length; combo++) {
             allowed[combo] = (allowA || !COMBOS[combo].a) && (allowD || !COMBOS[combo].d);
+            if (!allowed[combo] && combo > 1) {
+                continue;
+            }
             JumpLinearModel m = combo == 0 ? sprintModel : combo == 1 ? walkModel : model(COMBOS[combo]);
             for (int t = 0; t < n; t++) {
                 comboRadius[combo][t] = eligible[t] ? m.mMag(t) : 0.0;
@@ -216,6 +224,15 @@ public final class ReleasePlan {
             }
             walls.add(wall);
             bounds.add(bound);
+        }
+        int wCount = walls.size();
+        this.relaxCost = new double[n];
+        this.relaxRadius = new double[n];
+        this.relaxAx = new double[wCount][n];
+        this.relaxAz = new double[wCount][n];
+        this.relaxRows = new ArrayList<>(wCount);
+        for (int i = 0; i < wCount; i++) {
+            relaxRows.add(null);
         }
     }
 
@@ -342,34 +359,47 @@ public final class ReleasePlan {
     }
 
     private ThrustPlan.Result relax(double softness, double[] warm, int maxIterations, long deadlineNanos) {
-        double[] cost = new double[n];
-        double[] radius = new double[n];
+        double[] cost = relaxCost;
+        double[] radius = relaxRadius;
         for (int t = 0; t < n; t++) {
             if (decided[t] || held[t]) {
+                radius[t] = 0.0;
+                cost[t] = 0.0;
                 continue;
             }
             radius[t] = walking[t] ? walkRadius[t] : sprintRadius[t];
             cost[t] = eligible[t] ? 1.0 : 0.0;
         }
-        List<ThrustPlan.Row> rows = new ArrayList<>();
-        for (int i = 0; i < walls.size(); i++) {
+        int wCount = walls.size();
+        for (int i = 0; i < wCount; i++) {
             JumpLinearModel.Wall wall = walls.get(i);
-            double[] ax = new double[n];
-            double[] az = new double[n];
+            double[] coef = wall.coef;
+            double[] ax = relaxAx[i];
+            double[] az = relaxAz[i];
             double rhs = bounds.get(i) + debt[i];
-            for (int t = 0; t < n; t++) {
-                if (decided[t]) {
-                    rhs -= wall.coef[t] * (wall.axis == 0 ? fixX[t] : fixZ[t]);
-                } else if (wall.axis == 0) {
-                    ax[t] = wall.coef[t] * radius[t];
-                } else {
-                    az[t] = wall.coef[t] * radius[t];
+            if (wall.axis == 0) {
+                for (int t = 0; t < n; t++) {
+                    if (decided[t]) {
+                        rhs -= coef[t] * fixX[t];
+                        ax[t] = 0.0;
+                    } else {
+                        ax[t] = coef[t] * radius[t];
+                    }
+                }
+            } else {
+                for (int t = 0; t < n; t++) {
+                    if (decided[t]) {
+                        rhs -= coef[t] * fixZ[t];
+                        az[t] = 0.0;
+                    } else {
+                        az[t] = coef[t] * radius[t];
+                    }
                 }
             }
-            rows.add(new ThrustPlan.Row(ax, az, rhs, wall.eq));
+            relaxRows.set(i, new ThrustPlan.Row(ax, az, rhs, wall.eq));
         }
         solves++;
-        return ThrustPlan.solve(n, cost, rows, softness, warm, maxIterations, MULTIPLIER_CAP, deadlineNanos);
+        return ThrustPlan.solve(n, cost, relaxRows, softness, warm, maxIterations, MULTIPLIER_CAP, deadlineNanos);
     }
 
     private double[] direction(int t) {
@@ -976,9 +1006,11 @@ public final class ReleasePlan {
             double[] best = null;
             double bestCost = Double.POSITIVE_INFINITY;
             int last = b < n ? b : b - 1;
+            double[] cand = new double[n];
+            double[] wrapped = new double[n];
             for (int e = a; e <= last; e++) {
                 for (int ease = 1; ease <= MAX_EASE_TICKS && e - ease + 1 >= a; ease++) {
-                    double[] cand = u.clone();
+                    System.arraycopy(u, 0, cand, 0, n);
                     double floor = StrictMath.pow(PLACED_EASE_RATIO, ease);
                     for (int k = 1; k <= ease; k++) {
                         double share = (StrictMath.pow(PLACED_EASE_RATIO, ease - k) - floor) / (1.0 - floor);
@@ -987,9 +1019,13 @@ public final class ReleasePlan {
                     for (int k = e + 1; k < b; k++) {
                         cand[k] = to;
                     }
-                    double cost = WatchScore.of(scenario.startYaw, Angles.wrapAll(cand.clone()), path).cost;
+                    for (int k = 0; k < n; k++) {
+                        wrapped[k] = Angles.wrap(cand[k]);
+                    }
+                    double cost = WatchScore.of(scenario.startYaw, wrapped, path).cost;
                     if (cost <= bestCost + PLACE_TIE) {
-                        best = cand;
+                        if (best == null) best = new double[n];
+                        System.arraycopy(cand, 0, best, 0, n);
                         bestCost = Math.min(bestCost, cost);
                     }
                 }

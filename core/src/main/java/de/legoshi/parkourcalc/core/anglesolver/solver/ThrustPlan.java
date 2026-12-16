@@ -60,8 +60,17 @@ public final class ThrustPlan {
     }
 
     private final int n;
+    private final int m;
     private final double[] cost;
-    private final List<Row> rows;
+    private final double[][] rowAx;
+    private final double[][] rowAz;
+    private final double[] rowRhs;
+    private final boolean[] rowEq;
+    private final int[] rowAxis;
+    private final int[][] nzIdx;
+    private final double[][] nzVal;
+    private final int[] nzLen;
+    private final double[] reach;
     private final double[] qx;
     private final double[] qz;
     private final double[] vx;
@@ -70,13 +79,91 @@ public final class ThrustPlan {
 
     private ThrustPlan(int n, double[] cost, List<Row> rows, double cap) {
         this.n = n;
+        this.m = rows.size();
         this.cost = cost;
-        this.rows = rows;
         this.cap = cap;
         this.qx = new double[n];
         this.qz = new double[n];
         this.vx = new double[n];
         this.vz = new double[n];
+        this.rowAx = new double[m][];
+        this.rowAz = new double[m][];
+        this.rowRhs = new double[m];
+        this.rowEq = new boolean[m];
+        this.rowAxis = new int[m];
+        this.nzIdx = new int[m][];
+        this.nzVal = new double[m][];
+        this.nzLen = new int[m];
+        this.reach = new double[m];
+        for (int i = 0; i < m; i++) {
+            Row r = rows.get(i);
+            double[] ax = r.ax;
+            double[] az = r.az;
+            rowAx[i] = ax;
+            rowAz[i] = az;
+            rowRhs[i] = r.rhs;
+            rowEq[i] = r.eq;
+            int cntX = 0;
+            int cntZ = 0;
+            double rr = 0.0;
+            for (int t = 0; t < n; t++) {
+                double x = ax[t];
+                double z = az[t];
+                if (x != 0.0) {
+                    cntX++;
+                    rr += x * x;
+                }
+                if (z != 0.0) {
+                    cntZ++;
+                    rr += z * z;
+                }
+            }
+            reach[i] = rr;
+            if (cntZ == 0) {
+                rowAxis[i] = 0;
+                int[] idx = new int[cntX];
+                double[] val = new double[cntX];
+                int p = 0;
+                for (int t = 0; t < n; t++) {
+                    if (ax[t] != 0.0) {
+                        idx[p] = t;
+                        val[p] = ax[t];
+                        p++;
+                    }
+                }
+                nzIdx[i] = idx;
+                nzVal[i] = val;
+                nzLen[i] = cntX;
+            } else if (cntX == 0) {
+                rowAxis[i] = 1;
+                int[] idx = new int[cntZ];
+                double[] val = new double[cntZ];
+                int p = 0;
+                for (int t = 0; t < n; t++) {
+                    if (az[t] != 0.0) {
+                        idx[p] = t;
+                        val[p] = az[t];
+                        p++;
+                    }
+                }
+                nzIdx[i] = idx;
+                nzVal[i] = val;
+                nzLen[i] = cntZ;
+            } else {
+                rowAxis[i] = 2;
+                int cnt = 0;
+                for (int t = 0; t < n; t++) {
+                    if (ax[t] != 0.0 || az[t] != 0.0) cnt++;
+                }
+                int[] idx = new int[cnt];
+                int p = 0;
+                for (int t = 0; t < n; t++) {
+                    if (ax[t] != 0.0 || az[t] != 0.0) idx[p++] = t;
+                }
+                nzIdx[i] = idx;
+                nzLen[i] = cnt;
+            }
+        }
     }
 
     public static Result solve(int n, double[] cost, List<Row> rows, double softness, double[] warm, long deadlineNanos) {
@@ -96,7 +183,7 @@ public final class ThrustPlan {
     }
 
     private double clamp(int i, double value) {
-        double low = rows.get(i).eq ? -cap : 0.0;
+        double low = rowEq[i] ? -cap : 0.0;
         return Math.max(low, Math.min(cap, value));
     }
 
@@ -104,23 +191,18 @@ public final class ThrustPlan {
         if (lam >= cap && g > 0.0) {
             return true;
         }
-        return rows.get(i).eq && lam <= -cap && g < 0.0;
+        return rowEq[i] && lam <= -cap && g < 0.0;
     }
 
     private boolean stuck(double[] g) {
         if (cap < Double.POSITIVE_INFINITY) {
             return false;
         }
-        for (int i = 0; i < rows.size(); i++) {
-            Row r = rows.get(i);
-            if ((r.eq ? Math.abs(g[i]) : g[i]) <= TOLERANCE) {
+        for (int i = 0; i < m; i++) {
+            if ((rowEq[i] ? Math.abs(g[i]) : g[i]) <= TOLERANCE) {
                 continue;
             }
-            boolean coupled = false;
-            for (int t = 0; t < n && !coupled; t++) {
-                coupled = r.ax[t] != 0.0 || r.az[t] != 0.0;
-            }
-            if (!coupled) {
+            if (nzLen[i] == 0) {
                 return true;
             }
         }
@@ -128,57 +210,66 @@ public final class ThrustPlan {
     }
 
     private Result run(double[] lam, double eps, int maxIterations, long deadlineNanos) {
-        int m = rows.size();
         double[] g = new double[m];
         double value = evaluate(lam, eps, g);
         boolean converged = false;
         int it = 0;
         boolean stuck = stuck(g);
         double damping = START_DAMPING;
-        double[] reach = new double[m];
-        for (int i = 0; i < m; i++) {
-            Row r = rows.get(i);
-            for (int t = 0; t < n; t++) {
-                reach[i] += r.ax[t] * r.ax[t] + r.az[t] * r.az[t];
-            }
-        }
+        int[] active = new int[m];
+        double[] next = new double[m];
+        double[] gNext = new double[m];
+        double[] step = new double[m];
+        double[] wxx = new double[n];
+        double[] wxz = new double[n];
+        double[] wzz = new double[n];
+        double[] wx = new double[n];
+        double[] wz = new double[n];
+        double[] hFlat = new double[m * m];
+        double[] lFlat = new double[m * m];
+        double[] rhs = new double[m];
+        double[] cholY = new double[m];
+        double[] solved = new double[m];
         for (; it < maxIterations && !stuck; it++) {
             if (deadlineNanos != 0L && System.nanoTime() >= deadlineNanos) {
                 break;
             }
-            List<Integer> active = new ArrayList<>();
+            int k = 0;
             double worst = 0.0;
+            double scale = 1.0e-12;
+            double invEps = 1.0 / eps;
             for (int i = 0; i < m; i++) {
                 if (blocked(i, lam[i], g[i])) {
                     continue;
                 }
-                boolean held = rows.get(i).eq || lam[i] > 0.0;
+                boolean held = rowEq[i] || lam[i] > 0.0;
                 if (held || g[i] > TOLERANCE) {
-                    active.add(i);
-                    worst = Math.max(worst, held ? Math.abs(g[i]) : g[i]);
+                    active[k++] = i;
+                    double w = held ? Math.abs(g[i]) : g[i];
+                    if (w > worst) worst = w;
+                    double sc = reach[i] * invEps;
+                    if (sc > scale) scale = sc;
                 }
             }
             if (worst <= TOLERANCE) {
                 converged = true;
                 break;
             }
-            double[][] h = hessian(active, eps);
-            double scale = 1.0e-12;
-            for (int i : active) {
-                scale = Math.max(scale, reach[i] / eps);
-            }
-            double[] next = new double[m];
-            double[] gNext = new double[m];
+            hessian(active, k, eps, wxx, wxz, wzz, wx, wz, hFlat);
             boolean moved = false;
             for (int attempt = 0; attempt < DAMPING_TRIES && !moved; attempt++) {
-                double[] step = attempt + 1 < DAMPING_TRIES ? newton(active, h, g, damping * scale)
-                        : ascent(lam, g, scale);
+                if (attempt + 1 < DAMPING_TRIES) {
+                    newton(active, k, hFlat, lFlat, g, rhs, cholY, solved, step, damping * scale);
+                } else {
+                    ascent(lam, g, scale, step);
+                }
                 double t = 1.0;
                 for (int ls = 0; ls < LINE_STEPS; ls++) {
                     double predicted = 0.0;
                     for (int i = 0; i < m; i++) {
-                        next[i] = clamp(i, lam[i] + t * step[i]);
-                        predicted += g[i] * (next[i] - lam[i]);
+                        double nv = clamp(i, lam[i] + t * step[i]);
+                        next[i] = nv;
+                        predicted += g[i] * (nv - lam[i]);
                     }
                     if (predicted > 0.0) {
                         double trial = evaluate(next, eps, gNext);
@@ -206,7 +297,7 @@ public final class ThrustPlan {
         evaluate(lam, eps, g);
         double violation = 0.0;
         for (int i = 0; i < m; i++) {
-            violation = Math.max(violation, rows.get(i).eq ? Math.abs(g[i]) : g[i]);
+            violation = Math.max(violation, rowEq[i] ? Math.abs(g[i]) : g[i]);
         }
         return new Result(vx.clone(), vz.clone(), qx.clone(), qz.clone(), lam, g, violation, converged, it);
     }
@@ -214,155 +305,260 @@ public final class ThrustPlan {
     private double evaluate(double[] lam, double eps, double[] g) {
         java.util.Arrays.fill(qx, 0.0);
         java.util.Arrays.fill(qz, 0.0);
-        int m = rows.size();
         double value = 0.0;
         for (int i = 0; i < m; i++) {
             double l = lam[i];
             if (l == 0.0) {
                 continue;
             }
-            Row r = rows.get(i);
-            for (int t = 0; t < n; t++) {
-                qx[t] -= l * r.ax[t];
-                qz[t] -= l * r.az[t];
+            int axis = rowAxis[i];
+            int len = nzLen[i];
+            int[] idx = nzIdx[i];
+            if (axis == 0) {
+                double[] val = nzVal[i];
+                for (int p = 0; p < len; p++) qx[idx[p]] -= l * val[p];
+            } else if (axis == 1) {
+                double[] val = nzVal[i];
+                for (int p = 0; p < len; p++) qz[idx[p]] -= l * val[p];
+            } else {
+                double[] ax = rowAx[i];
+                double[] az = rowAz[i];
+                for (int p = 0; p < len; p++) {
+                    int t = idx[p];
+                    qx[t] -= l * ax[t];
+                    qz[t] -= l * az[t];
+                }
             }
-            value -= l * r.rhs;
+            value -= l * rowRhs[i];
         }
+        double invEps = 1.0 / eps;
+        double halfEps = 0.5 * eps;
         for (int t = 0; t < n; t++) {
-            double q = StrictMath.hypot(qx[t], qz[t]);
-            double s = share(q, cost[t], eps);
+            double xt = qx[t];
+            double zt = qz[t];
+            double q2 = xt * xt + zt * zt;
+            if (q2 <= 0.0) {
+                vx[t] = 0.0;
+                vz[t] = 0.0;
+                continue;
+            }
+            double q = StrictMath.sqrt(q2);
+            double ct = cost[t];
+            double s = (q - ct) * invEps;
             if (s <= 0.0) {
                 vx[t] = 0.0;
                 vz[t] = 0.0;
                 continue;
             }
-            vx[t] = s * qx[t] / q;
-            vz[t] = s * qz[t] / q;
-            value += cost[t] * s + 0.5 * eps * s * s - q * s;
+            if (s > 1.0) s = 1.0;
+            double ratio = s / q;
+            vx[t] = ratio * xt;
+            vz[t] = ratio * zt;
+            value += (ct - q) * s + halfEps * s * s;
         }
         for (int i = 0; i < m; i++) {
-            Row r = rows.get(i);
-            double sum = -r.rhs;
-            for (int t = 0; t < n; t++) {
-                sum += r.ax[t] * vx[t] + r.az[t] * vz[t];
+            double sum = -rowRhs[i];
+            int axis = rowAxis[i];
+            int len = nzLen[i];
+            int[] idx = nzIdx[i];
+            if (axis == 0) {
+                double[] val = nzVal[i];
+                for (int p = 0; p < len; p++) sum += val[p] * vx[idx[p]];
+            } else if (axis == 1) {
+                double[] val = nzVal[i];
+                for (int p = 0; p < len; p++) sum += val[p] * vz[idx[p]];
+            } else {
+                double[] ax = rowAx[i];
+                double[] az = rowAz[i];
+                for (int p = 0; p < len; p++) {
+                    int t = idx[p];
+                    sum += ax[t] * vx[t] + az[t] * vz[t];
+                }
             }
             g[i] = sum;
         }
         return value;
     }
 
-    private static double share(double q, double cost, double eps) {
-        if (q <= 0.0) {
-            return 0.0;
-        }
-        double s = (q - cost) / eps;
-        return s <= 0.0 ? 0.0 : Math.min(1.0, s);
-    }
-
-    private double[] ascent(double[] lam, double[] g, double scale) {
-        int m = rows.size();
-        double[] step = new double[m];
+    private void ascent(double[] lam, double[] g, double scale, double[] step) {
+        double invScale = 1.0 / scale;
         for (int i = 0; i < m; i++) {
-            boolean free = rows.get(i).eq || lam[i] > 0.0 || g[i] > 0.0;
-            step[i] = free && !blocked(i, lam[i], g[i]) ? g[i] / scale : 0.0;
+            boolean free = rowEq[i] || lam[i] > 0.0 || g[i] > 0.0;
+            step[i] = free && !blocked(i, lam[i], g[i]) ? g[i] * invScale : 0.0;
         }
-        return step;
     }
 
-    private double[][] hessian(List<Integer> active, double eps) {
-        int k = active.size();
-        double[] wxx = new double[n];
-        double[] wxz = new double[n];
-        double[] wzz = new double[n];
+    private void hessian(int[] active, int k, double eps, double[] wxx, double[] wxz, double[] wzz,
+                         double[] wx, double[] wz, double[] hFlat) {
+        double invEps = 1.0 / eps;
         for (int t = 0; t < n; t++) {
-            double q = StrictMath.hypot(qx[t], qz[t]);
-            double s = share(q, cost[t], eps);
-            if (s <= 0.0) {
+            double xt = qx[t];
+            double zt = qz[t];
+            double q2 = xt * xt + zt * zt;
+            if (q2 <= 0.0) {
+                wxx[t] = 0.0;
+                wxz[t] = 0.0;
+                wzz[t] = 0.0;
                 continue;
             }
-            double cx = qx[t] / q;
-            double cz = qz[t] / q;
-            double along = s < 1.0 ? 1.0 / eps : 0.0;
-            double across = s / q;
+            double q = StrictMath.sqrt(q2);
+            double s = (q - cost[t]) * invEps;
+            if (s <= 0.0) {
+                wxx[t] = 0.0;
+                wxz[t] = 0.0;
+                wzz[t] = 0.0;
+                continue;
+            }
+            if (s > 1.0) s = 1.0;
+            double invQ = 1.0 / q;
+            double cx = xt * invQ;
+            double cz = zt * invQ;
+            double along = s < 1.0 ? invEps : 0.0;
+            double across = s * invQ;
             wxx[t] = along * cx * cx + across * cz * cz;
             wxz[t] = (along - across) * cx * cz;
             wzz[t] = along * cz * cz + across * cx * cx;
         }
-        double[][] h = new double[k][k];
         for (int a = 0; a < k; a++) {
-            Row ra = rows.get(active.get(a));
-            double[] wx = new double[n];
-            double[] wz = new double[n];
-            for (int t = 0; t < n; t++) {
-                wx[t] = wxx[t] * ra.ax[t] + wxz[t] * ra.az[t];
-                wz[t] = wxz[t] * ra.ax[t] + wzz[t] * ra.az[t];
-            }
-            for (int b = a; b < k; b++) {
-                Row rb = rows.get(active.get(b));
-                double sum = 0.0;
-                for (int t = 0; t < n; t++) {
-                    sum += wx[t] * rb.ax[t] + wz[t] * rb.az[t];
+            int ra = active[a];
+            int axisA = rowAxis[ra];
+            int lenA = nzLen[ra];
+            int[] idxA = nzIdx[ra];
+            if (axisA == 0) {
+                double[] valA = nzVal[ra];
+                for (int b = a; b < k; b++) {
+                    int rb = active[b];
+                    int axisB = rowAxis[rb];
+                    double sum = 0.0;
+                    if (axisB == 0) {
+                        double[] bAx = rowAx[rb];
+                        for (int p = 0; p < lenA; p++) {
+                            int t = idxA[p];
+                            sum += wxx[t] * valA[p] * bAx[t];
+                        }
+                    } else if (axisB == 1) {
+                        double[] bAz = rowAz[rb];
+                        for (int p = 0; p < lenA; p++) {
+                            int t = idxA[p];
+                            sum += wxz[t] * valA[p] * bAz[t];
+                        }
+                    } else {
+                        double[] bAx = rowAx[rb];
+                        double[] bAz = rowAz[rb];
+                        for (int p = 0; p < lenA; p++) {
+                            int t = idxA[p];
+                            sum += valA[p] * (wxx[t] * bAx[t] + wxz[t] * bAz[t]);
+                        }
+                    }
+                    hFlat[a * k + b] = sum;
+                    hFlat[b * k + a] = sum;
                 }
-                h[a][b] = sum;
-                h[b][a] = sum;
+            } else if (axisA == 1) {
+                double[] valA = nzVal[ra];
+                for (int b = a; b < k; b++) {
+                    int rb = active[b];
+                    int axisB = rowAxis[rb];
+                    double sum = 0.0;
+                    if (axisB == 1) {
+                        double[] bAz = rowAz[rb];
+                        for (int p = 0; p < lenA; p++) {
+                            int t = idxA[p];
+                            sum += wzz[t] * valA[p] * bAz[t];
+                        }
+                    } else if (axisB == 0) {
+                        double[] bAx = rowAx[rb];
+                        for (int p = 0; p < lenA; p++) {
+                            int t = idxA[p];
+                            sum += wxz[t] * valA[p] * bAx[t];
+                        }
+                    } else {
+                        double[] bAx = rowAx[rb];
+                        double[] bAz = rowAz[rb];
+                        for (int p = 0; p < lenA; p++) {
+                            int t = idxA[p];
+                            sum += valA[p] * (wxz[t] * bAx[t] + wzz[t] * bAz[t]);
+                        }
+                    }
+                    hFlat[a * k + b] = sum;
+                    hFlat[b * k + a] = sum;
+                }
+            } else {
+                double[] aAx = rowAx[ra];
+                double[] aAz = rowAz[ra];
+                for (int p = 0; p < lenA; p++) {
+                    int t = idxA[p];
+                    wx[p] = wxx[t] * aAx[t] + wxz[t] * aAz[t];
+                    wz[p] = wxz[t] * aAx[t] + wzz[t] * aAz[t];
+                }
+                for (int b = a; b < k; b++) {
+                    int rb = active[b];
+                    double[] bAx = rowAx[rb];
+                    double[] bAz = rowAz[rb];
+                    double sum = 0.0;
+                    for (int p = 0; p < lenA; p++) {
+                        int t = idxA[p];
+                        sum += wx[p] * bAx[t] + wz[p] * bAz[t];
+                    }
+                    hFlat[a * k + b] = sum;
+                    hFlat[b * k + a] = sum;
+                }
             }
         }
-        return h;
     }
 
-    private double[] newton(List<Integer> active, double[][] h, double[] g, double ridge) {
-        int k = active.size();
-        double[] rhs = new double[k];
+    private void newton(int[] active, int k, double[] hFlat, double[] lFlat, double[] g,
+                        double[] rhs, double[] cholY, double[] solved, double[] step, double ridge) {
         for (int a = 0; a < k; a++) {
-            rhs[a] = g[active.get(a)];
+            rhs[a] = g[active[a]];
         }
-        double[] solved = null;
-        for (int tries = 0; tries < 12 && solved == null; tries++) {
-            solved = cholesky(h, rhs, ridge);
+        boolean ok = false;
+        for (int tries = 0; tries < 12 && !ok; tries++) {
+            ok = choleskyFlat(hFlat, lFlat, rhs, cholY, solved, k, ridge);
             ridge *= 10.0;
         }
-        double[] step = new double[rows.size()];
+        java.util.Arrays.fill(step, 0.0);
         for (int a = 0; a < k; a++) {
-            step[active.get(a)] = solved == null ? rhs[a] : solved[a];
+            step[active[a]] = ok ? solved[a] : rhs[a];
         }
-        return step;
     }
 
-    private static double[] cholesky(double[][] h, double[] rhs, double ridge) {
-        int k = rhs.length;
-        double[][] l = new double[k][k];
+    private static boolean choleskyFlat(double[] h, double[] l, double[] rhs, double[] y, double[] out,
+                                        int k, double ridge) {
         for (int i = 0; i < k; i++) {
-            for (int j = 0; j <= i; j++) {
-                double sum = h[i][j] + (i == j ? ridge : 0.0);
+            int iOff = i * k;
+            for (int j = 0; j < i; j++) {
+                int jOff = j * k;
+                double sum = h[iOff + j];
                 for (int x = 0; x < j; x++) {
-                    sum -= l[i][x] * l[j][x];
+                    sum -= l[iOff + x] * l[jOff + x];
                 }
-                if (i == j) {
-                    if (!(sum > 0.0)) {
-                        return null;
-                    }
-                    l[i][i] = StrictMath.sqrt(sum);
-                } else {
-                    l[i][j] = sum / l[j][j];
-                }
+                l[iOff + j] = sum / l[jOff + j];
             }
+            double sum = h[iOff + i] + ridge;
+            for (int x = 0; x < i; x++) {
+                double lix = l[iOff + x];
+                sum -= lix * lix;
+            }
+            if (!(sum > 0.0)) {
+                return false;
+            }
+            l[iOff + i] = StrictMath.sqrt(sum);
         }
-        double[] y = new double[k];
         for (int i = 0; i < k; i++) {
+            int iOff = i * k;
             double sum = rhs[i];
             for (int x = 0; x < i; x++) {
-                sum -= l[i][x] * y[x];
+                sum -= l[iOff + x] * y[x];
             }
-            y[i] = sum / l[i][i];
+            y[i] = sum / l[iOff + i];
         }
-        double[] out = new double[k];
         for (int i = k - 1; i >= 0; i--) {
             double sum = y[i];
             for (int x = i + 1; x < k; x++) {
-                sum -= l[x][i] * out[x];
+                sum -= l[x * k + i] * out[x];
             }
-            out[i] = sum / l[i][i];
+            out[i] = sum / l[i * k + i];
         }
-        return out;
+        return true;
     }
 }

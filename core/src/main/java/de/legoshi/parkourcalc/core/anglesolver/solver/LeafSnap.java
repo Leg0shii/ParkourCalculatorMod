@@ -157,7 +157,7 @@ public final class LeafSnap {
 
     private static final class Scorer {
         private final ExactJumpModel exact;
-        private final JumpPhysicsInputs sc;
+        private final ExactJumpModel.Plan plan;
         private final JumpConstraintCompiler.Compiled compiled;
         private final Objective objective;
         private final double[] gf;
@@ -166,7 +166,7 @@ public final class LeafSnap {
         Scorer(ExactJumpModel exact, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
                JumpSpec spec, double[] gf, ForwardPath path) {
             this.exact = exact;
-            this.sc = sc;
+            this.plan = exact.compilePlan(sc);
             this.compiled = compiled;
             this.objective = spec.objective;
             this.gf = gf;
@@ -175,13 +175,13 @@ public final class LeafSnap {
 
         void set(int from, float value) {
             gf[from] = value;
-            exact.stepRange(sc, gf, from, path);
+            exact.stepRange(plan, gf, from, path);
         }
 
         void set2(int ea, float va, int eb, float vb) {
             gf[ea] = va;
             gf[eb] = vb;
-            exact.stepRange(sc, gf, Math.min(ea, eb), path);
+            exact.stepRange(plan, gf, Math.min(ea, eb), path);
         }
 
         double obj() {

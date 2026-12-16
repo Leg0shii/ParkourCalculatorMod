@@ -25,6 +25,7 @@ final class FlickMerge {
         List<JumpConstraint> cs = DeWiggle.usable(sc, spec);
         if (cs.isEmpty()) return yawsAbsWrapped;
         boolean[] held = DeWiggle.heldByFacing(sc.numTicks, spec);
+        DeWiggle.RepairPrep prep = DeWiggle.prepare(model, sc, cs, held);
         double anchor = sc.startYaw;
         double[] y = Angles.wrapAll(yawsAbsWrapped.clone());
         if (DeWiggle.violation(model, sc, compiled, y) > FEAS_TOL) return yawsAbsWrapped;
@@ -37,7 +38,7 @@ final class FlickMerge {
             improved = false;
             for (int[] cl : clusters(sc, anchor, y)) {
                 if (expired(cancel, deadlineNanos)) return y;
-                double[] merged = mergeCluster(model, sc, compiled, spec, cs, held, anchor, y, cl[0], cl[1],
+                double[] merged = mergeCluster(model, sc, compiled, spec, cs, prep, held, anchor, y, cl[0], cl[1],
                         maxObj, objFloor, best, cancel, deadlineNanos);
                 if (merged == null) continue;
                 y = merged;
@@ -103,9 +104,9 @@ final class FlickMerge {
     }
 
     private static double[] mergeCluster(ForwardModel model, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
-                                         JumpSpec spec, List<JumpConstraint> cs, boolean[] held, double anchor, double[] y,
-                                         int lo, int hi, boolean maxObj, double objFloor, TurnShape best,
-                                         AtomicBoolean cancel, long deadlineNanos) {
+                                         JumpSpec spec, List<JumpConstraint> cs, DeWiggle.RepairPrep prep,
+                                         boolean[] held, double anchor, double[] y, int lo, int hi, boolean maxObj,
+                                         double objFloor, TurnShape best, AtomicBoolean cancel, long deadlineNanos) {
         for (int t = lo; t <= hi; t++) if (held[t]) return null;
         double base = lo == 0 ? anchor : y[lo - 1];
         int span = hi - lo + 1;
@@ -129,7 +130,7 @@ final class FlickMerge {
             Seed sd = seeds.get(i);
             double hold = sd.hold;
             double step = COARSE_STEP_DEG / 2.0;
-            double[] cur = landed(model, sc, compiled, spec, cs, held, y, base, lo, hi, sd.m, sd.o, hold, cancel);
+            double[] cur = landed(model, sc, compiled, spec, cs, prep, held, y, base, lo, hi, sd.m, sd.o, hold, cancel);
             double curV = cur == null ? Double.POSITIVE_INFINITY : 0.0;
             if (cur == null) curV = DeWiggle.violation(model, sc, compiled, shape(y, base, lo, hi, sd.m, sd.o, hold));
             for (int it = 0; it < REFINE_ITERS && curV > FEAS_TOL; it++) {
@@ -137,7 +138,7 @@ final class FlickMerge {
                 boolean moved = false;
                 for (double dir : new double[] {1.0, -1.0}) {
                     double h = hold + dir * step;
-                    double[] c = landed(model, sc, compiled, spec, cs, held, y, base, lo, hi, sd.m, sd.o, h, cancel);
+                    double[] c = landed(model, sc, compiled, spec, cs, prep, held, y, base, lo, hi, sd.m, sd.o, h, cancel);
                     double v = c != null ? 0.0 : DeWiggle.violation(model, sc, compiled, shape(y, base, lo, hi, sd.m, sd.o, h));
                     if (v < curV) {
                         hold = h;
@@ -167,11 +168,12 @@ final class FlickMerge {
     }
 
     private static double[] landed(ForwardModel model, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
-                                   JumpSpec spec, List<JumpConstraint> cs, boolean[] held, double[] y, double base,
-                                   int lo, int hi, int m, int o, double hold, AtomicBoolean cancel) {
+                                   JumpSpec spec, List<JumpConstraint> cs, DeWiggle.RepairPrep prep, boolean[] held,
+                                   double[] y, double base, int lo, int hi, int m, int o, double hold,
+                                   AtomicBoolean cancel) {
         double[] c = shape(y, base, lo, hi, m, o, hold);
         if (DeWiggle.violation(model, sc, compiled, c) <= FEAS_TOL) return c;
-        double[] r = DeWiggle.repair(model, sc, compiled, spec, cs, c, lo, hi, held, cancel);
+        double[] r = DeWiggle.repair(model, sc, compiled, spec, cs, prep, c, lo, hi, held, cancel);
         if (r == null || DeWiggle.violation(model, sc, compiled, r) > FEAS_TOL) return null;
         return r;
     }

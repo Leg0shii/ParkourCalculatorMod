@@ -110,13 +110,18 @@ public final class KeySwap {
             List<Double> f = new ArrayList<>();
             k.add(current[t]);
             f.add(yaws[t]);
+            double curOff = Double.isNaN(look[t]) ? Double.NaN : Math.abs(Angles.wrapDelta(yaws[t] - look[t]));
             for (int c = 0; c < combos.size(); c++) {
                 TickInputs combo = combos.get(c);
                 if (combo.equals(current[t]) || models.get(c).mMag(t) <= 0.0) {
                     continue;
                 }
+                double nextFace = Angles.wrap(yaws[t] + Angles.deg(baseModel.baseArg(t) - models.get(c).baseArg(t)));
+                if (!Double.isNaN(curOff) && curOff <= 90.0 && Math.abs(Angles.wrapDelta(nextFace - look[t])) > 90.0) {
+                    continue;
+                }
                 k.add(combo);
-                f.add(Angles.wrap(yaws[t] + Angles.deg(baseModel.baseArg(t) - models.get(c).baseArg(t))));
+                f.add(nextFace);
             }
             keys[t] = k.toArray(new TickInputs[0]);
             face[t] = new double[k.size()];
@@ -274,31 +279,70 @@ public final class KeySwap {
         if (whole != null) {
             return new Result(swap.scenario, whole, swap.changed);
         }
-        JumpPhysicsInputs scenario = TickInputs.cloneInputs(from);
-        double[] yaws = start.clone();
-        int kept = 0;
+        int[] diffTicks = new int[n];
+        TickInputs[] wants = new TickInputs[n];
+        double[] shifts = new double[n];
+        int diffCount = 0;
         for (int t = 0; t < n; t++) {
             TickInputs was = TickInputs.of(from, t);
             TickInputs want = TickInputs.of(swap.scenario, t);
             if (was == null || want == null || was.equals(want)) {
                 continue;
             }
-            if ((cancel != null && cancel.get()) || (deadlineNanos != 0L && System.nanoTime() >= deadlineNanos)) {
-                break;
-            }
-            JumpPhysicsInputs next = TickInputs.cloneInputs(scenario);
-            want.applyTo(next, t);
-            double[] moved = yaws.clone();
-            moved[t] = Angles.wrap(yaws[t] + Angles.wrapDelta(swap.yaws[t] - start[t]));
-            double[] landed = restored(exact, new JumpSpec(next, new ArrayList<>(guarded), source.objective), moved);
-            if (landed == null) {
-                continue;
-            }
-            scenario = next;
-            yaws = landed;
-            kept++;
+            diffTicks[diffCount] = t;
+            wants[diffCount] = want;
+            shifts[diffCount] = Angles.wrapDelta(swap.yaws[t] - start[t]);
+            diffCount++;
         }
-        return kept == 0 ? null : new Result(scenario, yaws, kept);
+        if (diffCount == 0) {
+            return null;
+        }
+        RealiseState state = new RealiseState(TickInputs.cloneInputs(from), start.clone());
+        realiseRange(exact, source, guarded, diffTicks, wants, shifts, 0, diffCount, true, state, deadlineNanos, cancel);
+        return state.kept == 0 ? null : new Result(state.scenario, state.yaws, state.kept);
+    }
+
+    private static final class RealiseState {
+        JumpPhysicsInputs scenario;
+        double[] yaws;
+        int kept;
+
+        RealiseState(JumpPhysicsInputs scenario, double[] yaws) {
+            this.scenario = scenario;
+            this.yaws = yaws;
+        }
+    }
+
+    private static void realiseRange(ExactJumpModel exact, JumpSpec source, List<JumpConstraint> guarded,
+                                     int[] diffTicks, TickInputs[] wants, double[] shifts, int lo, int hi,
+                                     boolean skipWhole, RealiseState state, long deadlineNanos, AtomicBoolean cancel) {
+        if (lo >= hi || stopped(deadlineNanos, cancel)) {
+            return;
+        }
+        if (!skipWhole) {
+            JumpPhysicsInputs next = TickInputs.cloneInputs(state.scenario);
+            double[] moved = state.yaws.clone();
+            for (int i = lo; i < hi; i++) {
+                int t = diffTicks[i];
+                wants[i].applyTo(next, t);
+                moved[t] = Angles.wrap(state.yaws[t] + shifts[i]);
+            }
+            double[] landed = restored(exact, new JumpSpec(next, new ArrayList<>(guarded), source.objective), moved);
+            if (landed != null) {
+                state.scenario = next;
+                state.yaws = landed;
+                state.kept += hi - lo;
+                return;
+            }
+            if (hi - lo == 1) {
+                return;
+            }
+        } else if (hi - lo == 1) {
+            return;
+        }
+        int mid = lo + ((hi - lo) >>> 1);
+        realiseRange(exact, source, guarded, diffTicks, wants, shifts, lo, mid, false, state, deadlineNanos, cancel);
+        realiseRange(exact, source, guarded, diffTicks, wants, shifts, mid, hi, false, state, deadlineNanos, cancel);
     }
 
     public static Result compensate(ExactJumpModel exact, JumpSpec source, Result swap, List<JumpConstraint> guarded,
@@ -318,8 +362,28 @@ public final class KeySwap {
             }
         }
         boolean[] held = DeWiggle.heldByFacing(n, all);
-        List<Helper> helpers = new ArrayList<>();
-        for (int t = 0; t < n && !stopped(deadlineNanos, cancel); t++) {
+        JumpLinearModel swapModel = new JumpLinearModel(swap.scenario);
+        double[] sensitivity = new double[n];
+        int maxWallTick = 0;
+        for (JumpConstraint c : guarded) {
+            JumpLinearModel.Wall wall = swapModel.compileWall(c, 0.0, null);
+            if (wall == null || wall.axis > 1) {
+                continue;
+            }
+            double[] coef = wall.coef;
+            for (int t = 0; t < n; t++) {
+                double mag = Math.abs(coef[t]);
+                if (mag > 0.0) {
+                    sensitivity[t] += mag;
+                    if (t + 1 > maxWallTick) maxWallTick = t + 1;
+                }
+            }
+        }
+        List<HelperCand> cands = new ArrayList<>();
+        for (int t = 0; t < maxWallTick && !stopped(deadlineNanos, cancel); t++) {
+            if (sensitivity[t] <= 0.0) {
+                continue;
+            }
             TickInputs was = TickInputs.of(swap.scenario, t);
             if (was == null || thrusts(was) || held[t] || from.sneakAt(t) || from.damageAt(t)
                     || from.surfaceAt(t) != SurfaceKind.NORMAL || from.flowAt(t) != FlowVector.NONE
@@ -330,9 +394,34 @@ public final class KeySwap {
             if (next == null) {
                 continue;
             }
-            double violation = new ThrustLanding(new JumpSpec(next, new ArrayList<>(guarded), source.objective), swap.yaws)
-                    .relax(0.0, deadlineNanos).violation;
-            helpers.add(new Helper(new int[]{t}, next, violation, InputSmooth.driveChanges(next)));
+            cands.add(new HelperCand(t, next, InputSmooth.driveChanges(next), sensitivity[t]));
+        }
+        cands.sort((a, b) -> {
+            if (a.driveChanges != b.driveChanges) {
+                return Integer.compare(a.driveChanges, b.driveChanges);
+            }
+            int s = Double.compare(b.sensitivity, a.sensitivity);
+            return s != 0 ? s : Integer.compare(a.tick, b.tick);
+        });
+        List<Helper> helpers = new ArrayList<>();
+        int feasibleCount = 0;
+        int feasibleCutoffDrive = Integer.MAX_VALUE;
+        for (HelperCand cand : cands) {
+            if (stopped(deadlineNanos, cancel)) {
+                break;
+            }
+            if (feasibleCount >= HELPER_TRIES && cand.driveChanges > feasibleCutoffDrive) {
+                break;
+            }
+            double violation = new ThrustLanding(new JumpSpec(cand.scenario, new ArrayList<>(guarded), source.objective),
+                    swap.yaws).relax(0.0, deadlineNanos).violation;
+            helpers.add(new Helper(new int[]{cand.tick}, cand.scenario, violation, cand.driveChanges));
+            if (violation <= ThrustLanding.FEASIBLE) {
+                feasibleCount++;
+                if (feasibleCount == HELPER_TRIES) {
+                    feasibleCutoffDrive = cand.driveChanges;
+                }
+            }
         }
         helpers.sort(KeySwap::compare);
         if (SolverTrace.on()) {
@@ -387,6 +476,20 @@ public final class KeySwap {
             }
         }
         return null;
+    }
+
+    private static final class HelperCand {
+        final int tick;
+        final JumpPhysicsInputs scenario;
+        final int driveChanges;
+        final double sensitivity;
+
+        HelperCand(int tick, JumpPhysicsInputs scenario, int driveChanges, double sensitivity) {
+            this.tick = tick;
+            this.scenario = scenario;
+            this.driveChanges = driveChanges;
+            this.sensitivity = sensitivity;
+        }
     }
 
     private static final class Helper {

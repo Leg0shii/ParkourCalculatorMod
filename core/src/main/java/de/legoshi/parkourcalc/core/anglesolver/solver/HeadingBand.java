@@ -37,9 +37,11 @@ public final class HeadingBand {
         double[] speed = new double[n];
         boolean[] moving = new boolean[n];
         for (int t = 0; t < n; t++) {
-            double dx = path.posX[t + 1] - path.posX[t];
-            double dz = path.posZ[t + 1] - path.posZ[t];
-            speed[t] = StrictMath.hypot(dx, dz);
+            int loTick = Math.max(0, t - 1);
+            int hiTick = Math.min(n, t + 2);
+            double dx = path.posX[hiTick] - path.posX[loTick];
+            double dz = path.posZ[hiTick] - path.posZ[loTick];
+            speed[t] = StrictMath.hypot(dx, dz) / (hiTick - loTick);
             if (speed[t] > MIN_SPEED) {
                 heading[t] = Angles.deg(StrictMath.atan2(-dx, dz));
                 moving[t] = true;

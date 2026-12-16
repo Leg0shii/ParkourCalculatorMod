@@ -91,11 +91,12 @@ public final class ClosedFormSolve {
 
     private static Result solvePatterned(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc, double feasTol,
                                          AtomicBoolean cancel, Config cfg, boolean[] zeroX, boolean[] zeroZ) {
-        FacingPrefold pre = FacingPrefold.analyze(spec.constraints, new JumpLinearModel(sc));
+        JumpLinearModel baseLin = new JumpLinearModel(sc);
+        FacingPrefold pre = FacingPrefold.analyze(spec.constraints, baseLin);
         if (pre == null) return null;
         JumpConstraintCompiler.Compiled compiled = JumpConstraintCompiler.compile(spec);
         for (int[] signs : crossSignCombos(spec.constraints)) {
-            Result rs = runLadder(exact, spec, sc, compiled, feasTol, cancel, cfg.margins, true, zeroX, zeroZ,
+            Result rs = runLadder(exact, spec, sc, baseLin, compiled, feasTol, cancel, cfg.margins, true, zeroX, zeroZ,
                     cfg, pre, signs);
             if (rs != null && rs.feasible) return rs;
             if (cancel.get()) break;
@@ -265,21 +266,21 @@ public final class ClosedFormSolve {
         JumpLinearModel linA = new JumpLinearModel(sc);
         FacingPrefold pre = FacingPrefold.analyze(spec.constraints, linA);
         if (pre == null) return null;
-        Result folded = solveWithPrefold(exact, spec, sc, feasTol, cancel, margins, ascending, cfg, pre);
+        Result folded = solveWithPrefold(exact, spec, sc, linA, feasTol, cancel, margins, ascending, cfg, pre);
         if (!scanOnMiss || (folded != null && folded.feasible) || cancel.get()) return folded;
         FacingPrefold.ChainScan scan = FacingPrefold.scannable(spec.constraints, linA);
         if (scan == null) return folded;
-        Result scanned = scanChain(exact, spec, sc, feasTol, cancel, margins, ascending, cfg, scan);
+        Result scanned = scanChain(exact, spec, sc, linA, feasTol, cancel, margins, ascending, cfg, scan);
         if (scanned == null) return folded;
         if (folded == null || scanned.feasible || scanned.violation < folded.violation) return scanned;
         return folded;
     }
 
-    private static Result scanChain(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc, double feasTol,
-                                    AtomicBoolean cancel, double[] margins, boolean ascending, Config cfg,
-                                    FacingPrefold.ChainScan scan) {
+    private static Result scanChain(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc, JumpLinearModel baseLin,
+                                    double feasTol, AtomicBoolean cancel, double[] margins, boolean ascending,
+                                    Config cfg, FacingPrefold.ChainScan scan) {
         long t0 = SolveClock.nanoTime();
-        double[] thetas = candidateThetas(spec, new JumpLinearModel(sc), scan, null);
+        double[] thetas = candidateThetas(spec, baseLin, scan, null);
         if (thetas == null) {
             if (SolverTrace.on()) SolverTrace.log("CF", "chain scan trivially infeasible");
             return null;
@@ -291,7 +292,7 @@ public final class ClosedFormSolve {
         Result bestInfeas = null;
         for (double th : thetas) {
             if (cancel.get()) break;
-            Result r = solveWithPrefold(exact, spec, sc, feasTol, cancel, margins, ascending, cfg, scan.at(th));
+            Result r = solveWithPrefold(exact, spec, sc, baseLin, feasTol, cancel, margins, ascending, cfg, scan.at(th));
             if (r == null) continue;
             if (!r.feasible) {
                 if (bestInfeas == null || r.violation < bestInfeas.violation) bestInfeas = r;
@@ -310,7 +311,7 @@ public final class ClosedFormSolve {
                 for (int i = -9; i <= 9 && !cancel.get(); i++) {
                     if (i == 0) continue;
                     double th = center + i * step;
-                    Result r = solveWithPrefold(exact, spec, sc, feasTol, cancel, margins, ascending, cfg, scan.at(th));
+                    Result r = solveWithPrefold(exact, spec, sc, baseLin, feasTol, cancel, margins, ascending, cfg, scan.at(th));
                     if (r == null || !r.feasible) continue;
                     double score = scanScore(exact, spec, sc, r.yaws);
                     if (max ? score > bestScore : score < bestScore) {
@@ -445,9 +446,9 @@ public final class ClosedFormSolve {
         }
     }
 
-    private static Result solveWithPrefold(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc, double feasTol,
-                                           AtomicBoolean cancel, double[] margins, boolean ascending, Config cfg,
-                                           FacingPrefold pre) {
+    private static Result solveWithPrefold(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc,
+                                           JumpLinearModel baseLin, double feasTol, AtomicBoolean cancel,
+                                           double[] margins, boolean ascending, Config cfg, FacingPrefold pre) {
         long t0 = SolveClock.nanoTime();
         JumpConstraintCompiler.Compiled compiled = JumpConstraintCompiler.compile(spec);
 
@@ -463,7 +464,7 @@ public final class ClosedFormSolve {
             }
             Result r = null;
             for (int[] signs : crossSignCombos(spec.constraints)) {
-                Result rs = runLadder(exact, spec, sc, compiled, feasTol, cancel, margins, ascending, zeroX, zeroZ, cfg, pre, signs);
+                Result rs = runLadder(exact, spec, sc, baseLin, compiled, feasTol, cancel, margins, ascending, zeroX, zeroZ, cfg, pre, signs);
                 if (rs != null && (r == null || rs.feasible || rs.violation < r.violation)) r = rs;
                 if ((r != null && r.feasible) || cancel.get()) break;
             }
@@ -481,7 +482,7 @@ public final class ClosedFormSolve {
 
             boolean[] nzx = new boolean[n];
             boolean[] nzz = new boolean[n];
-            new JumpLinearModel(sc).zeroingPattern(r.yaws, exact.inertiaThreshold(), exact.perAxisInertia(), nzx, nzz);
+            baseLin.zeroingPattern(r.yaws, exact.inertiaThreshold(), exact.perAxisInertia(), nzx, nzz);
             if (!patternEffective(sc, nzx, nzz)) {
                 if (SolverTrace.on()) SolverTrace.log("CF", "pass=%d pattern %s ineffective, stop", pass, SolverTrace.patternLabel(nzx, nzz));
                 break;
@@ -530,10 +531,10 @@ public final class ClosedFormSolve {
     }
 
     private static Result runLadder(ExactJumpModel exact, JumpSpec spec, JumpPhysicsInputs sc,
-                                    JumpConstraintCompiler.Compiled compiled, double feasTol, AtomicBoolean cancel,
-                                    double[] margins, boolean ascending, boolean[] zeroX, boolean[] zeroZ,
-                                    Config cfg, FacingPrefold pre, int[] crossSigns) {
-        JumpLinearModel lin = new JumpLinearModel(sc, zeroX, zeroZ);
+                                    JumpLinearModel baseLin, JumpConstraintCompiler.Compiled compiled,
+                                    double feasTol, AtomicBoolean cancel, double[] margins, boolean ascending,
+                                    boolean[] zeroX, boolean[] zeroZ, Config cfg, FacingPrefold pre, int[] crossSigns) {
+        JumpLinearModel lin = (zeroX == null && zeroZ == null) ? baseLin : baseLin.withPattern(zeroX, zeroZ);
         double[] cx = new double[lin.n];
         double[] cz = new double[lin.n];
         lin.objectiveVectors(spec.objective, cx, cz);

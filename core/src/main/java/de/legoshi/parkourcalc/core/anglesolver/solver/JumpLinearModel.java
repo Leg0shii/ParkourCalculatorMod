@@ -187,6 +187,48 @@ public final class JumpLinearModel {
         }
     }
 
+    private JumpLinearModel(JumpLinearModel base, boolean[] zeroX, boolean[] zeroZ) {
+        this.floatFriction = base.floatFriction;
+        this.sc = base.sc;
+        this.n = base.n;
+        this.pConst = base.pConst;
+        this.qConst = base.qConst;
+        this.fwd = base.fwd;
+        this.boost = base.boost;
+        this.mMag = base.mMag;
+        this.baseArg = base.baseArg;
+        this.f4 = base.f4;
+        this.fPre = base.fPre;
+        this.sPre = base.sPre;
+        this.logPre = base.logPre;
+        this.tailSum = base.tailSum;
+        this.dmgTicks = base.dmgTicks;
+        this.dmgCut = base.dmgCut;
+        this.fsPre = base.fsPre;
+        this.packetConst = base.packetConst;
+        this.boostFrom = base.boostFrom;
+        this.boostGain = base.boostGain;
+        this.zero = new boolean[2][];
+        this.zero[0] = zeroX;
+        this.zero[1] = zeroZ;
+        this.zNext = new int[2][];
+        this.zFirst = new int[]{n + 1, n + 1};
+        for (int a = 0; a < 2; a++) {
+            int[] nx = new int[n];
+            int next = n + 1;
+            for (int t = n - 1; t >= 0; t--) {
+                nx[t] = next;
+                if (zero[a] != null && zero[a][t]) next = t;
+            }
+            zNext[a] = nx;
+            zFirst[a] = next;
+        }
+    }
+
+    public JumpLinearModel withPattern(boolean[] zeroX, boolean[] zeroZ) {
+        return new JumpLinearModel(this, zeroX, zeroZ);
+    }
+
     private int zeroAtOrAfter(int axis, int t) {
         if (t >= n) return n + 1;
         return zero[axis] != null && zero[axis][t] ? t : zNext[axis][t];
@@ -331,6 +373,95 @@ public final class JumpLinearModel {
             double phi = baseArg[t] + yawsDeg[t] * RAD;
             ux[t] = mMag[t] * StrictMath.cos(phi);
             uz[t] = mMag[t] * StrictMath.sin(phi);
+        }
+    }
+
+    private static final double TWO_OVER_PI = 2.0 / Math.PI;
+    private static final double PIO2_HI = 1.57079632673412561417e+00;
+    private static final double PIO2_LO = 6.07710050650619224932e-11;
+
+    void inputVectorsFast(double[] gfDeg, double[] ux, double[] uz) {
+        for (int t = 0; t < n; t++) {
+            double x = gfDeg[t] * RAD;
+            long q = Math.round(x * TWO_OVER_PI);
+            double r = (x - q * PIO2_HI) - q * PIO2_LO;
+            double r2 = r * r;
+            double sr = r * (1.0 + r2 * (-1.66666666666666324348e-01
+                    + r2 * (8.33333333332248946124e-03
+                    + r2 * (-1.98412698298579493134e-04
+                    + r2 * (2.75573137070700676789e-06
+                    + r2 * (-2.50507602534068634195e-08
+                    + r2 * 1.58969099521155010221e-10))))));
+            double cr = 1.0 + r2 * (-0.5
+                    + r2 * (4.16666666666666019037e-02
+                    + r2 * (-1.38888888888741095749e-03
+                    + r2 * (2.48015872894767294178e-05
+                    + r2 * (-2.75573143513906633035e-07
+                    + r2 * (2.08757232129817482790e-09
+                    + r2 * (-1.13596475577881948265e-11)))))));
+            double s;
+            double c;
+            int quad = (int) (q & 3L);
+            if (quad == 0) {
+                s = sr;
+                c = cr;
+            } else if (quad == 1) {
+                s = cr;
+                c = -sr;
+            } else if (quad == 2) {
+                s = -sr;
+                c = -cr;
+            } else {
+                s = -cr;
+                c = sr;
+            }
+            double p = pConst[t];
+            double qc = qConst[t];
+            ux[t] = qc * c - p * s;
+            uz[t] = p * c + qc * s;
+        }
+    }
+
+    void inputVectorsFast(double[] gfDeg, int[] ticks, int count, double[] ux, double[] uz) {
+        for (int k = 0; k < count; k++) {
+            int t = ticks[k];
+            double x = gfDeg[t] * RAD;
+            long q = Math.round(x * TWO_OVER_PI);
+            double r = (x - q * PIO2_HI) - q * PIO2_LO;
+            double r2 = r * r;
+            double sr = r * (1.0 + r2 * (-1.66666666666666324348e-01
+                    + r2 * (8.33333333332248946124e-03
+                    + r2 * (-1.98412698298579493134e-04
+                    + r2 * (2.75573137070700676789e-06
+                    + r2 * (-2.50507602534068634195e-08
+                    + r2 * 1.58969099521155010221e-10))))));
+            double cr = 1.0 + r2 * (-0.5
+                    + r2 * (4.16666666666666019037e-02
+                    + r2 * (-1.38888888888741095749e-03
+                    + r2 * (2.48015872894767294178e-05
+                    + r2 * (-2.75573143513906633035e-07
+                    + r2 * (2.08757232129817482790e-09
+                    + r2 * (-1.13596475577881948265e-11)))))));
+            double s;
+            double c;
+            int quad = (int) (q & 3L);
+            if (quad == 0) {
+                s = sr;
+                c = cr;
+            } else if (quad == 1) {
+                s = cr;
+                c = -sr;
+            } else if (quad == 2) {
+                s = -sr;
+                c = -cr;
+            } else {
+                s = -cr;
+                c = sr;
+            }
+            double p = pConst[t];
+            double qc = qConst[t];
+            ux[t] = qc * c - p * s;
+            uz[t] = p * c + qc * s;
         }
     }
 
