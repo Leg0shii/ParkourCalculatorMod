@@ -182,19 +182,27 @@ public final class DeWiggle {
             return new BandFactor(free, inv0, l1, l2);
         }
 
-        void solveForward(double[] rhs, double[] out) {
+        void solveForward(double[] rhs, int rhsLen, double[] out) {
             int f = inv0.length;
             if (f == 0) return;
-            double y0 = rhs[0] * inv0[0];
+            double y0 = (0 < rhsLen ? rhs[0] : 0.0) * inv0[0];
             out[0] = y0;
             if (f == 1) return;
-            double y1 = (rhs[1] - l1[0] * y0) * inv0[1];
+            double y1 = ((1 < rhsLen ? rhs[1] : 0.0) - l1[0] * y0) * inv0[1];
             out[1] = y1;
             double[] l1a = l1;
             double[] l2a = l2;
             double[] inv = inv0;
-            for (int i = 2; i < f; i++) {
+            int lim = rhsLen < f ? rhsLen : f;
+            int i = 2;
+            for (; i < lim; i++) {
                 double yi = (rhs[i] - l1a[i - 1] * y1 - l2a[i - 2] * y0) * inv[i];
+                out[i] = yi;
+                y0 = y1;
+                y1 = yi;
+            }
+            for (; i < f; i++) {
+                double yi = (-l1a[i - 1] * y1 - l2a[i - 2] * y0) * inv[i];
                 out[i] = yi;
                 y0 = y1;
                 y1 = yi;
@@ -566,8 +574,9 @@ public final class DeWiggle {
                 wallTicks[i] = c.t1;
             }
         }
-        double inertiaThr = model instanceof ExactJumpModel ? ((ExactJumpModel) model).inertiaThreshold() : 0.0;
-        boolean perAxisInertia = model instanceof ExactJumpModel && ((ExactJumpModel) model).perAxisInertia();
+        ExactJumpModel exactModel = model instanceof ExactJumpModel ? (ExactJumpModel) model : null;
+        double inertiaThr = exactModel != null ? exactModel.inertiaThreshold() : 0.0;
+        boolean perAxisInertia = exactModel != null && exactModel.perAxisInertia();
         boolean[] zx = ws.zx;
         boolean[] zz = ws.zz;
         boolean[] localZx = null;
@@ -644,13 +653,7 @@ public final class DeWiggle {
 
             int activeNf = nf;
             while (activeNf > 0 && free[activeNf - 1] >= maxTick) activeNf--;
-            for (int x = 0; x < activeNf; x++) {
-                int t = free[x];
-                double phi = baseLin.baseArg(t) + curGf[t] * rad;
-                double mag = baseLin.mMag(t);
-                ux[t] = mag * StrictMath.cos(phi);
-                uz[t] = mag * StrictMath.sin(phi);
-            }
+            baseLin.inputVectorsFast(curGf, free, activeNf, ux, uz);
 
             for (int a = 0; a < m; a++) {
                 int idx = activeIdx[a];
@@ -690,20 +693,45 @@ public final class DeWiggle {
                         jRow[x] = -wc[t] * ux[t] * rad;
                     }
                 }
-                for (int x = wLim; x < nf; x++) jRow[x] = 0.0;
                 double[] za = z[a];
                 if (za == null || za.length < nf) {
                     za = new double[ws.nCap];
                     z[a] = za;
                 }
-                factor.solveForward(jRow, za);
+                factor.solveForward(jRow, wLim, za);
             }
 
             double scale = 0.0;
             for (int a = 0; a < m; a++) {
                 double[] za = z[a];
                 int aOff = a * m;
-                for (int b = 0; b <= a; b++) {
+                int b = 0;
+                for (; b + 3 <= a; b += 4) {
+                    double[] zb0 = z[b];
+                    double[] zb1 = z[b + 1];
+                    double[] zb2 = z[b + 2];
+                    double[] zb3 = z[b + 3];
+                    double s0 = 0.0;
+                    double s1 = 0.0;
+                    double s2 = 0.0;
+                    double s3 = 0.0;
+                    for (int x = 0; x < nf; x++) {
+                        double v = za[x];
+                        s0 += v * zb0[x];
+                        s1 += v * zb1[x];
+                        s2 += v * zb2[x];
+                        s3 += v * zb3[x];
+                    }
+                    jjt[aOff + b] = s0;
+                    jjt[b * m + a] = s0;
+                    jjt[aOff + b + 1] = s1;
+                    jjt[(b + 1) * m + a] = s1;
+                    jjt[aOff + b + 2] = s2;
+                    jjt[(b + 2) * m + a] = s2;
+                    jjt[aOff + b + 3] = s3;
+                    jjt[(b + 3) * m + a] = s3;
+                }
+                for (; b <= a; b++) {
                     double[] zb = z[b];
                     double s = 0.0;
                     for (int x = 0; x < nf; x++) s += za[x] * zb[x];

@@ -55,12 +55,14 @@ final class SmoothFaceRecovery {
     }
 
     private static double[] tryStep(ExactJumpModel exact, JumpPhysicsInputs sc, JumpConstraintCompiler.Compiled compiled,
-                                    Rows R, double[] y, double anchor, Step st, TurnShape cur, Config cfg) {
+                                    Rows R, double[] y, double anchor, Step st, TurnShape cur, Config cfg,
+                                    AtomicBoolean cancel) {
+        if (cancel != null && cancel.get()) return null;
         int n = y.length;
         double[] c = y.clone();
         for (int t = 0; t < n; t++) c[t] += st.frac * st.pdir[t];
         holdFrozen(c, y, cfg.frozen);
-        if (!restoreExact(R, exact, sc, compiled, c, cfg.restoreMargin, cfg.frozen, cfg)) return null;
+        if (!restoreExact(R, exact, sc, compiled, c, cfg.restoreMargin, cfg.frozen, cfg, cancel)) return null;
         return TurnShape.of(anchor, c).betterThan(cur) ? c : null;
     }
 
@@ -71,17 +73,29 @@ final class SmoothFaceRecovery {
         for (int from = 0; from < steps.size(); from += par) {
             if (cancel.get() || expired(cfg)) return null;
             int to = Math.min(steps.size(), from + par);
-            if (par == 1 || to - from == 1) {
+            int batch = to - from;
+            if (par == 1 || batch == 1) {
                 for (int i = from; i < to; i++) {
-                    double[] c = tryStep(exact, sc, compiled, R, y, anchor, steps.get(i), cur, cfg);
+                    double[] c = tryStep(exact, sc, compiled, R, y, anchor, steps.get(i), cur, cfg, cancel);
                     if (c != null) return c;
                 }
                 continue;
             }
-            List<Future<double[]>> futures = new ArrayList<Future<double[]>>();
-            for (int i = from; i < to; i++) {
-                final Step st = steps.get(i);
-                futures.add(cfg.pool.submit(() -> tryStep(exact, sc, compiled, R, y, anchor, st, cur, cfg)));
+            AtomicBoolean[] taskCancel = new AtomicBoolean[batch];
+            for (int k = 0; k < batch; k++) taskCancel[k] = new AtomicBoolean(false);
+            List<Future<double[]>> futures = new ArrayList<Future<double[]>>(batch);
+            for (int k = 0; k < batch; k++) {
+                final int idx = k;
+                final Step st = steps.get(from + k);
+                final AtomicBoolean tc = taskCancel[k];
+                futures.add(cfg.pool.submit(() -> {
+                    if (cancel.get() || tc.get()) return null;
+                    double[] c = tryStep(exact, sc, compiled, R, y, anchor, st, cur, cfg, tc);
+                    if (c != null) {
+                        for (int j = idx + 1; j < batch; j++) taskCancel[j].set(true);
+                    }
+                    return c;
+                }));
             }
             double[] found = null;
             for (Future<double[]> f : futures) {
@@ -374,6 +388,9 @@ final class SmoothFaceRecovery {
         }
     }
 
+    private static final int[] FACE_GROWS = {0, 1, 2, 3, 5, 8, 12, 16};
+    private static final double MIN_STEP_DEG = 5.0e-3;
+
     private static void faceWalk(ExactJumpModel exact, JumpPhysicsInputs sc, JumpSpec spec,
                                  JumpConstraintCompiler.Compiled compiled, JumpLinearModel baseLin, RowsCache cache,
                                  double[] y, double anchor, Config cfg, AtomicBoolean cancel) {
@@ -413,7 +430,7 @@ final class SmoothFaceRecovery {
             List<Step> steps = new ArrayList<Step>();
             int prevLo = -1;
             int prevHi = -1;
-            for (int grow = 0; grow <= 16; grow++) {
+            for (int grow : FACE_GROWS) {
                 int lo = Math.max(0, pick[0] - grow);
                 int hi = Math.min(n - 1, pick[1] + grow);
                 if (lo == prevLo && hi == prevHi) break;
@@ -425,7 +442,10 @@ final class SmoothFaceRecovery {
                 double pn = 0.0;
                 for (double v : pdir) pn = Math.max(pn, Math.abs(v));
                 if (pn < 1.0e-12) continue;
-                for (double frac = 1.0; frac >= 1.0 / 64.0; frac *= 0.5) steps.add(new Step(pdir, frac));
+                for (double frac = 1.0; frac >= 1.0 / 64.0; frac *= 0.5) {
+                    if (frac < 1.0 && frac * pn < MIN_STEP_DEG) break;
+                    steps.add(new Step(pdir, frac));
+                }
             }
             double[] c = firstBetter(exact, sc, compiled, R, y, anchor, steps, cur, cfg, cancel);
             if (c == null) {
@@ -440,10 +460,10 @@ final class SmoothFaceRecovery {
 
     private static boolean restoreExact(Rows R, ExactJumpModel exact, JumpPhysicsInputs sc,
                                         JumpConstraintCompiler.Compiled comp, double[] y, double margin,
-                                        boolean[] frozen, Config cfg) {
+                                        boolean[] frozen, Config cfg, AtomicBoolean cancel) {
         if (cfg != null && cfg.repairRows != null && (cfg.repairPrep == null || cfg.repairPrep.fullFactor != null)) {
             double[] r = DeWiggle.repair(exact, sc, comp, cfg.repairSpec, cfg.repairRows, cfg.repairPrep, y, -1, -1,
-                    cfg.repairHeld, null);
+                    cfg.repairHeld, cancel);
             if (r != null) {
                 System.arraycopy(r, 0, y, 0, y.length);
                 return true;
@@ -516,12 +536,7 @@ final class SmoothFaceRecovery {
             double[] ux = new double[n];
             double[] uz = new double[n];
             JumpLinearModel lin = R.lin;
-            for (int t = 0; t < n; t++) {
-                double phi = lin.baseArg(t) + gf[t] * RAD;
-                double mag = lin.mMag(t);
-                ux[t] = mag * StrictMath.cos(phi);
-                uz[t] = mag * StrictMath.sin(phi);
-            }
+            lin.inputVectorsFast(gf, ux, uz);
             List<Row> act = new ArrayList<Row>();
             for (Row r : R.rows) {
                 double v = rowValue(r, gf, ux, uz) - r.nb;

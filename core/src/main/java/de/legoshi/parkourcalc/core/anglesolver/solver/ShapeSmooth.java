@@ -345,6 +345,14 @@ public final class ShapeSmooth {
         double[] uz = new double[n];
         double[] iterUx = new double[n];
         double[] iterUz = new double[n];
+        double[][] iterRowPool = new double[rows.size() * 2][free.length];
+        double[][] repairRowPool = new double[rows.size() * 2][free.length];
+        double[] iterResBuf = new double[rows.size()];
+        double[] repairResBuf = new double[rows.size()];
+        List<double[]> baseA = new ArrayList<>(rows.size() * 2);
+        List<Double> baseB = new ArrayList<>(rows.size() * 2);
+        List<double[]> repairA = new ArrayList<>(rows.size() * 2);
+        List<Double> repairB = new ArrayList<>(rows.size() * 2);
         ForwardPath repairPath = allocPath();
         ForwardPath repairTryPath = allocPath();
         WallCache cache = new WallCache();
@@ -363,15 +371,15 @@ public final class ShapeSmooth {
             if (hasGuards && cache.thr > 0.0) {
                 hasGuards = pruneGuards(p, cache.thr, cache.perAxis, guardX, guardZ);
             }
-            double[] r = residuals(p);
+            residualsInto(p, iterResBuf);
             cache.resolve(p);
             System.arraycopy(cache.zx, 0, curZx, 0, n);
             System.arraycopy(cache.zz, 0, curZz, 0, n);
             JumpLinearModel iterLin = cache.curLin;
             double[][] iterCoefs = cache.curCoefs;
-            List<double[]> baseA = new ArrayList<>();
-            List<Double> baseB = new ArrayList<>();
-            buildWallRows(curGf, r, iterLin, iterCoefs, baseA, baseB, false, iterUx, iterUz);
+            baseA.clear();
+            baseB.clear();
+            buildWallRows(curGf, iterResBuf, iterLin, iterCoefs, iterRowPool, baseA, baseB, false, iterUx, iterUz);
             for (int i = 0; i < free.length; i++) {
                 Arrays.fill(h[i], 0.0);
                 g[i] = 0.0;
@@ -427,8 +435,8 @@ public final class ShapeSmooth {
                     alpha *= LINE_SHRINK;
                     ForwardPath[] outPath = new ForwardPath[1];
                     cand = repair(cand, repairFactor, REPAIR_ROUNDS, REPAIR_SHRINK, zero, wrappedBuf, gfBuf, ux, uz,
-                            nextBuf, repairPath, repairTryPath, outPath, cache, hasGuards ? guardX : null,
-                            hasGuards ? guardZ : null, rawCandPath);
+                            nextBuf, repairRowPool, repairResBuf, repairA, repairB, repairPath, repairTryPath, outPath,
+                            cache, hasGuards ? guardX : null, hasGuards ? guardZ : null, rawCandPath);
                     if (cand == null) {
                         if (rawCandPath != null) {
                             extractZeroing(rawCandPath, n, cache.thr, cache.perAxis, rawZx, rawZz);
@@ -556,7 +564,8 @@ public final class ShapeSmooth {
         assemble(u, w, band, h, g);
         double[] out = repair(u, BandQp.factor(h, REPAIR_DAMPING), RESTORE_ROUNDS, RESTORE_SHRINK,
                 new double[free.length], wrappedBuf, gfBuf, new double[n], new double[n], new double[n],
-                p, allocPath(), null, new WallCache(), null, null, null);
+                new double[rows.size() * 2][free.length], new double[rows.size()], new ArrayList<>(rows.size() * 2),
+                new ArrayList<>(rows.size() * 2), p, allocPath(), null, new WallCache(), null, null, null);
         return out == null ? null : Angles.wrapAll(out);
     }
 
@@ -596,13 +605,17 @@ public final class ShapeSmooth {
         }
         BandQp.Factor factor = BandQp.factor(h, 0.0);
         double[] zero = new double[groups];
+        double[][] rowPool = new double[rows.size() * 2][free.length];
+        double[] resBuf = new double[rows.size()];
+        List<double[]> a = new ArrayList<>(rows.size() * 2);
+        List<Double> b = new ArrayList<>(rows.size() * 2);
         WallCache cache = new WallCache();
         for (int round = 0; round < RESTORE_ROUNDS && viol > 0.0; round++) {
-            double[] r = residuals(curPath);
+            residualsInto(curPath, resBuf);
             cache.resolve(curPath);
-            List<double[]> a = new ArrayList<>();
-            List<Double> b = new ArrayList<>();
-            buildWallRows(gfBuf, r, cache.curLin, cache.curCoefs, a, b, true, ux, uz);
+            a.clear();
+            b.clear();
+            buildWallRows(gfBuf, resBuf, cache.curLin, cache.curCoefs, rowPool, a, b, true, ux, uz);
             List<double[]> reduced = new ArrayList<>();
             List<Double> bounds = new ArrayList<>();
             for (int i = 0; i < a.size(); i++) {
@@ -657,6 +670,7 @@ public final class ShapeSmooth {
 
     private double[] repair(double[] candidate, BandQp.Factor factor, int rounds, double shrink, double[] zero,
                             double[] wrappedBuf, double[] gfBuf, double[] ux, double[] uz, double[] nextBuf,
+                            double[][] rowPool, double[] resBuf, List<double[]> a, List<Double> b,
                             ForwardPath curPath, ForwardPath tryPath, ForwardPath[] pathOut, WallCache cache,
                             boolean[] guardX, boolean[] guardZ, ForwardPath rawOut) {
         double[] cand = candidate;
@@ -666,11 +680,11 @@ public final class ShapeSmooth {
             System.arraycopy(curPath.velZ, 0, rawOut.velZ, 0, n);
         }
         for (int round = 0; round < rounds && viol > 0.0; round++) {
-            double[] r = residuals(curPath);
+            residualsInto(curPath, resBuf);
             cache.resolve(curPath);
-            List<double[]> a = new ArrayList<>();
-            List<Double> b = new ArrayList<>();
-            buildWallRows(gfBuf, r, cache.curLin, cache.curCoefs, a, b, true, ux, uz);
+            a.clear();
+            b.clear();
+            buildWallRows(gfBuf, resBuf, cache.curLin, cache.curCoefs, rowPool, a, b, true, ux, uz);
             if (guardX != null) {
                 addCliffGuardRows(cache.curLin, curPath, cache.zx, cache.zz, guardX, guardZ, ux, uz, a, b);
             }
@@ -706,16 +720,10 @@ public final class ShapeSmooth {
     }
 
     private void buildWallRows(double[] gfBuf, double[] r, JumpLinearModel activeLin,
-                               double[][] activeCoefs, List<double[]> a, List<Double> b, boolean push,
-                               double[] ux, double[] uz) {
+                               double[][] activeCoefs, double[][] rowPool, List<double[]> a, List<Double> b,
+                               boolean push, double[] ux, double[] uz) {
         int nf = free.length;
-        for (int k = 0; k < nf; k++) {
-            int t = free[k];
-            double phi = activeLin.baseArg(t) + Angles.rad(gfBuf[t]);
-            double mag = activeLin.mMag(t);
-            ux[t] = mag * StrictMath.cos(phi);
-            uz[t] = mag * StrictMath.sin(phi);
-        }
+        activeLin.inputVectorsFast(gfBuf, free, nf, ux, uz);
         double radPerDeg = Angles.rad(1.0);
         int m = rows.size();
         for (int i = 0; i < m; i++) {
@@ -727,7 +735,7 @@ public final class ShapeSmooth {
             if (wc == null) {
                 continue;
             }
-            double[] row = new double[nf];
+            double[] row = rowPool[i << 1];
             double mul = -wallSign[i] * radPerDeg;
             boolean any = false;
             if (wallAxis[i] == 0) {
@@ -751,7 +759,7 @@ public final class ShapeSmooth {
             if (wallEq[i]) {
                 a.add(row);
                 b.add(-r[i]);
-                double[] neg = new double[nf];
+                double[] neg = rowPool[(i << 1) + 1];
                 for (int k = 0; k < lim; k++) {
                     neg[k] = -row[k];
                 }
@@ -880,14 +888,12 @@ public final class ShapeSmooth {
         return v;
     }
 
-    private double[] residuals(ForwardPath p) {
-        double[] out = new double[rows.size()];
+    private void residualsInto(ForwardPath p, double[] out) {
         for (int i = 0; i < out.length; i++) {
             JumpConstraint c = rows.get(i);
             double got = value(p, c);
             out[i] = c.cmp == JumpConstraint.Cmp.LE ? c.rhs - got : got - c.rhs;
         }
-        return out;
     }
 
     private static double psi(double v, Norm norm) {
