@@ -16,7 +16,9 @@ public final class ImGuiNativeCache {
     private static final String PROP_PATH = "imgui.library.path";
     private static final String PROP_NAME = "imgui.library.name";
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
+    private static final AtomicBoolean CANCEL_WARMUP = new AtomicBoolean(false);
     private static final CountDownLatch READY = new CountDownLatch(1);
+    private static final CountDownLatch WARMUP_DONE = new CountDownLatch(1);
 
     private ImGuiNativeCache() {
     }
@@ -39,8 +41,11 @@ public final class ImGuiNativeCache {
                         } catch (Throwable ignored) {
                         }
                     }
+                    ImGuiWarmup.run(CANCEL_WARMUP);
                 } catch (Throwable ignored) {
                     READY.countDown();
+                } finally {
+                    WARMUP_DONE.countDown();
                 }
             }
         }, "pkc-imgui-native");
@@ -51,8 +56,10 @@ public final class ImGuiNativeCache {
 
     public static void awaitPrepared() {
         if (!STARTED.get()) return;
+        CANCEL_WARMUP.set(true);
         try {
             READY.await();
+            WARMUP_DONE.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

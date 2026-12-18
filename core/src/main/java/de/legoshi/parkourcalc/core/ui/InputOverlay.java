@@ -128,6 +128,30 @@ public final class InputOverlay {
     private static final String MENU_UNLOCK_PITCH = "Unlock pitch value";
 
     private static final String YAW_FORMAT_DISPLAY = "% 12.6f";
+    private final StringBuilder angleFmtBuf = new StringBuilder(16);
+
+    private String formatAngle6(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v) || Math.abs(v) >= 1.0e7f) {
+            return String.format(Locale.ROOT, YAW_FORMAT_DISPLAY, v);
+        }
+        boolean neg = Float.floatToRawIntBits(v) < 0;
+        long scaled = Math.round(Math.abs((double) v) * 1_000_000.0);
+        long whole = scaled / 1_000_000L;
+        long frac = scaled - whole * 1_000_000L;
+        StringBuilder sb = angleFmtBuf;
+        sb.setLength(0);
+        sb.append(neg ? '-' : ' ');
+        sb.append(whole);
+        sb.append('.');
+        for (int div = 100_000; div >= 1; div /= 10) {
+            sb.append((char) ('0' + (frac / div) % 10));
+        }
+        int pad = 12 - sb.length();
+        if (pad > 0) {
+            for (int p = 0; p < pad; p++) sb.insert(0, ' ');
+        }
+        return sb.toString();
+    }
 
     private static final String DRAG_DROP_TYPE = "INPUT_ROW";
 
@@ -1380,7 +1404,7 @@ public final class InputOverlay {
         if (yaw == null) {
             yawInput.set("");
         } else {
-            yawInput.set(String.format(Locale.ROOT, YAW_FORMAT_DISPLAY, yaw));
+            yawInput.set(formatAngle6(yaw));
         }
 
         boolean selectedRow = selection.isSelected(rowIndex + 1);
@@ -1447,7 +1471,7 @@ public final class InputOverlay {
         if (pitch == null) {
             pitchInput.set("");
         } else {
-            pitchInput.set(String.format(Locale.ROOT, PITCH_FORMAT_DISPLAY, pitch));
+            pitchInput.set(formatAngle6(pitch));
         }
 
         boolean selectedRow = selection.isSelected(rowIndex + 1);
