@@ -21,11 +21,12 @@ public final class ReplayLockstep {
 
     private static final long PING_ID_BASE = 0x504B4C4B00000000L;
     private static final long WAIT_TIMEOUT_NANOS = 2_000_000_000L;
-    private static final long BUSY_SPIN_NANOS = 400_000L;
-    private static final long PARK_NANOS = 50_000L;
+    private static final long BUSY_SPIN_NANOS = 50_000L;
+    private static final long PARK_NANOS = 1_000_000L;
     private static final long GATE_HORIZON_NANOS = 50_000_000L;
 
     private static volatile MinecraftServer engagedServer;
+    private static volatile Thread clientWaiter;
     private static volatile boolean startArmed;
     private static volatile long startHopTarget;
     private static long pendingTarget = -1L;
@@ -55,8 +56,14 @@ public final class ReplayLockstep {
         startArmed = false;
     }
 
+    private static void wakeClient() {
+        Thread t = clientWaiter;
+        if (t != null) LockSupport.unpark(t);
+    }
+
     public static void onRestartHopComplete() {
         restartHopSerial.incrementAndGet();
+        wakeClient();
     }
 
     public static void disengage() {
@@ -64,6 +71,7 @@ public final class ReplayLockstep {
         startArmed = false;
         permits.set(0);
         pendingTarget = -1L;
+        wakeClient();
     }
 
     public static void serverGate(MinecraftServer server) {
@@ -93,6 +101,7 @@ public final class ReplayLockstep {
     public static void onServerTickCompleted(MinecraftServer server) {
         if (engagedServer != server) return;
         completedTicks.incrementAndGet();
+        wakeClient();
     }
 
     public static void onWaitUntilNextTick(MinecraftServer server) {
@@ -105,6 +114,7 @@ public final class ReplayLockstep {
     public static boolean onPong(long id) {
         if (id < PING_ID_BASE) return false;
         lastPongId.accumulateAndGet(id, Math::max);
+        wakeClient();
         return true;
     }
 
@@ -168,14 +178,19 @@ public final class ReplayLockstep {
 
     private static boolean awaitRestartHop() {
         long start = System.nanoTime();
-        while (restartHopSerial.get() < startHopTarget) {
-            if (engagedServer == null) return false;
-            if (!spinPause(start)) {
-                abort("restart teleport wait timed out");
-                return false;
+        clientWaiter = Thread.currentThread();
+        try {
+            while (restartHopSerial.get() < startHopTarget) {
+                if (engagedServer == null) return false;
+                if (!spinPause(start)) {
+                    abort("restart teleport wait timed out");
+                    return false;
+                }
             }
+            return true;
+        } finally {
+            clientWaiter = null;
         }
-        return true;
     }
 
     private static boolean consumePermit() {
@@ -184,28 +199,38 @@ public final class ReplayLockstep {
 
     private static boolean awaitPong(ClientPacketListener connection) {
         long id = pingIds.incrementAndGet();
-        connection.send(new ServerboundPingRequestPacket(id));
-        long start = System.nanoTime();
-        while (lastPongId.get() < id) {
-            if (engagedServer == null) return false;
-            if (!spinPause(start)) {
-                abort("ping flush timed out");
-                return false;
+        clientWaiter = Thread.currentThread();
+        try {
+            connection.send(new ServerboundPingRequestPacket(id));
+            long start = System.nanoTime();
+            while (lastPongId.get() < id) {
+                if (engagedServer == null) return false;
+                if (!spinPause(start)) {
+                    abort("ping flush timed out");
+                    return false;
+                }
             }
+            return true;
+        } finally {
+            clientWaiter = null;
         }
-        return true;
     }
 
     private static boolean awaitCompletion(long target) {
         long start = System.nanoTime();
-        while (completedTicks.get() < target) {
-            if (engagedServer == null) return false;
-            if (!spinPause(start)) {
-                abort("server tick wait timed out");
-                return false;
+        clientWaiter = Thread.currentThread();
+        try {
+            while (completedTicks.get() < target) {
+                if (engagedServer == null) return false;
+                if (!spinPause(start)) {
+                    abort("server tick wait timed out");
+                    return false;
+                }
             }
+            return true;
+        } finally {
+            clientWaiter = null;
         }
-        return true;
     }
 
     private static boolean spinPause(long startNanos) {

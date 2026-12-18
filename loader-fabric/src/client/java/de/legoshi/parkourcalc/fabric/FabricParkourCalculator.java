@@ -238,7 +238,11 @@ public class FabricParkourCalculator implements ClientModInitializer {
             onWorldChange();
             announceBpkMod();
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(simulator::onServerStopping);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            ReplayLockstep.disengage();
+            de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
+            simulator.onServerStopping(server);
+        });
 
         LevelRenderEvents.COLLECT_SUBMITS.register(FabricParkourCalculator::onCollectSubmits);
         //?} else {
@@ -250,6 +254,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     private static boolean wasPlaybackRunning = false;
+    //? if >=26.1
+    private static net.minecraft.client.multiplayer.ClientLevel lastClientLevel;
 
     private static void announceBpkMod() {
         if (!de.legoshi.parkourcalc.fabric.sim.BpkModBridge.present()) return;
@@ -277,6 +283,14 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     public static void onStartTick() {
+        //? if >=26.1 {
+        net.minecraft.client.multiplayer.ClientLevel curLevel = Minecraft.getInstance().level;
+        if (curLevel != lastClientLevel) {
+            boolean hadLevel = lastClientLevel != null;
+            lastClientLevel = curLevel;
+            if (hadLevel) onWorldChange();
+        }
+        //?}
         ReplayLockstep.clientBarrierPreTick();
         manageInputLifecycle();
         application.tickPlayback();
@@ -319,11 +333,21 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     public static void onWorldChange() {
+        ReplayLockstep.disengage();
+        de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
         application.onWorldChange();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) mc.execute(worldRenderer::close);
+    }
+
+    public static void onClientClose() {
+        worldRenderer.close();
     }
 
     //? if <26.1 {
     /*public static void onServerStopping(MinecraftServer server) {
+        ReplayLockstep.disengage();
+        de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
         simulator.onServerStopping(server);
     }
     *///?}

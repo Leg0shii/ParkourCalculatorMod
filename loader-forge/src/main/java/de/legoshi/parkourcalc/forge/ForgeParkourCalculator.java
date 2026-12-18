@@ -123,6 +123,7 @@ public class ForgeParkourCalculator {
 
     @Mod.EventHandler
     public void onServerStopping(net.minecraftforge.fml.common.event.FMLServerStoppingEvent event) {
+        ReplayLockstep.disengage();
         simulator.onServerStopping(net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance());
     }
 
@@ -732,16 +733,31 @@ public class ForgeParkourCalculator {
         *///?}
     }
 
+    private void scheduleWorldRendererClose() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null) {
+            mc.addScheduledTask(new Runnable() {
+                @Override
+                public void run() {
+                    worldRenderer.close();
+                }
+            });
+        }
+    }
+
     @SubscribeEvent
     public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
         ReplayLockstep.disengage();
         application.onWorldChange();
+        scheduleWorldRendererClose();
     }
 
     @SubscribeEvent
     public void onClientConnect(FMLNetworkEvent.ClientConnectedToServerEvent event) {
+        ReplayLockstep.disengage();
         application.onWorldChange();
         announceBpkMod();
+        scheduleWorldRendererClose();
     }
 
     private void announceBpkMod() {
@@ -758,6 +774,18 @@ public class ForgeParkourCalculator {
         if (!rules.physicsVariant().equals(application.getPhysicsVariant())) {
             application.pushHudMessage("BPKMod config changed since launch: restart the game so the solver follows it");
         }
+    }
+
+    @SubscribeEvent
+    public void onWorldUnload(net.minecraftforge.event.world.WorldEvent.Unload event) {
+        //? if >=1.12 {
+        if (event.getWorld() == null || !event.getWorld().isRemote) return;
+        //?} else {
+        /*if (event.world == null || !event.world.isRemote) return;
+        *///?}
+        ReplayLockstep.disengage();
+        application.onWorldChange();
+        scheduleWorldRendererClose();
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

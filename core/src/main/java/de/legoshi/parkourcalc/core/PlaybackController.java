@@ -379,15 +379,15 @@ public final class PlaybackController {
         }
         InputRow motion = teleportTick ? TELEPORT_NOOP_ROW : row;
         pressedRow = motion;
-        for (InputRow.Key key : InputRow.Key.values()) {
+        for (InputRow.Key key : InputRow.Key.ALL) {
             if (key == InputRow.Key.CLOSE_INVENTORY) continue;
             bridge.setKey(key, motion.isKeyActive(key));
         }
         if (motion.isKeyActive(InputRow.Key.CLOSE_INVENTORY)) {
             bridge.closeInventory();
         }
-        int[] effectLevels = row.getEffectLevels();
-        if (!Arrays.equals(effectLevels, lastEffectLevels)) {
+        if (!row.effectsEqual(lastEffectLevels)) {
+            int[] effectLevels = row.getEffectLevels();
             bridge.applyEffects(effectLevels);
             lastEffectLevels = effectLevels;
         }

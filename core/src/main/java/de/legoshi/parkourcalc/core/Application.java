@@ -697,6 +697,11 @@ public final class Application {
     public void onWorldChange() {
         blockPlacing.reset();
         blockOverrideWorld.releaseAll();
+        playback.stop();
+        if (playbackBridge != null) playbackBridge.onWorldChange();
+        if (solverEngine != null) solverEngine.cancel();
+        if (noTurnSearch != null) noTurnSearch.cancel();
+        if (senseSearch != null) senseSearch.cancel();
         runner.invalidate();
         boxController.clearAll();
         inputData.clear();

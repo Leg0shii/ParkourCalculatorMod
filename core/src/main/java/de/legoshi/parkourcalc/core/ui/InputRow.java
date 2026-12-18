@@ -164,6 +164,10 @@ public class InputRow {
         return effectLevels.clone();
     }
 
+    public boolean effectsEqual(int[] other) {
+        return other != null && Arrays.equals(effectLevels, other);
+    }
+
     public boolean hasEffects() {
         for (int level : effectLevels) {
             if (level > 0) return true;
