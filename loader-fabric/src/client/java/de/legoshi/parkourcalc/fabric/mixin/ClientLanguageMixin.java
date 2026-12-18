@@ -13,6 +13,7 @@ public class ClientLanguageMixin {
 
     @Inject(method = "getOrDefault(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", at = @At("HEAD"), cancellable = true)
     private void pkc$overlayModTranslation(String key, String fallback, CallbackInfoReturnable<String> cir) {
+        if (key == null || !key.startsWith("key.")) return;
         String value = FabricLang.get(key);
         if (value != null) {
             cir.setReturnValue(value);
@@ -21,6 +22,7 @@ public class ClientLanguageMixin {
 
     @Inject(method = "has(Ljava/lang/String;)Z", at = @At("HEAD"), cancellable = true)
     private void pkc$overlayModHas(String key, CallbackInfoReturnable<Boolean> cir) {
+        if (key == null || !key.startsWith("key.")) return;
         if (FabricLang.get(key) != null) {
             cir.setReturnValue(true);
         }

@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.anglesolver.noturn.PoolScreenAccelerator;
 import de.legoshi.parkourcalc.gpu.OpenClPoolScreen;
 import de.legoshi.parkourcalc.core.PlaybackController;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
+import de.legoshi.parkourcalc.core.io.ImGuiNativeCache;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
 import de.legoshi.parkourcalc.forge.core.io.OsFilePicker;
 import de.legoshi.parkourcalc.forge.core.lwjgl2.Lwjgl2ImGuiHost;
@@ -139,6 +140,10 @@ public class ForgeParkourCalculator {
         application.setBlockPatcher(new de.legoshi.parkourcalc.forge.sim.ForgeBlockPatcher());
         application.getRecorder().setKeyCodes("lwjgl2");
         application.setBlockPicker(new ForgeBlockPicker());
+        ImGuiNativeCache.prepareAsync(
+                saveDir.resolve(".natives").resolve("imgui-1.86.12"),
+                ForgeParkourCalculator.class.getClassLoader()
+        );
         PoolScreenAccelerator.register(new OpenClPoolScreen.Factory());
         application.initSettingsStorage(configPath);
         blockCaptureEnabled = application.getSettings().experimentalBlockCapture;
@@ -417,11 +422,13 @@ public class ForgeParkourCalculator {
     public void onHudRender(RenderGameOverlayEvent.Post event) {
         //? if >=1.12 {
         if (event.getType() != RenderGameOverlayEvent.ElementType.TEXT) return;
+        int scaledWidth = event.getResolution().getScaledWidth();
         //?} else {
         /*if (event.type != RenderGameOverlayEvent.ElementType.TEXT) return;
+        int scaledWidth = event.resolution.getScaledWidth();
         *///?}
         String label = application.hudBadgeLabel();
-        if (label != null) hudRenderer.render(label, application.hudBadgeAlpha());
+        if (label != null) hudRenderer.render(label, application.hudBadgeAlpha(), scaledWidth);
     }
 
     @SubscribeEvent
@@ -756,7 +763,12 @@ public class ForgeParkourCalculator {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (!event.isCancelable()) return;
-        if (application.shouldSuppressLeftClick() || application.shouldSuppressRightClick()) {
+        //? if >=1.12 {
+        if (event.getWorld() == null || !event.getWorld().isRemote) return;
+        //?} else {
+        /*if (event.world == null || !event.world.isRemote) return;
+        *///?}
+        if (application.shouldSuppressAnyClick()) {
             event.setCanceled(true);
         }
     }

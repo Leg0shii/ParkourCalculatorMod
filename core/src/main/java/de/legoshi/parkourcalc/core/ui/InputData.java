@@ -57,10 +57,20 @@ public class InputData {
         rows.add(clampedIndex, row);
     }
 
+    public void insertRows(int index, List<InputRow> batch) {
+        if (batch == null || batch.isEmpty()) return;
+        int clampedIndex = Math.max(0, Math.min(index, rows.size()));
+        rows.addAll(clampedIndex, batch);
+    }
+
     public void addRows(int index, int count) {
+        if (count <= 0) return;
+        int clampedIndex = Math.max(0, Math.min(index, rows.size()));
+        List<InputRow> batch = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            addRowAt(index + i);
+            batch.add(new InputRow());
         }
+        rows.addAll(clampedIndex, batch);
     }
 
     public void removeRowAt(int index) {
@@ -70,10 +80,29 @@ public class InputData {
     }
 
     public void removeRows(List<Integer> indices) {
-        List<Integer> sorted = new ArrayList<>(indices);
-        sorted.sort(Collections.reverseOrder());
-        for (int index : sorted) {
-            removeRowAt(index);
+        if (indices == null || indices.isEmpty() || rows.isEmpty()) return;
+        int size = rows.size();
+        boolean[] drop = new boolean[size];
+        int removed = 0;
+        for (int i = 0; i < indices.size(); i++) {
+            int idx = indices.get(i);
+            if (idx >= 0 && idx < size && !drop[idx]) {
+                drop[idx] = true;
+                removed++;
+            }
         }
+        if (removed == 0) return;
+        if (removed == size) {
+            rows.clear();
+            return;
+        }
+        int write = 0;
+        for (int read = 0; read < size; read++) {
+            if (!drop[read]) {
+                if (write != read) rows.set(write, rows.get(read));
+                write++;
+            }
+        }
+        rows.subList(write, size).clear();
     }
 }

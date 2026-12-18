@@ -162,6 +162,7 @@ public final class TurnProfileController {
     });
     private final Set<TurnAttempt> deepQueue = java.util.Collections.newSetFromMap(new ConcurrentHashMap<TurnAttempt, Boolean>());
     private final Set<TurnAttempt> deepDone = java.util.Collections.newSetFromMap(new ConcurrentHashMap<TurnAttempt, Boolean>());
+    private volatile boolean appendNeedsFullSave;
     private volatile boolean deepDirty;
     private final AtomicInteger generation = new AtomicInteger();
     private final AtomicInteger deepGeneration = new AtomicInteger();
@@ -246,6 +247,10 @@ public final class TurnProfileController {
 
     private void sync() {
         ensureLoaded();
+        if (appendNeedsFullSave) {
+            appendNeedsFullSave = false;
+            document.markDirty();
+        }
         if (deepDirty && deepQueue.isEmpty()) {
             deepDirty = false;
             document.recountFailed();
@@ -755,10 +760,19 @@ public final class TurnProfileController {
         AtomicBoolean cancel = cancelToken;
         int gen = generation.get();
         worker.submit(() -> {
-            AttemptSampler.Stats total = cur.attempts;
-            long seed = AttemptSampler.SEED + (total == null ? 0L : total.attempts);
+            AttemptSampler.Stats total = null;
+            long seed = AttemptSampler.SEED;
             Current published = cur;
             while (!cancel.get() && gen == generation.get()) {
+<<<<<<< HEAD
+=======
+                boolean restarted = rateMore;
+                rateMore = false;
+                if (restarted) {
+                    total = null;
+                    seed = AttemptSampler.SEED;
+                }
+>>>>>>> 230eced1 (perf: optimize startup, idle ImGui, quick O(1) paths, and AttemptSampler)
                 AttemptSampler.Stats part = AttemptSampler.sample(model, cur.snapshot.spec, cur.facing, ratePool, chunk, seed, cancel);
                 if (cancel.get() || gen != generation.get()) return;
                 seed += part.attempts;

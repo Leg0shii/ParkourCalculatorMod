@@ -149,6 +149,10 @@ public final class JumpConstraintCompiler {
             return v;
         }
 
+        public boolean isFeasible(double[] gameFacings, ForwardPath path) {
+            return isFeasibleFrom(gameFacings, path, -1, 0.0);
+        }
+
         public boolean isFeasibleFrom(double[] gameFacings, ForwardPath path, int from, double tol) {
             int n = count;
             SolveClock.charge(SolveClock.VIOL, n);

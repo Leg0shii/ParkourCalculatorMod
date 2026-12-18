@@ -67,6 +67,11 @@ public final class TurnProfileWindow implements RenderInterface {
         render(io, true);
     }
 
+    @Override
+    public boolean hasDetachedContent() {
+        return settings.viewTurnProfile;
+    }
+
     private void render(ImGuiIO io, boolean graphOnly) {
         open.set(settings.viewTurnProfile);
         if (!open.get()) return;

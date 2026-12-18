@@ -138,6 +138,10 @@ public final class ImGuiGl3Compat {
     }
 
     public void dispose() {
+        if (useVao && gVertexArrayObjectHandle != 0) {
+            GL30.glDeleteVertexArrays(gVertexArrayObjectHandle);
+            gVertexArrayObjectHandle = 0;
+        }
         GL15.glDeleteBuffers(gVboHandle);
         GL15.glDeleteBuffers(gElementsHandle);
         GL20.glDetachShader(gShaderHandle, gVertHandle);
@@ -148,7 +152,9 @@ public final class ImGuiGl3Compat {
     }
 
     public void updateFontsTexture() {
-        GL11.glDeleteTextures(gFontTexture);
+        if (gFontTexture != 0) {
+            GL11.glDeleteTextures(gFontTexture);
+        }
         ImFontAtlas fontAtlas = ImGui.getIO().getFonts();
         ImInt width = new ImInt();
         ImInt height = new ImInt();
@@ -159,6 +165,7 @@ public final class ImGuiGl3Compat {
         GL11.glTexParameteri(3553, 10240, 9729);
         GL11.glTexImage2D(3553, 0, 6408, width.get(), height.get(), 0, 6408, 5121, buffer);
         fontAtlas.setTexID(gFontTexture);
+        fontAtlas.clearTexData();
     }
 
     private void setupBackendCapabilitiesFlags() {
@@ -182,6 +189,18 @@ public final class ImGuiGl3Compat {
         gAttribLocationVtxColor = GL20.glGetAttribLocation(gShaderHandle, "Color");
         gVboHandle = GL15.glGenBuffers();
         gElementsHandle = GL15.glGenBuffers();
+        if (useVao) {
+            gVertexArrayObjectHandle = GL30.glGenVertexArrays();
+            GL30.glBindVertexArray(gVertexArrayObjectHandle);
+            GL15.glBindBuffer(34962, gVboHandle);
+            GL15.glBindBuffer(34963, gElementsHandle);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxPos);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxUV);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxColor);
+            GL20.glVertexAttribPointer(gAttribLocationVtxPos, 2, 5126, false, 20, 0L);
+            GL20.glVertexAttribPointer(gAttribLocationVtxUV, 2, 5126, false, 20, 8L);
+            GL20.glVertexAttribPointer(gAttribLocationVtxColor, 4, 5121, true, 20, 16L);
+        }
         updateFontsTexture();
         GL11.glBindTexture(3553, lastTexture);
         GL15.glBindBuffer(34962, lastArrayBuffer);
@@ -287,9 +306,6 @@ public final class ImGuiGl3Compat {
     }
 
     private void bind(int fbWidth, int fbHeight) {
-        if (useVao) {
-            gVertexArrayObjectHandle = GL30.glGenVertexArrays();
-        }
         GL11.glEnable(3042);
         GL14.glBlendEquation(32774);
         GL14.glBlendFuncSeparate(770, 771, 1, 771);
@@ -313,21 +329,21 @@ public final class ImGuiGl3Compat {
         GL20.glUniformMatrix4(gAttribLocationProjMtx, false, orthoProjMatrix);
         if (useVao) {
             GL30.glBindVertexArray(gVertexArrayObjectHandle);
+            GL15.glBindBuffer(34962, gVboHandle);
+            GL15.glBindBuffer(34963, gElementsHandle);
+        } else {
+            GL15.glBindBuffer(34962, gVboHandle);
+            GL15.glBindBuffer(34963, gElementsHandle);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxPos);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxUV);
+            GL20.glEnableVertexAttribArray(gAttribLocationVtxColor);
+            GL20.glVertexAttribPointer(gAttribLocationVtxPos, 2, 5126, false, 20, 0L);
+            GL20.glVertexAttribPointer(gAttribLocationVtxUV, 2, 5126, false, 20, 8L);
+            GL20.glVertexAttribPointer(gAttribLocationVtxColor, 4, 5121, true, 20, 16L);
         }
-        GL15.glBindBuffer(34962, gVboHandle);
-        GL15.glBindBuffer(34963, gElementsHandle);
-        GL20.glEnableVertexAttribArray(gAttribLocationVtxPos);
-        GL20.glEnableVertexAttribArray(gAttribLocationVtxUV);
-        GL20.glEnableVertexAttribArray(gAttribLocationVtxColor);
-        GL20.glVertexAttribPointer(gAttribLocationVtxPos, 2, 5126, false, 20, 0L);
-        GL20.glVertexAttribPointer(gAttribLocationVtxUV, 2, 5126, false, 20, 8L);
-        GL20.glVertexAttribPointer(gAttribLocationVtxColor, 4, 5121, true, 20, 16L);
     }
 
     private void unbind() {
-        if (useVao) {
-            GL30.glDeleteVertexArrays(gVertexArrayObjectHandle);
-        }
     }
 
     private void initPlatformInterface() {

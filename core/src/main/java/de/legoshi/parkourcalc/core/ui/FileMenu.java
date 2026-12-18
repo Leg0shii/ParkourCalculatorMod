@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 /** File-menu state, popups, and recent-files list. Owned by MainWindowOverlay. */
@@ -107,6 +108,7 @@ public final class FileMenu {
     private boolean statusIsError;
     private long statusActiveUntilMs;
     private long statusFadeUntilMs;
+    private CompletableFuture<Path> pendingImport;
 
     public FileMenu(SaveController controller, FilePickerPort filePicker,
                     Settings settings, Runnable onSettingsChanged) {
@@ -281,6 +283,7 @@ public final class FileMenu {
     /** Call once per frame. A named + dirty TAS is saved at most once per interval;
      *  the clock arms on the first dirty frame so a fresh edit is never written instantly (gh-107). */
     public void tickAutoSave() {
+        pollPendingImport();
         String writeError = controller.drainWriteError();
         if (writeError != null) {
             setStatus(writeError, true);
@@ -330,15 +333,27 @@ public final class FileMenu {
         else proceed.run();
     }
 
+    private void pollPendingImport() {
+        if (pendingImport == null || !pendingImport.isDone()) return;
+        Path picked = null;
+        try {
+            picked = pendingImport.getNow(null);
+        } catch (Exception ignored) {
+        }
+        pendingImport = null;
+        if (picked == null) return;
+        Result<String> r = controller.importFromPath(picked);
+        applyResult(r, "Imported '%s'");
+    }
+
     private void onImport() {
         if (filePicker == null) {
             setStatus("File picker not available.", true);
             return;
         }
-        Path picked = filePicker.pickJsonFile();
-        if (picked == null) return;
-        Result<String> r = controller.importFromPath(picked);
-        applyResult(r, "Imported '%s'");
+        if (pendingImport != null && !pendingImport.isDone()) return;
+        pendingImport = filePicker.pickJsonFileAsync();
+        pollPendingImport();
     }
 
     private void onDelete() {
@@ -435,6 +450,9 @@ public final class FileMenu {
 
     private void recordRecent(String name) {
         if (name == null || name.isEmpty()) return;
+        if (settings.recentFiles != null && settings.recentFiles.length > 0 && name.equals(settings.recentFiles[0])) {
+            return;
+        }
         List<String> next = new ArrayList<>();
         next.add(name);
         if (settings.recentFiles != null) {

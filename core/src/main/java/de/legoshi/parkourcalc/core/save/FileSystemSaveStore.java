@@ -40,20 +40,17 @@ public final class FileSystemSaveStore {
     private final String mcVersion;
     private final Supplier<WorldDescriptor> worldSupplier;
     private final InfoParser infoParser;
+    private final boolean useHeaderParser;
 
     private final Map<String, SaveInfo> infoCache = new HashMap<String, SaveInfo>();
 
     public FileSystemSaveStore(Path saveDir, String modVersion, String mcVersion, Supplier<WorldDescriptor> worldSupplier) {
-        this(saveDir, modVersion, mcVersion, worldSupplier, new InfoParser() {
-            @Override
-            public SaveInfo parse(String name, long lastModifiedMs, String contents) {
-                SaveFile parsed = SaveIO.parseSafe(contents);
-                if (parsed != null) {
-                    return new SaveInfo(name, lastModifiedMs, parsed.mcVersion, WorldDescriptor.displayOf(parsed.world));
-                }
-                return new SaveInfo(name, lastModifiedMs, null, null);
-            }
-        });
+        this.saveDir = saveDir;
+        this.modVersion = modVersion;
+        this.mcVersion = mcVersion;
+        this.worldSupplier = worldSupplier;
+        this.infoParser = null;
+        this.useHeaderParser = true;
     }
 
     public FileSystemSaveStore(Path saveDir, String modVersion, String mcVersion, Supplier<WorldDescriptor> worldSupplier, InfoParser infoParser) {
@@ -62,6 +59,7 @@ public final class FileSystemSaveStore {
         this.mcVersion = mcVersion;
         this.worldSupplier = worldSupplier;
         this.infoParser = infoParser;
+        this.useHeaderParser = false;
     }
 
     public Path getSaveDir() {
@@ -112,6 +110,9 @@ public final class FileSystemSaveStore {
     }
 
     private SaveInfo parseInfo(Path p, String name, long mtime) {
+        if (useHeaderParser) {
+            return SaveIO.parseInfoHeader(p, name, mtime);
+        }
         try {
             return infoParser.parse(name, mtime, new String(Files.readAllBytes(p), CHARSET));
         } catch (IOException ignored) {
@@ -173,7 +174,8 @@ public final class FileSystemSaveStore {
     }
 
     public SaveBrowseResult browse(String relDir) {
-        Path dir = (relDir == null || relDir.isEmpty()) ? saveDir.toAbsolutePath().normalize() : resolveWithin(relDir);
+        boolean root = relDir == null || relDir.isEmpty();
+        Path dir = root ? saveDir.toAbsolutePath().normalize() : resolveWithin(relDir);
         if (dir == null || !Files.isDirectory(dir)) return SaveBrowseResult.empty();
 
         List<String> folders = new ArrayList<>();
@@ -192,7 +194,13 @@ public final class FileSystemSaveStore {
                     } catch (IOException e) {
                         mtime = 0L;
                     }
-                    files.add(parseInfo(p, name, mtime));
+                    String cacheKey = root ? name : relDir + "/" + name;
+                    SaveInfo cached = infoCache.get(cacheKey);
+                    if (cached == null || cached.lastModifiedMs != mtime) {
+                        cached = parseInfo(p, name, mtime);
+                        infoCache.put(cacheKey, cached);
+                    }
+                    files.add(cached);
                 }
             }
         } catch (IOException e) {

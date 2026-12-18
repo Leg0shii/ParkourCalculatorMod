@@ -33,6 +33,10 @@ public final class HudMessagesPanel {
         this.settings = settings;
     }
 
+    public boolean hasVisible() {
+        return messages.hasVisible(System.nanoTime());
+    }
+
     public void render(ImGuiIO io, boolean panelOpen) {
         long now = System.nanoTime();
         List<HudMessages.Entry> visible = messages.visible(now, settings.hudMessageCount);

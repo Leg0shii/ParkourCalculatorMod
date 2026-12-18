@@ -502,7 +502,7 @@ public final class Application {
     }
 
     public void saveSettings() {
-        SettingsIO.save(settingsPath, settings);
+        SettingsIO.saveAsync(settingsPath, settings);
     }
 
     public void toggleShowPath() {
@@ -767,21 +767,31 @@ public final class Application {
         if (noTurnSearch != null) noTurnSearch.poll();
         if (senseSearch != null) senseSearch.poll();
         boolean pathInert = isControlPanelOpen() || !settings.showPath;
+        if (pathInert && !dragController.isDragging() && !yawGizmo.isEngaged()) {
+            dragController.tick(Vec3dCore.ZERO, Vec3dCore.ZERO, false, 0.0, 0.0, true, false);
+            selectController.tick(Vec3dCore.ZERO, Vec3dCore.ZERO, false, 0.0, 0.0, true);
+            yawGizmo.tick(Vec3dCore.ZERO, Vec3dCore.ZERO, false, false, 0.0, 0.0, true);
+            return;
+        }
+        Vec3dCore eye = mc.getEyePosition();
+        Vec3dCore look = mc.getLookDirection();
+        double cursorX = mc.getCursorScreenX();
+        double cursorY = mc.getCursorScreenY();
         dragController.tick(
-                mc.getEyePosition(),
-                mc.getLookDirection(),
+                eye,
+                look,
                 mc.isMousePressedLeft(),
-                mc.getCursorScreenX(),
-                mc.getCursorScreenY(),
+                cursorX,
+                cursorY,
                 pathInert,
                 mc.isShiftDown()
         );
         selectController.tick(
-                mc.getEyePosition(),
-                mc.getLookDirection(),
+                eye,
+                look,
                 mc.isSelectTickPressed(),
-                mc.getCursorScreenX(),
-                mc.getCursorScreenY(),
+                cursorX,
+                cursorY,
                 pathInert
         );
         blockPickController.tick(
@@ -793,12 +803,12 @@ public final class Application {
                 pathInert || !settings.viewBlockOverrides || blockPlacing.isActive()
         );
         yawGizmo.tick(
-                mc.getEyePosition(),
-                mc.getLookDirection(),
+                eye,
+                look,
                 mc.isMousePressedRight(),
                 mc.isCtrlDown(),
-                mc.getCursorScreenX(),
-                mc.getCursorScreenY(),
+                cursorX,
+                cursorY,
                 pathInert
         );
     }
@@ -1031,8 +1041,10 @@ public final class Application {
         if (isControlPanelOpen() || !settings.showPath) return false;
         if (dragController.isDragging()) return true;
         if (!mc.isReady()) return false;
-        return yawGizmo.isCursorOverAnyBox(mc.getEyePosition(), mc.getLookDirection())
-                || boxController.isCursorOverConstraint(mc.getEyePosition(), mc.getLookDirection(), constraintSource);
+        Vec3dCore eye = mc.getEyePosition();
+        Vec3dCore look = mc.getLookDirection();
+        return yawGizmo.isCursorOverAnyBox(eye, look)
+                || boxController.isCursorOverConstraint(eye, look, constraintSource);
     }
 
     public boolean shouldSuppressRightClick() {
@@ -1042,6 +1054,17 @@ public final class Application {
         if (yawGizmo.isEngaged()) return true;
         if (!mc.isReady()) return false;
         return yawGizmo.isCursorOverAnyBox(mc.getEyePosition(), mc.getLookDirection());
+    }
+
+    public boolean shouldSuppressAnyClick() {
+        if (isPlaybackRunning()) return false;
+        if (isControlPanelOpen() || !settings.showPath) return false;
+        if (dragController.isDragging() || yawGizmo.isEngaged()) return true;
+        if (!mc.isReady()) return false;
+        Vec3dCore eye = mc.getEyePosition();
+        Vec3dCore look = mc.getLookDirection();
+        return yawGizmo.isCursorOverAnyBox(eye, look)
+                || boxController.isCursorOverConstraint(eye, look, constraintSource);
     }
 
     public YawGizmoController getYawGizmo() {

@@ -68,25 +68,37 @@ public final class FabricWorldOverlayRenderer {
             Perf.addBoxes(boxController.size());
         }
 
-        poseStack.pushPose();
-        poseStack.translate(-camPos.x, -camPos.y, -camPos.z);
-        Matrix4f pose = poseStack.last().pose();
+        boolean hasBlocks = hasSelectionBlocks();
+        boolean hasOverrides = settings.showBlockOverrides && blockOverrides != null && !blockOverrides.isEmpty();
+        boolean hasGizmo = !boxController.isEmpty() && yawGizmo.getSelectedIndex() >= 0;
+        boolean hasHitDist = !boxController.isEmpty() && settings.showHitDistanceLines
+                && settings.hitDistanceSelectedOnly && !selection.getSelectedBoxes().isEmpty();
+        if (hasBlocks || hasOverrides || hasGizmo || hasHitDist) {
+            poseStack.pushPose();
+            poseStack.translate(-camPos.x, -camPos.y, -camPos.z);
+            Matrix4f pose = poseStack.last().pose();
 
-        FabricBoxRenderer faces = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.TRANSLUCENT_FACES), BoxRenderer.Mode.FACES);
-        emitSelectionFaces(faces);
-        BlockOverrideOutlines.render(faces, settings, blockOverrides);
+            if (hasBlocks || hasOverrides) {
+                FabricBoxRenderer faces = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.TRANSLUCENT_FACES), BoxRenderer.Mode.FACES);
+                if (hasBlocks) emitSelectionFaces(faces);
+                if (hasOverrides) BlockOverrideOutlines.render(faces, settings, blockOverrides);
+            }
 
-        FabricBoxRenderer lines = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.LINES), BoxRenderer.Mode.LINES);
-        emitSelectionLines(lines);
-        if (!boxController.isEmpty()) {
-            emitGizmo(lines, camPos);
-            emitSelectedHitDistance(lines);
+            FabricBoxRenderer lines = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.LINES), BoxRenderer.Mode.LINES);
+            if (hasBlocks) emitSelectionLines(lines);
+            if (hasGizmo) emitGizmo(lines, camPos);
+            if (hasHitDist) emitSelectedHitDistance(lines);
+
+            poseStack.popPose();
+            if (hasBlocks || hasOverrides) buffers.endBatch(FabricRenderLayers.TRANSLUCENT_FACES);
+            buffers.endBatch(FabricRenderLayers.LINES);
         }
 
-        poseStack.popPose();
-        buffers.endBatch();
-
         Perf.stop("worldOverlay", renderStart);
+    }
+
+    private boolean hasSelectionBlocks() {
+        return selectionBlocks() != null;
     }
 
     private void emitGizmo(FabricBoxRenderer lines, Vec3 camPos) {

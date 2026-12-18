@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.save;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
@@ -27,6 +29,10 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.anglesolver.runticks.RunTicksSettings;
 
 import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -83,7 +89,7 @@ public final class SaveIO {
                                       Vec3dCore startVel, float startYaw, float startPitch,
                                       StartResumeState resume, AngleSolverState angleSolver, List<TickState> states) {
         SaveFile file = buildFile(store, inputData, startPos, startVel, startYaw, startPitch, resume, angleSolver, states, false);
-        return new GsonBuilder().setPrettyPrinting().create().toJson(file);
+        return PRETTY_GSON.toJson(file);
     }
 
     public static String undoSnapshotJson(InputData inputData, Vec3dCore startPos, Vec3dCore startVel,
@@ -403,6 +409,61 @@ public final class SaveIO {
         }
     }
 
+    public static SaveInfo parseInfoHeader(Path path, String name, long lastModifiedMs) {
+        String mcVersion = null;
+        SaveFile.World world = null;
+        boolean seenMc = false;
+        boolean seenWorld = false;
+        try (Reader fileReader = Files.newBufferedReader(path, StandardCharsets.UTF_8);
+             JsonReader reader = new JsonReader(fileReader)) {
+            if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                return new SaveInfo(name, lastModifiedMs, null, null);
+            }
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String key = reader.nextName();
+                if ("mcVersion".equals(key)) {
+                    if (reader.peek() == JsonToken.NULL) reader.nextNull();
+                    else mcVersion = reader.nextString();
+                    seenMc = true;
+                } else if ("world".equals(key)) {
+                    if (reader.peek() == JsonToken.NULL) {
+                        reader.nextNull();
+                    } else if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                        world = readWorldHeader(reader);
+                    } else {
+                        reader.skipValue();
+                    }
+                    seenWorld = true;
+                } else {
+                    reader.skipValue();
+                }
+                if (seenMc && seenWorld) break;
+            }
+            return new SaveInfo(name, lastModifiedMs, mcVersion, WorldDescriptor.displayOf(world));
+        } catch (Exception e) {
+            return new SaveInfo(name, lastModifiedMs, null, null);
+        }
+    }
+
+    private static SaveFile.World readWorldHeader(JsonReader reader) throws IOException {
+        SaveFile.World w = new SaveFile.World();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String key = reader.nextName();
+            if (reader.peek() == JsonToken.NULL) {
+                reader.nextNull();
+                continue;
+            }
+            if ("dimension".equals(key)) w.dimension = reader.nextString();
+            else if ("worldName".equals(key)) w.worldName = reader.nextString();
+            else if ("serverAddress".equals(key)) w.serverAddress = reader.nextString();
+            else reader.skipValue();
+        }
+        reader.endObject();
+        return w;
+    }
+
     public static String sanitize(String raw) {
         if (raw == null) return null;
         String trimmed = raw.trim();
@@ -532,7 +593,7 @@ public final class SaveIO {
     private static SaveFile.Row toSaveRow(InputRow row) {
         SaveFile.Row r = new SaveFile.Row();
         List<String> keys = new ArrayList<String>();
-        for (InputRow.Key k : InputRow.Key.values()) {
+        for (InputRow.Key k : InputRow.Key.ALL) {
             if (row.isKeyActive(k)) keys.add(k.name());
         }
         r.keys = keys;
@@ -554,7 +615,7 @@ public final class SaveIO {
         r.onejumpLand = row.isOnejumpLand();
         if (row.hasOnejumpOptional()) {
             List<String> optional = new ArrayList<String>();
-            for (InputRow.Key k : InputRow.Key.values()) if (row.isOnejumpOptional(k)) optional.add(k.name());
+            for (InputRow.Key k : InputRow.Key.ALL) if (row.isOnejumpOptional(k)) optional.add(k.name());
             r.onejumpOptional = optional;
         }
         return r;
@@ -577,7 +638,7 @@ public final class SaveIO {
 
     public static boolean rowMatches(SaveFile.Row r, InputRow row) {
         if (r == null) return false;
-        for (InputRow.Key k : InputRow.Key.values()) {
+        for (InputRow.Key k : InputRow.Key.ALL) {
             boolean saved = r.keys != null && r.keys.contains(k.name());
             if (saved != row.isKeyActive(k)) return false;
         }
