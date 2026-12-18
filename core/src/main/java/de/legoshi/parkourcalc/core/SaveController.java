@@ -235,7 +235,7 @@ public final class SaveController {
         FileSystemSaveStore target = store;
         writeExecutor().execute(() -> {
             try {
-                target.write(sanitized, SaveIO.saveJson(file));
+                SaveIO.writeSaveFile(target, sanitized, file);
             } catch (IOException | RuntimeException e) {
                 pendingWriteError = "Failed to write save: " + e.getMessage();
             }
@@ -294,7 +294,13 @@ public final class SaveController {
         currentName = name;
         dirty = false;
         clearTempTrajectory();
-        if (undo != null) undo.onDocumentReplaced(journalFor(name));
+        if (undo != null) {
+            if (inputData.size() > 512) {
+                undo.onDocumentReplacedAsync(journalFor(name));
+            } else {
+                undo.onDocumentReplaced(journalFor(name));
+            }
+        }
         writeLastOpen(name);
         if (documentListener != null) documentListener.replaced();
         return Result.success(file);

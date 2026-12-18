@@ -2,7 +2,10 @@ package de.legoshi.parkourcalc.core.save;
 
 import de.legoshi.parkourcalc.core.io.AtomicFiles;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -125,6 +128,16 @@ public final class FileSystemSaveStore {
         return file != null && Files.isRegularFile(file);
     }
 
+    public interface WriterAction {
+        void write(Writer writer) throws IOException;
+    }
+
+    public BufferedReader openReader(String name) throws IOException {
+        Path file = resolveSave(name);
+        if (file == null) throw new IOException("Invalid save path: " + name);
+        return Files.newBufferedReader(file, CHARSET);
+    }
+
     public String read(String name) throws IOException {
         Path file = resolveSave(name);
         if (file == null) throw new IOException("Invalid save path: " + name);
@@ -133,12 +146,18 @@ public final class FileSystemSaveStore {
     }
 
     public void write(String name, String contents) throws IOException {
+        writeStream(name, w -> w.write(contents));
+    }
+
+    public void writeStream(String name, WriterAction action) throws IOException {
         Path target = resolveSave(name);
         if (target == null) throw new IOException("Invalid save path: " + name);
         Path parent = target.getParent();
         Files.createDirectories(parent);
         Path tmp = parent.resolve(target.getFileName() + TMP_SUFFIX);
-        Files.write(tmp, contents.getBytes(CHARSET));
+        try (BufferedWriter writer = Files.newBufferedWriter(tmp, CHARSET)) {
+            action.write(writer);
+        }
         AtomicFiles.replace(tmp, target);
     }
 

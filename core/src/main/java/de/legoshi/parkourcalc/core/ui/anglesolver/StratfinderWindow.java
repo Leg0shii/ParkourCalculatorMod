@@ -333,9 +333,9 @@ public final class StratfinderWindow implements RenderInterface {
         ImGui.tableSetupColumn(COL_OFFSET, fixed, ThemeManager.tableNumericColumnWidth(COL_OFFSET, offW) + mark);
         ImGui.tableSetupColumn(COL_KEYS, ImGuiTableColumnFlags.WidthStretch, 0f);
         renderHeader();
-        float rowH = ThemeManager.tableRowHeight();
-        int startTick = host.startTick();
-        ImGuiListClipper.forEach(results.size(), new ImListClipperCallback() {
+        final float rowH = ThemeManager.tableRowHeight();
+        final int startTick = host.startTick();
+        ImGuiListClipper.forEach(results.size(), (int) rowH, new ImListClipperCallback() {
             @Override
             public void accept(int i) {
                 stratRow(results.get(i), i, selected, rowH, startTick);

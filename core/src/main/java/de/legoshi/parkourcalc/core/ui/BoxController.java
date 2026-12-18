@@ -121,6 +121,38 @@ public final class BoxController {
         }
     }
 
+    public void updatePitchesFrom(int from, int totalCount, float startPitch, List<InputRow> rows) {
+        if (totalCount <= 0) {
+            setPitches(new float[0]);
+            return;
+        }
+        int start = Math.max(0, Math.min(from, this.pitches.length));
+        float[] next = this.pitches.length == totalCount ? this.pitches : new float[totalCount];
+        if (next != this.pitches && start > 0) {
+            System.arraycopy(this.pitches, 0, next, 0, Math.min(start, totalCount));
+        }
+        int firstDiff = this.pitches.length != totalCount ? Math.min(this.pitches.length, totalCount) : -1;
+        int rowCount = rows.size();
+        for (int i = start; i < totalCount; i++) {
+            float val;
+            if (i == 0) {
+                val = startPitch;
+            } else {
+                val = i - 1 < rowCount
+                        ? de.legoshi.parkourcalc.core.PlaybackController.applyPitch(next[i - 1], rows.get(i - 1))
+                        : next[i - 1];
+            }
+            if (i < this.pitches.length && Float.compare(val, this.pitches[i]) != 0) {
+                if (firstDiff < 0 || i < firstDiff) firstDiff = i;
+            }
+            next[i] = val;
+        }
+        this.pitches = next;
+        if (firstDiff >= 0) {
+            bumpGeometry(firstDiff);
+        }
+    }
+
     public float getPitch(int index) {
         if (index < 0 || index >= pitches.length) return 0f;
         return pitches[index];
@@ -185,14 +217,83 @@ public final class BoxController {
         return Collections.unmodifiableList(states);
     }
 
-    /** Returns the index of the closest box hit by the ray, or -1 if none. */
+    private static final int PICK_CHUNK = 256;
+    private long pickChunksRev = -1L;
+    private double[] pickChunkBounds = new double[0];
+
+    private void ensurePickChunkBounds() {
+        if (pickChunksRev == geometryRev) return;
+        int n = positions.size();
+        int chunks = (n + PICK_CHUNK - 1) / PICK_CHUNK;
+        if (pickChunkBounds.length < chunks * 6) {
+            pickChunkBounds = new double[chunks * 6];
+        }
+        double pad = boxSize * 0.5 + PICK_EPS;
+        for (int c = 0; c < chunks; c++) {
+            int from = c * PICK_CHUNK;
+            int to = Math.min(n, from + PICK_CHUNK);
+            double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+            double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+            for (int i = from; i < to; i++) {
+                Vec3dCore p = positions.get(i);
+                if (p.x < minX) minX = p.x;
+                if (p.y < minY) minY = p.y;
+                if (p.z < minZ) minZ = p.z;
+                if (p.x > maxX) maxX = p.x;
+                if (p.y > maxY) maxY = p.y;
+                if (p.z > maxZ) maxZ = p.z;
+            }
+            int base = c * 6;
+            pickChunkBounds[base] = minX - pad;
+            pickChunkBounds[base + 1] = minY - PICK_EPS;
+            pickChunkBounds[base + 2] = minZ - pad;
+            pickChunkBounds[base + 3] = maxX + pad;
+            pickChunkBounds[base + 4] = maxY + boxSize + PICK_EPS;
+            pickChunkBounds[base + 5] = maxZ + pad;
+        }
+        pickChunksRev = geometryRev;
+    }
+
     public int pickBoxIndex(Vec3dCore rayOrigin, Vec3dCore rayDirection) {
+        int n = positions.size();
+        if (n == 0) return -1;
         int best = -1;
         double bestT = PICK_REACH;
         double ox = rayOrigin.x, oy = rayOrigin.y, oz = rayOrigin.z;
         double dx = rayDirection.x, dy = rayDirection.y, dz = rayDirection.z;
         double maxDistSq = (PICK_REACH + boxSize + 1.0) * (PICK_REACH + boxSize + 1.0);
-        int n = positions.size();
+        if (n > PICK_CHUNK) {
+            ensurePickChunkBounds();
+            int chunks = (n + PICK_CHUNK - 1) / PICK_CHUNK;
+            for (int c = 0; c < chunks; c++) {
+                int base = c * 6;
+                if (rayHitT(ox, oy, oz, dx, dy, dz,
+                        pickChunkBounds[base], pickChunkBounds[base + 1], pickChunkBounds[base + 2],
+                        pickChunkBounds[base + 3], pickChunkBounds[base + 4], pickChunkBounds[base + 5],
+                        bestT) < 0) {
+                    continue;
+                }
+                int from = c * PICK_CHUNK;
+                int to = Math.min(n, from + PICK_CHUNK);
+                for (int i = from; i < to; i++) {
+                    Vec3dCore p = positions.get(i);
+                    double rx = p.x - ox;
+                    double ry = p.y - oy;
+                    double rz = p.z - oz;
+                    if (rx * rx + ry * ry + rz * rz > maxDistSq) continue;
+                    AABB centered = tickAabbs.get(i);
+                    double t = rayHitT(ox, oy, oz, dx, dy, dz,
+                            centered.min.x - PICK_EPS, centered.min.y - PICK_EPS, centered.min.z - PICK_EPS,
+                            centered.max.x + PICK_EPS, centered.max.y + PICK_EPS, centered.max.z + PICK_EPS,
+                            bestT);
+                    if (t >= 0 && t < bestT) {
+                        bestT = t;
+                        best = i;
+                    }
+                }
+            }
+            return best;
+        }
         for (int i = 0; i < n; i++) {
             Vec3dCore p = positions.get(i);
             double rx = p.x - ox;
@@ -604,7 +705,12 @@ public final class BoxController {
     }
 
     public void renderHitDistanceLines(BoxRenderer renderer, ReachProbe probe, int missArgb, int hitArgb) {
-        for (int i = 0; i + 1 < states.size(); i++) {
+        renderHitDistanceLines(renderer, probe, missArgb, hitArgb, 0, states.size() - 1);
+    }
+
+    public void renderHitDistanceLines(BoxRenderer renderer, ReachProbe probe, int missArgb, int hitArgb, int from, int to) {
+        int end = Math.min(to, states.size() - 1);
+        for (int i = Math.max(0, from); i < end; i++) {
             renderHitDistanceLineAt(renderer, probe, i, missArgb, hitArgb);
         }
     }

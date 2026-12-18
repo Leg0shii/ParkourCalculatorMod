@@ -14,16 +14,30 @@ import java.util.*;
 public class SelectionManager {
 
     private final Set<Integer> selectedRows = new TreeSet<>();
+    private final Set<Integer> unmodifiableSelected = Collections.unmodifiableSet(selectedRows);
     private final MinecraftAccess mc;
     private int lastClickedRow = -1;
     private boolean scrollIntoViewRequested = false;
+    private long revision;
+    private Set<Integer> cachedRowsView;
+    private Set<Integer> cachedBoxesView;
 
     public SelectionManager(MinecraftAccess mc) {
         this.mc = mc;
     }
 
+    public long revision() {
+        return revision;
+    }
+
+    private void markDirty() {
+        revision++;
+        cachedRowsView = null;
+        cachedBoxesView = null;
+    }
+
     public Set<Integer> getSelected() {
-        return Collections.unmodifiableSet(selectedRows);
+        return unmodifiableSelected;
     }
 
     public boolean isSelected(int rowIndex) {
@@ -39,16 +53,26 @@ public class SelectionManager {
     }
 
     public void clear() {
-        selectedRows.clear();
+        if (!selectedRows.isEmpty()) {
+            selectedRows.clear();
+            markDirty();
+        }
         lastClickedRow = -1;
     }
 
     public Set<Integer> getSelectedRows() {
-        Set<Integer> rows = new TreeSet<>();
-        for (int p : selectedRows) {
-            if (p >= 1) rows.add(p - 1);
+        if (cachedRowsView == null) {
+            if (selectedRows.isEmpty()) {
+                cachedRowsView = Collections.emptySet();
+            } else {
+                Set<Integer> rows = new TreeSet<>();
+                for (int p : selectedRows) {
+                    if (p >= 1) rows.add(p - 1);
+                }
+                cachedRowsView = Collections.unmodifiableSet(rows);
+            }
         }
-        return rows;
+        return cachedRowsView;
     }
 
     public List<Integer> getSelectedRowsDescending() {
@@ -69,11 +93,18 @@ public class SelectionManager {
     }
 
     public Set<Integer> getSelectedBoxes() {
-        Set<Integer> boxes = new TreeSet<>();
-        for (int p : selectedRows) {
-            boxes.add(boxIndexForSelection(p));
+        if (cachedBoxesView == null) {
+            if (selectedRows.isEmpty()) {
+                cachedBoxesView = Collections.emptySet();
+            } else {
+                Set<Integer> boxes = new TreeSet<>();
+                for (int p : selectedRows) {
+                    boxes.add(boxIndexForSelection(p));
+                }
+                cachedBoxesView = Collections.unmodifiableSet(boxes);
+            }
         }
-        return boxes;
+        return cachedBoxesView;
     }
 
     public void requestScrollIntoView() {
@@ -87,7 +118,9 @@ public class SelectionManager {
     }
 
     public void retainBelow(int exclusiveMax) {
-        selectedRows.removeIf(idx -> idx >= exclusiveMax);
+        if (selectedRows.removeIf(idx -> idx >= exclusiveMax)) {
+            markDirty();
+        }
         if (lastClickedRow >= exclusiveMax) {
             lastClickedRow = -1;
         }
@@ -114,6 +147,7 @@ public class SelectionManager {
         selectedRows.clear();
         selectedRows.addAll(pathIndices);
         lastClickedRow = lastClickedPath;
+        markDirty();
     }
 
     public boolean isCtrlHeld() {
@@ -124,12 +158,14 @@ public class SelectionManager {
         selectedRows.clear();
         if (count <= 0 || firstRow < 0) {
             lastClickedRow = -1;
+            markDirty();
             return;
         }
         for (int i = 0; i < count; i++) {
             selectedRows.add(firstRow + 1 + i);
         }
         lastClickedRow = firstRow + count;
+        markDirty();
     }
 
     private void selectRange(int fromRow, int toRow, boolean addToExisting) {
@@ -143,6 +179,7 @@ public class SelectionManager {
         for (int i = start; i <= end; i++) {
             selectedRows.add(i);
         }
+        markDirty();
     }
 
     private void toggleSelection(int rowIndex) {
@@ -152,18 +189,21 @@ public class SelectionManager {
             selectedRows.add(rowIndex);
         }
         lastClickedRow = rowIndex;
+        markDirty();
     }
 
     private void selectSingle(int rowIndex) {
         selectedRows.clear();
         selectedRows.add(rowIndex);
         lastClickedRow = rowIndex;
+        markDirty();
     }
 
     /**
      * Adjusts selection indices after rows are inserted.
      */
     public void adjustForInsert(int insertIndex, int count) {
+        if (selectedRows.isEmpty()) return;
         Set<Integer> adjusted = new TreeSet<>();
         for (int selected : selectedRows) {
             adjusted.add(selected >= insertIndex ? selected + count : selected);
@@ -171,6 +211,7 @@ public class SelectionManager {
         selectedRows.clear();
         selectedRows.addAll(adjusted);
         if (lastClickedRow >= insertIndex) lastClickedRow += count;
+        markDirty();
     }
 
     private ModifierState getModifierState() {

@@ -60,11 +60,15 @@ public final class SaveIO {
         SaveFile file = buildFile(store, inputData, startPos, startVel, startYaw, startPitch, resume, angleSolver, states, fullDebug);
 
         try {
-            store.write(name, saveJson(file));
+            writeSaveFile(store, name, file);
         } catch (IOException e) {
             return Result.failure("Failed to write save: " + e.getMessage());
         }
         return Result.success(name);
+    }
+
+    public static void writeSaveFile(FileSystemSaveStore store, String name, SaveFile file) throws IOException {
+        store.writeStream(name, w -> PRETTY_GSON.toJson(file, w));
     }
 
     public static SaveFile buildSaveFile(FileSystemSaveStore store, InputData inputData, Vec3dCore startPos, Vec3dCore startVel, float startYaw, float startPitch, AngleSolverState angleSolver, List<TickState> states, boolean fullDebug) {
@@ -124,15 +128,9 @@ public final class SaveIO {
 
     public static String undoSignature(InputData inputData, Vec3dCore startPos, Vec3dCore startVel,
                                        float startYaw, float startPitch, StartResumeState resume, AngleSolverState angleSolver) {
-        List<InputRow> rows = inputData.getRows();
-        long h = 1125899906842597L;
-        for (int i = 0; i < rows.size(); i++) {
-            InputRow row = rows.get(i);
-            h = h * 31 + row.getId();
-            h = h * 31 + row.getModCount();
-        }
+        long h = inputData.rowSignatureHash();
         StringBuilder sb = new StringBuilder(160);
-        sb.append(rows.size()).append('#').append(h)
+        sb.append(inputData.size()).append('#').append(h)
                 .append('#').append(startPos.x).append(',').append(startPos.y).append(',').append(startPos.z)
                 .append('#').append(startVel.x).append(',').append(startVel.y).append(',').append(startVel.z)
                 .append('#').append(startYaw).append('#').append(startPitch)
@@ -151,16 +149,11 @@ public final class SaveIO {
             return Result.failure("Invalid save name.");
         }
 
-        String contents;
-        try {
-            contents = store.read(name);
+        SaveFile file;
+        try (java.io.BufferedReader reader = store.openReader(name)) {
+            file = COMPACT_GSON.fromJson(reader, SaveFile.class);
         } catch (IOException e) {
             return Result.failure("Failed to read save: " + e.getMessage());
-        }
-
-        SaveFile file;
-        try {
-            file = COMPACT_GSON.fromJson(contents, SaveFile.class);
         } catch (JsonSyntaxException e) {
             return Result.failure("Save file is not valid JSON.");
         }

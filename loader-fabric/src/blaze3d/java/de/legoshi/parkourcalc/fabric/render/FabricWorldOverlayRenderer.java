@@ -50,6 +50,10 @@ public final class FabricWorldOverlayRenderer {
         this.blockOverrides = blockOverrides;
     }
 
+    public void close() {
+        cached.close();
+    }
+
     public void drawAfterTranslucent() {
         cached.drawAfterTranslucent();
     }
@@ -61,9 +65,11 @@ public final class FabricWorldOverlayRenderer {
             cached.close();
         } else {
             boxController.setBoxSize(BoxStyle.tickBoxSize(settings));
-            cached.ensureBuilt(boxController, PathRenderPlan.build(boxController, settings, selection), settings);
+            double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
+            cached.ensureBuilt(boxController, PathRenderPlan.build(boxController, settings, selection), settings,
+                    camPos.x, camPos.y, camPos.z, maxDistSq);
             boolean platesAfterTranslucent = !Minecraft.useShaderTransparency();
-            cached.draw(poseStack.last().pose(), camPos.x, camPos.y, camPos.z, BoxStyle.pathMaxDistanceSq(settings),
+            cached.draw(poseStack.last().pose(), camPos.x, camPos.y, camPos.z, maxDistSq,
                     platesAfterTranslucent, platesAfterTranslucent ? BoxStyle.constraintFillLayerAlphaScale(settings) : 1.0f);
             Perf.addBoxes(boxController.size());
         }

@@ -35,6 +35,8 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
 import java.util.function.IntSupplier;
@@ -103,7 +105,7 @@ public final class AngleSolverTable {
     private final Map<Integer, float[]> stateCellRects = new HashMap<>();
 
     // Per-row grown height (max of the constraint/state cells), carried a frame so single-line columns center.
-    private final Map<Integer, Float> rowContentH = new HashMap<>();
+    private final TreeMap<Integer, Float> rowContentH = new TreeMap<>();
 
     // Full-row gutter rect carried out to InputOverlay (the chevron is the last item drawn there).
     private float gMinX, gMinY, gMaxX, gMaxY;
@@ -227,6 +229,7 @@ public final class AngleSolverTable {
 
     public void onRowsInserted(int index, int count, int rowCount) {
         state.onRowsInserted(index, count, rowCount);
+        rowContentH.clear();
     }
 
     public TickConstraints snapshotTick(int row) {
@@ -245,10 +248,12 @@ public final class AngleSolverTable {
 
     public void onRowsRemoved(java.util.List<Integer> descendingIndices) {
         state.onRowsRemoved(descendingIndices);
+        rowContentH.clear();
     }
 
     public void onRowMoved(int from, int to) {
         state.onRowMoved(from, to);
+        rowContentH.clear();
         expandedRow = AngleSolverState.mapRowMove(expandedRow, from, to);
         measuredTick = AngleSolverState.mapRowMove(measuredTick, from, to);
         constraintSelection.remapTick(t -> AngleSolverState.mapRowMove(t, from, to));
@@ -257,6 +262,7 @@ public final class AngleSolverTable {
 
     public void onRowDuplicated(int sourceIndex) {
         state.onRowDuplicated(sourceIndex);
+        rowContentH.clear();
     }
 
 
@@ -286,8 +292,21 @@ public final class AngleSolverTable {
 
     /** Grown height of this row from the prior frame's chip layout, floored at the single-line base. */
     public float rowHeight(int rowIndex, float baseRowH) {
+        if (rowContentH.isEmpty()) return baseRowH;
         Float h = rowContentH.get(rowIndex);
         return (h == null || h < baseRowH) ? baseRowH : h;
+    }
+
+    public boolean hasTallRows() {
+        return !rowContentH.isEmpty();
+    }
+
+    public NavigableMap<Integer, Float> tallRows() {
+        return rowContentH;
+    }
+
+    public void clearRowHeights() {
+        rowContentH.clear();
     }
 
     public int expandedRow() {
@@ -305,9 +324,13 @@ public final class AngleSolverTable {
 
     // ---- per-frame drag lifecycle ----------------------------------------------
 
+    public void beginRows() {
+        if (!constraintCellRects.isEmpty()) constraintCellRects.clear();
+        if (!stateCellRects.isEmpty()) stateCellRects.clear();
+    }
+
     public void beginRows(float viewMinX, float viewMinY, float viewMaxX, float viewMaxY) {
-        constraintCellRects.clear();
-        stateCellRects.clear();
+        beginRows();
         this.viewMinX = viewMinX;
         this.viewMinY = viewMinY;
         this.viewMaxX = viewMaxX;
@@ -516,29 +539,72 @@ public final class AngleSolverTable {
 
     // grownRowH is the row's full rendered height (last frame's wrapped content). The drop target rect and
     // drop highlight use it so they span the whole multi-line row, not just this cell's own content line.
+    private static final class ConstraintChipMeasure {
+        final String field;
+        final String op;
+        final String val;
+        final float fieldW;
+        final float opW;
+        final float valW;
+        final float totalW;
+
+        ConstraintChipMeasure(String field, String op, String val, float fieldW, float opW, float valW, float totalW) {
+            this.field = field;
+            this.op = op;
+            this.val = val;
+            this.fieldW = fieldW;
+            this.opW = opW;
+            this.valW = valW;
+            this.totalW = totalW;
+        }
+    }
+
     public void renderConstraintsCell(int rowIndex, float grownRowH) {
         ImVec2 origin = ImGui.getCursorScreenPos();
         float cellW = ImGui.getContentRegionAvail().x;
         float baseRowH = ThemeManager.tableRowHeight();
 
         TickConstraints tc = state.tickConstraintsOrNull(rowIndex);
-        final List<Constraint> list = tc == null ? null : new ArrayList<>(tc.getConstraints());
-        if (list == null || list.isEmpty()) {
-            constraintCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
-            rowContentH.put(rowIndex, baseRowH);
+        final List<Constraint> raw = tc == null ? null : tc.getConstraints();
+        if (raw == null || raw.isEmpty()) {
+            if (dragging) constraintCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
+            rowContentH.remove(rowIndex);
             drawDropHighlight(rowIndex, origin, cellW, grownRowH, true);
             return;
         }
+        final List<Constraint> list = new ArrayList<>(raw);
 
         int n = list.size();
+        float s = ThemeManager.uiScale();
+        float pad = ChipFlow.CHIP_PAD * s;
+        float gap = ChipFlow.CHIP_GAP * s;
+        float grip = SolverWidgets.gripWidth();
+        final ConstraintChipMeasure[] measured = new ConstraintChipMeasure[n];
         float[] chipW = new float[n];
-        for (int i = 0; i < n; i++) chipW[i] = constraintChipWidth(list.get(i));
+        for (int i = 0; i < n; i++) {
+            Constraint c = list.get(i);
+            String field = ConstraintText.fieldLabel(c);
+            String op = c.isRange() ? "" : c.getOp().glyph;
+            String val = ConstraintText.chip(c);
+            Fonts.pushBold();
+            float fieldW = ImGui.calcTextSize(field).x;
+            Fonts.popBold();
+            float opW = op.isEmpty() ? 0f : ImGui.calcTextSize(op).x;
+            float valW = ImGui.calcTextSize(val).x;
+            float totalW = pad + grip + gap + fieldW + gap + (op.isEmpty() ? 0f : opW + gap) + valW + pad;
+            measured[i] = new ConstraintChipMeasure(field, op, val, fieldW, opW, valW, totalW);
+            chipW[i] = totalW;
+        }
         ChipFlow.Layout layout = ChipFlow.compute(cellW, baseRowH, chipW);
 
-        constraintCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
-        rowContentH.put(rowIndex, layout.cellH);
+        if (dragging) constraintCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
+        if (layout.cellH > baseRowH + 0.5f) {
+            rowContentH.put(rowIndex, layout.cellH);
+        } else {
+            rowContentH.remove(rowIndex);
+        }
         drawDropHighlight(rowIndex, origin, cellW, grownRowH, true);
-        ChipFlow.place(origin, cellW, grownRowH, layout, i -> renderConstraintChip(rowIndex, i, list.get(i), chipW[i]));
+        ChipFlow.place(origin, cellW, grownRowH, layout, i -> renderConstraintChip(rowIndex, i, list.get(i), measured[i]));
     }
 
     public void renderStateCell(int rowIndex, float grownRowH) {
@@ -549,31 +615,44 @@ public final class AngleSolverTable {
         TickConstraints tc = state.tickConstraintsOrNull(rowIndex);
         StateOverride ov = tc == null ? null : tc.getOverride();
         if (ov == null || ov.isEmpty()) {
-            stateCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
-            mergeRowContentHeight(rowIndex, baseRowH);
+            if (dragging) stateCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
             drawDropHighlight(rowIndex, origin, cellW, grownRowH, false);
             return;
         }
 
         final List<StateChipSpec> specs = collectStateChips(ov);
         int n = specs.size();
+        float s = ThemeManager.uiScale();
+        float pad = ChipFlow.CHIP_PAD * s;
+        float gap = ChipFlow.CHIP_GAP * s;
+        float grip = SolverWidgets.gripWidth();
         float[] chipW = new float[n];
-        for (int i = 0; i < n; i++) chipW[i] = stateChipWidth(specs.get(i).key, specs.get(i).value);
+        for (int i = 0; i < n; i++) {
+            StateChipSpec sp = specs.get(i);
+            sp.keyW = ImGui.calcTextSize(sp.key).x;
+            Fonts.pushBold();
+            sp.valW = ImGui.calcTextSize(sp.value).x;
+            Fonts.popBold();
+            sp.totalW = pad + grip + gap + sp.keyW + gap + sp.valW + pad;
+            chipW[i] = sp.totalW;
+        }
         ChipFlow.Layout layout = ChipFlow.compute(cellW, baseRowH, chipW);
 
-        stateCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
-        mergeRowContentHeight(rowIndex, layout.cellH);
+        if (dragging) stateCellRects.put(rowIndex, cellRect(origin, cellW, grownRowH));
+        mergeRowContentHeight(rowIndex, layout.cellH, baseRowH);
         drawDropHighlight(rowIndex, origin, cellW, grownRowH, false);
         ChipFlow.place(origin, cellW, grownRowH, layout, i -> {
             StateChipSpec sp = specs.get(i);
-            stateChip(rowIndex, sp.kind, sp.potion, sp.key, sp.value, sp.struck, chipW[i]);
+            stateChip(rowIndex, sp);
         });
     }
 
-    // State cell renders after the constraint cell, so it raises (never seeds) the row's grown height.
-    private void mergeRowContentHeight(int rowIndex, float cellH) {
+    private void mergeRowContentHeight(int rowIndex, float cellH, float baseRowH) {
+        if (cellH <= baseRowH + 0.5f) return;
         Float cur = rowContentH.get(rowIndex);
-        rowContentH.put(rowIndex, cur == null ? cellH : Math.max(cur, cellH));
+        if (cur == null || cellH > cur) {
+            rowContentH.put(rowIndex, cellH);
+        }
     }
 
     // Full cell rect (origin is the cell's content top-left, inset by cell padding): grow back out by the
@@ -599,43 +678,25 @@ public final class AngleSolverTable {
 
     // ---- chip layout: wrap onto new lines and center each line in the cell -------
 
-    private float constraintChipWidth(Constraint c) {
-        float s = ThemeManager.uiScale();
-        String field = ConstraintText.fieldLabel(c);
-        String op = c.isRange() ? "" : c.getOp().glyph;
-        String val = ConstraintText.chip(c);
-        float pad = ChipFlow.CHIP_PAD * s;
-        float gap = ChipFlow.CHIP_GAP * s;
-        float grip = SolverWidgets.gripWidth();
-        Fonts.pushBold();
-        float fieldW = ImGui.calcTextSize(field).x;
-        Fonts.popBold();
-        float opW = op.isEmpty() ? 0f : ImGui.calcTextSize(op).x + gap;
-        float valW = ImGui.calcTextSize(val).x;
-        return pad + grip + gap + fieldW + gap + opW + valW + pad;
-    }
-
     private static String constraintDragLabel(Constraint c) {
         String op = c.isRange() ? "" : c.getOp().glyph;
         return ConstraintText.fieldLabel(c) + (op.isEmpty() ? " " : " " + op + " ") + ConstraintText.chip(c);
     }
 
-    private void renderConstraintChip(int tick, int index, Constraint c, float w) {
+    private void renderConstraintChip(int tick, int index, Constraint c, ConstraintChipMeasure m) {
         float s = ThemeManager.uiScale();
         float h = ImGui.getFrameHeight();
         ImDrawList dl = ImGui.getWindowDrawList();
 
-        String field = ConstraintText.fieldLabel(c);
-        String op = c.isRange() ? "" : c.getOp().glyph;
-        String val = ConstraintText.chip(c);
+        String field = m.field;
+        String op = m.op;
+        String val = m.val;
         float pad = ChipFlow.CHIP_PAD * s;
         float gap = ChipFlow.CHIP_GAP * s;
         float grip = SolverWidgets.gripWidth();
-        Fonts.pushBold();
-        float fieldW = ImGui.calcTextSize(field).x;
-        Fonts.popBold();
-        float opW = op.isEmpty() ? 0f : ImGui.calcTextSize(op).x + gap;
-        float valW = ImGui.calcTextSize(val).x;
+        float fieldW = m.fieldW;
+        float valW = m.valW;
+        float w = m.totalW;
 
         ImGui.invisibleButton("chip" + tick + "_" + index, w, h);
         ImVec2 mn = ImGui.getItemRectMin();
@@ -662,7 +723,7 @@ public final class AngleSolverTable {
         x += fieldW + gap;
         if (!op.isEmpty()) {
             dl.addText(x, ty, off ? ThemeManager.textDimColor() : ThemeManager.textMutedColor(), op);
-            x += ImGui.calcTextSize(op).x + gap;
+            x += m.opW + gap;
         }
         dl.addText(x, ty, off ? ThemeManager.textDimColor() : ThemeManager.textColor(), val);
         if (off) dl.addLine(textStart, cy, x + valW, cy, ThemeManager.textDimColor(), 1f * s);
@@ -741,6 +802,9 @@ public final class AngleSolverTable {
         final String key;
         final String value;
         final boolean struck;
+        float keyW;
+        float valW;
+        float totalW;
 
         StateChipSpec(DragKind kind, Potion potion, String key, String value, boolean struck) {
             this.kind = kind;
@@ -783,30 +847,21 @@ public final class AngleSolverTable {
         return specs;
     }
 
-    private float stateChipWidth(String key, String value) {
-        float s = ThemeManager.uiScale();
-        float pad = ChipFlow.CHIP_PAD * s;
-        float gap = ChipFlow.CHIP_GAP * s;
-        float grip = SolverWidgets.gripWidth();
-        float keyW = ImGui.calcTextSize(key).x;
-        Fonts.pushBold();
-        float valW = ImGui.calcTextSize(value).x;
-        Fonts.popBold();
-        return pad + grip + gap + keyW + gap + valW + pad;
-    }
-
-    /** Peach state-override chip: a grip + key + value, draggable to move/copy the facet onto another tick (Alt copies). */
-    private void stateChip(int tick, DragKind kind, Potion potion, String key, String value, boolean struck, float w) {
+    private void stateChip(int tick, StateChipSpec sp) {
+        DragKind kind = sp.kind;
+        Potion potion = sp.potion;
+        String key = sp.key;
+        String value = sp.value;
+        boolean struck = sp.struck;
         float s = ThemeManager.uiScale();
         float h = ImGui.getFrameHeight();
         ImDrawList dl = ImGui.getWindowDrawList();
         float pad = ChipFlow.CHIP_PAD * s;
         float gap = ChipFlow.CHIP_GAP * s;
         float grip = SolverWidgets.gripWidth();
-        float keyW = ImGui.calcTextSize(key).x;
-        Fonts.pushBold();
-        float valW = ImGui.calcTextSize(value).x;
-        Fonts.popBold();
+        float keyW = sp.keyW;
+        float valW = sp.valW;
+        float w = sp.totalW;
 
         String id = "schip" + tick + "_" + kind.name() + (potion == null ? "" : potion.name());
         ImGui.invisibleButton(id, w, h);

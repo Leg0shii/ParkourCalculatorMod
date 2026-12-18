@@ -12,7 +12,8 @@ public final class StartDragGate {
         Vec3dCore tickPosition(int index);
     }
 
-    private static final int CLAMP_ITERATIONS = 24;
+    private static final int LIVE_CLAMP_ITERATIONS = 14;
+    private static final int FINAL_CLAMP_ITERATIONS = 24;
 
     private final SimProbe probe;
     private final double tolerance;
@@ -20,6 +21,8 @@ public final class StartDragGate {
     private boolean active;
     private Vec3dCore baselineStart;
     private Vec3dCore lastValidStart;
+    private Vec3dCore lastCandidate;
+    private boolean lastWasClamped;
     private List<Integer> indices;
     private List<Vec3dCore> basePositions;
 
@@ -35,17 +38,29 @@ public final class StartDragGate {
     public void begin(Vec3dCore baselineStart, List<Integer> selectedIndices, List<Vec3dCore> baselinePositions) {
         this.baselineStart = baselineStart;
         this.lastValidStart = baselineStart;
+        this.lastCandidate = null;
+        this.lastWasClamped = false;
         this.indices = selectedIndices;
         this.basePositions = baselinePositions;
         this.active = true;
     }
 
     public void move(Vec3dCore candidate) {
+        lastCandidate = candidate;
         boolean valid = simAndCheck(candidate);
-        lastValidStart = valid ? candidate : clampToValid(baselineStart, candidate);
+        if (valid) {
+            lastValidStart = candidate;
+            lastWasClamped = false;
+        } else {
+            lastValidStart = clampToValid(baselineStart, candidate, LIVE_CLAMP_ITERATIONS);
+            lastWasClamped = true;
+        }
     }
 
     public boolean end() {
+        if (lastWasClamped && lastCandidate != null && baselineStart != null) {
+            lastValidStart = clampToValid(baselineStart, lastCandidate, FINAL_CLAMP_ITERATIONS);
+        }
         boolean moved = lastValidStart != null && !lastValidStart.equals(baselineStart);
         reset();
         return moved;
@@ -55,6 +70,8 @@ public final class StartDragGate {
         active = false;
         baselineStart = null;
         lastValidStart = null;
+        lastCandidate = null;
+        lastWasClamped = false;
         indices = null;
         basePositions = null;
     }
@@ -80,20 +97,20 @@ public final class StartDragGate {
         return true;
     }
 
-    private Vec3dCore clampToValid(Vec3dCore from, Vec3dCore to) {
-        Vec3dCore afterX = clampAxis(from, new Vec3dCore(to.x, from.y, from.z));
-        Vec3dCore clamped = clampAxis(afterX, new Vec3dCore(afterX.x, afterX.y, to.z));
+    private Vec3dCore clampToValid(Vec3dCore from, Vec3dCore to, int iterations) {
+        Vec3dCore afterX = clampAxis(from, new Vec3dCore(to.x, from.y, from.z), iterations);
+        Vec3dCore clamped = clampAxis(afterX, new Vec3dCore(afterX.x, afterX.y, to.z), iterations);
         simAndCheck(clamped);
         return clamped;
     }
 
-    private Vec3dCore clampAxis(Vec3dCore from, Vec3dCore to) {
+    private Vec3dCore clampAxis(Vec3dCore from, Vec3dCore to, int iterations) {
         if (simAndCheck(to)) {
             return to;
         }
         double lo = 0.0;
         double hi = 1.0;
-        for (int i = 0; i < CLAMP_ITERATIONS; i++) {
+        for (int i = 0; i < iterations; i++) {
             double mid = (lo + hi) * 0.5;
             if (simAndCheck(lerp(from, to, mid))) {
                 lo = mid;

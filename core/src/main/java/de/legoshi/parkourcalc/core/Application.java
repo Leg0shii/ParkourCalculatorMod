@@ -78,6 +78,9 @@ public final class Application {
 
     private final MinecraftAccess mc;
     private boolean simulatedInUnloadedChunks;
+    private static final int PROGRESSIVE_SIM_THRESHOLD = 2500;
+    private static final int PROGRESSIVE_SIM_CHUNK = 2000;
+
     private final Simulator simulator;
 
     private final InputData inputData = new InputData();
@@ -134,7 +137,8 @@ public final class Application {
         this.saveController = new SaveController(inputData, runner, mc, this::runSimulation);
         this.saveController.setRetriggerFrom(this::runSimulation);
         this.startDragController = new StartDragController(runner, boxController, selection,
-                saveController::markDirty, this::runSimulation, SimulationRunner.DEFAULT_DRAG_TOLERANCE);
+                saveController::markDirty, this::runSimulation, this::runSimulationPreview,
+                SimulationRunner.DEFAULT_DRAG_TOLERANCE);
         // Start box is the "Start" anchor: draggable to reposition, and tap-selectable as path index 0.
         this.dragController = new BoxDragController(boxController, startDragController);
         this.selectController = new BoxSelectController(this::pickWorld, this::commitWorldTap);
@@ -162,6 +166,7 @@ public final class Application {
     }
 
     private PlaybackController.StartRange resolvePlaybackStartRange() {
+        finishProgressiveSimulationNow();
         if (selection.isEmpty()) return null;
 
         int rowCount = inputData.size();
@@ -184,10 +189,25 @@ public final class Application {
         Vec3dCore pos = pre != null ? pre.position : runner.getStartPosition();
         Vec3dCore vel = pre != null ? pre.velocity : runner.getStartVelocity();
         float yaw = pre != null ? pre.yaw : runner.getStartYaw();
-        return new PlaybackController.StartRange(first, stopExclusive, pos, vel, yaw, runner.getCheckpoint(first));
+        return new PlaybackController.StartRange(first, stopExclusive, pos, vel, yaw, getCheckpointSafe(first));
+    }
+
+    private de.legoshi.parkourcalc.core.sim.Checkpoint getCheckpointSafe(int index) {
+        if (runner.hasDirectCheckpoint(index)) {
+            return runner.getCheckpoint(index);
+        }
+        return mc.runOnServerThread(() -> runner.getCheckpoint(index));
+    }
+
+    private StartResumeState describeResumeSafe(int index) {
+        if (runner.hasDirectCheckpoint(index)) {
+            return runner.describeResumeAt(index);
+        }
+        return mc.runOnServerThread(() -> runner.describeResumeAt(index));
     }
 
     private void promptSaveSelectionAsTas(FileMenu fileMenu) {
+        finishProgressiveSimulationNow();
         Set<Integer> rows = selection.getSelectedRows();
         if (rows.isEmpty()) return;
         int first = Collections.min(rows);
@@ -206,7 +226,7 @@ public final class Application {
         Vec3dCore vel = pre != null ? pre.velocity : runner.getStartVelocity();
         float yaw = pre != null ? pre.yaw : runner.getStartYaw();
         float pitch = pre != null ? boxController.getPitch(first) : runner.getStartPitch();
-        StartResumeState resume = pre != null ? runner.describeResumeAt(first) : runner.getStartResumeState();
+        StartResumeState resume = pre != null ? describeResumeSafe(first) : runner.getStartResumeState();
         fileMenu.promptSaveSelectionAsTas(copied, sourceRows, pos, vel, yaw, pitch, resume);
     }
 
@@ -301,6 +321,7 @@ public final class Application {
         angleSolverWindow.setTeleportAtRow(t -> t >= 0 && t < inputData.size() && inputData.get(t).isTeleportEnabled());
         runTicks = new RunTicksController(angleSolverState, angleSolverEngine, inputData, constraintSelection,
                 hudMessages, this::runSimulation, saveController::markDirty, this::pushHudMessage);
+        runTicks.setRunSimulationFrom(this::runSimulation);
         angleSolverWindow.setRunTicksControls(runTicks);
         noTurnSearch = new NoTurnSearchController(inputData, runner, boxController, angleSolverState,
                 angleSolverEngine, forwardModel, mc, this::onUserChange, this::pushHudMessage, runTicks::isRunning,
@@ -523,6 +544,17 @@ public final class Application {
         runSimulation(-1);
     }
 
+    private void runSimulationPreview(int maxRows) {
+        if (senseSearch != null) senseSearch.invalidate();
+        if (!mc.isReady() || !saveController.isSessionActive()) return;
+        List<TickState> path = mc.runOnServerThread(() -> runner.simulateUpTo(inputData, maxRows));
+        boxController.clearAll();
+        for (TickState s : path) {
+            boxController.add(s);
+        }
+        boxController.updatePitchesFrom(0, path.size(), runner.getStartPitch(), inputData.getRows());
+    }
+
     private void runSimulation(int requestedDirtyTick) {
         if (senseSearch != null) senseSearch.invalidate();
         if (!mc.isReady()) return;
@@ -533,6 +565,33 @@ public final class Application {
                 ? Math.min(requestedDirtyTick, overrideRow) : requestedDirtyTick;
         boolean incremental = dirtyTick > 0 && runner.canResumeFrom(dirtyTick)
                 && boxController.size() > dirtyTick && !DebugFlags.COMPARE_PARTIAL_SIM;
+        int startRow = incremental ? dirtyTick : 0;
+        int remaining = inputData.size() - startRow;
+        if (remaining > PROGRESSIVE_SIM_THRESHOLD && !DebugFlags.COMPARE_PARTIAL_SIM
+                && !startDragController.isDragActive()) {
+            List<TickState> firstPath = mc.runOnServerThread(() -> {
+                runner.beginProgressive(incremental ? dirtyTick : -1, inputData, PROGRESSIVE_SIM_CHUNK);
+                return new ArrayList<>(runner.getPath());
+            });
+            if (incremental) {
+                boxController.replaceFrom(dirtyTick + 1, firstPath.subList(dirtyTick + 1, firstPath.size()));
+            } else {
+                boxController.clearAll();
+                for (TickState s : firstPath) {
+                    boxController.add(s);
+                }
+            }
+            boxController.updatePitchesFrom(incremental ? dirtyTick + 1 : 0, firstPath.size(),
+                    runner.getStartPitch(), inputData.getRows());
+            if (!incremental) {
+                simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), 0);
+            } else if (!simulatedInUnloadedChunks) {
+                simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), dirtyTick + 1);
+            }
+            updateProgressiveSimHud();
+            Perf.stop("runSimulation", t0);
+            return;
+        }
         List<TickState> path = mc.runOnServerThread(() -> dirtyTick < 0
                 ? runner.simulate(inputData)
                 : runner.simulateFrom(dirtyTick, inputData));
@@ -558,8 +617,13 @@ public final class Application {
                 boxController.add(s);
             }
         }
-        boxController.setPitches(foldPitches(path.size()));
-        simulatedInUnloadedChunks = UnloadedChunks.touched(mc, boxController.getStates());
+        boxController.updatePitchesFrom(incremental ? dirtyTick + 1 : 0, path.size(),
+                runner.getStartPitch(), inputData.getRows());
+        if (!incremental || simulatedInUnloadedChunks) {
+            simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), 0);
+        } else {
+            simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), dirtyTick + 1);
+        }
         if (!startDragController.isDragActive()) {
             selection.retainBelow(boxController.size());
         }
@@ -586,17 +650,47 @@ public final class Application {
         runSimulation(row);
     }
 
-    private float[] foldPitches(int count) {
-        float[] pitches = new float[count];
-        if (count == 0) return pitches;
-        pitches[0] = runner.getStartPitch();
-        List<InputRow> rows = inputData.getRows();
-        for (int i = 1; i < count; i++) {
-            pitches[i] = i - 1 < rows.size() && !rows.get(i - 1).isTeleportEnabled()
-                    ? PlaybackController.applyPitch(pitches[i - 1], rows.get(i - 1))
-                    : pitches[i - 1];
+    private void tickProgressiveSimulation() {
+        if (!runner.isProgressiveActive() || !mc.isReady() || !saveController.isSessionActive()) return;
+        int prevSize = boxController.size();
+        List<TickState> added = mc.runOnServerThread(() -> {
+            int before = runner.getPath().size();
+            runner.stepProgressive(PROGRESSIVE_SIM_CHUNK);
+            List<TickState> full = runner.getPath();
+            if (full.size() <= before) return Collections.<TickState>emptyList();
+            return new ArrayList<>(full.subList(before, full.size()));
+        });
+        if (!added.isEmpty()) {
+            boxController.replaceFrom(prevSize, added);
+            boxController.updatePitchesFrom(prevSize, boxController.size(),
+                    runner.getStartPitch(), inputData.getRows());
+            if (!simulatedInUnloadedChunks) {
+                simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), prevSize);
+            }
         }
-        return pitches;
+        updateProgressiveSimHud();
+        if (!runner.isProgressiveActive()) {
+            if (!startDragController.isDragActive()) {
+                selection.retainBelow(boxController.size());
+            }
+            if (turnProfile != null) turnProfile.refresh();
+            checkBlockOverrides();
+        }
+    }
+
+    private void finishProgressiveSimulationNow() {
+        while (runner.isProgressiveActive() && mc.isReady() && saveController.isSessionActive()) {
+            tickProgressiveSimulation();
+        }
+    }
+
+    private void updateProgressiveSimHud() {
+        if (runner.isProgressiveActive()) {
+            hudMessages.setStatus("Simulating path " + runner.progressiveCompletedTicks()
+                    + " / " + runner.progressiveTotalTicks(), HudMessages.COLOR_DEFAULT);
+        } else if (solverEngine == null || !solverEngine.isSolving()) {
+            hudMessages.clearStatus();
+        }
     }
 
     /** Fired by the loader on disconnect / world join. */
@@ -759,6 +853,7 @@ public final class Application {
             startInitialized = true;
             saveController.tryReopenLastSave();
         }
+        tickProgressiveSimulation();
         if (undoController != null && (runTicks == null || !runTicks.isRunning())) {
             undoController.tick(System.nanoTime());
         }
@@ -853,7 +948,7 @@ public final class Application {
             hudMessages.setStatus(text, HudMessages.COLOR_DEFAULT);
             return;
         }
-        hudMessages.clearStatus();
+        if (!runner.isProgressiveActive()) hudMessages.clearStatus();
         if (!wasSolving) return;
         SolveResult done = angleSolverState.getResult();
         if (done == null) return;
@@ -884,6 +979,7 @@ public final class Application {
             return;
         }
         if (!mc.isReady()) return;
+        finishProgressiveSimulationNow();
         if (solveRangeCrossesTeleport()) {
             pushHudMessage("Can't solve: the solve range crosses a teleport", HudMessageStyle.COLOR_WARN);
             return;
@@ -1088,7 +1184,8 @@ public final class Application {
     }
 
     public de.legoshi.parkourcalc.core.sim.Checkpoint getCheckpoint(int index) {
-        return runner.getCheckpoint(index);
+        finishProgressiveSimulationNow();
+        return getCheckpointSafe(index);
     }
 
     public Settings getSettings() {

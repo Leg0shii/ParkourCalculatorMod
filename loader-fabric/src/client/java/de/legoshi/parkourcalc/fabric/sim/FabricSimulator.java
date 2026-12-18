@@ -234,6 +234,11 @@ public final class FabricSimulator extends LazyEntitySimulator<SimulatorEntity> 
     }
 
     @Override
+    protected boolean hasActiveEffects(SimulatorEntity e) {
+        return !e.getActiveEffects().isEmpty();
+    }
+
+    @Override
     protected void applyTickEffects(SimulatorEntity e, int[] effectLevels) {
         e.removeAllEffects();
         for (MobEffectInstance instance : MovementEffects.instances(effectLevels, 2, true)) {

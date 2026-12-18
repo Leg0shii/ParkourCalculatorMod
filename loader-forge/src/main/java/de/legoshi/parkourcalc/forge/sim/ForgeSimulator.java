@@ -271,6 +271,11 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
     @Override protected void setYawAbsolute(SimulatorEntity e, float yaw) { e.rotationYaw = yaw; }
 
     @Override
+    protected boolean hasActiveEffects(SimulatorEntity e) {
+        return !e.getActivePotionEffects().isEmpty();
+    }
+
+    @Override
     protected void applyTickEffects(SimulatorEntity e, int[] effectLevels) {
         e.clearActivePotions();
         for (PotionEffect effect : MovementEffects.instances(effectLevels, 2)) {
