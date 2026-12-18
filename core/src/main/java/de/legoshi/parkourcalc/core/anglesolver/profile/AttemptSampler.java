@@ -22,6 +22,7 @@ public final class AttemptSampler {
     public static final int RESERVOIR = 400;
     public static final long SEED = 1234L;
     private static final int PARALLEL_THRESHOLD = 1024;
+    private static final int PARALLEL_CHUNKS = 4;
 
     public static final class Stats {
         public final long attempts;
@@ -122,7 +123,7 @@ public final class AttemptSampler {
         double seedPrev = firstVary == 0 ? (double) sc.startYaw : baseYaws[firstVary - 1];
         boolean constLands = firstVary == n && comp.isFeasible(baseGf, basePath);
 
-        int procs = SolverThreads.workerCount();
+        int procs = Math.min(PARALLEL_CHUNKS, SolverThreads.workerCount());
         if (firstVary == n || attempts < PARALLEL_THRESHOLD || procs <= 1) {
             return sampleChunk(model, sc, comp, facing, baseYaws, baseGf, basePath, firstVary, varyTicks, varyErrors,
                     seedEnt, seedPrev, constLands, attempts, seed, cancel);

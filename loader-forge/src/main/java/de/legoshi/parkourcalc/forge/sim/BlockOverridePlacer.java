@@ -22,6 +22,7 @@ import java.util.Map;
 public final class BlockOverridePlacer {
 
     private static final Map<String, Object> RESOLVED = new HashMap<String, Object>();
+    private static final Map<String, String> DEFAULT_STATES = new HashMap<String, String>();
     private static List<String> sortedIds;
 
     private BlockOverridePlacer() {
@@ -52,7 +53,7 @@ public final class BlockOverridePlacer {
 
     public static Runnable place(World world, List<BlockPatch> blocks) {
         if (world == null || blocks.isEmpty()) return null;
-        final List<Placed> placed = new ArrayList<Placed>();
+        final List<Placed> placed = new ArrayList<Placed>(blocks.size());
         for (BlockPatch b : blocks) {
             IBlockState state = state(b.block);
             if (state == null) continue;
@@ -115,9 +116,13 @@ public final class BlockOverridePlacer {
         return sortedIds;
     }
 
-    public static String defaultState(String id) {
-        Block block = Block.getBlockFromName(BlockOverride.Spec.parse(id).id);
-        return block == null ? null : describe(block.getDefaultState());
+    public static synchronized String defaultState(String id) {
+        String key = BlockOverride.Spec.parse(id).id;
+        if (DEFAULT_STATES.containsKey(key)) return DEFAULT_STATES.get(key);
+        Block block = Block.getBlockFromName(key);
+        String out = block == null ? null : describe(block.getDefaultState());
+        DEFAULT_STATES.put(key, out);
+        return out;
     }
 
     public static Map<String, List<String>> stateOptions(String id) {

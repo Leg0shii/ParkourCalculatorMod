@@ -13,7 +13,7 @@ import java.util.*;
  */
 public class SelectionManager {
 
-    private final Set<Integer> selectedRows = new TreeSet<>();
+    private final NavigableSet<Integer> selectedRows = new TreeSet<>();
     private final Set<Integer> unmodifiableSelected = Collections.unmodifiableSet(selectedRows);
     private final MinecraftAccess mc;
     private int lastClickedRow = -1;
@@ -85,6 +85,12 @@ public class SelectionManager {
         if (selectedRows.size() != 1) return -1;
         int p = selectedRows.iterator().next();
         return p >= 1 ? p - 1 : -1;
+    }
+
+    public int maxSelectedRow() {
+        if (selectedRows.isEmpty()) return -1;
+        int max = selectedRows.last();
+        return max >= 1 ? max - 1 : -1;
     }
 
     // Tick k (path k) inspects the state it acts on (box k-1), not its result; start and Tick 1 both map to box 0.

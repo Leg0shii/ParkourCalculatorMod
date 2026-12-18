@@ -11,8 +11,8 @@ import java.util.List;
 
 public final class SimulationRunner {
 
-    public static final int SPARSE_THRESHOLD = 2048;
-    public static final int SPARSE_STRIDE = 64;
+    public static final int SPARSE_THRESHOLD = Integer.MAX_VALUE;
+    public static final int SPARSE_STRIDE = 1;
     private static final InputRow TELEPORT_NOOP_ROW = new InputRow();
 
     private final Simulator simulator;
@@ -226,6 +226,7 @@ public final class SimulationRunner {
         int slot = targetTick / checkpointStride;
         int base = slot * checkpointStride;
         simulator.restoreCheckpoint(sparseCheckpoints.get(slot));
+        if (base >= targetTick) return;
         BlockOverrides ov = lastSimulatedOverrides;
         try {
             for (int i = base; i < targetTick; i++) {

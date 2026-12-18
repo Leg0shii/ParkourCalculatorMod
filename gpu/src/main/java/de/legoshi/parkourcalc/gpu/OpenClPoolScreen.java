@@ -367,11 +367,11 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             long t0 = System.nanoTime();
             ensureCapacity(count);
             int items = count * VARIANTS;
-            CL.clEnqueueWriteBuffer(context.queue(), combosBuf, CL.CL_FALSE, 0, (long) count * t.n, Pointer.to(combos), 0, null, null);
+            CL.clEnqueueWriteBuffer(context.queue(), combosBuf, CL.CL_TRUE, 0, (long) count * t.n, Pointer.to(combos), 0, null, null);
             countArg[0] = count;
             CL.clSetKernelArg(diskKernel, 0, Sizeof.cl_int, Pointer.to(countArg));
             if (!enqueueChunked(diskKernel, items, DISK_CHUNK, stop)) return null;
-            CL.clEnqueueReadBuffer(context.queue(), diskThetaBuf, CL.CL_FALSE, 0, (long) items * Sizeof.cl_float, Pointer.to(diskTheta), 0, null, null);
+            CL.clEnqueueReadBuffer(context.queue(), diskThetaBuf, CL.CL_TRUE, 0, (long) items * Sizeof.cl_float, Pointer.to(diskTheta), 0, null, null);
             CL.clEnqueueReadBuffer(context.queue(), diskViolBuf, CL.CL_TRUE, 0, (long) items * Sizeof.cl_float, Pointer.to(diskViol), 0, null, null);
             long t1 = System.nanoTime();
             int m = 0;
@@ -380,12 +380,12 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
                 if (diskViol[gid] <= keep) idx[m++] = gid;
             }
             if (m > 0) {
-                CL.clEnqueueWriteBuffer(context.queue(), idxBuf, CL.CL_FALSE, 0, (long) m * Sizeof.cl_int, Pointer.to(idx), 0, null, null);
+                CL.clEnqueueWriteBuffer(context.queue(), idxBuf, CL.CL_TRUE, 0, (long) m * Sizeof.cl_int, Pointer.to(idx), 0, null, null);
                 countArg[0] = m;
                 CL.clSetKernelArg(screenKernel, 0, Sizeof.cl_int, Pointer.to(countArg));
                 if (!enqueueChunked(screenKernel, m, SCREEN_CHUNK, stop)) return null;
-                CL.clEnqueueReadBuffer(context.queue(), sViolBuf, CL.CL_FALSE, 0, (long) m * Sizeof.cl_float, Pointer.to(sViol), 0, null, null);
-                CL.clEnqueueReadBuffer(context.queue(), sThetaBuf, CL.CL_FALSE, 0, (long) m * Sizeof.cl_float, Pointer.to(sTheta), 0, null, null);
+                CL.clEnqueueReadBuffer(context.queue(), sViolBuf, CL.CL_TRUE, 0, (long) m * Sizeof.cl_float, Pointer.to(sViol), 0, null, null);
+                CL.clEnqueueReadBuffer(context.queue(), sThetaBuf, CL.CL_TRUE, 0, (long) m * Sizeof.cl_float, Pointer.to(sTheta), 0, null, null);
                 CL.clEnqueueReadBuffer(context.queue(), sObjBuf, CL.CL_TRUE, 0, (long) m * Sizeof.cl_float, Pointer.to(sObj), 0, null, null);
             }
             long t2 = System.nanoTime();

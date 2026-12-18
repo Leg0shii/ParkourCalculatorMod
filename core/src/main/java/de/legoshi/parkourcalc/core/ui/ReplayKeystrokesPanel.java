@@ -163,6 +163,7 @@ public final class ReplayKeystrokesPanel {
         long now = histCount > 0 ? histT[histHead] : 0L;
         float px = 0f;
         float py = 0f;
+        boolean hasPrev = false;
         for (int n = 0; n < histCount; n++) {
             int idx = (histHead - n + HISTORY) % HISTORY;
             long age = now - histT[idx];
@@ -170,12 +171,16 @@ public final class ReplayKeystrokesPanel {
             float ticks = age / (float) TICK_NANOS;
             float qx = cx + histX[idx] * reach;
             float qy = clamp(cy + histY[idx] * reach + ticks * step, minY, maxY);
-            if (n > 0) {
+            if (hasPrev) {
+                float dx = qx - px;
+                float dy = qy - py;
+                if (dx * dx + dy * dy < 0.0625f) continue;
                 float fade = 1f - (float) age / window;
                 dl.addLine(px, py, qx, qy, withAlpha(accent, fade * 0.6f), 2f * s);
             }
             px = qx;
             py = qy;
+            hasPrev = true;
         }
         dl.addCircleFilled(cx + smoothX * reach, cy + smoothY * reach, dot, accent);
     }

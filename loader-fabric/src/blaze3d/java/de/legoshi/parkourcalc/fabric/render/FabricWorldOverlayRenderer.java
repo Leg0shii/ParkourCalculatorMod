@@ -75,7 +75,7 @@ public final class FabricWorldOverlayRenderer {
         }
 
         boolean hasBlocks = hasSelectionBlocks();
-        boolean hasOverrides = settings.showBlockOverrides && blockOverrides != null && !blockOverrides.isEmpty();
+        boolean hasOverrides = BlockOverrideOutlines.shouldRender(settings, blockOverrides);
         boolean hasGizmo = !boxController.isEmpty() && yawGizmo.getSelectedIndex() >= 0;
         boolean hasHitDist = !boxController.isEmpty() && settings.showHitDistanceLines
                 && settings.hitDistanceSelectedOnly && !selection.getSelectedBoxes().isEmpty();
