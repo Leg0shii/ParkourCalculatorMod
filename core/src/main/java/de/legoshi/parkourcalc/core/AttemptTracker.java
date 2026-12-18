@@ -122,7 +122,7 @@ public final class AttemptTracker {
         tickVz = vz;
         tickYaw = yaw;
         tickGround = ground;
-        if (timing.getAsBoolean()) trace.begin(nowNs, yaw);
+        if ((armed || yaws != null) && timing.getAsBoolean()) trace.begin(nowNs, yaw);
         else trace.clear();
         if (yaws == null) {
             if (teleport) {
@@ -139,8 +139,13 @@ public final class AttemptTracker {
         record(x, z, vx, vz, yaw, ground);
     }
 
+    public void frame(float yaw) {
+        if (!trace.active() || !timing.getAsBoolean()) return;
+        trace.frame(System.nanoTime(), yaw);
+    }
+
     public void frame(float yaw, long nowNs) {
-        if (!timing.getAsBoolean()) return;
+        if (!trace.active() || !timing.getAsBoolean()) return;
         trace.frame(nowNs, yaw);
     }
 
@@ -375,9 +380,11 @@ public final class AttemptTracker {
 
     private void abort() {
         armed = false;
+        haveTick = false;
         wait = 0;
         pending = -1;
         heldAtArm = 0;
+        trace.clear();
         if (yaws != null) finish(false);
     }
 

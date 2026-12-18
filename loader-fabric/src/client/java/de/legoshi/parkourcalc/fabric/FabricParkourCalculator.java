@@ -443,7 +443,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return;
         net.minecraft.world.entity.player.Player g = playbackBridge.replicaActive() ? playbackBridge.ghostEntity() : p;
-        application.getAttemptTracker().frame(g.getYRot(), System.nanoTime());
+        application.getAttemptTracker().frame(g.getYRot());
         de.legoshi.parkourcalc.core.record.HumanRecorder r = application.getRecorder();
         if (!r.isRecording()) return;
         r.frame(p.getYRot(), p.getXRot());

@@ -253,7 +253,7 @@ public class ForgeParkourCalculator {
         net.minecraft.client.entity.EntityPlayerSP p = McClient.player();
         if (p == null) return;
         net.minecraft.entity.player.EntityPlayer g = playbackBridge.replicaActive() ? playbackBridge.ghostEntity() : p;
-        application.getAttemptTracker().frame(g.rotationYaw, System.nanoTime());
+        application.getAttemptTracker().frame(g.rotationYaw);
         de.legoshi.parkourcalc.core.record.HumanRecorder r = application.getRecorder();
         if (!r.isRecording()) return;
         r.frame(p.rotationYaw, p.rotationPitch);

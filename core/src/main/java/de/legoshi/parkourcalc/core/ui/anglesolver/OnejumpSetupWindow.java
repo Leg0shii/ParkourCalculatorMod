@@ -135,9 +135,11 @@ public final class OnejumpSetupWindow implements RenderInterface {
         Fonts.popBold();
         labelW += ThemeManager.SM * scale;
         String storeError = controller.storeError();
-        overviewRow("TAS", name == null ? "unsaved, attempts are not kept" : storeError == null ? name
+        overviewRow("TAS", name == null ? "unsaved, attempts are not kept"
+                : controller.isLoading() ? name + "  (loading attempts...)"
+                : storeError == null ? name
                 : name + "  (attempts file unreadable, nothing is written: " + storeError + ")", labelW,
-                name == null || storeError != null);
+                name == null || storeError != null || controller.isLoading());
         TurnReference.Landing tasLanding = controller.tasLanding();
         int lb = controller.landRow();
         overviewRow("Landing", tasLanding != null ? tasLanding.label(0) + (lb >= 0 ? "  (LB)" : "  (last constraint, no LB marked)")
