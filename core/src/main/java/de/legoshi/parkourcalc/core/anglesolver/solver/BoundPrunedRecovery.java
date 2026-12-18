@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.anglesolver.solver;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.PriorityQueue;
@@ -172,8 +174,7 @@ public final class BoundPrunedRecovery {
                 viable.sort((a, b) -> Double.compare(b.normBound, a.normBound));
             }
             if (!viable.isEmpty() && !searchCancel.get()) {
-                int workers = clock != null ? clock.workers()
-                        : Math.max(2, Runtime.getRuntime().availableProcessors() - 2);
+                int workers = clock != null ? clock.workers() : SolverThreads.workerCount();
                 int threads = Math.min(viable.size(), workers);
                 final long sliceNanos = viable.size() > threads
                         ? Math.max(1L, (searchDeadline - SolveClock.nanoTime()) * threads / viable.size())
@@ -182,11 +183,7 @@ public final class BoundPrunedRecovery {
                     SolverTrace.log("BNB", "slicing %d patterns over %d threads, sliceMs=%d",
                             viable.size(), threads, sliceNanos / 1_000_000L);
                 }
-                java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
-                    Thread t = new Thread(r, "bnb-pattern");
-                    t.setDaemon(true);
-                    return t;
-                });
+                java.util.concurrent.ExecutorService pool = SolverThreads.newPool("bnb-pattern", threads);
                 try {
                     List<java.util.concurrent.Future<Search>> futures = new ArrayList<>();
                     final double searchFloor = floorNorm;

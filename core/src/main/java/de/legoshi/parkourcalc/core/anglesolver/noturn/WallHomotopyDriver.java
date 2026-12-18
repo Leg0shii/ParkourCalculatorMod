@@ -7,6 +7,8 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardPath;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -451,7 +453,7 @@ public final class WallHomotopyDriver {
     private static final boolean TRACE_CERT = GraphRunner.TRACE;
 
     private void beginSearch() {
-        exec = Executors.newFixedThreadPool(NoTurnParallel.resolveThreads(cfg.threads));
+        exec = SolverThreads.newPool("pkc-homotopy", NoTurnParallel.resolveThreads(cfg.threads));
     }
 
     private NoTurnResult finishSearch(NoTurnProblem problem, SolverGraph finalGraph, NoTurnResult res) {

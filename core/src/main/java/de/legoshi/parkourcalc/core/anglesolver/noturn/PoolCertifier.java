@@ -7,6 +7,8 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
 
 import java.util.ArrayDeque;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -64,7 +66,7 @@ final class PoolCertifier {
         this.cert = new NoTurnCertifier(model, cfg.playable);
         int cap = PoolScreenAccelerator.get() != null ? GPU_CERTIFY_THREAD_CAP : CERTIFY_THREAD_CAP;
         this.threads = Math.min(cap, NoTurnParallel.resolveThreads(cfg.threads));
-        this.exec = Executors.newFixedThreadPool(threads);
+        this.exec = SolverThreads.newPool("pkc-pool-cert", threads);
         this.flights = new ExecutorCompletionService<>(exec);
         this.warmFlights = new ExecutorCompletionService<>(exec);
         this.deadline = deadline;

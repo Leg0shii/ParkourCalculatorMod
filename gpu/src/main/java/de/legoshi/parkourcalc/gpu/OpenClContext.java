@@ -20,6 +20,7 @@ public final class OpenClContext {
 
 	private final cl_platform_id platform;
 	private final cl_device_id device;
+	private final String deviceName;
 	private final cl_context context;
 	private final cl_command_queue queue;
 	private final List<cl_program> programs = new ArrayList<cl_program>();
@@ -31,6 +32,7 @@ public final class OpenClContext {
 	public OpenClContext(String deviceNameSubstring) {
 		CL.setExceptionsEnabled(true);
 		this.device = pickDevice(deviceNameSubstring);
+		this.deviceName = deviceString(device, CL_DEVICE_NAME);
 		this.platform = platformOf(device);
 		cl_context_properties props = new cl_context_properties();
 		props.addProperty(CL_CONTEXT_PLATFORM, platform);
@@ -55,7 +57,7 @@ public final class OpenClContext {
 	}
 
 	public String deviceName() {
-		return deviceString(device, CL_DEVICE_NAME);
+		return deviceName;
 	}
 
 	public cl_program buildProgram(String source) {

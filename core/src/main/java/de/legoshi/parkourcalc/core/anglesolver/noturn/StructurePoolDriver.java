@@ -9,6 +9,8 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -2413,7 +2415,7 @@ public final class StructurePoolDriver {
             }
             if (parents.isEmpty()) break;
             final int pairsUpTo = round == 0 ? Math.min(pairs, parents.size()) : 0;
-            ExecutorService exec = Executors.newFixedThreadPool(workerCount);
+            ExecutorService exec = SolverThreads.newPool("pkc-pool-repair", workerCount);
             List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
             int chunk = (parents.size() + workerCount - 1) / workerCount;
             try {
@@ -2462,7 +2464,7 @@ public final class StructurePoolDriver {
         watchRank("repair raw pool", out);
         List<Candidate> kept = keptForRescreen(cfg, out, gpuAvailable ? Math.max(cfg.poolCap, cfg.repairPoolCap) : cfg.poolCap);
         if (usedGpu && !cancelled() && !kept.isEmpty()) {
-            ExecutorService rescreenExec = Executors.newFixedThreadPool(workerCount);
+            ExecutorService rescreenExec = SolverThreads.newPool("pkc-pool-rescreen", workerCount);
             List<java.util.concurrent.Future<?>> rf = new ArrayList<>();
             int chunk = (kept.size() + workerCount - 1) / workerCount;
             try {
@@ -2527,7 +2529,9 @@ public final class StructurePoolDriver {
             if (tables != null && MomentumSearch.walkedTicks(tables, problem.jumpTicks) > 0) runMomentumSteps = momentumSteps(cfg);
         }
         final boolean laned = runFamilySegments != null || runMomentumSteps != null;
-        ExecutorService pipeExec = laned ? Executors.newFixedThreadPool(3) : Executors.newSingleThreadExecutor();
+        ExecutorService pipeExec = laned
+                ? SolverThreads.newPool("pkc-pool-pipe", 3)
+                : SolverThreads.newSingleThread("pkc-pool-pipe");
         try {
             int lastStage = cfg.maxEdges + (cfg.tapsStage && cfg.minDwell > 1 ? 1 : 0);
             int firstLevel = Math.max(0, Math.min(cfg.minLevel, cfg.maxEdges));
@@ -2660,7 +2664,7 @@ public final class StructurePoolDriver {
             };
             drivers.add(new StructurePoolDriver(model, cfg2, cancel, tagged));
         }
-        ExecutorService exec = Executors.newFixedThreadPool(structures.length);
+        ExecutorService exec = SolverThreads.newPool("pkc-pool-rounds", structures.length);
         List<java.util.concurrent.Future<NoTurnResult>> futures = new ArrayList<>();
         try {
             for (int si = 0; si < structures.length; si++) {
@@ -3010,7 +3014,7 @@ public final class StructurePoolDriver {
             if (collectBeam) w.beamHeap = new BeamHeap(Math.max(1, cfg.repairWidth / Math.max(1, workerCount) * 2));
             workers.add(w);
         }
-        ExecutorService exec = Executors.newFixedThreadPool(Math.max(1, workerCount));
+        ExecutorService exec = SolverThreads.newPool("pkc-pool-enum", Math.max(1, workerCount));
         List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
         try {
             for (final StructurePoolDriver w : workers) {
@@ -3049,7 +3053,7 @@ public final class StructurePoolDriver {
         }
         if (usedGpu && !cancelled()) {
             final List<Candidate> kept = keptForRescreen(cfg, out);
-            ExecutorService rescreenExec = Executors.newFixedThreadPool(Math.max(1, workerCount));
+            ExecutorService rescreenExec = SolverThreads.newPool("pkc-pool-rescreen", Math.max(1, workerCount));
             List<java.util.concurrent.Future<?>> rf = new ArrayList<>();
             int chunk = (kept.size() + workerCount - 1) / workerCount;
             try {

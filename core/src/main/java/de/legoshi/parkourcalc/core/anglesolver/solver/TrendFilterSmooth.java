@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.anglesolver.solver;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -98,7 +100,7 @@ public final class TrendFilterSmooth {
 
     static int threads() {
         if (threadOverride > 0) return threadOverride;
-        return defaultThreads();
+        return SolverThreads.workerCount();
     }
 
     private static synchronized ExecutorService sharedPool(int par) {
@@ -106,11 +108,7 @@ public final class TrendFilterSmooth {
             if (sharedPool != null) {
                 sharedPool.shutdown();
             }
-            sharedPool = Executors.newFixedThreadPool(par, r -> {
-                Thread th = new Thread(r, "smoother");
-                th.setDaemon(true);
-                return th;
-            });
+            sharedPool = SolverThreads.newPool("smoother", par);
             sharedPoolThreads = par;
         }
         return sharedPool;

@@ -15,6 +15,7 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
 import de.legoshi.parkourcalc.core.anglesolver.solver.SlpSolve;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -181,6 +182,9 @@ public final class SenseFinder {
         public final boolean[] scoped;
         public final double[] below;
         public final double[] above;
+        private volatile double cachedTotalTarget;
+        private volatile int cachedWeakestTick = -1;
+        private volatile boolean cachedMarginsComplete;
 
         Candidate(float sens, float sensLo, float sensHi, double pixelDeg, int[] pixels, double offset, double[] yaws,
                   double startYaw, int[] ticks, boolean[] scoped, double jumpBelow, double jumpAbove) {
@@ -202,6 +206,29 @@ public final class SenseFinder {
                 below[0] = jumpBelow;
                 above[0] = jumpAbove;
             }
+            recomputeMarginCache();
+        }
+
+        void recomputeMarginCache() {
+            double sum = 0.0;
+            int weakest = -1;
+            double weakestTarget = Double.POSITIVE_INFINITY;
+            boolean complete = true;
+            for (int k = 0; k < pixels.length; k++) {
+                if (hasMargin(k)) {
+                    double t = target(k);
+                    sum += t;
+                    if (weakest < 0 || t < weakestTarget) {
+                        weakest = k;
+                        weakestTarget = t;
+                    }
+                } else if (scoped[k]) {
+                    complete = false;
+                }
+            }
+            cachedTotalTarget = sum;
+            cachedWeakestTick = weakest;
+            cachedMarginsComplete = complete;
         }
 
         public double percent() {
@@ -246,22 +273,15 @@ public final class SenseFinder {
         }
 
         public boolean marginsComplete() {
-            for (int k = 0; k < pixels.length; k++) if (scoped[k] && !hasMargin(k)) return false;
-            return true;
+            return cachedMarginsComplete;
         }
 
         public int weakestTick() {
-            int best = -1;
-            for (int k = 0; k < pixels.length; k++) {
-                if (hasMargin(k) && (best < 0 || target(k) < target(best))) best = k;
-            }
-            return best;
+            return cachedWeakestTick;
         }
 
         public double totalTarget() {
-            double sum = 0.0;
-            for (int k = 0; k < pixels.length; k++) if (hasMargin(k)) sum += target(k);
-            return sum;
+            return cachedTotalTarget;
         }
     }
 
@@ -1018,12 +1038,7 @@ public final class SenseFinder {
             for (int i = 0; i < tasks; i++) task.accept(i);
             return;
         }
-        ExecutorService pool = Executors.newFixedThreadPool(n, r -> {
-            Thread t = new Thread(r, "sense-finder-worker");
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            return t;
-        });
+        ExecutorService pool = SolverThreads.newPool("sense-finder-worker", n);
         try {
             List<Future<?>> futures = new ArrayList<>();
             for (int i = 0; i < tasks; i++) {
@@ -1197,6 +1212,7 @@ public final class SenseFinder {
             if (cancel != null && cancel.get()) return;
             c.below[k] = below * c.pixelDeg;
             c.above[k] = above * c.pixelDeg;
+            c.recomputeMarginCache();
         }
     }
 
@@ -1286,18 +1302,54 @@ public final class SenseFinder {
     }
 
     private static int compareMargin(double ma, double mb) {
-        if (Math.abs(ma - mb) <= MARGIN_TIE) return 0;
-        return ma > mb ? -1 : 1;
+        long qa = Math.round(ma / MARGIN_TIE);
+        long qb = Math.round(mb / MARGIN_TIE);
+        return Long.compare(qb, qa);
     }
 
     private static int compareOffset(Candidate a, Candidate b) {
-        if (Math.abs(a.offset - b.offset) <= OFFSET_TIE) return 0;
-        return a.offset > b.offset ? -1 : 1;
+        long qa = Math.round(a.offset / OFFSET_TIE);
+        long qb = Math.round(b.offset / OFFSET_TIE);
+        return Long.compare(qb, qa);
     }
 
     public static List<Candidate> ranked(List<Candidate> list, Mode mode) {
-        List<Candidate> copy = new ArrayList<>(list);
-        copy.sort(by(mode));
-        return Collections.unmodifiableList(copy);
+        int n = list.size();
+        if (n <= 1) return Collections.unmodifiableList(new ArrayList<>(list));
+        final Candidate[] arr = list.toArray(new Candidate[n]);
+        final double[] snapTargets = new double[n];
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            snapTargets[i] = arr[i].totalTarget();
+            order[i] = i;
+        }
+        Arrays.sort(order, (ia, ib) -> {
+            Candidate a = arr[ia];
+            Candidate b = arr[ib];
+            double ma = snapTargets[ia];
+            double mb = snapTargets[ib];
+            if (mode == Mode.FURTHEST) {
+                int c = compareOffset(a, b);
+                if (c != 0) return c;
+                c = compareMargin(ma, mb);
+                if (c != 0) return c;
+                return Float.compare(b.sens, a.sens);
+            }
+            if (mode == Mode.SENSE) {
+                int c = Float.compare(b.sens, a.sens);
+                if (c != 0) return c;
+                c = compareMargin(ma, mb);
+                if (c != 0) return c;
+                return compareOffset(a, b);
+            }
+            int c = compareMargin(ma, mb);
+            if (c != 0) return c;
+            c = compareOffset(a, b);
+            if (c != 0) return c;
+            return Float.compare(b.sens, a.sens);
+        });
+        List<Candidate> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) out.add(arr[order[i]]);
+        return Collections.unmodifiableList(out);
     }
 }

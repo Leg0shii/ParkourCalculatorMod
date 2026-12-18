@@ -66,18 +66,18 @@ public final class VelocityMapController {
                 runner.getStartVelocity(), runner.getStartYaw(), runner.getStartPitch(),
                 runner.getStartResumeState(), angleSolverState, boxController.getStates());
         this.velocitySnapshotJson = json;
+        final SaveFile parsedSnap = SaveIO.parseSafe(json);
+        final AngleSolverState.Effort effort = angleSolverState.getEffort();
         VelocityFinder.ProblemFactory factory = new VelocityFinder.ProblemFactory() {
             public AngleSolverState newState() {
                 AngleSolverState s = new AngleSolverState();
-                SaveFile f = SaveIO.parseSafe(json);
-                if (f != null) SaveIO.applyAngleSolverTo(f, s);
-                s.setEffort(angleSolverState.getEffort());
+                if (parsedSnap != null) SaveIO.applyAngleSolverTo(parsedSnap, s);
+                s.setEffort(effort);
                 return s;
             }
             public InputData newInputs() {
                 InputData in = new InputData();
-                SaveFile f = SaveIO.parseSafe(json);
-                if (f != null) SaveIO.applyRowsTo(f, in);
+                if (parsedSnap != null) SaveIO.applyRowsTo(parsedSnap, in);
                 return in;
             }
         };

@@ -13,6 +13,7 @@ import org.jocl.cl_program;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
@@ -26,6 +27,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
 
         @Override
         public void warmUp() {
+            if (!warmStarted.compareAndSet(false, true)) return;
             Thread t = new Thread(() -> {
                 warming = true;
                 warmDone = 0;
@@ -45,6 +47,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
                 }
             }, "pkc-gpu-warmup");
             t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
             t.start();
         }
 
@@ -71,10 +74,11 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
     private static final int UNIT_STEPS = 12;
     private static final int UNIT_REFINE = 4;
     private static final int UNIT_LEVELS_FINE = 4;
-    private static OpenClContext context;
+    private static volatile OpenClContext context;
     private static final java.util.Map<Integer, cl_program> PROGRAMS = new java.util.HashMap<>();
     private static final int[] WALL_BUCKETS = {12, 24, 36};
     private static final int[] GROUP_BUCKETS = {6, 12};
+    private static final AtomicBoolean warmStarted = new AtomicBoolean(false);
     private static volatile int warmDone;
     private static volatile boolean warming;
     public static final int MAX_W = 36;
