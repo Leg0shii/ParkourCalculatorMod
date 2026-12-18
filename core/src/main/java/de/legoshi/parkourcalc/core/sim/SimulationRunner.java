@@ -57,10 +57,15 @@ public final class SimulationRunner {
         path.add(snapshot());
         sparseCheckpoints.add(simulator.saveCheckpoint());
 
-        lastSimulatedRows = new ArrayList<>(rows.subList(0, limit));
         BlockOverrides blockOverrides = inputData.getBlockOverrides();
         lastSimulatedOverrides = blockOverrides;
-        replayWithOverrides(0, limit, lastSimulatedRows, blockOverrides);
+        if (checkpointStride > 1) {
+            lastSimulatedRows = new ArrayList<>(rows.subList(0, limit));
+            replayWithOverrides(0, limit, lastSimulatedRows, blockOverrides);
+        } else {
+            lastSimulatedRows = Collections.emptyList();
+            replayWithOverrides(0, limit, rows, blockOverrides);
+        }
         simulator.onPassEnd();
         return path;
     }
@@ -103,10 +108,15 @@ public final class SimulationRunner {
         }
         simulator.takeServerSimEvents();
 
-        lastSimulatedRows = new ArrayList<>(rows.subList(0, limit));
         BlockOverrides blockOverrides = inputData.getBlockOverrides();
         lastSimulatedOverrides = blockOverrides;
-        replayWithOverrides(dirtyTick, limit, lastSimulatedRows, blockOverrides);
+        if (checkpointStride > 1) {
+            lastSimulatedRows = new ArrayList<>(rows.subList(0, limit));
+            replayWithOverrides(dirtyTick, limit, lastSimulatedRows, blockOverrides);
+        } else {
+            lastSimulatedRows = Collections.emptyList();
+            replayWithOverrides(dirtyTick, limit, rows, blockOverrides);
+        }
         simulator.onPassEnd();
         return path;
     }

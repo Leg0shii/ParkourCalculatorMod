@@ -51,6 +51,7 @@ public final class BoxController {
     private void bumpGeometry(int from) {
         geometryRev++;
         if (from < dirtyFrom) dirtyFrom = from;
+        if (from < pickDirtyFrom) pickDirtyFrom = from;
     }
 
     public int takeDirtyFrom(long sinceRev) {
@@ -219,17 +220,23 @@ public final class BoxController {
 
     private static final int PICK_CHUNK = 256;
     private long pickChunksRev = -1L;
+    private int pickDirtyFrom = 0;
     private double[] pickChunkBounds = new double[0];
 
     private void ensurePickChunkBounds() {
         if (pickChunksRev == geometryRev) return;
         int n = positions.size();
         int chunks = (n + PICK_CHUNK - 1) / PICK_CHUNK;
+        int startChunk = pickChunksRev < 0 ? 0 : Math.max(0, pickDirtyFrom / PICK_CHUNK);
         if (pickChunkBounds.length < chunks * 6) {
-            pickChunkBounds = new double[chunks * 6];
+            double[] grown = new double[chunks * 6];
+            if (startChunk > 0 && pickChunkBounds.length > 0) {
+                System.arraycopy(pickChunkBounds, 0, grown, 0, Math.min(pickChunkBounds.length, startChunk * 6));
+            }
+            pickChunkBounds = grown;
         }
         double pad = boxSize * 0.5 + PICK_EPS;
-        for (int c = 0; c < chunks; c++) {
+        for (int c = startChunk; c < chunks; c++) {
             int from = c * PICK_CHUNK;
             int to = Math.min(n, from + PICK_CHUNK);
             double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
@@ -251,6 +258,7 @@ public final class BoxController {
             pickChunkBounds[base + 4] = maxY + boxSize + PICK_EPS;
             pickChunkBounds[base + 5] = maxZ + pad;
         }
+        pickDirtyFrom = Integer.MAX_VALUE;
         pickChunksRev = geometryRev;
     }
 

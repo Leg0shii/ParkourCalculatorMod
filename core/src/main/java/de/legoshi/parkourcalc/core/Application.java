@@ -78,6 +78,7 @@ public final class Application {
 
     private final MinecraftAccess mc;
     private boolean simulatedInUnloadedChunks;
+    private int firstUnloadedTick = -1;
     private static final int PROGRESSIVE_SIM_THRESHOLD = 2500;
     private static final int PROGRESSIVE_SIM_CHUNK = 2000;
 
@@ -584,10 +585,11 @@ public final class Application {
             boxController.updatePitchesFrom(incremental ? dirtyTick + 1 : 0, firstPath.size(),
                     runner.getStartPitch(), inputData.getRows());
             if (!incremental) {
-                simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), 0);
-            } else if (!simulatedInUnloadedChunks) {
-                simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), dirtyTick + 1);
+                firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), 0);
+            } else if (firstUnloadedTick < 0 || firstUnloadedTick > dirtyTick) {
+                firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), dirtyTick + 1);
             }
+            simulatedInUnloadedChunks = firstUnloadedTick >= 0;
             updateProgressiveSimHud();
             Perf.stop("runSimulation", t0);
             return;
@@ -619,11 +621,12 @@ public final class Application {
         }
         boxController.updatePitchesFrom(incremental ? dirtyTick + 1 : 0, path.size(),
                 runner.getStartPitch(), inputData.getRows());
-        if (!incremental || simulatedInUnloadedChunks) {
-            simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), 0);
-        } else {
-            simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), dirtyTick + 1);
+        if (!incremental) {
+            firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), 0);
+        } else if (firstUnloadedTick < 0 || firstUnloadedTick > dirtyTick) {
+            firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), dirtyTick + 1);
         }
+        simulatedInUnloadedChunks = firstUnloadedTick >= 0;
         if (!startDragController.isDragActive()) {
             selection.retainBelow(boxController.size());
         }
@@ -664,8 +667,9 @@ public final class Application {
             boxController.replaceFrom(prevSize, added);
             boxController.updatePitchesFrom(prevSize, boxController.size(),
                     runner.getStartPitch(), inputData.getRows());
-            if (!simulatedInUnloadedChunks) {
-                simulatedInUnloadedChunks = UnloadedChunks.touchedFrom(mc, boxController.getStates(), prevSize);
+            if (firstUnloadedTick < 0) {
+                firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), prevSize);
+                simulatedInUnloadedChunks = firstUnloadedTick >= 0;
             }
         }
         updateProgressiveSimHud();
@@ -714,6 +718,7 @@ public final class Application {
         if (attemptTracker != null) attemptTracker.reset();
         if (recorder.isRecording()) recorder.stop();
         simulatedInUnloadedChunks = false;
+        firstUnloadedTick = -1;
         blockCheckPending = BlockOverrideCheck.pending(Collections.<int[]>emptyList());
         hudMessages.clearStatus();
         startInitialized = false;
@@ -859,7 +864,8 @@ public final class Application {
             saveController.tryReopenLastSave();
         }
         tickProgressiveSimulation();
-        if (undoController != null && (runTicks == null || !runTicks.isRunning())) {
+        if (undoController != null && (runTicks == null || !runTicks.isRunning())
+                && !dragController.isDragging() && !yawGizmo.isEngaged()) {
             undoController.tick(System.nanoTime());
         }
         pollSolver();

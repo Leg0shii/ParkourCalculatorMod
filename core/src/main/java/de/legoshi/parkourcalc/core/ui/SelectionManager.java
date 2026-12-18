@@ -124,7 +124,8 @@ public class SelectionManager {
     }
 
     public void retainBelow(int exclusiveMax) {
-        if (selectedRows.removeIf(idx -> idx >= exclusiveMax)) {
+        if (!selectedRows.isEmpty() && selectedRows.last() >= exclusiveMax) {
+            selectedRows.tailSet(exclusiveMax, true).clear();
             markDirty();
         }
         if (lastClickedRow >= exclusiveMax) {

@@ -9,7 +9,8 @@ import java.util.function.IntConsumer;
 
 public final class StartDragController implements BoxDragController.StartDragHandler {
 
-    private static final long MIN_LIVE_SIM_INTERVAL_NANOS = 50_000_000L;
+    private static final long MAX_LIVE_SIM_INTERVAL_NANOS = 50_000_000L;
+    private static final long FAST_SIM_BUDGET_NANOS = 4_000_000L;
     private static final int MIN_PREVIEW_HORIZON = 500;
 
     private final StartDragGate gate;
@@ -24,6 +25,7 @@ public final class StartDragController implements BoxDragController.StartDragHan
     private boolean livePreviewActive;
     private int previewHorizon = Integer.MAX_VALUE;
     private long lastLiveSimNanos;
+    private long lastLiveSimDurationNanos;
     private Vec3dCore pendingPosition;
     private boolean pendingRigid;
     private boolean hadDeferredMove;
@@ -67,6 +69,7 @@ public final class StartDragController implements BoxDragController.StartDragHan
     @Override
     public void onBegin(boolean rigid) {
         lastLiveSimNanos = 0L;
+        lastLiveSimDurationNanos = 0L;
         pendingPosition = null;
         hadDeferredMove = false;
         int maxSelected = 0;
@@ -99,7 +102,10 @@ public final class StartDragController implements BoxDragController.StartDragHan
     @Override
     public void onMove(Vec3dCore position, boolean rigid) {
         long now = System.nanoTime();
-        if (lastLiveSimNanos != 0L && now - lastLiveSimNanos < MIN_LIVE_SIM_INTERVAL_NANOS) {
+        long minInterval = (!livePreviewActive && lastLiveSimDurationNanos <= FAST_SIM_BUDGET_NANOS)
+                ? 0L
+                : MAX_LIVE_SIM_INTERVAL_NANOS;
+        if (minInterval > 0L && lastLiveSimNanos != 0L && now - lastLiveSimNanos < minInterval) {
             pendingPosition = position;
             pendingRigid = rigid;
             hadDeferredMove = true;
@@ -108,6 +114,7 @@ public final class StartDragController implements BoxDragController.StartDragHan
         lastLiveSimNanos = now;
         pendingPosition = null;
         applyMove(position, rigid);
+        lastLiveSimDurationNanos = System.nanoTime() - now;
     }
 
     private void applyMove(Vec3dCore position, boolean rigid) {

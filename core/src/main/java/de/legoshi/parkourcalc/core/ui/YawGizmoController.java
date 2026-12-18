@@ -22,7 +22,10 @@ public final class YawGizmoController {
         void accept(int rowIndex, float degrees);
     }
 
-    private static final long MIN_LIVE_EMIT_INTERVAL_NANOS = 50_000_000L;
+    private static final long MAX_LIVE_EMIT_INTERVAL_NANOS = 50_000_000L;
+    private static final long MIN_THROTTLED_INTERVAL_NANOS = 16_000_000L;
+    private static final long FAST_EMIT_BUDGET_NANOS = 4_000_000L;
+    private static final int UNTHROTTLED_REMAINING_TICKS = 1000;
 
     private final BoxController boxController;
     private final Consumer<Float> onStartYawChange;
@@ -133,7 +136,8 @@ public final class YawGizmoController {
         state.displayYaw = yawDeg;
         if (state.lastEmittedYaw != null && Float.compare(state.lastEmittedYaw, yawDeg) == 0) return;
         long now = System.nanoTime();
-        if (state.lastEmitNanos != 0L && now - state.lastEmitNanos < MIN_LIVE_EMIT_INTERVAL_NANOS) {
+        long minInterval = liveEmitIntervalNanos(state);
+        if (minInterval > 0L && state.lastEmitNanos != 0L && now - state.lastEmitNanos < minInterval) {
             state.pendingYaw = yawDeg;
             return;
         }
@@ -149,6 +153,7 @@ public final class YawGizmoController {
         } else {
             onTickYawChange.accept(state.boxIndex, yawDeg);
         }
+        state.lastEmitDurationNanos = System.nanoTime() - now;
     }
 
     private void updatePitch(Vec3dCore origin, Vec3dCore direction) {
@@ -176,7 +181,8 @@ public final class YawGizmoController {
         state.displayPitch = pitchDeg;
         if (state.lastEmittedPitch != null && Float.compare(state.lastEmittedPitch, pitchDeg) == 0) return;
         long now = System.nanoTime();
-        if (state.lastEmitNanos != 0L && now - state.lastEmitNanos < MIN_LIVE_EMIT_INTERVAL_NANOS) {
+        long minInterval = liveEmitIntervalNanos(state);
+        if (minInterval > 0L && state.lastEmitNanos != 0L && now - state.lastEmitNanos < minInterval) {
             state.pendingPitch = pitchDeg;
             return;
         }
@@ -192,6 +198,17 @@ public final class YawGizmoController {
         } else {
             onTickPitchChange.accept(state.boxIndex, pitchDeg);
         }
+        state.lastEmitDurationNanos = System.nanoTime() - now;
+    }
+
+    private long liveEmitIntervalNanos(State s) {
+        int remaining = boxController.size() - s.boxIndex;
+        if (remaining <= UNTHROTTLED_REMAINING_TICKS && s.lastEmitDurationNanos <= FAST_EMIT_BUDGET_NANOS) {
+            return 0L;
+        }
+        long scaled = s.lastEmitDurationNanos * 2L;
+        if (scaled < MIN_THROTTLED_INTERVAL_NANOS) return MIN_THROTTLED_INTERVAL_NANOS;
+        return Math.min(MAX_LIVE_EMIT_INTERVAL_NANOS, scaled);
     }
 
     private void flushPending() {
@@ -229,6 +246,7 @@ public final class YawGizmoController {
         Float lastEmittedYaw;
         Float lastEmittedPitch;
         long lastEmitNanos;
+        long lastEmitDurationNanos;
 
         State(int boxIndex, double cx, double cy, double cz, double sx, double sy,
               boolean pitchMode, float planeYawDeg, float initialPitchDeg) {

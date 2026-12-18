@@ -14,7 +14,11 @@ public final class UnloadedChunks {
     }
 
     public static boolean touchedFrom(MinecraftAccess mc, List<TickState> path, int from) {
-        if (mc.isSinglePlayer()) return false;
+        return firstUnloadedFrom(mc, path, from) >= 0;
+    }
+
+    public static int firstUnloadedFrom(MinecraftAccess mc, List<TickState> path, int from) {
+        if (mc.isSinglePlayer()) return -1;
         int start = Math.max(0, from);
         int prevCx = Integer.MIN_VALUE;
         int prevCz = Integer.MIN_VALUE;
@@ -30,7 +34,7 @@ public final class UnloadedChunks {
             }
             for (int cx = minCx; cx <= maxCx; cx++) {
                 for (int cz = minCz; cz <= maxCz; cz++) {
-                    if (!mc.isChunkLoaded(cx, cz)) return true;
+                    if (!mc.isChunkLoaded(cx, cz)) return i;
                 }
             }
             if (minCx == maxCx && minCz == maxCz) {
@@ -40,6 +44,6 @@ public final class UnloadedChunks {
                 prevCx = Integer.MIN_VALUE;
             }
         }
-        return false;
+        return -1;
     }
 }

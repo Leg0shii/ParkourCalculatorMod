@@ -130,6 +130,8 @@ public final class CachedBoxGeometry {
         }
         if (from >= 0) {
             boolean geometryChanged = rev != bakedGeometryRev;
+            boolean hasConstraints = plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0
+                    || tail.hasFaces || tail.hasLines;
             if (from == 0) {
                 Vec3dCore first = boxController.getPosition(0);
                 if (!built || Math.abs(first.x - anchorX) > ANCHOR_RANGE || Math.abs(first.y - anchorY) > ANCHOR_RANGE
@@ -155,17 +157,13 @@ public final class CachedBoxGeometry {
                 c.dirty = true;
                 if (geometryChanged) {
                     c.boundsReady = false;
-                    if (c.ready) {
-                        c.ready = false;
-                        residentChunks--;
-                    }
                 }
             }
-            if (geometryChanged) {
-                tail.ready = false;
+            if (hasConstraints) {
+                pendingTail = true;
             }
-            pendingTail = true;
-        } else if (plan.structuralHash != bakedStructuralHash) {
+        } else if (plan.structuralHash != bakedStructuralHash
+                && (plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0 || tail.hasFaces || tail.hasLines)) {
             pendingTail = true;
         }
         if (!plan.selection.equals(bakedSelection)) {
