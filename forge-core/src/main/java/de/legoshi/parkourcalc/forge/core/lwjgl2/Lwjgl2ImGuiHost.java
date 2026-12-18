@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.forge.core.lwjgl2;
 
 import com.github.koxx12dev.fuckyou.ImGuiLwjgl2;
 import de.legoshi.parkourcalc.core.io.ImGuiNativeCache;
+import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ui.OverlayManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
@@ -127,10 +128,18 @@ public final class Lwjgl2ImGuiHost {
         if (isEditingYaw.getAsBoolean()) {
             ImGui.getIO().setKeysDown(Keyboard.KEY_TAB, false);
         }
+        long tNew = Perf.now();
         ImGui.newFrame();
+        Perf.stop("imgui.newFrame", tNew);
+        long tOv = Perf.now();
         overlayManager.render(ImGui.getIO(), allow);
+        Perf.stop("imgui.overlays", tOv);
+        long tRen = Perf.now();
         ImGui.render();
+        Perf.stop("imgui.render", tRen);
+        long tGl = Perf.now();
         imguiGl3.renderDrawData(ImGui.getDrawData());
+        Perf.stop("imgui.gl3Draw", tGl);
     }
 
     private void ensureInitialized() {

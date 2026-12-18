@@ -265,6 +265,7 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     public void setGpuScreening(boolean value) {
         settings.stratfinderGpu = value;
         PoolScreenAccelerator.setEnabled(value);
+        if (value) PoolScreenAccelerator.warmUp();
         saveSettings.run();
     }
 
@@ -373,6 +374,7 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
 
     @Override
     public void windowShown() {
+        PoolScreenAccelerator.warmUp();
         if (warmupStarted || thread != null || !StratfinderWarmup.enabled()) return;
         if (!mc.isReady() || engine.isSolving() || otherSolveRunning.getAsBoolean()) return;
         warmupStarted = true;
