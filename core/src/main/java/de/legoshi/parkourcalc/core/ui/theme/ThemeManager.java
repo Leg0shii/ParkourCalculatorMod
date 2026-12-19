@@ -165,6 +165,12 @@ public final class ThemeManager {
         return applied;
     }
 
+    public static void apply(float uiScale, float scrollbarPx, float grabMinPx) {
+        scrollbarSizePx = scrollbarPx;
+        grabMinSizePx = grabMinPx;
+        apply(uiScale);
+    }
+
     /** Set scrollbar thickness and grab min length (px @1x). Re-derives the live style if already applied. */
     public static void setScrollbarMetrics(float scrollbarPx, float grabMinPx) {
         scrollbarSizePx = scrollbarPx;

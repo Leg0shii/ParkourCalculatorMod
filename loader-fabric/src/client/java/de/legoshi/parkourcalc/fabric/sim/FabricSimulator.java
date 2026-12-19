@@ -46,6 +46,7 @@ public final class FabricSimulator extends LazyEntitySimulator<SimulatorEntity> 
     private boolean pairedEnabled;
     private boolean pairedDamage = true;
     private PairedServerSim pair;
+    private volatile PairedServerSim pendingShutdown;
     private InputRow lastRow;
     private float startPitch = PlaybackController.DEFAULT_PITCH;
 
@@ -109,11 +110,20 @@ public final class FabricSimulator extends LazyEntitySimulator<SimulatorEntity> 
         PairedServerSim p = pair;
         pair = null;
         if (p != null) {
-            p.level().getServer().execute(p::shutdown);
+            pendingShutdown = p;
+            p.level().getServer().execute(() -> {
+                if (pendingShutdown == p) pendingShutdown = null;
+                p.shutdown();
+            });
         }
     }
 
     public void onServerStopping(MinecraftServer server) {
+        PairedServerSim pending = pendingShutdown;
+        if (pending != null && pending.level().getServer() == server) {
+            pendingShutdown = null;
+            pending.shutdown();
+        }
         PairedServerSim p = pair;
         if (p == null || p.level().getServer() != server) return;
         pair = null;
@@ -231,6 +241,11 @@ public final class FabricSimulator extends LazyEntitySimulator<SimulatorEntity> 
 
     @Override protected void setEntityPitch(SimulatorEntity e, float pitch) {
         e.setXRot(pitch);
+    }
+
+    @Override
+    protected boolean hasActiveEffects(SimulatorEntity e) {
+        return !e.getActiveEffects().isEmpty();
     }
 
     @Override

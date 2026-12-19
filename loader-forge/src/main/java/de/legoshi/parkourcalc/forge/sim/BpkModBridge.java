@@ -30,6 +30,7 @@ public final class BpkModBridge {
         public final boolean nonSprintingStrafe;
         public final boolean bedrockSneak;
         public final double inertiaThreshold;
+        private final PlayerSprintMachine.Rules cachedSprint;
 
         Rules(boolean present, boolean strafeBoost, boolean newTouch, boolean byPitch, boolean sprintBackward,
               boolean sprintDelayOnGround, boolean sprintDelayInAir, boolean ignoreWallStop, boolean nonSprintingStrafe,
@@ -45,12 +46,13 @@ public final class BpkModBridge {
             this.nonSprintingStrafe = nonSprintingStrafe;
             this.bedrockSneak = bedrockSneak;
             this.inertiaThreshold = inertiaThreshold;
+            this.cachedSprint = !present ? PlayerSprintMachine.Rules.VANILLA
+                    : new PlayerSprintMachine.Rules(!strafeBoost, IMPULSE_THRESHOLD,
+                            nonSprintingStrafe ? 1.0F : IMPULSE_THRESHOLD, true, ignoreWallStop, sprintBackward);
         }
 
         public PlayerSprintMachine.Rules sprintRules() {
-            if (!present) return PlayerSprintMachine.Rules.VANILLA;
-            return new PlayerSprintMachine.Rules(!strafeBoost, IMPULSE_THRESHOLD,
-                    nonSprintingStrafe ? 1.0F : IMPULSE_THRESHOLD, true, ignoreWallStop, sprintBackward);
+            return cachedSprint;
         }
 
         public PhysicsVariant physicsVariant() {
@@ -94,6 +96,7 @@ public final class BpkModBridge {
     private static Field nonSprintingStrafeField;
     private static Field bedrockSneakField;
     private static Field sneakHeightField;
+    private static volatile Rules cachedRules;
 
     private BpkModBridge() {
     }
@@ -109,17 +112,34 @@ public final class BpkModBridge {
     public static Rules rules() {
         if (!PRESENT || !resolve()) return Rules.VANILLA;
         try {
-            return new Rules(true,
-                    strafeField.getBoolean(null),
-                    newTouchField.getBoolean(null),
-                    byPitchField.getBoolean(null),
-                    backwardField.getBoolean(null),
-                    delayGroundField.getBoolean(null),
-                    delayAirField.getBoolean(null),
-                    ignoreWallField.getBoolean(null),
-                    nonSprintingStrafeField.getBoolean(null),
-                    bedrockSneakField.getBoolean(null),
-                    inertiaField.getDouble(null));
+            boolean strafe = strafeField.getBoolean(null);
+            boolean newTouch = newTouchField.getBoolean(null);
+            boolean byPitch = byPitchField.getBoolean(null);
+            boolean backward = backwardField.getBoolean(null);
+            boolean delayGround = delayGroundField.getBoolean(null);
+            boolean delayAir = delayAirField.getBoolean(null);
+            boolean ignoreWall = ignoreWallField.getBoolean(null);
+            boolean nonSprintingStrafe = nonSprintingStrafeField.getBoolean(null);
+            boolean bedrockSneak = bedrockSneakField.getBoolean(null);
+            double inertia = inertiaField.getDouble(null);
+            Rules prev = cachedRules;
+            if (prev != null
+                    && prev.strafeBoost == strafe
+                    && prev.newTouch == newTouch
+                    && prev.byPitch == byPitch
+                    && prev.sprintBackward == backward
+                    && prev.sprintDelayOnGround == delayGround
+                    && prev.sprintDelayInAir == delayAir
+                    && prev.ignoreWallStop == ignoreWall
+                    && prev.nonSprintingStrafe == nonSprintingStrafe
+                    && prev.bedrockSneak == bedrockSneak
+                    && Double.doubleToLongBits(prev.inertiaThreshold) == Double.doubleToLongBits(inertia)) {
+                return prev;
+            }
+            Rules next = new Rules(true, strafe, newTouch, byPitch, backward, delayGround, delayAir,
+                    ignoreWall, nonSprintingStrafe, bedrockSneak, inertia);
+            cachedRules = next;
+            return next;
         } catch (ReflectiveOperationException | RuntimeException e) {
             broken = true;
             return Rules.VANILLA;

@@ -444,12 +444,15 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
             return task.get();
         }
         try {
-            return server.callFromMainThread(new Callable<T>() {
+            com.google.common.util.concurrent.ListenableFuture<T> future = server.callFromMainThread(new Callable<T>() {
                 @Override
                 public T call() {
                     return task.get();
                 }
-            }).get();
+            });
+            ServerTaskPump.wakeServer();
+            ReplayLockstep.wakeServer();
+            return future.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeException(e);

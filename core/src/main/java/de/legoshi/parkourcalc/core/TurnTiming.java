@@ -23,6 +23,7 @@ public final class TurnTiming {
 
     public static final class TickTrace {
         private static final int INITIAL = 32;
+        private static final int MAX_SAMPLES = 1024;
         private long startNs = Long.MIN_VALUE;
         private long[] ns = new long[INITIAL];
         private float[] yaw = new float[INITIAL];
@@ -47,6 +48,10 @@ public final class TurnTiming {
             startNs = Long.MIN_VALUE;
             count = 0;
             pendingNs = -1L;
+            if (ns.length > INITIAL * 8) {
+                ns = new long[INITIAL];
+                yaw = new float[INITIAL];
+            }
         }
 
         public void frame(long nowNs, float yaw) {
@@ -96,8 +101,14 @@ public final class TurnTiming {
 
         private void push(long t, float y) {
             if (count == ns.length) {
-                ns = Arrays.copyOf(ns, count * 2);
-                yaw = Arrays.copyOf(yaw, count * 2);
+                if (ns.length >= MAX_SAMPLES) {
+                    ns[count - 1] = t;
+                    yaw[count - 1] = y;
+                    return;
+                }
+                int next = Math.min(MAX_SAMPLES, count * 2);
+                ns = Arrays.copyOf(ns, next);
+                yaw = Arrays.copyOf(yaw, next);
             }
             ns[count] = t;
             yaw[count] = y;
@@ -122,26 +133,30 @@ public final class TurnTiming {
     }
 
     public static Onset onset(List<TurnAttempt> attempts, int tick, int limit) {
-        List<Float> phases = new ArrayList<Float>();
-        for (int i = attempts.size() - 1; i >= 0 && phases.size() < limit; i--) {
+        if (limit <= 0 || attempts.isEmpty()) return null;
+        float[] v = new float[Math.min(limit, attempts.size())];
+        int count = 0;
+        int maxScan = Math.max(limit * 8, 4096);
+        int scanned = 0;
+        for (int i = attempts.size() - 1; i >= 0 && count < limit && scanned < maxScan; i--, scanned++) {
             TurnAttempt a = attempts.get(i);
             if (!a.judged()) continue;
             float p = a.turnStartAt(tick);
-            if (!Float.isNaN(p)) phases.add(p);
+            if (!Float.isNaN(p)) {
+                if (count == v.length) v = Arrays.copyOf(v, Math.min(limit, v.length * 2));
+                v[count++] = p;
+            }
         }
-        if (phases.isEmpty()) return null;
-        float[] v = new float[phases.size()];
-        for (int i = 0; i < v.length; i++) v[i] = phases.get(i);
-        Arrays.sort(v);
-        return new Onset(v.length, median(v));
+        if (count == 0) return null;
+        Arrays.sort(v, 0, count);
+        return new Onset(count, median(v, count));
     }
 
     public static String ms(double phase) {
         return String.format(Locale.ROOT, "%.0f ms", phase * TICK_MS);
     }
 
-    private static double median(float[] sorted) {
-        int n = sorted.length;
+    private static double median(float[] sorted, int n) {
         if (n % 2 == 1) return sorted[n / 2];
         return 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]);
     }

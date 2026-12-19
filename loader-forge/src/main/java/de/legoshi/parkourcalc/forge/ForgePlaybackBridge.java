@@ -643,7 +643,7 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
         EntityPlayerSP client = McClient.player();
         if (client == null || McClient.world() == null) return false;
         if (replica) endReplica();
-        for (InputRow.Key k : InputRow.Key.values()) currentRow.setKeyActive(k, false);
+        for (InputRow.Key k : InputRow.Key.ALL) currentRow.setKeyActive(k, false);
         beginGhostPlayback(new Vec3dCore(client.posX, client.posY, client.posZ), Vec3dCore.ZERO, client.rotationYaw, null);
         if (ghost == null) {
             ghostMode = false;
@@ -672,6 +672,14 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
     @Override
     public boolean replicaActive() {
         return replica && ghost != null;
+    }
+
+    @Override
+    public void onWorldChange() {
+        endReplica();
+        endGhostPlayback();
+        resetInputOverride();
+        replaySamples.clear();
     }
 
     @Override

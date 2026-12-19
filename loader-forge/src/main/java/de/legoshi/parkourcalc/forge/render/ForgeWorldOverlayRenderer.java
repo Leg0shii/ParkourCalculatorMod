@@ -57,6 +57,10 @@ public final class ForgeWorldOverlayRenderer {
         this.blockOverrides = blockOverrides;
     }
 
+    public void close() {
+        cached.close();
+    }
+
     public void render(float partialTicks) {
         Entity view = Minecraft.getMinecraft().getRenderViewEntity();
         if (view == null) return;
@@ -90,15 +94,12 @@ public final class ForgeWorldOverlayRenderer {
         *///?}
 
         PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection);
-        cached.ensureBuilt(boxController, plan);
+        double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
+        cached.ensureBuilt(boxController, plan, settings, camX, camY, camZ, maxDistSq);
 
-        int[] runs = boxController.inRangeRuns(camX, camY, camZ, BoxStyle.pathMaxDistanceSq(settings));
         GlStateManager.pushMatrix();
         GlStateManager.translate(cached.anchorX() - camX, cached.anchorY() - camY, cached.anchorZ() - camZ);
-        GlStateManager.depthMask(false);
-        cached.drawLines(runs);
-        GlStateManager.depthMask(true);
-        cached.drawFaces(runs);
+        cached.draw(camX, camY, camZ, maxDistSq);
         GlStateManager.popMatrix();
 
         int gizmoIdx = yawGizmo.getSelectedIndex();

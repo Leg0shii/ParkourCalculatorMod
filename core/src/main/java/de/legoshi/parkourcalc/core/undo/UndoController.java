@@ -44,6 +44,21 @@ public final class UndoController<T> {
     private volatile boolean journalDead;
     private Future<CaptureResult> pendingCapture;
     private String pendingCaptureSignature;
+    private Future<InitResult> pendingInit;
+
+    private static final class InitResult {
+        final List<byte[]> records;
+        final String liveJson;
+        final byte[] liveRecord;
+        final String sig;
+
+        InitResult(List<byte[]> records, String liveJson, byte[] liveRecord, String sig) {
+            this.records = records;
+            this.liveJson = liveJson;
+            this.liveRecord = liveRecord;
+            this.sig = sig;
+        }
+    }
 
     private static final class CaptureResult {
         final String json;
@@ -75,6 +90,8 @@ public final class UndoController<T> {
         if (polled && nowNanos - lastPollNanos < POLL_INTERVAL_NANOS) return;
         polled = true;
         lastPollNanos = nowNanos;
+        harvestInit(false);
+        if (pendingInit != null) return;
         harvestCapture(false);
         if (pendingCapture != null) return;
         String sig = signatureSource.get();
@@ -117,29 +134,26 @@ public final class UndoController<T> {
     }
 
     public boolean canUndo() {
+        harvestInit(false);
         return cursor > 0;
     }
 
     public boolean canRedo() {
+        harvestInit(false);
         return cursor >= 0 && cursor < entries.size() - 1;
     }
 
     public void awaitPendingCapture() {
+        harvestInit(true);
         harvestCapture(true);
         drainWorker();
     }
 
     public void onDocumentReplaced(UndoJournal newJournal) {
+        harvestInit(true);
         harvestCapture(true);
         drainWorker();
-        entries.clear();
-        cursor = -1;
-        totalBytes = 0;
-        currentJson = null;
-        currentSignature = null;
-        pendingSignature = null;
-        journal = newJournal;
-        journalDead = false;
+        resetState(newJournal);
         if (journal != null) {
             for (byte[] record : journal.read(byteBudget, maxEntries)) {
                 entries.add(record);
@@ -161,9 +175,69 @@ public final class UndoController<T> {
         commit(live, compress(live), sig);
     }
 
+    public void onDocumentReplacedAsync(UndoJournal newJournal) {
+        harvestInit(true);
+        harvestCapture(true);
+        resetState(newJournal);
+        final String sig = signatureSource.get();
+        final T dto = sig != null ? snapshotSource.get() : null;
+        final UndoJournal target = newJournal;
+        final long budget = byteBudget;
+        final int max = maxEntries;
+        pendingInit = worker().submit(() -> {
+            List<byte[]> loaded = target != null ? target.read(budget, max) : new ArrayList<byte[]>();
+            String tailJson = loaded.isEmpty() ? null : decompress(loaded.get(loaded.size() - 1));
+            if (sig == null || dto == null) {
+                return new InitResult(loaded, tailJson, null, null);
+            }
+            String live = serializer.apply(dto);
+            if (live == null) {
+                return new InitResult(loaded, tailJson, null, null);
+            }
+            if (tailJson != null && live.equals(tailJson)) {
+                return new InitResult(loaded, live, null, sig);
+            }
+            return new InitResult(loaded, live, compress(live), sig);
+        });
+    }
+
+    private void resetState(UndoJournal newJournal) {
+        entries.clear();
+        cursor = -1;
+        totalBytes = 0;
+        currentJson = null;
+        currentSignature = null;
+        pendingSignature = null;
+        journal = newJournal;
+        journalDead = false;
+    }
+
+    private void harvestInit(boolean block) {
+        if (pendingInit == null || (!block && !pendingInit.isDone())) return;
+        try {
+            InitResult r = pendingInit.get(30, TimeUnit.SECONDS);
+            entries.clear();
+            totalBytes = 0;
+            for (byte[] rec : r.records) {
+                entries.add(rec);
+                totalBytes += rec.length;
+            }
+            cursor = entries.size() - 1;
+            currentJson = r.liveJson;
+            if (r.liveRecord != null) {
+                commit(r.liveJson, r.liveRecord, r.sig);
+            } else {
+                currentSignature = r.sig;
+            }
+        } catch (Exception ignored) {
+        }
+        pendingInit = null;
+    }
+
     public void bindJournal(UndoJournal newJournal) {
         if (newJournal == null) return;
         if (journal != null && journal.samePath(newJournal)) return;
+        harvestInit(true);
         harvestCapture(true);
         journal = newJournal;
         journalDead = false;
@@ -181,6 +255,7 @@ public final class UndoController<T> {
     }
 
     private boolean flushLive() {
+        harvestInit(true);
         harvestCapture(true);
         String sig = signatureSource.get();
         if (sig == null) return false;

@@ -70,6 +70,7 @@ public final class BpkModBridge {
     private static Field playerPrevDelta;
     private static Field playerDeltaX;
     private static Field playerDeltaZ;
+    private static volatile Rules cachedRules;
 
     private BpkModBridge() {
     }
@@ -87,14 +88,25 @@ public final class BpkModBridge {
         try {
             Object cfg = configField.get(null);
             if (cfg == null) return Rules.VANILLA;
+            boolean strafe = strafeField.getBoolean(cfg);
+            boolean collision = collisionField.getBoolean(cfg);
+            boolean backward = backwardField.getBoolean(cfg);
+            boolean order = orderField.getBoolean(cfg);
             boolean oldInertia = oldInertiaField.getBoolean(cfg);
-            return new Rules(
-                    strafeField.getBoolean(cfg),
-                    collisionField.getBoolean(cfg),
-                    backwardField.getBoolean(cfg),
-                    orderField.getBoolean(cfg),
-                    oldInertia,
-                    oldInertia ? thresholdField.getDouble(cfg) : Double.NaN);
+            double threshold = oldInertia ? thresholdField.getDouble(cfg) : Double.NaN;
+            Rules prev = cachedRules;
+            if (prev != null
+                    && prev.strafeBoost == strafe
+                    && prev.collisionStopsSprint == collision
+                    && prev.sprintBackward == backward
+                    && prev.fixedCollisionOrder == order
+                    && prev.perAxisInertia == oldInertia
+                    && Double.doubleToLongBits(prev.inertiaThreshold) == Double.doubleToLongBits(threshold)) {
+                return prev;
+            }
+            Rules next = new Rules(strafe, collision, backward, order, oldInertia, threshold);
+            cachedRules = next;
+            return next;
         } catch (ReflectiveOperationException | RuntimeException e) {
             broken = true;
             return Rules.VANILLA;

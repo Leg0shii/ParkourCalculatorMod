@@ -14,6 +14,7 @@ import de.legoshi.parkourcalc.core.anglesolver.noturn.PoolScreenAccelerator;
 import de.legoshi.parkourcalc.gpu.OpenClPoolScreen;
 import de.legoshi.parkourcalc.core.PlaybackController;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
+import de.legoshi.parkourcalc.core.io.ImGuiNativeCache;
 import de.legoshi.parkourcalc.core.io.OsSystemBridge;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
 import de.legoshi.parkourcalc.core.ui.Settings;
@@ -177,6 +178,10 @@ public class FabricParkourCalculator implements ClientModInitializer {
         placeBlockKeyBinding = register("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue(), category);
         //?}
 
+        ImGuiNativeCache.prepareAsync(
+                FabricLoader.getInstance().getGameDir().resolve("parkourcalculator").resolve(".natives").resolve("imgui-1.86.12"),
+                FabricParkourCalculator.class.getClassLoader()
+        );
         PoolScreenAccelerator.register(new OpenClPoolScreen.Factory());
         application.initSettingsStorage(
                 FabricLoader.getInstance().getConfigDir().resolve("parkourcalculator.json")
@@ -233,7 +238,11 @@ public class FabricParkourCalculator implements ClientModInitializer {
             onWorldChange();
             announceBpkMod();
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(simulator::onServerStopping);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            ReplayLockstep.disengage();
+            de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
+            simulator.onServerStopping(server);
+        });
 
         LevelRenderEvents.COLLECT_SUBMITS.register(FabricParkourCalculator::onCollectSubmits);
         //?} else {
@@ -245,6 +254,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     private static boolean wasPlaybackRunning = false;
+    //? if >=26.1
+    private static net.minecraft.client.multiplayer.ClientLevel lastClientLevel;
 
     private static void announceBpkMod() {
         if (!de.legoshi.parkourcalc.fabric.sim.BpkModBridge.present()) return;
@@ -272,6 +283,14 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     public static void onStartTick() {
+        //? if >=26.1 {
+        net.minecraft.client.multiplayer.ClientLevel curLevel = Minecraft.getInstance().level;
+        if (curLevel != lastClientLevel) {
+            boolean hadLevel = lastClientLevel != null;
+            lastClientLevel = curLevel;
+            if (hadLevel) onWorldChange();
+        }
+        //?}
         ReplayLockstep.clientBarrierPreTick();
         manageInputLifecycle();
         application.tickPlayback();
@@ -314,11 +333,21 @@ public class FabricParkourCalculator implements ClientModInitializer {
     }
 
     public static void onWorldChange() {
+        ReplayLockstep.disengage();
+        de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
         application.onWorldChange();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) mc.execute(worldRenderer::close);
+    }
+
+    public static void onClientClose() {
+        worldRenderer.close();
     }
 
     //? if <26.1 {
     /*public static void onServerStopping(MinecraftServer server) {
+        ReplayLockstep.disengage();
+        de.legoshi.parkourcalc.fabric.sim.paired.RestartSettle.clear();
         simulator.onServerStopping(server);
     }
     *///?}
@@ -438,7 +467,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
         if (p == null) return;
         net.minecraft.world.entity.player.Player g = playbackBridge.replicaActive() ? playbackBridge.ghostEntity() : p;
-        application.getAttemptTracker().frame(g.getYRot(), System.nanoTime());
+        application.getAttemptTracker().frame(g.getYRot());
         de.legoshi.parkourcalc.core.record.HumanRecorder r = application.getRecorder();
         if (!r.isRecording()) return;
         r.frame(p.getYRot(), p.getXRot());
@@ -845,8 +874,10 @@ public class FabricParkourCalculator implements ClientModInitializer {
     /** Called by GameRendererMixin after guiRenderer.render(); ImGui draws above the rasterized HUD. */
     public static void onGuiRendered() {
         if (!application.isReady()) return;
+        application.getOverlayManager().tickAlways();
         // Pinned panels are hidden while any blocking screen (pause, inventory, chat) is open.
         boolean allowDetached = currentScreen(Minecraft.getInstance()) == null;
+        if (!application.getOverlayManager().hasVisibleContent(allowDetached)) return;
         ImGuiImpl.beginImGuiRendering();
         application.getOverlayManager().render(ImGui.getIO(), allowDetached);
         ImGuiImpl.endImGuiRendering();
@@ -879,6 +910,10 @@ public class FabricParkourCalculator implements ClientModInitializer {
 
     public static boolean shouldSuppressRightClick() {
         return application.shouldSuppressRightClick();
+    }
+
+    public static boolean shouldSuppressAnyClick() {
+        return application.shouldSuppressAnyClick();
     }
 
     public static Settings getSettings() {

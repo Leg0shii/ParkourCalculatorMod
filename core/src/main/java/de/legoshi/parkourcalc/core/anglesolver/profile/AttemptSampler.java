@@ -7,13 +7,13 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraint;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraintCompiler;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -23,17 +23,16 @@ public final class AttemptSampler {
     public static final long SEED = 1234L;
     private static final int PARALLEL_THRESHOLD = 1024;
     private static final int PARALLEL_CHUNKS = 4;
-    private static volatile ExecutorService pool;
 
     public static final class Stats {
-        public final int attempts;
-        public final int landings;
+        public final long attempts;
+        public final long landings;
         public final double[][] landed;
         public final double[][] failed;
         public final double[] landedLo;
         public final double[] landedHi;
 
-        Stats(int attempts, int landings, double[][] landed, double[][] failed, double[] landedLo, double[] landedHi) {
+        Stats(long attempts, long landings, double[][] landed, double[][] failed, double[] landedLo, double[] landedHi) {
             this.attempts = attempts;
             this.landings = landings;
             this.landed = landed;
@@ -43,41 +42,24 @@ public final class AttemptSampler {
         }
 
         public double rate() {
-            return attempts == 0 ? 0.0 : (double) landings / attempts;
+            return attempts == 0L ? 0.0 : (double) landings / attempts;
         }
     }
 
     private AttemptSampler() {
     }
 
-    private static ExecutorService workerPool() {
-        ExecutorService p = pool;
-        if (p != null) return p;
-        synchronized (AttemptSampler.class) {
-            p = pool;
-            if (p == null) {
-                int threads = Math.min(PARALLEL_CHUNKS, Math.max(1, Runtime.getRuntime().availableProcessors()));
-                p = Executors.newFixedThreadPool(threads, r -> {
-                    Thread t = new Thread(r, "attempt-sampler-worker");
-                    t.setDaemon(true);
-                    return t;
-                });
-                pool = p;
-            }
-        }
-        return p;
-    }
-
     public static Stats merge(Stats total, Stats chunk) {
         if (total == null) return chunk;
+        if (chunk == null || chunk.attempts == 0L) return total;
         int n = chunk.landedLo.length;
         double[] lo = new double[n];
         double[] hi = new double[n];
         for (int t = 0; t < n; t++) {
-            if (total.landings == 0) {
+            if (total.landings == 0L) {
                 lo[t] = chunk.landedLo[t];
                 hi[t] = chunk.landedHi[t];
-            } else if (chunk.landings == 0) {
+            } else if (chunk.landings == 0L) {
                 lo[t] = total.landedLo[t];
                 hi[t] = total.landedHi[t];
             } else {
@@ -85,7 +67,7 @@ public final class AttemptSampler {
                 hi[t] = Math.max(total.landedHi[t], chunk.landedHi[t]);
             }
         }
-        double[][] landed = chunk.landed.length > 0 || total.landings == 0 ? chunk.landed : total.landed;
+        double[][] landed = chunk.landed.length > 0 || total.landings == 0L ? chunk.landed : total.landed;
         return new Stats(total.attempts + chunk.attempts, total.landings + chunk.landings, landed, chunk.failed, lo, hi);
     }
 
@@ -94,7 +76,7 @@ public final class AttemptSampler {
         JumpPhysicsInputs sc = spec.asScenario();
         int n = sc.numTicks;
         if (attempts <= 0 || (cancel != null && cancel.get())) {
-            return new Stats(0, 0, new double[0][], new double[0][], new double[n], new double[n]);
+            return new Stats(0L, 0L, new double[0][], new double[0][], new double[n], new double[n]);
         }
         JumpConstraintCompiler.Compiled comp = positionConstraints(spec);
 
@@ -139,9 +121,9 @@ public final class AttemptSampler {
         model.stepRange(sc, baseGf, 0, basePath);
         float seedEnt = firstVary == 0 ? sc.startYaw : (float) baseGf[firstVary - 1];
         double seedPrev = firstVary == 0 ? (double) sc.startYaw : baseYaws[firstVary - 1];
-        boolean constLands = firstVary == n && comp.maxViolation(baseGf, basePath) <= 0.0;
+        boolean constLands = firstVary == n && comp.isFeasible(baseGf, basePath);
 
-        int procs = Math.min(PARALLEL_CHUNKS, Math.max(1, Runtime.getRuntime().availableProcessors()));
+        int procs = Math.min(PARALLEL_CHUNKS, SolverThreads.workerCount());
         if (firstVary == n || attempts < PARALLEL_THRESHOLD || procs <= 1) {
             return sampleChunk(model, sc, comp, facing, baseYaws, baseGf, basePath, firstVary, varyTicks, varyErrors,
                     seedEnt, seedPrev, constLands, attempts, seed, cancel);
@@ -149,7 +131,7 @@ public final class AttemptSampler {
 
         final int fv = firstVary;
         int chunks = procs;
-        ExecutorService exec = workerPool();
+        ExecutorService exec = SolverThreads.sharedPool();
         List<Future<Stats>> futures = new ArrayList<Future<Stats>>(chunks);
         for (int c = 0; c < chunks; c++) {
             int from = (int) ((long) attempts * c / chunks);
@@ -201,8 +183,8 @@ public final class AttemptSampler {
             landedLo[t] = Double.POSITIVE_INFINITY;
             landedHi[t] = Double.NEGATIVE_INFINITY;
         }
-        int landings = 0;
-        int done = 0;
+        long landings = 0L;
+        long done = 0L;
         for (int a = 0; a < attempts; a++) {
             if ((a & 63) == 0 && cancel != null && cancel.get()) break;
             done++;
@@ -217,7 +199,7 @@ public final class AttemptSampler {
                 }
                 sc.toGameFacingsInto(yaws, firstVary, n, gf, seedEnt, seedPrev);
                 model.stepRange(sc, gf, firstVary, path);
-                lands = comp.maxViolation(gf, path) <= 0.0;
+                lands = comp.isFeasible(gf, path);
             } else {
                 lands = constLands;
             }
@@ -236,7 +218,7 @@ public final class AttemptSampler {
                 reservoirFast(failedPool, failedSeen++, yaws, mix64(rngState));
             }
         }
-        if (landings == 0) {
+        if (landings == 0L) {
             java.util.Arrays.fill(landedLo, 0.0);
             java.util.Arrays.fill(landedHi, 0.0);
         }
@@ -244,8 +226,8 @@ public final class AttemptSampler {
     }
 
     private static Stats combineParts(Stats[] parts, int n, long seed) {
-        int totalDone = 0;
-        int totalLandings = 0;
+        long totalDone = 0L;
+        long totalLandings = 0L;
         double[] lo = new double[n];
         double[] hi = new double[n];
         java.util.Arrays.fill(lo, Double.POSITIVE_INFINITY);
@@ -257,7 +239,7 @@ public final class AttemptSampler {
         Random rng = new Random(seed ^ 0x517CC1B727220A95L);
         for (Stats part : parts) {
             totalDone += part.attempts;
-            if (part.landings > 0) {
+            if (part.landings > 0L) {
                 totalLandings += part.landings;
                 for (int t = 0; t < n; t++) {
                     if (part.landedLo[t] < lo[t]) lo[t] = part.landedLo[t];
@@ -267,7 +249,7 @@ public final class AttemptSampler {
             for (double[] row : part.landed) reservoirDirect(landedPool, landedSeen++, row, rng);
             for (double[] row : part.failed) reservoirDirect(failedPool, failedSeen++, row, rng);
         }
-        if (totalLandings == 0) {
+        if (totalLandings == 0L) {
             java.util.Arrays.fill(lo, 0.0);
             java.util.Arrays.fill(hi, 0.0);
         }

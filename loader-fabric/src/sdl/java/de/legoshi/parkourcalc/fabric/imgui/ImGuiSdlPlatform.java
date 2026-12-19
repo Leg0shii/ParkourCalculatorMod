@@ -25,6 +25,7 @@ final class ImGuiSdlPlatform {
     private final boolean[] mouseJustPressed = new boolean[MOUSE_BUTTONS];
     private final int[] keyIndexOfScancode = new int[SCANCODE_COUNT];
     private long lastFrameNanos;
+    private boolean textInputActive;
 
     void init() {
         ImGuiIO io = ImGui.getIO();
@@ -114,8 +115,11 @@ final class ImGuiSdlPlatform {
         io.setKeySuper(InputConstants.isKeyDown(InputConstants.KEY_LGUI) || InputConstants.isKeyDown(InputConstants.KEY_RGUI));
     }
 
-    private static void syncTextInput(Minecraft mc, ImGuiIO io) {
-        if (io.getWantTextInput()) {
+    private void syncTextInput(Minecraft mc, ImGuiIO io) {
+        boolean want = io.getWantTextInput();
+        if (want == textInputActive) return;
+        textInputActive = want;
+        if (want) {
             mc.textInputManager().startTextInput(TEXT_INPUT_OWNER);
         } else {
             mc.textInputManager().stopTextInput(TEXT_INPUT_OWNER);
@@ -162,6 +166,7 @@ final class ImGuiSdlPlatform {
     }
 
     void dispose() {
+        textInputActive = false;
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.textInputManager() != null) {
             mc.textInputManager().stopTextInput(TEXT_INPUT_OWNER);

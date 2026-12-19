@@ -43,6 +43,13 @@ public final class LandingForecast {
     private final JumpConstraintCompiler.Compiled compiled;
     private final double[] refGame;
     private final ForwardPath refPath;
+    private final double[] scratchGf;
+    private final ForwardPath scratchFullPath;
+    private final double[] scratchAbs;
+    private final double[] scratchAltAbs;
+    private final double[][] scratchBaseGames;
+    private final double[][] scratchGames;
+    private final ForwardPath[] scratchWorkPaths;
 
     LandingForecast(ForwardModel model, JumpPhysicsInputs scenario, double[] facing, TurnReference.Landing landing,
                     double pixelDeg, int mainTurn, JumpConstraintCompiler.Compiled compiled) {
@@ -55,6 +62,14 @@ public final class LandingForecast {
         this.compiled = compiled;
         this.refGame = scenario.toGameFacings(facing.clone());
         this.refPath = model.forward(scenario, refGame);
+        int n = scenario.numTicks;
+        this.scratchGf = new double[n];
+        this.scratchFullPath = new ForwardPath(new double[n + 1], new double[n + 1], new double[n + 1]);
+        this.scratchAbs = new double[n];
+        this.scratchAltAbs = new double[n];
+        this.scratchBaseGames = new double[n + 1][];
+        this.scratchGames = new double[n + 1][];
+        this.scratchWorkPaths = new ForwardPath[n + 1];
     }
 
     public static LandingForecast of(ForwardModel model, TurnProfileController.Current cur) {
@@ -76,23 +91,31 @@ public final class LandingForecast {
         if (offStructure) return new Result(Double.NaN, Double.NaN, Double.NaN, true);
         int m = landing.tick - t;
         JumpPhysicsInputs slice = scenario.slice(t, x, scenario.startPos.y, z, vx, 0.0, vz, yaw);
-        double[] abs = new double[m];
+        double[] abs = scratchAbs;
         abs[0] = Angles.wrap(yaw);
         for (int k = 1; k < m; k++) abs[k] = facing[t + k];
-        double[] baseGame = new double[m];
+        double[] baseGame = scratchBaseGames[m];
+        if (baseGame == null) {
+            baseGame = new double[m];
+            scratchBaseGames[m] = baseGame;
+        }
         baseGame[0] = yaw;
         slice.toGameFacingsInto(abs, 1, m, baseGame, slice.startYaw, facing[t]);
         ForwardPath basePath = model.forward(slice, baseGame);
 
-        double[] gfFull = refGame.clone();
+        double[] gfFull = scratchGf;
+        System.arraycopy(refGame, 0, gfFull, 0, refGame.length);
         System.arraycopy(baseGame, 0, gfFull, t, m);
-        double[] pxFull = refPath.posX.clone();
-        double[] pyFull = refPath.posY.clone();
-        double[] pzFull = refPath.posZ.clone();
+        double[] pxFull = scratchFullPath.posX;
+        double[] pyFull = scratchFullPath.posY;
+        double[] pzFull = scratchFullPath.posZ;
+        System.arraycopy(refPath.posX, 0, pxFull, 0, refPath.posX.length);
+        System.arraycopy(refPath.posY, 0, pyFull, 0, refPath.posY.length);
+        System.arraycopy(refPath.posZ, 0, pzFull, 0, refPath.posZ.length);
         System.arraycopy(basePath.posX, 0, pxFull, t, m + 1);
         System.arraycopy(basePath.posY, 0, pyFull, t, m + 1);
         System.arraycopy(basePath.posZ, 0, pzFull, t, m + 1);
-        ForwardPath fullPath = new ForwardPath(pxFull, pyFull, pzFull);
+        ForwardPath fullPath = scratchFullPath;
 
         double heldLanding = landing.margin(basePath.posX[m], basePath.posZ[m]);
         double heldViol = compiled.maxViolation(gfFull, fullPath);
@@ -102,11 +125,27 @@ public final class LandingForecast {
 
         if (m <= 1) return new Result(held, best, bestOffset, false);
 
-        double[] aWork = abs.clone();
-        double[] game = baseGame.clone();
-        ForwardPath workPath = new ForwardPath(
-                basePath.posX.clone(), basePath.posY.clone(), basePath.posZ.clone(),
-                basePath.velX.clone(), basePath.velY.clone(), basePath.velZ.clone());
+        double[] aWork = scratchAltAbs;
+        aWork[0] = abs[0];
+        double[] game = scratchGames[m];
+        if (game == null) {
+            game = new double[m];
+            scratchGames[m] = game;
+        }
+        System.arraycopy(baseGame, 0, game, 0, m);
+        ForwardPath workPath = scratchWorkPaths[m];
+        if (workPath == null) {
+            workPath = new ForwardPath(
+                    new double[m + 1], new double[m + 1], new double[m + 1],
+                    new double[m + 1], new double[m + 1], new double[m + 1]);
+            scratchWorkPaths[m] = workPath;
+        }
+        System.arraycopy(basePath.posX, 0, workPath.posX, 0, m + 1);
+        System.arraycopy(basePath.posY, 0, workPath.posY, 0, m + 1);
+        System.arraycopy(basePath.posZ, 0, workPath.posZ, 0, m + 1);
+        System.arraycopy(basePath.velX, 0, workPath.velX, 0, m + 1);
+        System.arraycopy(basePath.velY, 0, workPath.velY, 0, m + 1);
+        System.arraycopy(basePath.velZ, 0, workPath.velZ, 0, m + 1);
 
         List<JumpConstraint> preIneq = new ArrayList<>();
         List<JumpConstraint> preEq = new ArrayList<>();

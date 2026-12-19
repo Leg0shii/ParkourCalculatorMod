@@ -41,10 +41,11 @@ public final class WorldJournal {
     private final List<Entry> entries = new ArrayList<Entry>();
     private final Map<BlockPos, IBlockState> clientView = new HashMap<BlockPos, IBlockState>();
     //? if >=1.12 {
-    private List<IWorldEventListener> suppressedListeners;
+    private final List<IWorldEventListener> suppressedListeners = new ArrayList<IWorldEventListener>();
     //?} else {
-    /*private List<IWorldAccess> suppressedAccesses;
+    /*private final List<IWorldAccess> suppressedAccesses = new ArrayList<IWorldAccess>();
     *///?}
+    private boolean listenersSuppressed;
     private int currentTick;
 
     public WorldJournal(WorldServer level) {
@@ -53,28 +54,30 @@ public final class WorldJournal {
 
     public void beginWindow(int tick) {
         currentTick = tick;
-        //? if >=1.12 {
-        if (suppressedListeners == null) {
-            suppressedListeners = new ArrayList<IWorldEventListener>(level.eventListeners);
+        if (!listenersSuppressed) {
+            listenersSuppressed = true;
+            //? if >=1.12 {
+            suppressedListeners.clear();
+            suppressedListeners.addAll(level.eventListeners);
             level.eventListeners.clear();
-        //?} else {
-        /*if (suppressedAccesses == null) {
-            suppressedAccesses = new ArrayList<IWorldAccess>(level.worldAccesses);
+            //?} else {
+            /*suppressedAccesses.clear();
+            suppressedAccesses.addAll(level.worldAccesses);
             level.worldAccesses.clear();
-        *///?}
+            *///?}
         }
     }
 
     public void endWindow() {
-        //? if >=1.12 {
-        if (suppressedListeners != null) {
+        if (listenersSuppressed) {
+            listenersSuppressed = false;
+            //? if >=1.12 {
             level.eventListeners.addAll(suppressedListeners);
-            suppressedListeners = null;
-        //?} else {
-        /*if (suppressedAccesses != null) {
-            level.worldAccesses.addAll(suppressedAccesses);
-            suppressedAccesses = null;
-        *///?}
+            suppressedListeners.clear();
+            //?} else {
+            /*level.worldAccesses.addAll(suppressedAccesses);
+            suppressedAccesses.clear();
+            *///?}
         }
     }
 

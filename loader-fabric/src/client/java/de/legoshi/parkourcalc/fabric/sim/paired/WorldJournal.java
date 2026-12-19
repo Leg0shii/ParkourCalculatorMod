@@ -31,7 +31,7 @@ public final class WorldJournal {
     private record PendingWrite(BlockPos pos, BlockState before) {
     }
 
-    private static WorldJournal active;
+    private static volatile WorldJournal active;
 
     private final ServerLevel level;
     private final List<Entry> entries = new ArrayList<>();
@@ -45,22 +45,25 @@ public final class WorldJournal {
     }
 
     public static boolean isSuppressing(Level level) {
-        return active != null && active.level == level;
+        WorldJournal w = active;
+        return w != null && w.level == level;
     }
 
     public static void onSetBlockHead(Level level, BlockPos pos) {
-        if (active == null || active.level != level || !active.recording) return;
-        active.pendingWrites.push(new PendingWrite(pos.immutable(), level.getBlockState(pos)));
+        WorldJournal w = active;
+        if (w == null || w.level != level || !w.recording) return;
+        w.pendingWrites.push(new PendingWrite(pos.immutable(), level.getBlockState(pos)));
     }
 
     public static void onSetBlockReturn(Level level, boolean changed) {
-        if (active == null || active.level != level || !active.recording) return;
-        PendingWrite write = active.pendingWrites.poll();
+        WorldJournal w = active;
+        if (w == null || w.level != level || !w.recording) return;
+        PendingWrite write = w.pendingWrites.poll();
         if (write == null) return;
         BlockState current = level.getBlockState(write.pos());
         if (!changed || current == write.before()) return;
-        active.entries.add(new Entry(active.currentTick, write.pos(), write.before(), current));
-        active.clientView.putIfAbsent(write.pos(), write.before());
+        w.entries.add(new Entry(w.currentTick, write.pos(), write.before(), current));
+        w.clientView.putIfAbsent(write.pos(), write.before());
     }
 
     public void beginWindow(int tick, boolean record) {

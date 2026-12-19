@@ -34,10 +34,12 @@ public class InputRow {
     private boolean onejumpLand;
     private final Set<Key> onejumpOptional = EnumSet.noneOf(Key.class);
     private int modCount;
+    private InputData owner;
 
     // LEFT_CLICK / RIGHT_CLICK appended last to keep existing ordinals stable for old saves.
     public enum Key {
-        W, A, S, D, SPRINT, SNEAK, JUMP, LEFT_CLICK, RIGHT_CLICK, CLOSE_INVENTORY
+        W, A, S, D, SPRINT, SNEAK, JUMP, LEFT_CLICK, RIGHT_CLICK, CLOSE_INVENTORY;
+        public static final Key[] ALL = values();
     }
 
     public InputRow() {
@@ -52,13 +54,32 @@ public class InputRow {
         return modCount;
     }
 
+    void attachOwner(InputData data) {
+        if (this.owner == null) {
+            this.owner = data;
+        }
+    }
+
+    void detachOwner(InputData data) {
+        if (this.owner == data) {
+            this.owner = null;
+        }
+    }
+
+    private void bumpMod() {
+        modCount++;
+        if (owner != null) {
+            owner.onRowMutated();
+        }
+    }
+
     public boolean isKeyActive(Key key) {
         return activeKeys.contains(key);
     }
 
     public void setKeyActive(Key key, boolean active) {
         boolean changed = active ? activeKeys.add(key) : activeKeys.remove(key);
-        if (changed) modCount++;
+        if (changed) bumpMod();
     }
 
     public void applyForce45(boolean strafe, int strafeSign) {
@@ -74,7 +95,7 @@ public class InputRow {
     }
 
     public void setYaw(Float yaw) {
-        if (!Objects.equals(this.yaw, yaw)) modCount++;
+        if (!Objects.equals(this.yaw, yaw)) bumpMod();
         this.yaw = yaw;
     }
 
@@ -83,7 +104,7 @@ public class InputRow {
     }
 
     public void setYawLocked(boolean yawLocked) {
-        if (this.yawLocked != yawLocked) modCount++;
+        if (this.yawLocked != yawLocked) bumpMod();
         this.yawLocked = yawLocked;
     }
 
@@ -92,7 +113,7 @@ public class InputRow {
     }
 
     public void setPitch(Float pitch) {
-        if (!Objects.equals(this.pitch, pitch)) modCount++;
+        if (!Objects.equals(this.pitch, pitch)) bumpMod();
         this.pitch = pitch;
     }
 
@@ -101,7 +122,7 @@ public class InputRow {
     }
 
     public void setPitchLocked(boolean pitchLocked) {
-        if (this.pitchLocked != pitchLocked) modCount++;
+        if (this.pitchLocked != pitchLocked) bumpMod();
         this.pitchLocked = pitchLocked;
     }
 
@@ -135,12 +156,16 @@ public class InputRow {
 
     public void setEffectLevel(MovementEffect effect, int level) {
         int clamped = effect.clampLevel(level);
-        if (effectLevels[effect.ordinal()] != clamped) modCount++;
+        if (effectLevels[effect.ordinal()] != clamped) bumpMod();
         effectLevels[effect.ordinal()] = clamped;
     }
 
     public int[] getEffectLevels() {
         return effectLevels.clone();
+    }
+
+    public boolean effectsEqual(int[] other) {
+        return other != null && Arrays.equals(effectLevels, other);
     }
 
     public boolean hasEffects() {
@@ -168,7 +193,7 @@ public class InputRow {
 
     public void setHotbarSlot(int slot) {
         int clamped = clampHotbarSlot(slot);
-        if (this.hotbarSlot != clamped) modCount++;
+        if (this.hotbarSlot != clamped) bumpMod();
         this.hotbarSlot = clamped;
     }
 
@@ -177,7 +202,7 @@ public class InputRow {
     }
 
     public void setTeleportEnabled(boolean enabled) {
-        if (this.teleportEnabled != enabled) modCount++;
+        if (this.teleportEnabled != enabled) bumpMod();
         this.teleportEnabled = enabled;
     }
 
@@ -194,7 +219,7 @@ public class InputRow {
     }
 
     public void setTeleportDestination(double x, double y, double z) {
-        if (this.teleportX != x || this.teleportY != y || this.teleportZ != z) modCount++;
+        if (this.teleportX != x || this.teleportY != y || this.teleportZ != z) bumpMod();
         this.teleportX = x;
         this.teleportY = y;
         this.teleportZ = z;
@@ -205,7 +230,7 @@ public class InputRow {
     }
 
     public void setOnejumpKeys(boolean check) {
-        if (this.onejumpKeys != check) modCount++;
+        if (this.onejumpKeys != check) bumpMod();
         this.onejumpKeys = check;
     }
 
@@ -215,7 +240,7 @@ public class InputRow {
 
     public void setOnejumpFace(int face) {
         int clamped = face < 0 ? 0 : face > ONEJUMP_FACE_STILL ? ONEJUMP_FACE_STILL : face;
-        if (this.onejumpFace != clamped) modCount++;
+        if (this.onejumpFace != clamped) bumpMod();
         this.onejumpFace = clamped;
     }
 
@@ -224,7 +249,7 @@ public class InputRow {
     }
 
     public void setOnejumpLand(boolean land) {
-        if (this.onejumpLand != land) modCount++;
+        if (this.onejumpLand != land) bumpMod();
         this.onejumpLand = land;
     }
 
@@ -234,7 +259,7 @@ public class InputRow {
 
     public void setOnejumpOptional(Key key, boolean optional) {
         boolean changed = optional ? onejumpOptional.add(key) : onejumpOptional.remove(key);
-        if (changed) modCount++;
+        if (changed) bumpMod();
     }
 
     public boolean hasOnejumpOptional() {
