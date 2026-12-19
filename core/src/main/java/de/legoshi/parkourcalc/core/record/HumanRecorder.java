@@ -179,13 +179,13 @@ public final class HumanRecorder {
 
     public synchronized Path stop() {
         if (!recording) return null;
-        recording = false;
         ConcurrentLinkedQueue<Event> q = this.queue;
         Thread t = this.writerThread;
         if (q != null) {
             q.add(new Event(KIND_END, micros(), 0L, tickCount.get(), mouseCount.get(), false,
                     keyCount.get(), frameCount.get(), 0.0, 0f, 0f));
         }
+        recording = false;
         if (t != null) {
             LockSupport.unpark(t);
             try {

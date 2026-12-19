@@ -249,6 +249,10 @@ public final class UndoController<T> {
 
     public void unbindIf(UndoJournal other) {
         if (journal != null && journal.samePath(other)) {
+            if (pendingInit != null) {
+                pendingInit.cancel(false);
+                pendingInit = null;
+            }
             drainWorker();
             journal = null;
         }

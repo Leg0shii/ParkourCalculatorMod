@@ -304,7 +304,7 @@ public final class TurnProfileController {
         if (on) currentSignature = tasSignature.get();
         if (on && (!wasEnabled || constraintSignature() != constraintSignature)) refresh();
         wasEnabled = on;
-        if (!on && !loading && pendingLoad == null && !document.hasPending()
+        if (!on && !loading && pendingLoad == null && !appendNeedsFullSave && !document.hasPending()
                 && !document.isReferenceDirty() && !deepDirty && deepResults.isEmpty()) return;
         sync();
         if (loading) return;
@@ -333,7 +333,15 @@ public final class TurnProfileController {
         }
         if (store == null || loadedName == null || storeError != null) return;
         final String name = loadedName;
-        if (document.isFullSaveRequired()) {
+        final int gen = loadGeneration.get();
+        boolean needsFull = document.isFullSaveRequired();
+        if (!needsFull && (document.hasPending() || document.hasPendingDeltas())) {
+            Path target = store.fileFor(name);
+            if (target == null || !Files.exists(target)) {
+                needsFull = true;
+            }
+        }
+        if (needsFull) {
             final TurnReference ref = document.reference().copy();
             final List<TurnAttempt> all = new ArrayList<TurnAttempt>(document.attempts());
             document.markClean();
@@ -345,11 +353,11 @@ public final class TurnProfileController {
             final List<TurnProfileStore.Delta> deltas = document.drainPendingDeltas();
             io().submit(() -> {
                 if (!added.isEmpty() && !store.append(name, added)) {
-                    appendNeedsFullSave = true;
+                    if (gen == loadGeneration.get()) appendNeedsFullSave = true;
                     return;
                 }
                 if (!deltas.isEmpty() && !store.appendDeltas(name, deltas)) {
-                    appendNeedsFullSave = true;
+                    if (gen == loadGeneration.get()) appendNeedsFullSave = true;
                 }
             });
         }
@@ -370,6 +378,7 @@ public final class TurnProfileController {
         loaded = false;
         loading = false;
         pendingLoad = null;
+        appendNeedsFullSave = false;
         loadGeneration.incrementAndGet();
         selectedNumber = -1;
         cachedSelected = null;
@@ -414,11 +423,14 @@ public final class TurnProfileController {
         if (name != null && name.isEmpty()) name = null;
         if (loaded && Objects.equals(name, loadedName)) return;
         boolean carry = carryAllowed && loaded && name != null && store != null && !Objects.equals(name, loadedName);
+        boolean wasLoading = loading;
+        String prevName = loadedName;
         carryAllowed = false;
         loaded = true;
         adopted = false;
         loadedName = name;
         storeError = null;
+        appendNeedsFullSave = false;
         clearCheck();
         deepDirty = false;
         deepResults.clear();
@@ -429,6 +441,12 @@ public final class TurnProfileController {
         int gen = loadGeneration.incrementAndGet();
         invalidateDeepChecks();
         if (carry) {
+            if (wasLoading && prevName != null) {
+                TurnProfileStore.LoadedData prevData = store.loadData(prevName);
+                if (prevData.exists && prevData.error == null) {
+                    document.load(prevData.reference, prevData.attempts);
+                }
+            }
             document.touch();
         } else if (store != null && name != null) {
             store.migrateLegacyFolder();
@@ -863,6 +881,8 @@ public final class TurnProfileController {
 
     public void clearAttempts() {
         document.clearAttempts();
+        selectedNumber = -1;
+        cachedSelected = null;
         invalidateDeepChecks();
     }
 

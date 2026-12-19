@@ -788,6 +788,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
             //?}
             client.mouseHandler.grabMouse();
             clearImGuiInputState();
+            ImGuiImpl.onHidden();
         }
     }
 
@@ -874,10 +875,13 @@ public class FabricParkourCalculator implements ClientModInitializer {
     /** Called by GameRendererMixin after guiRenderer.render(); ImGui draws above the rasterized HUD. */
     public static void onGuiRendered() {
         if (!application.isReady()) return;
-        application.getOverlayManager().tickAlways();
         // Pinned panels are hidden while any blocking screen (pause, inventory, chat) is open.
         boolean allowDetached = currentScreen(Minecraft.getInstance()) == null;
-        if (!application.getOverlayManager().hasVisibleContent(allowDetached)) return;
+        application.getOverlayManager().tickAlways(allowDetached);
+        if (!application.getOverlayManager().hasVisibleContent(allowDetached)) {
+            ImGuiImpl.onHidden();
+            return;
+        }
         ImGuiImpl.beginImGuiRendering();
         application.getOverlayManager().render(ImGui.getIO(), allowDetached);
         ImGuiImpl.endImGuiRendering();

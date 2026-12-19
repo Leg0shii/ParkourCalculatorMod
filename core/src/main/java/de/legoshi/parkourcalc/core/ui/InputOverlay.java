@@ -176,6 +176,8 @@ public final class InputOverlay {
     private String mcVersion;
     private final TreeMap<Integer, Float> effectsRowH = new TreeMap<>();
     private int lastKnownRowCount = -1;
+    private float lastKnownRowScale = -1f;
+    private long lastEffectsModCount = -1L;
     private static final float MAX_SPACER_ROW_H = 32768f;
     private final ImInt effectCombo = new ImInt();
     private int effectPressRow = -1;
@@ -608,6 +610,18 @@ public final class InputOverlay {
         flagMenuHovered = false;
         teleportDropRow = -1;
         effectDropRow = -1;
+        int total = data.getRows().size();
+        float scale = ThemeManager.uiScale();
+        if (total != lastKnownRowCount || scale != lastKnownRowScale) {
+            effectsRowH.clear();
+            if (angleSolver != null) angleSolver.clearRowHeights();
+            lastKnownRowCount = total;
+            lastKnownRowScale = scale;
+            lastEffectsModCount = data.getModCount();
+        } else if (!effectsRowH.isEmpty() && data.getModCount() != lastEffectsModCount) {
+            effectsRowH.entrySet().removeIf(e -> e.getKey() >= total || !data.get(e.getKey()).hasEffects());
+            lastEffectsModCount = data.getModCount();
+        }
         pruneEffectRowHeights();
         if (solverActive) angleSolver.beginRows(clipMin.x, clipMin.y, clipMin.x + clipSize.x, clipMin.y + clipSize.y);
 
@@ -617,12 +631,6 @@ public final class InputOverlay {
         float viewBot = clipMin.y + clipSize.y;
         scrollViewMinY = viewTop;
         scrollViewMaxY = viewBot;
-        int total = data.getRows().size();
-        if (total != lastKnownRowCount) {
-            effectsRowH.clear();
-            if (angleSolver != null) angleSolver.clearRowHeights();
-            lastKnownRowCount = total;
-        }
 
         // One state across the segments so a drag can start in one and drop in the other (gh-119).
         DragDropState dragDrop = new DragDropState();
@@ -1302,6 +1310,7 @@ public final class InputOverlay {
             int to = state.moveTo;
             draggingRowIndex = -1;
             if (to != -1 && data.moveRow(from, to)) {
+                effectsRowH.clear();
                 if (angleSolver != null) {
                     angleSolver.onRowMoved(from, to);
                 }

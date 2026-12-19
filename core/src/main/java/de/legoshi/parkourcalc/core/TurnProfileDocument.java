@@ -116,8 +116,6 @@ public final class TurnProfileDocument {
         attempts.add(attempt);
         pending.add(attempt);
         account(attempt);
-        int agedIndex = attempts.size() - RECENT_DETAIL_WINDOW - 1;
-        if (agedIndex >= 0) compactIfHistorical(attempts.get(agedIndex));
         stats = snapshot();
         version++;
     }
@@ -139,11 +137,6 @@ public final class TurnProfileDocument {
             stats = snapshot();
         }
         pendingDeltas.add(TurnProfileStore.Delta.deep(a.number, result));
-    }
-
-    private void compactIfHistorical(TurnAttempt a) {
-        if (a == null || a.favourite || top.contains(a)) return;
-        a.compactHistorical();
     }
 
     private Stats snapshot() {
@@ -254,10 +247,6 @@ public final class TurnProfileDocument {
             attempts.add(a);
             account(a);
         }
-        int compactEnd = attempts.size() - RECENT_DETAIL_WINDOW;
-        for (int i = 0; i < compactEnd; i++) {
-            compactIfHistorical(attempts.get(i));
-        }
         stats = snapshot();
         fullSaveRequired = false;
         version++;
@@ -290,13 +279,7 @@ public final class TurnProfileDocument {
         if (at >= TOP) return;
         top.add(at, a);
         if (top.size() > TOP) {
-            TurnAttempt evicted = top.remove(top.size() - 1);
-            if (attempts.size() > RECENT_DETAIL_WINDOW && !evicted.favourite) {
-                int recentStart = attempts.size() - RECENT_DETAIL_WINDOW;
-                if (evicted.number < attempts.get(recentStart).number) {
-                    evicted.compactHistorical();
-                }
-            }
+            top.remove(top.size() - 1);
         }
     }
 }

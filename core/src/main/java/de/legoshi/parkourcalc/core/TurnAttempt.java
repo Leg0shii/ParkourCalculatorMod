@@ -125,14 +125,6 @@ public final class TurnAttempt {
         trace = null;
     }
 
-    public void compactHistorical() {
-        trace = null;
-        Forecast f = forecast;
-        if (f != null && (f.hasMargins() || f.hasState())) {
-            forecast = f.failedTick >= 0 ? new Forecast(null, null, null, f.failedTick, null, null, null, null, null) : null;
-        }
-    }
-
     public static String internVerdict(String v) {
         if (v == null || v.isEmpty()) return "";
         switch (v) {

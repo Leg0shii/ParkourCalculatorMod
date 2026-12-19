@@ -80,6 +80,7 @@ public final class IlsPolish {
                         try {
                             climbed.add(futures.get(b).get());
                         } catch (java.util.concurrent.ExecutionException ex) {
+                            for (Future<double[]> f : futures) f.cancel(true);
                             if (ex.getCause() instanceof SolveCancelledException) {
                                 throw (SolveCancelledException) ex.getCause();
                             }
@@ -88,6 +89,7 @@ public final class IlsPolish {
                             }
                             throw new RuntimeException(ex.getCause());
                         } catch (InterruptedException ex) {
+                            for (Future<double[]> f : futures) f.cancel(true);
                             Thread.currentThread().interrupt();
                             return best;
                         }

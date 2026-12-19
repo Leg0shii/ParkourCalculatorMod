@@ -37,8 +37,12 @@ public class OverlayManager implements RenderInterface {
     }
 
     public void tickAlways() {
+        tickAlways(true);
+    }
+
+    public void tickAlways(boolean allowDetached) {
         for (int i = 0; i < overlays.size(); i++) {
-            overlays.get(i).tickAlways(uiOpen);
+            overlays.get(i).tickAlways(uiOpen, allowDetached);
         }
     }
 
@@ -64,8 +68,10 @@ public class OverlayManager implements RenderInterface {
             RenderInterface overlay = overlays.get(i);
             if (uiOpen) {
                 overlay.render(io);
-            } else if (allowDetached || needsClosePass) {
+            } else if (allowDetached) {
                 overlay.renderDetached(io);
+            } else if (needsClosePass) {
+                overlay.dismissTransientPopups();
             }
         }
         escapeClosesPopups(io);

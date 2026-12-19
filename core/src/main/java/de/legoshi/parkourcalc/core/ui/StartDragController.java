@@ -144,10 +144,12 @@ public final class StartDragController implements BoxDragController.StartDragHan
         if (wasPreview) {
             reSimulateFull.accept(-1);
         }
-        if (moved || hadDeferredMove) {
+        if (moved || (!rigid && hadDeferredMove)) {
             markDirty.run();
         }
         hadDeferredMove = false;
-        selection.retainBelow(boxController.size());
+        if (!wasPreview) {
+            selection.retainBelow(boxController.size());
+        }
     }
 }

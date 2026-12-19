@@ -44,18 +44,21 @@ public final class PathRenderPlan {
 
     public static void setConstraintSource(ConstraintBoxSource source) {
         constraintSource = source != null ? source : ConstraintBoxSource.NONE;
+        cachedPlan = null;
     }
 
     private static volatile ConstraintBoxSource liveSource = ConstraintBoxSource.NONE;
 
     public static void setLiveSource(ConstraintBoxSource source) {
         liveSource = source != null ? source : ConstraintBoxSource.NONE;
+        cachedPlan = null;
     }
 
     private static volatile ReachProbe reachProbe = ReachProbe.NONE;
 
     public static void setReachProbe(ReachProbe probe) {
         reachProbe = probe != null ? probe : ReachProbe.NONE;
+        cachedPlan = null;
     }
 
     public static ReachProbe reachProbe() {
@@ -66,6 +69,7 @@ public final class PathRenderPlan {
 
     public static void setDeviationTickSource(IntSupplier source) {
         deviationTickSource = source != null ? source : () -> -1;
+        cachedPlan = null;
     }
 
     private static volatile IntSupplier solverStartTickSource = () -> -1;
@@ -73,10 +77,12 @@ public final class PathRenderPlan {
 
     public static void setSolverStartTickSource(IntSupplier source) {
         solverStartTickSource = source != null ? source : () -> -1;
+        cachedPlan = null;
     }
 
     public static void setSolverGoalTickSource(IntSupplier source) {
         solverGoalTickSource = source != null ? source : () -> -1;
+        cachedPlan = null;
     }
 
     private static ConstraintBoxSource countedSource;

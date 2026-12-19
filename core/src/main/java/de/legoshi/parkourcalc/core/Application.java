@@ -278,6 +278,7 @@ public final class Application {
                 forwardModel.modern(), inputData::size, settings, this::pushHudMessage);
         saveController.setAngleSolver(angleSolverState);
         saveController.setDebugSource(boxController, settings);
+        saveController.setEnsureSimulated(this::finishProgressiveSimulationNow);
         AngleSolverTable angleSolverTable = new AngleSolverTable(angleSolverState, settings, selection, constraintSelection, inputData::size);
         inputOverlay.setAngleSolver(angleSolverTable);
         inputOverlay.setConstraintDeleteHandlers(this::countSelectedConstraints, this::removeSelectedConstraints);
@@ -321,8 +322,9 @@ public final class Application {
         angleSolverWindow.setPlayerYawSupplier(mc::getPlayerYaw);
         angleSolverWindow.setTeleportAtRow(t -> t >= 0 && t < inputData.size() && inputData.get(t).isTeleportEnabled());
         runTicks = new RunTicksController(angleSolverState, angleSolverEngine, inputData, constraintSelection,
-                hudMessages, this::runSimulation, saveController::markDirty, this::pushHudMessage);
-        runTicks.setRunSimulationFrom(this::runSimulation);
+                hudMessages, () -> runSimulationSync(-1), saveController::markDirty, this::pushHudMessage);
+        runTicks.setRunSimulationFrom(this::runSimulationSync);
+        runTicks.setEnsureSimulated(this::finishProgressiveSimulationNow);
         angleSolverWindow.setRunTicksControls(runTicks);
         noTurnSearch = new NoTurnSearchController(inputData, runner, boxController, angleSolverState,
                 angleSolverEngine, forwardModel, mc, this::onUserChange, this::pushHudMessage, runTicks::isRunning,
@@ -556,7 +558,15 @@ public final class Application {
         boxController.updatePitchesFrom(0, path.size(), runner.getStartPitch(), inputData.getRows());
     }
 
+    private void runSimulationSync(int requestedDirtyTick) {
+        runSimulation(requestedDirtyTick, false);
+    }
+
     private void runSimulation(int requestedDirtyTick) {
+        runSimulation(requestedDirtyTick, true);
+    }
+
+    private void runSimulation(int requestedDirtyTick, boolean allowProgressive) {
         if (senseSearch != null) senseSearch.invalidate();
         if (!mc.isReady()) return;
         if (!saveController.isSessionActive()) return;
@@ -568,7 +578,7 @@ public final class Application {
                 && boxController.size() > dirtyTick && !DebugFlags.COMPARE_PARTIAL_SIM;
         int startRow = incremental ? dirtyTick : 0;
         int remaining = inputData.size() - startRow;
-        if (remaining > PROGRESSIVE_SIM_THRESHOLD && !DebugFlags.COMPARE_PARTIAL_SIM
+        if (allowProgressive && remaining > PROGRESSIVE_SIM_THRESHOLD && !DebugFlags.COMPARE_PARTIAL_SIM
                 && !startDragController.isDragActive()) {
             List<TickState> firstPath = mc.runOnServerThread(() -> {
                 runner.beginProgressive(incremental ? dirtyTick : -1, inputData, PROGRESSIVE_SIM_CHUNK);
@@ -754,6 +764,7 @@ public final class Application {
     }
 
     public void copyTeleportCommand() {
+        finishProgressiveSimulationNow();
         int row = firstSelectedRow();
         TickState state = row >= 0 ? boxController.getState(row) : null;
         if (state == null) {
@@ -1072,6 +1083,7 @@ public final class Application {
 
     public void applyPathSurfaceState(int from, int to, boolean notify) {
         if (angleSolverState == null) return;
+        finishProgressiveSimulationNow();
         int start = Math.max(0, from);
         int end = Math.min(Math.min(inputData.size(), boxController.size() - 1), to);
         if (end <= start) {
@@ -1263,6 +1275,7 @@ public final class Application {
     }
 
     public void extendPathAndSolveToBlock(double targetX, double targetY, double targetZ) {
+        finishProgressiveSimulationNow();
         List<InputRow> rows = this.inputData.getRows();
         int originalSize = rows.size();
 
@@ -1287,7 +1300,7 @@ public final class Application {
             rows.add(newRow);
         }
 
-        this.runSimulation();
+        this.runSimulationSync(originalSize);
 
         // 2. Exakten Lande-Tick finden
         int crossingIndex = -1;
@@ -1309,7 +1322,7 @@ public final class Application {
             while (rows.size() > originalSize) {
                 rows.remove(rows.size() - 1);
             }
-            this.runSimulation();
+            this.runSimulationSync(-1);
             pushHudMessage("Target height not reached", HudMessageStyle.COLOR_WARN);
             return;
         }
@@ -1334,7 +1347,7 @@ public final class Application {
             tc.getOverride().setSlipperiness(Slipperiness.DEFAULT);
         }
 
-        this.runSimulation();
+        this.runSimulationSync(jumpTick);
         this.angleSolverState.setLandingTick(jumpTick);
         saveController.markDirty();
         this.solveAngleSolver();

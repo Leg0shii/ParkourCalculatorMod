@@ -1007,7 +1007,7 @@ public final class VelocityMapWidget {
         }
     }
 
-    private void rebuild3DMesh(FieldSnap s, float x0, float y0, float cw, float ch,
+    private void rebuild3DMesh(FieldSnap s, int done, float x0, float y0, float cw, float ch,
                                double cx, double cyc, double cp, double sp, double cyaw, double syaw,
                                double halfX, double halfZ, double vxMid, double vzMid) {
         int cols = s.cols, rows = s.rows;
@@ -1084,7 +1084,7 @@ public final class VelocityMapWidget {
         }
         meshTriCount = nt;
         cache3dSnap = s;
-        cache3dDone = s.done.get();
+        cache3dDone = done;
         cache3dYaw = orbitYaw;
         cache3dPitch = orbitPitch;
         cache3dScale = cube3dScale;
@@ -1106,7 +1106,7 @@ public final class VelocityMapWidget {
         int done = s.done.get();
         if (cache3dSnap != s || cache3dDone != done || cache3dYaw != orbitYaw || cache3dPitch != orbitPitch
                 || cache3dScale != cube3dScale || cache3dX0 != x0 || cache3dY0 != y0 || cache3dCw != cw || cache3dCh != ch) {
-            rebuild3DMesh(s, x0, y0, cw, ch, cx, cyc, cp, sp, cyaw, syaw, halfX, halfZ, vxMid, vzMid);
+            rebuild3DMesh(s, done, x0, y0, cw, ch, cx, cyc, cp, sp, cyaw, syaw, halfX, halfZ, vxMid, vzMid);
         }
         float[] coords = meshTriCoords;
         int[] colors = meshTriColors;

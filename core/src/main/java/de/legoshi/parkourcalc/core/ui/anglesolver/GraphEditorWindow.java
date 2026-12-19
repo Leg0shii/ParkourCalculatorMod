@@ -216,6 +216,10 @@ public final class GraphEditorWindow implements RenderInterface {
         ThemeManager.popHeaderChrome();
         if (visible) {
             renderToolbar();
+            if (!open || context == null) {
+                ImGui.end();
+                return;
+            }
             renderIssues();
             renderRunPanel(scale);
             renderCanvas(scale);

@@ -46,6 +46,7 @@ public final class RunTicksController implements RunTicksControls {
     private final HudMessages hud;
     private final Runnable runSimulation;
     private IntConsumer runSimulationFrom;
+    private Runnable ensureSimulated;
     private final Runnable markDirty;
     private final ObjIntConsumer<String> pushMessage;
 
@@ -87,6 +88,10 @@ public final class RunTicksController implements RunTicksControls {
         this.runSimulationFrom = runSimulationFrom;
     }
 
+    public void setEnsureSimulated(Runnable ensureSimulated) {
+        this.ensureSimulated = ensureSimulated;
+    }
+
     private void simulateAt(int dirtyTick) {
         if (runSimulationFrom != null && dirtyTick > 0) {
             runSimulationFrom.accept(dirtyTick);
@@ -113,6 +118,7 @@ public final class RunTicksController implements RunTicksControls {
     @Override
     public void start() {
         if (phase != Phase.IDLE) return;
+        if (ensureSimulated != null) ensureSimulated.run();
         RunTicksSettings cfg = settings();
         if (!cfg.isEnabled()) {
             engine.solve();

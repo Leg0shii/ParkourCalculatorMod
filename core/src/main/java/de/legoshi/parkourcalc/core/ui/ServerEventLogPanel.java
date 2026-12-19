@@ -28,7 +28,7 @@ public final class ServerEventLogPanel implements RenderInterface {
 
     private final SimulationRunner runner;
     private final SelectionManager selection;
-    private int cachedEventCount = -1;
+    private long cachedEventRev = -1L;
     private float cachedScale = -1f;
     private float cachedKindW;
     private float cachedDetailW;
@@ -56,7 +56,8 @@ public final class ServerEventLogPanel implements RenderInterface {
 
         float scale = ThemeManager.uiScale();
         float tickW = ImGui.calcTextSize("T9999").x;
-        if (events.size() != cachedEventCount || scale != cachedScale) {
+        long eventRev = runner.getServerEventsRev();
+        if (eventRev != cachedEventRev || scale != cachedScale) {
             float kindW = 0f;
             float detailW = ImGui.calcTextSize(COL_DETAIL).x;
             for (ServerSimEvent event : events) {
@@ -65,7 +66,7 @@ public final class ServerEventLogPanel implements RenderInterface {
             }
             cachedKindW = kindW;
             cachedDetailW = detailW;
-            cachedEventCount = events.size();
+            cachedEventRev = eventRev;
             cachedScale = scale;
         }
 

@@ -47,6 +47,7 @@ public final class YawGizmoController {
 
     public void tick(Vec3dCore rayOrigin, Vec3dCore rayDirection, boolean mousePressed, boolean ctrlDown, double cursorScreenX, double cursorScreenY, boolean uiFocused) {
         if (uiFocused) {
+            flushPending();
             wasMousePressed = false;
             state = null;
             return;
@@ -134,7 +135,10 @@ public final class YawGizmoController {
         yawDeg = ((yawDeg % 360.0f) + 540.0f) % 360.0f - 180.0f;
 
         state.displayYaw = yawDeg;
-        if (state.lastEmittedYaw != null && Float.compare(state.lastEmittedYaw, yawDeg) == 0) return;
+        if (state.lastEmittedYaw != null && Float.compare(state.lastEmittedYaw, yawDeg) == 0) {
+            state.pendingYaw = null;
+            return;
+        }
         long now = System.nanoTime();
         long minInterval = liveEmitIntervalNanos(state);
         if (minInterval > 0L && state.lastEmitNanos != 0L && now - state.lastEmitNanos < minInterval) {
@@ -179,7 +183,10 @@ public final class YawGizmoController {
         if (pitchDeg < -90.0f) pitchDeg = -90.0f;
 
         state.displayPitch = pitchDeg;
-        if (state.lastEmittedPitch != null && Float.compare(state.lastEmittedPitch, pitchDeg) == 0) return;
+        if (state.lastEmittedPitch != null && Float.compare(state.lastEmittedPitch, pitchDeg) == 0) {
+            state.pendingPitch = null;
+            return;
+        }
         long now = System.nanoTime();
         long minInterval = liveEmitIntervalNanos(state);
         if (minInterval > 0L && state.lastEmitNanos != 0L && now - state.lastEmitNanos < minInterval) {

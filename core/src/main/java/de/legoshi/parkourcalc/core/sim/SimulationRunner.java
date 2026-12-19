@@ -20,6 +20,7 @@ public final class SimulationRunner {
     private final List<TickState> path = new ArrayList<>();
     private final List<Checkpoint> sparseCheckpoints = new ArrayList<>();
     private final List<ServerSimEvent> serverEvents = new ArrayList<>();
+    private long serverEventsRev;
     private List<BlockOverride> simulatedOverrides = Collections.emptyList();
     private BlockOverrides simulatedTable;
     private int simulatedModCount;
@@ -52,6 +53,7 @@ public final class SimulationRunner {
         path.clear();
         sparseCheckpoints.clear();
         serverEvents.clear();
+        serverEventsRev++;
         simulator.resetToStart();
         simulator.takeServerSimEvents();
         path.add(snapshot());
@@ -104,6 +106,7 @@ public final class SimulationRunner {
         for (int i = serverEvents.size() - 1; i >= 0; i--) {
             if (serverEvents.get(i).tick >= dirtyTick) {
                 serverEvents.remove(i);
+                serverEventsRev++;
             }
         }
         simulator.takeServerSimEvents();
@@ -268,7 +271,10 @@ public final class SimulationRunner {
         for (int i = startRow; i < endRow; i++) {
             stepRow(rows.get(i), i, blockOverrides);
             List<ServerSimEvent> ev = simulator.takeServerSimEvents();
-            if (!ev.isEmpty()) serverEvents.addAll(ev);
+            if (!ev.isEmpty()) {
+                serverEvents.addAll(ev);
+                serverEventsRev++;
+            }
             path.add(snapshot());
             int tick = i + 1;
             if (tick % checkpointStride == 0) {
@@ -279,6 +285,10 @@ public final class SimulationRunner {
 
     public List<ServerSimEvent> getServerEvents() {
         return Collections.unmodifiableList(serverEvents);
+    }
+
+    public long getServerEventsRev() {
+        return serverEventsRev;
     }
 
     public boolean firstTickOnGround() {
@@ -342,10 +352,14 @@ public final class SimulationRunner {
 
     /** Drop the cached entity and any state captured against the old world. */
     public void invalidate() {
-        cancelProgressive();
+        progressiveNextRow = -1;
+        progressiveTargetRows = 0;
+        progressiveRows = null;
+        progressiveOverrides = null;
         path.clear();
         sparseCheckpoints.clear();
         serverEvents.clear();
+        serverEventsRev++;
         simulatedOverrides = Collections.emptyList();
         simulatedTable = null;
         lastSimulatedRows = Collections.emptyList();

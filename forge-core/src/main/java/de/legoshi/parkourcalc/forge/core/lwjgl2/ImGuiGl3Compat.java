@@ -265,20 +265,28 @@ public final class ImGuiGl3Compat {
     }
 
     public void updateFontsTexture() {
-        if (gFontTexture != 0) {
-            GL11.glDeleteTextures(gFontTexture);
+        int lastActiveTexture = GL11.glGetInteger(34016);
+        GL13.glActiveTexture(33984);
+        int lastTexture = GL11.glGetInteger(32873);
+        try {
+            if (gFontTexture != 0) {
+                GL11.glDeleteTextures(gFontTexture);
+            }
+            ImFontAtlas fontAtlas = ImGui.getIO().getFonts();
+            ImInt width = new ImInt();
+            ImInt height = new ImInt();
+            ByteBuffer buffer = fontAtlas.getTexDataAsRGBA32(width, height);
+            gFontTexture = GL11.glGenTextures();
+            GL11.glBindTexture(3553, gFontTexture);
+            GL11.glTexParameteri(3553, 10241, 9729);
+            GL11.glTexParameteri(3553, 10240, 9729);
+            GL11.glTexImage2D(3553, 0, 6408, width.get(), height.get(), 0, 6408, 5121, buffer);
+            fontAtlas.setTexID(gFontTexture);
+            fontAtlas.clearTexData();
+        } finally {
+            GL11.glBindTexture(3553, lastTexture);
+            GL13.glActiveTexture(lastActiveTexture);
         }
-        ImFontAtlas fontAtlas = ImGui.getIO().getFonts();
-        ImInt width = new ImInt();
-        ImInt height = new ImInt();
-        ByteBuffer buffer = fontAtlas.getTexDataAsRGBA32(width, height);
-        gFontTexture = GL11.glGenTextures();
-        GL11.glBindTexture(3553, gFontTexture);
-        GL11.glTexParameteri(3553, 10241, 9729);
-        GL11.glTexParameteri(3553, 10240, 9729);
-        GL11.glTexImage2D(3553, 0, 6408, width.get(), height.get(), 0, 6408, 5121, buffer);
-        fontAtlas.setTexID(gFontTexture);
-        fontAtlas.clearTexData();
     }
 
     private void setupBackendCapabilitiesFlags() {

@@ -103,7 +103,7 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     private final List<NoTurnResult> results = new ArrayList<>();
     private final Map<ResultKey, Integer> resultIndex = new HashMap<>();
     private volatile boolean rankDirty;
-    private long lastRerankNanos;
+    private volatile long lastRerankNanos;
 
     private Thread thread;
     private volatile boolean done;
@@ -349,6 +349,9 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
             NoTurnResult r = driver.run(p, graph);
             if (r == null && !cancel.get()) r = finder.run(p, graph);
             if (r == null && deep && !cancel.get() && ranked.isEmpty()) runDeep(p, deepNanos);
+            synchronized (results) {
+                if (rankDirty) rerankLocked();
+            }
             if (optimizeQueued && !ranked.isEmpty()) {
                 cancel.set(false);
                 runOptimizePass();
@@ -434,6 +437,8 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
         selected = null;
         synchronized (results) {
             results.clear();
+            resultIndex.clear();
+            rankDirty = false;
             ranked = Collections.emptyList();
         }
         if (thread == null) {
@@ -580,6 +585,9 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     private void runOptimizePass() {
         NoTurnProblem p = problem;
         if (p == null) return;
+        synchronized (results) {
+            if (rankDirty) rerankLocked();
+        }
         phase = Phase.OPTIMIZE;
         fraction = 0.0;
         NoTurnOptimizePass pass = new NoTurnOptimizePass(model, 0, cancel, new NoTurnOptimizePass.Progress() {
@@ -611,6 +619,7 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     private void onFound(NoTurnResult r) {
         if (r == null || documentReplaced) return;
         synchronized (results) {
+            if (documentReplaced) return;
             ResultKey key = new ResultKey(r);
             Integer same = resultIndex.get(key);
             if (same != null) {
@@ -633,6 +642,7 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
     private void onOptimized(NoTurnResult before, NoTurnResult after) {
         if (documentReplaced) return;
         synchronized (results) {
+            if (documentReplaced) return;
             Integer atObj = resultIndex.get(new ResultKey(before));
             int at = atObj != null && results.get(atObj) == before ? atObj : -1;
             if (at < 0) {

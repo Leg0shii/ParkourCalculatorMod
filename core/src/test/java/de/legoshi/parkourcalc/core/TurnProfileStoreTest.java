@@ -419,8 +419,8 @@ public class TurnProfileStoreTest {
             big.add(new TurnAttempt(i + 1, 10, new double[] {0.0}, 1, true, false, false, "short", 0.5 + i * 0.001,
                     10, -1, 0, 0, 0, null, null, null, false, Double.NaN, f));
         }
-        assertFalse(big.attempts().get(15).hasState());
-        assertFalse(big.attempts().get(15).hasForecast());
+        assertTrue(big.attempts().get(15).hasState());
+        assertTrue(big.attempts().get(15).hasForecast());
         assertEquals(10, big.attempts().get(15).failedTick());
         assertTrue(big.attempts().get(0).hasState());
         assertTrue(big.attempts().get(big.attempts().size() - 1).hasState());

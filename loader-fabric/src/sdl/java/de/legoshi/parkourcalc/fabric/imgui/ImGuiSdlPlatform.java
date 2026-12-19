@@ -126,6 +126,15 @@ final class ImGuiSdlPlatform {
         }
     }
 
+    void resetTextInput() {
+        if (!textInputActive) return;
+        textInputActive = false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.textInputManager() != null) {
+            mc.textInputManager().stopTextInput(TEXT_INPUT_OWNER);
+        }
+    }
+
     void keyCallback(int scancode, int keycode, int action) {
         if (scancode < 0 || scancode >= SCANCODE_COUNT) return;
         if (action == InputConstants.PRESS) {

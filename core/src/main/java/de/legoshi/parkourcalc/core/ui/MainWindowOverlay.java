@@ -115,7 +115,12 @@ public final class MainWindowOverlay implements RenderInterface {
 
     @Override
     public void tickAlways(boolean uiOpen) {
-        if (!uiOpen && settings.undoRedoWithoutUi) handleUndoRedoChords(null);
+        tickAlways(uiOpen, true);
+    }
+
+    @Override
+    public void tickAlways(boolean uiOpen, boolean allowDetached) {
+        if (!uiOpen && allowDetached && settings.undoRedoWithoutUi) handleUndoRedoChords(null);
         fileMenu.tickAutoSave();
     }
 
@@ -193,7 +198,8 @@ public final class MainWindowOverlay implements RenderInterface {
     }
 
     /** Closes any modal/popup left open when the main UI is closed; they'd otherwise freeze on screen with no input to dismiss them. */
-    private void dismissTransientPopups() {
+    @Override
+    public void dismissTransientPopups() {
         fileMenu.renderPopups(false);
         settingsModal.render(false);
         renderAboutModal(false);

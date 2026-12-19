@@ -78,8 +78,8 @@ public final class Lwjgl2ImGuiHost {
 
     public void renderFrame(int displayWidth, int displayHeight) {
         if (initFailed) return;
-        overlayManager.tickAlways();
         boolean allow = allowDetached.getAsBoolean();
+        overlayManager.tickAlways(allow);
         if (!overlayManager.hasVisibleContent(allow)) return;
         autoScaleResolver.accept(displayHeight);
         try {

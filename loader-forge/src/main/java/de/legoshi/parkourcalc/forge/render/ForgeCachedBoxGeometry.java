@@ -191,6 +191,10 @@ public final class ForgeCachedBoxGeometry {
             boolean reach = plan.reachLineVerts > 0;
             for (int k = firstChunk; k < chunkCount; k++) {
                 Chunk c = chunks.get(k);
+                if (anchorMoved) {
+                    if (c.ready) residentChunks--;
+                    c.releaseGpu();
+                }
                 int chunkStart = k * CHUNK;
                 int chunkEnd = Math.min(n, chunkStart + CHUNK);
                 int len = chunkEnd - chunkStart;

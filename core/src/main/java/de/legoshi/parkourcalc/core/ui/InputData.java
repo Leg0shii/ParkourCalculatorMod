@@ -4,8 +4,12 @@ import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 public class InputData {
 
@@ -99,6 +103,100 @@ public class InputData {
             }
             dataModCount++;
             super.clear();
+        }
+
+        @Override
+        public boolean removeAll(Collection<?> c) {
+            Objects.requireNonNull(c);
+            int n = size();
+            if (n == 0) return false;
+            boolean[] drop = new boolean[n];
+            int count = 0;
+            for (int i = 0; i < n; i++) {
+                if (c.contains(super.get(i))) {
+                    drop[i] = true;
+                    count++;
+                }
+            }
+            if (count == 0) return false;
+            compactExcluding(drop);
+            return true;
+        }
+
+        @Override
+        public boolean retainAll(Collection<?> c) {
+            Objects.requireNonNull(c);
+            int n = size();
+            if (n == 0) return false;
+            boolean[] drop = new boolean[n];
+            int count = 0;
+            for (int i = 0; i < n; i++) {
+                if (!c.contains(super.get(i))) {
+                    drop[i] = true;
+                    count++;
+                }
+            }
+            if (count == 0) return false;
+            compactExcluding(drop);
+            return true;
+        }
+
+        @Override
+        public boolean removeIf(Predicate<? super InputRow> filter) {
+            Objects.requireNonNull(filter);
+            int n = size();
+            if (n == 0) return false;
+            boolean[] drop = new boolean[n];
+            int count = 0;
+            for (int i = 0; i < n; i++) {
+                if (filter.test(super.get(i))) {
+                    drop[i] = true;
+                    count++;
+                }
+            }
+            if (count == 0) return false;
+            compactExcluding(drop);
+            return true;
+        }
+
+        @Override
+        public void replaceAll(UnaryOperator<InputRow> operator) {
+            Objects.requireNonNull(operator);
+            int n = size();
+            for (int i = 0; i < n; i++) {
+                InputRow prev = super.get(i);
+                InputRow next = operator.apply(prev);
+                if (next != prev) {
+                    if (prev != null) prev.detachOwner(InputData.this);
+                    if (next != null) next.attachOwner(InputData.this);
+                    super.set(i, next);
+                }
+            }
+            dataModCount++;
+        }
+
+        @Override
+        public void sort(Comparator<? super InputRow> c) {
+            super.sort(c);
+            dataModCount++;
+        }
+
+        void compactExcluding(boolean[] drop) {
+            int n = size();
+            int write = 0;
+            for (int read = 0; read < n; read++) {
+                InputRow r = super.get(read);
+                if (drop[read]) {
+                    if (r != null) r.detachOwner(InputData.this);
+                } else {
+                    if (write != read) super.set(write, r);
+                    write++;
+                }
+            }
+            if (write < n) {
+                super.removeRange(write, n);
+            }
+            dataModCount++;
         }
     }
 
@@ -244,13 +342,6 @@ public class InputData {
             rows.clear();
             return;
         }
-        int write = 0;
-        for (int read = 0; read < size; read++) {
-            if (!drop[read]) {
-                if (write != read) rows.set(write, rows.get(read));
-                write++;
-            }
-        }
-        rows.subList(write, size).clear();
+        rows.compactExcluding(drop);
     }
 }

@@ -204,8 +204,7 @@ public final class ReplayLockstep {
         try {
             while (engaged && server.isServerRunning()) {
                 if (Minecraft.getMinecraft().isGamePaused()) return;
-                if (permits.get() > 0) {
-                    permits.decrementAndGet();
+                if (consumePermit()) {
                     maybeRewindPacing(server);
                     tickGated = true;
                     return;
@@ -215,6 +214,14 @@ public final class ReplayLockstep {
             }
         } finally {
             serverWaiter = null;
+        }
+    }
+
+    private static boolean consumePermit() {
+        while (true) {
+            int p = permits.get();
+            if (p <= 0) return false;
+            if (permits.compareAndSet(p, p - 1)) return true;
         }
     }
 

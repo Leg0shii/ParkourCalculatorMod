@@ -130,6 +130,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
             boolean geometryChanged = rev != bakedGeometryRev;
             boolean hasConstraints = plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0
                     || !tail.faces.isEmpty() || !tail.lines.isEmpty();
+            boolean anchorMoved = false;
             if (from == 0) {
                 Vec3dCore first = boxController.getPosition(0);
                 if (!built || Math.abs(first.x - anchorX) > ANCHOR_RANGE || Math.abs(first.y - anchorY) > ANCHOR_RANGE
@@ -138,6 +139,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
                     anchorY = first.y;
                     anchorZ = first.z;
                     geometryChanged = true;
+                    anchorMoved = true;
                 }
             }
             int chunkCount = (n + CHUNK - 1) / CHUNK;
@@ -152,6 +154,10 @@ public final class CachedBoxGeometry implements AutoCloseable {
             int firstChunk = from / CHUNK;
             for (int k = firstChunk; k < chunkCount; k++) {
                 Chunk c = chunks.get(k);
+                if (anchorMoved) {
+                    if (c.ready) residentChunks--;
+                    c.releaseGpu();
+                }
                 c.dirty = true;
                 if (geometryChanged) {
                     c.boundsReady = false;

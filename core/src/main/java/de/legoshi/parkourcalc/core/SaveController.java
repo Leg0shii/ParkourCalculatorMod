@@ -61,6 +61,7 @@ public final class SaveController {
     private BoxController boxController;
     private Settings settings;
     private UndoController<?> undo;
+    private Runnable ensureSimulated;
     private static ExecutorService writeExecutor;
 
     private String currentName;
@@ -102,6 +103,10 @@ public final class SaveController {
         this.retriggerFrom = retriggerFrom;
     }
 
+    void setEnsureSimulated(Runnable ensureSimulated) {
+        this.ensureSimulated = ensureSimulated;
+    }
+
     /** Source for the optional per-tick debug dump (Settings.saveDebugValues gates it). */
     void setDebugSource(BoxController boxController, Settings settings) {
         this.boxController = boxController;
@@ -136,6 +141,7 @@ public final class SaveController {
 
     public void beginTempTrajectory() {
         if (tempActive) return;
+        if (ensureSimulated != null) ensureSimulated.run();
         List<TickState> states = boxController != null ? boxController.getStates() : null;
         preTempSnapshotJson = SaveIO.snapshotJson(store, inputData, runner.getStartPosition(),
                 runner.getStartVelocity(), runner.getStartYaw(), runner.getStartPitch(),
@@ -204,6 +210,7 @@ public final class SaveController {
 
     public Result<String> saveCopyAs(String rawName) {
         if (store == null) return Result.failure("Save store not initialized.");
+        if (ensureSimulated != null) ensureSimulated.run();
         List<TickState> states = boxController != null ? boxController.getStates() : null;
         boolean fullDebug = settings != null && settings.saveDebugValues;
         return SaveIO.save(store, rawName, inputData, runner.getStartPosition(), runner.getStartVelocity(),
@@ -228,6 +235,7 @@ public final class SaveController {
         if (sanitized == null) {
             return Result.failure("Invalid save name. Use letters, numbers, dashes, or underscores.");
         }
+        if (ensureSimulated != null) ensureSimulated.run();
         List<TickState> states = boxController != null ? boxController.getStates() : null;
         boolean fullDebug = settings != null && settings.saveDebugValues;
         SaveFile file = SaveIO.buildSaveFile(store, inputData, runner.getStartPosition(), runner.getStartVelocity(),

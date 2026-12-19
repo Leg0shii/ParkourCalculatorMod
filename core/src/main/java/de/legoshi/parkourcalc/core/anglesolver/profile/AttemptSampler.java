@@ -145,9 +145,11 @@ public final class AttemptSampler {
         try {
             for (int c = 0; c < chunks; c++) parts[c] = futures.get(c).get();
         } catch (InterruptedException ex) {
+            for (Future<Stats> f : futures) f.cancel(true);
             Thread.currentThread().interrupt();
             throw new IllegalStateException(ex);
         } catch (ExecutionException ex) {
+            for (Future<Stats> f : futures) f.cancel(true);
             throw new IllegalStateException(ex.getCause());
         }
         return combineParts(parts, n, seed);

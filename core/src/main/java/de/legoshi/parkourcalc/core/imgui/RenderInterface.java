@@ -16,4 +16,10 @@ public interface RenderInterface {
 
     default void tickAlways(boolean uiOpen) {}
 
+    default void tickAlways(boolean uiOpen, boolean allowDetached) {
+        tickAlways(uiOpen);
+    }
+
+    default void dismissTransientPopups() {}
+
 }

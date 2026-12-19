@@ -57,11 +57,28 @@ public final class ImGuiNativeCache {
     public static void awaitPrepared() {
         if (!STARTED.get()) return;
         CANCEL_WARMUP.set(true);
+        boolean interrupted = false;
         try {
-            READY.await();
-            WARMUP_DONE.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            while (true) {
+                try {
+                    READY.await();
+                    break;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            while (true) {
+                try {
+                    WARMUP_DONE.await();
+                    break;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

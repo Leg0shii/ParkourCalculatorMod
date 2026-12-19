@@ -132,6 +132,7 @@ public final class CachedBoxGeometry {
             boolean geometryChanged = rev != bakedGeometryRev;
             boolean hasConstraints = plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0
                     || tail.hasFaces || tail.hasLines;
+            boolean anchorMoved = false;
             if (from == 0) {
                 Vec3dCore first = boxController.getPosition(0);
                 if (!built || Math.abs(first.x - anchorX) > ANCHOR_RANGE || Math.abs(first.y - anchorY) > ANCHOR_RANGE
@@ -140,6 +141,7 @@ public final class CachedBoxGeometry {
                     anchorY = first.y;
                     anchorZ = first.z;
                     geometryChanged = true;
+                    anchorMoved = true;
                 }
             }
             int chunkCount = (n + CHUNK - 1) / CHUNK;
@@ -154,6 +156,10 @@ public final class CachedBoxGeometry {
             int firstChunk = from / CHUNK;
             for (int k = firstChunk; k < chunkCount; k++) {
                 Chunk c = chunks.get(k);
+                if (anchorMoved) {
+                    if (c.ready) residentChunks--;
+                    c.releaseGpu();
+                }
                 c.dirty = true;
                 if (geometryChanged) {
                     c.boundsReady = false;
@@ -482,8 +488,14 @@ public final class CachedBoxGeometry {
             lineBytes = null;
         }
         //?} else {
-        /*faceBuilder = null;
-        lineBuilder = null;
+        /*if (faceBuilder != null) {
+            faceBuilder.release();
+            faceBuilder = null;
+        }
+        if (lineBuilder != null) {
+            lineBuilder.release();
+            lineBuilder = null;
+        }
         *///?}
         lateReady = false;
         bakedGeometryRev = -1;

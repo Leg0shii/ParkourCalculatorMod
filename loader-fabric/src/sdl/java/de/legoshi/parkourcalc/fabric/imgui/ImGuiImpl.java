@@ -21,6 +21,7 @@ import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import org.apache.commons.io.IOUtils;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL30C;
@@ -102,9 +103,21 @@ public final class ImGuiImpl {
         if (desired == appliedScaleIndex) return;
         configureFontsForScale(desired);
         normalizePixelStore();
-        imGuiGl3.updateFontsTexture();
+        int lastActiveTexture = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+        int lastTexture = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+        try {
+            imGuiGl3.updateFontsTexture();
+        } finally {
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, lastTexture);
+            GL13C.glActiveTexture(lastActiveTexture);
+        }
         ImGui.getIO().getFonts().clearTexData();
         applyThemeAndScale(desired);
+    }
+
+    public static void onHidden() {
+        platform.resetTextInput();
     }
 
     private static void applyThemeAndScale(int newIdx) {
