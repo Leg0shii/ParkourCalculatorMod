@@ -25,6 +25,8 @@ public final class SolveProgress {
         }
     }
 
+    private static final int MAX_SAMPLES = 4096;
+
     private final boolean maximize;
     private final boolean stopOnFeasible;
     private final double smoothLambda;
@@ -119,6 +121,17 @@ public final class SolveProgress {
         }
         haveBest = true;
         version++;
+        if (samples.size() >= MAX_SAMPLES) {
+            int keep = 0;
+            int n = samples.size();
+            for (int i = 0; i < n; i += 2) {
+                samples.set(keep++, samples.get(i));
+            }
+            if ((n - 1) % 2 != 0) {
+                samples.set(keep++, samples.get(n - 1));
+            }
+            samples.subList(keep, n).clear();
+        }
         samples.add(new Sample(System.nanoTime() - startNanos, objective, violation, feasible, fromStage, node));
         return true;
     }

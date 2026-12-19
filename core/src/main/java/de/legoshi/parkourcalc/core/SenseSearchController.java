@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverEngine;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.noturn.SenseFinder;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ExactJumpModel;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.anglesolver.SenseFinderWindow;
 
@@ -251,7 +252,7 @@ public final class SenseSearchController implements SenseFinderWindow.Host {
     }
 
     private void search(SenseFinder.Turn t, SenseFinder.Config cfg, float game) throws Exception {
-        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+        int threads = SolverThreads.workerCount();
         cfg.threads = threads;
         SenseFinder.Window w = SenseFinder.solvedWindow(t, WINDOW_PROBE_NANOS, cancel, (s, f) -> stage = s);
         window = w;
@@ -278,12 +279,7 @@ public final class SenseSearchController implements SenseFinderWindow.Host {
         work.addAll(order);
         int total = work.size();
         int[] finished = new int[1];
-        ExecutorService pool = Executors.newFixedThreadPool(threads, r -> {
-            Thread th = new Thread(r, "sense-finder-margins");
-            th.setDaemon(true);
-            th.setPriority(Thread.MIN_PRIORITY);
-            return th;
-        });
+        ExecutorService pool = SolverThreads.newPool("sense-finder-margins", threads);
         try {
             List<Future<?>> futures = new ArrayList<>();
             for (SenseFinder.Candidate c : work) {

@@ -114,11 +114,30 @@ public final class MainWindowOverlay implements RenderInterface {
     }
 
     @Override
+    public void tickAlways(boolean uiOpen) {
+        tickAlways(uiOpen, true);
+    }
+
+    @Override
+    public void tickAlways(boolean uiOpen, boolean allowDetached) {
+        if (!uiOpen && allowDetached && settings.undoRedoWithoutUi) handleUndoRedoChords(null);
+        fileMenu.tickAutoSave();
+    }
+
+    @Override
+    public boolean hasDetachedContent() {
+        return settings.keepInputTableOpen
+                || settings.keepTickInfoOpen
+                || (settings.pairedSimulation && settings.keepServerEventsOpen && serverEventLogPanel != null)
+                || hudMessagesPanel.hasVisible()
+                || (replayKeystrokesPanel != null && replayKeystrokesPanel.hasVisibleContent());
+    }
+
+    @Override
     public void render(ImGuiIO io) {
         handleQuickSaveChord();
         handleUndoRedoChords(io);
         handleCopyPasteChords(io);
-        fileMenu.tickAutoSave();
         renderMainWindow(io, true);
         if (settings.viewTickInfo) tickInfoPanel.render(io);
         if (settings.viewPerf) perfOverlay.render(io);
@@ -164,8 +183,6 @@ public final class MainWindowOverlay implements RenderInterface {
     /** Display-only panels kept visible while the main UI is closed. ImGui receives no input here, so they don't edit. */
     @Override
     public void renderDetached(ImGuiIO io) {
-        if (settings.undoRedoWithoutUi) handleUndoRedoChords(null);
-        fileMenu.tickAutoSave(); // unsaved edits keep auto-saving while the panel is closed
         if (settings.keepInputTableOpen) {
             renderMainWindow(io, false);
         } else {
@@ -181,7 +198,8 @@ public final class MainWindowOverlay implements RenderInterface {
     }
 
     /** Closes any modal/popup left open when the main UI is closed; they'd otherwise freeze on screen with no input to dismiss them. */
-    private void dismissTransientPopups() {
+    @Override
+    public void dismissTransientPopups() {
         fileMenu.renderPopups(false);
         settingsModal.render(false);
         renderAboutModal(false);

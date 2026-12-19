@@ -15,6 +15,7 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.SolveClock;
 import de.legoshi.parkourcalc.core.anglesolver.solver.SolverTrace;
 import de.legoshi.parkourcalc.core.anglesolver.solver.StartBox;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
@@ -96,7 +97,7 @@ public final class SeedSweepNode implements NodeRuntime {
 
     private int threadCount(GraphContext ctx, int work) {
         if (ctx.sequential) return 1;
-        int n = threads > 0 ? threads : Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+        int n = SolverThreads.workerCount(threads);
         return Math.max(1, Math.min(n, work));
     }
 
@@ -144,13 +145,7 @@ public final class SeedSweepNode implements NodeRuntime {
             for (Runnable task : tasks) task.run();
             return;
         }
-        AtomicInteger seq = new AtomicInteger();
-        ExecutorService pool = Executors.newFixedThreadPool(nThreads, r -> {
-            Thread t = new Thread(r, "seed-sweep-" + seq.incrementAndGet());
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            return t;
-        });
+        ExecutorService pool = SolverThreads.newPool("seed-sweep", nThreads);
         List<Future<?>> futures = new ArrayList<>();
         for (Runnable task : tasks) futures.add(pool.submit(task));
         pool.shutdown();

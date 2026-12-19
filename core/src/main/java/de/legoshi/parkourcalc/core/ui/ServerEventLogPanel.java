@@ -6,6 +6,8 @@ import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import imgui.ImGui;
 import imgui.ImGuiIO;
+import imgui.ImGuiListClipper;
+import imgui.callback.ImListClipperCallback;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiSelectableFlags;
 import imgui.flag.ImGuiTableColumnFlags;
@@ -26,6 +28,10 @@ public final class ServerEventLogPanel implements RenderInterface {
 
     private final SimulationRunner runner;
     private final SelectionManager selection;
+    private long cachedEventRev = -1L;
+    private float cachedScale = -1f;
+    private float cachedKindW;
+    private float cachedDetailW;
 
     public ServerEventLogPanel(SimulationRunner runner, SelectionManager selection) {
         this.runner = runner;
@@ -48,44 +54,55 @@ public final class ServerEventLogPanel implements RenderInterface {
             return;
         }
 
+        float scale = ThemeManager.uiScale();
         float tickW = ImGui.calcTextSize("T9999").x;
-        float kindW = 0f;
-        float detailW = ImGui.calcTextSize(COL_DETAIL).x;
-        for (ServerSimEvent event : events) {
-            kindW = Math.max(kindW, ImGui.calcTextSize(event.kind.label).x);
-            detailW = Math.max(detailW, ImGui.calcTextSize(event.detail).x);
+        long eventRev = runner.getServerEventsRev();
+        if (eventRev != cachedEventRev || scale != cachedScale) {
+            float kindW = 0f;
+            float detailW = ImGui.calcTextSize(COL_DETAIL).x;
+            for (ServerSimEvent event : events) {
+                kindW = Math.max(kindW, ImGui.calcTextSize(event.kind.label).x);
+                detailW = Math.max(detailW, ImGui.calcTextSize(event.detail).x);
+            }
+            cachedKindW = kindW;
+            cachedDetailW = detailW;
+            cachedEventRev = eventRev;
+            cachedScale = scale;
         }
 
         if (ThemeManager.beginStandardClickableRowsTable(TABLE_ID, 3, 0, 0f, 0f)) {
             ImGui.tableSetupScrollFreeze(0, 1);
             int fixed = ImGuiTableColumnFlags.WidthFixed;
             ImGui.tableSetupColumn(COL_TICK, fixed, ThemeManager.tableLeftmostColumnWidth(COL_TICK, tickW));
-            ImGui.tableSetupColumn(COL_EVENT, fixed, ThemeManager.tableColumnWidth(COL_EVENT, kindW));
+            ImGui.tableSetupColumn(COL_EVENT, fixed, ThemeManager.tableColumnWidth(COL_EVENT, cachedKindW));
             ImGui.tableSetupColumn(COL_DETAIL, fixed,
-                    ThemeManager.tableRightmostColumnWidth(COL_DETAIL, detailW, ThemeManager.tableScrollbarSlack()));
+                    ThemeManager.tableRightmostColumnWidth(COL_DETAIL, cachedDetailW, ThemeManager.tableScrollbarSlack()));
             renderHeader();
 
-            float rowH = ThemeManager.tableRowHeight();
-            for (int i = 0; i < events.size(); i++) {
-                ServerSimEvent event = events.get(i);
-                int pathIndex = event.tick + 1;
-                boolean selected = selection.isSelected(pathIndex);
-                ImGui.tableNextRow(0, rowH);
-                ThemeManager.paintTableRowBg(i);
-                ImGui.tableSetColumnIndex(0);
-                ThemeManager.tableLeftmostCellPad();
-                ImGui.alignTextToFramePadding();
-                if (ImGui.selectable("T" + pathIndex + "##ev" + i, selected, ImGuiSelectableFlags.SpanAllColumns)) {
-                    selection.selectOnly(pathIndex);
-                    selection.requestScrollIntoView();
+            final float rowH = ThemeManager.tableRowHeight();
+            ImGuiListClipper.forEach(events.size(), (int) rowH, new ImListClipperCallback() {
+                @Override
+                public void accept(int i) {
+                    ServerSimEvent event = events.get(i);
+                    int pathIndex = event.tick + 1;
+                    boolean selected = selection.isSelected(pathIndex);
+                    ImGui.tableNextRow(0, rowH);
+                    ThemeManager.paintTableRowBg(i);
+                    ImGui.tableSetColumnIndex(0);
+                    ThemeManager.tableLeftmostCellPad();
+                    ImGui.alignTextToFramePadding();
+                    if (ImGui.selectable("T" + pathIndex + "##ev" + i, selected, ImGuiSelectableFlags.SpanAllColumns)) {
+                        selection.selectOnly(pathIndex);
+                        selection.requestScrollIntoView();
+                    }
+                    ImGui.tableSetColumnIndex(1);
+                    ImGui.alignTextToFramePadding();
+                    ImGui.text(event.kind.label);
+                    ImGui.tableSetColumnIndex(2);
+                    ImGui.alignTextToFramePadding();
+                    ImGui.text(event.detail);
                 }
-                ImGui.tableSetColumnIndex(1);
-                ImGui.alignTextToFramePadding();
-                ImGui.text(event.kind.label);
-                ImGui.tableSetColumnIndex(2);
-                ImGui.alignTextToFramePadding();
-                ImGui.text(event.detail);
-            }
+            });
             ThemeManager.endStandardTable();
         }
         ImGui.end();

@@ -59,6 +59,12 @@ public final class AngleSolverConstraintSource implements ConstraintBoxSource {
     }
 
     @Override
+    public Iterable<Integer> populatedTicks() {
+        if (!active.isActive()) return java.util.Collections.emptyList();
+        return state.populatedTicks();
+    }
+
+    @Override
     public List<ConstraintPlate> platesAt(int tickIndex) {
         if (!active.isActive()) return java.util.Collections.emptyList();
         TickConstraints tc = state.tickConstraintsOrNull(tickIndex);

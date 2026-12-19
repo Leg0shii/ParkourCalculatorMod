@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.IntConsumer;
 import java.util.function.ObjIntConsumer;
 
 public final class RunTicksController implements RunTicksControls {
@@ -44,6 +45,8 @@ public final class RunTicksController implements RunTicksControls {
     private final ConstraintSelection constraintSelection;
     private final HudMessages hud;
     private final Runnable runSimulation;
+    private IntConsumer runSimulationFrom;
+    private Runnable ensureSimulated;
     private final Runnable markDirty;
     private final ObjIntConsumer<String> pushMessage;
 
@@ -81,6 +84,22 @@ public final class RunTicksController implements RunTicksControls {
         this.pushMessage = pushMessage;
     }
 
+    public void setRunSimulationFrom(IntConsumer runSimulationFrom) {
+        this.runSimulationFrom = runSimulationFrom;
+    }
+
+    public void setEnsureSimulated(Runnable ensureSimulated) {
+        this.ensureSimulated = ensureSimulated;
+    }
+
+    private void simulateAt(int dirtyTick) {
+        if (runSimulationFrom != null && dirtyTick > 0) {
+            runSimulationFrom.accept(dirtyTick);
+        } else {
+            runSimulation.run();
+        }
+    }
+
     @Override
     public boolean isRunning() {
         return phase != Phase.IDLE;
@@ -99,6 +118,7 @@ public final class RunTicksController implements RunTicksControls {
     @Override
     public void start() {
         if (phase != Phase.IDLE) return;
+        if (ensureSimulated != null) ensureSimulated.run();
         RunTicksSettings cfg = settings();
         if (!cfg.isEnabled()) {
             engine.solve();
@@ -112,7 +132,7 @@ public final class RunTicksController implements RunTicksControls {
         if (jumpTicks.isEmpty()) {
             if (removedRows) {
                 originalDocument.restoreInto(inputs, state);
-                runSimulation.run();
+                simulateAt(originalDocument.sliceStart);
             }
             engine.solve();
             return;
@@ -219,7 +239,7 @@ public final class RunTicksController implements RunTicksControls {
         stepTimeoutMs = timeouts.forDepth(node.depth());
         publishProgress();
         applyStep(node);
-        runSimulation.run();
+        simulateAt(searchBase.sliceStart);
         stepStartMs = now();
         engine.solve(AngleSolverState.Effort.FAST, FAST_GRAPH);
         phase = Phase.STEP;
@@ -232,7 +252,7 @@ public final class RunTicksController implements RunTicksControls {
 
         if (bestCombo != null) {
             applyFinal(bestCombo, bestRows);
-            runSimulation.run();
+            simulateAt(searchBase.sliceStart);
             if (cancelRequested) {
                 phase = Phase.IDLE;
                 publishSolved(bestResult);
@@ -247,7 +267,7 @@ public final class RunTicksController implements RunTicksControls {
 
         phase = Phase.IDLE;
         originalDocument.restoreInto(inputs, state);
-        runSimulation.run();
+        simulateAt(originalDocument.sliceStart);
 
         SolveResult failed = engine.diagnoseCurrentPath();
         if (failed == null) {
@@ -276,7 +296,7 @@ public final class RunTicksController implements RunTicksControls {
         SolveResult result = state.getResult();
         if (result != null && result.isSuccess() && !result.getYaws().isEmpty()) {
             engine.apply();
-            runSimulation.run();
+            simulateAt(searchBase.sliceStart);
         } else {
             result = bestResult;
             if (result != null) state.setResult(result);
@@ -344,8 +364,10 @@ public final class RunTicksController implements RunTicksControls {
             for (int k = 0; k < node.depth() - 1; k++) shift += node.combo()[k];
             int insertedAt = jumpTicks.get(node.depth() - 1) + shift;
             int inserted = node.combo()[node.depth() - 1];
+            int base = searchBase.sliceStart;
             for (int i = 0; i < parentRows.size(); i++) {
-                copyChoices(parentRows.get(i), i < insertedAt ? i : i + inserted);
+                int srcIdx = base + i;
+                copyChoices(parentRows.get(i), srcIdx < insertedAt ? srcIdx : srcIdx + inserted);
             }
         }
         state.setStartTick(searchBase.startTick);
@@ -360,7 +382,8 @@ public final class RunTicksController implements RunTicksControls {
     private void applyFinal(int[] combo, List<InputRow> solvedRows) {
         int totalExtra = rebuild(combo, jumpTicks.size());
         if (solvedRows != null) {
-            for (int i = 0; i < solvedRows.size(); i++) copyChoices(solvedRows.get(i), i);
+            int base = searchBase.sliceStart;
+            for (int i = 0; i < solvedRows.size(); i++) copyChoices(solvedRows.get(i), base + i);
         }
         state.setStartTick(searchBase.startTick);
         state.setLandingTick(searchBase.landingTick + totalExtra);
@@ -432,8 +455,12 @@ public final class RunTicksController implements RunTicksControls {
     }
 
     private List<InputRow> copyRows() {
-        List<InputRow> copy = new ArrayList<InputRow>(inputs.size());
-        for (InputRow row : inputs.getRows()) copy.add(row.copy());
+        int base = searchBase != null ? searchBase.sliceStart : 0;
+        int end = searchBase != null
+                ? Math.min(inputs.size(), base + searchBase.rows.size() + (inputs.size() - searchBase.origTotalRows))
+                : inputs.size();
+        List<InputRow> copy = new ArrayList<InputRow>(Math.max(0, end - base));
+        for (int i = base; i < end; i++) copy.add(inputs.get(i).copy());
         return copy;
     }
 
@@ -448,13 +475,20 @@ public final class RunTicksController implements RunTicksControls {
     private static final class DocumentSnapshot {
         final List<InputRow> rows = new ArrayList<InputRow>();
         final Map<Integer, TickConstraints> ticks = new LinkedHashMap<Integer, TickConstraints>();
+        int sliceStart;
+        int origTotalRows;
         int startTick;
         int landingTick;
         int objectiveTick;
 
         static DocumentSnapshot capture(InputData inputs, AngleSolverState state) {
             DocumentSnapshot snapshot = new DocumentSnapshot();
-            for (InputRow row : inputs.getRows()) snapshot.rows.add(row.copy());
+            int total = inputs.size();
+            int start = Math.max(0, Math.min(total, state.getStartTick() - 1));
+            int end = Math.max(start, Math.min(total, state.getLandingTick() + 1));
+            snapshot.sliceStart = start;
+            snapshot.origTotalRows = total;
+            for (int i = start; i < end; i++) snapshot.rows.add(inputs.get(i).copy());
             for (Integer tick : state.populatedTicks()) {
                 TickConstraints source = state.tickConstraintsOrNull(tick);
                 if (source == null) continue;
@@ -471,8 +505,13 @@ public final class RunTicksController implements RunTicksControls {
         }
 
         void restoreInto(InputData inputs, AngleSolverState state) {
-            inputs.clear();
-            for (InputRow row : rows) inputs.insertRow(inputs.size(), row.copy());
+            int curEnd = Math.max(sliceStart, Math.min(inputs.size(),
+                    sliceStart + rows.size() + (inputs.size() - origTotalRows)));
+            List<InputRow> copies = new ArrayList<InputRow>(rows.size());
+            for (InputRow row : rows) copies.add(row.copy());
+            List<InputRow> sub = inputs.getRows().subList(sliceStart, curEnd);
+            sub.clear();
+            sub.addAll(copies);
 
             state.clearConstraintsInRange(0, Integer.MAX_VALUE);
             StateOverride none = new StateOverride();

@@ -87,6 +87,14 @@ public final class HudMessages {
         entries.add(0, new Entry(text, colorArgb, nowNanos));
     }
 
+    public boolean hasVisible(long nowNanos) {
+        if (statusText != null) return true;
+        for (int i = 0; i < entries.size(); i++) {
+            if (nowNanos - entries.get(i).shownNanos < DISPLAY_NANOS) return true;
+        }
+        return false;
+    }
+
     public List<Entry> visible(long nowNanos, int maxCount) {
         Iterator<Entry> it = entries.iterator();
         while (it.hasNext()) {

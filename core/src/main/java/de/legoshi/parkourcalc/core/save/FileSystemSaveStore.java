@@ -2,7 +2,10 @@ package de.legoshi.parkourcalc.core.save;
 
 import de.legoshi.parkourcalc.core.io.AtomicFiles;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -40,20 +43,17 @@ public final class FileSystemSaveStore {
     private final String mcVersion;
     private final Supplier<WorldDescriptor> worldSupplier;
     private final InfoParser infoParser;
+    private final boolean useHeaderParser;
 
     private final Map<String, SaveInfo> infoCache = new HashMap<String, SaveInfo>();
 
     public FileSystemSaveStore(Path saveDir, String modVersion, String mcVersion, Supplier<WorldDescriptor> worldSupplier) {
-        this(saveDir, modVersion, mcVersion, worldSupplier, new InfoParser() {
-            @Override
-            public SaveInfo parse(String name, long lastModifiedMs, String contents) {
-                SaveFile parsed = SaveIO.parseSafe(contents);
-                if (parsed != null) {
-                    return new SaveInfo(name, lastModifiedMs, parsed.mcVersion, WorldDescriptor.displayOf(parsed.world));
-                }
-                return new SaveInfo(name, lastModifiedMs, null, null);
-            }
-        });
+        this.saveDir = saveDir;
+        this.modVersion = modVersion;
+        this.mcVersion = mcVersion;
+        this.worldSupplier = worldSupplier;
+        this.infoParser = null;
+        this.useHeaderParser = true;
     }
 
     public FileSystemSaveStore(Path saveDir, String modVersion, String mcVersion, Supplier<WorldDescriptor> worldSupplier, InfoParser infoParser) {
@@ -62,6 +62,7 @@ public final class FileSystemSaveStore {
         this.mcVersion = mcVersion;
         this.worldSupplier = worldSupplier;
         this.infoParser = infoParser;
+        this.useHeaderParser = false;
     }
 
     public Path getSaveDir() {
@@ -112,6 +113,9 @@ public final class FileSystemSaveStore {
     }
 
     private SaveInfo parseInfo(Path p, String name, long mtime) {
+        if (useHeaderParser) {
+            return SaveIO.parseInfoHeader(p, name, mtime);
+        }
         try {
             return infoParser.parse(name, mtime, new String(Files.readAllBytes(p), CHARSET));
         } catch (IOException ignored) {
@@ -124,6 +128,16 @@ public final class FileSystemSaveStore {
         return file != null && Files.isRegularFile(file);
     }
 
+    public interface WriterAction {
+        void write(Writer writer) throws IOException;
+    }
+
+    public BufferedReader openReader(String name) throws IOException {
+        Path file = resolveSave(name);
+        if (file == null) throw new IOException("Invalid save path: " + name);
+        return Files.newBufferedReader(file, CHARSET);
+    }
+
     public String read(String name) throws IOException {
         Path file = resolveSave(name);
         if (file == null) throw new IOException("Invalid save path: " + name);
@@ -132,12 +146,18 @@ public final class FileSystemSaveStore {
     }
 
     public void write(String name, String contents) throws IOException {
+        writeStream(name, w -> w.write(contents));
+    }
+
+    public void writeStream(String name, WriterAction action) throws IOException {
         Path target = resolveSave(name);
         if (target == null) throw new IOException("Invalid save path: " + name);
         Path parent = target.getParent();
         Files.createDirectories(parent);
         Path tmp = parent.resolve(target.getFileName() + TMP_SUFFIX);
-        Files.write(tmp, contents.getBytes(CHARSET));
+        try (BufferedWriter writer = Files.newBufferedWriter(tmp, CHARSET)) {
+            action.write(writer);
+        }
         AtomicFiles.replace(tmp, target);
     }
 
@@ -173,7 +193,8 @@ public final class FileSystemSaveStore {
     }
 
     public SaveBrowseResult browse(String relDir) {
-        Path dir = (relDir == null || relDir.isEmpty()) ? saveDir.toAbsolutePath().normalize() : resolveWithin(relDir);
+        boolean root = relDir == null || relDir.isEmpty();
+        Path dir = root ? saveDir.toAbsolutePath().normalize() : resolveWithin(relDir);
         if (dir == null || !Files.isDirectory(dir)) return SaveBrowseResult.empty();
 
         List<String> folders = new ArrayList<>();
@@ -192,7 +213,13 @@ public final class FileSystemSaveStore {
                     } catch (IOException e) {
                         mtime = 0L;
                     }
-                    files.add(parseInfo(p, name, mtime));
+                    String cacheKey = root ? name : relDir + "/" + name;
+                    SaveInfo cached = infoCache.get(cacheKey);
+                    if (cached == null || cached.lastModifiedMs != mtime) {
+                        cached = parseInfo(p, name, mtime);
+                        infoCache.put(cacheKey, cached);
+                    }
+                    files.add(cached);
                 }
             }
         } catch (IOException e) {

@@ -23,30 +23,36 @@ import net.minecraft.client.renderer.RenderType;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
 public final class CachedBoxGeometry {
 
-    private static final int CHUNK = 256;
+    private static final int CHUNK = 1024;
+    private static final int MAX_RESIDENT_CHUNKS = 32;
     private static final double CHUNK_MARGIN = 1.5;
     private static final double ANCHOR_RANGE = 1024.0;
     private static final long FRAME_BUDGET_NANOS = 3_000_000L;
     private static final int INITIAL_BYTES = 1 << 20;
 
     //? if >=1.21 {
-    private final ByteBufferBuilder faceBytes = new ByteBufferBuilder(INITIAL_BYTES);
-    private final ByteBufferBuilder lineBytes = new ByteBufferBuilder(INITIAL_BYTES);
+    private ByteBufferBuilder faceBytes;
+    private ByteBufferBuilder lineBytes;
     //?} else {
-    /*private final BufferBuilder faceBuilder = new BufferBuilder(INITIAL_BYTES);
-    private final BufferBuilder lineBuilder = new BufferBuilder(INITIAL_BYTES);
+    /*private BufferBuilder faceBuilder;
+    private BufferBuilder lineBuilder;
     *///?}
 
     private final List<Chunk> chunks = new ArrayList<>();
+    private final List<Chunk> visibleChunks = new ArrayList<>();
     private final Chunk tail = new Chunk();
+    private final List<Chunk> tailList = Collections.singletonList(tail);
+    private final Matrix4f scratchModel = new Matrix4f();
+    private final Matrix4f scratchModelView = new Matrix4f();
+    private final Matrix4f scratchProjection = new Matrix4f();
     private double anchorX;
     private double anchorY;
     private double anchorZ;
@@ -57,18 +63,19 @@ public final class CachedBoxGeometry {
     private boolean built;
     private boolean lateReady;
     private float latePlateAlphaScale = 1.0f;
-    private Matrix4f lateModelView;
-    private Matrix4f lateProjection;
-    private int pendingFrom = -1;
+    private final Matrix4f lateModelView = new Matrix4f();
+    private final Matrix4f lateProjection = new Matrix4f();
     private boolean pendingTail;
-    private final Set<Integer> pendingSelection = new HashSet<>();
+    private int residentChunks;
 
     private static final class Chunk {
         VertexBuffer faces;
         VertexBuffer lines;
         boolean hasFaces;
         boolean hasLines;
+        boolean boundsReady;
         boolean ready;
+        boolean dirty = true;
         double minX;
         double minY;
         double minZ;
@@ -76,7 +83,7 @@ public final class CachedBoxGeometry {
         double maxY;
         double maxZ;
 
-        void close() {
+        void releaseGpu() {
             if (faces != null) {
                 faces.close();
                 faces = null;
@@ -88,6 +95,12 @@ public final class CachedBoxGeometry {
             hasFaces = false;
             hasLines = false;
             ready = false;
+            dirty = true;
+        }
+
+        void close() {
+            releaseGpu();
+            boundsReady = false;
         }
 
         double distanceSq(double x, double y, double z) {
@@ -98,7 +111,8 @@ public final class CachedBoxGeometry {
         }
     }
 
-    public void ensureBuilt(BoxController boxController, PathRenderPlan plan, Settings settings) {
+    public void ensureBuilt(BoxController boxController, PathRenderPlan plan, Settings settings,
+                            double camX, double camY, double camZ, double maxDistanceSq) {
         int n = boxController.size();
         if (n == 0) {
             close();
@@ -116,6 +130,9 @@ public final class CachedBoxGeometry {
         }
         if (from >= 0) {
             boolean geometryChanged = rev != bakedGeometryRev;
+            boolean hasConstraints = plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0
+                    || tail.hasFaces || tail.hasLines;
+            boolean anchorMoved = false;
             if (from == 0) {
                 Vec3dCore first = boxController.getPosition(0);
                 if (!built || Math.abs(first.x - anchorX) > ANCHOR_RANGE || Math.abs(first.y - anchorY) > ANCHOR_RANGE
@@ -124,109 +141,115 @@ public final class CachedBoxGeometry {
                     anchorY = first.y;
                     anchorZ = first.z;
                     geometryChanged = true;
+                    anchorMoved = true;
                 }
             }
             int chunkCount = (n + CHUNK - 1) / CHUNK;
             while (chunks.size() > chunkCount) {
-                chunks.remove(chunks.size() - 1).close();
+                Chunk removed = chunks.remove(chunks.size() - 1);
+                if (removed.ready) residentChunks--;
+                removed.close();
             }
             while (chunks.size() < chunkCount) {
                 chunks.add(new Chunk());
             }
             int firstChunk = from / CHUNK;
-            if (geometryChanged) {
-                for (int k = firstChunk; k < chunkCount; k++) {
-                    chunks.get(k).ready = false;
+            for (int k = firstChunk; k < chunkCount; k++) {
+                Chunk c = chunks.get(k);
+                if (anchorMoved) {
+                    if (c.ready) residentChunks--;
+                    c.releaseGpu();
                 }
-                tail.ready = false;
+                c.dirty = true;
+                if (geometryChanged) {
+                    c.boundsReady = false;
+                }
             }
-            pendingFrom = pendingFrom < 0 ? firstChunk : Math.min(pendingFrom, firstChunk);
-            pendingTail = true;
-        } else if (plan.structuralHash != bakedStructuralHash) {
+            if (hasConstraints) {
+                pendingTail = true;
+            }
+        } else if (plan.structuralHash != bakedStructuralHash
+                && (plan.constraintFaceVerts > 0 || plan.constraintLineVerts > 0 || tail.hasFaces || tail.hasLines)) {
             pendingTail = true;
         }
         if (!plan.selection.equals(bakedSelection)) {
-            pendingSelection.addAll(changedChunks(plan.selection, n));
+            markChangedSelectionChunks(plan.selection, n);
             bakedSelection = new HashSet<>(plan.selection);
         }
         bakedGeometryRev = rev;
         bakedChunkHash = plan.chunkHash;
         bakedStructuralHash = plan.structuralHash;
         built = true;
-        work(boxController, plan, settings);
+        work(boxController, plan, settings, camX, camY, camZ, maxDistanceSq);
     }
 
-    private void work(BoxController boxController, PathRenderPlan plan, Settings settings) {
-        if (pendingFrom < 0 && !pendingTail && pendingSelection.isEmpty()) {
-            return;
-        }
+    private void work(BoxController boxController, PathRenderPlan plan, Settings settings,
+                      double camX, double camY, double camZ, double maxDistanceSq) {
         long start = Perf.now();
         long deadline = System.nanoTime() + FRAME_BUDGET_NANOS;
+        boolean didWork = false;
         if (pendingTail) {
-            bakeTail(boxController, plan, settings);
+            bakeTail(plan);
             pendingTail = false;
+            didWork = true;
         }
-        Iterator<Integer> selected = pendingSelection.iterator();
-        while (selected.hasNext()) {
-            int k = selected.next();
-            if (k >= chunks.size() || (pendingFrom >= 0 && k >= pendingFrom)) {
-                selected.remove();
-                continue;
+        int n = boxController.size();
+        int chunkCount = chunks.size();
+        boolean bounded = maxDistanceSq < Double.POSITIVE_INFINITY;
+        double evictDistSq = bounded ? maxDistanceSq * 4.0 : Double.POSITIVE_INFINITY;
+        for (int k = 0; k < chunkCount; k++) {
+            Chunk chunk = chunks.get(k);
+            if (!chunk.boundsReady) {
+                computeBounds(boxController, chunk, k, n);
             }
-            if (System.nanoTime() >= deadline) {
-                break;
+            boolean inRange = !bounded || chunk.distanceSq(camX, camY, camZ) <= maxDistanceSq;
+            if (inRange && (chunk.dirty || !chunk.ready)) {
+                if (didWork && System.nanoTime() >= deadline) {
+                    continue;
+                }
+                boolean wasReady = chunk.ready;
+                bakeChunk(boxController, plan, settings, chunk, k, n);
+                if (!wasReady && chunk.ready) residentChunks++;
+                didWork = true;
+            } else if (bounded && residentChunks > MAX_RESIDENT_CHUNKS && chunk.ready
+                    && chunk.distanceSq(camX, camY, camZ) > evictDistSq) {
+                chunk.releaseGpu();
+                residentChunks--;
             }
-            bakeChunk(boxController, plan, settings, k);
-            selected.remove();
         }
-        while (pendingFrom >= 0 && pendingFrom < chunks.size()) {
-            bakeChunk(boxController, plan, settings, pendingFrom);
-            pendingFrom++;
-            if (System.nanoTime() >= deadline) {
-                break;
-            }
+        if (didWork) {
+            Perf.stop("geomRebuild", start);
         }
-        if (pendingFrom >= chunks.size()) {
-            pendingFrom = -1;
-        }
-        Perf.stop("geomRebuild", start);
     }
 
-    private Set<Integer> changedChunks(Set<Integer> selection, int n) {
-        Set<Integer> result = new HashSet<>();
+    private void markChangedSelectionChunks(Set<Integer> selection, int n) {
         for (int i : selection) {
             if (!bakedSelection.contains(i) && i >= 0 && i < n) {
-                result.add(i / CHUNK);
+                int k = i / CHUNK;
+                if (k < chunks.size()) chunks.get(k).dirty = true;
             }
         }
         for (int i : bakedSelection) {
             if (!selection.contains(i) && i >= 0 && i < n) {
-                result.add(i / CHUNK);
+                int k = i / CHUNK;
+                if (k < chunks.size()) chunks.get(k).dirty = true;
             }
         }
-        return result;
     }
 
-    private void bakeChunk(BoxController boxController, PathRenderPlan plan, Settings settings, int k) {
-        Chunk chunk = chunks.get(k);
-        int n = boxController.size();
+    private static void computeBounds(BoxController boxController, Chunk chunk, int k, int n) {
         int from = k * CHUNK;
         int to = Math.min(n, from + CHUNK);
-        SelectionPatchSpec patch = plan.patch;
-        boolean hitbox = patch.hitboxEdges() != 0;
-        int arrowTo = Math.min(to, n - 1);
-        int subtickArgb = BoxStyle.subtickPathArgb(settings);
-
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
         for (int i = from; i < to; i++) {
             Vec3dCore p = boxController.getPosition(i);
-            minX = Math.min(minX, p.x);
-            minY = Math.min(minY, p.y);
-            minZ = Math.min(minZ, p.z);
-            maxX = Math.max(maxX, p.x);
-            maxY = Math.max(maxY, p.y);
-            maxZ = Math.max(maxZ, p.z);
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.z < minZ) minZ = p.z;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+            if (p.z > maxZ) maxZ = p.z;
         }
         chunk.minX = minX - CHUNK_MARGIN;
         chunk.minY = minY - CHUNK_MARGIN;
@@ -234,6 +257,19 @@ public final class CachedBoxGeometry {
         chunk.maxX = maxX + CHUNK_MARGIN;
         chunk.maxY = maxY + CHUNK_MARGIN;
         chunk.maxZ = maxZ + CHUNK_MARGIN;
+        chunk.boundsReady = true;
+    }
+
+    private void bakeChunk(BoxController boxController, PathRenderPlan plan, Settings settings, Chunk chunk, int k, int n) {
+        int from = k * CHUNK;
+        int to = Math.min(n, from + CHUNK);
+        SelectionPatchSpec patch = plan.patch;
+        boolean hitbox = patch.hitboxEdges() != 0;
+        int arrowTo = Math.min(to, n - 1);
+        int subtickArgb = BoxStyle.subtickPathArgb(settings);
+        boolean reach = plan.reachLineVerts > 0 && arrowTo > from;
+        int missArgb = reach ? BoxStyle.hitDistanceMissArgb(settings) : 0;
+        int hitArgb = reach ? BoxStyle.hitDistanceHitArgb(settings) : 0;
 
         Consumer<BoxRenderer> faces = r -> {
             boxController.render(r, patch.facePicker, from, to);
@@ -252,32 +288,40 @@ public final class CachedBoxGeometry {
             if (patch.showSubtick) {
                 boxController.renderPath(r, subtickArgb, from, to);
             }
+            if (reach) {
+                boxController.renderHitDistanceLines(r, PathRenderPlan.reachProbe(), missArgb, hitArgb, from, arrowTo);
+            }
         };
         bakeInto(chunk, faces, lines);
         chunk.ready = true;
+        chunk.dirty = false;
     }
 
-    private void bakeTail(BoxController boxController, PathRenderPlan plan, Settings settings) {
-        boolean reach = plan.reachLineVerts > 0;
-        int miss = BoxStyle.hitDistanceMissArgb(settings);
-        int hit = BoxStyle.hitDistanceHitArgb(settings);
-        Consumer<BoxRenderer> lines = r -> {
-            if (reach) {
-                boxController.renderHitDistanceLines(r, PathRenderPlan.reachProbe(), miss, hit);
-            }
-            plan.constraintLineEmitter.accept(r);
-        };
-        bakeInto(tail, plan.constraintFaceEmitter, lines);
+    private void bakeTail(PathRenderPlan plan) {
+        bakeInto(tail, plan.constraintFaceEmitter, plan.constraintLineEmitter);
         tail.minX = Double.NEGATIVE_INFINITY;
         tail.minY = Double.NEGATIVE_INFINITY;
         tail.minZ = Double.NEGATIVE_INFINITY;
         tail.maxX = Double.POSITIVE_INFINITY;
         tail.maxY = Double.POSITIVE_INFINITY;
         tail.maxZ = Double.POSITIVE_INFINITY;
+        tail.boundsReady = true;
         tail.ready = true;
+        tail.dirty = false;
+    }
+
+    private void ensureScratchBuilders() {
+        //? if >=1.21 {
+        if (faceBytes == null) faceBytes = new ByteBufferBuilder(INITIAL_BYTES);
+        if (lineBytes == null) lineBytes = new ByteBufferBuilder(INITIAL_BYTES);
+        //?} else {
+        /*if (faceBuilder == null) faceBuilder = new BufferBuilder(INITIAL_BYTES);
+        if (lineBuilder == null) lineBuilder = new BufferBuilder(INITIAL_BYTES);
+        *///?}
     }
 
     private void bakeInto(Chunk chunk, Consumer<BoxRenderer> faces, Consumer<BoxRenderer> lines) {
+        ensureScratchBuilders();
         if (chunk.faces == null) {
             chunk.faces = newBuffer();
             chunk.lines = newBuffer();
@@ -333,50 +377,63 @@ public final class CachedBoxGeometry {
         if (!built) {
             return;
         }
-        Matrix4f model = new Matrix4f(cameraPose).translate(
+        scratchModel.set(cameraPose).translate(
                 (float) (anchorX - camX),
                 (float) (anchorY - camY),
                 (float) (anchorZ - camZ)
         );
-        List<Chunk> visible = new ArrayList<>(chunks.size() + 1);
-        for (Chunk chunk : chunks) {
+        visibleChunks.clear();
+        for (int i = 0; i < chunks.size(); i++) {
+            Chunk chunk = chunks.get(i);
             if (chunk.ready && (maxDistanceSq == Double.POSITIVE_INFINITY || chunk.distanceSq(camX, camY, camZ) <= maxDistanceSq)) {
-                visible.add(chunk);
+                visibleChunks.add(chunk);
             }
         }
-        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(model);
-        Matrix4f projection = new Matrix4f(RenderSystem.getProjectionMatrix());
-        drawPass(FabricRenderLayers.LINES, false, modelView, projection, visible);
-        drawPass(FabricRenderLayers.TRANSLUCENT_FACES, true, modelView, projection, visible);
-        drawPass(FabricRenderLayers.FACE_DEPTH, true, modelView, projection, visible);
-        drawPass(FabricRenderLayers.LINE_DEPTH, false, modelView, projection, visible);
-        if (tail.ready) {
-            List<Chunk> tailOnly = List.of(tail);
-            drawPlateFill(modelView, projection, plateAlphaScale);
-            drawPass(FabricRenderLayers.LINES, false, modelView, projection, tailOnly);
-            lateReady = platesAfterTranslucent;
-            latePlateAlphaScale = plateAlphaScale;
-            lateModelView = modelView;
-            lateProjection = projection;
+        scratchModelView.set(RenderSystem.getModelViewMatrix()).mul(scratchModel);
+        scratchProjection.set(RenderSystem.getProjectionMatrix());
+        if (!visibleChunks.isEmpty()) {
+            drawPass(FabricRenderLayers.LINES, false, scratchModelView, scratchProjection, visibleChunks);
+            drawPass(FabricRenderLayers.TRANSLUCENT_FACES, true, scratchModelView, scratchProjection, visibleChunks);
+            drawPass(FabricRenderLayers.FACE_DEPTH, true, scratchModelView, scratchProjection, visibleChunks);
+            drawPass(FabricRenderLayers.LINE_DEPTH, false, scratchModelView, scratchProjection, visibleChunks);
+        }
+        if (tail.ready && (tail.hasFaces || tail.hasLines)) {
+            if (tail.hasFaces) drawPlateFill(scratchModelView, scratchProjection, plateAlphaScale);
+            if (tail.hasLines) drawPass(FabricRenderLayers.LINES, false, scratchModelView, scratchProjection, tailList);
+            lateReady = platesAfterTranslucent && tail.hasFaces;
+            if (lateReady) {
+                latePlateAlphaScale = plateAlphaScale;
+                lateModelView.set(scratchModelView);
+                lateProjection.set(scratchProjection);
+            }
         }
     }
 
     public void drawAfterTranslucent() {
-        if (!lateReady || !tail.ready) {
+        if (!lateReady || !tail.ready || !tail.hasFaces) {
             return;
         }
         lateReady = false;
         drawPlateFill(lateModelView, lateProjection, latePlateAlphaScale);
-        drawPass(FabricRenderLayers.FACE_DEPTH, true, lateModelView, lateProjection, List.of(tail));
+        drawPass(FabricRenderLayers.FACE_DEPTH, true, lateModelView, lateProjection, tailList);
     }
 
     private void drawPlateFill(Matrix4f modelView, Matrix4f projection, float alphaScale) {
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, alphaScale);
-        drawPass(FabricRenderLayers.TRANSLUCENT_FACES, true, modelView, projection, List.of(tail));
+        drawPass(FabricRenderLayers.TRANSLUCENT_FACES, true, modelView, projection, tailList);
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
     }
 
     private static void drawPass(RenderType type, boolean faces, Matrix4f modelView, Matrix4f projection, List<Chunk> visible) {
+        boolean any = false;
+        for (int i = 0; i < visible.size(); i++) {
+            Chunk chunk = visible.get(i);
+            if (faces ? (chunk.faces != null && chunk.hasFaces) : (chunk.lines != null && chunk.hasLines)) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) return;
         type.setupRenderState();
         //? if >=1.21 {
         FogParameters fog = RenderSystem.getShaderFog();
@@ -392,7 +449,8 @@ public final class CachedBoxGeometry {
         var shader = RenderSystem.getShader();
         if (shader != null) {
             boolean bound = false;
-            for (Chunk chunk : visible) {
+            for (int i = 0; i < visible.size(); i++) {
+                Chunk chunk = visible.get(i);
                 VertexBuffer buffer = faces ? chunk.faces : chunk.lines;
                 if (buffer == null || !(faces ? chunk.hasFaces : chunk.hasLines)) {
                     continue;
@@ -418,12 +476,31 @@ public final class CachedBoxGeometry {
             chunk.close();
         }
         chunks.clear();
+        visibleChunks.clear();
         tail.close();
+        //? if >=1.21 {
+        if (faceBytes != null) {
+            faceBytes.close();
+            faceBytes = null;
+        }
+        if (lineBytes != null) {
+            lineBytes.close();
+            lineBytes = null;
+        }
+        //?} else {
+        /*if (faceBuilder != null) {
+            faceBuilder.release();
+            faceBuilder = null;
+        }
+        if (lineBuilder != null) {
+            lineBuilder.release();
+            lineBuilder = null;
+        }
+        *///?}
         lateReady = false;
         bakedGeometryRev = -1;
-        pendingFrom = -1;
         pendingTail = false;
-        pendingSelection.clear();
+        residentChunks = 0;
         built = false;
     }
 }

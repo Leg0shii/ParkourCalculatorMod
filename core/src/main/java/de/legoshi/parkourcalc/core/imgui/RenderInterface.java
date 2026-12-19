@@ -10,4 +10,16 @@ public interface RenderInterface {
     /** Display-only render while the main UI is closed. Default no-op; overlays that pin panels override this. */
     default void renderDetached(ImGuiIO io) {}
 
+    default boolean hasDetachedContent() {
+        return false;
+    }
+
+    default void tickAlways(boolean uiOpen) {}
+
+    default void tickAlways(boolean uiOpen, boolean allowDetached) {
+        tickAlways(uiOpen);
+    }
+
+    default void dismissTransientPopups() {}
+
 }

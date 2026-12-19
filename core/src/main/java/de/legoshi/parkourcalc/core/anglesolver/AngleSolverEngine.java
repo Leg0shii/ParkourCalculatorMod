@@ -41,6 +41,7 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.InputSmooth;
 import de.legoshi.parkourcalc.core.anglesolver.solver.StrafeSideRealization;
 import de.legoshi.parkourcalc.core.anglesolver.solver.TickInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.SurfaceKind;
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -211,8 +212,11 @@ public final class AngleSolverEngine {
     private volatile AtomicBoolean cancel;
     private volatile SolveProgress currentProgress;
     private volatile Job currentJob;
+    private static final long LIVE_RESULT_INTERVAL_NANOS = 150_000_000L;
+
     private SolveResult liveResult;
     private int liveVersion = -1;
+    private long lastLiveResultNanos;
     private volatile SolveRunLog runLog;
     private volatile RunRecording recording;
     private volatile SolveRunRecord lastRunRecord;
@@ -284,7 +288,7 @@ public final class AngleSolverEngine {
         r.model = model.getClass().getSimpleName();
         lastRunRecord = r;
         SolveRunLog log = runLog;
-        if (log != null) log.append(r);
+        if (log != null) log.appendAsync(r);
     }
 
     public AngleSolverEngine(AngleSolverState state, BoxController boxes, InputData inputs, IntConsumer onApplied, ForwardModel model) {
@@ -710,7 +714,7 @@ public final class AngleSolverEngine {
         solving = true;
         boolean repeatable = state.isRepeatable() && !isSmoothJob(job);
         long seed = state.getSeed();
-        Thread worker = new Thread(() -> {
+        Thread worker = SolverThreads.newDaemonThread(() -> {
             SolveClock clock = repeatable
                     ? SolveClock.install(token,
                             REPEATABLE_WALL_FACTOR * Math.max(job.deadlineNanos, REPEATABLE_WALL_FLOOR_NANOS), seed)
@@ -745,7 +749,6 @@ public final class AngleSolverEngine {
                 }
             }
         }, "angle-solver");
-        worker.setDaemon(true);
         worker.start();
     }
 
@@ -1103,10 +1106,15 @@ public final class AngleSolverEngine {
         if (p == null || job == null || !p.haveBest()) return null;
         int v = p.version();
         if (liveResult == null || v != liveVersion) {
+            long now = System.nanoTime();
+            if (liveResult != null && now - lastLiveResultNanos < LIVE_RESULT_INTERVAL_NANOS) {
+                return liveResult;
+            }
             double[] yaws = p.bestYaws();
             if (yaws == null) return liveResult;
             liveResult = buildLiveResult(job, yaws, scenarioAtBestStart(job, p));
             liveVersion = v;
+            lastLiveResultNanos = now;
         }
         return liveResult;
     }

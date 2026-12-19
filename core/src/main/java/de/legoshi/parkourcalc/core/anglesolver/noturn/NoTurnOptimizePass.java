@@ -4,6 +4,8 @@ import de.legoshi.parkourcalc.core.anglesolver.graph.BuiltinGraphs;
 import de.legoshi.parkourcalc.core.anglesolver.graph.SolverGraph;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ExactJumpModel;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -41,7 +43,7 @@ public final class NoTurnOptimizePass {
         SolverGraph graph = BuiltinGraphs.optimize(seconds);
         long budget = seconds * 1_000_000_000L;
         NoTurnCertifier cert = new NoTurnCertifier(model);
-        ExecutorService exec = Executors.newFixedThreadPool(threads);
+        ExecutorService exec = SolverThreads.newPool("pkc-noturn-opt", threads);
         AtomicInteger done = new AtomicInteger();
         int total = todo.size();
         int improved = 0;

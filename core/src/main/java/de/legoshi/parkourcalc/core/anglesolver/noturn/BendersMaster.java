@@ -6,6 +6,8 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.ExactJumpModel;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Objective;
 
+import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -282,7 +284,7 @@ public final class BendersMaster {
         }
 
         int threads = Math.max(1, NoTurnParallel.resolveThreads(cfg.threads));
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = SolverThreads.newPool("pkc-benders", threads);
         AtomicLong certAcc = new AtomicLong();
         try {
             NoTurnResult hit = NoTurnParallel.firstNonNull(pool, candidates.size(), cancel, (idx, tc) -> {
@@ -576,7 +578,7 @@ public final class BendersMaster {
                     + "] (parallel threads=" + inner + ")");
         }
 
-        ExecutorService pool = Executors.newFixedThreadPool(slots);
+        ExecutorService pool = SolverThreads.newPool("pkc-benders-cont", slots);
         AtomicLong certAcc = new AtomicLong();
         List<Future<NoTurnResult>> futures = new ArrayList<>(slots);
         for (int i = 0; i < slots; i++) {

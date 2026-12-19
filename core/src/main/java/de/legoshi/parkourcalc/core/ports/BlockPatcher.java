@@ -9,4 +9,7 @@ public interface BlockPatcher {
     boolean isAvailable();
 
     boolean apply(List<BlockPatch> patches);
+
+    default void clear() {
+    }
 }
