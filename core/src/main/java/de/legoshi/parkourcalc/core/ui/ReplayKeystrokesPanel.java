@@ -60,6 +60,10 @@ public final class ReplayKeystrokesPanel {
         this.settings = settings;
     }
 
+    public boolean hasVisibleContent() {
+        return settings.viewKeystrokes || settings.viewMouseStrokes || settings.viewMouseMovement;
+    }
+
     public void render(ImGuiIO io, boolean panelOpen) {
         boolean keys = settings.viewKeystrokes;
         boolean buttons = settings.viewMouseStrokes;

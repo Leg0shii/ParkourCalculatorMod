@@ -121,7 +121,11 @@ public final class MainWindowOverlay implements RenderInterface {
 
     @Override
     public boolean hasDetachedContent() {
-        return settings.keepInputTableOpen || settings.keepTickInfoOpen || hudMessagesPanel.hasVisible();
+        return settings.keepInputTableOpen
+                || settings.keepTickInfoOpen
+                || (settings.pairedSimulation && settings.keepServerEventsOpen && serverEventLogPanel != null)
+                || hudMessagesPanel.hasVisible()
+                || (replayKeystrokesPanel != null && replayKeystrokesPanel.hasVisibleContent());
     }
 
     @Override
