@@ -334,14 +334,14 @@ public final class Application {
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange);
-        de.legoshi.parkourcalc.core.ui.RouteEndRow routeEndRow = new de.legoshi.parkourcalc.core.ui.RouteEndRow(routeSearch, () -> {
+        inputOverlay.setRouteSearch(routeSearch, () -> {
             if (!settings.viewAngleSolver) {
                 settings.viewAngleSolver = true;
                 saveSettings();
             }
         });
-        inputOverlay.setRouteEndRow(routeEndRow);
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
+        angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
         de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow stratfinderWindow =
                 new de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow(noTurnSearch);
         turnProfile = new TurnProfileController(angleSolverEngine, angleSolverState, inputData,

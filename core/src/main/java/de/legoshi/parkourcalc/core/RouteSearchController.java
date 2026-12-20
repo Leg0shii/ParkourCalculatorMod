@@ -23,7 +23,7 @@ import java.util.function.IntFunction;
 
 public final class RouteSearchController {
 
-    public enum Phase { IDLE, RUNNING, FAILED }
+    public enum Phase { IDLE, RUNNING, FOUND, FAILED }
 
     private static final long SLICE_NANOS = 15_000_000L;
     private static final int[] BEAMS = {300, 1500};
@@ -42,6 +42,7 @@ public final class RouteSearchController {
 
     private int endRowId = -1;
     private Phase phase = Phase.IDLE;
+    private int foundTicks;
     private RouteSearch search;
     private ConstraintGoal goal;
     private Checkpoint searchStart;
@@ -86,6 +87,7 @@ public final class RouteSearchController {
     }
 
     public Phase phase() {
+        if (phase == Phase.FAILED && endIndex() < 0) return Phase.IDLE;
         return phase;
     }
 
@@ -117,27 +119,31 @@ public final class RouteSearchController {
         return MAX_TICKS;
     }
 
-    public boolean canBeginAfter(int rowIndex) {
-        return !isRunning() && rowIndex >= 0 && rowIndex < inputData.size();
+    public boolean canAddEnd() {
+        return !isRunning() && endIndex() < 0 && inputData.size() > 0;
     }
 
-    public void beginAfter(int rowIndex) {
-        if (!canBeginAfter(rowIndex)) return;
-        dismiss();
+    public int addEnd() {
+        if (!canAddEnd()) return endIndex();
         List<InputRow> rows = inputData.getRows();
-        if (rowIndex + 1 < rows.size()) {
-            List<Integer> descending = new ArrayList<Integer>();
-            for (int i = rows.size() - 1; i > rowIndex; i--) descending.add(i);
-            inputData.removeRows(descending);
-            solverState.onRowsRemoved(descending);
-        }
-        InputRow end = blankLike(inputData.get(rowIndex));
+        InputRow end = blankLike(rows.get(rows.size() - 1));
         rows.add(end);
         solverState.onRowsInserted(rows.size() - 1, 1, rows.size());
         endRowId = end.getId();
         phase = Phase.IDLE;
         failure = null;
-        onUserChange.accept(rowIndex + 1);
+        onUserChange.accept(rows.size() - 1);
+        return rows.size() - 1;
+    }
+
+    public int foundTicks() {
+        return foundTicks;
+    }
+
+    public void clearStatus() {
+        if (phase != Phase.FAILED && phase != Phase.FOUND) return;
+        phase = Phase.IDLE;
+        failure = null;
     }
 
     public boolean hasGoal() {
@@ -269,7 +275,8 @@ public final class RouteSearchController {
         inputData.getRows().addAll(e, copies);
         solverState.onRowsInserted(e, copies.size(), inputData.size());
         endRowId = -1;
-        phase = Phase.IDLE;
+        phase = Phase.FOUND;
+        foundTicks = copies.size();
         failure = null;
         onUserChange.accept(e);
     }

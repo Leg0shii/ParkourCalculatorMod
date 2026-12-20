@@ -14,6 +14,7 @@ import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TeleportCommand;
+import de.legoshi.parkourcalc.core.RouteSearchController;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
 import imgui.ImGui;
@@ -114,7 +115,8 @@ public final class InputOverlay {
 
     private static final String MENU_DUPLICATE = "Duplicate selected";
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
-    private static final String MENU_ROUTE_SEARCH = "Route search from here";
+    private static final String MENU_ADD_END = "Add End row";
+    private static final String ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route in the Angle Solver to search the ticks up to it.";
 
     private static final String MENU_SET_OBJECTIVE_TICK = "Set solver objective tick";
     private static final String MENU_RESET_OBJECTIVE_TICK = "Objective tick back to the goal tick";
@@ -303,8 +305,16 @@ public final class InputOverlay {
 
     private AngleSolverTable angleSolver;
 
-    public void setRouteEndRow(RouteEndRow routeEndRow) {
-        this.routeEndRow = routeEndRow;
+    public void setRouteSearch(RouteSearchController routeSearch, Runnable openSolver) {
+        this.routeSearch = routeSearch;
+        this.openSolverForRoute = openSolver;
+    }
+
+    public void addRouteEnd() {
+        if (routeSearch == null || !routeSearch.canAddEnd()) return;
+        openSolverForRoute.run();
+        int end = routeSearch.addEnd();
+        if (end >= 0) selection.selectOnly(end + 1);
     }
 
     public void setAngleSolver(AngleSolverTable angleSolver) {
@@ -905,8 +915,6 @@ public final class InputOverlay {
         if (hasSolver) {
             tall.addAll(angleSolver.tallRows().subMap(from, true, to, false).keySet());
         }
-        int end = routeEndIndex();
-        if (end >= from && end < to) tall.add(end);
         return tall;
     }
 
@@ -921,7 +929,7 @@ public final class InputOverlay {
         int i = from;
         double lead = 0.0;
 
-        if (!hasFx && !hasSolver && routeEndIndex() < 0) {
+        if (!hasFx && !hasSolver) {
             if (viewTop > y) {
                 int skip = (int) Math.floor((viewTop - y) / baseRowH);
                 if (skip > to - from) skip = to - from;
@@ -1040,7 +1048,7 @@ public final class InputOverlay {
         y += rowIndex * (double) baseRowH;
         boolean hasFx = isEffectsColumnVisible() && !effectsRowH.isEmpty();
         boolean hasSolver = solverActive && angleSolver.hasTallRows();
-        if (hasFx || hasSolver || routeEndIndex() >= 0) {
+        if (hasFx || hasSolver) {
             for (int t : collectTallRows(0, rowIndex, hasFx, hasSolver)) {
                 float h = rowHeight(t, baseRowH, solverActive);
                 if (h > baseRowH) y += (h - baseRowH);
@@ -1055,13 +1063,8 @@ public final class InputOverlay {
         return rowHeight(rowIndex, ThemeManager.tableRowHeight(), isSolverActive());
     }
 
-    private int routeEndIndex() {
-        return routeEndRow == null ? -1 : routeEndRow.endIndex();
-    }
-
     private float rowHeight(int rowIndex, float baseRowH, boolean solverActive) {
         float h = solverActive ? angleSolver.rowHeight(rowIndex, baseRowH) : baseRowH;
-        if (rowIndex == routeEndIndex()) h = Math.max(h, routeEndRow.rowHeight());
         if (!isEffectsColumnVisible() || effectsRowH.isEmpty()) return h;
         Float fx = effectsRowH.get(rowIndex);
         return fx == null ? h : Math.max(h, fx);
@@ -1170,15 +1173,11 @@ public final class InputOverlay {
             hoveredRow = index + 1;
         }
 
-        if (routeEndRow != null && routeEndRow.isEnd(index)) {
-            renderRouteEndCells(solverActive, rMinY, rowH);
-        } else {
-            renderKeyColumns(row, index, rowH);
-            if (isHotbarColumnVisible()) renderHotbarColumn(row, index);
-            if (isYawColumnVisible()) renderYawColumn(row, index, centerY);
-            if (isPitchColumnVisible()) renderPitchColumn(row, index, centerY);
-            if (isEffectsColumnVisible()) renderEffectsColumn(row, index, rowH);
-        }
+        renderKeyColumns(row, index, rowH);
+        if (isHotbarColumnVisible()) renderHotbarColumn(row, index);
+        if (isYawColumnVisible()) renderYawColumn(row, index, centerY);
+        if (isPitchColumnVisible()) renderPitchColumn(row, index, centerY);
+        if (isEffectsColumnVisible()) renderEffectsColumn(row, index, rowH);
         if (solverActive) {
             ImGui.tableNextColumn();
             angleSolver.renderConstraintsCell(index, rowH);
@@ -1222,17 +1221,6 @@ public final class InputOverlay {
         }
 
         ImGui.popID();
-    }
-
-    private void renderRouteEndCells(boolean solverActive, float rowTop, float rowH) {
-        int span = totalColumnCount(solverActive) - 1 - (solverActive ? SOLVER_COLUMN_COUNT : 0)
-                - (isTeleportColumnVisible() ? 1 : 0);
-        if (span <= 0) return;
-        ImGui.tableNextColumn();
-        float minX = ImGui.getCursorScreenPos().x - ImGui.getStyle().getCellPadding().x;
-        for (int k = 1; k < span; k++) ImGui.tableNextColumn();
-        float maxX = ImGui.getCursorScreenPos().x + ImGui.getContentRegionAvail().x + ImGui.getStyle().getCellPadding().x;
-        routeEndRow.renderCells(minX, maxX, rowTop, rowH);
     }
 
     private void setRowBackground(int rowIndex) {
@@ -2195,7 +2183,7 @@ public final class InputOverlay {
         renderAddRowOptions();
         renderDuplicateOption();
         renderSaveAsNewTasOption();
-        renderRouteSearchOption();
+        renderAddEndOption();
 
         // Segment 2: position / yaw state for the current rows.
         ThemeManager.paddedSeparator();
@@ -2527,14 +2515,10 @@ public final class InputOverlay {
         }
     }
 
-    private void renderRouteSearchOption() {
-        if (routeEndRow == null) return;
-        int row = selection.singleSelectedRow();
-        if (row < 0 || !routeEndRow.canBeginAfter(row) || routeEndRow.isEnd(row)) return;
-        if (contextButton(MENU_ROUTE_SEARCH)) {
-            routeEndRow.beginAfter(row);
-            selection.selectOnly(row + 2);
-        }
+    private void renderAddEndOption() {
+        if (routeSearch == null || !routeSearch.canAddEnd()) return;
+        if (contextButton(MENU_ADD_END)) addRouteEnd();
+        TooltipUtil.onHover(ADD_END_TIP);
     }
 
     private void renderRowCountInput() {
@@ -2628,7 +2612,8 @@ public final class InputOverlay {
         insertRowsAt(selectedRow >= 0 ? selectedRow : data.size(), count);
     }
 
-    private RouteEndRow routeEndRow;
+    private RouteSearchController routeSearch;
+    private Runnable openSolverForRoute = () -> { };
 
     private static class DragDropState {
         int moveTo = -1;

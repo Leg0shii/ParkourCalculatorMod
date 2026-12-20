@@ -21,30 +21,33 @@ public class RouteSearchControllerTest {
     private static final int POLL_LIMIT = 100_000;
 
     @Test
-    public void beginReplacesTheRowsAfterTheTickWithOneEndRow() {
-        Rig rig = new Rig(6);
-        rig.state.tickConstraints(4).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 1.0));
-        rig.controller.beginAfter(2);
-        assertEquals(4, rig.inputs.size());
-        assertTrue(rig.controller.isEnd(3));
-        assertEquals(3, rig.controller.endIndex());
-        assertEquals(3, rig.lastDirty);
-        assertTrue(rig.state.tickConstraintsOrNull(3) == null || rig.state.tickConstraintsOrNull(3).getConstraints().isEmpty());
+    public void addEndAppendsOneEndRowAfterTheLastTick() {
+        Rig rig = new Rig(4);
+        rig.state.tickConstraints(2).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 1.0));
+        assertTrue(rig.controller.canAddEnd());
+        assertEquals(4, rig.controller.addEnd());
+        assertEquals(5, rig.inputs.size());
+        assertTrue(rig.controller.isEnd(4));
+        assertEquals(4, rig.lastDirty);
+        assertEquals(1, rig.state.tickConstraintsOrNull(2).getConstraints().size());
+        assertTrue(rig.state.tickConstraintsOrNull(4) == null || rig.state.tickConstraintsOrNull(4).getConstraints().isEmpty());
         assertFalse(rig.controller.canSearch());
+        assertFalse(rig.controller.canAddEnd());
     }
 
     @Test
     public void foundTicksGoAboveEndAndItsConstraintsStayOnTheLandingRow() {
-        Rig rig = new Rig(4);
-        rig.controller.beginAfter(1);
+        Rig rig = new Rig(2);
+        rig.controller.addEnd();
         int end = rig.controller.endIndex();
         rig.state.setFootprint(end, 5.001, 6.999, -0.999, 0.999);
         assertTrue(rig.controller.canSearch());
         rig.controller.search();
         rig.finish();
         assertFalse(rig.controller.isActive());
-        assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
         int landing = rig.inputs.size() - 1;
+        assertEquals(landing - end, rig.controller.foundTicks());
         assertTrue(landing > end);
         assertEquals(2, rig.rangeCount(landing));
         assertEquals(end, rig.lastDirty);
@@ -55,8 +58,8 @@ public class RouteSearchControllerTest {
 
     @Test
     public void editingTheTasStopsTheSearch() {
-        Rig rig = new Rig(3);
-        rig.controller.beginAfter(0);
+        Rig rig = new Rig(1);
+        rig.controller.addEnd();
         rig.state.tickConstraints(rig.controller.endIndex()).getConstraints()
                 .add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 25.0));
         rig.controller.search();
@@ -68,8 +71,8 @@ public class RouteSearchControllerTest {
 
     @Test
     public void deletingTheEndRowEndsTheSession() {
-        Rig rig = new Rig(3);
-        rig.controller.beginAfter(0);
+        Rig rig = new Rig(1);
+        rig.controller.addEnd();
         rig.inputs.getRows().remove(rig.controller.endIndex());
         assertFalse(rig.controller.isActive());
         assertFalse(rig.controller.canSearch());
@@ -77,8 +80,8 @@ public class RouteSearchControllerTest {
 
     @Test
     public void facingConstraintsAreNoGoal() {
-        Rig rig = new Rig(3);
-        rig.controller.beginAfter(0);
+        Rig rig = new Rig(1);
+        rig.controller.addEnd();
         List<Constraint> list = rig.state.tickConstraints(rig.controller.endIndex()).getConstraints();
         list.add(Constraint.scalar(Constraint.Field.F, Constraint.Op.EQ, 0.0));
         assertFalse(rig.controller.hasGoal());
