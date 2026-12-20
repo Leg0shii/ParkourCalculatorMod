@@ -147,29 +147,29 @@ public class FastParityRun {
                 if ("east".equals(facing)) box = new double[] {0, 0, 0, f, 1, 1};
             }
         } else if (id.endsWith("door")) {
-            box = doorBox(props.get("facing"), "true".equals(props.get("open")), "right".equals(props.get("hinge")));
+            box = doorBox(props.get("facing"), "true".equals(props.get("open")), "left".equals(props.get("hinge")));
         } else {
             box = new double[] {0, 0, 0, 1, 1, 1};
         }
         return BlockKind.of(id, 0, 0.6F, box);
     }
 
-    static double[] doorBox(String facing, boolean open, boolean hingeRight) {
+    static double[] doorBox(String facing, boolean open, boolean flipped) {
         double f = 0.1875D;
         if ("east".equals(facing)) {
             if (!open) return new double[] {0, 0, 0, f, 1, 1};
-            return hingeRight ? new double[] {0, 0, 1 - f, 1, 1, 1} : new double[] {0, 0, 0, 1, 1, f};
+            return flipped ? new double[] {0, 0, 1 - f, 1, 1, 1} : new double[] {0, 0, 0, 1, 1, f};
         }
         if ("south".equals(facing)) {
             if (!open) return new double[] {0, 0, 0, 1, 1, f};
-            return hingeRight ? new double[] {0, 0, 0, f, 1, 1} : new double[] {1 - f, 0, 0, 1, 1, 1};
+            return flipped ? new double[] {0, 0, 0, f, 1, 1} : new double[] {1 - f, 0, 0, 1, 1, 1};
         }
         if ("west".equals(facing)) {
             if (!open) return new double[] {1 - f, 0, 0, 1, 1, 1};
-            return hingeRight ? new double[] {0, 0, 0, 1, 1, f} : new double[] {0, 0, 1 - f, 1, 1, 1};
+            return flipped ? new double[] {0, 0, 0, 1, 1, f} : new double[] {0, 0, 1 - f, 1, 1, 1};
         }
         if (!open) return new double[] {0, 0, 1 - f, 1, 1, 1};
-        return hingeRight ? new double[] {1 - f, 0, 0, 1, 1, 1} : new double[] {0, 0, 0, f, 1, 1};
+        return flipped ? new double[] {1 - f, 0, 0, 1, 1, 1} : new double[] {0, 0, 0, f, 1, 1};
     }
 
     static void applyOverrides(FastWorld world, List<OverrideRow> rows, int tick) {
