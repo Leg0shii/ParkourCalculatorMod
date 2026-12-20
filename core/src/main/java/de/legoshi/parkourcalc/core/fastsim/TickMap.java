@@ -24,6 +24,8 @@ public final class TickMap implements RouteCost {
         public int maxEdgeTicks = 40;
         public int maxRunTicks = 10;
         public boolean airGraph = false;
+        public boolean rollouts = true;
+        public int rolloutHeadings = 8;
         public int maxNodes = 400_000;
         public double margin = 6.0;
         public double unknownPenalty = 12.0;
@@ -466,13 +468,64 @@ public final class TickMap implements RouteCost {
             int node = nodeIds.get(nodeKey(AIR, x, y, z, vx, vy, vz));
             if (node >= 0 && value[node] != Integer.MAX_VALUE) return value[node];
             int v = airValue.get(airKey(x, y, z, vx, vy, vz));
-            return v < 0 ? Double.NaN : v;
+            if (v >= 0) return v;
+            return config.rollouts ? rollout(probe) : Double.NaN;
         }
         int id = nodeIds.get(nodeKey(kind, x, y, z, vx, vz));
         if (id >= 0 && value[id] != Integer.MAX_VALUE) return value[id];
         int still = nodeIds.get(nodeKey(kind, x, y, z, 0, 0));
         if (still >= 0 && value[still] != Integer.MAX_VALUE) return value[still] + 2;
         return Double.NaN;
+    }
+
+    private final ThreadLocal<Movement189> rolloutModel = new ThreadLocal<Movement189>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, Integer> rolloutCache = new java.util.concurrent.ConcurrentHashMap<Long, Integer>();
+
+    private double rollout(RouteProbe probe) {
+        long key = mix(mix(mix(mix(mix(mix(Double.doubleToLongBits(Math.floor(probe.position.x * 16)))
+                ^ Double.doubleToLongBits(Math.floor(probe.position.y * 16)))
+                ^ Double.doubleToLongBits(Math.floor(probe.position.z * 16)))
+                ^ Double.doubleToLongBits(Math.floor(probe.velocity.x * 32)))
+                ^ Double.doubleToLongBits(Math.floor(probe.velocity.y * 32)))
+                ^ Double.doubleToLongBits(Math.floor(probe.velocity.z * 32))) ^ (probe.sprinting ? 1 : 0);
+        Integer cached = rolloutCache.get(key);
+        if (cached != null) return cached < 0 ? Double.NaN : cached;
+        Movement189 model = rolloutModel.get();
+        if (model == null) {
+            model = new Movement189(world);
+            rolloutModel.set(model);
+        }
+        FastPlayer base = new FastPlayer();
+        model.setPosition(base, probe.position.x, probe.position.y, probe.position.z);
+        base.motionX = probe.velocity.x;
+        base.motionY = probe.velocity.y;
+        base.motionZ = probe.velocity.z;
+        base.sprinting = probe.sprinting;
+        base.jumpMovementFactor = probe.sprinting ? 0.026F : 0.02F;
+        base.prevMoveForward = probe.sprinting ? 1.0F : 0.0F;
+        FastPlayer p = new FastPlayer();
+        int best = Integer.MAX_VALUE;
+        for (int h = 0; h <= config.rolloutHeadings; h++) {
+            p.copyFrom(base);
+            p.yaw = (float) (h * 360.0 / config.rolloutHeadings);
+            int keys = h == config.rolloutHeadings ? 0 : FastMovement.W | FastMovement.SPRINT;
+            for (int t = 1; t <= config.maxEdgeTicks && t < best; t++) {
+                model.tick(p, keys);
+                if (goal.reached(p)) {
+                    best = Math.min(best, t);
+                    break;
+                }
+                if (!inside(p)) break;
+                if (contact(p) == AIR) continue;
+                int id = nodeIds.get(nodeKey(p));
+                if (id < 0) id = nodeIds.get(nodeKey(contact(p), p.posX, p.posY, p.posZ, 0, 0, 0));
+                if (id >= 0 && value[id] != Integer.MAX_VALUE) best = Math.min(best, t + value[id]);
+                break;
+            }
+        }
+        int out = best == Integer.MAX_VALUE ? -1 : best;
+        if (rolloutCache.size() < 4_000_000) rolloutCache.put(key, out);
+        return out < 0 ? Double.NaN : out;
     }
 
     private static int contact(FastPlayer p) {
