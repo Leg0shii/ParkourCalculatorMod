@@ -226,7 +226,9 @@ public final class RouteSearch {
         List<InputRow> out = new ArrayList<InputRow>();
         for (Node n : chain) {
             out.add(buildRow(n.action.keys(), n.yawDelta));
-            for (int i = 1; i < n.hold; i++) out.add(buildRow(n.action.keys(), 0f));
+            int creep = n.hold - n.climbAfter;
+            for (int i = 1; i < creep; i++) out.add(buildRow(n.action.keys(), 0f));
+            for (int i = 0; i < n.climbAfter; i++) out.add(buildRow(RouteAction.combo(Key.W), 0f));
         }
         return out;
     }
@@ -405,6 +407,7 @@ public final class RouteSearch {
         Checkpoint cp = n.checkpoint;
         n.checkpoint = null;
         expandHolds(n, cp);
+        expandLadderApproach(n, cp);
         int row = startRow + depth;
         for (RouteAction a : actions) {
             float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
@@ -485,6 +488,85 @@ public final class RouteSearch {
                 bucket.put(c, child);
             }
         }
+    }
+
+    private static final float[] APPROACH_OFFSETS = {0f, 45f, -45f};
+
+    private void expandLadderApproach(Node n, Checkpoint cp) {
+        if (config.ladderApproachTicks <= 0 || config.field == null || !config.allowSneak) return;
+        if (n.probe.medium != Medium.LADDER || n.probe.wallCollision) return;
+        int[] wall = config.field.climbWall(n.probe.position);
+        if (wall == null) return;
+        double want = StrictMath.toDegrees(StrictMath.atan2(-wall[0], wall[1]));
+        for (float offset : APPROACH_OFFSETS) {
+            Set<Key> creep = offset == 0f ? RouteAction.combo(Key.W, Key.SNEAK)
+                    : offset > 0f ? RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK)
+                    : RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK);
+            float delta = (float) wrapDegrees(want + offset - n.probe.yaw);
+            RouteAction action = new RouteAction(creep, delta);
+            sim.restoreCheckpoint(cp);
+            RouteProbe p = null;
+            int ticks = 0;
+            boolean contact = false;
+            while (ticks < config.ladderApproachTicks && depth + ticks < config.maxTicks) {
+                setScratch(creep, ticks == 0 ? delta : 0f);
+                sim.setBlockPatches(patches.at(startRow + depth + ticks));
+                sim.applyInput(scratch);
+                sim.tick();
+                simTicks++;
+                ticks++;
+                p = RouteProbe.read(sim);
+                if (p.medium != Medium.LADDER) break;
+                if (p.wallCollision) {
+                    contact = true;
+                    break;
+                }
+            }
+            if (!contact) continue;
+            Checkpoint atWall = sim.saveCheckpoint();
+            Set<Key> climb = RouteAction.combo(Key.W);
+            for (int extra : config.ladderClimbTicks) {
+                if (depth + ticks + extra > config.maxTicks) continue;
+                sim.restoreCheckpoint(atWall);
+                RouteProbe q = p;
+                for (int t = 0; t < extra; t++) {
+                    setScratch(climb, 0f);
+                    sim.setBlockPatches(patches.at(startRow + depth + ticks + t));
+                    sim.applyInput(scratch);
+                    sim.tick();
+                    simTicks++;
+                    q = RouteProbe.read(sim);
+                }
+                offerLater(n, action, delta, ticks, extra, q);
+            }
+        }
+    }
+
+    private void offerLater(Node n, RouteAction action, float delta, int creepTicks, int climbTicks, RouteProbe p) {
+        int total = creepTicks + climbTicks;
+        double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+        Node child = new Node(sim.saveCheckpoint(), n, action, delta, turnCost, p, seq++, total);
+        child.climbAfter = climbTicks;
+        if (goal.reached(p)) {
+            child.checkpoint = null;
+            int length = chainLength(n) + total;
+            if (goalHit == null || length < chainLength(goalHit)) goalHit = child;
+            return;
+        }
+        Cell c = cellOf(p);
+        if (visited.contains(c)) return;
+        int at = depth + total;
+        Map<Cell, Node> bucket = later.get(at);
+        if (bucket == null) {
+            bucket = new HashMap<Cell, Node>();
+            later.put(at, bucket);
+        }
+        Node prev = bucket.get(c);
+        if (prev != null && prev.turnCost <= turnCost) return;
+        child.cell = c;
+        child.score = estimate(p) + turnCost + config.revisitCost * visits(p);
+        if (prev != null) prev.checkpoint = null;
+        bucket.put(c, child);
     }
 
     private int visits(RouteProbe p) {
@@ -610,6 +692,7 @@ public final class RouteSearch {
         final RouteProbe probe;
         final long seq;
         final int hold;
+        int climbAfter;
         Cell cell;
         double score;
         boolean chosen;

@@ -81,6 +81,21 @@ public class DistanceFieldTest {
     }
 
     @Test
+    public void theClimbWallIsTheLadderBoxSideOrTheSolidNeighbourOfAVine() {
+        AABB ladderBox = new AABB(new Vec3dCore(4, 0, 0.875), new Vec3dCore(5, 1, 1));
+        Grid g = floor().box(Kind.CLIMB, 4, 0, 0, 4, 0, 0).withBoxes(4, 0, 0, ladderBox)
+                .box(Kind.CLIMB, 2, 0, 3, 2, 0, 3).box(Kind.SOLID, 1, 0, 3, 1, 1, 3);
+        DistanceField f = build(g, goalOnTop(6, 1, 0));
+        int[] ladder = f.climbWall(new Vec3dCore(4.5, 0.2, 0.4));
+        assertEquals(0, ladder[0]);
+        assertEquals(1, ladder[1]);
+        int[] vine = f.climbWall(new Vec3dCore(2.5, 0.2, 3.5));
+        assertEquals(-1, vine[0]);
+        assertEquals(0, vine[1]);
+        assertEquals(null, f.climbWall(new Vec3dCore(6.5, 1.0, 0.5)));
+    }
+
+    @Test
     public void shapesAreClassifiedByHeightAndArea() {
         assertEquals(Kind.STEP, BlockGrid.classify(java.util.Collections.singletonList(
                 new AABB(new Vec3dCore(0, 0, 0), new Vec3dCore(1, 0.5, 1))), 0, 0, 0));
@@ -201,6 +216,18 @@ public class DistanceFieldTest {
 
     private static final class Grid implements BlockGrid {
         private final Map<Long, Kind> cells = new HashMap<Long, Kind>();
+        private final Map<Long, java.util.List<AABB>> shapes = new HashMap<Long, java.util.List<AABB>>();
+
+        Grid withBoxes(int x, int y, int z, AABB box) {
+            shapes.put(key(x, y, z), java.util.Collections.singletonList(box));
+            return this;
+        }
+
+        @Override
+        public java.util.List<AABB> boxes(int x, int y, int z) {
+            java.util.List<AABB> b = shapes.get(key(x, y, z));
+            return b == null ? java.util.Collections.<AABB>emptyList() : b;
+        }
 
         Grid box(Kind kind, int x0, int y0, int z0, int x1, int y1, int z1) {
             for (int x = x0; x <= x1; x++) {

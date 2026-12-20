@@ -367,6 +367,32 @@ public final class DistanceField {
         return value(p.position, s);
     }
 
+    public int[] climbWall(Vec3dCore position) {
+        int x = (int) Math.floor(position.x) - x0;
+        int y = (int) Math.floor(position.y + EPS) - y0;
+        int z = (int) Math.floor(position.z) - z0;
+        if (!inside(x, y, z) || kindAt(x, y, z) != Kind.CLIMB) return null;
+        double[] area = targets.get(index(x, y, z));
+        if (area != null) {
+            double ox = area[4] - (x + x0 + 0.5);
+            double oz = area[5] - (z + z0 + 0.5);
+            if (Math.abs(ox) >= Math.abs(oz)) return new int[]{ox < 0 ? -1 : 1, 0};
+            return new int[]{0, oz < 0 ? -1 : 1};
+        }
+        int[] best = null;
+        double bestGap = Double.POSITIVE_INFINITY;
+        for (int[] d : SIDES) {
+            if (kindAt(x + d[0], y, z + d[1]) != Kind.SOLID) continue;
+            double gap = d[0] > 0 ? x + x0 + 1 - position.x : d[0] < 0 ? position.x - (x + x0)
+                    : d[1] > 0 ? z + z0 + 1 - position.z : position.z - (z + z0);
+            if (gap < bestGap) {
+                bestGap = gap;
+                best = d;
+            }
+        }
+        return best == null ? null : new int[]{best[0], best[1]};
+    }
+
     public double[] waypoint(RouteProbe p) {
         int s = bestState(p);
         if (s < 0) return null;

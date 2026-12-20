@@ -81,6 +81,46 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void theLadderApproachCreepsToTheWallAndClimbsAVine() {
+        RouteSearch search = vineSearch(24);
+        assertEquals(RouteSearch.Status.FOUND, search.status());
+        Setup s = new Setup(vineWorld(), VINE_START);
+        assertTrue(s.replayReaches(search.rows(), stand(5, 3, -1, 3.0)));
+        assertEquals(search.bestTicks(), search.rows().size());
+        boolean sneaked = false;
+        for (InputRow r : search.rows()) sneaked |= r.isKeyActive(InputRow.Key.SNEAK);
+        assertTrue(sneaked);
+    }
+
+    @Test
+    public void withoutTheLadderApproachTheBeamSlidesOffTheVine() {
+        assertEquals(RouteSearch.Status.EXHAUSTED, vineSearch(0).status());
+    }
+
+    private static final Vec3dCore VINE_START = new Vec3dCore(5.5, -0.5, 0.95);
+
+    private static RouteSearch vineSearch(int approachTicks) {
+        World world = vineWorld();
+        Setup s = new Setup(world, VINE_START);
+        ConstraintGoal goal = stand(5, 3, -1, 3.0);
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.beamWidth = 8;
+        config.maxTicks = 80;
+        config.ladderApproachTicks = approachTicks;
+        config.field = DistanceField.build(grid(world), VINE_START, goal.region(), 8, 8, new DistanceField.Costs());
+        RouteSearch search = s.search(goal, config);
+        search.run(BUDGET);
+        return search;
+    }
+
+    private static World vineWorld() {
+        return new World()
+                .add(Cell.SOLID, 0, -1, 2, 3, 0, 8)
+                .add(Cell.SOLID, -2, -8, -3, 10, 3, 0)
+                .add(Cell.LADDER, 5, -1, 0, 6, 3, 1);
+    }
+
+    @Test
     public void withoutTheFieldTheNarrowBeamStaysAtTheWall() {
         World world = new World()
                 .add(Cell.SOLID, -10, -1, -12, 20, 0, 12)
@@ -240,6 +280,7 @@ public class RouteSearchTest {
     private static BlockGrid grid(final World world) {
         return (x, y, z) -> {
             if (world.solidAt(x + 0.5, y + 0.5, z + 0.5)) return BlockGrid.Kind.SOLID;
+            if (world.ladderAt(x + 0.5, y + 0.5, z + 0.5)) return BlockGrid.Kind.CLIMB;
             if (world.statesAt(x + 0.5, y + 0.5, z + 0.5).contains(Cell.WATER)) return BlockGrid.Kind.WATER;
             return BlockGrid.Kind.OPEN;
         };

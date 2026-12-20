@@ -27,6 +27,8 @@ public final class RouteSearchConfig {
     public boolean allowSneak = true;
     public float[] turns = {0f, 15f, -15f, 45f, -45f, RouteAction.FACE_GOAL};
     public int[] holdTicks = {};
+    public int ladderApproachTicks = 24;
+    public int[] ladderClimbTicks = {0, 4};
     public float[] holdTurns = {0f, RouteAction.FACE_GOAL};
     public List<InputRow> reference = Collections.emptyList();
     public DistanceField field;
