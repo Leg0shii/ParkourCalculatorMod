@@ -286,6 +286,8 @@ public final class RouteBench {
         routes.setFastBeam(fastBeam instanceof Number ? ((Number) fastBeam).intValue() : 0);
         Object threads = currentVariant().get("threads");
         routes.setFastThreads(threads instanceof Number ? ((Number) threads).intValue() : 0);
+        Object shorten = currentVariant().get("shortenSec");
+        routes.setShortenNanos(shorten instanceof Number ? (long) (((Number) shorten).doubleValue() * 1.0e9) : 30_000_000_000L);
         log("variant " + variant + " " + currentVariant());
         log(String.format(Locale.ROOT, "loaded %s rows=%d end=%d reference=%d", imported.value, inputData.size(),
                 end, reference.size()));
@@ -405,8 +407,8 @@ public final class RouteBench {
                     sb.append(r.getYaw() == null ? "" : String.format(Locale.ROOT, "%+.0f", r.getYaw())).append(' ');
                 }
             }
-            finish(String.format(Locale.ROOT, "RESULT %s v%d found ticks=%d time=%.1fs expanded=%d rows=%s",
-                    label(), variant, routes.foundTicks(), elapsed, routes.expanded(), sb.toString().trim()));
+            finish(String.format(Locale.ROOT, "RESULT %s v%d found ticks=%d from=%d time=%.1fs expanded=%d rows=%s",
+                    label(), variant, routes.foundTicks(), routes.shortenedFrom(), elapsed, routes.expanded(), sb.toString().trim()));
         } else {
             finish(String.format(Locale.ROOT, "RESULT %s v%d failed (%s) time=%.1fs depth=%d expanded=%d",
                     label(), variant, routes.failure(), elapsed, routes.depth(), routes.expanded()));

@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.save.SaveIO;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -90,30 +91,10 @@ public class RouteOfflineProbe {
         config.holdTicks = new int[]{4, 8};
         config.groupMargin = 15;
         config.reference = reference;
-        String cfg = System.getProperty("pkc.probe.cfg", "");
-        for (String kv : cfg.split(";")) {
-            if (kv.trim().isEmpty()) continue;
-            String[] p2 = kv.split("=");
-            java.lang.reflect.Field f = RouteSearchConfig.class.getField(p2[0].trim());
-            if (f.getType() == double.class) f.setDouble(config, Double.parseDouble(p2[1]));
-            else if (f.getType() == int.class) f.setInt(config, Integer.parseInt(p2[1]));
-            else if (f.getType() == long.class) f.setLong(config, Long.parseLong(p2[1]));
-            else if (f.getType() == boolean.class) f.setBoolean(config, Boolean.parseBoolean(p2[1]));
-            else if (f.getType() == float[].class) {
-                String[] parts = p2[1].isEmpty() ? new String[0] : p2[1].split(",");
-                float[] arr = new float[parts.length];
-                for (int i = 0; i < arr.length; i++) arr[i] = Float.parseFloat(parts[i]);
-                f.set(config, arr);
-            } else if (f.getType() == int[].class) {
-                String[] parts = p2[1].isEmpty() ? new String[0] : p2[1].split(",");
-                int[] arr = new int[parts.length];
-                for (int i = 0; i < arr.length; i++) arr[i] = Integer.parseInt(parts[i]);
-                f.set(config, arr);
-            }
-            System.out.println("cfg " + p2[0] + "=" + p2[1]);
-        }
+        apply(config, System.getProperty("pkc.probe.cfg", ""), true);
         config.field = DistanceField.build(grid, start, goal.region(), 16, 24, new DistanceField.Costs());
-        RouteSearch search = new RouteSearch(sim, sim.saveCheckpoint(), tick - 1 + skip, new InputRow(), goal, config, null);
+        final de.legoshi.parkourcalc.core.sim.Checkpoint root = sim.saveCheckpoint();
+        RouteSearch search = new RouteSearch(sim, root, tick - 1 + skip, new InputRow(), goal, config, null);
         System.out.println("reference goal tick " + search.referenceGoalTick() + " of " + search.referenceProbes().size());
         int threads = Integer.getInteger("pkc.probe.threads", Runtime.getRuntime().availableProcessors() - 1);
         if (threads > 1) {
@@ -152,8 +133,68 @@ public class RouteOfflineProbe {
         System.out.println(String.format(Locale.ROOT, "kept %d best %s score %.3f", search.layerSize(),
                 lb == null ? "-" : String.format(Locale.ROOT, "%.3f %.3f %.3f %s", lb.position.x, lb.position.y, lb.position.z, lb.medium),
                 search.layerBestScore()));
+        List<InputRow> rows = search.rows();
+        long shortenSec = Long.getLong("pkc.probe.shorten", 0L);
+        if (st == RouteSearch.Status.FOUND && shortenSec > 0) {
+            final DistanceField field = config.field;
+            final String cfgText = System.getProperty("pkc.probe.cfg", "");
+            final int beam = config.beamWidth;
+            final int nThreads = threads;
+            final FastWorld wld = world;
+            final ConstraintGoal sg = goal;
+            RouteShortener shortener = new RouteShortener(sim, root, tick - 1 + skip, null, () -> {
+                RouteSearchConfig c = new RouteSearchConfig();
+                c.beamWidth = beam;
+                c.holdTicks = new int[]{4, 8};
+                c.groupMargin = 15;
+                try {
+                    apply(c, cfgText, false);
+                } catch (Exception ex) {
+                    throw new RuntimeException(ex);
+                }
+                c.field = field;
+                return c;
+            }, (from, row, c) -> {
+                RouteSearch rs = new RouteSearch(sim, from, row, new InputRow(), sg, c, null);
+                if (nThreads > 1) {
+                    List<de.legoshi.parkourcalc.core.ports.Simulator> ws = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
+                    for (int i = 0; i < nThreads; i++) ws.add(new FastSimulator(new Movement189(wld)));
+                    rs.setWorkers(ws);
+                }
+                return rs;
+            });
+            String variants = System.getProperty("pkc.probe.variants", "");
+            for (String v : variants.split("\\|")) {
+                if (v.trim().isEmpty()) continue;
+                final String vt = v;
+                shortener.variant(c -> {
+                    try {
+                        apply(c, vt, false);
+                    } catch (Exception ex) {
+                        throw new RuntimeException(ex);
+                    }
+                });
+            }
+            String tweak = System.getProperty("pkc.probe.suffixCfg", "");
+            if (!tweak.isEmpty()) {
+                shortener.suffixTweak(c -> {
+                    try {
+                        apply(c, tweak, false);
+                    } catch (Exception ex) {
+                        throw new RuntimeException(ex);
+                    }
+                });
+            }
+            shortener.suffix(Integer.getInteger("pkc.probe.suffixMin", 8), Integer.getInteger("pkc.probe.suffixStep", 4),
+                    Integer.getInteger("pkc.probe.suffixWider", 3));
+            long s0 = System.nanoTime();
+            rows = shortener.shorten(rows, shortenSec * 1_000_000_000L);
+            for (String h : shortener.history()) System.out.println("  " + h);
+            System.out.println(String.format(Locale.ROOT, "shortened %d -> %d ticks in %.1f s, %d searches, %d improvements",
+                    search.rows().size(), rows.size(), (System.nanoTime() - s0) / 1e9, shortener.searchCount(), shortener.improvements()));
+        }
         StringBuilder route = new StringBuilder();
-        for (InputRow r : search.rows()) {
+        for (InputRow r : rows) {
             for (InputRow.Key k : InputRow.Key.ALL) if (r.isKeyActive(k)) route.append(k.name().charAt(0));
             if (r.getYaw() != null) route.append(String.format(Locale.ROOT, "%+.1f", r.getYaw()));
             route.append(' ');
@@ -165,6 +206,30 @@ public class RouteOfflineProbe {
             System.out.println(String.format(Locale.ROOT, "ref depth=%d pos=%.3f %.3f %.3f %s rank=%d/%d nearest=%.3f", r.depth,
                     r.reference.position.x, r.reference.position.y, r.reference.position.z,
                     r.reference.medium, r.rank, r.candidates, r.nearestKept));
+        }
+    }
+
+    private static void apply(RouteSearchConfig config, String cfg, boolean print) throws Exception {
+        for (String kv : cfg.split(";")) {
+            if (kv.trim().isEmpty()) continue;
+            String[] p2 = kv.split("=");
+            java.lang.reflect.Field f = RouteSearchConfig.class.getField(p2[0].trim());
+            if (f.getType() == double.class) f.setDouble(config, Double.parseDouble(p2[1]));
+            else if (f.getType() == int.class) f.setInt(config, Integer.parseInt(p2[1]));
+            else if (f.getType() == long.class) f.setLong(config, Long.parseLong(p2[1]));
+            else if (f.getType() == boolean.class) f.setBoolean(config, Boolean.parseBoolean(p2[1]));
+            else if (f.getType() == float[].class) {
+                String[] parts = p2[1].isEmpty() ? new String[0] : p2[1].split(",");
+                float[] arr = new float[parts.length];
+                for (int i = 0; i < arr.length; i++) arr[i] = Float.parseFloat(parts[i]);
+                f.set(config, arr);
+            } else if (f.getType() == int[].class) {
+                String[] parts = p2[1].isEmpty() ? new String[0] : p2[1].split(",");
+                int[] arr = new int[parts.length];
+                for (int i = 0; i < arr.length; i++) arr[i] = Integer.parseInt(parts[i]);
+                f.set(config, arr);
+            }
+            if (print) System.out.println("cfg " + p2[0] + "=" + p2[1]);
         }
     }
 

@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -38,6 +39,8 @@ public final class RouteSearchController {
     private static final long ARCHIVE_BYTES_PER_ENTRY = 700L;
     private static final int[] FAST_HOLDS = {4, 8};
     private static final double FAST_GROUP_MARGIN = 15.0;
+    private static final long SHORTEN_NANOS = 30_000_000_000L;
+    private static final double SHORTEN_SPREAD = 0.25;
     private static final int FAST_RANDOM = 0;
     public static final int MAX_TICKS = 1000;
     private static final double HINT_SPAN = 16.0;
@@ -80,6 +83,10 @@ public final class RouteSearchController {
     private RouteSearch.Patches searchPatches;
     private Thread worker;
     private volatile Throwable workerError;
+    private volatile RouteShortener shortener;
+    private volatile List<InputRow> shortened;
+    private int shortenedFrom;
+    private long shortenNanos = SHORTEN_NANOS;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
                                  MinecraftAccess mc, IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated,
@@ -198,6 +205,14 @@ public final class RouteSearchController {
         fastBeam = beam > 0 ? beam : FAST_BEAM;
     }
 
+    void setShortenNanos(long nanos) {
+        shortenNanos = Math.max(0L, nanos);
+    }
+
+    int shortenedFrom() {
+        return shortenedFrom;
+    }
+
     void setFastThreads(int threads) {
         fastThreads = Math.max(0, threads);
     }
@@ -276,6 +291,8 @@ public final class RouteSearchController {
 
     public void cancel() {
         if (phase == Phase.RUNNING && search != null) search.cancel();
+        RouteShortener sh = shortener;
+        if (sh != null) sh.cancel();
     }
 
     public void dismiss() {
@@ -294,6 +311,8 @@ public final class RouteSearchController {
 
     public void onDocumentReplaced() {
         if (search != null) search.cancel();
+        RouteShortener sh = shortener;
+        if (sh != null) sh.cancel();
         search = null;
         endRowId = -1;
         phase = Phase.IDLE;
@@ -304,6 +323,8 @@ public final class RouteSearchController {
         if (phase != Phase.RUNNING || search == null) return;
         if (inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd) {
             search.cancel();
+            RouteShortener sh = shortener;
+            if (sh != null) sh.cancel();
         }
         final RouteSearch s = search;
         if (fast == null) {
@@ -343,6 +364,8 @@ public final class RouteSearchController {
         }
         if (tuning != null) tuning.accept(config);
         final int index = searchEnd;
+        shortener = null;
+        shortened = null;
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
@@ -352,9 +375,14 @@ public final class RouteSearchController {
             search = s;
             lastSearch = s;
             workerError = null;
+            final RouteShortener sh = shortenNanos > 0 ? shortener(template) : null;
             worker = new Thread(() -> {
                 try {
                     s.run(Long.MAX_VALUE / 4);
+                    if (sh != null && s.status() == RouteSearch.Status.FOUND) {
+                        shortener = sh;
+                        shortened = sh.shorten(s.rows(), shortenNanos);
+                    }
                 } catch (Throwable t) {
                     workerError = t;
                     s.cancel();
@@ -369,10 +397,37 @@ public final class RouteSearchController {
         lastSearch = search;
     }
 
+    private RouteShortener shortener(InputRow template) {
+        final FastRoute f = fast;
+        final ConstraintGoal g = goal;
+        final RouteSearch.Patches patches = searchPatches;
+        final int workers = workerCount();
+        return new RouteShortener(f.sim, f.start, searchEnd, patches, () -> {
+            RouteSearchConfig c = new RouteSearchConfig();
+            c.beamWidth = fastBeam;
+            c.field = field;
+            c.randomContinuations = FAST_RANDOM;
+            c.holdTicks = FAST_HOLDS.clone();
+            c.groupMargin = FAST_GROUP_MARGIN;
+            if (tuning != null) tuning.accept(c);
+            c.spreadCell = SHORTEN_SPREAD;
+            return c;
+        }, (cp, row, c) -> {
+            RouteSearch rs = new RouteSearch(f.sim, cp, row, template, g, c, patches);
+            rs.setWorkers(f.workers(workers));
+            return rs;
+        }).variant(c -> {
+        });
+    }
+
     private void progress(RouteSearch s) {
-        expanded = baseExpanded + s.expanded();
-        elapsedNanos = baseElapsed + s.elapsedNanos();
-        depth = s.depth();
+        RouteShortener sh = shortener;
+        long extraExpanded = sh == null ? 0L : sh.expanded();
+        long extraNanos = sh == null ? 0L : sh.elapsedNanos();
+        expanded = baseExpanded + s.expanded() + extraExpanded;
+        elapsedNanos = baseElapsed + s.elapsedNanos() + extraNanos;
+        RouteSearch live = sh == null ? null : sh.current();
+        depth = live != null ? live.depth() : s.depth();
     }
 
     private void settle() {
@@ -395,12 +450,19 @@ public final class RouteSearchController {
         if (st == RouteSearch.Status.FOUND) {
             List<InputRow> rows = s.rows();
             if (fast != null) {
-                final FastRoute f = fast;
-                final Checkpoint cp = searchStart;
-                final int index = searchEnd;
-                final RouteSearch.Patches p = searchPatches;
-                final ConstraintGoal g = goal;
-                String parted = mc.runOnServerThread(() -> f.verify(simulator, cp, rows, p, index, g));
+                if (inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd) {
+                    fail("Stopped: the TAS changed");
+                    return;
+                }
+                List<InputRow> better = shortened;
+                shortener = null;
+                shortened = null;
+                shortenedFrom = rows.size();
+                if (better != null && better.size() < rows.size() && verify(better) == null) {
+                    insert(better);
+                    return;
+                }
+                String parted = verify(rows);
                 if (parted != null) {
                     fail(parted);
                     return;
@@ -415,6 +477,15 @@ public final class RouteSearchController {
             return;
         }
         fail(String.format(Locale.ROOT, "No route found within %d ticks", MAX_TICKS));
+    }
+
+    private String verify(List<InputRow> rows) {
+        final FastRoute f = fast;
+        final Checkpoint cp = searchStart;
+        final int index = searchEnd;
+        final RouteSearch.Patches p = searchPatches;
+        final ConstraintGoal g = goal;
+        return mc.runOnServerThread(() -> f.verify(simulator, cp, rows, p, index, g));
     }
 
     private void insert(List<InputRow> found) {

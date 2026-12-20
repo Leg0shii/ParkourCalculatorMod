@@ -160,6 +160,60 @@ public class RouteSearchTest {
         return search;
     }
 
+    @Test
+    public void shortenerCutsAWeakRouteAndStaysOnTheGoal() {
+        World world = vineWorld();
+        Setup s = new Setup(world, VINE_START);
+        ConstraintGoal goal = stand(5, 3, -1, 3.0);
+        RouteSearchConfig weak = new RouteSearchConfig();
+        weak.beamWidth = 2;
+        weak.maxTicks = 80;
+        weak.ladderApproachTicks = 24;
+        weak.field = DistanceField.build(grid(world), VINE_START, goal.region(), 8, 8, new DistanceField.Costs());
+        RouteSearch found = s.search(goal, weak);
+        assertEquals(RouteSearch.Status.FOUND, found.run(BUDGET));
+        List<InputRow> first = found.rows();
+        List<InputRow> one = shorten(first, 0);
+        List<InputRow> many = shorten(first, 4);
+        assertTrue(one.size() < first.size());
+        assertTrue(s.replayReaches(one, goal));
+        assertEquals(describeRows(one), describeRows(many));
+    }
+
+    private static List<InputRow> shorten(List<InputRow> rows, final int workers) {
+        final World world = vineWorld();
+        final Setup s = new Setup(world, VINE_START);
+        final ConstraintGoal goal = stand(5, 3, -1, 3.0);
+        final DistanceField field = DistanceField.build(grid(world), VINE_START, goal.region(), 8, 8, new DistanceField.Costs());
+        RouteShortener shortener = new RouteShortener(s.sim, s.start, 0, RouteSearch.Patches.NONE, () -> {
+            RouteSearchConfig c = new RouteSearchConfig();
+            c.beamWidth = 8;
+            c.ladderApproachTicks = 24;
+            c.field = field;
+            return c;
+        }, (cp, row, c) -> {
+            RouteSearch rs = new RouteSearch(s.sim, cp, row, new InputRow(), goal, c, RouteSearch.Patches.NONE);
+            if (workers > 0) {
+                List<Simulator> sims = new ArrayList<Simulator>();
+                for (int i = 0; i < workers; i++) sims.add(new MediumWorldFakeSimulator(world));
+                rs.setWorkers(sims);
+            }
+            return rs;
+        }).variant(c -> c.spreadCell = 0.25);
+        return shortener.shorten(rows, BUDGET);
+    }
+
+    private static String describeRows(List<InputRow> rows) {
+        StringBuilder out = new StringBuilder();
+        for (InputRow r : rows) {
+            for (InputRow.Key k : InputRow.Key.ALL) {
+                if (r.isKeyActive(k)) out.append(k.name()).append(' ');
+            }
+            out.append(r.getYaw()).append('|');
+        }
+        return out.toString();
+    }
+
     private static String describe(RouteSearch search) {
         StringBuilder out = new StringBuilder();
         for (InputRow r : search.rows()) {
