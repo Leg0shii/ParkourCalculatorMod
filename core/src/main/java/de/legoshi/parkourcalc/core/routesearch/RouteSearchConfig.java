@@ -60,6 +60,8 @@ public final class RouteSearchConfig {
     public long randomSeed = 0L;
     public List<InputRow> reference = Collections.emptyList();
     public DistanceField field;
+    public RouteCost cost;
+    public double costWeight = 1.0;
     public boolean useField = true;
     public double unreachableCost = 100.0;
 
