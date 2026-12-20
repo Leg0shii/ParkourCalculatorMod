@@ -4,13 +4,16 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -18,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
@@ -25,7 +29,9 @@ public final class RouteSearchController {
 
     public enum Phase { IDLE, RUNNING, FOUND, FAILED }
 
-    private static final long SLICE_NANOS = 15_000_000L;
+    private static final int FIELD_MARGIN = 16;
+    private static final int FIELD_BELOW = 24;
+    private static final long SLICE_NANOS = 40_000_000L;
     private static final int[] BEAMS = {300, 1500};
     public static final int MAX_TICKS = 1000;
     private static final double HINT_SPAN = 16.0;
@@ -45,6 +51,9 @@ public final class RouteSearchController {
     private int foundTicks;
     private RouteSearch search;
     private ConstraintGoal goal;
+    private DistanceField field;
+    private long sliceNanos = SLICE_NANOS;
+    private long fieldNanos;
     private Checkpoint searchStart;
     private int searchEnd;
     private int beamStage;
@@ -55,6 +64,9 @@ public final class RouteSearchController {
     private long baseExpanded;
     private long baseElapsed;
     private int depth;
+    private List<InputRow> reference = Collections.emptyList();
+    private RouteSearch lastSearch;
+    private Consumer<RouteSearchConfig> tuning;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
                                  MinecraftAccess mc, IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated,
@@ -136,6 +148,34 @@ public final class RouteSearchController {
         return rows.size() - 1;
     }
 
+    public void setReference(List<InputRow> rows) {
+        List<InputRow> copies = new ArrayList<InputRow>();
+        if (rows != null) {
+            for (InputRow r : rows) copies.add(r.copy());
+        }
+        reference = copies;
+    }
+
+    void setTuning(Consumer<RouteSearchConfig> tuning) {
+        this.tuning = tuning;
+    }
+
+    void setSliceNanos(long sliceNanos) {
+        this.sliceNanos = sliceNanos;
+    }
+
+    long fieldNanos() {
+        return fieldNanos;
+    }
+
+    RouteSearch lastSearch() {
+        return lastSearch;
+    }
+
+    int beamWidth() {
+        return BEAMS[beamStage];
+    }
+
     public int foundTicks() {
         return foundTicks;
     }
@@ -167,7 +207,12 @@ public final class RouteSearchController {
             return;
         }
         ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
-        goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startY(cp)));
+        Vec3dCore startPos = startPosition(cp);
+        goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
+        long fieldStart = System.nanoTime();
+        field = DistanceField.build(worldGrid(), startPos, goal.region(), FIELD_MARGIN, FIELD_BELOW,
+                new DistanceField.Costs());
+        fieldNanos = System.nanoTime() - fieldStart;
         searchStart = cp;
         searchEnd = e;
         beamStage = 0;
@@ -215,7 +260,7 @@ public final class RouteSearchController {
             search.cancel();
         }
         final RouteSearch s = search;
-        mc.runOnServerThread(() -> s.step(SLICE_NANOS));
+        mc.runOnServerThread(() -> s.step(sliceNanos));
         settle();
     }
 
@@ -223,6 +268,9 @@ public final class RouteSearchController {
         final RouteSearchConfig config = new RouteSearchConfig();
         config.maxTicks = MAX_TICKS;
         config.beamWidth = BEAMS[beamStage];
+        config.reference = reference;
+        config.field = field;
+        if (tuning != null) tuning.accept(config);
         final int index = searchEnd;
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final BlockOverrides overrides = inputData.getBlockOverrides();
@@ -235,6 +283,7 @@ public final class RouteSearchController {
         final Checkpoint cp = searchStart;
         final ConstraintGoal g = goal;
         search = mc.runOnServerThread(() -> new RouteSearch(simulator, cp, index, template, g, config, patches));
+        lastSearch = search;
     }
 
     private void settle() {
@@ -281,11 +330,30 @@ public final class RouteSearchController {
         onUserChange.accept(e);
     }
 
-    private double startY(Checkpoint cp) {
+    private Vec3dCore startPosition(Checkpoint cp) {
         return mc.runOnServerThread(() -> {
             simulator.restoreCheckpoint(cp);
-            return simulator.getCurrentPosition().y;
+            return simulator.getCurrentPosition();
         });
+    }
+
+    private BlockGrid worldGrid() {
+        return new BlockGrid() {
+            @Override
+            public Kind kind(int x, int y, int z) {
+                if (mc.isClimbable(x, y, z)) return Kind.CLIMB;
+                if (mc.isBlockSolid(x, y, z)) return Kind.SOLID;
+                String state = mc.describeBlockState(x, y, z);
+                if (state == null || state.contains("lava")) return Kind.SOLID;
+                if (state.contains("water")) return Kind.WATER;
+                return Kind.OPEN;
+            }
+
+            @Override
+            public List<AABB> boxes(int x, int y, int z) {
+                return mc.getBlockCollisionBoxes(x, y, z);
+            }
+        };
     }
 
     private double surfaceHint(AABB region, double startY) {

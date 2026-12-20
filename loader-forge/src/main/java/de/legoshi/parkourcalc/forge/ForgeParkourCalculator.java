@@ -109,6 +109,7 @@ public class ForgeParkourCalculator {
     private boolean blockCaptureEnabled;
     private Path configPath;
     private Path saveDir;
+    private RouteBenchDriver routeBenchDriver;
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
@@ -310,10 +311,19 @@ public class ForgeParkourCalculator {
             recordTickStart();
         } else {
             application.postTickPlayback();
+            tickRouteBench();
             recordTickEnd();
             playbackBridge.syncFrozenPlayerToServer();
             ReplayLockstep.clientBarrierPostTick();
         }
+    }
+
+    private void tickRouteBench() {
+        if (routeBenchDriver == null) {
+            if (application.getRouteBench() == null || saveDir == null) return;
+            routeBenchDriver = new RouteBenchDriver(application.getRouteBench(), saveDir.getParent());
+        }
+        routeBenchDriver.tick();
     }
 
     @SubscribeEvent

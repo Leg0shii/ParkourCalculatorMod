@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.InputRow.Key;
 
 import java.util.ArrayList;
@@ -12,17 +13,25 @@ public final class RouteSearchConfig {
     public int maxTicks = 200;
     public int beamWidth = 300;
     public double spreadCell = 0.5;
-    public int perSpreadCell = 3;
-    public double noveltyShare = 0.3;
+    public double groupMargin = Double.POSITIVE_INFINITY;
     public double cellSize = 1.0 / 256.0;
     public double horizontalVelocityCell = 1.0 / 64.0;
     public double verticalVelocityCell = 1.0 / 16.0;
     public double topHorizontalSpeed = 0.4;
     public double topClimbSpeed = 0.5;
     public double turnCostPerDegree = 1.0e-3;
+    public double revisitCost = 0.0;
+    public double noveltyShare = 0.0;
+    public double noveltyCell = 0.125;
     public double maxDrop = 64.0;
     public boolean allowSneak = true;
     public float[] turns = {0f, 15f, -15f, 45f, -45f, RouteAction.FACE_GOAL};
+    public int[] holdTicks = {};
+    public float[] holdTurns = {0f, RouteAction.FACE_GOAL};
+    public List<InputRow> reference = Collections.emptyList();
+    public DistanceField field;
+    public boolean useField = true;
+    public double unreachableCost = 100.0;
 
     public List<Set<Key>> keyCombos() {
         List<Set<Key>> combos = new ArrayList<Set<Key>>();
@@ -44,6 +53,23 @@ public final class RouteSearchConfig {
             combos.add(RouteAction.combo(Key.S, Key.SNEAK));
         }
         return combos;
+    }
+
+    public List<RouteAction> holdActions() {
+        List<RouteAction> out = new ArrayList<RouteAction>();
+        if (holdTicks.length == 0) return out;
+        List<Set<Key>> combos = new ArrayList<Set<Key>>();
+        combos.add(RouteAction.combo(Key.W, Key.SPRINT));
+        combos.add(RouteAction.combo(Key.W, Key.SPRINT, Key.JUMP));
+        combos.add(RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.JUMP));
+        combos.add(RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.JUMP));
+        combos.add(RouteAction.combo(Key.JUMP));
+        for (Set<Key> combo : combos) {
+            for (float turn : holdTurns) {
+                out.add(new RouteAction(combo, turn));
+            }
+        }
+        return Collections.unmodifiableList(out);
     }
 
     public List<RouteAction> actions() {

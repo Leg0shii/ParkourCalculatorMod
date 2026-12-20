@@ -63,6 +63,67 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void theDistanceFieldLeadsAroundALongWallWithANarrowBeam() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -12, 20, 0, 12)
+                .add(Cell.SOLID, 3, 0, -12, 4, 3, 7);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        ConstraintGoal goal = stand(6, -1, 0, 0.0);
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.beamWidth = 12;
+        config.maxTicks = 80;
+        config.field = DistanceField.build(grid(world), new Vec3dCore(0.5, 0.0, 0.5), goal.region(), 8, 4,
+                new DistanceField.Costs());
+        RouteSearch search = s.search(goal, config);
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        assertTrue(s.replayReaches(search.rows(), goal));
+        assertTrue(s.maxZ(search.rows()) >= 7.0);
+    }
+
+    @Test
+    public void withoutTheFieldTheNarrowBeamStaysAtTheWall() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -12, 20, 0, 12)
+                .add(Cell.SOLID, 3, 0, -12, 4, 3, 7);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.beamWidth = 12;
+        config.maxTicks = 80;
+        RouteSearch search = s.search(stand(6, -1, 0, 0.0), config);
+        assertEquals(RouteSearch.Status.EXHAUSTED, search.run(BUDGET));
+    }
+
+    @Test
+    public void heldMovesReplayToTheGoal() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
+                .add(Cell.SOLID, 5, 0, -1, 7, 1, 1);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        ConstraintGoal goal = stand(5, 0, 0, 1.0);
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.holdTicks = new int[]{4, 8};
+        RouteSearch search = s.search(goal, config);
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        List<InputRow> rows = search.rows();
+        assertEquals(search.bestTicks(), rows.size());
+        assertTrue(s.replayReaches(rows, goal));
+    }
+
+    @Test
+    public void aHeldMoveAloneReachesAFarGoal() {
+        World world = new World().add(Cell.SOLID, -10, -1, -10, 40, 0, 10);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        ConstraintGoal goal = stand(6, -1, 0, 0.0);
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.holdTicks = new int[]{8};
+        config.beamWidth = 1;
+        RouteSearch search = s.search(goal, config);
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        assertTrue(s.replayReaches(search.rows(), goal));
+        assertEquals(search.bestTicks(), search.rows().size());
+    }
+
+    @Test
     public void tickLimitEndsTheSearchWithoutARoute() {
         World world = new World()
                 .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
@@ -174,6 +235,14 @@ public class RouteSearchTest {
         assertEquals(170.0, RouteSearch.wrapDegrees(-190.0), 1e-9);
         assertEquals(-180.0, RouteSearch.wrapDegrees(180.0), 1e-9);
         assertEquals(10.0, RouteSearch.wrapDegrees(730.0), 1e-9);
+    }
+
+    private static BlockGrid grid(final World world) {
+        return (x, y, z) -> {
+            if (world.solidAt(x + 0.5, y + 0.5, z + 0.5)) return BlockGrid.Kind.SOLID;
+            if (world.statesAt(x + 0.5, y + 0.5, z + 0.5).contains(Cell.WATER)) return BlockGrid.Kind.WATER;
+            return BlockGrid.Kind.OPEN;
+        };
     }
 
     private static ConstraintGoal stand(int x, int y, int z, double top) {

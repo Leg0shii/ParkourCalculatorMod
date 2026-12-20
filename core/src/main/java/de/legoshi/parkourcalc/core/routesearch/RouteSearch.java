@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,10 +52,19 @@ public final class RouteSearch {
     private final Patches patches;
     private final double floorY;
     private final Set<Cell> visited = new HashSet<Cell>();
-    private final Map<Long, Integer> spreadSeen = new HashMap<Long, Integer>();
+    private final Set<Long> seenAreas = new HashSet<Long>();
+    private final Map<Long, Integer> areaVisits = new HashMap<Long, Integer>();
+    private final List<RouteProbe> referenceProbes = new ArrayList<RouteProbe>();
+    private final List<Double> referenceTurn = new ArrayList<Double>();
+    private final List<ReferenceSample> referenceSamples = new ArrayList<ReferenceSample>();
+    private int referenceGoalTick = -1;
+    private RouteProbe layerBest;
+    private double layerBestScore = Double.NaN;
 
     private List<Node> layer = new ArrayList<Node>();
     private Map<Cell, Node> next = new HashMap<Cell, Node>();
+    private final Map<Integer, Map<Cell, Node>> later = new HashMap<Integer, Map<Cell, Node>>();
+    private final List<RouteAction> holds;
     private int layerIndex;
     private int depth;
     private Node goalHit;
@@ -72,6 +82,7 @@ public final class RouteSearch {
         this.goal = goal;
         this.config = config;
         this.actions = config.actions();
+        this.holds = config.holdActions();
         this.template = template;
         this.startRow = startRow;
         this.patches = patches == null ? Patches.NONE : patches;
@@ -83,7 +94,10 @@ public final class RouteSearch {
         sim.restoreCheckpoint(start);
         RouteProbe probe = RouteProbe.read(sim);
         this.floorY = probe.position.y - config.maxDrop;
-        Node root = new Node(start, null, null, 0f, 0.0, probe, seq++);
+        Node root = new Node(start, null, null, 0f, 0.0, probe, seq++, 1);
+        if (config.reference != null && !config.reference.isEmpty()) {
+            traceReference(start, config.reference);
+        }
         if (goal.reached(probe)) {
             found = root;
             status = Status.FOUND;
@@ -121,6 +135,33 @@ public final class RouteSearch {
 
     public long elapsedNanos() {
         return elapsedNanos;
+    }
+
+    public List<RouteProbe> layerProbes() {
+        List<Node> nodes = layer;
+        List<RouteProbe> out = new ArrayList<RouteProbe>(nodes.size());
+        for (Node n : nodes) out.add(n.probe);
+        return out;
+    }
+
+    public RouteProbe layerBest() {
+        return layerBest;
+    }
+
+    public double layerBestScore() {
+        return layerBestScore;
+    }
+
+    public int referenceGoalTick() {
+        return referenceGoalTick;
+    }
+
+    public List<RouteProbe> referenceProbes() {
+        return Collections.unmodifiableList(referenceProbes);
+    }
+
+    public List<ReferenceSample> referenceSamples() {
+        return Collections.unmodifiableList(referenceSamples);
     }
 
     public int bestTicks() {
@@ -172,67 +213,166 @@ public final class RouteSearch {
         List<InputRow> out = new ArrayList<InputRow>();
         for (Node n : chain) {
             out.add(buildRow(n.action.keys(), n.yawDelta));
+            for (int i = 1; i < n.hold; i++) out.add(buildRow(n.action.keys(), 0f));
         }
         return out;
     }
 
     private static int chainLength(Node n) {
         int len = 0;
-        for (Node c = n; c.parent != null; c = c.parent) len++;
+        for (Node c = n; c.parent != null; c = c.parent) len += c.hold;
         return len;
     }
 
     private void advance() {
         layer = Collections.emptyList();
         layerIndex = 0;
-        if (goalHit != null) {
+        if (goalHit != null && chainLength(goalHit) <= depth + 1) {
             found = goalHit;
             status = Status.FOUND;
             return;
         }
         depth++;
-        if (next.isEmpty() || depth >= config.maxTicks) {
+        Map<Cell, Node> due = later.remove(depth);
+        if (due != null) {
+            for (Map.Entry<Cell, Node> e : due.entrySet()) {
+                Node prev = next.get(e.getKey());
+                if (prev == null || e.getValue().turnCost < prev.turnCost) {
+                    if (prev != null) prev.checkpoint = null;
+                    next.put(e.getKey(), e.getValue());
+                }
+            }
+        }
+        if (goalHit != null && chainLength(goalHit) <= depth) {
+            found = goalHit;
+            status = Status.FOUND;
+            return;
+        }
+        if ((next.isEmpty() && later.isEmpty()) || depth >= config.maxTicks) {
             next = new HashMap<Cell, Node>();
+            if (goalHit != null) {
+                found = goalHit;
+                status = Status.FOUND;
+                return;
+            }
             status = Status.EXHAUSTED;
             return;
         }
         List<Node> candidates = new ArrayList<Node>(next.values());
         next = new HashMap<Cell, Node>();
         Collections.sort(candidates, BY_SCORE);
-        Map<Long, Integer> spread = new HashMap<Long, Integer>();
         List<Node> chosen = new ArrayList<Node>();
-        int greedy = (int) Math.round(config.beamWidth * (1.0 - config.noveltyShare));
-        List<Node> rest = new ArrayList<Node>();
+        int novelSlots = (int) Math.round(config.beamWidth * config.noveltyShare);
+        Set<Long> novelTaken = new HashSet<Long>();
         for (Node n : candidates) {
-            if (chosen.size() < greedy && admit(n, spread)) {
-                chosen.add(n);
-            } else {
-                rest.add(n);
-            }
+            if (chosen.size() >= novelSlots) break;
+            Long key = noveltyKey(n.probe);
+            if (seenAreas.contains(key) || !novelTaken.add(key)) continue;
+            n.chosen = true;
+            chosen.add(n);
         }
-        Collections.sort(rest, new Comparator<Node>() {
-            @Override
-            public int compare(Node a, Node b) {
-                int c = Integer.compare(timesSeen(a), timesSeen(b));
-                if (c != 0) return c;
-                return BY_SCORE.compare(a, b);
-            }
-        });
-        for (Node n : rest) {
-            if (chosen.size() < config.beamWidth && admit(n, spread)) {
-                chosen.add(n);
-            } else {
-                n.checkpoint = null;
-            }
-        }
-        for (Node n : chosen) {
-            visited.add(n.cell);
+        Map<Long, List<Node>> groups = new LinkedHashMap<Long, List<Node>>();
+        for (Node n : candidates) {
+            if (n.chosen) continue;
             Long key = spreadKey(n.probe);
-            Integer seen = spreadSeen.get(key);
-            spreadSeen.put(key, seen == null ? 1 : seen + 1);
+            List<Node> group = groups.get(key);
+            if (group == null) {
+                group = new ArrayList<Node>();
+                groups.put(key, group);
+            }
+            group.add(n);
         }
+        double bestScore = candidates.isEmpty() ? 0.0 : candidates.get(0).score;
+        List<List<Node>> near = new ArrayList<List<Node>>();
+        List<List<Node>> far = new ArrayList<List<Node>>();
+        for (List<Node> group : groups.values()) {
+            if (group.get(0).score <= bestScore + config.groupMargin) {
+                near.add(group);
+            } else {
+                far.add(group);
+            }
+        }
+        roundRobin(near, chosen);
+        roundRobin(far, chosen);
+        double cutoff = Double.NaN;
+        Set<Long> areas = new HashSet<Long>();
+        for (Node n : chosen) {
+            n.chosen = true;
+            visited.add(n.cell);
+            areas.add(spreadKey(n.probe));
+            seenAreas.add(noveltyKey(n.probe));
+            if (Double.isNaN(cutoff) || n.score > cutoff) cutoff = n.score;
+        }
+        for (Node n : candidates) {
+            if (!n.chosen) n.checkpoint = null;
+        }
+        for (Long area : areas) {
+            Integer seen = areaVisits.get(area);
+            areaVisits.put(area, seen == null ? 1 : seen + 1);
+        }
+        Collections.sort(chosen, BY_SCORE);
         layer = chosen;
         layerIndex = 0;
+        layerBest = chosen.isEmpty() ? null : chosen.get(0).probe;
+        layerBestScore = chosen.isEmpty() ? Double.NaN : chosen.get(0).score;
+        sampleReference(candidates, chosen, cutoff);
+    }
+
+    private void roundRobin(List<List<Node>> groups, List<Node> chosen) {
+        for (int round = 0; chosen.size() < config.beamWidth; round++) {
+            boolean any = false;
+            for (List<Node> group : groups) {
+                if (round >= group.size()) continue;
+                any = true;
+                if (chosen.size() < config.beamWidth) chosen.add(group.get(round));
+            }
+            if (!any) break;
+        }
+    }
+
+    private void traceReference(Checkpoint start, List<InputRow> rows) {
+        sim.restoreCheckpoint(start);
+        double turn = 0.0;
+        try {
+            for (int i = 0; i < rows.size(); i++) {
+                InputRow r = rows.get(i);
+                sim.setBlockPatches(patches.at(startRow + i));
+                sim.applyInput(r);
+                sim.tick();
+                Float yaw = r.getYaw();
+                if (yaw != null && !r.isYawLocked()) turn += Math.abs(yaw) * config.turnCostPerDegree;
+                RouteProbe p = RouteProbe.read(sim);
+                referenceProbes.add(p);
+                referenceTurn.add(turn);
+                if (goal.reached(p)) {
+                    referenceGoalTick = i + 1;
+                    break;
+                }
+            }
+        } finally {
+            sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+            sim.restoreCheckpoint(start);
+        }
+    }
+
+    private void sampleReference(List<Node> candidates, List<Node> chosen, double cutoff) {
+        int index = depth - 1;
+        if (index < 0 || index >= referenceProbes.size()) return;
+        RouteProbe ref = referenceProbes.get(index);
+        double refScore = estimate(ref) + referenceTurn.get(index);
+        int rank = 0;
+        for (Node n : candidates) {
+            if (n.score < refScore) rank++;
+        }
+        double nearest = Double.POSITIVE_INFINITY;
+        for (Node n : chosen) {
+            double dx = n.probe.position.x - ref.position.x;
+            double dy = n.probe.position.y - ref.position.y;
+            double dz = n.probe.position.z - ref.position.z;
+            nearest = Math.min(nearest, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        }
+        referenceSamples.add(new ReferenceSample(depth, ref, refScore, rank, candidates.size(), chosen.size(),
+                cutoff, nearest));
     }
 
     private InputRow buildRow(Set<Key> keys, float yawDelta) {
@@ -250,6 +390,7 @@ public final class RouteSearch {
         expanded++;
         Checkpoint cp = n.checkpoint;
         n.checkpoint = null;
+        expandHolds(n, cp);
         int row = startRow + depth;
         for (RouteAction a : actions) {
             float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
@@ -263,8 +404,8 @@ public final class RouteSearch {
             RouteProbe p = RouteProbe.read(sim);
             double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
             if (goal.reached(p)) {
-                if (goalHit == null || turnCost < goalHit.turnCost) {
-                    goalHit = new Node(null, n, a, delta, turnCost, p, seq++);
+                if (goalHit == null || chainLength(goalHit) > depth + 1 || turnCost < goalHit.turnCost) {
+                    goalHit = new Node(null, n, a, delta, turnCost, p, seq++, 1);
                 }
                 continue;
             }
@@ -273,33 +414,84 @@ public final class RouteSearch {
             if (visited.contains(c)) continue;
             Node prev = next.get(c);
             if (prev != null && prev.turnCost <= turnCost) continue;
-            Node child = new Node(sim.saveCheckpoint(), n, a, delta, turnCost, p, seq++);
+            Node child = new Node(sim.saveCheckpoint(), n, a, delta, turnCost, p, seq++, 1);
             child.cell = c;
-            child.score = lowerBound(p) + turnCost;
+            child.score = estimate(p) + turnCost + config.revisitCost * visits(p);
             if (prev != null) prev.checkpoint = null;
             next.put(c, child);
         }
     }
 
-    private boolean admit(Node n, Map<Long, Integer> spread) {
-        Long key = spreadKey(n.probe);
-        Integer count = spread.get(key);
-        int c = count == null ? 0 : count;
-        if (c >= config.perSpreadCell) return false;
-        spread.put(key, c + 1);
-        return true;
+    private void expandHolds(Node n, Checkpoint cp) {
+        for (RouteAction a : holds) {
+            float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
+            for (int ticks : config.holdTicks) {
+                if (depth + ticks > config.maxTicks) continue;
+                sim.restoreCheckpoint(cp);
+                RouteProbe p = null;
+                boolean dead = false;
+                for (int t = 0; t < ticks; t++) {
+                    setScratch(a.keys(), t == 0 ? delta : 0f);
+                    sim.setBlockPatches(patches.at(startRow + depth + t));
+                    sim.applyInput(scratch);
+                    sim.tick();
+                    simTicks++;
+                    p = RouteProbe.read(sim);
+                    if (goal.reached(p)) {
+                        double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                        int length = chainLength(n) + t + 1;
+                        if (goalHit == null || length < chainLength(goalHit)
+                                || (length == chainLength(goalHit) && turnCost < goalHit.turnCost)) {
+                            goalHit = new Node(null, n, a, delta, turnCost, p, seq++, t + 1);
+                        }
+                        dead = true;
+                        break;
+                    }
+                    if (p.position.y < floorY) {
+                        dead = true;
+                        break;
+                    }
+                }
+                if (dead) continue;
+                Cell c = cellOf(p);
+                if (visited.contains(c)) continue;
+                int at = depth + ticks;
+                Map<Cell, Node> bucket = later.get(at);
+                if (bucket == null) {
+                    bucket = new HashMap<Cell, Node>();
+                    later.put(at, bucket);
+                }
+                double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                Node prev = bucket.get(c);
+                if (prev != null && prev.turnCost <= turnCost) continue;
+                Node child = new Node(sim.saveCheckpoint(), n, a, delta, turnCost, p, seq++, ticks);
+                child.cell = c;
+                child.score = estimate(p) + turnCost + config.revisitCost * visits(p);
+                if (prev != null) prev.checkpoint = null;
+                bucket.put(c, child);
+            }
+        }
     }
 
-    private int timesSeen(Node n) {
-        Integer seen = spreadSeen.get(spreadKey(n.probe));
+    private int visits(RouteProbe p) {
+        Integer seen = areaVisits.get(spreadKey(p));
         return seen == null ? 0 : seen;
+    }
+
+    private long noveltyKey(RouteProbe p) {
+        long x = (long) Math.floor(p.position.x / config.noveltyCell) & 0x1FFFFF;
+        long z = (long) Math.floor(p.position.z / config.noveltyCell) & 0x1FFFFF;
+        long y = (long) Math.floor(p.position.y / config.noveltyCell) & 0xFFFFL;
+        long medium = p.medium.ordinal() & 0xFL;
+        return (x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L);
     }
 
     private long spreadKey(RouteProbe p) {
         long x = (long) Math.floor(p.position.x / config.spreadCell) & 0x1FFFFF;
-        long y = (long) Math.floor(p.position.y / config.spreadCell) & 0xFFFFF;
         long z = (long) Math.floor(p.position.z / config.spreadCell) & 0x1FFFFF;
-        return (x << 42) | (z << 21) | (y << 1) | (p.onGround ? 1L : 0L);
+        long y = (long) Math.floor(p.position.y / config.spreadCell) & 0xFFFFL;
+        long medium = p.medium.ordinal() & 0xFL;
+        return (x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L);
     }
 
     private void setScratch(Set<Key> keys, float yawDelta) {
@@ -311,6 +503,11 @@ public final class RouteSearch {
         AABB r = goal.region();
         double dx = clamp(p.position.x, r.min.x, r.max.x) - p.position.x;
         double dz = clamp(p.position.z, r.min.z, r.max.z) - p.position.z;
+        double[] waypoint = config.field != null && config.useField ? config.field.waypoint(p) : null;
+        if (waypoint != null) {
+            dx = waypoint[0] - p.position.x;
+            dz = waypoint[1] - p.position.z;
+        }
         if (dx * dx + dz * dz < 1.0e-8) return 0f;
         double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
         return (float) wrapDegrees(want - p.yaw);
@@ -325,6 +522,16 @@ public final class RouteSearch {
         if (w >= 180.0) w -= 360.0;
         if (w < -180.0) w += 360.0;
         return w;
+    }
+
+    double estimate(RouteProbe p) {
+        double straight = lowerBound(p);
+        DistanceField field = config.field;
+        if (field == null || !config.useField) return straight;
+        double v = field.distance(p);
+        if (Double.isNaN(v)) return straight + field.maxFinite();
+        if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;
+        return Math.max(v, straight);
     }
 
     double lowerBound(RouteProbe p) {
@@ -357,6 +564,29 @@ public final class RouteSearch {
                 flags);
     }
 
+    public static final class ReferenceSample {
+        public final int depth;
+        public final RouteProbe reference;
+        public final double score;
+        public final int rank;
+        public final int candidates;
+        public final int kept;
+        public final double greedyCutoff;
+        public final double nearestKept;
+
+        ReferenceSample(int depth, RouteProbe reference, double score, int rank, int candidates, int kept,
+                        double greedyCutoff, double nearestKept) {
+            this.depth = depth;
+            this.reference = reference;
+            this.score = score;
+            this.rank = rank;
+            this.candidates = candidates;
+            this.kept = kept;
+            this.greedyCutoff = greedyCutoff;
+            this.nearestKept = nearestKept;
+        }
+    }
+
     private static final class Node {
         Checkpoint checkpoint;
         final Node parent;
@@ -365,11 +595,13 @@ public final class RouteSearch {
         final double turnCost;
         final RouteProbe probe;
         final long seq;
+        final int hold;
         Cell cell;
         double score;
+        boolean chosen;
 
         Node(Checkpoint checkpoint, Node parent, RouteAction action, float yawDelta, double turnCost,
-             RouteProbe probe, long seq) {
+             RouteProbe probe, long seq, int hold) {
             this.checkpoint = checkpoint;
             this.parent = parent;
             this.action = action;
@@ -377,6 +609,7 @@ public final class RouteSearch {
             this.turnCost = turnCost;
             this.probe = probe;
             this.seq = seq;
+            this.hold = hold;
         }
     }
 

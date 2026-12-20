@@ -61,6 +61,13 @@ public class MediumWorldFakeSimulator extends LazyEntitySimulator<MediumWorldFak
             return cells;
         }
 
+        public boolean solidAt(double x, double y, double z) {
+            for (Box b : boxes) {
+                if (b.cell == Cell.SOLID && b.containsFeet(x, y, z)) return true;
+            }
+            return false;
+        }
+
         boolean webAt(double x, double y, double z) {
             for (Box b : boxes) {
                 if (b.cell == Cell.WEB && b.overlapsBody(x, y, z)) return true;

@@ -1,0 +1,175 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.routesearch.BlockGrid.Kind;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import org.junit.Test;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class DistanceFieldTest {
+
+    private static final Vec3dCore START = new Vec3dCore(0.5, 0.0, 0.5);
+
+    @Test
+    public void walkingToTheLadderIsDownhillFromUnderTheGoal() {
+        Grid g = floor().box(Kind.SOLID, 4, 0, -6, 4, 1, 6).box(Kind.CLIMB, 3, 0, 4, 3, 1, 4);
+        DistanceField f = build(g, goalOnTop(4, 2, 0));
+        double underGoal = f.cellDistance(3, 0, 0, DistanceField.GROUNDED);
+        double ladder = f.cellDistance(3, 0, 4, DistanceField.GROUNDED);
+        assertTrue(ladder < underGoal);
+        assertTrue(f.cellDistance(3, 0, 2, DistanceField.GROUNDED) < underGoal);
+        assertFalse(Double.isInfinite(underGoal));
+    }
+
+    @Test
+    public void aWallTooHighToJumpWithoutALadderIsUnreachable() {
+        Grid g = floor().box(Kind.SOLID, 4, 0, -6, 4, 1, 6);
+        DistanceField f = build(g, goalOnTop(4, 2, 0));
+        assertTrue(Double.isInfinite(f.cellDistance(3, 0, 0, DistanceField.GROUNDED)));
+    }
+
+    @Test
+    public void aOneBlockStepIsJumpedDirectly() {
+        Grid g = floor().box(Kind.SOLID, 4, 0, -6, 4, 0, 6);
+        DistanceField f = build(g, goalOnTop(4, 1, 0));
+        double d = f.cellDistance(3, 0, 0, DistanceField.GROUNDED);
+        assertTrue(d < 10.0);
+    }
+
+    @Test
+    public void swimmingUpAndSteppingOutOfWaterReachesTheBank() {
+        Grid g = new Grid().box(Kind.SOLID, -8, -5, -8, 12, -5, 8)
+                .box(Kind.WATER, 0, -4, -2, 3, -1, 2)
+                .box(Kind.SOLID, 4, -4, -8, 12, -1, 8)
+                .box(Kind.SOLID, -8, -4, -8, -1, -1, 8)
+                .box(Kind.SOLID, 0, -4, -8, 3, -1, -3)
+                .box(Kind.SOLID, 0, -4, 3, 3, -1, 8);
+        DistanceField f = build(g, goalOnTop(5, 0, 0));
+        double bottom = f.cellDistance(2, -4, 0, DistanceField.GROUNDED);
+        double top = f.cellDistance(2, -1, 0, DistanceField.GROUNDED);
+        assertFalse(Double.isInfinite(bottom));
+        assertTrue(top < bottom);
+    }
+
+    @Test
+    public void waterAtHeadHeightCountsAsSwimming() {
+        Grid g = floor().box(Kind.SOLID, 1, 0, -6, 1, 1, 6).box(Kind.WATER, 0, 1, 0, 0, 1, 0);
+        DistanceField f = build(g, goalOnTop(1, 2, 0));
+        assertFalse(Double.isInfinite(f.cellDistance(0, 0, 0, DistanceField.GROUNDED)));
+        assertTrue(f.cellDistance(0, 0, 0, DistanceField.GROUNDED) < f.cellDistance(0, 0, 3, DistanceField.GROUNDED));
+    }
+
+    @Test
+    public void aLadderCellIsEnteredTouchingItsBox() {
+        AABB ladder = new AABB(new Vec3dCore(4, 48, 8442.875), new Vec3dCore(5, 49, 8443));
+        double[] free = DistanceField.freeArea(4, 8442, java.util.Collections.singletonList(ladder));
+        assertEquals(4.0, free[0], 1e-9);
+        assertEquals(5.0, free[1], 1e-9);
+        assertEquals(8442.475, free[2], 1e-9);
+        assertEquals(8442.575, free[3], 1e-9);
+        assertEquals(8442.9375, free[5], 1e-9);
+    }
+
+    @Test
+    public void aLadderCountsOnlyWithTheCenterInsideIt() {
+        Grid g = floor().box(Kind.SOLID, 4, 0, -6, 4, 1, 6).box(Kind.CLIMB, 3, 0, 4, 3, 1, 4);
+        DistanceField f = build(g, goalOnTop(4, 2, 0));
+        RouteProbe beside = new RouteProbe(new Vec3dCore(2.8, 0.6, 4.5), Vec3dCore.ZERO, false, false, false, false,
+                null, 0f);
+        RouteProbe inside = new RouteProbe(new Vec3dCore(3.2, 0.6, 4.5), Vec3dCore.ZERO, false, false, false, false,
+                null, 0f);
+        assertTrue(f.distance(inside) < f.distance(beside));
+    }
+
+    @Test
+    public void theWaterIsLeftOnTheSideFacingTheLadder() {
+        Grid g = new Grid().box(Kind.SOLID, -8, -8, -8, 12, -8, 8)
+                .box(Kind.WATER, 0, 0, 1, 0, 0, 1)
+                .box(Kind.SOLID, 1, 0, 1, 1, 0, 1)
+                .box(Kind.SOLID, 1, 1, 1, 1, 1, 1)
+                .box(Kind.CLIMB, 1, 1, 0, 1, 1, 0);
+        DistanceField f = build(g, goalOnTop(1, 2, 1));
+        double edge = f.cellDistance(0, 0, 0, DistanceField.GROUNDED);
+        double pool = f.cellDistance(0, 0, 1, DistanceField.GROUNDED);
+        assertFalse(Double.isInfinite(edge));
+        assertTrue(edge < pool);
+    }
+
+    @Test
+    public void theWaypointPointsAlongTheWallToTheLadder() {
+        Grid g = floor().box(Kind.SOLID, 4, 0, -6, 4, 1, 6).box(Kind.CLIMB, 3, 0, 4, 3, 1, 4);
+        DistanceField f = build(g, goalOnTop(4, 2, 0));
+        RouteProbe p = new RouteProbe(new Vec3dCore(3.5, 0.0, 0.5), Vec3dCore.ZERO, true, false, false, false,
+                null, 0f);
+        double[] w = f.waypoint(p);
+        assertTrue(w[1] > 1.0);
+        assertTrue(w[0] < 4.0);
+    }
+
+    @Test
+    public void aShortGapIsJumpedButALongOneIsNot() {
+        Grid g = new Grid().box(Kind.SOLID, -8, -1, -8, 1, -1, 8).box(Kind.SOLID, 5, -1, -8, 12, -1, 8);
+        DistanceField near = build(g, goalOnTop(6, 0, 0));
+        assertFalse(Double.isInfinite(near.cellDistance(0, 0, 0, DistanceField.GROUNDED)));
+        Grid far = new Grid().box(Kind.SOLID, -8, -1, -8, 1, -1, 8).box(Kind.SOLID, 8, -1, -8, 12, -1, 8);
+        DistanceField wide = build(far, goalOnTop(9, 0, 0));
+        assertTrue(Double.isInfinite(wide.cellDistance(0, 0, 0, DistanceField.GROUNDED)));
+    }
+
+    @Test
+    public void aProbeInsideTheGoalCellCostsNothing() {
+        Grid g = floor();
+        DistanceField f = build(g, goalOnTop(2, 0, 0));
+        RouteProbe p = new RouteProbe(new Vec3dCore(2.5, 0.0, 0.5), Vec3dCore.ZERO, true, false, false, false,
+                null, 0f);
+        assertEquals(0.0, f.distance(p), 0.0);
+        RouteProbe near = new RouteProbe(new Vec3dCore(1.2, 0.0, 0.5), Vec3dCore.ZERO, true, false, false, false,
+                null, 0f);
+        RouteProbe nearer = new RouteProbe(new Vec3dCore(1.6, 0.0, 0.5), Vec3dCore.ZERO, true, false, false,
+                false, null, 0f);
+        assertTrue(f.distance(nearer) < f.distance(near));
+    }
+
+    private static DistanceField build(Grid g, AABB goal) {
+        return DistanceField.build(g, START, goal, 8, 8, new DistanceField.Costs());
+    }
+
+    private static AABB goalOnTop(int x, int feetY, int z) {
+        return new AABB(new Vec3dCore(x, feetY, z), new Vec3dCore(x + 1, feetY, z + 1));
+    }
+
+    private static Grid floor() {
+        return new Grid().box(Kind.SOLID, -8, -1, -8, 12, -1, 8);
+    }
+
+    private static final class Grid implements BlockGrid {
+        private final Map<Long, Kind> cells = new HashMap<Long, Kind>();
+
+        Grid box(Kind kind, int x0, int y0, int z0, int x1, int y1, int z1) {
+            for (int x = x0; x <= x1; x++) {
+                for (int y = y0; y <= y1; y++) {
+                    for (int z = z0; z <= z1; z++) {
+                        cells.put(key(x, y, z), kind);
+                    }
+                }
+            }
+            return this;
+        }
+
+        @Override
+        public Kind kind(int x, int y, int z) {
+            Kind k = cells.get(key(x, y, z));
+            return k == null ? Kind.OPEN : k;
+        }
+
+        private static long key(int x, int y, int z) {
+            return ((long) (x & 0xFFFFF) << 40) | ((long) (y & 0xFFFFF) << 20) | (z & 0xFFFFF);
+        }
+    }
+}
