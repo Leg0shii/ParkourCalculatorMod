@@ -379,10 +379,21 @@ public class RouteBenchSuite {
         List<InputRow> best = null;
         String bestCfg = null;
         StringBuilder note = new StringBuilder();
+        TickMap map = null;
+        boolean winnerMap = false;
         for (String cfg : configs) {
             if (System.nanoTime() >= end) break;
             RouteSearchConfig c = baseConfig(p);
+            final boolean useMap = cfg.contains("tickmap");
+            cfg = cfg.replace("tickmap", "").replaceAll(";;+", ";").replaceAll("^;|;$", "");
             RouteOfflineProbe.applyCfg(c, cfg);
+            if (useMap) {
+                long m0 = System.nanoTime();
+                if (map == null) map = tickMap(p);
+                c.cost = map;
+                note.append(String.format(Locale.ROOT, "map%.0fs ", (System.nanoTime() - m0) / 1e9));
+                if (c.cost == null) continue;
+            }
             if (best != null) c.maxTicks = best.size() - 1;
             RouteSearch s = p.search(p.start, p.startRow, c);
             RouteSearch.Status st = run(s, Math.min(end, System.nanoTime() + slice));
@@ -390,6 +401,7 @@ public class RouteBenchSuite {
             if (st == RouteSearch.Status.FOUND && (best == null || s.rows().size() < best.size())) {
                 best = s.rows();
                 bestCfg = cfg;
+                winnerMap = useMap;
                 if (Double.isNaN(r.first)) r.first = (System.nanoTime() - t0) / 1e9;
                 r.best = (System.nanoTime() - t0) / 1e9;
             }
@@ -404,9 +416,11 @@ public class RouteBenchSuite {
         long cap = (long) (Double.parseDouble(System.getProperty("pkc.suite.shorten", "30")) * 1e9);
         if (left > 0 && cap > 0) {
             final String winner = bestCfg;
+            final TickMap wmap = winnerMap ? map : null;
             final Supplier<RouteSearchConfig> base = () -> {
                 RouteSearchConfig c = baseConfig(p);
                 RouteOfflineProbe.applyCfg(c, winner);
+                c.cost = wmap;
                 c.spreadCell = 0.25;
                 return c;
             };
@@ -422,6 +436,27 @@ public class RouteBenchSuite {
         r.valid = p.replays(best);
         r.total = (System.nanoTime() - t0) / 1e9;
         return r;
+    }
+
+    static TickMap tickMap(Problem p) {
+        try {
+            p.sim.restoreCheckpoint(p.start);
+            FastPlayer start = ((FastSimulator) p.sim).player().copy();
+            final ConstraintGoal goal = p.goal;
+            AABB r = goal.region();
+            TickMap.Config mc = new TickMap.Config();
+            mc.maxNodes = Integer.getInteger("pkc.suite.mapNodes", 300000);
+            TickMap map = new TickMap(p.world, fp -> goal.reached(new RouteProbe(new Vec3dCore(fp.posX, fp.posY, fp.posZ),
+                    new Vec3dCore(fp.motionX, fp.motionY, fp.motionZ), fp.onGround, fp.sprinting, fp.sneaking,
+                    fp.collidedHorizontally, null, fp.yaw)),
+                    mc, new double[]{start.posX, start.posY, start.posZ},
+                    new double[]{r.min.x, r.max.x, r.min.z, r.max.z, Double.isInfinite(r.min.y) ? start.posY : r.min.y});
+            map.build(start);
+            return map;
+        } catch (Exception e) {
+            System.out.println("  tickmap failed: " + e);
+            return null;
+        }
     }
 
     static RouteShortener shortener(final Problem p) {
