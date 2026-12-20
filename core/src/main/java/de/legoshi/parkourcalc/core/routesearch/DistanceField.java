@@ -292,11 +292,16 @@ public final class DistanceField {
     }
 
     private boolean footing(int x, int y, int z) {
-        if (kindAt(x, y, z) == Kind.STEP || standsOn(x, y - 1, z)) return true;
+        if (kindAt(x, y, z) == Kind.STEP || hasTop(x, y - 1, z)) return true;
         for (int[] d : SIDES) {
-            if (standsOn(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID) return true;
+            if (hasTop(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID) return true;
         }
         return false;
+    }
+
+    private boolean hasTop(int x, int y, int z) {
+        if (!standsOn(x, y, z)) return false;
+        return kindAt(x, y, z) != Kind.CLIMB || kindAt(x, y + 1, z) != Kind.CLIMB;
     }
 
     private boolean standsOn(int x, int y, int z) {

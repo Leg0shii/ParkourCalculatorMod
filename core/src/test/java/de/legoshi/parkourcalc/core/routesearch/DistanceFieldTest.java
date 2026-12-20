@@ -71,6 +71,14 @@ public class DistanceFieldTest {
     }
 
     @Test
+    public void aLadderWithMoreLadderAboveHasNoTopToStandBeside() {
+        Grid g = floor().box(Kind.CLIMB, 4, 0, 0, 4, 1, 0);
+        DistanceField f = build(g, goalOnTop(4, 2, 0));
+        assertTrue(Double.isInfinite(f.cellDistance(4, 1, 1, DistanceField.GROUNDED)));
+        assertFalse(Double.isInfinite(f.cellDistance(4, 2, 1, DistanceField.GROUNDED)));
+    }
+
+    @Test
     public void fallingFurtherCarriesFurtherSideways() {
         Grid high = new Grid().box(Kind.SOLID, -4, 3, -2, 0, 3, 2).box(Kind.SOLID, 7, 0, -2, 9, 0, 2);
         DistanceField f = build(high, goalOnTop(8, 1, 0));
