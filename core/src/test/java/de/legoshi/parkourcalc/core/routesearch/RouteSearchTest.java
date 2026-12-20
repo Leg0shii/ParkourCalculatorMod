@@ -3,14 +3,13 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
-import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -103,31 +102,21 @@ public class RouteSearchTest {
     }
 
     @Test
-    public void enterGoalCountsAnyOverlap() {
-        ConstraintGoal goal = new ConstraintGoal(ConstraintGoal.enter(2, 1, 0));
-        assertTrue(goal.reached(probe(2.5, 0.0, 0.5, true)));
-        assertTrue(goal.reached(probe(1.75, 1.5, 0.5, false)));
-        assertFalse(goal.reached(probe(1.65, 1.5, 0.5, false)));
-        assertFalse(goal.reached(probe(2.5, 2.0, 0.5, false)));
-    }
-
-    @Test
-    public void standGoalNeedsGroundOnTheTop() {
+    public void goalNeedsGroundInsideTheConstraints() {
         ConstraintGoal goal = stand(2, 0, 0, 1.0);
         assertTrue(goal.reached(probe(2.5, 1.0, 0.5, true)));
-        assertTrue(goal.reached(probe(1.75, 1.0, 0.5, true)));
+        assertTrue(goal.reached(probe(2.05, 1.0, 0.5, true)));
         assertFalse(goal.reached(probe(2.5, 1.0, 0.5, false)));
-        assertFalse(goal.reached(probe(2.5, 1.1, 0.5, true)));
+        assertFalse(goal.reached(probe(1.95, 1.0, 0.5, true)));
     }
 
     @Test
     public void oneSidedGoalNeedsNoBlock() {
         World world = new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10);
         Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
-        List<RouteConstraint> rows = new ArrayList<RouteConstraint>();
-        rows.add(RouteConstraint.scalar(RouteConstraint.Field.X, RouteConstraint.Op.GE, 4.0));
-        rows.add(RouteConstraint.scalar(RouteConstraint.Field.Z, RouteConstraint.Op.LT, 0.0));
-        rows.add(RouteConstraint.onGround());
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GE, 4.0));
+        rows.add(Constraint.scalar(Constraint.Field.Z, Constraint.Op.LT, 0.0));
         ConstraintGoal goal = new ConstraintGoal(rows);
         RouteSearch search = s.search(goal, new RouteSearchConfig());
         assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
@@ -135,9 +124,17 @@ public class RouteSearchTest {
     }
 
     @Test
-    public void groundOnlyGoalHasNoBounds() {
-        assertFalse(new ConstraintGoal(Collections.singletonList(RouteConstraint.onGround())).hasBounds());
-        assertTrue(new ConstraintGoal(ConstraintGoal.enter(0, 0, 0)).hasBounds());
+    public void onlyAbsoluteXAndZCount() {
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.scalar(Constraint.Field.F, Constraint.Op.EQ, 0.0));
+        rows.add(Constraint.scalar(Constraint.Field.DX, Constraint.Op.GT, 0.1));
+        assertTrue(new ConstraintGoal(rows).isEmpty());
+        Constraint off = Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 0.0);
+        off.setEnabled(false);
+        rows.add(off);
+        assertTrue(new ConstraintGoal(rows).isEmpty());
+        rows.add(Constraint.scalar(Constraint.Field.Z, Constraint.Op.GT, 0.0));
+        assertEquals(1, new ConstraintGoal(rows).constraints().size());
     }
 
     @Test
@@ -149,8 +146,10 @@ public class RouteSearchTest {
     }
 
     private static ConstraintGoal stand(int x, int y, int z, double top) {
-        AABB box = new AABB(new Vec3dCore(x, y, z), new Vec3dCore(x + 1, top, z + 1));
-        return new ConstraintGoal(ConstraintGoal.standOn(Collections.singletonList(box)));
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.range(Constraint.Field.X, x, x + 1, false, false));
+        rows.add(Constraint.range(Constraint.Field.Z, z, z + 1, false, false));
+        return new ConstraintGoal(rows, top);
     }
 
     private static RouteProbe probe(double x, double y, double z, boolean ground) {

@@ -378,10 +378,6 @@ public final class MainWindowOverlay implements RenderInterface {
             settings.viewSenseFinder = !settings.viewSenseFinder;
             onSettingsChanged.run();
         }
-        if (ImGui.menuItem("Route Search", null, settings.viewRouteSearch)) {
-            settings.viewRouteSearch = !settings.viewRouteSearch;
-            onSettingsChanged.run();
-        }
         if (ImGui.menuItem("Velocity Map", null, settings.viewVelocityMap)) {
             settings.viewVelocityMap = !settings.viewVelocityMap;
             onSettingsChanged.run();

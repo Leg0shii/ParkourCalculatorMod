@@ -1,9 +1,10 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
+import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
-import de.legoshi.parkourcalc.core.routesearch.RouteConstraint;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -22,53 +23,66 @@ import java.util.function.IntFunction;
 
 public final class RouteSearchController {
 
-    public enum Phase { IDLE, RUNNING, FOUND, FAILED }
+    public enum Phase { IDLE, RUNNING, FAILED }
 
     private static final long SLICE_NANOS = 15_000_000L;
-    public static final int MIN_TICKS = 1;
-    public static final int MAX_TICKS = 2000;
+    private static final int[] BEAMS = {300, 1500};
+    public static final int MAX_TICKS = 1000;
+    private static final double HINT_SPAN = 16.0;
+    private static final int HINT_DEPTH = 32;
+    private static final double BODY_HEIGHT = 1.8;
 
     private final InputData inputData;
+    private final AngleSolverState solverState;
     private final Simulator simulator;
     private final MinecraftAccess mc;
     private final IntFunction<Checkpoint> checkpointAt;
     private final Runnable ensureSimulated;
     private final IntConsumer onUserChange;
 
-    private int fromTick = 1;
-    private static final int[] BEAMS = {300, 1500};
-
-    private final List<RouteConstraint> constraints = new ArrayList<RouteConstraint>();
-    private int[] filledFrom;
-    private int maxTicks = 200;
-
+    private int endRowId = -1;
     private Phase phase = Phase.IDLE;
     private RouteSearch search;
     private ConstraintGoal goal;
-    private int beamStage;
     private Checkpoint searchStart;
+    private int searchEnd;
+    private int beamStage;
     private long rowsSignature;
-    private int searchedFrom;
-    private List<InputRow> found = Collections.emptyList();
     private String failure;
     private long expanded;
-    private long simTicks;
     private long elapsedNanos;
     private long baseExpanded;
-    private long baseSimTicks;
     private long baseElapsed;
     private int depth;
-    private int searchMaxTicks;
 
-    public RouteSearchController(InputData inputData, Simulator simulator, MinecraftAccess mc,
-                                 IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated,
+    public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
+                                 MinecraftAccess mc, IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated,
                                  IntConsumer onUserChange) {
         this.inputData = inputData;
+        this.solverState = solverState;
         this.simulator = simulator;
         this.mc = mc;
         this.checkpointAt = checkpointAt;
         this.ensureSimulated = ensureSimulated;
         this.onUserChange = onUserChange;
+    }
+
+    public boolean isActive() {
+        return endIndex() >= 0;
+    }
+
+    public int endIndex() {
+        if (endRowId < 0) return -1;
+        List<InputRow> rows = inputData.getRows();
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            if (rows.get(i).getId() == endRowId) return i;
+        }
+        return -1;
+    }
+
+    public boolean isEnd(int rowIndex) {
+        return endRowId >= 0 && rowIndex >= 0 && rowIndex < inputData.size()
+                && inputData.get(rowIndex).getId() == endRowId;
     }
 
     public Phase phase() {
@@ -79,152 +93,132 @@ public final class RouteSearchController {
         return phase == Phase.RUNNING;
     }
 
-    public int fromTick() {
-        return fromTick;
-    }
-
-    public void setFromTick(int tick) {
-        fromTick = Math.max(1, Math.min(inputData.size() + 1, tick));
-    }
-
-    public List<RouteConstraint> constraints() {
-        return constraints;
-    }
-
-    public int[] filledFrom() {
-        return filledFrom == null ? null : filledFrom.clone();
-    }
-
-    public void fillFromBlock(int[] block) {
-        if (block == null) return;
-        List<AABB> boxes = mc.getBlockCollisionBoxes(block[0], block[1], block[2]);
-        boolean passable = mc.isClimbable(block[0], block[1], block[2]);
-        constraints.clear();
-        constraints.addAll(ConstraintGoal.forBlock(block[0], block[1], block[2], boxes, passable));
-        filledFrom = block.clone();
-    }
-
-    public RouteConstraint constraintFor(RouteConstraint.Field field) {
-        for (RouteConstraint c : constraints) {
-            if (c.field() == field) return c;
-        }
-        return null;
-    }
-
-    public void setOp(RouteConstraint.Field field, RouteConstraint.Op op) {
-        RouteConstraint c = constraintFor(field);
-        if (op == null) {
-            constraints.remove(c);
-            return;
-        }
-        if (c != null) {
-            c.setOp(op);
-            return;
-        }
-        double seed = seedFor(field);
-        constraints.add(op == RouteConstraint.Op.BETWEEN ? RouteConstraint.between(field, seed, seed)
-                : RouteConstraint.scalar(field, op, seed));
-    }
-
-    private double seedFor(RouteConstraint.Field field) {
-        if (filledFrom == null) return 0.0;
-        if (field == RouteConstraint.Field.X) return filledFrom[0] + 0.5;
-        if (field == RouteConstraint.Field.Z) return filledFrom[2] + 0.5;
-        return filledFrom[1];
-    }
-
-    public boolean groundRequired() {
-        return constraintFor(RouteConstraint.Field.GROUND) != null;
-    }
-
-    public void setGroundRequired(boolean required) {
-        RouteConstraint c = constraintFor(RouteConstraint.Field.GROUND);
-        if (required && c == null) constraints.add(RouteConstraint.onGround());
-        if (!required && c != null) constraints.remove(c);
-    }
-
-    public int maxTicks() {
-        return maxTicks;
-    }
-
-    public void setMaxTicks(int ticks) {
-        maxTicks = Math.max(MIN_TICKS, Math.min(MAX_TICKS, ticks));
+    public String failure() {
+        return failure;
     }
 
     public int depth() {
         return depth;
     }
 
-    public int searchMaxTicks() {
-        return searchMaxTicks;
-    }
-
     public long expanded() {
         return expanded;
-    }
-
-    public long simTicks() {
-        return simTicks;
     }
 
     public double elapsedSeconds() {
         return elapsedNanos / 1.0e9;
     }
 
-    public int foundTicks() {
-        return found.size();
-    }
-
-    public int searchedFrom() {
-        return searchedFrom;
-    }
-
-    public String failure() {
-        return failure;
-    }
-
     public boolean wider() {
         return beamStage > 0;
     }
 
-    public boolean canStart() {
-        return phase != Phase.RUNNING && new ConstraintGoal(constraints).hasBounds() && fromTick >= 1 && fromTick <= inputData.size() + 1;
+    public int maxTicks() {
+        return MAX_TICKS;
     }
 
-    public void start() {
-        if (!canStart()) return;
+    public boolean canBeginAfter(int rowIndex) {
+        return !isRunning() && rowIndex >= 0 && rowIndex < inputData.size();
+    }
+
+    public void beginAfter(int rowIndex) {
+        if (!canBeginAfter(rowIndex)) return;
+        dismiss();
+        List<InputRow> rows = inputData.getRows();
+        if (rowIndex + 1 < rows.size()) {
+            List<Integer> descending = new ArrayList<Integer>();
+            for (int i = rows.size() - 1; i > rowIndex; i--) descending.add(i);
+            inputData.removeRows(descending);
+            solverState.onRowsRemoved(descending);
+        }
+        InputRow end = blankLike(inputData.get(rowIndex));
+        rows.add(end);
+        solverState.onRowsInserted(rows.size() - 1, 1, rows.size());
+        endRowId = end.getId();
+        phase = Phase.IDLE;
+        failure = null;
+        onUserChange.accept(rowIndex + 1);
+    }
+
+    public boolean hasGoal() {
+        int e = endIndex();
+        if (e < 0) return false;
+        TickConstraints tc = solverState.tickConstraintsOrNull(e);
+        return tc != null && !new ConstraintGoal(tc.getConstraints()).isEmpty();
+    }
+
+    public boolean canSearch() {
+        return isActive() && !isRunning() && hasGoal();
+    }
+
+    public void search() {
+        if (!canSearch()) return;
         ensureSimulated.run();
-        final int index = fromTick - 1;
-        final Checkpoint cp = checkpointAt.apply(index);
+        int e = endIndex();
+        Checkpoint cp = checkpointAt.apply(e);
         if (cp == null) {
-            fail("The simulation does not reach tick " + fromTick + " yet");
+            fail("The simulation does not reach the End row yet");
             return;
         }
-        goal = new ConstraintGoal(constraints);
+        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
+        goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startY(cp)));
         searchStart = cp;
+        searchEnd = e;
         beamStage = 0;
-        launch(index);
-        searchedFrom = fromTick;
-        searchMaxTicks = maxTicks;
         rowsSignature = inputData.rowSignatureHash();
-        found = Collections.emptyList();
         failure = null;
         expanded = 0;
-        simTicks = 0;
         elapsedNanos = 0;
         baseExpanded = 0;
-        baseSimTicks = 0;
         baseElapsed = 0;
         depth = 0;
         phase = Phase.RUNNING;
+        launch();
         settle();
     }
 
-    private void launch(final int index) {
+    public void cancel() {
+        if (phase == Phase.RUNNING && search != null) search.cancel();
+    }
+
+    public void dismiss() {
+        cancel();
+        search = null;
+        int e = endIndex();
+        endRowId = -1;
+        phase = Phase.IDLE;
+        failure = null;
+        if (e < 0) return;
+        List<Integer> one = Collections.singletonList(e);
+        inputData.removeRows(one);
+        solverState.onRowsRemoved(one);
+        onUserChange.accept(e);
+    }
+
+    public void onDocumentReplaced() {
+        if (search != null) search.cancel();
+        search = null;
+        endRowId = -1;
+        phase = Phase.IDLE;
+        failure = null;
+    }
+
+    public void poll() {
+        if (phase != Phase.RUNNING || search == null) return;
+        if (inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd) {
+            search.cancel();
+        }
+        final RouteSearch s = search;
+        mc.runOnServerThread(() -> s.step(SLICE_NANOS));
+        settle();
+    }
+
+    private void launch() {
         final RouteSearchConfig config = new RouteSearchConfig();
-        config.maxTicks = maxTicks;
+        config.maxTicks = MAX_TICKS;
         config.beamWidth = BEAMS[beamStage];
-        final InputRow template = templateRow(index);
+        final int index = searchEnd;
+        final InputRow template = inputData.get(Math.max(0, index - 1));
         final BlockOverrides overrides = inputData.getBlockOverrides();
         final RouteSearch.Patches patches = new RouteSearch.Patches() {
             @Override
@@ -237,53 +231,9 @@ public final class RouteSearchController {
         search = mc.runOnServerThread(() -> new RouteSearch(simulator, cp, index, template, g, config, patches));
     }
 
-    public void cancel() {
-        if (phase != Phase.RUNNING || search == null) return;
-        search.cancel();
-    }
-
-    public void poll() {
-        if (phase != Phase.RUNNING || search == null) return;
-        if (inputData.rowSignatureHash() != rowsSignature) {
-            search.cancel();
-        }
-        final RouteSearch s = search;
-        mc.runOnServerThread(() -> s.step(SLICE_NANOS));
-        settle();
-    }
-
-    public boolean canApply() {
-        return phase == Phase.FOUND && !found.isEmpty() && inputData.rowSignatureHash() == rowsSignature;
-    }
-
-    public void apply() {
-        if (!canApply()) return;
-        int index = searchedFrom - 1;
-        List<InputRow> rows = inputData.getRows();
-        while (rows.size() > index) rows.remove(rows.size() - 1);
-        List<InputRow> copies = new ArrayList<InputRow>(found.size());
-        for (InputRow r : found) copies.add(r.copy());
-        rows.addAll(copies);
-        phase = Phase.IDLE;
-        found = Collections.emptyList();
-        onUserChange.accept(index);
-    }
-
-    public void onDocumentReplaced() {
-        if (search != null) search.cancel();
-        search = null;
-        phase = Phase.IDLE;
-        found = Collections.emptyList();
-        failure = null;
-        constraints.clear();
-        filledFrom = null;
-        fromTick = 1;
-    }
-
     private void settle() {
         RouteSearch s = search;
         expanded = baseExpanded + s.expanded();
-        simTicks = baseSimTicks + s.simTicks();
         elapsedNanos = baseElapsed + s.elapsedNanos();
         depth = s.depth();
         RouteSearch.Status st = s.status();
@@ -291,37 +241,85 @@ public final class RouteSearchController {
         if (st == RouteSearch.Status.EXHAUSTED && beamStage + 1 < BEAMS.length) {
             beamStage++;
             baseExpanded = expanded;
-            baseSimTicks = simTicks;
             baseElapsed = elapsedNanos;
-            launch(searchedFrom - 1);
+            launch();
             return;
         }
         search = null;
         if (st == RouteSearch.Status.FOUND) {
-            found = s.rows();
-            if (found.isEmpty()) {
-                fail("The goal already holds at tick " + searchedFrom);
-                return;
-            }
-            phase = Phase.FOUND;
+            insert(s.rows());
             return;
         }
         if (st == RouteSearch.Status.CANCELLED) {
-            fail(inputData.rowSignatureHash() != rowsSignature ? "Stopped: the TAS changed" : "Stopped");
+            fail(inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd
+                    ? "Stopped: the TAS changed" : "Stopped");
             return;
         }
-        fail(String.format(Locale.ROOT, "No route within %d ticks", searchMaxTicks));
+        fail(String.format(Locale.ROOT, "No route found within %d ticks", MAX_TICKS));
+    }
+
+    private void insert(List<InputRow> found) {
+        int e = searchEnd;
+        if (found.isEmpty()) {
+            fail("The End row already holds");
+            return;
+        }
+        List<InputRow> copies = new ArrayList<InputRow>(found.size());
+        for (InputRow r : found) copies.add(r.copy());
+        inputData.getRows().addAll(e, copies);
+        solverState.onRowsInserted(e, copies.size(), inputData.size());
+        endRowId = -1;
+        phase = Phase.IDLE;
+        failure = null;
+        onUserChange.accept(e);
+    }
+
+    private double startY(Checkpoint cp) {
+        return mc.runOnServerThread(() -> {
+            simulator.restoreCheckpoint(cp);
+            return simulator.getCurrentPosition().y;
+        });
+    }
+
+    private double surfaceHint(AABB region, double startY) {
+        if (Double.isInfinite(region.min.x) || Double.isInfinite(region.max.x)
+                || Double.isInfinite(region.min.z) || Double.isInfinite(region.max.z)) return Double.NaN;
+        if (region.max.x - region.min.x > HINT_SPAN || region.max.z - region.min.z > HINT_SPAN) return Double.NaN;
+        double cx = (region.min.x + region.max.x) * 0.5;
+        double cz = (region.min.z + region.max.z) * 0.5;
+        int y0 = (int) Math.floor(startY) - HINT_DEPTH;
+        int y1 = (int) Math.floor(startY) + HINT_DEPTH;
+        List<AABB> boxes = mc.getCollisionBoxes((int) Math.floor(cx), y0, (int) Math.floor(cz),
+                (int) Math.floor(cx), y1, (int) Math.floor(cz));
+        double best = Double.NaN;
+        for (AABB top : boxes) {
+            if (!containsXz(top, cx, cz)) continue;
+            double t = top.max.y;
+            boolean open = true;
+            for (AABB other : boxes) {
+                if (containsXz(other, cx, cz) && other.min.y < t + BODY_HEIGHT - 1.0e-6 && other.max.y > t + 1.0e-6) {
+                    open = false;
+                    break;
+                }
+            }
+            if (open && (Double.isNaN(best) || Math.abs(t - startY) < Math.abs(best - startY))) best = t;
+        }
+        return best;
+    }
+
+    private static boolean containsXz(AABB b, double x, double z) {
+        return b.min.x <= x && x <= b.max.x && b.min.z <= z && z <= b.max.z;
     }
 
     private void fail(String reason) {
         failure = reason;
-        found = Collections.emptyList();
         phase = Phase.FAILED;
     }
 
-    private InputRow templateRow(int index) {
-        if (inputData.size() == 0) return new InputRow();
-        int i = Math.max(0, Math.min(inputData.size() - 1, index));
-        return inputData.get(i);
+    private static InputRow blankLike(InputRow template) {
+        InputRow row = new InputRow();
+        row.copyEffectsFrom(template);
+        row.setHotbarSlot(template.getHotbarSlot());
+        return row;
     }
 }

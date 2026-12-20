@@ -194,11 +194,6 @@ public final class Application {
         return new PlaybackController.StartRange(first, stopExclusive, pos, vel, yaw, getCheckpointSafe(first));
     }
 
-    private int firstSelectedTick() {
-        Set<Integer> rows = selection.getSelectedRows();
-        return rows.isEmpty() ? 0 : Collections.min(rows) + 1;
-    }
-
     private de.legoshi.parkourcalc.core.sim.Checkpoint getCheckpointSafe(int index) {
         if (runner.hasDirectCheckpoint(index)) {
             return runner.getCheckpoint(index);
@@ -337,8 +332,16 @@ public final class Application {
                 settings, this::saveSettings);
         senseSearch = new SenseSearchController(inputData, angleSolverState, angleSolverEngine,
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
-        routeSearch = new RouteSearchController(inputData, simulator, mc, this::getCheckpointSafe,
+        routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange);
+        de.legoshi.parkourcalc.core.ui.RouteEndRow routeEndRow = new de.legoshi.parkourcalc.core.ui.RouteEndRow(routeSearch, () -> {
+            if (!settings.viewAngleSolver) {
+                settings.viewAngleSolver = true;
+                saveSettings();
+            }
+        });
+        inputOverlay.setRouteEndRow(routeEndRow);
+        angleSolverTable.setRouteEndRow(routeSearch::isEnd);
         de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow stratfinderWindow =
                 new de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow(noTurnSearch);
         turnProfile = new TurnProfileController(angleSolverEngine, angleSolverState, inputData,
@@ -464,9 +467,6 @@ public final class Application {
         overlayManager.register(onejumpSetupWindow);
         overlayManager.register(new de.legoshi.parkourcalc.core.ui.BlockOverridesWindow(inputData, mc, settings,
                 blockOverrideWorld, blockPlacing, this::saveSettings, this::onBlockOverridesChanged));
-        overlayManager.register(new de.legoshi.parkourcalc.core.ui.RouteSearchWindow(routeSearch, settings,
-                this::saveSettings, this::firstSelectedTick,
-                () -> blockPlacing.startPick("Route goal", routeSearch::fillFromBlock)));
         overlayManager.register(new de.legoshi.parkourcalc.core.ui.RecorderWindow(recorder, settings, this::toggleRecording,
                 this::saveSettings, systemBridge));
     }
