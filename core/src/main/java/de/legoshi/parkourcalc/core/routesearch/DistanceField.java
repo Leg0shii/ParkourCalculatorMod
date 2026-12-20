@@ -23,6 +23,7 @@ public final class DistanceField {
     private static final int UNREACHABLE = -2;
     private static final int WAYPOINT_STEPS = 6;
     private static final double CONTACT = 0.1;
+    private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int[][] HORIZONTAL = {
             {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
     };
@@ -234,13 +235,14 @@ public final class DistanceField {
         int from = index(x, y, z) * STATES + b;
         boolean water = inWater(x, y, z);
         boolean climb = kindAt(x, y, z) == Kind.CLIMB;
-        boolean ground = solid(x, y - 1, z);
+        boolean ground = footing(x, y, z);
         if (b == GROUNDED) {
             double horizontal = water ? costs.swim : costs.walk;
+            int off = ground && !standsOn(x, y - 1, z) && kindAt(x, y, z) != Kind.STEP ? WALKED_OFF - 1 : WALKED_OFF;
             for (int[] d : HORIZONTAL) {
                 if (!canStep(x, y, z, d[0], d[1])) continue;
                 double len = d[0] != 0 && d[1] != 0 ? Math.sqrt(2.0) : 1.0;
-                edge(from, x + d[0], y, z + d[1], WALKED_OFF, horizontal * len);
+                edge(from, x + d[0], y, z + d[1], off, horizontal * len);
             }
             if (passable(x, y + 1, z)) {
                 if (water) {
@@ -256,7 +258,7 @@ public final class DistanceField {
             }
             return;
         }
-        if (passable(x, y - 1, z)) edge(from, x, y - 1, z, b, costs.fall);
+        if (passable(x, y - 1, z)) edge(from, x, y - 1, z, Math.min(b + 1, WALKED_OFF), costs.fall);
         if (b > 0) {
             for (int[] d : HORIZONTAL) {
                 if (!canStep(x, y, z, d[0], d[1])) continue;
@@ -287,7 +289,21 @@ public final class DistanceField {
     }
 
     private boolean supported(int x, int y, int z) {
-        return inWater(x, y, z) || kindAt(x, y, z) == Kind.CLIMB || solid(x, y - 1, z);
+        Kind k = kindAt(x, y, z);
+        return inWater(x, y, z) || k == Kind.CLIMB || footing(x, y, z);
+    }
+
+    private boolean footing(int x, int y, int z) {
+        if (kindAt(x, y, z) == Kind.STEP || standsOn(x, y - 1, z)) return true;
+        for (int[] d : SIDES) {
+            if (standsOn(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID) return true;
+        }
+        return false;
+    }
+
+    private boolean standsOn(int x, int y, int z) {
+        Kind k = kindAt(x, y, z);
+        return k == Kind.SOLID || k == Kind.THIN || k == Kind.CLIMB;
     }
 
     private boolean inWater(int x, int y, int z) {
@@ -305,8 +321,11 @@ public final class DistanceField {
     }
 
     private boolean passable(int x, int y, int z) {
-        return inside(x, y, z) && inside(x, y + 1, z) && kindAt(x, y, z) != Kind.SOLID
-                && kindAt(x, y + 1, z) != Kind.SOLID;
+        if (!inside(x, y, z) || !inside(x, y + 1, z)) return false;
+        Kind feet = kindAt(x, y, z);
+        Kind head = kindAt(x, y + 1, z);
+        if (feet == Kind.SOLID || head == Kind.SOLID || head == Kind.STEP) return false;
+        return feet != Kind.STEP || kindAt(x, y + 2, z) != Kind.SOLID;
     }
 
     private boolean passable(int c) {

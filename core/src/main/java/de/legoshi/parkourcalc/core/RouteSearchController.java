@@ -342,9 +342,10 @@ public final class RouteSearchController {
             @Override
             public Kind kind(int x, int y, int z) {
                 if (mc.isClimbable(x, y, z)) return Kind.CLIMB;
-                if (mc.isBlockSolid(x, y, z)) return Kind.SOLID;
                 String state = mc.describeBlockState(x, y, z);
                 if (state == null || state.contains("lava")) return Kind.SOLID;
+                List<AABB> shape = mc.getBlockCollisionBoxes(x, y, z);
+                if (shape != null && !shape.isEmpty()) return BlockGrid.classify(shape, x, y, z);
                 if (state.contains("water")) return Kind.WATER;
                 return Kind.OPEN;
             }

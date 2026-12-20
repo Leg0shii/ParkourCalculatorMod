@@ -43,6 +43,57 @@ public class DistanceFieldTest {
     }
 
     @Test
+    public void aSlabStairWalksUpTwoBlocksThatAFullWallBlocks() {
+        Grid g = floor().box(Kind.STEP, 2, 0, -6, 2, 0, 6).box(Kind.SOLID, 3, 0, -6, 3, 0, 6)
+                .box(Kind.STEP, 3, 1, -6, 3, 1, 6).box(Kind.SOLID, 4, 0, -6, 4, 1, 6);
+        DistanceField f = build(g, goalOnTop(4, 2, 0));
+        assertFalse(Double.isInfinite(f.cellDistance(1, 0, 0, DistanceField.GROUNDED)));
+        Grid wall = floor().box(Kind.SOLID, 3, 0, -6, 4, 1, 6);
+        assertTrue(Double.isInfinite(build(wall, goalOnTop(4, 2, 0)).cellDistance(1, 0, 0, DistanceField.GROUNDED)));
+    }
+
+    @Test
+    public void aGlassPaneIsStoodOnButDoesNotFillItsCell() {
+        Grid g = floor().box(Kind.THIN, 4, 0, -6, 4, 1, 6);
+        DistanceField f = build(g, goalOnTop(4, 2, 0));
+        assertFalse(Double.isInfinite(f.cellDistance(1, 0, 0, DistanceField.GROUNDED)));
+    }
+
+    @Test
+    public void theTopOfALadderAndTheEdgeBesideItAreStoodOn() {
+        Grid g = floor().box(Kind.SOLID, 4, 0, 1, 4, 2, 1).box(Kind.CLIMB, 5, 0, 1, 5, 1, 1)
+                .box(Kind.THIN, 4, 2, 0, 4, 2, 0);
+        DistanceField f = build(g, goalOnTop(4, 3, 0));
+        assertFalse(Double.isInfinite(f.cellDistance(6, 0, 1, DistanceField.GROUNDED)));
+        Grid noLadder = floor().box(Kind.SOLID, 4, 0, 1, 4, 2, 1).box(Kind.THIN, 4, 2, 0, 4, 2, 0);
+        DistanceField without = build(noLadder, goalOnTop(4, 3, 0));
+        assertTrue(Double.isInfinite(without.cellDistance(6, 0, 1, DistanceField.GROUNDED)));
+    }
+
+    @Test
+    public void fallingFurtherCarriesFurtherSideways() {
+        Grid high = new Grid().box(Kind.SOLID, -4, 3, -2, 0, 3, 2).box(Kind.SOLID, 7, 0, -2, 9, 0, 2);
+        DistanceField f = build(high, goalOnTop(8, 1, 0));
+        assertFalse(Double.isInfinite(f.cellDistance(0, 4, 0, DistanceField.GROUNDED)));
+        Grid flat = new Grid().box(Kind.SOLID, -4, 0, -2, 0, 0, 2).box(Kind.SOLID, 7, 0, -2, 9, 0, 2);
+        DistanceField g = build(flat, goalOnTop(8, 1, 0));
+        assertTrue(Double.isInfinite(g.cellDistance(0, 1, 0, DistanceField.GROUNDED)));
+    }
+
+    @Test
+    public void shapesAreClassifiedByHeightAndArea() {
+        assertEquals(Kind.STEP, BlockGrid.classify(java.util.Collections.singletonList(
+                new AABB(new Vec3dCore(0, 0, 0), new Vec3dCore(1, 0.5, 1))), 0, 0, 0));
+        assertEquals(Kind.SOLID, BlockGrid.classify(java.util.Collections.singletonList(
+                new AABB(new Vec3dCore(0, 0, 0), new Vec3dCore(1, 1, 1))), 0, 0, 0));
+        assertEquals(Kind.THIN, BlockGrid.classify(java.util.Collections.singletonList(
+                new AABB(new Vec3dCore(0.4375, 0, 0.5), new Vec3dCore(0.5625, 1, 1))), 0, 0, 0));
+        assertEquals(Kind.STEP, BlockGrid.classify(java.util.Collections.singletonList(
+                new AABB(new Vec3dCore(0, 0, 0), new Vec3dCore(1, 0.1875, 1))), 0, 0, 0));
+        assertEquals(Kind.OPEN, BlockGrid.classify(java.util.Collections.<AABB>emptyList(), 0, 0, 0));
+    }
+
+    @Test
     public void swimmingUpAndSteppingOutOfWaterReachesTheBank() {
         Grid g = new Grid().box(Kind.SOLID, -8, -5, -8, 12, -5, 8)
                 .box(Kind.WATER, 0, -4, -2, 3, -1, 2)

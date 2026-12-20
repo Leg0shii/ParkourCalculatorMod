@@ -51,6 +51,9 @@ public final class RouteBench {
         boolean quit;
         double stallSec;
         double sliceMs;
+        String exportWorld;
+        int traceDepth;
+        int[] exportBox;
     }
 
     private Spec spec;
@@ -58,6 +61,7 @@ public final class RouteBench {
     private long specModified;
     private double bestEver;
     private long lastImprove;
+    private int tracedDepth = -1;
     private final SaveController saves;
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -119,6 +123,14 @@ public final class RouteBench {
 
     public String worldSource() {
         return spec.worldSource;
+    }
+
+    public String exportWorld() {
+        return spec.exportWorld;
+    }
+
+    public int[] exportBox() {
+        return spec.exportBox;
     }
 
     public boolean isFinished() {
@@ -210,7 +222,7 @@ public final class RouteBench {
             for (int y = b[1]; y <= b[4]; y++) {
                 for (int z = b[2]; z <= b[5]; z++) {
                     String state = mc.describeBlockState(x, y, z);
-                    if (state == null || state.contains("air")) continue;
+                    if (state == null || state.equals("minecraft:air")) continue;
                     StringBuilder sb = new StringBuilder();
                     for (AABB box : mc.getCollisionBoxes(x, y, z, x, y, z)) {
                         sb.append(String.format(Locale.ROOT, " [%.4f %.4f %.4f .. %.4f %.4f %.4f]", box.min.x, box.min.y,
@@ -272,6 +284,7 @@ public final class RouteBench {
         lastLog = searchStart;
         lastImprove = searchStart;
         bestEver = Double.POSITIVE_INFINITY;
+        tracedDepth = -1;
         routes.search();
         phase = Phase.SEARCHING;
         RouteSearch s = routes.lastSearch();
@@ -298,6 +311,23 @@ public final class RouteBench {
             if (spec.stallSec > 0 && (now - lastImprove) / 1.0e9 > spec.stallSec) {
                 log(String.format(Locale.ROOT, "stalled at best %.3f for %.0f s", bestEver, spec.stallSec));
                 routes.cancel();
+            }
+            if (spec.traceDepth > 0 && live != null && live.depth() != tracedDepth && live.depth() <= spec.traceDepth) {
+                tracedDepth = live.depth();
+                int ladder = 0;
+                int sneak = 0;
+                int air = 0;
+                for (RouteProbe p : live.layerProbes()) {
+                    if (p.medium == Medium.LADDER) {
+                        ladder++;
+                        if (p.sneaking) sneak++;
+                    }
+                    if (!p.onGround && p.medium == Medium.NONE) air++;
+                }
+                double[] cs = live.candidateStats(Medium.LADDER);
+                log(String.format(Locale.ROOT, "  depth %d layer=%d ladder=%d sneakLadder=%d air=%d best=%s score=%.3f cand=%.0f candLadder=%.0f candLadderBest=%.3f",
+                        tracedDepth, live.layerSize(), ladder, sneak, air, describe(live.layerBest()), live.layerBestScore(),
+                        cs[0], cs[1], cs[2]));
             }
             if (now - lastLog >= 1_000_000_000L) {
                 lastLog = now;

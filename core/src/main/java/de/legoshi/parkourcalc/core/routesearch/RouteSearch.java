@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -65,6 +66,7 @@ public final class RouteSearch {
     private Map<Cell, Node> next = new HashMap<Cell, Node>();
     private final Map<Integer, Map<Cell, Node>> later = new HashMap<Integer, Map<Cell, Node>>();
     private final List<RouteAction> holds;
+    private List<Node> lastCandidates = Collections.emptyList();
     private int layerIndex;
     private int depth;
     private Node goalHit;
@@ -142,6 +144,17 @@ public final class RouteSearch {
         List<RouteProbe> out = new ArrayList<RouteProbe>(nodes.size());
         for (Node n : nodes) out.add(n.probe);
         return out;
+    }
+
+    public double[] candidateStats(Medium medium) {
+        int count = 0;
+        double best = Double.POSITIVE_INFINITY;
+        for (Node n : lastCandidates) {
+            if (n.probe.medium != medium) continue;
+            count++;
+            best = Math.min(best, n.score);
+        }
+        return new double[]{lastCandidates.size(), count, best};
     }
 
     public RouteProbe layerBest() {
@@ -259,6 +272,7 @@ public final class RouteSearch {
             return;
         }
         List<Node> candidates = new ArrayList<Node>(next.values());
+        lastCandidates = candidates;
         next = new HashMap<Cell, Node>();
         Collections.sort(candidates, BY_SCORE);
         List<Node> chosen = new ArrayList<Node>();

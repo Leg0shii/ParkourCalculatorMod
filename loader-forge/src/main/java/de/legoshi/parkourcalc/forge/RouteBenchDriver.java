@@ -19,6 +19,7 @@ final class RouteBenchDriver {
     private final Path gameDir;
     private boolean launched;
     private boolean stopping;
+    private boolean exported;
 
     RouteBenchDriver(RouteBench bench, Path gameDir) {
         this.bench = bench;
@@ -40,6 +41,10 @@ final class RouteBenchDriver {
             }
             mc.launchIntegratedServer(bench.worldName(), bench.worldName(), null);
             return;
+        }
+        if (!exported && bench.exportWorld() != null && McClient.world() != null) {
+            exported = true;
+            RouteBenchWorldExport.schedule(bench.exportWorld(), bench.exportBox());
         }
         if (!stopping && bench.isFinished()) {
             stopping = true;

@@ -51,6 +51,8 @@ public final class RouteSearchConfig {
             combos.add(RouteAction.combo(Key.SNEAK));
             combos.add(RouteAction.combo(Key.W, Key.SNEAK));
             combos.add(RouteAction.combo(Key.S, Key.SNEAK));
+            combos.add(RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK));
+            combos.add(RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK));
         }
         return combos;
     }
