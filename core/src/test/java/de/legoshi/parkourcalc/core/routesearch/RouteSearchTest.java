@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -26,7 +27,7 @@ public class RouteSearchTest {
                 .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
                 .add(Cell.SOLID, 5, 0, -1, 7, 1, 1);
         Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
-        BlockGoal goal = stand(5, 0, 0, 1.0);
+        ConstraintGoal goal = stand(5, 0, 0, 1.0);
         RouteSearch search = s.search(goal, new RouteSearchConfig());
         assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
         List<InputRow> rows = search.rows();
@@ -41,7 +42,7 @@ public class RouteSearchTest {
                 .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
                 .add(Cell.SOLID, 3, 0, -5, 4, 3, 2);
         Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
-        BlockGoal goal = stand(6, -1, 0, 0.0);
+        ConstraintGoal goal = stand(6, -1, 0, 0.0);
         RouteSearch search = s.search(goal, new RouteSearchConfig());
         assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
         List<InputRow> rows = search.rows();
@@ -56,7 +57,7 @@ public class RouteSearchTest {
                 .add(Cell.WATER, 0, -3, -2, 4, 0, 2)
                 .add(Cell.SOLID, 4, -3, -10, 20, 0, 10);
         Setup s = new Setup(world, new Vec3dCore(1.5, -3.0, 0.5));
-        BlockGoal goal = stand(5, -1, 0, 0.0);
+        ConstraintGoal goal = stand(5, -1, 0, 0.0);
         RouteSearch search = s.search(goal, new RouteSearchConfig());
         assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
         assertTrue(s.replayReaches(search.rows(), goal));
@@ -103,7 +104,7 @@ public class RouteSearchTest {
 
     @Test
     public void enterGoalCountsAnyOverlap() {
-        BlockGoal goal = new BlockGoal(2, 1, 0, BlockGoal.Mode.ENTER, Collections.<AABB>emptyList());
+        ConstraintGoal goal = new ConstraintGoal(ConstraintGoal.enter(2, 1, 0));
         assertTrue(goal.reached(probe(2.5, 0.0, 0.5, true)));
         assertTrue(goal.reached(probe(1.75, 1.5, 0.5, false)));
         assertFalse(goal.reached(probe(1.65, 1.5, 0.5, false)));
@@ -112,11 +113,31 @@ public class RouteSearchTest {
 
     @Test
     public void standGoalNeedsGroundOnTheTop() {
-        BlockGoal goal = stand(2, 0, 0, 1.0);
+        ConstraintGoal goal = stand(2, 0, 0, 1.0);
         assertTrue(goal.reached(probe(2.5, 1.0, 0.5, true)));
         assertTrue(goal.reached(probe(1.75, 1.0, 0.5, true)));
         assertFalse(goal.reached(probe(2.5, 1.0, 0.5, false)));
         assertFalse(goal.reached(probe(2.5, 1.1, 0.5, true)));
+    }
+
+    @Test
+    public void oneSidedGoalNeedsNoBlock() {
+        World world = new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        List<RouteConstraint> rows = new ArrayList<RouteConstraint>();
+        rows.add(RouteConstraint.scalar(RouteConstraint.Field.X, RouteConstraint.Op.GE, 4.0));
+        rows.add(RouteConstraint.scalar(RouteConstraint.Field.Z, RouteConstraint.Op.LT, 0.0));
+        rows.add(RouteConstraint.onGround());
+        ConstraintGoal goal = new ConstraintGoal(rows);
+        RouteSearch search = s.search(goal, new RouteSearchConfig());
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        assertTrue(s.replayReaches(search.rows(), goal));
+    }
+
+    @Test
+    public void groundOnlyGoalHasNoBounds() {
+        assertFalse(new ConstraintGoal(Collections.singletonList(RouteConstraint.onGround())).hasBounds());
+        assertTrue(new ConstraintGoal(ConstraintGoal.enter(0, 0, 0)).hasBounds());
     }
 
     @Test
@@ -127,9 +148,9 @@ public class RouteSearchTest {
         assertEquals(10.0, RouteSearch.wrapDegrees(730.0), 1e-9);
     }
 
-    private static BlockGoal stand(int x, int y, int z, double top) {
+    private static ConstraintGoal stand(int x, int y, int z, double top) {
         AABB box = new AABB(new Vec3dCore(x, y, z), new Vec3dCore(x + 1, top, z + 1));
-        return new BlockGoal(x, y, z, BlockGoal.Mode.STAND, Collections.singletonList(box));
+        return new ConstraintGoal(ConstraintGoal.standOn(Collections.singletonList(box)));
     }
 
     private static RouteProbe probe(double x, double y, double z, boolean ground) {

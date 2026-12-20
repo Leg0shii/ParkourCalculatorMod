@@ -309,11 +309,15 @@ public final class RouteSearch {
 
     private float faceGoalDelta(RouteProbe p) {
         AABB r = goal.region();
-        double dx = (r.min.x + r.max.x) * 0.5 - p.position.x;
-        double dz = (r.min.z + r.max.z) * 0.5 - p.position.z;
+        double dx = clamp(p.position.x, r.min.x, r.max.x) - p.position.x;
+        double dz = clamp(p.position.z, r.min.z, r.max.z) - p.position.z;
         if (dx * dx + dz * dz < 1.0e-8) return 0f;
         double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
         return (float) wrapDegrees(want - p.yaw);
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return v < lo ? lo : v > hi ? hi : v;
     }
 
     static double wrapDegrees(double d) {
@@ -326,11 +330,10 @@ public final class RouteSearch {
     double lowerBound(RouteProbe p) {
         AABB r = goal.region();
         Vec3dCore pos = p.position;
-        double gx = gap(pos.x, r.min.x - RouteProbe.HALF_WIDTH, r.max.x + RouteProbe.HALF_WIDTH);
-        double gz = gap(pos.z, r.min.z - RouteProbe.HALF_WIDTH, r.max.z + RouteProbe.HALF_WIDTH);
+        double gx = gap(pos.x, r.min.x, r.max.x);
+        double gz = gap(pos.z, r.min.z, r.max.z);
         double horizontal = Math.sqrt(gx * gx + gz * gz);
-        double up = Math.max(0.0, r.min.y - RouteProbe.HEIGHT - pos.y);
-        if (r.min.y == r.max.y) up = Math.max(0.0, r.min.y - pos.y);
+        double up = Math.max(0.0, r.min.y - pos.y);
         return horizontal / config.topHorizontalSpeed + up / config.topClimbSpeed;
     }
 

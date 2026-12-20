@@ -2,7 +2,8 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
-import de.legoshi.parkourcalc.core.routesearch.BlockGoal;
+import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.RouteConstraint;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -23,18 +24,6 @@ public final class RouteSearchController {
 
     public enum Phase { IDLE, RUNNING, FOUND, FAILED }
 
-    public enum GoalMode { AUTO, STAND, ENTER }
-
-    public enum Effort {
-        QUICK(100), NORMAL(300), WIDE(1000);
-
-        public final int beamWidth;
-
-        Effort(int beamWidth) {
-            this.beamWidth = beamWidth;
-        }
-    }
-
     private static final long SLICE_NANOS = 15_000_000L;
     public static final int MIN_TICKS = 1;
     public static final int MAX_TICKS = 2000;
@@ -47,15 +36,17 @@ public final class RouteSearchController {
     private final IntConsumer onUserChange;
 
     private int fromTick = 1;
-    private int[] target;
-    private GoalMode goalMode = GoalMode.AUTO;
-    private Effort effort = Effort.NORMAL;
+    private static final int[] BEAMS = {300, 1500};
+
+    private final List<RouteConstraint> constraints = new ArrayList<RouteConstraint>();
+    private int[] filledFrom;
     private int maxTicks = 200;
-    private boolean allowSneak = true;
 
     private Phase phase = Phase.IDLE;
     private RouteSearch search;
-    private BlockGoal goal;
+    private ConstraintGoal goal;
+    private int beamStage;
+    private Checkpoint searchStart;
     private long rowsSignature;
     private int searchedFrom;
     private List<InputRow> found = Collections.emptyList();
@@ -63,6 +54,9 @@ public final class RouteSearchController {
     private long expanded;
     private long simTicks;
     private long elapsedNanos;
+    private long baseExpanded;
+    private long baseSimTicks;
+    private long baseElapsed;
     private int depth;
     private int searchMaxTicks;
 
@@ -93,28 +87,60 @@ public final class RouteSearchController {
         fromTick = Math.max(1, Math.min(inputData.size() + 1, tick));
     }
 
-    public int[] target() {
-        return target == null ? null : target.clone();
+    public List<RouteConstraint> constraints() {
+        return constraints;
     }
 
-    public void setTarget(int[] block) {
-        target = block == null ? null : block.clone();
+    public int[] filledFrom() {
+        return filledFrom == null ? null : filledFrom.clone();
     }
 
-    public GoalMode goalMode() {
-        return goalMode;
+    public void fillFromBlock(int[] block) {
+        if (block == null) return;
+        List<AABB> boxes = mc.getBlockCollisionBoxes(block[0], block[1], block[2]);
+        boolean passable = mc.isClimbable(block[0], block[1], block[2]);
+        constraints.clear();
+        constraints.addAll(ConstraintGoal.forBlock(block[0], block[1], block[2], boxes, passable));
+        filledFrom = block.clone();
     }
 
-    public void setGoalMode(GoalMode mode) {
-        goalMode = mode;
+    public RouteConstraint constraintFor(RouteConstraint.Field field) {
+        for (RouteConstraint c : constraints) {
+            if (c.field() == field) return c;
+        }
+        return null;
     }
 
-    public Effort effort() {
-        return effort;
+    public void setOp(RouteConstraint.Field field, RouteConstraint.Op op) {
+        RouteConstraint c = constraintFor(field);
+        if (op == null) {
+            constraints.remove(c);
+            return;
+        }
+        if (c != null) {
+            c.setOp(op);
+            return;
+        }
+        double seed = seedFor(field);
+        constraints.add(op == RouteConstraint.Op.BETWEEN ? RouteConstraint.between(field, seed, seed)
+                : RouteConstraint.scalar(field, op, seed));
     }
 
-    public void setEffort(Effort e) {
-        effort = e;
+    private double seedFor(RouteConstraint.Field field) {
+        if (filledFrom == null) return 0.0;
+        if (field == RouteConstraint.Field.X) return filledFrom[0] + 0.5;
+        if (field == RouteConstraint.Field.Z) return filledFrom[2] + 0.5;
+        return filledFrom[1];
+    }
+
+    public boolean groundRequired() {
+        return constraintFor(RouteConstraint.Field.GROUND) != null;
+    }
+
+    public void setGroundRequired(boolean required) {
+        RouteConstraint c = constraintFor(RouteConstraint.Field.GROUND);
+        if (required && c == null) constraints.add(RouteConstraint.onGround());
+        if (!required && c != null) constraints.remove(c);
     }
 
     public int maxTicks() {
@@ -123,14 +149,6 @@ public final class RouteSearchController {
 
     public void setMaxTicks(int ticks) {
         maxTicks = Math.max(MIN_TICKS, Math.min(MAX_TICKS, ticks));
-    }
-
-    public boolean allowSneak() {
-        return allowSneak;
-    }
-
-    public void setAllowSneak(boolean allow) {
-        allowSneak = allow;
     }
 
     public int depth() {
@@ -165,12 +183,12 @@ public final class RouteSearchController {
         return failure;
     }
 
-    public BlockGoal.Mode resolvedMode() {
-        return goal == null ? null : goal.mode();
+    public boolean wider() {
+        return beamStage > 0;
     }
 
     public boolean canStart() {
-        return phase != Phase.RUNNING && target != null && fromTick >= 1 && fromTick <= inputData.size() + 1;
+        return phase != Phase.RUNNING && new ConstraintGoal(constraints).hasBounds() && fromTick >= 1 && fromTick <= inputData.size() + 1;
     }
 
     public void start() {
@@ -182,22 +200,10 @@ public final class RouteSearchController {
             fail("The simulation does not reach tick " + fromTick + " yet");
             return;
         }
-        final int[] t = target.clone();
-        List<AABB> boxes = mc.getBlockCollisionBoxes(t[0], t[1], t[2]);
-        goal = new BlockGoal(t[0], t[1], t[2], modeFor(t, boxes), boxes);
-        final RouteSearchConfig config = new RouteSearchConfig();
-        config.maxTicks = maxTicks;
-        config.beamWidth = effort.beamWidth;
-        config.allowSneak = allowSneak;
-        final InputRow template = templateRow(index);
-        final BlockOverrides overrides = inputData.getBlockOverrides();
-        final RouteSearch.Patches patches = new RouteSearch.Patches() {
-            @Override
-            public List<BlockPatch> at(int row) {
-                return overrides == null || overrides.isEmpty() ? Collections.<BlockPatch>emptyList() : overrides.patchesAtRow(row);
-            }
-        };
-        search = mc.runOnServerThread(() -> new RouteSearch(simulator, cp, index, template, goal, config, patches));
+        goal = new ConstraintGoal(constraints);
+        searchStart = cp;
+        beamStage = 0;
+        launch(index);
         searchedFrom = fromTick;
         searchMaxTicks = maxTicks;
         rowsSignature = inputData.rowSignatureHash();
@@ -206,9 +212,29 @@ public final class RouteSearchController {
         expanded = 0;
         simTicks = 0;
         elapsedNanos = 0;
+        baseExpanded = 0;
+        baseSimTicks = 0;
+        baseElapsed = 0;
         depth = 0;
         phase = Phase.RUNNING;
         settle();
+    }
+
+    private void launch(final int index) {
+        final RouteSearchConfig config = new RouteSearchConfig();
+        config.maxTicks = maxTicks;
+        config.beamWidth = BEAMS[beamStage];
+        final InputRow template = templateRow(index);
+        final BlockOverrides overrides = inputData.getBlockOverrides();
+        final RouteSearch.Patches patches = new RouteSearch.Patches() {
+            @Override
+            public List<BlockPatch> at(int row) {
+                return overrides == null || overrides.isEmpty() ? Collections.<BlockPatch>emptyList() : overrides.patchesAtRow(row);
+            }
+        };
+        final Checkpoint cp = searchStart;
+        final ConstraintGoal g = goal;
+        search = mc.runOnServerThread(() -> new RouteSearch(simulator, cp, index, template, g, config, patches));
     }
 
     public void cancel() {
@@ -249,23 +275,32 @@ public final class RouteSearchController {
         phase = Phase.IDLE;
         found = Collections.emptyList();
         failure = null;
-        target = null;
+        constraints.clear();
+        filledFrom = null;
         fromTick = 1;
     }
 
     private void settle() {
         RouteSearch s = search;
-        expanded = s.expanded();
-        simTicks = s.simTicks();
-        elapsedNanos = s.elapsedNanos();
+        expanded = baseExpanded + s.expanded();
+        simTicks = baseSimTicks + s.simTicks();
+        elapsedNanos = baseElapsed + s.elapsedNanos();
         depth = s.depth();
         RouteSearch.Status st = s.status();
         if (st == RouteSearch.Status.RUNNING) return;
+        if (st == RouteSearch.Status.EXHAUSTED && beamStage + 1 < BEAMS.length) {
+            beamStage++;
+            baseExpanded = expanded;
+            baseSimTicks = simTicks;
+            baseElapsed = elapsedNanos;
+            launch(searchedFrom - 1);
+            return;
+        }
         search = null;
         if (st == RouteSearch.Status.FOUND) {
             found = s.rows();
             if (found.isEmpty()) {
-                fail("The player already " + (goal.mode() == BlockGoal.Mode.STAND ? "stands on" : "is in") + " the target at tick " + searchedFrom);
+                fail("The goal already holds at tick " + searchedFrom);
                 return;
             }
             phase = Phase.FOUND;
@@ -282,13 +317,6 @@ public final class RouteSearchController {
         failure = reason;
         found = Collections.emptyList();
         phase = Phase.FAILED;
-    }
-
-    private BlockGoal.Mode modeFor(int[] t, List<AABB> boxes) {
-        if (goalMode == GoalMode.STAND) return BlockGoal.Mode.STAND;
-        if (goalMode == GoalMode.ENTER) return BlockGoal.Mode.ENTER;
-        if (boxes == null || boxes.isEmpty() || mc.isClimbable(t[0], t[1], t[2])) return BlockGoal.Mode.ENTER;
-        return BlockGoal.Mode.STAND;
     }
 
     private InputRow templateRow(int index) {

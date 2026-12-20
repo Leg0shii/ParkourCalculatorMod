@@ -466,7 +466,7 @@ public final class Application {
                 blockOverrideWorld, blockPlacing, this::saveSettings, this::onBlockOverridesChanged));
         overlayManager.register(new de.legoshi.parkourcalc.core.ui.RouteSearchWindow(routeSearch, settings,
                 this::saveSettings, this::firstSelectedTick,
-                () -> blockPlacing.startPick("Route target", routeSearch::setTarget)));
+                () -> blockPlacing.startPick("Route goal", routeSearch::fillFromBlock)));
         overlayManager.register(new de.legoshi.parkourcalc.core.ui.RecorderWindow(recorder, settings, this::toggleRecording,
                 this::saveSettings, systemBridge));
     }
