@@ -209,6 +209,14 @@ public class RouteOfflineProbe {
         }
     }
 
+    static void applyCfg(RouteSearchConfig config, String cfg) {
+        try {
+            apply(config, cfg, false);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     private static void apply(RouteSearchConfig config, String cfg, boolean print) throws Exception {
         for (String kv : cfg.split(";")) {
             if (kv.trim().isEmpty()) continue;

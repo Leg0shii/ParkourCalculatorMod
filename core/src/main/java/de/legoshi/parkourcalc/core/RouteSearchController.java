@@ -40,6 +40,9 @@ public final class RouteSearchController {
     private static final int[] FAST_HOLDS = {4, 8};
     private static final double FAST_GROUP_MARGIN = 15.0;
     private static final long SHORTEN_NANOS = 30_000_000_000L;
+    private static final long PORTFOLIO_SLICE_NANOS = 15_000_000_000L;
+    private static final long PORTFOLIO_TOTAL_NANOS = 60_000_000_000L;
+    private static final double[][] PORTFOLIO = {{0.0, 0.0}, {5.0, 0.0}, {5.0, 0.15}, {10.0, 0.3}};
     private static final double SHORTEN_SPREAD = 0.25;
     private static final int FAST_RANDOM = 0;
     public static final int MAX_TICKS = 1000;
@@ -58,7 +61,11 @@ public final class RouteSearchController {
     private int endRowId = -1;
     private Phase phase = Phase.IDLE;
     private int foundTicks;
-    private RouteSearch search;
+    private volatile RouteSearch search;
+    private volatile boolean portfolioStopped;
+    private volatile RouteSearch portfolioMember;
+    private volatile long portfolioExpanded;
+    private volatile long portfolioNanos;
     private ConstraintGoal goal;
     private DistanceField field;
     private long sliceNanos = SLICE_NANOS;
@@ -290,6 +297,7 @@ public final class RouteSearchController {
     }
 
     public void cancel() {
+        stopPortfolio();
         if (phase == Phase.RUNNING && search != null) search.cancel();
         RouteShortener sh = shortener;
         if (sh != null) sh.cancel();
@@ -310,6 +318,7 @@ public final class RouteSearchController {
     }
 
     public void onDocumentReplaced() {
+        stopPortfolio();
         if (search != null) search.cancel();
         RouteShortener sh = shortener;
         if (sh != null) sh.cancel();
@@ -322,6 +331,7 @@ public final class RouteSearchController {
     public void poll() {
         if (phase != Phase.RUNNING || search == null) return;
         if (inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd) {
+            stopPortfolio();
             search.cancel();
             RouteShortener sh = shortener;
             if (sh != null) sh.cancel();
@@ -334,6 +344,12 @@ public final class RouteSearchController {
             return;
         }
         settle();
+    }
+
+    private void stopPortfolio() {
+        portfolioStopped = true;
+        RouteSearch m = portfolioMember;
+        if (m != null) m.cancel();
     }
 
     private RouteSearch.Patches patches() {
@@ -375,16 +391,68 @@ public final class RouteSearchController {
             search = s;
             lastSearch = s;
             workerError = null;
-            final RouteShortener sh = shortenNanos > 0 ? shortener(template) : null;
+            portfolioStopped = false;
+            portfolioExpanded = 0;
+            portfolioNanos = 0;
+            final boolean portfolio = beamStage == 0;
             worker = new Thread(() -> {
+                RouteSearch current = s;
                 try {
-                    s.run(Long.MAX_VALUE / 4);
-                    if (sh != null && s.status() == RouteSearch.Status.FOUND) {
+                    long started = System.nanoTime();
+                    int winner = 0;
+                    if (portfolio) {
+                        RouteSearch best = null;
+                        current.run(PORTFOLIO_SLICE_NANOS);
+                        if (current.status() == RouteSearch.Status.FOUND) best = current;
+                        for (int k = 1; k < PORTFOLIO.length && !portfolioStopped; k++) {
+                            RouteSearchConfig c = memberConfig(config, k);
+                            if (best != null) c.maxTicks = best.rows().size() - 1;
+                            RouteSearch m = new RouteSearch(fast.sim, fast.start, index, template, g, c, patches);
+                            m.setWorkers(fast.workers(workerCount()));
+                            if (best != null) search = m;
+                            current = m;
+                            portfolioMember = m;
+                            if (portfolioStopped) m.cancel();
+                            m.run(PORTFOLIO_SLICE_NANOS);
+                            if (m.status() == RouteSearch.Status.RUNNING) {
+                                m.cancel();
+                                m.run(1_000_000L);
+                            }
+                            portfolioMember = null;
+                            if (search != m) {
+                                portfolioExpanded += m.expanded();
+                                portfolioNanos += m.elapsedNanos();
+                            }
+                            if (m.status() == RouteSearch.Status.FOUND && (best == null || m.rows().size() < best.rows().size())) {
+                                best = m;
+                                winner = k;
+                            }
+                        }
+                        if (best != null) {
+                            if (best != s && s.status() == RouteSearch.Status.RUNNING) {
+                                s.cancel();
+                                s.run(1_000_000L);
+                            }
+                            current = best;
+                            search = best;
+                        } else {
+                            current = s;
+                            search = s;
+                            s.run(portfolioStopped ? 1_000_000L : Long.MAX_VALUE / 4);
+                        }
+                    } else {
+                        s.run(Long.MAX_VALUE / 4);
+                    }
+                    long left = portfolio ? started + PORTFOLIO_TOTAL_NANOS - System.nanoTime() : shortenNanos;
+                    long budget = Math.min(shortenNanos, Math.max(0L, left));
+                    if (budget > 0 && !portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
+                        RouteShortener sh = shortener(template, winner);
                         shortener = sh;
-                        shortened = sh.shorten(s.rows(), shortenNanos);
+                        shortened = sh.shorten(current.rows(), budget);
                     }
                 } catch (Throwable t) {
                     workerError = t;
+                    current.cancel();
                     s.cancel();
                 }
             }, "pkc-route-search");
@@ -397,7 +465,21 @@ public final class RouteSearchController {
         lastSearch = search;
     }
 
-    private RouteShortener shortener(InputRow template) {
+    private static RouteSearchConfig memberConfig(RouteSearchConfig base, int member) {
+        RouteSearchConfig c = new RouteSearchConfig();
+        c.maxTicks = base.maxTicks;
+        c.beamWidth = base.beamWidth;
+        c.reference = base.reference;
+        c.field = base.field;
+        c.randomContinuations = base.randomContinuations;
+        c.holdTicks = base.holdTicks.clone();
+        c.groupMargin = base.groupMargin;
+        c.momentumWeight = PORTFOLIO[member][0];
+        c.phaseShare = PORTFOLIO[member][1];
+        return c;
+    }
+
+    private RouteShortener shortener(InputRow template, final int member) {
         final FastRoute f = fast;
         final ConstraintGoal g = goal;
         final RouteSearch.Patches patches = searchPatches;
@@ -410,6 +492,8 @@ public final class RouteSearchController {
             c.holdTicks = FAST_HOLDS.clone();
             c.groupMargin = FAST_GROUP_MARGIN;
             if (tuning != null) tuning.accept(c);
+            c.momentumWeight = PORTFOLIO[member][0];
+            c.phaseShare = PORTFOLIO[member][1];
             c.spreadCell = SHORTEN_SPREAD;
             return c;
         }, (cp, row, c) -> {
@@ -422,8 +506,8 @@ public final class RouteSearchController {
 
     private void progress(RouteSearch s) {
         RouteShortener sh = shortener;
-        long extraExpanded = sh == null ? 0L : sh.expanded();
-        long extraNanos = sh == null ? 0L : sh.elapsedNanos();
+        long extraExpanded = (sh == null ? 0L : sh.expanded()) + portfolioExpanded;
+        long extraNanos = (sh == null ? 0L : sh.elapsedNanos()) + portfolioNanos;
         expanded = baseExpanded + s.expanded() + extraExpanded;
         elapsedNanos = baseElapsed + s.elapsedNanos() + extraNanos;
         RouteSearch live = sh == null ? null : sh.current();

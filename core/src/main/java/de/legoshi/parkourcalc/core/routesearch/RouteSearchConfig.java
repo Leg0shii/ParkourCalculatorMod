@@ -19,6 +19,11 @@ public final class RouteSearchConfig {
     public double verticalVelocityCell = 1.0 / 16.0;
     public double topHorizontalSpeed = 0.4;
     public double topClimbSpeed = 0.5;
+    public double momentumWeight = 0.0;
+    public double phaseShare = 0.0;
+    public int phaseDepth = 64;
+    public double phaseHeight = 0.25;
+    public double phaseVelocity = 0.1;
     public double turnCostPerDegree = 1.0e-3;
     public double revisitCost = 0.0;
     public double noveltyShare = 0.0;

@@ -1,0 +1,458 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
+import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.DistanceField;
+import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
+import de.legoshi.parkourcalc.core.routesearch.RouteWindows;
+import de.legoshi.parkourcalc.core.save.SaveFile;
+import de.legoshi.parkourcalc.core.save.SaveIO;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Assume;
+import org.junit.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
+
+public class RouteBenchSuite {
+
+    static final class Problem {
+        String label;
+        FastWorld world;
+        FastSimulator sim;
+        Checkpoint start;
+        int startRow;
+        ConstraintGoal goal;
+        DistanceField field;
+        BlockGrid grid;
+        List<InputRow> reference;
+        int target;
+        int threads;
+
+        List<Simulator> workers() {
+            List<Simulator> out = new ArrayList<Simulator>();
+            for (int i = 0; i < threads; i++) out.add(new FastSimulator(new Movement189(world)));
+            return out;
+        }
+
+        RouteSearch search(Checkpoint from, int row, RouteSearchConfig c) {
+            RouteSearch s = new RouteSearch(sim, from, row, new InputRow(), goal, c, null);
+            if (threads > 1) s.setWorkers(workers());
+            return s;
+        }
+
+        boolean replays(List<InputRow> rows) {
+            FastSimulator check = new FastSimulator(new Movement189(world));
+            check.restoreCheckpoint(start);
+            for (InputRow r : rows) {
+                check.applyInput(r);
+                check.tick();
+            }
+            return goal.reached(RouteProbe.read(check));
+        }
+    }
+
+    static final class Result {
+        boolean found;
+        int ticks = -1;
+        double first = Double.NaN;
+        double best = Double.NaN;
+        double total;
+        boolean valid;
+        String note = "";
+    }
+
+    interface Strategy {
+        Result run(Problem p, long budgetNanos) throws Exception;
+    }
+
+    @Test
+    public void bench() throws Exception {
+        String tasPath = System.getProperty("pkc.probe.tas");
+        Assume.assumeTrue(tasPath != null && System.getProperty("pkc.suite.segments") != null);
+        SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(tasPath)), StandardCharsets.UTF_8));
+        String worldPath = System.getProperty("pkc.probe.world");
+        FastWorld base = worldPath == null || worldPath.isEmpty() ? null : FastParityRun.loadWorld(Paths.get(worldPath));
+        List<FastParityRun.OverrideRow> overrides = FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides"));
+        List<String> lines = Files.readAllLines(Paths.get(System.getProperty("pkc.suite.segments")), StandardCharsets.UTF_8);
+        long budget = (long) (Double.parseDouble(System.getProperty("pkc.suite.seconds", "60")) * 1e9);
+        int threads = Integer.getInteger("pkc.probe.threads", Runtime.getRuntime().availableProcessors() - 1);
+        String only = System.getProperty("pkc.suite.only", "");
+        java.util.Map<String, FastWorld> worlds = new java.util.HashMap<String, FastWorld>();
+        for (String variant : System.getProperty("pkc.suite.variants", "baseline").split(",")) {
+            String name = variant.trim();
+            Strategy strategy = strategy(name);
+            System.out.println("VARIANT " + name + " budget " + budget / 1e9 + " s cfg " + System.getProperty("pkc.suite.cfg", "")
+                    + " costs " + System.getProperty("pkc.suite.costs", "default"));
+            System.out.println(String.format(Locale.ROOT, "%-7s %6s %6s %5s %7s %7s %7s %s", "seg", "target", "ticks", "gap", "first", "best", "total", "note"));
+            int found = 0;
+            int gapSum = 0;
+            int gapCount = 0;
+            List<Double> times = new ArrayList<Double>();
+            for (String line : lines) {
+                if (line.trim().isEmpty()) continue;
+                String[] f = line.trim().split("\\s+");
+                if (!only.isEmpty() && !Arrays.asList(only.split(",")).contains(f[0])) continue;
+                Problem p;
+                if (f.length >= 11) {
+                    SaveFile own = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(f[8])), StandardCharsets.UTF_8));
+                    FastWorld w = worlds.get(f[9]);
+                    if (w == null) {
+                        w = FastParityRun.loadWorld(Paths.get(f[9]));
+                        worlds.put(f[9], w);
+                    }
+                    p = problem(own, w, new ArrayList<FastParityRun.OverrideRow>(), f, threads);
+                    if (p.target < 0) p.target = Integer.parseInt(f[10]);
+                } else {
+                    p = problem(tas, base, overrides, f, threads);
+                }
+                if (Boolean.getBoolean("pkc.suite.diagStart")) {
+                    RouteProbe q = RouteProbe.read(p.sim);
+                    System.out.println(p.label + " start " + q.position + " field " + p.field.distance(q) + " maxFinite " + p.field.maxFinite());
+                    for (double dx = -1.5; dx <= 1.51; dx += 0.5) {
+                        StringBuilder sb = new StringBuilder();
+                        for (double dz = -0.5; dz <= 2.51; dz += 0.5) {
+                            RouteProbe r2 = new RouteProbe(new Vec3dCore(q.position.x + dx, 7.0, q.position.z + dz), q.velocity, false, false, false, false, q.medium, 0f);
+                            sb.append(String.format(Locale.ROOT, " %6.1f", p.field.distance(r2)));
+                        }
+                        System.out.println(String.format(Locale.ROOT, "dx %+.1f:", dx) + sb);
+                    }
+                    continue;
+                }
+                if (Boolean.getBoolean("pkc.suite.diag")) {
+                    StringBuilder sb = new StringBuilder(p.label + " field along reference:");
+                    p.sim.restoreCheckpoint(p.start);
+                    for (int i = 0; i < p.target; i++) {
+                        RouteProbe q = RouteProbe.read(p.sim);
+                        double v = p.field.distance(q);
+                        sb.append(String.format(Locale.ROOT, " %.1f", v));
+                        if (Boolean.getBoolean("pkc.suite.diagPos")) sb.append(String.format(Locale.ROOT, "@%d(%.3f,%.3f,%.3f,%s)", i, q.position.x, q.position.y, q.position.z, q.onGround ? "g" : "a"));
+                        p.sim.applyInput(p.reference.get(i));
+                        p.sim.tick();
+                    }
+                    p.sim.restoreCheckpoint(p.start);
+                    System.out.println(sb);
+                    continue;
+                }
+                Result r = strategy.run(p, budget);
+                if (r.found) {
+                    found++;
+                    gapSum += r.ticks - p.target;
+                    gapCount++;
+                }
+                times.add(r.total);
+                System.out.println(String.format(Locale.ROOT, "%-7s %6d %6s %5s %7.1f %7.1f %7.1f %s%s", p.label, p.target,
+                        r.found ? String.valueOf(r.ticks) : "-", r.found ? String.valueOf(r.ticks - p.target) : "-",
+                        r.first, r.best, r.total, r.found && !r.valid ? "INVALID " : "", r.note));
+            }
+            double[] t = new double[times.size()];
+            for (int i = 0; i < t.length; i++) t[i] = times.get(i);
+            Arrays.sort(t);
+            System.out.println(String.format(Locale.ROOT, "SUMMARY %s found %d/%d gap %d median %.1f s", name, found, t.length,
+                    gapSum, t.length == 0 ? 0.0 : t[t.length / 2]));
+        }
+    }
+
+    static Problem problem(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads)
+            throws Exception {
+        Problem p = new Problem();
+        p.label = f[0];
+        int tick = Integer.parseInt(f[1]);
+        int skip = Integer.parseInt(f[2]);
+        double gx0 = Double.parseDouble(f[3]);
+        double gx1 = Double.parseDouble(f[4]);
+        double gz0 = Double.parseDouble(f[5]);
+        double gz1 = Double.parseDouble(f[6]);
+        double gy = Double.parseDouble(f[7]);
+        final FastWorld world = base.copy();
+        FastParityRun.applyOverrides(world, overrides, tick);
+        p.world = world;
+        p.threads = threads;
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        SaveFile.DebugTick d = tas.debug.get(tick - 1);
+        sim.setStartPosition(new Vec3dCore(d.pos[0], d.pos[1], d.pos[2]));
+        sim.setStartVelocity(new Vec3dCore(d.vel[0], d.vel[1], d.vel[2]));
+        sim.setStartYaw(d.yaw);
+        sim.resetToStart();
+        FastPlayer fp = sim.player();
+        fp.onGround = d.onGround;
+        fp.sprinting = d.sprinting;
+        fp.collidedHorizontally = d.wallCollision;
+        fp.jumpMovementFactor = d.sprinting ? 0.026F : 0.02F;
+        List<InputRow> reference = new ArrayList<InputRow>();
+        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + 160); i++) reference.add(row(tas.rows.get(i)));
+        for (int i = 0; i < skip; i++) {
+            sim.applyInput(reference.get(0));
+            sim.tick();
+            reference.remove(0);
+        }
+        List<Constraint> cs = new ArrayList<Constraint>();
+        cs.add(Constraint.range(Constraint.Field.X, gx0, gx1, true, true));
+        cs.add(Constraint.range(Constraint.Field.Z, gz0, gz1, true, true));
+        cs.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, gy));
+        p.goal = new ConstraintGoal(cs, gy);
+        p.sim = sim;
+        p.start = sim.saveCheckpoint();
+        p.startRow = tick - 1 + skip;
+        p.reference = reference;
+        p.grid = grid(world);
+        DistanceField.Costs costs = new DistanceField.Costs();
+        String cs2 = System.getProperty("pkc.suite.costs", "");
+        if (!cs2.isEmpty()) {
+            String[] k = cs2.split(",");
+            costs.walk = Double.parseDouble(k[0]);
+            costs.swim = Double.parseDouble(k[1]);
+            costs.climb = Double.parseDouble(k[2]);
+            costs.jump = Double.parseDouble(k[3]);
+            costs.fall = Double.parseDouble(k[4]);
+        }
+        p.field = DistanceField.build(p.grid, sim.getCurrentPosition(), p.goal.region(), 16, 24, costs);
+        p.target = -1;
+        for (int i = 0; i < reference.size(); i++) {
+            sim.applyInput(reference.get(i));
+            sim.tick();
+            if (p.goal.reached(RouteProbe.read(sim))) {
+                p.target = i + 1;
+                break;
+            }
+        }
+        sim.restoreCheckpoint(p.start);
+        return p;
+    }
+
+    static BlockGrid grid(final FastWorld world) {
+        return new BlockGrid() {
+            @Override
+            public Kind kind(int x, int y, int z) {
+                BlockKind k = world.at(x, y, z);
+                if (k.has(BlockKind.LADDER)) return Kind.CLIMB;
+                if (k.has(BlockKind.LAVA)) return Kind.SOLID;
+                List<AABB> b = boxes(x, y, z);
+                if (!b.isEmpty()) return BlockGrid.classify(b, x, y, z);
+                if (k.has(BlockKind.WATER)) return Kind.WATER;
+                return Kind.OPEN;
+            }
+
+            @Override
+            public List<AABB> boxes(int x, int y, int z) {
+                BlockKind k = world.at(x, y, z);
+                List<AABB> out = new ArrayList<AABB>();
+                for (int i = 0; i < k.boxCount; i++) {
+                    out.add(new AABB(new Vec3dCore(x + k.boxes[i * 6], y + k.boxes[i * 6 + 1], z + k.boxes[i * 6 + 2]),
+                            new Vec3dCore(x + k.boxes[i * 6 + 3], y + k.boxes[i * 6 + 4], z + k.boxes[i * 6 + 5])));
+                }
+                return out;
+            }
+        };
+    }
+
+    static RouteSearchConfig baseConfig(Problem p) {
+        RouteSearchConfig c = new RouteSearchConfig();
+        c.maxTicks = 200;
+        c.beamWidth = Integer.getInteger("pkc.suite.beam", 3000);
+        c.holdTicks = new int[]{4, 8};
+        c.groupMargin = 15;
+        c.field = p.field;
+        RouteOfflineProbe.applyCfg(c, System.getProperty("pkc.suite.cfg", ""));
+        return c;
+    }
+
+    static Strategy strategy(String name) {
+        if (name.equals("beam")) return (p, budget) -> firstFind(p, budget, false, 0L);
+        if (name.equals("baseline")) return (p, budget) -> firstFind(p, budget, true, (long) 30e9);
+        if (name.equals("longshorten")) return (p, budget) -> firstFind(p, budget, true, budget);
+        if (name.equals("window")) return (p, budget) -> withWindows(p, budget, 0L);
+        if (name.equals("portfolio")) return (p, budget) -> portfolio(p, budget);
+        if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
+        throw new IllegalArgumentException("unknown strategy " + name);
+    }
+
+    static Result firstFind(final Problem p, long budget, boolean archive, long shortenCap) {
+        Result r = new Result();
+        long t0 = System.nanoTime();
+        long end = t0 + budget;
+        RouteSearchConfig c = baseConfig(p);
+        RouteSearch s = p.search(p.start, p.startRow, c);
+        RouteSearch.Status st = run(s, end);
+        if (st == RouteSearch.Status.EXHAUSTED && archive) {
+            RouteSearchConfig a = baseConfig(p);
+            a.archive = true;
+            a.archiveMaxEntries = 4_000_000;
+            s = p.search(p.start, p.startRow, a);
+            st = run(s, end);
+            r.note = "archive ";
+        }
+        if (st != RouteSearch.Status.FOUND) {
+            r.total = (System.nanoTime() - t0) / 1e9;
+            r.note += st.name();
+            return r;
+        }
+        List<InputRow> rows = s.rows();
+        r.found = true;
+        r.first = (System.nanoTime() - t0) / 1e9;
+        r.best = r.first;
+        int firstTicks = rows.size();
+        long left = end - System.nanoTime();
+        if (shortenCap > 0 && left > 0) {
+            RouteShortener sh = shortener(p);
+            long s0 = System.nanoTime();
+            rows = sh.shorten(rows, Math.min(left, shortenCap));
+            if (sh.improvements() > 0) r.best = (s0 - t0 + sh.lastImprovedNanos()) / 1e9;
+            r.note += "from " + firstTicks;
+        }
+        r.ticks = rows.size();
+        r.valid = p.replays(rows);
+        r.total = (System.nanoTime() - t0) / 1e9;
+        lastRows = rows;
+        return r;
+    }
+
+    static Result withWindows(final Problem p, long budget, long shortenCap) {
+        long t0 = System.nanoTime();
+        Result r = firstFind(p, Math.max(1L, budget / 2), true, shortenCap);
+        if (!r.found) return r;
+        List<InputRow> rows = lastRows;
+        long left = t0 + budget - System.nanoTime();
+        if (left > 0) {
+            final boolean useField = Boolean.parseBoolean(System.getProperty("pkc.suite.windowField", "false"));
+            RouteWindows w = new RouteWindows(new RouteWindows.Env() {
+                @Override
+                public Simulator newSim() {
+                    return new FastSimulator(new Movement189(p.world));
+                }
+
+                @Override
+                public DistanceField field(AABB region, Vec3dCore from) {
+                    return useField ? DistanceField.build(p.grid, from, region, 16, 24, new DistanceField.Costs()) : null;
+                }
+            }, p.sim, p.start, p.startRow, new InputRow(), p.goal, null, () -> baseConfig(p), p.threads);
+            String l = System.getProperty("pkc.suite.windowLengths", "");
+            if (!l.isEmpty()) {
+                String[] k = l.split(":");
+                int[] v = new int[k.length];
+                for (int i = 0; i < k.length; i++) v[i] = Integer.parseInt(k[i]);
+                w.lengths(v);
+            }
+            w.beam(Integer.getInteger("pkc.suite.windowBeam", 600));
+            w.stride(Integer.getInteger("pkc.suite.windowStride", 2));
+            w.slack(Integer.getInteger("pkc.suite.windowSlack", 1));
+            String tol = System.getProperty("pkc.suite.windowTol", "");
+            if (!tol.isEmpty()) {
+                String[] k = tol.split(":");
+                w.tolerance(Double.parseDouble(k[0]), Double.parseDouble(k[1]), Double.parseDouble(k[2]));
+            }
+            long w0 = System.nanoTime();
+            int before = rows.size();
+            rows = w.improve(rows, left);
+            if (w.improvements() > 0) r.best = (w0 - t0 + w.lastImprovedNanos()) / 1e9;
+            r.note += " win " + before + "->" + rows.size() + " (" + w.reached() + "/" + w.searches() + ")";
+            if (Boolean.getBoolean("pkc.suite.history")) for (String h : w.history()) System.out.println("  " + h);
+        }
+        r.ticks = rows.size();
+        r.valid = p.replays(rows);
+        r.total = (System.nanoTime() - t0) / 1e9;
+        return r;
+    }
+
+    static List<InputRow> lastRows;
+
+    static Result portfolio(final Problem p, long budget) {
+        Result r = new Result();
+        long t0 = System.nanoTime();
+        long end = t0 + budget;
+        String[] configs = System.getProperty("pkc.suite.portfolio", "").split("\\|", -1);
+        long slice = (long) (Double.parseDouble(System.getProperty("pkc.suite.slice", "20")) * 1e9);
+        List<InputRow> best = null;
+        String bestCfg = null;
+        StringBuilder note = new StringBuilder();
+        for (String cfg : configs) {
+            if (System.nanoTime() >= end) break;
+            RouteSearchConfig c = baseConfig(p);
+            RouteOfflineProbe.applyCfg(c, cfg);
+            if (best != null) c.maxTicks = best.size() - 1;
+            RouteSearch s = p.search(p.start, p.startRow, c);
+            RouteSearch.Status st = run(s, Math.min(end, System.nanoTime() + slice));
+            note.append(st == RouteSearch.Status.FOUND ? String.valueOf(s.rows().size()) : "-").append(' ');
+            if (st == RouteSearch.Status.FOUND && (best == null || s.rows().size() < best.size())) {
+                best = s.rows();
+                bestCfg = cfg;
+                if (Double.isNaN(r.first)) r.first = (System.nanoTime() - t0) / 1e9;
+                r.best = (System.nanoTime() - t0) / 1e9;
+            }
+        }
+        r.note = note.toString();
+        if (best == null) {
+            r.total = (System.nanoTime() - t0) / 1e9;
+            return r;
+        }
+        r.found = true;
+        long left = end - System.nanoTime();
+        long cap = (long) (Double.parseDouble(System.getProperty("pkc.suite.shorten", "30")) * 1e9);
+        if (left > 0 && cap > 0) {
+            final String winner = bestCfg;
+            final Supplier<RouteSearchConfig> base = () -> {
+                RouteSearchConfig c = baseConfig(p);
+                RouteOfflineProbe.applyCfg(c, winner);
+                c.spreadCell = 0.25;
+                return c;
+            };
+            RouteShortener sh = new RouteShortener(p.sim, p.start, p.startRow, null, base, p::search).variant(c -> {
+            });
+            long s0 = System.nanoTime();
+            int before = best.size();
+            best = sh.shorten(best, Math.min(left, cap));
+            if (sh.improvements() > 0) r.best = (s0 - t0 + sh.lastImprovedNanos()) / 1e9;
+            r.note += "sh " + before + "->" + best.size();
+        }
+        r.ticks = best.size();
+        r.valid = p.replays(best);
+        r.total = (System.nanoTime() - t0) / 1e9;
+        return r;
+    }
+
+    static RouteShortener shortener(final Problem p) {
+        final Supplier<RouteSearchConfig> base = () -> {
+            RouteSearchConfig c = baseConfig(p);
+            c.spreadCell = 0.25;
+            return c;
+        };
+        return new RouteShortener(p.sim, p.start, p.startRow, null, base, p::search).variant(c -> {
+        });
+    }
+
+    static RouteSearch.Status run(RouteSearch s, long end) {
+        RouteSearch.Status st = s.run(Math.max(1L, end - System.nanoTime()));
+        if (st == RouteSearch.Status.RUNNING) {
+            s.cancel();
+            s.run(1_000_000L);
+            return RouteSearch.Status.RUNNING;
+        }
+        return st;
+    }
+
+    private static InputRow row(SaveFile.Row r) {
+        InputRow out = new InputRow();
+        if (r.keys != null) {
+            for (String k : r.keys) out.setKeyActive(InputRow.Key.valueOf(k), true);
+        }
+        if (r.yaw != null) {
+            out.setYaw(r.yaw);
+            out.setYawLocked(r.yawLocked);
+        }
+        return out;
+    }
+}

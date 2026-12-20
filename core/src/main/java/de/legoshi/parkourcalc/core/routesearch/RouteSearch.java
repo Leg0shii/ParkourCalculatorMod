@@ -618,6 +618,7 @@ public final class RouteSearch {
             n.chosen = true;
             chosen.add(n);
         }
+        if (config.phaseShare > 0.0) phaseQuota(sorted, chosen);
         double bestScore = candidates.isEmpty() ? 0.0 : candidates.get(0).score;
         List<List<Node>> near = new ArrayList<List<Node>>();
         List<List<Node>> far = new ArrayList<List<Node>>();
@@ -696,6 +697,40 @@ public final class RouteSearch {
         List<List<Node>> out = new ArrayList<List<Node>>(rank.length);
         for (Integer r : rank) out.add(groups.get(r));
         return out;
+    }
+
+    private void phaseQuota(Node[] sorted, List<Node> chosen) {
+        int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.phaseShare));
+        java.util.LinkedHashMap<Long, List<Node>> buckets = new java.util.LinkedHashMap<Long, List<Node>>();
+        for (Node n : sorted) {
+            if (n.chosen) continue;
+            long key = phaseKey(n.probe);
+            List<Node> b = buckets.get(key);
+            if (b == null) {
+                b = new ArrayList<Node>();
+                buckets.put(key, b);
+            }
+            if (b.size() < config.phaseDepth) b.add(n);
+        }
+        List<List<Node>> groups = new ArrayList<List<Node>>(buckets.values());
+        for (int round = 0; chosen.size() < limit; round++) {
+            boolean any = false;
+            for (List<Node> g : groups) {
+                if (round >= g.size()) continue;
+                any = true;
+                if (chosen.size() >= limit) break;
+                Node n = g.get(round);
+                n.chosen = true;
+                chosen.add(n);
+            }
+            if (!any) break;
+        }
+    }
+
+    private long phaseKey(RouteProbe p) {
+        long y = (long) Math.floor(p.position.y / config.phaseHeight) & 0xFFFFL;
+        long vy = (long) Math.floor(p.velocity.y / config.phaseVelocity) & 0xFFL;
+        return (y << 16) | (vy << 4) | ((long) p.medium.ordinal() << 1) | (p.onGround ? 1L : 0L);
     }
 
     private boolean laterEmpty() {
@@ -1118,7 +1153,17 @@ public final class RouteSearch {
         double v = field.distance(p);
         if (Double.isNaN(v)) return straight + field.maxFinite();
         if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;
-        return Math.max(v, straight);
+        double score = Math.max(v, straight);
+        if (config.momentumWeight > 0.0) {
+            double[] w = field.waypoint(p);
+            if (w != null) {
+                double dx = w[0] - p.position.x;
+                double dz = w[1] - p.position.z;
+                double len = Math.sqrt(dx * dx + dz * dz);
+                if (len > 1.0e-6) score -= config.momentumWeight * (p.velocity.x * dx + p.velocity.z * dz) / len;
+            }
+        }
+        return score;
     }
 
     double lowerBound(RouteProbe p) {

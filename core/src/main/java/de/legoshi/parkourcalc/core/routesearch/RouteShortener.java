@@ -32,6 +32,7 @@ public final class RouteShortener {
     private long elapsedNanos;
     private int runs;
     private int improvements;
+    private long lastImprovedNanos;
     private final List<String> history = new ArrayList<String>();
     private final List<Consumer<RouteSearchConfig>> suffixTweaks = new ArrayList<Consumer<RouteSearchConfig>>();
 
@@ -90,6 +91,10 @@ public final class RouteShortener {
         return this;
     }
 
+    public long lastImprovedNanos() {
+        return lastImprovedNanos;
+    }
+
     public int improvements() {
         return improvements;
     }
@@ -109,6 +114,7 @@ public final class RouteShortener {
             if (r != null && r.size() < best.size()) {
                 best = r;
                 improvements++;
+                lastImprovedNanos = System.nanoTime() - t0;
                 history.add(String.format(java.util.Locale.ROOT, "variant %d -> %d at %.1f s", index, best.size(), (System.nanoTime() - t0) / 1e9));
             }
         }
@@ -128,6 +134,7 @@ public final class RouteShortener {
                     joined.addAll(r);
                     best = joined;
                     improvements++;
+                    lastImprovedNanos = System.nanoTime() - t0;
                     history.add(String.format(java.util.Locale.ROOT, "suffix from %d -> %d at %.1f s", k, best.size(), (System.nanoTime() - t0) / 1e9));
                     again = true;
                     break;

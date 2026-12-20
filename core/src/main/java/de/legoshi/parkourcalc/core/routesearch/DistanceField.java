@@ -448,6 +448,9 @@ public final class DistanceField {
         int b = supported(x, y, z) || onGround ? GROUNDED : AIRBORNE;
         int s = index(x, y, z) * STATES + b;
         if (b != GROUNDED && Float.isInfinite(dist[s]) && supported(x, y, z)) s = index(x, y, z) * STATES + GROUNDED;
+        for (int k = WALKED_OFF; k >= CLIMBED_OUT && b == GROUNDED && Float.isInfinite(dist[s]) && !supported(x, y, z); k--) {
+            s = index(x, y, z) * STATES + k;
+        }
         return Float.isInfinite(dist[s]) ? UNREACHABLE : s;
     }
 
