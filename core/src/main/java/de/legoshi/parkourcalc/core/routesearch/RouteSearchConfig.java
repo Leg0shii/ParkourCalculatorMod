@@ -29,6 +29,7 @@ public final class RouteSearchConfig {
     public int[] holdTicks = {};
     public int ladderApproachTicks = 24;
     public int[] ladderClimbTicks = {0, 4};
+    public double[] ladderCounterDrift = {0.5, 1.0, 2.0};
     public float[] holdTurns = {0f, RouteAction.FACE_GOAL};
     public List<InputRow> reference = Collections.emptyList();
     public DistanceField field;

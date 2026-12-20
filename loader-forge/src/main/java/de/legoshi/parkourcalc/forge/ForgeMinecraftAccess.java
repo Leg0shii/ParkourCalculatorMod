@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.forge;
 
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.forge.core.lwjgl2.Lwjgl2InputState;
 import de.legoshi.parkourcalc.forge.sim.ForgeSimulator;
@@ -103,6 +105,16 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
         //?} else {
         /*IBlockState state = world.getBlockState(pos);
         return state.getBlock().getCollisionBoundingBox(world, pos, state) != null;
+        *///?}
+    }
+
+    @Override
+    public FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+            List<BlockPatch> patches) {
+        //? if >=1.12 {
+        return null;
+        //?} else {
+        /*return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
         *///?}
     }
 

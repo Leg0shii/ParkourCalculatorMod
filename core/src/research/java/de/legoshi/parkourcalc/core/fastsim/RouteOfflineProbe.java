@@ -1,0 +1,162 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
+import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.DistanceField;
+import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.save.SaveFile;
+import de.legoshi.parkourcalc.core.save.SaveIO;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Assume;
+import org.junit.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+public class RouteOfflineProbe {
+
+    @Test
+    public void probe() throws Exception {
+        String tasPath = System.getProperty("pkc.probe.tas");
+        Assume.assumeTrue(tasPath != null);
+        SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(tasPath)), StandardCharsets.UTF_8));
+        final FastWorld world = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
+        int tick = Integer.getInteger("pkc.probe.tick");
+        int skip = Integer.getInteger("pkc.probe.skip", 0);
+        FastParityRun.applyOverrides(world, FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides")), tick);
+        String[] g = System.getProperty("pkc.probe.goal").split(",");
+        double gx0 = Double.parseDouble(g[0]), gx1 = Double.parseDouble(g[1]);
+        double gz0 = Double.parseDouble(g[2]), gz1 = Double.parseDouble(g[3]), gy = Double.parseDouble(g[4]);
+        Movement189 model = new Movement189(world);
+        FastSimulator sim = new FastSimulator(model);
+        SaveFile.DebugTick d = tas.debug.get(tick - 1);
+        sim.setStartPosition(new Vec3dCore(d.pos[0], d.pos[1], d.pos[2]));
+        sim.setStartVelocity(new Vec3dCore(d.vel[0], d.vel[1], d.vel[2]));
+        sim.setStartYaw(d.yaw);
+        sim.resetToStart();
+        FastPlayer p = sim.player();
+        p.onGround = d.onGround;
+        p.sprinting = d.sprinting;
+        p.collidedHorizontally = d.wallCollision;
+        p.jumpMovementFactor = d.sprinting ? 0.026F : 0.02F;
+        List<InputRow> reference = new ArrayList<InputRow>();
+        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + 120); i++) reference.add(row(tas.rows.get(i)));
+        for (int i = 0; i < skip; i++) {
+            sim.applyInput(reference.get(0));
+            sim.tick();
+            reference.remove(0);
+        }
+        List<Constraint> cs = new ArrayList<Constraint>();
+        cs.add(Constraint.range(Constraint.Field.X, gx0, gx1, true, true));
+        cs.add(Constraint.range(Constraint.Field.Z, gz0, gz1, true, true));
+        cs.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, gy));
+        ConstraintGoal goal = new ConstraintGoal(cs, gy);
+        Vec3dCore start = sim.getCurrentPosition();
+        BlockGrid grid = new BlockGrid() {
+            @Override
+            public Kind kind(int x, int y, int z) {
+                BlockKind k = world.at(x, y, z);
+                if (k.has(BlockKind.LADDER)) return Kind.CLIMB;
+                if (k.has(BlockKind.LAVA)) return Kind.SOLID;
+                List<AABB> b = boxes(x, y, z);
+                if (!b.isEmpty()) return BlockGrid.classify(b, x, y, z);
+                if (k.has(BlockKind.WATER)) return Kind.WATER;
+                return Kind.OPEN;
+            }
+
+            @Override
+            public List<AABB> boxes(int x, int y, int z) {
+                BlockKind k = world.at(x, y, z);
+                List<AABB> out = new ArrayList<AABB>();
+                for (int i = 0; i < k.boxCount; i++) {
+                    out.add(new AABB(new Vec3dCore(x + k.boxes[i * 6], y + k.boxes[i * 6 + 1], z + k.boxes[i * 6 + 2]),
+                            new Vec3dCore(x + k.boxes[i * 6 + 3], y + k.boxes[i * 6 + 4], z + k.boxes[i * 6 + 5])));
+                }
+                return out;
+            }
+        };
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.maxTicks = 200;
+        config.beamWidth = Integer.getInteger("pkc.probe.beam", 2000);
+        config.holdTicks = new int[]{4, 8};
+        config.groupMargin = 15;
+        config.reference = reference;
+        String cfg = System.getProperty("pkc.probe.cfg", "");
+        for (String kv : cfg.split(";")) {
+            if (kv.trim().isEmpty()) continue;
+            String[] p2 = kv.split("=");
+            java.lang.reflect.Field f = RouteSearchConfig.class.getField(p2[0].trim());
+            if (f.getType() == double.class) f.setDouble(config, Double.parseDouble(p2[1]));
+            else if (f.getType() == int.class) f.setInt(config, Integer.parseInt(p2[1]));
+            else if (f.getType() == boolean.class) f.setBoolean(config, Boolean.parseBoolean(p2[1]));
+            else if (f.getType() == float[].class) {
+                String[] parts = p2[1].isEmpty() ? new String[0] : p2[1].split(",");
+                float[] arr = new float[parts.length];
+                for (int i = 0; i < arr.length; i++) arr[i] = Float.parseFloat(parts[i]);
+                f.set(config, arr);
+            } else if (f.getType() == int[].class) {
+                String[] parts = p2[1].isEmpty() ? new String[0] : p2[1].split(",");
+                int[] arr = new int[parts.length];
+                for (int i = 0; i < arr.length; i++) arr[i] = Integer.parseInt(parts[i]);
+                f.set(config, arr);
+            }
+            System.out.println("cfg " + p2[0] + "=" + p2[1]);
+        }
+        config.field = DistanceField.build(grid, start, goal.region(), 16, 24, new DistanceField.Costs());
+        RouteSearch search = new RouteSearch(sim, sim.saveCheckpoint(), tick - 1 + skip, new InputRow(), goal, config, null);
+        System.out.println("reference goal tick " + search.referenceGoalTick() + " of " + search.referenceProbes().size());
+        int inspect = Integer.getInteger("pkc.probe.inspect", -1);
+        if (inspect > 0) {
+            while (search.depth() < inspect && search.status() == RouteSearch.Status.RUNNING) search.step(1_000_000L);
+            RouteProbe ref = search.referenceProbes().get(inspect - 1);
+            System.out.println(String.format(Locale.ROOT, "REF depth %d pos %.4f %.4f %.4f v %.4f %.4f %.4f yaw %.2f g%s s%s sn%s w%s %s",
+                    inspect, ref.position.x, ref.position.y, ref.position.z, ref.velocity.x, ref.velocity.y, ref.velocity.z,
+                    ref.yaw, ref.onGround, ref.sprinting, ref.sneaking, ref.wallCollision, ref.medium));
+            for (RouteProbe q : search.layerProbes()) {
+                double dd = Math.max(Math.abs(q.position.x - ref.position.x), Math.max(Math.abs(q.position.y - ref.position.y), Math.abs(q.position.z - ref.position.z)));
+                if (dd > 0.03) continue;
+                System.out.println(String.format(Locale.ROOT, "  kept pos %.4f %.4f %.4f v %.4f %.4f %.4f yaw %.2f g%s s%s sn%s w%s %s",
+                        q.position.x, q.position.y, q.position.z, q.velocity.x, q.velocity.y, q.velocity.z, q.yaw,
+                        q.onGround, q.sprinting, q.sneaking, q.wallCollision, q.medium));
+            }
+            for (int k = 0; k < 14; k++) {
+                RouteProbe r = search.referenceProbes().get(k);
+                System.out.println(String.format(Locale.ROOT, "ref %d pos %.4f %.4f %.4f v %.4f %.4f %.4f yaw %.2f w%s", k + 1,
+                        r.position.x, r.position.y, r.position.z, r.velocity.x, r.velocity.y, r.velocity.z, r.yaw, r.wallCollision));
+            }
+            return;
+        }
+        long t0 = System.nanoTime();
+        RouteSearch.Status st = search.run(Long.getLong("pkc.probe.seconds", 30L) * 1_000_000_000L);
+        System.out.println(String.format(Locale.ROOT, "status %s ticks %d depth %d expanded %d in %.1f s, %.0f steps/s",
+                st, search.rows().size(), search.depth(), search.expanded(), (System.nanoTime() - t0) / 1e9,
+                search.simTicks() / ((System.nanoTime() - t0) / 1e9)));
+        for (RouteSearch.ReferenceSample r : search.referenceSamples()) {
+            if (r.depth > 40) break;
+            System.out.println(String.format(Locale.ROOT, "ref depth=%d pos=%.3f %.3f %.3f %s rank=%d/%d nearest=%.3f", r.depth,
+                    r.reference.position.x, r.reference.position.y, r.reference.position.z,
+                    r.reference.medium, r.rank, r.candidates, r.nearestKept));
+        }
+    }
+
+    private static InputRow row(SaveFile.Row r) {
+        InputRow out = new InputRow();
+        if (r.keys != null) {
+            for (String k : r.keys) out.setKeyActive(InputRow.Key.valueOf(k), true);
+        }
+        if (r.yaw != null) {
+            out.setYaw(r.yaw);
+            out.setYawLocked(r.yawLocked);
+        }
+        return out;
+    }
+}

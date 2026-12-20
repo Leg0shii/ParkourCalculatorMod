@@ -1,0 +1,182 @@
+package de.legoshi.parkourcalc.core;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
+import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
+import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.StartResumeState;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+final class FastRoute {
+
+    static final int MARGIN = 24;
+    static final int ABOVE = 16;
+    static final int BELOW = 24;
+    private static final double PART = 1.0e-9;
+
+    final FastSimulator sim;
+    final FastWorld world;
+    Checkpoint start;
+    long snapshotNanos;
+    private final List<List<BlockPatch>> lists = new ArrayList<List<BlockPatch>>();
+    private final List<FastWorld> overlays = new ArrayList<FastWorld>();
+    private final Map<List<BlockPatch>, FastWorld> byIdentity = new IdentityHashMap<List<BlockPatch>, FastWorld>();
+    private FastWorld applied;
+
+    private FastRoute(FastWorld world) {
+        this.world = world;
+        this.sim = new FastSimulator(new Movement189(world));
+    }
+
+    static FastRoute build(MinecraftAccess mc, Simulator real, Checkpoint cp, AABB goal, RouteSearch.Patches patches,
+                           int startRow, int rows) {
+        long begin = System.nanoTime();
+        real.restoreCheckpoint(cp);
+        Vec3dCore pos = real.getCurrentPosition();
+        Vec3dCore vel = real.getCurrentVelocity();
+        float yaw = real.getCurrentYaw();
+        StartResumeState resume = real.describeCheckpoint(cp);
+        int x0 = (int) Math.floor(Math.min(pos.x, finite(goal.min.x, pos.x))) - MARGIN;
+        int x1 = (int) Math.floor(Math.max(pos.x, finite(goal.max.x, pos.x))) + MARGIN;
+        int y0 = (int) Math.floor(Math.min(pos.y, finite(goal.min.y, pos.y))) - BELOW;
+        int y1 = (int) Math.floor(Math.max(pos.y, finite(goal.max.y, pos.y))) + ABOVE;
+        int z0 = (int) Math.floor(Math.min(pos.z, finite(goal.min.z, pos.z))) - MARGIN;
+        int z1 = (int) Math.floor(Math.max(pos.z, finite(goal.max.z, pos.z))) + MARGIN;
+        FastWorld world = mc.snapshotFastWorld(x0, y0, z0, x1, y1, z1, patches.at(startRow));
+        if (world == null) return null;
+        FastRoute route = new FastRoute(world);
+        route.collectOverlays(mc, patches, startRow, rows);
+        FastSimulator sim = route.sim;
+        sim.setStartPosition(pos);
+        sim.setStartVelocity(vel);
+        sim.setStartYaw(yaw);
+        sim.resetToStart();
+        if (resume != null) resume(sim.player(), resume);
+        route.start = sim.saveCheckpoint();
+        route.snapshotNanos = System.nanoTime() - begin;
+        sim.setPatchHandler(route::apply);
+        return route;
+    }
+
+    private void collectOverlays(MinecraftAccess mc, RouteSearch.Patches patches, int startRow, int rows) {
+        List<List<BlockPatch>> distinct = new ArrayList<List<BlockPatch>>();
+        List<BlockPatch> last = null;
+        for (int r = startRow; r <= startRow + rows; r++) {
+            List<BlockPatch> l = patches.at(r);
+            if (l == last || l.isEmpty()) continue;
+            last = l;
+            if (!distinct.contains(l)) distinct.add(l);
+        }
+        if (distinct.size() < 2) return;
+        int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE;
+        int x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+        for (List<BlockPatch> l : distinct) {
+            for (BlockPatch p : l) {
+                x0 = Math.min(x0, p.x - 1);
+                y0 = Math.min(y0, p.y - 1);
+                z0 = Math.min(z0, p.z - 1);
+                x1 = Math.max(x1, p.x + 1);
+                y1 = Math.max(y1, p.y + 1);
+                z1 = Math.max(z1, p.z + 1);
+            }
+        }
+        for (List<BlockPatch> l : distinct) {
+            FastWorld o = mc.snapshotFastWorld(x0, y0, z0, x1, y1, z1, l);
+            if (o == null) return;
+            lists.add(l);
+            overlays.add(o);
+        }
+    }
+
+    private void apply(List<BlockPatch> patches) {
+        if (overlays.isEmpty() || patches == null || patches.isEmpty()) return;
+        FastWorld o = byIdentity.get(patches);
+        if (o == null) {
+            int i = lists.indexOf(patches);
+            if (i < 0) return;
+            o = overlays.get(i);
+            byIdentity.put(patches, o);
+        }
+        if (o == applied) return;
+        applied = o;
+        for (int y = o.minY(); y <= o.maxY(); y++) {
+            for (int z = o.minZ(); z <= o.maxZ(); z++) {
+                for (int x = o.minX(); x <= o.maxX(); x++) {
+                    world.set(x, y, z, o.at(x, y, z));
+                }
+            }
+        }
+    }
+
+    String verify(Simulator real, Checkpoint realStart, List<InputRow> rows, RouteSearch.Patches patches, int startRow,
+                  RouteGoal goal) {
+        real.restoreCheckpoint(realStart);
+        sim.restoreCheckpoint(start);
+        int parted = -1;
+        double gap = 0.0;
+        try {
+            for (int i = 0; i < rows.size(); i++) {
+                List<BlockPatch> p = patches.at(startRow + i);
+                real.setBlockPatches(p);
+                sim.setBlockPatches(p);
+                real.applyInput(rows.get(i));
+                sim.applyInput(rows.get(i));
+                real.tick();
+                sim.tick();
+                if (parted < 0) {
+                    Vec3dCore a = real.getCurrentPosition();
+                    Vec3dCore b = sim.getCurrentPosition();
+                    double d = Math.max(Math.abs(a.x - b.x), Math.max(Math.abs(a.y - b.y), Math.abs(a.z - b.z)));
+                    if (d > PART) {
+                        parted = i + 1;
+                        gap = d;
+                    }
+                }
+            }
+        } finally {
+            real.setBlockPatches(Collections.<BlockPatch>emptyList());
+            sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+        }
+        if (goal.reached(RouteProbe.read(real))) return null;
+        if (parted < 0) return "The game does not reach the End row on the found route";
+        return String.format(Locale.ROOT, "The found route parts from the game at tick %d (%.4f blocks)", parted, gap);
+    }
+
+    private static double finite(double v, double fallback) {
+        return Double.isInfinite(v) || Double.isNaN(v) ? fallback : v;
+    }
+
+    private static void resume(FastPlayer p, StartResumeState r) {
+        p.onGround = r.onGround;
+        p.collidedHorizontally = r.wallContact;
+        p.sprinting = r.sprinting;
+        p.jumpTicks = r.jumpCooldown;
+        p.inWeb = r.stuckMultiplier != null;
+        p.jumpMovementFactor = !Float.isNaN(r.airSprintFactor) ? r.airSprintFactor : (r.sprinting ? 0.026F : 0.02F);
+        boolean sneak = r.heldLastTick.contains(InputRow.Key.SNEAK);
+        float forward = (r.heldLastTick.contains(InputRow.Key.W) ? 1.0F : 0.0F)
+                - (r.heldLastTick.contains(InputRow.Key.S) ? 1.0F : 0.0F);
+        if (sneak) forward *= 0.3F;
+        p.sneaking = sneak;
+        p.prevSneak = sneak;
+        p.prevMoveForward = forward;
+        p.sprintToggleTimer = r.sprintWindow;
+        p.sprintingTicksLeft = r.sprintTicksLeft;
+    }
+}

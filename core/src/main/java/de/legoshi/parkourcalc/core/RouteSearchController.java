@@ -33,6 +33,8 @@ public final class RouteSearchController {
     private static final int FIELD_BELOW = 24;
     private static final long SLICE_NANOS = 40_000_000L;
     private static final int[] BEAMS = {300, 1500};
+    private static final int FAST_BEAM = 3000;
+    private static final int FAST_WIDER = 3;
     public static final int MAX_TICKS = 1000;
     private static final double HINT_SPAN = 16.0;
     private static final int HINT_DEPTH = 32;
@@ -67,6 +69,12 @@ public final class RouteSearchController {
     private List<InputRow> reference = Collections.emptyList();
     private RouteSearch lastSearch;
     private Consumer<RouteSearchConfig> tuning;
+    private boolean fastModel = true;
+    private int fastBeam = FAST_BEAM;
+    private FastRoute fast;
+    private RouteSearch.Patches searchPatches;
+    private Thread worker;
+    private volatile Throwable workerError;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
                                  MinecraftAccess mc, IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated,
@@ -173,7 +181,24 @@ public final class RouteSearchController {
     }
 
     int beamWidth() {
+        if (fast != null) return beamStage == 0 ? fastBeam : fastBeam * FAST_WIDER;
         return BEAMS[beamStage];
+    }
+
+    void setFastModel(boolean on) {
+        fastModel = on;
+    }
+
+    void setFastBeam(int beam) {
+        fastBeam = beam > 0 ? beam : FAST_BEAM;
+    }
+
+    boolean usesFastModel() {
+        return fast != null;
+    }
+
+    long fastSnapshotNanos() {
+        return fast == null ? 0L : fast.snapshotNanos;
     }
 
     public int foundTicks() {
@@ -215,6 +240,13 @@ public final class RouteSearchController {
         fieldNanos = System.nanoTime() - fieldStart;
         searchStart = cp;
         searchEnd = e;
+        searchPatches = patches();
+        fast = null;
+        if (fastModel) {
+            final RouteSearch.Patches p = searchPatches;
+            final AABB region = goal.region();
+            fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, e, MAX_TICKS));
+        }
         beamStage = 0;
         rowsSignature = inputData.rowSignatureHash();
         failure = null;
@@ -260,37 +292,67 @@ public final class RouteSearchController {
             search.cancel();
         }
         final RouteSearch s = search;
-        mc.runOnServerThread(() -> s.step(sliceNanos));
+        if (fast == null) {
+            mc.runOnServerThread(() -> s.step(sliceNanos));
+        } else if (worker != null && worker.isAlive()) {
+            progress(s);
+            return;
+        }
         settle();
     }
 
-    private void launch() {
-        final RouteSearchConfig config = new RouteSearchConfig();
-        config.maxTicks = MAX_TICKS;
-        config.beamWidth = BEAMS[beamStage];
-        config.reference = reference;
-        config.field = field;
-        if (tuning != null) tuning.accept(config);
-        final int index = searchEnd;
-        final InputRow template = inputData.get(Math.max(0, index - 1));
+    private RouteSearch.Patches patches() {
         final BlockOverrides overrides = inputData.getBlockOverrides();
-        final RouteSearch.Patches patches = new RouteSearch.Patches() {
+        return new RouteSearch.Patches() {
             @Override
             public List<BlockPatch> at(int row) {
                 return overrides == null || overrides.isEmpty() ? Collections.<BlockPatch>emptyList() : overrides.patchesAtRow(row);
             }
         };
-        final Checkpoint cp = searchStart;
+    }
+
+    private void launch() {
+        final RouteSearchConfig config = new RouteSearchConfig();
+        config.maxTicks = MAX_TICKS;
+        config.beamWidth = beamWidth();
+        config.reference = reference;
+        config.field = field;
+        if (tuning != null) tuning.accept(config);
+        final int index = searchEnd;
+        final InputRow template = inputData.get(Math.max(0, index - 1));
+        final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
+        if (fast != null) {
+            final RouteSearch s = new RouteSearch(fast.sim, fast.start, index, template, g, config, patches);
+            search = s;
+            lastSearch = s;
+            workerError = null;
+            worker = new Thread(() -> {
+                try {
+                    s.run(Long.MAX_VALUE / 4);
+                } catch (Throwable t) {
+                    workerError = t;
+                    s.cancel();
+                }
+            }, "pkc-route-search");
+            worker.setDaemon(true);
+            worker.start();
+            return;
+        }
+        final Checkpoint cp = searchStart;
         search = mc.runOnServerThread(() -> new RouteSearch(simulator, cp, index, template, g, config, patches));
         lastSearch = search;
     }
 
-    private void settle() {
-        RouteSearch s = search;
+    private void progress(RouteSearch s) {
         expanded = baseExpanded + s.expanded();
         elapsedNanos = baseElapsed + s.elapsedNanos();
         depth = s.depth();
+    }
+
+    private void settle() {
+        RouteSearch s = search;
+        progress(s);
         RouteSearch.Status st = s.status();
         if (st == RouteSearch.Status.RUNNING) return;
         if (st == RouteSearch.Status.EXHAUSTED && beamStage + 1 < BEAMS.length) {
@@ -301,8 +363,25 @@ public final class RouteSearchController {
             return;
         }
         search = null;
+        if (workerError != null) {
+            fail("Route search failed: " + workerError);
+            return;
+        }
         if (st == RouteSearch.Status.FOUND) {
-            insert(s.rows());
+            List<InputRow> rows = s.rows();
+            if (fast != null) {
+                final FastRoute f = fast;
+                final Checkpoint cp = searchStart;
+                final int index = searchEnd;
+                final RouteSearch.Patches p = searchPatches;
+                final ConstraintGoal g = goal;
+                String parted = mc.runOnServerThread(() -> f.verify(simulator, cp, rows, p, index, g));
+                if (parted != null) {
+                    fail(parted);
+                    return;
+                }
+            }
+            insert(rows);
             return;
         }
         if (st == RouteSearch.Status.CANCELLED) {

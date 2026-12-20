@@ -2,12 +2,14 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class FastSimulator implements Simulator {
 
@@ -17,6 +19,7 @@ public final class FastSimulator implements Simulator {
     private Vec3dCore startVelocity = Vec3dCore.ZERO;
     private float startYaw;
     private int keys;
+    private Consumer<List<BlockPatch>> patchHandler;
 
     public FastSimulator(FastMovement model) {
         this.model = model;
@@ -24,6 +27,15 @@ public final class FastSimulator implements Simulator {
 
     public FastPlayer player() {
         return player;
+    }
+
+    public void setPatchHandler(Consumer<List<BlockPatch>> handler) {
+        patchHandler = handler;
+    }
+
+    @Override
+    public void setBlockPatches(List<BlockPatch> patches) {
+        if (patchHandler != null) patchHandler.accept(patches);
     }
 
     @Override

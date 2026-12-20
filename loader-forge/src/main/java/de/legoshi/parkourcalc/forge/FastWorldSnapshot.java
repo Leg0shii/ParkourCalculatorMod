@@ -1,0 +1,92 @@
+package de.legoshi.parkourcalc.forge;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.forge.sim.BlockOverridePlacer;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockLiquid;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.server.integrated.IntegratedServer;
+//? if >=1.12 {
+import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.BlockPos;
+//?} else {
+/*import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.BlockPos;
+*///?}
+import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+
+import java.util.ArrayList;
+import java.util.List;
+
+final class FastWorldSnapshot {
+
+    private FastWorldSnapshot() {}
+
+    static FastWorld take(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<BlockPatch> patches) {
+        World world = simWorld();
+        if (world == null) return null;
+        Runnable restore = patches == null || patches.isEmpty() ? null : BlockOverridePlacer.place(world, patches);
+        try {
+            FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
+            List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    for (int x = minX; x <= maxX; x++) {
+                        BlockKind kind = kind(world, x, y, z, boxes);
+                        if (kind != null) out.set(x, y, z, kind);
+                    }
+                }
+            }
+            return out;
+        } finally {
+            if (restore != null) restore.run();
+        }
+    }
+
+    private static BlockKind kind(World world, int x, int y, int z, List<AxisAlignedBB> boxes) {
+        BlockPos pos = new BlockPos(x, y, z);
+        IBlockState state = world.getBlockState(pos);
+        Block block = state.getBlock();
+        String id = BlockOverridePlacer.describe(state);
+        if (id == null) return null;
+        String name = id.indexOf('[') < 0 ? id : id.substring(0, id.indexOf('['));
+        if (name.equals("minecraft:air")) return null;
+        boxes.clear();
+        AxisAlignedBB mask = new AxisAlignedBB(x - 1.0, y - 1.0, z - 1.0, x + 2.0, y + 2.0, z + 2.0);
+        //? if >=1.12 {
+        state.addCollisionBoxToList(world, pos, mask, boxes, null, false);
+        //?} else {
+        /*block.addCollisionBoxesToList(world, pos, state, mask, boxes, null);
+        *///?}
+        double[] rel = new double[boxes.size() * 6];
+        for (int i = 0; i < boxes.size(); i++) {
+            AxisAlignedBB bb = boxes.get(i);
+            rel[i * 6] = bb.minX - x;
+            rel[i * 6 + 1] = bb.minY - y;
+            rel[i * 6 + 2] = bb.minZ - z;
+            rel[i * 6 + 3] = bb.maxX - x;
+            rel[i * 6 + 4] = bb.maxY - y;
+            rel[i * 6 + 5] = bb.maxZ - z;
+        }
+        int meta = block instanceof BlockLiquid ? (Integer) state.getValue(BlockLiquid.LEVEL) : block.getMetaFromState(state);
+        return BlockKind.of(name, meta, block.slipperiness, rel);
+    }
+
+    private static World simWorld() {
+        WorldClient clientWorld = McClient.world();
+        if (clientWorld == null) return null;
+        IntegratedServer server = Minecraft.getMinecraft().getIntegratedServer();
+        if (server == null) return clientWorld;
+        //? if >=1.12 {
+        WorldServer serverWorld = server.getWorld(clientWorld.provider.getDimension());
+        //?} else {
+        /*WorldServer serverWorld = server.worldServerForDimension(clientWorld.provider.getDimensionId());
+        *///?}
+        return serverWorld != null ? serverWorld : clientWorld;
+    }
+}

@@ -338,6 +338,9 @@ tasks.register('research', Test) {
 	if (project.hasProperty('testCpus')) {
 		jvmArgs "-XX:ActiveProcessorCount=${project.property('testCpus')}"
 	}
+	if (project.hasProperty('researchHeap')) {
+		maxHeapSize = project.property('researchHeap')
+	}
 	if (project.hasProperty('pkcJfr')) {
 		jvmArgs "-XX:StartFlightRecording=filename=${project.property('pkcJfr')},settings=profile,dumponexit=true", "-XX:FlightRecorderOptions=stackdepth=512"
 	}

@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core.ports;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.VelocityPacketCodec;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.CollisionRayTrace;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -37,6 +39,11 @@ public interface MinecraftAccess {
 
     default boolean isBlockSolid(int x, int y, int z) {
         return false;
+    }
+
+    default FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+            List<BlockPatch> patches) {
+        return null;
     }
 
     default boolean isClimbable(int x, int y, int z) {

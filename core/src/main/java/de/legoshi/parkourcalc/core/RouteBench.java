@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +30,7 @@ import java.util.function.IntConsumer;
 public final class RouteBench {
 
     public static final String PROPERTY = "pkc.routeBench";
+    private static final List<String> CONTROLLER_KEYS = Arrays.asList("sliceMs", "fast", "fastBeam");
 
     private enum Phase { WAIT_WORLD, LOADED, SEARCHING, IDLE, DONE }
 
@@ -163,6 +165,11 @@ public final class RouteBench {
                     int[] arr = new int[list.size()];
                     for (int i = 0; i < arr.length; i++) arr[i] = ((Number) list.get(i)).intValue();
                     f.set(config, arr);
+                } else if (t == double[].class) {
+                    List<?> list = (List<?>) v;
+                    double[] arr = new double[list.size()];
+                    for (int i = 0; i < arr.length; i++) arr[i] = ((Number) list.get(i)).doubleValue();
+                    f.set(config, arr);
                 } else if (t == float[].class) {
                     List<?> list = (List<?>) v;
                     float[] arr = new float[list.size()];
@@ -173,7 +180,7 @@ public final class RouteBench {
                     f.set(config, arr);
                 }
             } catch (NoSuchFieldException ex) {
-                if (!"sliceMs".equals(e.getKey())) log("unknown variant field " + e.getKey());
+                if (!CONTROLLER_KEYS.contains(e.getKey())) log("unknown variant field " + e.getKey());
             } catch (ReflectiveOperationException | ClassCastException ex) {
                 log("bad variant field " + e.getKey() + ": " + ex);
             }
@@ -273,6 +280,10 @@ public final class RouteBench {
         Object slice = currentVariant().get("sliceMs");
         double ms = slice instanceof Number ? ((Number) slice).doubleValue() : spec.sliceMs;
         if (ms > 0) routes.setSliceNanos((long) (ms * 1.0e6));
+        Object fast = currentVariant().get("fast");
+        routes.setFastModel(!(fast instanceof Boolean) || (Boolean) fast);
+        Object fastBeam = currentVariant().get("fastBeam");
+        routes.setFastBeam(fastBeam instanceof Number ? ((Number) fastBeam).intValue() : 0);
         log("variant " + variant + " " + currentVariant());
         log(String.format(Locale.ROOT, "loaded %s rows=%d end=%d reference=%d", imported.value, inputData.size(),
                 end, reference.size()));
@@ -290,9 +301,27 @@ public final class RouteBench {
         RouteSearch s = routes.lastSearch();
         if (s != null) {
             log("reference reaches goal at tick " + s.referenceGoalTick() + " of " + s.referenceProbes().size()
-                    + String.format(Locale.ROOT, ", field built in %.0f ms", routes.fieldNanos() / 1.0e6));
+                    + String.format(Locale.ROOT, ", field built in %.0f ms", routes.fieldNanos() / 1.0e6)
+                    + (routes.usesFastModel() ? String.format(Locale.ROOT, ", fast model, snapshot in %.0f ms",
+                    routes.fastSnapshotNanos() / 1.0e6) : ", game simulator"));
         }
         watch();
+    }
+
+    private static List<RouteProbe> probes(RouteSearch s) {
+        try {
+            return s.layerProbes();
+        } catch (RuntimeException e) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static double[] candidateStats(RouteSearch s) {
+        try {
+            return s.candidateStats(Medium.LADDER);
+        } catch (RuntimeException e) {
+            return new double[] {Double.NaN, Double.NaN, Double.NaN};
+        }
     }
 
     private void watch() {
@@ -317,14 +346,14 @@ public final class RouteBench {
                 int ladder = 0;
                 int sneak = 0;
                 int air = 0;
-                for (RouteProbe p : live.layerProbes()) {
+                for (RouteProbe p : probes(live)) {
                     if (p.medium == Medium.LADDER) {
                         ladder++;
                         if (p.sneaking) sneak++;
                     }
                     if (!p.onGround && p.medium == Medium.NONE) air++;
                 }
-                double[] cs = live.candidateStats(Medium.LADDER);
+                double[] cs = candidateStats(live);
                 log(String.format(Locale.ROOT, "  depth %d layer=%d ladder=%d sneakLadder=%d air=%d best=%s score=%.3f cand=%.0f candLadder=%.0f candLadderBest=%.3f",
                         tracedDepth, live.layerSize(), ladder, sneak, air, describe(live.layerBest()), live.layerBestScore(),
                         cs[0], cs[1], cs[2]));
@@ -345,7 +374,7 @@ public final class RouteBench {
                 if (rs != null) {
                     int ladder = 0;
                     RouteProbe top = null;
-                    for (RouteProbe p : rs.layerProbes()) {
+                    for (RouteProbe p : probes(rs)) {
                         if (p.medium != Medium.LADDER) continue;
                         ladder++;
                         if (top == null || p.position.y > top.position.y) top = p;
