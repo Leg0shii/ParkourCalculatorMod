@@ -1113,6 +1113,10 @@ public final class RouteSearch {
 
     double estimate(RouteProbe p) {
         double straight = lowerBound(p);
+        if (config.cost != null) {
+            double c = config.cost.ticksToGoal(p);
+            if (!Double.isNaN(c) && !Double.isInfinite(c)) return Math.max(c * config.costWeight, straight);
+        }
         DistanceField field = config.field;
         if (field == null || !config.useField) return straight;
         double v = field.distance(p);
