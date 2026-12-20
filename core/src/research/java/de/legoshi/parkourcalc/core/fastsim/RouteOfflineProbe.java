@@ -148,6 +148,10 @@ public class RouteOfflineProbe {
         System.out.println(String.format(Locale.ROOT, "status %s ticks %d depth %d expanded %d in %.1f s, %.0f steps/s",
                 st, search.rows().size(), search.depth(), search.expanded(), (System.nanoTime() - t0) / 1e9,
                 search.simTicks() / ((System.nanoTime() - t0) / 1e9)));
+        RouteProbe lb = search.layerBest();
+        System.out.println(String.format(Locale.ROOT, "kept %d best %s score %.3f", search.layerSize(),
+                lb == null ? "-" : String.format(Locale.ROOT, "%.3f %.3f %.3f %s", lb.position.x, lb.position.y, lb.position.z, lb.medium),
+                search.layerBestScore()));
         StringBuilder route = new StringBuilder();
         for (InputRow r : search.rows()) {
             for (InputRow.Key k : InputRow.Key.ALL) if (r.isKeyActive(k)) route.append(k.name().charAt(0));

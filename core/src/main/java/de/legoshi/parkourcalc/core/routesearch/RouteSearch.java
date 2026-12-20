@@ -44,6 +44,7 @@ public final class RouteSearch {
 
     private static final int BATCH_PER_WORKER = 64;
     private static final int SHARDS = 64;
+    private static final int ARCHIVE_TRIALS = 4096;
 
     private static final ThreadFactory DAEMON = new ThreadFactory() {
         private final AtomicInteger count = new AtomicInteger();
@@ -97,6 +98,14 @@ public final class RouteSearch {
     private Node goalHit;
     private volatile Status status = Status.RUNNING;
     private Node found;
+    private final Map<Cell, Entry> archive = new HashMap<Cell, Entry>();
+    private final List<Entry> archiveAll = new ArrayList<Entry>();
+    private final List<List<Entry>> byDepth = new ArrayList<List<Entry>>();
+    private Random archiveRandom;
+    private int longest;
+    private long round;
+    private Step foundStep;
+    private int sinceImproved;
     private long expanded;
     private long simTicks;
     private long elapsedNanos;
@@ -132,8 +141,16 @@ public final class RouteSearch {
         } else if (config.maxTicks <= 0) {
             status = Status.EXHAUSTED;
         } else {
-            layer.add(root);
-            visited.add(cellOf(probe));
+            if (config.archive) {
+                Entry first = new Entry(new Step(null, null, 0f, 0), start, probe, estimate(probe));
+                archive.put(archiveCell(probe), first);
+                archiveAll.add(first);
+                byDepth.add(new ArrayList<Entry>(Collections.singletonList(first)));
+                archiveRandom = new Random(config.archiveSeed);
+            } else {
+                layer.add(root);
+                visited.add(cellOf(probe));
+            }
         }
     }
 
@@ -163,11 +180,11 @@ public final class RouteSearch {
     }
 
     public int depth() {
-        return depth;
+        return config.archive ? longest : depth;
     }
 
     public int layerSize() {
-        return layer.size();
+        return config.archive ? archive.size() : layer.size();
     }
 
     public long elapsedNanos() {
@@ -175,6 +192,13 @@ public final class RouteSearch {
     }
 
     public List<RouteProbe> layerProbes() {
+        if (config.archive) {
+            List<RouteProbe> out = new ArrayList<RouteProbe>();
+            if (longest < byDepth.size()) {
+                for (Entry e : byDepth.get(longest)) out.add(e.probe);
+            }
+            return out;
+        }
         List<Node> nodes = layer;
         List<RouteProbe> out = new ArrayList<RouteProbe>(nodes.size());
         for (Node n : nodes) out.add(n.probe);
@@ -213,6 +237,7 @@ public final class RouteSearch {
     }
 
     public int bestTicks() {
+        if (foundStep != null) return foundStep.depth;
         return found == null ? -1 : chainLength(found);
     }
 
@@ -225,6 +250,11 @@ public final class RouteSearch {
                 if (cancelRequested) {
                     status = Status.CANCELLED;
                     break;
+                }
+                if (config.archive) {
+                    archiveRound();
+                    if (System.nanoTime() >= end) break;
+                    continue;
                 }
                 if (layerIndex < layer.size()) {
                     int count = Math.min(layer.size() - layerIndex, BATCH_PER_WORKER * expanders.size());
@@ -313,6 +343,132 @@ public final class RouteSearch {
         runAll(merges);
     }
 
+    private void archiveRound() {
+        final int trials = ARCHIVE_TRIALS;
+        final Entry[] from = new Entry[trials];
+        for (int i = 0; i < trials; i++) {
+            from[i] = pickEntry();
+            if (from[i] == null) {
+                status = foundStep != null ? Status.FOUND : Status.EXHAUSTED;
+                return;
+            }
+        }
+        final long base = config.archiveSeed * 0x9E3779B97F4A7C15L + round * 1_000_003L;
+        @SuppressWarnings("unchecked")
+        final List<Rec>[] out = new List[trials];
+        final long[] ticks = new long[trials];
+        final AtomicInteger cursor = new AtomicInteger();
+        List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
+        for (final Expander e : expanders) {
+            tasks.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    for (int i = cursor.getAndIncrement(); i < trials; i = cursor.getAndIncrement()) {
+                        long before = e.ticks;
+                        out[i] = e.trial(from[i], base + i);
+                        ticks[i] = e.ticks - before;
+                    }
+                    return null;
+                }
+            });
+        }
+        runAll(tasks);
+        round++;
+        for (int i = 0; i < trials; i++) {
+            expanded++;
+            simTicks += ticks[i];
+            for (Rec r : out[i]) {
+                if (r.goal) {
+                    if (foundStep == null || r.step.depth < foundStep.depth) {
+                        foundStep = r.step;
+                        sinceImproved = 0;
+                    }
+                    continue;
+                }
+                if (foundStep != null && r.step.depth + 1 >= foundStep.depth) continue;
+                Entry old = archive.get(r.cell);
+                if (old != null && old.step.depth <= r.step.depth) continue;
+                if (old != null) {
+                    old.dead = true;
+                    old.checkpoint = null;
+                }
+                Entry e = new Entry(r.step, r.checkpoint, r.probe, r.score);
+                archive.put(r.cell, e);
+                archiveAll.add(e);
+                while (byDepth.size() <= r.step.depth) byDepth.add(new ArrayList<Entry>());
+                byDepth.get(r.step.depth).add(e);
+                if (r.step.depth > longest) longest = r.step.depth;
+                if (layerBest == null || r.score < layerBestScore) {
+                    layerBest = r.probe;
+                    layerBestScore = r.score;
+                }
+            }
+        }
+        if (foundStep != null && ++sinceImproved > config.archiveExtraRounds) {
+            status = Status.FOUND;
+        } else if (archive.size() > config.archiveMaxEntries || expanded >= config.archiveMaxTrials) {
+            status = foundStep != null ? Status.FOUND : Status.EXHAUSTED;
+        }
+    }
+
+    private Entry pickEntry() {
+        for (int tries = 0; tries < 256; tries++) {
+            Entry e = pickAny();
+            if (e == null) return null;
+            if (foundStep == null || e.step.depth + 1 < foundStep.depth) return e;
+        }
+        return null;
+    }
+
+    private Entry pickAny() {
+        Random rnd = archiveRandom;
+        if (rnd.nextDouble() < config.archiveGreedy) {
+            Entry best = null;
+            for (int t = 0; t < config.archiveTournament; t++) {
+                Entry e = randomLive(archiveAll, rnd);
+                if (e == null) continue;
+                if (best == null || e.step.depth + e.score < best.step.depth + best.score) best = e;
+            }
+            if (best != null) return best;
+        }
+        int top = foundStep == null ? longest : Math.min(longest, foundStep.depth - 2);
+        int low = Math.max(0, top - config.archiveWindow);
+        for (int tries = 0; tries < 64; tries++) {
+            int d = low + rnd.nextInt(top - low + 1);
+            if (d >= byDepth.size()) continue;
+            Entry e = randomLive(byDepth.get(d), rnd);
+            if (e != null) return e;
+        }
+        return randomLive(archiveAll, rnd);
+    }
+
+    private static Entry randomLive(List<Entry> list, Random rnd) {
+        if (list.isEmpty()) return null;
+        for (int tries = 0; tries < 32; tries++) {
+            Entry e = list.get(rnd.nextInt(list.size()));
+            if (!e.dead) return e;
+        }
+        for (Entry e : list) {
+            if (!e.dead) return e;
+        }
+        return null;
+    }
+
+    private Cell archiveCell(RouteProbe p) {
+        Vec3dCore pos = p.position;
+        Vec3dCore vel = p.velocity;
+        int flags = (p.onGround ? 1 : 0) | (p.sprinting ? 2 : 0) | (p.sneaking ? 4 : 0) | (p.wallCollision ? 8 : 0)
+                | (p.medium.ordinal() << 4);
+        return new Cell(
+                (int) Math.floor(pos.x / config.archiveCell),
+                (int) Math.floor(pos.y / config.archiveCell),
+                (int) Math.floor(pos.z / config.archiveCell),
+                (int) Math.floor(vel.x / config.archiveVelocityCell),
+                (int) Math.floor(vel.y / config.verticalVelocityCell),
+                (int) Math.floor(vel.z / config.archiveVelocityCell),
+                flags);
+    }
+
     private void runAll(List<Callable<Void>> tasks) {
         if (expanders.size() == 1) {
             try {
@@ -349,6 +505,14 @@ public final class RouteSearch {
     }
 
     public List<InputRow> rows() {
+        if (foundStep != null) {
+            List<Step> steps = new ArrayList<Step>();
+            for (Step st = foundStep; st.parent != null; st = st.parent) steps.add(st);
+            Collections.reverse(steps);
+            List<InputRow> out = new ArrayList<InputRow>();
+            for (Step st : steps) out.add(buildRow(st.keys, st.yaw));
+            return out;
+        }
         if (found == null) return Collections.emptyList();
         List<Node> chain = new ArrayList<Node>();
         for (Node n = found; n.parent != null; n = n.parent) {
@@ -625,6 +789,95 @@ public final class RouteSearch {
             done.ticks = ticks - before;
             out = null;
             return done;
+        }
+
+        List<Rec> trial(Entry from, long seed) {
+            List<Rec> recs = new ArrayList<Rec>();
+            Random rnd = new Random(seed);
+            if (from.probe.medium == Medium.LADDER && !from.probe.wallCollision && config.allowSneak
+                    && config.field != null && rnd.nextDouble() < config.archiveLadder) {
+                int[] wall = config.field.climbWall(from.probe.position);
+                if (wall != null) {
+                    ladderTrial(from, wall, rnd, recs);
+                    return recs;
+                }
+            }
+            int length = 1 + rnd.nextInt(Math.max(1, config.archiveTrialTicks));
+            Set<Key> keys = randomCombos.get(rnd.nextInt(randomCombos.size()));
+            double rate = (rnd.nextDouble() * 2.0 - 1.0) * config.archiveTurnRate;
+            double head = rnd.nextDouble() < config.archiveFaceGoal ? faceGoalDelta(from.probe) : 0.0;
+            sim.restoreCheckpoint(from.checkpoint);
+            Step prev = from.step;
+            for (int t = 0; t < length && prev.depth < config.maxTicks; t++) {
+                if (t > 0 && rnd.nextDouble() < config.archiveKeySwitch) {
+                    keys = randomCombos.get(rnd.nextInt(randomCombos.size()));
+                }
+                double d = rate + (rnd.nextDouble() * 2.0 - 1.0) * config.archiveYawNoise;
+                if (t == 0) d += head;
+                if (rnd.nextDouble() < config.archiveBigTurn) d = (rnd.nextDouble() * 2.0 - 1.0) * 180.0;
+                float yaw = Math.round(d * 10.0) / 10.0f;
+                step(keys, yaw, startRow + prev.depth);
+                RouteProbe p = RouteProbe.read(sim);
+                Step st = new Step(prev, keys, yaw, prev.depth + 1);
+                if (goal.reached(p)) {
+                    recs.add(new Rec(st, null, null, p, 0.0, true));
+                    break;
+                }
+                if (p.position.y < floorY) break;
+                if (config.field != null && config.useField && Double.isInfinite(config.field.distance(p))) break;
+                prev = st;
+                Cell c = archiveCell(p);
+                Entry old = archive.get(c);
+                if (old != null && old.step.depth <= st.depth) continue;
+                recs.add(new Rec(st, c, sim.saveCheckpoint(), p, estimate(p), false));
+            }
+            return recs;
+        }
+
+        private void ladderTrial(Entry from, int[] wall, Random rnd, List<Rec> recs) {
+            List<Double> headings = approachHeadings(wall, from.probe.velocity);
+            double heading = headings.get(rnd.nextInt(headings.size()));
+            int side = rnd.nextInt(3) - 1;
+            Set<Key> creep = side == 0 ? RouteAction.combo(Key.W, Key.SNEAK)
+                    : side > 0 ? RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK)
+                    : RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK);
+            float delta = (float) wrapDegrees(heading + 45.0 * side - from.probe.yaw);
+            sim.restoreCheckpoint(from.checkpoint);
+            Step prev = from.step;
+            boolean contact = false;
+            for (int t = 0; t < config.ladderApproachTicks && prev.depth < config.maxTicks; t++) {
+                float yaw = t == 0 ? delta : 0f;
+                step(creep, yaw, startRow + prev.depth);
+                RouteProbe p = RouteProbe.read(sim);
+                prev = new Step(prev, creep, yaw, prev.depth + 1);
+                if (goal.reached(p)) {
+                    recs.add(new Rec(prev, null, null, p, 0.0, true));
+                    return;
+                }
+                if (p.medium != Medium.LADDER) return;
+                if (p.wallCollision) {
+                    contact = true;
+                    break;
+                }
+            }
+            if (!contact) return;
+            Set<Key> climb = RouteAction.combo(Key.W);
+            int extra = rnd.nextInt(9);
+            for (int t = 0; t <= extra && prev.depth < config.maxTicks; t++) {
+                if (t > 0) {
+                    step(climb, 0f, startRow + prev.depth);
+                    prev = new Step(prev, climb, 0f, prev.depth + 1);
+                }
+                RouteProbe p = RouteProbe.read(sim);
+                if (goal.reached(p)) {
+                    recs.add(new Rec(prev, null, null, p, 0.0, true));
+                    return;
+                }
+                Cell c = archiveCell(p);
+                Entry old = archive.get(c);
+                if (old != null && old.step.depth <= prev.depth) continue;
+                recs.add(new Rec(prev, c, sim.saveCheckpoint(), p, estimate(p), false));
+            }
         }
 
         private void single(Node n, Checkpoint cp) {
@@ -909,6 +1162,53 @@ public final class RouteSearch {
             this.kept = kept;
             this.greedyCutoff = greedyCutoff;
             this.nearestKept = nearestKept;
+        }
+    }
+
+    private static final class Step {
+        final Step parent;
+        final Set<Key> keys;
+        final float yaw;
+        final int depth;
+
+        Step(Step parent, Set<Key> keys, float yaw, int depth) {
+            this.parent = parent;
+            this.keys = keys;
+            this.yaw = yaw;
+            this.depth = depth;
+        }
+    }
+
+    private static final class Entry {
+        final Step step;
+        Checkpoint checkpoint;
+        final RouteProbe probe;
+        final double score;
+        boolean dead;
+
+        Entry(Step step, Checkpoint checkpoint, RouteProbe probe, double score) {
+            this.step = step;
+            this.checkpoint = checkpoint;
+            this.probe = probe;
+            this.score = score;
+        }
+    }
+
+    private static final class Rec {
+        final Step step;
+        final Cell cell;
+        final Checkpoint checkpoint;
+        final RouteProbe probe;
+        final double score;
+        final boolean goal;
+
+        Rec(Step step, Cell cell, Checkpoint checkpoint, RouteProbe probe, double score, boolean goal) {
+            this.step = step;
+            this.cell = cell;
+            this.checkpoint = checkpoint;
+            this.probe = probe;
+            this.score = score;
+            this.goal = goal;
         }
     }
 

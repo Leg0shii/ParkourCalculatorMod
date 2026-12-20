@@ -115,6 +115,51 @@ public class RouteSearchTest {
         assertEquals(search.bestTicks(), search.rows().size());
     }
 
+    @Test
+    public void archiveFindsTheSameRouteOnAnyThreadCount() {
+        RouteSearch one = archiveSearch(0);
+        RouteSearch many = archiveSearch(4);
+        assertEquals(RouteSearch.Status.FOUND, one.status());
+        assertEquals(describe(one), describe(many));
+        Setup s = new Setup(vineWorld(), VINE_START);
+        assertTrue(s.replayReaches(one.rows(), stand(5, 3, -1, 3.0)));
+        assertEquals(one.bestTicks(), one.rows().size());
+    }
+
+    @Test
+    public void archiveStopsAtItsEntryCap() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -12, 20, 0, 12)
+                .add(Cell.SOLID, 3, 0, -12, 4, 3, 12);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.maxTicks = 80;
+        config.archive = true;
+        config.archiveMaxEntries = 2000;
+        RouteSearch search = s.search(stand(6, -1, 0, 0.0), config);
+        assertEquals(RouteSearch.Status.EXHAUSTED, search.run(BUDGET));
+    }
+
+    private static RouteSearch archiveSearch(int workers) {
+        World world = vineWorld();
+        Setup s = new Setup(world, VINE_START);
+        ConstraintGoal goal = stand(5, 3, -1, 3.0);
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.maxTicks = 80;
+        config.ladderApproachTicks = 24;
+        config.archive = true;
+        config.archiveExtraRounds = 3;
+        config.field = DistanceField.build(grid(world), VINE_START, goal.region(), 8, 8, new DistanceField.Costs());
+        RouteSearch search = s.search(goal, config);
+        if (workers > 0) {
+            List<Simulator> sims = new ArrayList<Simulator>();
+            for (int i = 0; i < workers; i++) sims.add(new MediumWorldFakeSimulator(world));
+            search.setWorkers(sims);
+        }
+        search.run(BUDGET);
+        return search;
+    }
+
     private static String describe(RouteSearch search) {
         StringBuilder out = new StringBuilder();
         for (InputRow r : search.rows()) {

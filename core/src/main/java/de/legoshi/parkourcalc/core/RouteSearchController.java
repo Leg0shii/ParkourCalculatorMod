@@ -35,6 +35,9 @@ public final class RouteSearchController {
     private static final int[] BEAMS = {300, 1500};
     private static final int FAST_BEAM = 3000;
     private static final int FAST_WIDER = 3;
+    private static final long ARCHIVE_BYTES_PER_ENTRY = 700L;
+    private static final int[] FAST_HOLDS = {4, 8};
+    private static final double FAST_GROUP_MARGIN = 15.0;
     private static final int FAST_RANDOM = 0;
     public static final int MAX_TICKS = 1000;
     private static final double HINT_SPAN = 16.0;
@@ -328,7 +331,16 @@ public final class RouteSearchController {
         config.beamWidth = beamWidth();
         config.reference = reference;
         config.field = field;
-        if (fast != null) config.randomContinuations = FAST_RANDOM;
+        if (fast != null) {
+            config.randomContinuations = FAST_RANDOM;
+            config.holdTicks = FAST_HOLDS.clone();
+            config.groupMargin = FAST_GROUP_MARGIN;
+            if (beamStage > 0) {
+                config.archive = true;
+                config.archiveMaxEntries = (int) Math.min(Integer.MAX_VALUE,
+                        Runtime.getRuntime().maxMemory() / 3 / ARCHIVE_BYTES_PER_ENTRY);
+            }
+        }
         if (tuning != null) tuning.accept(config);
         final int index = searchEnd;
         final InputRow template = inputData.get(Math.max(0, index - 1));
