@@ -10,14 +10,22 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.InputRow.Key;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class RouteSearch {
 
@@ -34,6 +42,20 @@ public final class RouteSearch {
         List<BlockPatch> at(int row);
     }
 
+    private static final int BATCH_PER_WORKER = 64;
+    private static final int SHARDS = 64;
+
+    private static final ThreadFactory DAEMON = new ThreadFactory() {
+        private final AtomicInteger count = new AtomicInteger();
+
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "pkc-route-worker-" + count.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        }
+    };
+
     private static final Comparator<Node> BY_SCORE = new Comparator<Node>() {
         @Override
         public int compare(Node a, Node b) {
@@ -47,7 +69,10 @@ public final class RouteSearch {
     private final RouteGoal goal;
     private final RouteSearchConfig config;
     private final List<RouteAction> actions;
-    private final InputRow scratch;
+    private final List<Set<Key>> randomCombos;
+    private final int maxHold;
+    private final List<Expander> expanders = new ArrayList<Expander>();
+    private ExecutorService pool;
     private final InputRow template;
     private final int startRow;
     private final Patches patches;
@@ -63,8 +88,8 @@ public final class RouteSearch {
     private double layerBestScore = Double.NaN;
 
     private List<Node> layer = new ArrayList<Node>();
-    private Map<Cell, Node> next = new HashMap<Cell, Node>();
-    private final Map<Integer, Map<Cell, Node>> later = new HashMap<Integer, Map<Cell, Node>>();
+    private Shards next = new Shards();
+    private final Map<Integer, Shards> later = new HashMap<Integer, Shards>();
     private final List<RouteAction> holds;
     private List<Node> lastCandidates = Collections.emptyList();
     private int layerIndex;
@@ -72,7 +97,6 @@ public final class RouteSearch {
     private Node goalHit;
     private volatile Status status = Status.RUNNING;
     private Node found;
-    private long seq;
     private long expanded;
     private long simTicks;
     private long elapsedNanos;
@@ -88,15 +112,17 @@ public final class RouteSearch {
         this.template = template;
         this.startRow = startRow;
         this.patches = patches == null ? Patches.NONE : patches;
-        this.scratch = new InputRow();
-        if (template != null) {
-            scratch.copyEffectsFrom(template);
-            scratch.setHotbarSlot(template.getHotbarSlot());
-        }
+        this.randomCombos = config.keyCombos();
+        int longest = Math.max(1, config.randomHoldMax);
+        for (int h : config.holdTicks) longest = Math.max(longest, h);
+        int climb = 0;
+        for (int c : config.ladderClimbTicks) climb = Math.max(climb, c);
+        this.maxHold = Math.max(longest, config.ladderApproachTicks + climb);
+        expanders.add(new Expander(sim));
         sim.restoreCheckpoint(start);
         RouteProbe probe = RouteProbe.read(sim);
         this.floorY = probe.position.y - config.maxDrop;
-        Node root = new Node(start, null, null, 0f, 0.0, probe, seq++, 1);
+        Node root = new Node(start, null, null, 0f, 0.0, probe, 0L, 1);
         if (config.reference != null && !config.reference.isEmpty()) {
             traceReference(start, config.reference);
         }
@@ -109,6 +135,15 @@ public final class RouteSearch {
             layer.add(root);
             visited.add(cellOf(probe));
         }
+    }
+
+    public void setWorkers(List<Simulator> workers) {
+        expanders.clear();
+        if (workers == null || workers.isEmpty()) {
+            expanders.add(new Expander(sim));
+            return;
+        }
+        for (Simulator w : workers) expanders.add(new Expander(w));
     }
 
     public Status status() {
@@ -192,7 +227,9 @@ public final class RouteSearch {
                     break;
                 }
                 if (layerIndex < layer.size()) {
-                    expand(layer.get(layerIndex++));
+                    int count = Math.min(layer.size() - layerIndex, BATCH_PER_WORKER * expanders.size());
+                    expandBatch(layerIndex, count);
+                    layerIndex += count;
                     if (System.nanoTime() >= end) break;
                     continue;
                 }
@@ -201,9 +238,104 @@ public final class RouteSearch {
         } finally {
             sim.setBlockPatches(Collections.<BlockPatch>emptyList());
             sim.onPassEnd();
+            for (Expander e : expanders) {
+                if (e.sim == sim) continue;
+                e.sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+                e.sim.onPassEnd();
+            }
             elapsedNanos += System.nanoTime() - begin;
+            if (status != Status.RUNNING && pool != null) {
+                pool.shutdownNow();
+                pool = null;
+            }
         }
         return status;
+    }
+
+    private void expandBatch(int from, int count) {
+        final List<Node> nodes = layer;
+        final int base = from;
+        final int total = count;
+        final Expansion[] out = new Expansion[count];
+        final AtomicInteger cursor = new AtomicInteger();
+        List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
+        for (final Expander e : expanders) {
+            tasks.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    for (int i = cursor.getAndIncrement(); i < total; i = cursor.getAndIncrement()) {
+                        out[i] = e.expand(nodes.get(base + i));
+                    }
+                    return null;
+                }
+            });
+        }
+        runAll(tasks);
+        final long[] ordinals = new long[count];
+        for (int i = 0; i < count; i++) {
+            Node n = nodes.get(base + i);
+            expanded++;
+            ordinals[i] = expanded;
+            simTicks += out[i].ticks;
+            n.checkpoint = null;
+            for (Proposal p : out[i].goals) {
+                int length = chainLength(n) + p.hold;
+                if (goalHit == null || length < chainLength(goalHit)
+                        || (length == chainLength(goalHit) && p.turnCost < goalHit.turnCost)) {
+                    goalHit = p.node(n, ordinals[i]);
+                }
+            }
+        }
+        for (int at = depth + 2; at <= depth + maxHold; at++) {
+            if (!later.containsKey(at)) later.put(at, new Shards());
+        }
+        List<Callable<Void>> merges = new ArrayList<Callable<Void>>();
+        for (int s = 0; s < SHARDS; s++) {
+            final int shard = s;
+            merges.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    for (int i = 0; i < total; i++) {
+                        Node n = nodes.get(base + i);
+                        for (Proposal p : out[i].shards[shard]) {
+                            Map<Cell, Node> bucket = p.hold == 1 ? next.maps[shard] : later.get(depth + p.hold).maps[shard];
+                            Node prev = bucket.get(p.cell);
+                            if (prev != null && prev.turnCost <= p.turnCost) continue;
+                            Node child = p.node(n, ordinals[i]);
+                            if (prev != null) prev.checkpoint = null;
+                            bucket.put(p.cell, child);
+                        }
+                    }
+                    return null;
+                }
+            });
+        }
+        runAll(merges);
+    }
+
+    private void runAll(List<Callable<Void>> tasks) {
+        if (expanders.size() == 1) {
+            try {
+                for (Callable<Void> t : tasks) t.call();
+            } catch (RuntimeException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+            return;
+        }
+        if (pool == null) pool = Executors.newFixedThreadPool(expanders.size(), DAEMON);
+        try {
+            for (Future<Void> f : pool.invokeAll(tasks)) f.get();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(ex);
+        } catch (ExecutionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+            if (cause instanceof Error) throw (Error) cause;
+            throw new IllegalStateException(cause);
+        }
     }
 
     public Status run(long budgetNanos) {
@@ -225,6 +357,10 @@ public final class RouteSearch {
         Collections.reverse(chain);
         List<InputRow> out = new ArrayList<InputRow>();
         for (Node n : chain) {
+            if (n.yaws != null) {
+                for (float y : n.yaws) out.add(buildRow(n.action.keys(), y));
+                continue;
+            }
             out.add(buildRow(n.action.keys(), n.yawDelta));
             int creep = n.hold - n.climbAfter;
             for (int i = 1; i < creep; i++) out.add(buildRow(n.action.keys(), 0f));
@@ -248,23 +384,39 @@ public final class RouteSearch {
             return;
         }
         depth++;
-        Map<Cell, Node> due = later.remove(depth);
+        final Shards due = later.remove(depth);
         if (due != null) {
-            for (Map.Entry<Cell, Node> e : due.entrySet()) {
-                Node prev = next.get(e.getKey());
-                if (prev == null || e.getValue().turnCost < prev.turnCost) {
-                    if (prev != null) prev.checkpoint = null;
-                    next.put(e.getKey(), e.getValue());
-                }
+            List<Callable<Void>> merges = new ArrayList<Callable<Void>>();
+            for (int s = 0; s < SHARDS; s++) {
+                final int shard = s;
+                merges.add(new Callable<Void>() {
+                    @Override
+                    public Void call() {
+                        Map<Cell, Node> into = next.maps[shard];
+                        for (Map.Entry<Cell, Node> e : due.maps[shard].entrySet()) {
+                            Node prev = into.get(e.getKey());
+                            Node n = e.getValue();
+                            if (prev == null || n.turnCost < prev.turnCost
+                                    || (n.turnCost == prev.turnCost && n.seq < prev.seq)) {
+                                if (prev != null) prev.checkpoint = null;
+                                into.put(e.getKey(), n);
+                            } else {
+                                n.checkpoint = null;
+                            }
+                        }
+                        return null;
+                    }
+                });
             }
+            runAll(merges);
         }
         if (goalHit != null && chainLength(goalHit) <= depth) {
             found = goalHit;
             status = Status.FOUND;
             return;
         }
-        if ((next.isEmpty() && later.isEmpty()) || depth >= config.maxTicks) {
-            next = new HashMap<Cell, Node>();
+        if ((next.isEmpty() && laterEmpty()) || depth >= config.maxTicks) {
+            next = new Shards();
             if (goalHit != null) {
                 found = goalHit;
                 status = Status.FOUND;
@@ -273,10 +425,15 @@ public final class RouteSearch {
             status = Status.EXHAUSTED;
             return;
         }
-        List<Node> candidates = new ArrayList<Node>(next.values());
+        Node[] sorted = next.values();
+        next = new Shards();
+        if (pool != null) {
+            Arrays.parallelSort(sorted, BY_SCORE);
+        } else {
+            Arrays.sort(sorted, BY_SCORE);
+        }
+        List<Node> candidates = Arrays.asList(sorted);
         lastCandidates = candidates;
-        next = new HashMap<Cell, Node>();
-        Collections.sort(candidates, BY_SCORE);
         List<Node> chosen = new ArrayList<Node>();
         int novelSlots = (int) Math.round(config.beamWidth * config.noveltyShare);
         Set<Long> novelTaken = new HashSet<Long>();
@@ -287,21 +444,10 @@ public final class RouteSearch {
             n.chosen = true;
             chosen.add(n);
         }
-        Map<Long, List<Node>> groups = new LinkedHashMap<Long, List<Node>>();
-        for (Node n : candidates) {
-            if (n.chosen) continue;
-            Long key = spreadKey(n.probe);
-            List<Node> group = groups.get(key);
-            if (group == null) {
-                group = new ArrayList<Node>();
-                groups.put(key, group);
-            }
-            group.add(n);
-        }
         double bestScore = candidates.isEmpty() ? 0.0 : candidates.get(0).score;
         List<List<Node>> near = new ArrayList<List<Node>>();
         List<List<Node>> far = new ArrayList<List<Node>>();
-        for (List<Node> group : groups.values()) {
+        for (List<Node> group : spreadGroups(sorted)) {
             if (group.get(0).score <= bestScore + config.groupMargin) {
                 near.add(group);
             } else {
@@ -332,6 +478,57 @@ public final class RouteSearch {
         layerBest = chosen.isEmpty() ? null : chosen.get(0).probe;
         layerBestScore = chosen.isEmpty() ? Double.NaN : chosen.get(0).score;
         sampleReference(candidates, chosen, cutoff);
+    }
+
+    private List<List<Node>> spreadGroups(Node[] sorted) {
+        final long[] keys = new long[sorted.length];
+        Integer[] order = new Integer[sorted.length];
+        int count = 0;
+        for (int i = 0; i < sorted.length; i++) {
+            if (sorted[i].chosen) continue;
+            keys[i] = spreadKey(sorted[i].probe);
+            order[count++] = i;
+        }
+        Comparator<Integer> byKey = new Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                int c = Long.compare(keys[a], keys[b]);
+                return c != 0 ? c : Integer.compare(a, b);
+            }
+        };
+        if (pool != null) {
+            Arrays.parallelSort(order, 0, count, byKey);
+        } else {
+            Arrays.sort(order, 0, count, byKey);
+        }
+        List<List<Node>> groups = new ArrayList<List<Node>>();
+        final List<Integer> leaders = new ArrayList<Integer>();
+        for (int i = 0; i < count; ) {
+            int j = i;
+            List<Node> group = new ArrayList<Node>();
+            while (j < count && keys[order[j]] == keys[order[i]]) group.add(sorted[order[j++]]);
+            groups.add(group);
+            leaders.add(order[i]);
+            i = j;
+        }
+        Integer[] rank = new Integer[groups.size()];
+        for (int i = 0; i < rank.length; i++) rank[i] = i;
+        Arrays.sort(rank, new Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                return Integer.compare(leaders.get(a), leaders.get(b));
+            }
+        });
+        List<List<Node>> out = new ArrayList<List<Node>>(rank.length);
+        for (Integer r : rank) out.add(groups.get(r));
+        return out;
+    }
+
+    private boolean laterEmpty() {
+        for (Shards sh : later.values()) {
+            if (!sh.isEmpty()) return false;
+        }
+        return true;
     }
 
     private void roundRobin(List<List<Node>> groups, List<Node> chosen) {
@@ -402,65 +599,98 @@ public final class RouteSearch {
         return row;
     }
 
-    private void expand(Node n) {
-        expanded++;
-        Checkpoint cp = n.checkpoint;
-        n.checkpoint = null;
-        expandHolds(n, cp);
-        expandLadderApproach(n, cp);
-        int row = startRow + depth;
-        for (RouteAction a : actions) {
-            float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
-            if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
-            sim.restoreCheckpoint(cp);
-            setScratch(a.keys(), delta);
-            sim.setBlockPatches(patches.at(row));
-            sim.applyInput(scratch);
-            sim.tick();
-            simTicks++;
-            RouteProbe p = RouteProbe.read(sim);
-            double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
-            if (goal.reached(p)) {
-                if (goalHit == null || chainLength(goalHit) > depth + 1 || turnCost < goalHit.turnCost) {
-                    goalHit = new Node(null, n, a, delta, turnCost, p, seq++, 1);
-                }
-                continue;
-            }
-            if (p.position.y < floorY) continue;
-            Cell c = cellOf(p);
-            if (visited.contains(c)) continue;
-            Node prev = next.get(c);
-            if (prev != null && prev.turnCost <= turnCost) continue;
-            Node child = new Node(sim.saveCheckpoint(), n, a, delta, turnCost, p, seq++, 1);
-            child.cell = c;
-            child.score = estimate(p) + turnCost + config.revisitCost * visits(p);
-            if (prev != null) prev.checkpoint = null;
-            next.put(c, child);
-        }
-    }
+    private final class Expander {
+        final Simulator sim;
+        final InputRow scratch = new InputRow();
+        long ticks;
+        private Expansion out;
 
-    private void expandHolds(Node n, Checkpoint cp) {
-        for (RouteAction a : holds) {
-            float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
-            for (int ticks : config.holdTicks) {
-                if (depth + ticks > config.maxTicks) continue;
+        Expander(Simulator sim) {
+            this.sim = sim;
+            if (template != null) {
+                scratch.copyEffectsFrom(template);
+                scratch.setHotbarSlot(template.getHotbarSlot());
+            }
+        }
+
+        Expansion expand(Node n) {
+            out = new Expansion();
+            long before = ticks;
+            Checkpoint cp = n.checkpoint;
+            holds(n, cp);
+            ladderApproach(n, cp);
+            single(n, cp);
+            random(n, cp);
+            Expansion done = out;
+            done.ticks = ticks - before;
+            out = null;
+            return done;
+        }
+
+        private void single(Node n, Checkpoint cp) {
+            int row = startRow + depth;
+            for (RouteAction a : actions) {
+                float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
+                if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
+                sim.restoreCheckpoint(cp);
+                step(a.keys(), delta, row);
+                RouteProbe p = RouteProbe.read(sim);
+                double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                offer(n, a, delta, null, turnCost, p, 1, 0);
+            }
+        }
+
+        private void holds(Node n, Checkpoint cp) {
+            for (RouteAction a : holds) {
+                float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
+                double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                for (int count : config.holdTicks) {
+                    if (depth + count > config.maxTicks) continue;
+                    sim.restoreCheckpoint(cp);
+                    RouteProbe p = null;
+                    boolean dead = false;
+                    for (int t = 0; t < count; t++) {
+                        step(a.keys(), t == 0 ? delta : 0f, startRow + depth + t);
+                        p = RouteProbe.read(sim);
+                        if (goal.reached(p)) {
+                            out.goal(Proposal.goal(a, delta, null, turnCost, p, t + 1, 0));
+                            dead = true;
+                            break;
+                        }
+                        if (p.position.y < floorY) {
+                            dead = true;
+                            break;
+                        }
+                    }
+                    if (!dead) offer(n, a, delta, null, turnCost, p, count, 0);
+                }
+            }
+        }
+
+        private void random(Node n, Checkpoint cp) {
+            if (config.randomContinuations <= 0 || config.randomHoldMax <= 0) return;
+            Random rnd = new Random(config.randomSeed ^ (n.seq * 0x9E3779B97F4A7C15L));
+            for (int k = 0; k < config.randomContinuations; k++) {
+                Set<Key> keys = randomCombos.get(rnd.nextInt(randomCombos.size()));
+                int count = 1 + rnd.nextInt(config.randomHoldMax);
+                double rate = (rnd.nextDouble() * 2.0 - 1.0) * config.randomTurnRate;
+                float[] yaws = new float[count];
+                double turnCost = n.turnCost;
+                for (int t = 0; t < count; t++) {
+                    double v = rate + (rnd.nextDouble() * 2.0 - 1.0) * config.randomYawStep;
+                    yaws[t] = Math.round(v * 10.0) / 10.0f;
+                    turnCost += Math.abs(yaws[t]) * config.turnCostPerDegree;
+                }
+                if (depth + count > config.maxTicks) continue;
+                RouteAction action = new RouteAction(keys, yaws[0]);
                 sim.restoreCheckpoint(cp);
                 RouteProbe p = null;
                 boolean dead = false;
-                for (int t = 0; t < ticks; t++) {
-                    setScratch(a.keys(), t == 0 ? delta : 0f);
-                    sim.setBlockPatches(patches.at(startRow + depth + t));
-                    sim.applyInput(scratch);
-                    sim.tick();
-                    simTicks++;
+                for (int t = 0; t < count; t++) {
+                    step(keys, yaws[t], startRow + depth + t);
                     p = RouteProbe.read(sim);
                     if (goal.reached(p)) {
-                        double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
-                        int length = chainLength(n) + t + 1;
-                        if (goalHit == null || length < chainLength(goalHit)
-                                || (length == chainLength(goalHit) && turnCost < goalHit.turnCost)) {
-                            goalHit = new Node(null, n, a, delta, turnCost, p, seq++, t + 1);
-                        }
+                        out.goal(Proposal.goal(action, yaws[0], Arrays.copyOf(yaws, t + 1), turnCost, p, t + 1, 0));
                         dead = true;
                         break;
                     }
@@ -469,41 +699,82 @@ public final class RouteSearch {
                         break;
                     }
                 }
-                if (dead) continue;
-                Cell c = cellOf(p);
-                if (visited.contains(c)) continue;
-                int at = depth + ticks;
-                Map<Cell, Node> bucket = later.get(at);
-                if (bucket == null) {
-                    bucket = new HashMap<Cell, Node>();
-                    later.put(at, bucket);
-                }
-                double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
-                Node prev = bucket.get(c);
-                if (prev != null && prev.turnCost <= turnCost) continue;
-                Node child = new Node(sim.saveCheckpoint(), n, a, delta, turnCost, p, seq++, ticks);
-                child.cell = c;
-                child.score = estimate(p) + turnCost + config.revisitCost * visits(p);
-                if (prev != null) prev.checkpoint = null;
-                bucket.put(c, child);
+                if (!dead) offer(n, action, yaws[0], yaws, turnCost, p, count, 0);
             }
         }
-    }
 
-
-    private void expandLadderApproach(Node n, Checkpoint cp) {
-        if (config.ladderApproachTicks <= 0 || config.field == null || !config.allowSneak) return;
-        if (n.probe.medium != Medium.LADDER || n.probe.wallCollision) return;
-        int[] wall = config.field.climbWall(n.probe.position);
-        if (wall == null) return;
-        for (double heading : approachHeadings(wall, n.probe.velocity)) {
-            for (int side = -1; side <= 1; side++) {
-                Set<Key> creep = side == 0 ? RouteAction.combo(Key.W, Key.SNEAK)
-                        : side > 0 ? RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK)
-                        : RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK);
-                float delta = (float) wrapDegrees(heading + 45.0 * side - n.probe.yaw);
-                creepAndClimb(n, cp, creep, delta);
+        private void ladderApproach(Node n, Checkpoint cp) {
+            if (config.ladderApproachTicks <= 0 || config.field == null || !config.allowSneak) return;
+            if (n.probe.medium != Medium.LADDER || n.probe.wallCollision) return;
+            int[] wall = config.field.climbWall(n.probe.position);
+            if (wall == null) return;
+            for (double heading : approachHeadings(wall, n.probe.velocity)) {
+                for (int side = -1; side <= 1; side++) {
+                    Set<Key> creep = side == 0 ? RouteAction.combo(Key.W, Key.SNEAK)
+                            : side > 0 ? RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK)
+                            : RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK);
+                    float delta = (float) wrapDegrees(heading + 45.0 * side - n.probe.yaw);
+                    creepAndClimb(n, cp, creep, delta);
+                }
             }
+        }
+
+        private void creepAndClimb(Node n, Checkpoint cp, Set<Key> creep, float delta) {
+            RouteAction action = new RouteAction(creep, delta);
+            double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+            sim.restoreCheckpoint(cp);
+            RouteProbe p = null;
+            int count = 0;
+            boolean contact = false;
+            while (count < config.ladderApproachTicks && depth + count < config.maxTicks) {
+                step(creep, count == 0 ? delta : 0f, startRow + depth + count);
+                count++;
+                p = RouteProbe.read(sim);
+                if (p.medium != Medium.LADDER) break;
+                if (p.wallCollision) {
+                    contact = true;
+                    break;
+                }
+            }
+            if (!contact) return;
+            Checkpoint atWall = sim.saveCheckpoint();
+            Set<Key> climb = RouteAction.combo(Key.W);
+            for (int extra : config.ladderClimbTicks) {
+                if (depth + count + extra > config.maxTicks) continue;
+                sim.restoreCheckpoint(atWall);
+                RouteProbe q = p;
+                for (int t = 0; t < extra; t++) {
+                    step(climb, 0f, startRow + depth + count + t);
+                    q = RouteProbe.read(sim);
+                }
+                if (goal.reached(q)) {
+                    out.goal(Proposal.goal(action, delta, null, turnCost, q, count + extra, extra));
+                    continue;
+                }
+                offer(n, action, delta, null, turnCost, q, count + extra, extra);
+            }
+        }
+
+        private void step(Set<Key> keys, float yawDelta, int row) {
+            for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
+            scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
+            sim.setBlockPatches(patches.at(row));
+            sim.applyInput(scratch);
+            sim.tick();
+            ticks++;
+        }
+
+        private void offer(Node n, RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p,
+                           int hold, int climbAfter) {
+            if (goal.reached(p)) {
+                out.goal(Proposal.goal(action, delta, yaws, turnCost, p, hold, climbAfter));
+                return;
+            }
+            if (p.position.y < floorY) return;
+            Cell c = cellOf(p);
+            if (visited.contains(c)) return;
+            double score = estimate(p) + turnCost + config.revisitCost * visits(p);
+            out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score));
         }
     }
 
@@ -523,71 +794,6 @@ public final class RouteSearch {
         return out;
     }
 
-    private void creepAndClimb(Node n, Checkpoint cp, Set<Key> creep, float delta) {
-        RouteAction action = new RouteAction(creep, delta);
-        sim.restoreCheckpoint(cp);
-        RouteProbe p = null;
-        int ticks = 0;
-        boolean contact = false;
-        while (ticks < config.ladderApproachTicks && depth + ticks < config.maxTicks) {
-            setScratch(creep, ticks == 0 ? delta : 0f);
-            sim.setBlockPatches(patches.at(startRow + depth + ticks));
-            sim.applyInput(scratch);
-            sim.tick();
-            simTicks++;
-            ticks++;
-            p = RouteProbe.read(sim);
-            if (p.medium != Medium.LADDER) break;
-            if (p.wallCollision) {
-                contact = true;
-                break;
-            }
-        }
-        if (!contact) return;
-        Checkpoint atWall = sim.saveCheckpoint();
-        Set<Key> climb = RouteAction.combo(Key.W);
-        for (int extra : config.ladderClimbTicks) {
-            if (depth + ticks + extra > config.maxTicks) continue;
-            sim.restoreCheckpoint(atWall);
-            RouteProbe q = p;
-            for (int t = 0; t < extra; t++) {
-                setScratch(climb, 0f);
-                sim.setBlockPatches(patches.at(startRow + depth + ticks + t));
-                sim.applyInput(scratch);
-                sim.tick();
-                simTicks++;
-                q = RouteProbe.read(sim);
-            }
-            Node child = offerLater(n, action, delta, ticks + extra, n.turnCost + Math.abs(delta) * config.turnCostPerDegree, q);
-            if (child != null) child.climbAfter = extra;
-        }
-    }
-
-    private Node offerLater(Node n, RouteAction action, float delta, int total, double turnCost, RouteProbe p) {
-        Node child = new Node(sim.saveCheckpoint(), n, action, delta, turnCost, p, seq++, total);
-        if (goal.reached(p)) {
-            child.checkpoint = null;
-            int length = chainLength(n) + total;
-            if (goalHit == null || length < chainLength(goalHit)) goalHit = child;
-            return child;
-        }
-        Cell c = cellOf(p);
-        if (visited.contains(c)) return null;
-        int at = depth + total;
-        Map<Cell, Node> bucket = later.get(at);
-        if (bucket == null) {
-            bucket = new HashMap<Cell, Node>();
-            later.put(at, bucket);
-        }
-        Node prev = bucket.get(c);
-        if (prev != null && prev.turnCost <= turnCost) return null;
-        child.cell = c;
-        child.score = estimate(p) + turnCost + config.revisitCost * visits(p);
-        if (prev != null) prev.checkpoint = null;
-        bucket.put(c, child);
-        return child;
-    }
-
     private int visits(RouteProbe p) {
         Integer seen = areaVisits.get(spreadKey(p));
         return seen == null ? 0 : seen;
@@ -598,7 +804,16 @@ public final class RouteSearch {
         long z = (long) Math.floor(p.position.z / config.noveltyCell) & 0x1FFFFF;
         long y = (long) Math.floor(p.position.y / config.noveltyCell) & 0xFFFFL;
         long medium = p.medium.ordinal() & 0xFL;
-        return (x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L);
+        return mix((x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L));
+    }
+
+    private static long mix(long h) {
+        h ^= h >>> 33;
+        h *= 0xFF51AFD7ED558CCDL;
+        h ^= h >>> 33;
+        h *= 0xC4CEB9FE1A85EC53L;
+        h ^= h >>> 33;
+        return h;
     }
 
     private long spreadKey(RouteProbe p) {
@@ -606,12 +821,7 @@ public final class RouteSearch {
         long z = (long) Math.floor(p.position.z / config.spreadCell) & 0x1FFFFF;
         long y = (long) Math.floor(p.position.y / config.spreadCell) & 0xFFFFL;
         long medium = p.medium.ordinal() & 0xFL;
-        return (x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L);
-    }
-
-    private void setScratch(Set<Key> keys, float yawDelta) {
-        for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
-        scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
+        return mix((x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L));
     }
 
     private float faceGoalDelta(RouteProbe p) {
@@ -702,8 +912,102 @@ public final class RouteSearch {
         }
     }
 
+    private static final class Expansion {
+        @SuppressWarnings("unchecked")
+        final List<Proposal>[] shards = new List[SHARDS];
+        final List<Proposal> goals = new ArrayList<Proposal>(2);
+        long ticks;
+        private int count;
+
+        Expansion() {
+            for (int i = 0; i < SHARDS; i++) shards[i] = new ArrayList<Proposal>(4);
+        }
+
+        void add(Proposal p) {
+            p.index = count++;
+            shards[p.cell.hash & (SHARDS - 1)].add(p);
+        }
+
+        void goal(Proposal p) {
+            p.index = count++;
+            goals.add(p);
+        }
+    }
+
+    private static final class Shards {
+        @SuppressWarnings("unchecked")
+        final Map<Cell, Node>[] maps = new Map[SHARDS];
+
+        Shards() {
+            for (int i = 0; i < SHARDS; i++) maps[i] = new HashMap<Cell, Node>();
+        }
+
+        boolean isEmpty() {
+            for (Map<Cell, Node> m : maps) {
+                if (!m.isEmpty()) return false;
+            }
+            return true;
+        }
+
+        Node[] values() {
+            int size = 0;
+            for (Map<Cell, Node> m : maps) size += m.size();
+            Node[] out = new Node[size];
+            int i = 0;
+            for (Map<Cell, Node> m : maps) {
+                for (Node n : m.values()) out[i++] = n;
+            }
+            return out;
+        }
+    }
+
+    private static final class Proposal {
+        final RouteAction action;
+        final float delta;
+        final float[] yaws;
+        final double turnCost;
+        final RouteProbe probe;
+        final Checkpoint checkpoint;
+        final int hold;
+        final int climbAfter;
+        final boolean goal;
+        final Cell cell;
+        final double score;
+        int index;
+
+        Proposal(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe probe, Checkpoint checkpoint,
+                 int hold, int climbAfter, boolean goal, Cell cell, double score) {
+            this.action = action;
+            this.delta = delta;
+            this.yaws = yaws;
+            this.turnCost = turnCost;
+            this.probe = probe;
+            this.checkpoint = checkpoint;
+            this.hold = hold;
+            this.climbAfter = climbAfter;
+            this.goal = goal;
+            this.cell = cell;
+            this.score = score;
+        }
+
+        Node node(Node parent, long ordinal) {
+            Node n = new Node(checkpoint, parent, action, delta, turnCost, probe, ordinal * 4096L + index, hold);
+            n.yaws = yaws;
+            n.climbAfter = climbAfter;
+            n.cell = cell;
+            n.score = score;
+            return n;
+        }
+
+        static Proposal goal(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe probe,
+                             int hold, int climbAfter) {
+            return new Proposal(action, delta, yaws, turnCost, probe, null, hold, climbAfter, true, null, 0.0);
+        }
+    }
+
     private static final class Node {
         Checkpoint checkpoint;
+        float[] yaws;
         final Node parent;
         final RouteAction action;
         final float yawDelta;
@@ -747,14 +1051,17 @@ public final class RouteSearch {
             this.vy = vy;
             this.vz = vz;
             this.flags = flags;
-            int h = x;
-            h = 31 * h + y;
-            h = 31 * h + z;
-            h = 31 * h + vx;
-            h = 31 * h + vy;
-            h = 31 * h + vz;
-            h = 31 * h + flags;
-            this.hash = h;
+            long h = x;
+            h = h * 0x9E3779B97F4A7C15L + y;
+            h = h * 0x9E3779B97F4A7C15L + z;
+            h = h * 0x9E3779B97F4A7C15L + vx;
+            h = h * 0x9E3779B97F4A7C15L + vy;
+            h = h * 0x9E3779B97F4A7C15L + vz;
+            h = h * 0x9E3779B97F4A7C15L + flags;
+            h ^= h >>> 33;
+            h *= 0xFF51AFD7ED558CCDL;
+            h ^= h >>> 33;
+            this.hash = (int) h;
         }
 
         @Override

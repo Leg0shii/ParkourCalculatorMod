@@ -97,6 +97,7 @@ public class RouteOfflineProbe {
             java.lang.reflect.Field f = RouteSearchConfig.class.getField(p2[0].trim());
             if (f.getType() == double.class) f.setDouble(config, Double.parseDouble(p2[1]));
             else if (f.getType() == int.class) f.setInt(config, Integer.parseInt(p2[1]));
+            else if (f.getType() == long.class) f.setLong(config, Long.parseLong(p2[1]));
             else if (f.getType() == boolean.class) f.setBoolean(config, Boolean.parseBoolean(p2[1]));
             else if (f.getType() == float[].class) {
                 String[] parts = p2[1].isEmpty() ? new String[0] : p2[1].split(",");
@@ -114,6 +115,13 @@ public class RouteOfflineProbe {
         config.field = DistanceField.build(grid, start, goal.region(), 16, 24, new DistanceField.Costs());
         RouteSearch search = new RouteSearch(sim, sim.saveCheckpoint(), tick - 1 + skip, new InputRow(), goal, config, null);
         System.out.println("reference goal tick " + search.referenceGoalTick() + " of " + search.referenceProbes().size());
+        int threads = Integer.getInteger("pkc.probe.threads", Runtime.getRuntime().availableProcessors() - 1);
+        if (threads > 1) {
+            List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
+            for (int i = 0; i < threads; i++) workers.add(new FastSimulator(new Movement189(world)));
+            search.setWorkers(workers);
+        }
+        System.out.println("threads " + threads + " random " + config.randomContinuations);
         int inspect = Integer.getInteger("pkc.probe.inspect", -1);
         if (inspect > 0) {
             while (search.depth() < inspect && search.status() == RouteSearch.Status.RUNNING) search.step(1_000_000L);
@@ -140,8 +148,16 @@ public class RouteOfflineProbe {
         System.out.println(String.format(Locale.ROOT, "status %s ticks %d depth %d expanded %d in %.1f s, %.0f steps/s",
                 st, search.rows().size(), search.depth(), search.expanded(), (System.nanoTime() - t0) / 1e9,
                 search.simTicks() / ((System.nanoTime() - t0) / 1e9)));
+        StringBuilder route = new StringBuilder();
+        for (InputRow r : search.rows()) {
+            for (InputRow.Key k : InputRow.Key.ALL) if (r.isKeyActive(k)) route.append(k.name().charAt(0));
+            if (r.getYaw() != null) route.append(String.format(Locale.ROOT, "%+.1f", r.getYaw()));
+            route.append(' ');
+        }
+        System.out.println("route hash " + Integer.toHexString(route.toString().hashCode()) + " rows " + route);
+        int sampleDepth = Integer.getInteger("pkc.probe.samples", 40);
         for (RouteSearch.ReferenceSample r : search.referenceSamples()) {
-            if (r.depth > 40) break;
+            if (r.depth > sampleDepth) break;
             System.out.println(String.format(Locale.ROOT, "ref depth=%d pos=%.3f %.3f %.3f %s rank=%d/%d nearest=%.3f", r.depth,
                     r.reference.position.x, r.reference.position.y, r.reference.position.z,
                     r.reference.medium, r.rank, r.candidates, r.nearestKept));

@@ -271,23 +271,24 @@ public final class Movement189 implements FastMovement {
         return world.at(floor(p.posX), floor(p.minY), floor(p.posZ)).has(BlockKind.LADDER);
     }
 
-    private static final float[][][] SPEED_CACHE = new float[2][][];
+    private static final float[][][] SPEED_CACHE = speedCache();
+
+    private static float[][][] speedCache() {
+        float[][][] out = new float[2][16][16];
+        for (int s = 0; s < 2; s++) {
+            for (int a = 0; a < 16; a++) {
+                for (int b = 0; b < 16; b++) {
+                    out[s][a][b] = attributeSpeed(s == 1, a, b);
+                }
+            }
+        }
+        return out;
+    }
 
     private static float aiMoveSpeed(FastPlayer p) {
         int speed = Math.max(0, Math.min(p.speed, 15));
         int slow = Math.max(0, Math.min(p.slowness, 15));
-        int s = p.sprinting ? 1 : 0;
-        float[][] bySpeed = SPEED_CACHE[s];
-        if (bySpeed == null) {
-            bySpeed = new float[16][16];
-            for (int a = 0; a < 16; a++) {
-                for (int b = 0; b < 16; b++) {
-                    bySpeed[a][b] = attributeSpeed(p.sprinting, a, b);
-                }
-            }
-            SPEED_CACHE[s] = bySpeed;
-        }
-        return bySpeed[speed][slow];
+        return SPEED_CACHE[p.sprinting ? 1 : 0][speed][slow];
     }
 
     private static float attributeSpeed(boolean sprinting, int speed, int slowness) {

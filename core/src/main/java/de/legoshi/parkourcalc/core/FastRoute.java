@@ -22,6 +22,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 
 final class FastRoute {
 
@@ -36,8 +37,6 @@ final class FastRoute {
     long snapshotNanos;
     private final List<List<BlockPatch>> lists = new ArrayList<List<BlockPatch>>();
     private final List<FastWorld> overlays = new ArrayList<FastWorld>();
-    private final Map<List<BlockPatch>, FastWorld> byIdentity = new IdentityHashMap<List<BlockPatch>, FastWorld>();
-    private FastWorld applied;
 
     private FastRoute(FastWorld world) {
         this.world = world;
@@ -70,7 +69,7 @@ final class FastRoute {
         if (resume != null) resume(sim.player(), resume);
         route.start = sim.saveCheckpoint();
         route.snapshotNanos = System.nanoTime() - begin;
-        sim.setPatchHandler(route::apply);
+        sim.setPatchHandler(route.applier(world));
         return route;
     }
 
@@ -104,24 +103,43 @@ final class FastRoute {
         }
     }
 
-    private void apply(List<BlockPatch> patches) {
-        if (overlays.isEmpty() || patches == null || patches.isEmpty()) return;
-        FastWorld o = byIdentity.get(patches);
-        if (o == null) {
-            int i = lists.indexOf(patches);
-            if (i < 0) return;
-            o = overlays.get(i);
-            byIdentity.put(patches, o);
+    List<Simulator> workers(int count) {
+        List<Simulator> out = new ArrayList<Simulator>();
+        for (int i = 0; i < count; i++) {
+            FastWorld w = overlays.isEmpty() ? world : world.copy();
+            FastSimulator worker = new FastSimulator(new Movement189(w));
+            worker.setPatchHandler(applier(w));
+            out.add(worker);
         }
-        if (o == applied) return;
-        applied = o;
-        for (int y = o.minY(); y <= o.maxY(); y++) {
-            for (int z = o.minZ(); z <= o.maxZ(); z++) {
-                for (int x = o.minX(); x <= o.maxX(); x++) {
-                    world.set(x, y, z, o.at(x, y, z));
+        return out;
+    }
+
+    private Consumer<List<BlockPatch>> applier(final FastWorld target) {
+        return new Consumer<List<BlockPatch>>() {
+            private final Map<List<BlockPatch>, FastWorld> byIdentity = new IdentityHashMap<List<BlockPatch>, FastWorld>();
+            private FastWorld applied;
+
+            @Override
+            public void accept(List<BlockPatch> patches) {
+                if (overlays.isEmpty() || patches == null || patches.isEmpty()) return;
+                FastWorld o = byIdentity.get(patches);
+                if (o == null) {
+                    int i = lists.indexOf(patches);
+                    if (i < 0) return;
+                    o = overlays.get(i);
+                    byIdentity.put(patches, o);
+                }
+                if (o == applied) return;
+                applied = o;
+                for (int y = o.minY(); y <= o.maxY(); y++) {
+                    for (int z = o.minZ(); z <= o.maxZ(); z++) {
+                        for (int x = o.minX(); x <= o.maxX(); x++) {
+                            target.set(x, y, z, o.at(x, y, z));
+                        }
+                    }
                 }
             }
-        }
+        };
     }
 
     String verify(Simulator real, Checkpoint realStart, List<InputRow> rows, RouteSearch.Patches patches, int startRow,

@@ -24,6 +24,23 @@ public final class FastWorld {
         intern(BlockKind.EMPTY);
     }
 
+    private FastWorld(FastWorld o) {
+        this.x0 = o.x0;
+        this.y0 = o.y0;
+        this.z0 = o.z0;
+        this.sx = o.sx;
+        this.sy = o.sy;
+        this.sz = o.sz;
+        this.cells = o.cells.clone();
+        this.palette.addAll(o.palette);
+        this.index.putAll(o.index);
+        this.lookup = o.lookup.clone();
+    }
+
+    public FastWorld copy() {
+        return new FastWorld(this);
+    }
+
     public int minX() { return x0; }
     public int minY() { return y0; }
     public int minZ() { return z0; }

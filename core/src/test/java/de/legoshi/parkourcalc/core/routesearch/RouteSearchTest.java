@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -97,9 +98,41 @@ public class RouteSearchTest {
         assertEquals(RouteSearch.Status.EXHAUSTED, vineSearch(0).status());
     }
 
+    @Test
+    public void workerThreadsFindTheSameRouteAsOneThread() {
+        String one = describe(vineSearch(24, 0, 6));
+        String many = describe(vineSearch(24, 4, 6));
+        assertTrue(one.length() > 0);
+        assertEquals(one, many);
+    }
+
+    @Test
+    public void randomContinuationsReplayToTheGoal() {
+        RouteSearch search = vineSearch(24, 3, 12);
+        assertEquals(RouteSearch.Status.FOUND, search.status());
+        Setup s = new Setup(vineWorld(), VINE_START);
+        assertTrue(s.replayReaches(search.rows(), stand(5, 3, -1, 3.0)));
+        assertEquals(search.bestTicks(), search.rows().size());
+    }
+
+    private static String describe(RouteSearch search) {
+        StringBuilder out = new StringBuilder();
+        for (InputRow r : search.rows()) {
+            for (InputRow.Key k : InputRow.Key.ALL) {
+                if (r.isKeyActive(k)) out.append(k.name()).append(' ');
+            }
+            out.append(r.getYaw()).append('|');
+        }
+        return out.toString();
+    }
+
     private static final Vec3dCore VINE_START = new Vec3dCore(5.5, -0.5, 0.95);
 
     private static RouteSearch vineSearch(int approachTicks) {
+        return vineSearch(approachTicks, 0, 0);
+    }
+
+    private static RouteSearch vineSearch(int approachTicks, int workers, int random) {
         World world = vineWorld();
         Setup s = new Setup(world, VINE_START);
         ConstraintGoal goal = stand(5, 3, -1, 3.0);
@@ -107,8 +140,14 @@ public class RouteSearchTest {
         config.beamWidth = 8;
         config.maxTicks = 80;
         config.ladderApproachTicks = approachTicks;
+        config.randomContinuations = random;
         config.field = DistanceField.build(grid(world), VINE_START, goal.region(), 8, 8, new DistanceField.Costs());
         RouteSearch search = s.search(goal, config);
+        if (workers > 0) {
+            List<Simulator> sims = new ArrayList<Simulator>();
+            for (int i = 0; i < workers; i++) sims.add(new MediumWorldFakeSimulator(world));
+            search.setWorkers(sims);
+        }
         search.run(BUDGET);
         return search;
     }

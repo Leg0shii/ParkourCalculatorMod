@@ -30,7 +30,7 @@ import java.util.function.IntConsumer;
 public final class RouteBench {
 
     public static final String PROPERTY = "pkc.routeBench";
-    private static final List<String> CONTROLLER_KEYS = Arrays.asList("sliceMs", "fast", "fastBeam");
+    private static final List<String> CONTROLLER_KEYS = Arrays.asList("sliceMs", "fast", "fastBeam", "threads");
 
     private enum Phase { WAIT_WORLD, LOADED, SEARCHING, IDLE, DONE }
 
@@ -284,6 +284,8 @@ public final class RouteBench {
         routes.setFastModel(!(fast instanceof Boolean) || (Boolean) fast);
         Object fastBeam = currentVariant().get("fastBeam");
         routes.setFastBeam(fastBeam instanceof Number ? ((Number) fastBeam).intValue() : 0);
+        Object threads = currentVariant().get("threads");
+        routes.setFastThreads(threads instanceof Number ? ((Number) threads).intValue() : 0);
         log("variant " + variant + " " + currentVariant());
         log(String.format(Locale.ROOT, "loaded %s rows=%d end=%d reference=%d", imported.value, inputData.size(),
                 end, reference.size()));

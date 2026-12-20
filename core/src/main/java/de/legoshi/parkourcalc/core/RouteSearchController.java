@@ -35,6 +35,7 @@ public final class RouteSearchController {
     private static final int[] BEAMS = {300, 1500};
     private static final int FAST_BEAM = 3000;
     private static final int FAST_WIDER = 3;
+    private static final int FAST_RANDOM = 8;
     public static final int MAX_TICKS = 1000;
     private static final double HINT_SPAN = 16.0;
     private static final int HINT_DEPTH = 32;
@@ -71,6 +72,7 @@ public final class RouteSearchController {
     private Consumer<RouteSearchConfig> tuning;
     private boolean fastModel = true;
     private int fastBeam = FAST_BEAM;
+    private int fastThreads;
     private FastRoute fast;
     private RouteSearch.Patches searchPatches;
     private Thread worker;
@@ -191,6 +193,15 @@ public final class RouteSearchController {
 
     void setFastBeam(int beam) {
         fastBeam = beam > 0 ? beam : FAST_BEAM;
+    }
+
+    void setFastThreads(int threads) {
+        fastThreads = Math.max(0, threads);
+    }
+
+    private int workerCount() {
+        if (fastThreads > 0) return fastThreads;
+        return Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
     }
 
     boolean usesFastModel() {
@@ -317,6 +328,7 @@ public final class RouteSearchController {
         config.beamWidth = beamWidth();
         config.reference = reference;
         config.field = field;
+        if (fast != null) config.randomContinuations = FAST_RANDOM;
         if (tuning != null) tuning.accept(config);
         final int index = searchEnd;
         final InputRow template = inputData.get(Math.max(0, index - 1));
@@ -324,6 +336,7 @@ public final class RouteSearchController {
         final ConstraintGoal g = goal;
         if (fast != null) {
             final RouteSearch s = new RouteSearch(fast.sim, fast.start, index, template, g, config, patches);
+            s.setWorkers(fast.workers(workerCount()));
             search = s;
             lastSearch = s;
             workerError = null;

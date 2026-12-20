@@ -31,6 +31,11 @@ public final class RouteSearchConfig {
     public int[] ladderClimbTicks = {0, 4};
     public double[] ladderCounterDrift = {0.5, 1.0, 2.0};
     public float[] holdTurns = {0f, RouteAction.FACE_GOAL};
+    public int randomContinuations = 0;
+    public int randomHoldMax = 6;
+    public double randomTurnRate = 15.0;
+    public double randomYawStep = 3.0;
+    public long randomSeed = 0L;
     public List<InputRow> reference = Collections.emptyList();
     public DistanceField field;
     public boolean useField = true;
