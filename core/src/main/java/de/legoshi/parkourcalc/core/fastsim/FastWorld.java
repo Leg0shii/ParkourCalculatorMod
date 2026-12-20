@@ -1,0 +1,65 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class FastWorld {
+
+    private final int x0, y0, z0, sx, sy, sz;
+    private final char[] cells;
+    private final List<BlockKind> palette = new ArrayList<BlockKind>();
+    private final Map<BlockKind, Integer> index = new HashMap<BlockKind, Integer>();
+    private BlockKind[] lookup = new BlockKind[0];
+
+    public FastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        this.x0 = minX;
+        this.y0 = minY;
+        this.z0 = minZ;
+        this.sx = maxX - minX + 1;
+        this.sy = maxY - minY + 1;
+        this.sz = maxZ - minZ + 1;
+        this.cells = new char[sx * sy * sz];
+        intern(BlockKind.EMPTY);
+    }
+
+    public int minX() { return x0; }
+    public int minY() { return y0; }
+    public int minZ() { return z0; }
+    public int maxX() { return x0 + sx - 1; }
+    public int maxY() { return y0 + sy - 1; }
+    public int maxZ() { return z0 + sz - 1; }
+
+    public BlockKind at(int x, int y, int z) {
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return BlockKind.EMPTY;
+        return lookup[cells[(dy * sz + dz) * sx + dx]];
+    }
+
+    public void set(int x, int y, int z, BlockKind kind) {
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return;
+        cells[(dy * sz + dz) * sx + dx] = (char) intern(kind);
+    }
+
+    public boolean contains(int x, int y, int z) {
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        return dx >= 0 && dy >= 0 && dz >= 0 && dx < sx && dy < sy && dz < sz;
+    }
+
+    public int paletteSize() {
+        return palette.size();
+    }
+
+    private int intern(BlockKind kind) {
+        Integer i = index.get(kind);
+        if (i != null) return i;
+        if (palette.size() >= Character.MAX_VALUE) throw new IllegalStateException("too many block kinds");
+        int id = palette.size();
+        palette.add(kind);
+        index.put(kind, id);
+        lookup = palette.toArray(new BlockKind[0]);
+        return id;
+    }
+}
