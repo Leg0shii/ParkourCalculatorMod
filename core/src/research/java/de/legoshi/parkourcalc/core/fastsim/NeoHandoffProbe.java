@@ -79,6 +79,10 @@ public class NeoHandoffProbe {
     JsonObject template;
     FastWorld world;
     double sx, sy, sz, syaw;
+    double svx, svz;
+    double[] phase2Start;
+    String phase2Keys;
+    int dropStops;
     double gx0, gx1, gz0, gz1;
     Box footprint;
     List<Box> clusters = new ArrayList<Box>();
@@ -112,11 +116,31 @@ public class NeoHandoffProbe {
         Assume.assumeTrue(tas != null);
         template = new JsonParser().parse(new String(Files.readAllBytes(Paths.get(tas)), StandardCharsets.UTF_8)).getAsJsonObject();
         world = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.neo.world")));
-        String[] g = System.getProperty("pkc.neo.goal").split(",");
-        gx0 = Double.parseDouble(g[0]);
-        gx1 = Double.parseDouble(g[1]);
-        gz0 = Double.parseDouble(g[2]);
-        gz1 = Double.parseDouble(g[3]);
+        String goalProp = System.getProperty("pkc.neo.goal", "");
+        if (goalProp.isEmpty()) {
+            gx0 = Double.NaN;
+            for (com.google.gson.JsonElement te : template.getAsJsonObject("angleSolver").getAsJsonArray("ticks")) {
+                for (com.google.gson.JsonElement ce : te.getAsJsonObject().getAsJsonArray("constraints")) {
+                    JsonObject c = ce.getAsJsonObject();
+                    if (!c.get("range").getAsBoolean()) continue;
+                    if (c.get("field").getAsString().equals("X")) {
+                        gx0 = c.get("lo").getAsDouble();
+                        gx1 = c.get("hi").getAsDouble();
+                    } else if (c.get("field").getAsString().equals("Z")) {
+                        gz0 = c.get("lo").getAsDouble();
+                        gz1 = c.get("hi").getAsDouble();
+                    }
+                }
+            }
+            Assume.assumeTrue(!Double.isNaN(gx0));
+        } else {
+            String[] g = goalProp.split(",");
+            gx0 = Double.parseDouble(g[0]);
+            gx1 = Double.parseDouble(g[1]);
+            gz0 = Double.parseDouble(g[2]);
+            gz1 = Double.parseDouble(g[3]);
+        }
+        System.out.println(String.format(Locale.ROOT, "goal x %.4f..%.4f z %.4f..%.4f", gx0, gx1, gz0, gz1));
         JsonObject start = template.getAsJsonObject("start");
         sx = start.getAsJsonArray("pos").get(0).getAsDouble();
         sy = start.getAsJsonArray("pos").get(1).getAsDouble();
@@ -132,16 +156,60 @@ public class NeoHandoffProbe {
         long t0 = System.nanoTime();
         List<int[]> patterns = patterns(maxTicks, maxLoops);
         System.out.println("patterns " + patterns.size());
-        for (int[] jumps : patterns) {
-            for (int side = 0; side < 2; side++) {
+        String phase2 = System.getProperty("pkc.neo.phase2", "");
+        if (!phase2.isEmpty()) {
+            String[] q = phase2.split(",");
+            landed = new Solved();
+            phase2Start = new double[]{Double.parseDouble(q[0]), Double.parseDouble(q[1])};
+            phase2Keys = System.getProperty("pkc.neo.keys");
+            System.clearProperty("pkc.neo.keys");
+            landedJumps = patterns.get(0);
+            landedSide = Integer.parseInt(q[2]);
+            landedWindow = new int[]{Integer.parseInt(q[3]), Integer.parseInt(q[4])};
+            Box main = null;
+            for (Box c : clusters) {
+                int ax = alongAxis(c);
+                if (ax < 0) continue;
+                if (main == null || hi(c, ax) - lo(c, ax) > hi(main, alongAxis(main)) - lo(main, alongAxis(main))) main = c;
+            }
+            mainCluster = main;
+            twoPhase(t0, solveNanos, rounds);
+            return;
+        }
+        String ladder = System.getProperty("pkc.neo.ladder", "");
+        double[] passes = ladder.isEmpty() ? new double[]{solveNanos / 1e9} : parseDoubles(ladder);
+        List<int[]> todo = new ArrayList<int[]>();
+        for (int i = 0; i < patterns.size(); i++) {
+            for (int side = 0; side < 2; side++) todo.add(new int[]{i, side, 0});
+        }
+        for (int pass = 0; pass < passes.length; pass++) {
+            long passNanos = (long) (passes[pass] * 1e9);
+            if (pass > 0) java.util.Collections.sort(todo, (x, y) -> Integer.compare(y[2], x[2]));
+            for (int[] item : todo) {
+                int[] jumps = patterns.get(item[0]);
+                int side = item[1];
+                if (jumps[jumps.length - 1] + 11 >= bestLanding) continue;
+                if (System.nanoTime() - t0 > (long) (Double.parseDouble(System.getProperty("pkc.neo.totalSec", "1e9")) * 1e9)) break;
                 long a = System.nanoTime();
-                String out = attempt(jumps, side, solveNanos, rounds);
-                System.out.println(String.format(Locale.ROOT, "pattern %s side %s: %s (%.1f s, total %.1f s)",
+                String out = attempt(jumps, side, passNanos, rounds);
+                item[2] = Math.max(item[2], progress(out));
+                System.out.println(String.format(Locale.ROOT, "pass %d pattern %s side %s: %s (%.1f s, total %.1f s)", pass,
                         java.util.Arrays.toString(jumps), side == 0 ? "+" : "-", out, (System.nanoTime() - a) / 1e9,
                         (System.nanoTime() - t0) / 1e9));
-                if (out.startsWith("LANDED") && Boolean.getBoolean("pkc.neo.stopOnFirst")) return;
+                if (out.startsWith("LANDED")) {
+                    bestLanding = jumps[jumps.length - 1] + 11;
+                    bestText = out;
+                    System.out.println(String.format(Locale.ROOT, "BEST %d ticks at %.1f s", bestLanding + 1, (System.nanoTime() - t0) / 1e9));
+                    if (Boolean.getBoolean("pkc.neo.stopOnFirst")) return;
+                }
             }
         }
+        if (Boolean.getBoolean("pkc.neo.twoPhase") && landed != null) {
+            twoPhase(t0, solveNanos, rounds);
+            return;
+        }
+        System.out.println(String.format(Locale.ROOT, "DONE best %s after %.1f s: %s", bestLanding == Integer.MAX_VALUE ? "-" : String.valueOf(bestLanding + 1),
+                (System.nanoTime() - t0) / 1e9, bestText));
     }
 
     List<int[]> patterns(int maxTicks, int maxLoops) {
@@ -157,7 +225,7 @@ public class NeoHandoffProbe {
             }
             return out;
         }
-        for (int loops = 0; loops <= maxLoops; loops++) {
+        for (int loops = Integer.getInteger("pkc.neo.minLoops", 0); loops <= maxLoops; loops++) {
             addPatterns(out, new int[loops + 1], 0, 0, air, maxTicks);
         }
         java.util.Collections.sort(out, (x, y) -> Integer.compare(x[x.length - 1], y[y.length - 1]));
@@ -245,17 +313,14 @@ public class NeoHandoffProbe {
     String attempt(int[] jumps, int side, long solveNanos, int rounds) {
         int last = jumps[jumps.length - 1];
         int landing = last + 11;
-        double zlo = Double.POSITIVE_INFINITY, zhi = Double.NEGATIVE_INFINITY, xlo = Double.POSITIVE_INFINITY, xhi = Double.NEGATIVE_INFINITY;
-        boolean any = false;
+        Box main = null;
         for (Box c : clusters) {
-            if (!separates(c) || !crossesZ(c)) continue;
-            if (any && c.z1 - c.z0 <= zhi - zlo) continue;
-            any = true;
-            zlo = c.z0;
-            zhi = c.z1;
-            xlo = c.x0;
-            xhi = c.x1;
+            int ax = alongAxis(c);
+            if (ax < 0) continue;
+            if (main == null || hi(c, ax) - lo(c, ax) > hi(main, alongAxis(main)) - lo(main, alongAxis(main))) main = c;
         }
+        mainCluster = main;
+        boolean any = main != null;
         int[] enters = parseList(System.getProperty("pkc.neo.enter", "1,2"));
         int[] spans = parseList(System.getProperty("pkc.neo.span", "4,5,6"));
         StringBuilder out = new StringBuilder();
@@ -265,11 +330,11 @@ public class NeoHandoffProbe {
                 int b = a + span - 1;
                 if (!any || b >= landing) continue;
                 List<Cut> cuts = new ArrayList<Cut>();
-                boolean towardPlus = (gz0 + gz1) / 2 > sz;
+                int ax = alongAxis(main);
                 for (int t = last + 1; t <= landing; t++) {
-                    if (t < a) cuts.add(new Cut(t, "Z", towardPlus ? "LE" : "GE", towardPlus ? zlo : zhi));
-                    else if (t <= b) cuts.add(new Cut(t, "X", side == 0 ? "GE" : "LE", side == 0 ? xhi : xlo));
-                    else if (t < landing) cuts.add(new Cut(t, "Z", towardPlus ? "GE" : "LE", towardPlus ? zhi : zlo));
+                    if (t < a) cuts.add(beforeCut(main, ax, t));
+                    else if (t <= b) cuts.add(sideCut(main, side, t));
+                    else if (t < landing) cuts.add(afterCut(main, ax, t));
                 }
                 for (String e2 : System.getProperty("pkc.neo.extra", "").split(";")) {
                     if (e2.trim().isEmpty()) continue;
@@ -282,6 +347,234 @@ public class NeoHandoffProbe {
             }
         }
         return out.toString();
+    }
+
+    void twoPhase(long t0, long solveNanos, int rounds) {
+        Solved s = landed;
+        int[] jumps = landedJumps.clone();
+        double tx = phase2Start != null ? phase2Start[0] : Double.isNaN(s.result.startX) ? sx : s.result.startX;
+        double tz = phase2Start != null ? phase2Start[1] : Double.isNaN(s.result.startZ) ? sz : s.result.startZ;
+        String keys = phase2Keys != null ? phase2Keys : s.result.keysText();
+        dropStops = Integer.getInteger("pkc.neo.dropStops", 0);
+        List<InputRow> walk = walkTo(tx, tz);
+        if (walk == null) {
+            System.out.println("DONE twoPhase: no walk to " + tx + " " + tz);
+            return;
+        }
+        FastSimulator sim = startSim(sx, sz);
+        float yaw = (float) syaw;
+        for (InputRow r : walk) {
+            if (r.getYaw() != null) yaw += r.getYaw();
+            sim.applyInput(r);
+            sim.tick();
+        }
+        Vec3dCore at = sim.getCurrentPosition();
+        Vec3dCore v = sim.getCurrentVelocity();
+        svx = v.x;
+        svz = v.z;
+        System.out.println(String.format(Locale.ROOT, "walk %d ticks to %.6f %.6f (target %.6f %.6f) vel %.6f %.6f ground %s %.1f s",
+                walk.size(), at.x, at.z, tx, tz, v.x, v.z, sim.isCurrentOnGround(), (System.nanoTime() - t0) / 1e9));
+        setStart(at.x, at.z);
+        System.clearProperty("pkc.neo.freeStart");
+        System.setProperty("pkc.neo.keys", keys);
+        landed = null;
+        String out = lazyFor(jumps, landedSide, solveNanos, rounds);
+        System.out.println(String.format(Locale.ROOT, "DONE twoPhase %s total %d ticks after %.1f s: %s", landed != null ? "LANDED" : "missed",
+                walk.size() + jumps[jumps.length - 1] + 12, (System.nanoTime() - t0) / 1e9, out));
+        StringBuilder w = new StringBuilder("  walk rows:");
+        for (InputRow r : walk) w.append(' ').append(r.isKeyActive(InputRow.Key.W) ? (r.isKeyActive(InputRow.Key.SNEAK) ? "W+N" : "W") : "-").append(r.getYaw() == null ? "" : String.format(Locale.ROOT, "@%+.4f", r.getYaw()));
+        System.out.println(w);
+    }
+
+    String lazyFor(int[] jumps, int side, long solveNanos, int rounds) {
+        int last = jumps[jumps.length - 1];
+        int a = landedWindow[0];
+        int b = landedWindow[1];
+        int landing = last + 11;
+        Box main = mainCluster;
+        List<Cut> cuts = new ArrayList<Cut>();
+        int ax = alongAxis(main);
+        for (int t = last + 1; t <= landing; t++) {
+            if (t < a) cuts.add(beforeCut(main, ax, t));
+            else if (t <= b) cuts.add(sideCut(main, side, t));
+            else if (t < landing) cuts.add(afterCut(main, ax, t));
+        }
+        return lazy(jumps, landing, side, cuts, solveNanos, rounds, a, b);
+    }
+
+    void setStart(double x, double z) {
+        sx = x;
+        sz = z;
+        JsonArray pos = new JsonArray();
+        pos.add(x);
+        pos.add(sy);
+        pos.add(z);
+        template.getAsJsonObject("start").add("pos", pos);
+        template.getAsJsonObject("angleSolver").getAsJsonObject("seed").add("pos", pos);
+        JsonArray vel = new JsonArray();
+        vel.add(svx);
+        vel.add(-0.0784000015258789);
+        vel.add(svz);
+        template.getAsJsonObject("start").add("vel", vel);
+        template.getAsJsonObject("angleSolver").getAsJsonObject("seed").add("vel", vel);
+    }
+
+    FastSimulator startSim(double x, double z) {
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.setStartPosition(new Vec3dCore(x, sy, z));
+        sim.setStartVelocity(new Vec3dCore(0.0, -0.0784000015258789, 0.0));
+        sim.setStartYaw((float) syaw);
+        sim.resetToStart();
+        FastPlayer fp = sim.player();
+        fp.onGround = true;
+        fp.sprinting = false;
+        return sim;
+    }
+
+    double[] move(boolean sneak, int n, float yaw, int[] stopOut) {
+        FastSimulator sim = startSim(sx, sz);
+        double x0 = sx;
+        double z0 = sz;
+        for (int t = 0; t < n; t++) {
+            InputRow r = new InputRow();
+            r.setKeyActive(InputRow.Key.W, true);
+            if (sneak) r.setKeyActive(InputRow.Key.SNEAK, true);
+            if (t == 0) r.setYaw(yaw - (float) syaw);
+            sim.applyInput(r);
+            sim.tick();
+        }
+        int m = 0;
+        while (m < 20) {
+            Vec3dCore v = sim.getCurrentVelocity();
+            if (v.x == 0 && v.z == 0) break;
+            sim.applyInput(new InputRow());
+            sim.tick();
+            m++;
+        }
+        stopOut[0] = m;
+        Vec3dCore p = sim.getCurrentPosition();
+        return new double[]{p.x - x0, p.z - z0};
+    }
+
+    List<InputRow> walkTo(double tx, double tz) {
+        double dx = tx - sx;
+        double dz = tz - sz;
+        double dist = Math.hypot(dx, dz);
+        double targetAng = Math.atan2(dz, dx);
+        List<double[]> moves = new ArrayList<double[]>();
+        for (int sn = 0; sn < 2; sn++) {
+            for (int n = 1; n <= 8; n++) {
+                int[] m = new int[1];
+                double[] d = move(sn == 1, n, yawFor(targetAng), m);
+                moves.add(new double[]{sn, n, m[0], Math.hypot(d[0], d[1]), Math.atan2(d[1], d[0]) - targetAng});
+            }
+        }
+        List<double[]> plans = new ArrayList<double[]>();
+        for (int i = 0; i < moves.size(); i++) {
+            double[] m1 = moves.get(i);
+            plans.add(new double[]{m1[1] + m1[2], i, -1, targetAng - m1[4], Double.NaN});
+            for (int k = 0; k < moves.size(); k++) {
+                double[] m2 = moves.get(k);
+                double a = m1[3];
+                double b = m2[3];
+                if (dist > a + b || dist < Math.abs(a - b)) continue;
+                double cosA = (a * a + dist * dist - b * b) / (2 * a * dist);
+                double ang = Math.acos(Math.max(-1, Math.min(1, cosA)));
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    double dir1 = targetAng + sign * ang;
+                    double px = sx + a * Math.cos(dir1);
+                    double pz = sz + a * Math.sin(dir1);
+                    if (!footprint.contains(px, pz)) continue;
+                    double dir2 = Math.atan2(tz - pz, tx - px);
+                    plans.add(new double[]{m1[1] + m1[2] + m2[1] + m2[2], i, k, dir1 - m1[4], dir2 - m2[4]});
+                }
+            }
+        }
+        java.util.Collections.sort(plans, (p1, p2) -> Double.compare(p1[0], p2[0]));
+        for (double[] plan : plans) {
+            double[] m1 = moves.get((int) plan[1]);
+            double[] m2 = plan[2] < 0 ? null : moves.get((int) plan[2]);
+            double[] y = m2 == null ? new double[]{yawFor(plan[3])} : new double[]{yawFor(plan[3]), yawFor(plan[4])};
+            for (int it = 0; it < 30; it++) {
+                double[] e = walkError(m1, m2, y, tx, tz);
+                if (e == null) break;
+                if (Math.hypot(e[0], e[1]) < 2e-4) {
+                    List<InputRow> rows = new ArrayList<InputRow>();
+                    float cur = appendMove(rows, m1, (float) y[0], (float) syaw, m2 == null);
+                    if (m2 != null) appendMove(rows, m2, (float) y[1], cur, true);
+                    return rows;
+                }
+                if (m2 == null) {
+                    double[] e2 = walkError(m1, null, new double[]{y[0] + 0.01}, tx, tz);
+                    if (e2 == null) break;
+                    double g = (e2[0] - e[0]) * e[0] + (e2[1] - e[1]) * e[1];
+                    double h = (e2[0] - e[0]) * (e2[0] - e[0]) + (e2[1] - e[1]) * (e2[1] - e[1]);
+                    if (h == 0) break;
+                    y[0] -= 0.01 * g / h;
+                    continue;
+                }
+                double[] ea = walkError(m1, m2, new double[]{y[0] + 0.01, y[1]}, tx, tz);
+                double[] eb = walkError(m1, m2, new double[]{y[0], y[1] + 0.01}, tx, tz);
+                if (ea == null || eb == null) break;
+                double j11 = (ea[0] - e[0]) / 0.01, j21 = (ea[1] - e[1]) / 0.01;
+                double j12 = (eb[0] - e[0]) / 0.01, j22 = (eb[1] - e[1]) / 0.01;
+                double det = j11 * j22 - j12 * j21;
+                if (Math.abs(det) < 1e-12) break;
+                y[0] -= (j22 * e[0] - j12 * e[1]) / det;
+                y[1] -= (-j21 * e[0] + j11 * e[1]) / det;
+            }
+        }
+        return null;
+    }
+
+    double[] walkError(double[] m1, double[] m2, double[] y, double tx, double tz) {
+        List<InputRow> rows = new ArrayList<InputRow>();
+        float cur = appendMove(rows, m1, (float) y[0], (float) syaw, m2 == null);
+        if (m2 != null) appendMove(rows, m2, (float) y[1], cur, true);
+        FastSimulator sim = startSim(sx, sz);
+        for (InputRow r : rows) {
+            sim.applyInput(r);
+            sim.tick();
+        }
+        Vec3dCore p = sim.getCurrentPosition();
+        Vec3dCore v = sim.getCurrentVelocity();
+        if (!sim.isCurrentOnGround() || p.y != sy || (dropStops == 0 && (v.x != 0 || v.z != 0))) return null;
+        return new double[]{p.x - tx, p.z - tz};
+    }
+
+    float yawFor(double theta) {
+        double y = Math.toDegrees(Math.atan2(-Math.cos(theta), Math.sin(theta)));
+        while (y - syaw > 180) y -= 360;
+        while (y - syaw < -180) y += 360;
+        return (float) y;
+    }
+
+    float appendMove(List<InputRow> rows, double[] m, float target, float current, boolean last) {
+        for (int t = 0; t < (int) m[1]; t++) {
+            InputRow r = new InputRow();
+            r.setKeyActive(InputRow.Key.W, true);
+            if (m[0] == 1) r.setKeyActive(InputRow.Key.SNEAK, true);
+            if (t == 0) r.setYaw(target - current);
+            rows.add(r);
+        }
+        int stops = (int) m[2];
+        if (last) stops = Math.max(0, stops - dropStops);
+        for (int t = 0; t < stops; t++) rows.add(new InputRow());
+        return target;
+    }
+
+    static int progress(String out) {
+        int best = 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(none|rounds)( r(\\d+))?").matcher(out);
+        while (m.find()) best = Math.max(best, m.group(1).equals("rounds") ? 100 : m.group(3) == null ? 0 : Integer.parseInt(m.group(3)));
+        return best;
+    }
+
+    static double[] parseDoubles(String s) {
+        String[] k = s.split(",");
+        double[] v = new double[k.length];
+        for (int i = 0; i < k.length; i++) v[i] = Double.parseDouble(k[i].trim());
+        return v;
     }
 
     static int[] parseList(String s) {
@@ -317,77 +610,122 @@ public class NeoHandoffProbe {
                 continue;
             }
             String replay = replay(s, landing, side, cuts, jumps);
-            if (replay == null) return String.format(Locale.ROOT, "LANDED ticks=%d keys=%s r%d %.1fs", landing, s.result.keysText(), round, sec);
+            if (replay == null) {
+                landed = s;
+                landedJumps = jumps;
+                landedSide = side;
+                landedWindow = new int[]{a, b};
+                return String.format(Locale.ROOT, "LANDED ticks=%d keys=%s start %.5f %.5f r%d %.1fs", landing, s.result.keysText(),
+                        Double.isNaN(s.result.startX) ? sx : s.result.startX, Double.isNaN(s.result.startZ) ? sz : s.result.startZ, round, sec);
+            }
             if (Boolean.getBoolean("pkc.neo.verbose")) System.out.println("  replay: " + replay);
             if (replay.startsWith("STOP")) return replay;
         }
         return "rounds";
     }
 
-    Box crossing() {
-        double ex = (gx0 + gx1) / 2;
-        double ez = (gz0 + gz1) / 2;
-        Box widest = null;
-        for (Box c : clusters) {
-            if (!separates(c)) continue;
-            if (widest == null || (crossesZ(c) ? c.x1 - c.x0 > widest.x1 - widest.x0 : c.z1 - c.z0 > widest.z1 - widest.z0)) widest = c;
-        }
-        if (widest != null) return widest;
-        for (Box c : clusters) {
-            boolean zCross = (sz <= c.z0 && ez >= c.z1) || (sz >= c.z1 && ez <= c.z0);
-            boolean xCross = (sx <= c.x0 && ex >= c.x1) || (sx >= c.x1 && ex <= c.x0);
-            if (zCross || xCross) return c;
-        }
-        return null;
+    static String field(int ax) {
+        return ax == 0 ? "X" : "Z";
+    }
+
+    static double lo(Box c, int ax) {
+        return ax == 0 ? c.x0 : c.z0;
+    }
+
+    static double hi(Box c, int ax) {
+        return ax == 0 ? c.x1 : c.z1;
+    }
+
+    static double coord(int ax, double x, double z) {
+        return ax == 0 ? x : z;
+    }
+
+    double startOn(int ax) {
+        return coord(ax, sx, sz);
+    }
+
+    double goalOn(int ax) {
+        return coord(ax, (gx0 + gx1) / 2, (gz0 + gz1) / 2);
+    }
+
+    boolean separatesOn(Box c, int ax) {
+        double st = startOn(ax);
+        double en = goalOn(ax);
+        return (st <= lo(c, ax) && en >= hi(c, ax)) || (st >= hi(c, ax) && en <= lo(c, ax));
+    }
+
+    int alongAxis(Box c) {
+        boolean x = separatesOn(c, 0);
+        boolean z = separatesOn(c, 1);
+        if (x && z) return Math.abs(goalOn(0) - startOn(0)) >= Math.abs(goalOn(1) - startOn(1)) ? 0 : 1;
+        if (x) return 0;
+        if (z) return 1;
+        return -1;
     }
 
     boolean separates(Box c) {
-        double ex = (gx0 + gx1) / 2;
-        double ez = (gz0 + gz1) / 2;
-        return (sz <= c.z0 && ez >= c.z1) || (sz >= c.z1 && ez <= c.z0) || (sx <= c.x0 && ex >= c.x1) || (sx >= c.x1 && ex <= c.x0);
+        return alongAxis(c) >= 0;
     }
 
-    boolean crossesZ(Box c) {
-        double ez = (gz0 + gz1) / 2;
-        return (sz <= c.z0 && ez >= c.z1) || (sz >= c.z1 && ez <= c.z0);
+    Cut beforeCut(Box c, int ax, int tick) {
+        return goalOn(ax) > startOn(ax) ? new Cut(tick, field(ax), "LE", lo(c, ax)) : new Cut(tick, field(ax), "GE", hi(c, ax));
+    }
+
+    Cut afterCut(Box c, int ax, int tick) {
+        return goalOn(ax) > startOn(ax) ? new Cut(tick, field(ax), "GE", hi(c, ax)) : new Cut(tick, field(ax), "LE", lo(c, ax));
     }
 
     Cut sideCut(Box c, int side, int tick) {
-        if (crossesZ(c)) return side == 0 ? new Cut(tick, "X", "GE", c.x1) : new Cut(tick, "X", "LE", c.x0);
-        return side == 0 ? new Cut(tick, "Z", "GE", c.z1) : new Cut(tick, "Z", "LE", c.z0);
+        int ax = 1 - alongAxis(c);
+        return side == 0 ? new Cut(tick, field(ax), "GE", hi(c, ax)) : new Cut(tick, field(ax), "LE", lo(c, ax));
+    }
+
+    int nearSide(Box c, double x, double z) {
+        int ax = 1 - alongAxis(c);
+        double v = coord(ax, x, z);
+        return hi(c, ax) - v <= v - lo(c, ax) ? 0 : 1;
     }
 
     Cut windowCut(Box c, int side, int tick, int a, int b) {
-        boolean towardPlus = (gz0 + gz1) / 2 > sz;
-        if (tick < a) return new Cut(tick, "Z", towardPlus ? "LE" : "GE", towardPlus ? c.z0 : c.z1);
-        if (tick > b) return new Cut(tick, "Z", towardPlus ? "GE" : "LE", towardPlus ? c.z1 : c.z0);
-        boolean towardPlus2 = (gz0 + gz1) / 2 > sz;
+        int ax = alongAxis(c);
+        if (ax < 0) return stayCut(c, tick);
+        if (c != mainCluster) side = nearSide(c, lastPath.posX[tick], lastPath.posZ[tick]);
+        if (c == mainCluster && tick < a) return beforeCut(c, ax, tick);
+        if (c == mainCluster && tick > b) return afterCut(c, ax, tick);
+        int sa = 1 - ax;
         double x = lastPath.posX[tick];
         double z = lastPath.posZ[tick];
+        double v = coord(ax, x, z);
+        double w = coord(sa, x, z);
+        boolean plus = goalOn(ax) > startOn(ax);
         boolean firstInBand = tick == 0 || !c.contains(lastPath.posX[tick - 1], lastPath.posZ[tick - 1]);
-        double before = towardPlus2 ? z - c.z0 : c.z1 - z;
-        double after = towardPlus2 ? c.z1 - z : z - c.z0;
-        double aside = side == 0 ? c.x1 - x : x - c.x0;
-        if (firstInBand && before <= aside) return new Cut(tick, "Z", towardPlus2 ? "LE" : "GE", towardPlus2 ? c.z0 : c.z1);
-        if (after < 0.1 && after < aside) return new Cut(tick, "Z", towardPlus2 ? "GE" : "LE", towardPlus2 ? c.z1 : c.z0);
-        return side == 0 ? new Cut(tick, "X", "GE", c.x1) : new Cut(tick, "X", "LE", c.x0);
+        double before = plus ? v - lo(c, ax) : hi(c, ax) - v;
+        double after = plus ? hi(c, ax) - v : v - lo(c, ax);
+        double aside = side == 0 ? hi(c, sa) - w : w - lo(c, sa);
+        if (firstInBand && before <= aside) return beforeCut(c, ax, tick);
+        if (after < 0.1 && after < aside) return afterCut(c, ax, tick);
+        return sideCut(c, side, tick);
     }
 
     ForwardPath lastPath;
-
-    Cut faceCut(Box c, int side, int tick, double x, double z) {
-        boolean towardPlus = (gz0 + gz1) / 2 > sz;
-        double before = towardPlus ? z - c.z0 : c.z1 - z;
-        double after = towardPlus ? c.z1 - z : z - c.z0;
-        double aside = side == 0 ? c.x1 - x : x - c.x0;
-        if (before <= after && before <= aside) return new Cut(tick, "Z", towardPlus ? "LE" : "GE", towardPlus ? c.z0 : c.z1);
-        if (after <= aside) return new Cut(tick, "Z", towardPlus ? "GE" : "LE", towardPlus ? c.z1 : c.z0);
-        return side == 0 ? new Cut(tick, "X", "GE", c.x1) : new Cut(tick, "X", "LE", c.x0);
-    }
+    Box mainCluster;
+    int bestLanding = Integer.MAX_VALUE;
+    Solved landed;
+    int[] landedJumps;
+    int landedSide;
+    int[] landedWindow;
+    String bestText = "";
 
     Cut stayCut(Box c, int tick) {
-        if (crossesZ(c)) return sz <= c.z0 ? new Cut(tick, "Z", "LE", c.z0) : new Cut(tick, "Z", "GE", c.z1);
-        return sx <= c.x0 ? new Cut(tick, "X", "LE", c.x0) : new Cut(tick, "X", "GE", c.x1);
+        int ax = alongAxis(c);
+        if (ax >= 0) return beforeCut(c, ax, tick);
+        double dx = Math.min(Math.abs(sx - c.x0), Math.abs(sx - c.x1));
+        double dz = Math.min(Math.abs(sz - c.z0), Math.abs(sz - c.z1));
+        boolean outX = sx <= c.x0 || sx >= c.x1;
+        boolean outZ = sz <= c.z0 || sz >= c.z1;
+        int k = outX && (!outZ || dx <= dz) ? 0 : 1;
+        double st = startOn(k);
+        return st <= lo(c, k) ? new Cut(tick, field(k), "LE", lo(c, k)) : new Cut(tick, field(k), "GE", hi(c, k));
     }
 
     static boolean isAir(int[] jumps, int t) {
@@ -429,9 +767,9 @@ public class NeoHandoffProbe {
             pos.add(sz);
             d.add("pos", pos);
             JsonArray vel = new JsonArray();
-            vel.add(0.0);
+            vel.add(t == 0 ? svx : 0.0);
             vel.add(-0.0784000015258789);
-            vel.add(0.0);
+            vel.add(t == 0 ? svz : 0.0);
             d.add("vel", vel);
             d.addProperty("yaw", syaw);
             d.addProperty("onGround", !air);
@@ -459,7 +797,7 @@ public class NeoHandoffProbe {
         java.util.Map<Integer, JsonArray> perTick = new java.util.TreeMap<Integer, JsonArray>();
         int last = jumps[jumps.length - 1];
         for (int t = 0; t <= landing; t++) {
-            if (t < last) add(perTick, t, scalar("DF", "EQ", 0.0));
+            if (t > Integer.getInteger("pkc.neo.setupTicks", 0) && t < last) add(perTick, t, scalar("DF", "EQ", 0.0));
             boolean ground = !isAir(jumps, t + 1);
             if (ground && (t > 0 || Boolean.getBoolean("pkc.neo.freeStart")) && t < last) {
                 add(perTick, t, range("X", footprint.x0, footprint.x1));
@@ -586,7 +924,7 @@ public class NeoHandoffProbe {
         double rx = Double.isNaN(s.result.startX) ? sx : s.result.startX;
         double rz = Double.isNaN(s.result.startZ) ? sz : s.result.startZ;
         sim.setStartPosition(new Vec3dCore(rx, sy, rz));
-        sim.setStartVelocity(new Vec3dCore(0.0, -0.0784000015258789, 0.0));
+        sim.setStartVelocity(new Vec3dCore(svx, -0.0784000015258789, svz));
         sim.setStartYaw((float) syaw);
         sim.resetToStart();
         FastPlayer fp = sim.player();

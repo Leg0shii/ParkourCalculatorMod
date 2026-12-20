@@ -55,6 +55,16 @@ public class RouteBenchSuite {
             return s;
         }
 
+        RouteSearch searchOwn(Checkpoint from, int row, RouteSearchConfig c, int n) {
+            RouteSearch s = new RouteSearch(new FastSimulator(new Movement189(world)), from, row, new InputRow(), goal, c, null);
+            if (n > 1) {
+                List<Simulator> out = new ArrayList<Simulator>();
+                for (int i = 0; i < n; i++) out.add(new FastSimulator(new Movement189(world)));
+                s.setWorkers(out);
+            }
+            return s;
+        }
+
         boolean replays(List<InputRow> rows) {
             FastSimulator check = new FastSimulator(new Movement189(world));
             check.restoreCheckpoint(start);
@@ -103,6 +113,11 @@ public class RouteBenchSuite {
             int gapSum = 0;
             int gapCount = 0;
             List<Double> times = new ArrayList<Double>();
+            int parallel = Math.max(1, Integer.getInteger("pkc.suite.parallel", 1));
+            int perProblem = Math.max(1, threads / parallel);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(parallel);
+            List<Problem> problems = new ArrayList<Problem>();
+            List<java.util.concurrent.Future<Result>> futures = new ArrayList<java.util.concurrent.Future<Result>>();
             for (String line : lines) {
                 if (line.trim().isEmpty()) continue;
                 String[] f = line.trim().split("\\s+");
@@ -115,10 +130,10 @@ public class RouteBenchSuite {
                         w = FastParityRun.loadWorld(Paths.get(f[9]));
                         worlds.put(f[9], w);
                     }
-                    p = problem(own, w, new ArrayList<FastParityRun.OverrideRow>(), f, threads);
+                    p = problem(own, w, new ArrayList<FastParityRun.OverrideRow>(), f, perProblem);
                     if (p.target < 0) p.target = Integer.parseInt(f[10]);
                 } else {
-                    p = problem(tas, base, overrides, f, threads);
+                    p = problem(tas, base, overrides, f, perProblem);
                 }
                 if (Boolean.getBoolean("pkc.suite.diagStart")) {
                     RouteProbe q = RouteProbe.read(p.sim);
@@ -148,7 +163,14 @@ public class RouteBenchSuite {
                     System.out.println(sb);
                     continue;
                 }
-                Result r = strategy.run(p, budget);
+                final Problem fp = p;
+                problems.add(p);
+                futures.add(pool.submit(() -> strategy.run(fp, budget)));
+            }
+            pool.shutdown();
+            for (int i = 0; i < problems.size(); i++) {
+                Problem p = problems.get(i);
+                Result r = futures.get(i).get();
                 if (r.found) {
                     found++;
                     gapSum += r.ticks - p.target;
@@ -277,6 +299,7 @@ public class RouteBenchSuite {
         if (name.equals("longshorten")) return (p, budget) -> firstFind(p, budget, true, budget);
         if (name.equals("window")) return (p, budget) -> withWindows(p, budget, 0L);
         if (name.equals("portfolio")) return (p, budget) -> portfolio(p, budget);
+        if (name.equals("pportfolio")) return (p, budget) -> parallelPortfolio(p, budget);
         if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
@@ -421,6 +444,77 @@ public class RouteBenchSuite {
                 RouteSearchConfig c = baseConfig(p);
                 RouteOfflineProbe.applyCfg(c, winner);
                 c.cost = wmap;
+                c.spreadCell = 0.25;
+                return c;
+            };
+            RouteShortener sh = new RouteShortener(p.sim, p.start, p.startRow, null, base, p::search).variant(c -> {
+            });
+            long s0 = System.nanoTime();
+            int before = best.size();
+            best = sh.shorten(best, Math.min(left, cap));
+            if (sh.improvements() > 0) r.best = (s0 - t0 + sh.lastImprovedNanos()) / 1e9;
+            r.note += "sh " + before + "->" + best.size();
+        }
+        r.ticks = best.size();
+        r.valid = p.replays(best);
+        r.total = (System.nanoTime() - t0) / 1e9;
+        return r;
+    }
+
+    static Result parallelPortfolio(final Problem p, long budget) throws Exception {
+        Result r = new Result();
+        final long t0 = System.nanoTime();
+        long end = t0 + budget;
+        String[] configs = System.getProperty("pkc.suite.portfolio", "").split("\\|", -1);
+        long slice = (long) (Double.parseDouble(System.getProperty("pkc.suite.slice", "15")) * 1e9);
+        final long sliceEnd = Math.min(end, t0 + slice);
+        int n = Math.max(1, p.threads / configs.length);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(configs.length);
+        final List<RouteSearch> searches = new ArrayList<RouteSearch>();
+        final double[] foundAt = new double[configs.length];
+        List<java.util.concurrent.Future<RouteSearch.Status>> fs = new ArrayList<java.util.concurrent.Future<RouteSearch.Status>>();
+        for (int k = 0; k < configs.length; k++) {
+            RouteSearchConfig c = baseConfig(p);
+            RouteOfflineProbe.applyCfg(c, configs[k]);
+            final RouteSearch s = p.searchOwn(p.start, p.startRow, c, n);
+            searches.add(s);
+            final int kk = k;
+            fs.add(pool.submit(() -> {
+                RouteSearch.Status st = run(s, sliceEnd);
+                foundAt[kk] = (System.nanoTime() - t0) / 1e9;
+                return st;
+            }));
+        }
+        pool.shutdown();
+        List<InputRow> best = null;
+        String bestCfg = null;
+        StringBuilder note = new StringBuilder();
+        for (int k = 0; k < configs.length; k++) {
+            RouteSearch.Status st = fs.get(k).get();
+            RouteSearch s = searches.get(k);
+            note.append(st == RouteSearch.Status.FOUND ? String.valueOf(s.rows().size()) : "-").append(' ');
+            if (st == RouteSearch.Status.FOUND) {
+                if (Double.isNaN(r.first) || foundAt[k] < r.first) r.first = foundAt[k];
+                if (best == null || s.rows().size() < best.size()) {
+                    best = s.rows();
+                    bestCfg = configs[k];
+                    r.best = foundAt[k];
+                }
+            }
+        }
+        r.note = note.toString();
+        if (best == null) {
+            r.total = (System.nanoTime() - t0) / 1e9;
+            return r;
+        }
+        r.found = true;
+        long left = end - System.nanoTime();
+        long cap = (long) (Double.parseDouble(System.getProperty("pkc.suite.shorten", "30")) * 1e9);
+        if (left > 0 && cap > 0) {
+            final String winner = bestCfg;
+            final Supplier<RouteSearchConfig> base = () -> {
+                RouteSearchConfig c = baseConfig(p);
+                RouteOfflineProbe.applyCfg(c, winner);
                 c.spreadCell = 0.25;
                 return c;
             };
