@@ -399,6 +399,8 @@ public class RouteBenchSuite {
         long end = t0 + budget;
         String[] configs = System.getProperty("pkc.suite.portfolio", "").split("\\|", -1);
         long slice = (long) (Double.parseDouble(System.getProperty("pkc.suite.slice", "20")) * 1e9);
+        long afterFound = (long) (Double.parseDouble(System.getProperty("pkc.suite.afterFound", "0")) * 1e9);
+        long stall = (long) (Double.parseDouble(System.getProperty("pkc.suite.stall", "0")) * 1e9);
         List<InputRow> best = null;
         String bestCfg = null;
         StringBuilder note = new StringBuilder();
@@ -419,8 +421,9 @@ public class RouteBenchSuite {
             }
             if (best != null) c.maxTicks = best.size() - 1;
             RouteSearch s = p.search(p.start, p.startRow, c);
-            RouteSearch.Status st = run(s, Math.min(end, System.nanoTime() + slice));
-            note.append(st == RouteSearch.Status.FOUND ? String.valueOf(s.rows().size()) : "-").append(' ');
+            long mySlice = best != null && afterFound > 0 ? afterFound : slice;
+            RouteSearch.Status st = run(s, Math.min(end, System.nanoTime() + mySlice));
+            note.append(st == RouteSearch.Status.FOUND ? String.format(Locale.ROOT, "%d@%.1f", s.rows().size(), (System.nanoTime() - t0) / 1e9) : "-").append(' ');
             if (st == RouteSearch.Status.FOUND && (best == null || s.rows().size() < best.size())) {
                 best = s.rows();
                 bestCfg = cfg;
@@ -448,12 +451,12 @@ public class RouteBenchSuite {
                 return c;
             };
             RouteShortener sh = new RouteShortener(p.sim, p.start, p.startRow, null, base, p::search).variant(c -> {
-            });
+            }).stall(stall);
             long s0 = System.nanoTime();
             int before = best.size();
             best = sh.shorten(best, Math.min(left, cap));
             if (sh.improvements() > 0) r.best = (s0 - t0 + sh.lastImprovedNanos()) / 1e9;
-            r.note += "sh " + before + "->" + best.size();
+            r.note += String.format(Locale.ROOT, "sh@%.1f %d->%d %s", (s0 - t0) / 1e9, before, best.size(), sh.history());
         }
         r.ticks = best.size();
         r.valid = p.replays(best);

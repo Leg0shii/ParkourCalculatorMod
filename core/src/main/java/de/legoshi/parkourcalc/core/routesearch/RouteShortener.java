@@ -33,6 +33,8 @@ public final class RouteShortener {
     private int runs;
     private int improvements;
     private long lastImprovedNanos;
+    private long stallNanos;
+    private long startedNanos;
     private final List<String> history = new ArrayList<String>();
     private final List<Consumer<RouteSearchConfig>> suffixTweaks = new ArrayList<Consumer<RouteSearchConfig>>();
 
@@ -91,6 +93,11 @@ public final class RouteShortener {
         return this;
     }
 
+    public RouteShortener stall(long nanos) {
+        stallNanos = Math.max(0L, nanos);
+        return this;
+    }
+
     public long lastImprovedNanos() {
         return lastImprovedNanos;
     }
@@ -103,6 +110,8 @@ public final class RouteShortener {
         long deadline = System.nanoTime() + budgetNanos;
         List<InputRow> best = found;
         long t0 = System.nanoTime();
+        startedNanos = t0;
+        lastImprovedNanos = 0L;
         int index = 0;
         for (Consumer<RouteSearchConfig> v : variants) {
             index++;
@@ -110,7 +119,7 @@ public final class RouteShortener {
             RouteSearchConfig c = config(best.size() - 1);
             v.accept(c);
             c.maxTicks = best.size() - 1;
-            List<InputRow> r = run(start, startRow, c, deadline);
+            List<InputRow> r = run(start, startRow, c, limit(deadline));
             if (r != null && r.size() < best.size()) {
                 best = r;
                 improvements++;
@@ -128,7 +137,7 @@ public final class RouteShortener {
                 c.beamWidth *= suffixWider;
                 for (Consumer<RouteSearchConfig> t : suffixTweaks) t.accept(c);
                 c.maxTicks = best.size() - k - 1;
-                List<InputRow> r = run(at, startRow + k, c, deadline);
+                List<InputRow> r = run(at, startRow + k, c, limit(deadline));
                 if (r != null && k + r.size() < best.size()) {
                     List<InputRow> joined = new ArrayList<InputRow>(best.subList(0, k));
                     joined.addAll(r);
@@ -145,7 +154,12 @@ public final class RouteShortener {
     }
 
     private boolean done(long deadline) {
-        return cancelled || System.nanoTime() >= deadline;
+        return cancelled || System.nanoTime() >= limit(deadline);
+    }
+
+    private long limit(long deadline) {
+        if (stallNanos <= 0L) return deadline;
+        return Math.min(deadline, startedNanos + lastImprovedNanos + stallNanos);
     }
 
     private RouteSearchConfig config(int maxTicks) {

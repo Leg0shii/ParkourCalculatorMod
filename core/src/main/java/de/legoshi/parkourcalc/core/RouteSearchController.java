@@ -42,6 +42,8 @@ public final class RouteSearchController {
     private static final long SHORTEN_NANOS = 30_000_000_000L;
     private static final long PORTFOLIO_SLICE_NANOS = 15_000_000_000L;
     private static final long PORTFOLIO_TOTAL_NANOS = 60_000_000_000L;
+    private static final long PORTFOLIO_AFTER_FOUND_NANOS = 12_000_000_000L;
+    private static final long SHORTEN_STALL_NANOS = 8_000_000_000L;
     private static final double[][] PORTFOLIO = {{0.0, 0.0}, {5.0, 0.0}, {5.0, 0.15}, {10.0, 0.3}};
     private static final double SHORTEN_SPREAD = 0.25;
     private static final int FAST_RANDOM = 0;
@@ -413,7 +415,7 @@ public final class RouteSearchController {
                             current = m;
                             portfolioMember = m;
                             if (portfolioStopped) m.cancel();
-                            m.run(PORTFOLIO_SLICE_NANOS);
+                            m.run(best != null ? PORTFOLIO_AFTER_FOUND_NANOS : PORTFOLIO_SLICE_NANOS);
                             if (m.status() == RouteSearch.Status.RUNNING) {
                                 m.cancel();
                                 m.run(1_000_000L);
@@ -447,6 +449,7 @@ public final class RouteSearchController {
                     long budget = Math.min(shortenNanos, Math.max(0L, left));
                     if (budget > 0 && !portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
                         RouteShortener sh = shortener(template, winner);
+                        if (portfolio) sh.stall(SHORTEN_STALL_NANOS);
                         shortener = sh;
                         shortened = sh.shorten(current.rows(), budget);
                     }

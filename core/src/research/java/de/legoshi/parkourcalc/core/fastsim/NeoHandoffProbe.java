@@ -180,7 +180,7 @@ public class NeoHandoffProbe {
         double[] passes = ladder.isEmpty() ? new double[]{solveNanos / 1e9} : parseDoubles(ladder);
         List<int[]> todo = new ArrayList<int[]>();
         for (int i = 0; i < patterns.size(); i++) {
-            for (int side = 0; side < 2; side++) todo.add(new int[]{i, side, 0});
+            for (int side : parseList(System.getProperty("pkc.neo.sides", "0,1"))) todo.add(new int[]{i, side, 0});
         }
         for (int pass = 0; pass < passes.length; pass++) {
             long passNanos = (long) (passes[pass] * 1e9);
@@ -382,7 +382,7 @@ public class NeoHandoffProbe {
         System.out.println(String.format(Locale.ROOT, "DONE twoPhase %s total %d ticks after %.1f s: %s", landed != null ? "LANDED" : "missed",
                 walk.size() + jumps[jumps.length - 1] + 12, (System.nanoTime() - t0) / 1e9, out));
         StringBuilder w = new StringBuilder("  walk rows:");
-        for (InputRow r : walk) w.append(' ').append(r.isKeyActive(InputRow.Key.W) ? (r.isKeyActive(InputRow.Key.SNEAK) ? "W+N" : "W") : "-").append(r.getYaw() == null ? "" : String.format(Locale.ROOT, "@%+.4f", r.getYaw()));
+        for (InputRow r : walk) w.append(' ').append(r.isKeyActive(InputRow.Key.W) ? (r.isKeyActive(InputRow.Key.SNEAK) ? "W+N" : "W") : r.isKeyActive(InputRow.Key.S) ? "S" : "-").append(r.getYaw() == null ? "" : String.format(Locale.ROOT, "@%+.4f", r.getYaw()));
         System.out.println(w);
     }
 
@@ -398,6 +398,11 @@ public class NeoHandoffProbe {
             if (t < a) cuts.add(beforeCut(main, ax, t));
             else if (t <= b) cuts.add(sideCut(main, side, t));
             else if (t < landing) cuts.add(afterCut(main, ax, t));
+        }
+        for (String e2 : System.getProperty("pkc.neo.extra", "").split(";")) {
+            if (e2.trim().isEmpty()) continue;
+            String[] k = e2.split(":");
+            cuts.add(new Cut(Integer.parseInt(k[0]), k[1], k[2], Double.parseDouble(k[3])));
         }
         return lazy(jumps, landing, side, cuts, solveNanos, rounds, a, b);
     }
@@ -431,7 +436,7 @@ public class NeoHandoffProbe {
         return sim;
     }
 
-    double[] move(boolean sneak, int n, float yaw, int[] stopOut) {
+    double[] move(boolean sneak, int n, int brake, float yaw, int[] stopOut) {
         FastSimulator sim = startSim(sx, sz);
         double x0 = sx;
         double z0 = sz;
@@ -440,6 +445,12 @@ public class NeoHandoffProbe {
             r.setKeyActive(InputRow.Key.W, true);
             if (sneak) r.setKeyActive(InputRow.Key.SNEAK, true);
             if (t == 0) r.setYaw(yaw - (float) syaw);
+            sim.applyInput(r);
+            sim.tick();
+        }
+        for (int t = 0; t < brake; t++) {
+            InputRow r = new InputRow();
+            r.setKeyActive(InputRow.Key.S, true);
             sim.applyInput(r);
             sim.tick();
         }
@@ -464,9 +475,12 @@ public class NeoHandoffProbe {
         List<double[]> moves = new ArrayList<double[]>();
         for (int sn = 0; sn < 2; sn++) {
             for (int n = 1; n <= 8; n++) {
-                int[] m = new int[1];
-                double[] d = move(sn == 1, n, yawFor(targetAng), m);
-                moves.add(new double[]{sn, n, m[0], Math.hypot(d[0], d[1]), Math.atan2(d[1], d[0]) - targetAng});
+                for (int k = 0; k <= 3; k++) {
+                    int[] m = new int[1];
+                    double[] d = move(sn == 1, n, k, yawFor(targetAng), m);
+                    if (m[0] >= 20) continue;
+                    moves.add(new double[]{sn, n + k, m[0], Math.hypot(d[0], d[1]), Math.atan2(d[1], d[0]) - targetAng, k});
+                }
             }
         }
         List<double[]> plans = new ArrayList<double[]>();
@@ -550,8 +564,14 @@ public class NeoHandoffProbe {
     }
 
     float appendMove(List<InputRow> rows, double[] m, float target, float current, boolean last) {
+        int brake = (int) m[5];
         for (int t = 0; t < (int) m[1]; t++) {
             InputRow r = new InputRow();
+            if (t >= (int) m[1] - brake) {
+                r.setKeyActive(InputRow.Key.S, true);
+                rows.add(r);
+                continue;
+            }
             r.setKeyActive(InputRow.Key.W, true);
             if (m[0] == 1) r.setKeyActive(InputRow.Key.SNEAK, true);
             if (t == 0) r.setYaw(target - current);
@@ -611,6 +631,9 @@ public class NeoHandoffProbe {
             }
             String replay = replay(s, landing, side, cuts, jumps);
             if (replay == null) {
+                StringBuilder cb = new StringBuilder("CUTS ");
+                for (Cut c : cuts) cb.append(String.format(Locale.ROOT, "%d:%s:%s:%.10f;", c.tick, c.field, c.op, c.value));
+                System.out.println(cb);
                 landed = s;
                 landedJumps = jumps;
                 landedSide = side;
@@ -800,8 +823,9 @@ public class NeoHandoffProbe {
             if (t > Integer.getInteger("pkc.neo.setupTicks", 0) && t < last) add(perTick, t, scalar("DF", "EQ", 0.0));
             boolean ground = !isAir(jumps, t + 1);
             if (ground && (t > 0 || Boolean.getBoolean("pkc.neo.freeStart")) && t < last) {
-                add(perTick, t, range("X", footprint.x0, footprint.x1));
-                add(perTick, t, range("Z", footprint.z0, footprint.z1));
+                double rad = t == 0 ? Double.parseDouble(System.getProperty("pkc.neo.startRadius", "1e9")) : 1e9;
+                add(perTick, t, range("X", Math.max(footprint.x0, sx - rad), Math.min(footprint.x1, sx + rad)));
+                add(perTick, t, range("Z", Math.max(footprint.z0, sz - rad), Math.min(footprint.z1, sz + rad)));
             }
         }
         add(perTick, landing, range("X", gx0, gx1));
