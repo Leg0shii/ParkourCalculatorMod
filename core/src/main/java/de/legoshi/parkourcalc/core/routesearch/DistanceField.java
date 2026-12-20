@@ -5,9 +5,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.PriorityQueue;
 
 public final class DistanceField {
@@ -43,7 +41,7 @@ public final class DistanceField {
     private final int sy;
     private final int sz;
     private final Kind[] kinds;
-    private final Map<Integer, double[]> targets;
+    private final double[][] targets;
     private final float[] dist;
     private final int[] via;
     private final float maxFinite;
@@ -61,7 +59,7 @@ public final class DistanceField {
         this.sz = z1 - z0 + 1;
         int cells = sx * sy * sz;
         kinds = new Kind[cells];
-        targets = new HashMap<Integer, double[]>();
+        targets = new double[cells][];
         for (int y = 0; y < sy; y++) {
             for (int z = 0; z < sz; z++) {
                 for (int x = 0; x < sx; x++) {
@@ -69,7 +67,7 @@ public final class DistanceField {
                     kinds[index(x, y, z)] = k == null ? Kind.SOLID : k;
                     if (k == Kind.CLIMB) {
                         double[] t = freeArea(x0 + x, z0 + z, grid.boxes(x0 + x, y0 + y, z0 + z));
-                        if (t != null) targets.put(index(x, y, z), t);
+                        if (t != null) targets[index(x, y, z)] = t;
                     }
                 }
             }
@@ -372,7 +370,7 @@ public final class DistanceField {
         int y = (int) Math.floor(position.y + EPS) - y0;
         int z = (int) Math.floor(position.z) - z0;
         if (!inside(x, y, z) || kindAt(x, y, z) != Kind.CLIMB) return null;
-        double[] area = targets.get(index(x, y, z));
+        double[] area = target(index(x, y, z));
         if (area != null) {
             double ox = area[4] - (x + x0 + 0.5);
             double oz = area[5] - (z + z0 + 0.5);
@@ -398,12 +396,12 @@ public final class DistanceField {
         if (s < 0) return null;
         int start = s / STATES;
         int sxz = start % (sx * sz);
-        double[] own = targets.get(start);
+        double[] own = target(start);
         for (int step = 0; step < WAYPOINT_STEPS && via[s] >= 0; step++) {
             s = via[s];
             int c = s / STATES;
             if (c % (sx * sz) == sxz) continue;
-            double[] area = targets.get(c);
+            double[] area = target(c);
             int x = c % sx + x0;
             int z = (c / sx) % sz + z0;
             if (area != null) return new double[]{(area[0] + area[1]) * 0.5, (area[2] + area[3]) * 0.5};
@@ -453,6 +451,10 @@ public final class DistanceField {
         return Float.isInfinite(dist[s]) ? UNREACHABLE : s;
     }
 
+    private double[] target(int cell) {
+        return cell < 0 || cell >= targets.length ? null : targets[cell];
+    }
+
     private double value(Vec3dCore pos, int s) {
         float d = dist[s];
         int next = via[s];
@@ -461,7 +463,7 @@ public final class DistanceField {
         int nx = nc % sx + x0;
         int nz = (nc / sx) % sz + z0;
         int ny = nc / (sx * sz) + y0;
-        double[] area = targets.get(nc);
+        double[] area = target(nc);
         double ddx = area == null ? gap(pos.x, nx, nx + 1) : gap(pos.x, area[0], area[1]);
         double ddy = gap(pos.y, ny, ny + 1);
         double ddz = area == null ? gap(pos.z, nz, nz + 1) : gap(pos.z, area[2], area[3]);
