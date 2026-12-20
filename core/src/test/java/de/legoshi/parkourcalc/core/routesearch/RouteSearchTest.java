@@ -1,0 +1,194 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator;
+import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
+import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Test;
+
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class RouteSearchTest {
+
+    private static final long BUDGET = 20_000_000_000L;
+
+    @Test
+    public void jumpsOntoALedge() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
+                .add(Cell.SOLID, 5, 0, -1, 7, 1, 1);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        BlockGoal goal = stand(5, 0, 0, 1.0);
+        RouteSearch search = s.search(goal, new RouteSearchConfig());
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        List<InputRow> rows = search.rows();
+        assertEquals(search.bestTicks(), rows.size());
+        assertTrue(s.replayReaches(rows, goal));
+        assertTrue(hasJump(rows));
+    }
+
+    @Test
+    public void walksAroundAWall() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
+                .add(Cell.SOLID, 3, 0, -5, 4, 3, 2);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        BlockGoal goal = stand(6, -1, 0, 0.0);
+        RouteSearch search = s.search(goal, new RouteSearchConfig());
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        List<InputRow> rows = search.rows();
+        assertTrue(s.replayReaches(rows, goal));
+        assertTrue(s.maxZ(rows) >= 2.0);
+    }
+
+    @Test
+    public void swimsUpOutOfAPool() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -4, -10, 20, -3, 10)
+                .add(Cell.WATER, 0, -3, -2, 4, 0, 2)
+                .add(Cell.SOLID, 4, -3, -10, 20, 0, 10);
+        Setup s = new Setup(world, new Vec3dCore(1.5, -3.0, 0.5));
+        BlockGoal goal = stand(5, -1, 0, 0.0);
+        RouteSearch search = s.search(goal, new RouteSearchConfig());
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        assertTrue(s.replayReaches(search.rows(), goal));
+    }
+
+    @Test
+    public void tickLimitEndsTheSearchWithoutARoute() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
+                .add(Cell.SOLID, 5, 0, -1, 7, 1, 1);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.maxTicks = 4;
+        RouteSearch search = s.search(stand(5, 0, 0, 1.0), config);
+        assertEquals(RouteSearch.Status.EXHAUSTED, search.run(BUDGET));
+        assertTrue(search.rows().isEmpty());
+        assertEquals(-1, search.bestTicks());
+    }
+
+    @Test
+    public void sameInputsGiveTheSameRoute() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
+                .add(Cell.SOLID, 3, 0, -5, 4, 3, 2);
+        Setup a = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        Setup b = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        RouteSearch first = a.search(stand(6, -1, 0, 0.0), new RouteSearchConfig());
+        RouteSearch second = b.search(stand(6, -1, 0, 0.0), new RouteSearchConfig());
+        first.run(BUDGET);
+        second.step(1_000_000L);
+        second.run(BUDGET);
+        assertEquals(describe(first.rows()), describe(second.rows()));
+        assertEquals(first.expanded(), second.expanded());
+    }
+
+    @Test
+    public void startOnTheGoalNeedsNoRows() {
+        World world = new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        RouteSearch search = s.search(stand(0, -1, 0, 0.0), new RouteSearchConfig());
+        assertEquals(RouteSearch.Status.FOUND, search.status());
+        assertTrue(search.rows().isEmpty());
+    }
+
+    @Test
+    public void enterGoalCountsAnyOverlap() {
+        BlockGoal goal = new BlockGoal(2, 1, 0, BlockGoal.Mode.ENTER, Collections.<AABB>emptyList());
+        assertTrue(goal.reached(probe(2.5, 0.0, 0.5, true)));
+        assertTrue(goal.reached(probe(1.75, 1.5, 0.5, false)));
+        assertFalse(goal.reached(probe(1.65, 1.5, 0.5, false)));
+        assertFalse(goal.reached(probe(2.5, 2.0, 0.5, false)));
+    }
+
+    @Test
+    public void standGoalNeedsGroundOnTheTop() {
+        BlockGoal goal = stand(2, 0, 0, 1.0);
+        assertTrue(goal.reached(probe(2.5, 1.0, 0.5, true)));
+        assertTrue(goal.reached(probe(1.75, 1.0, 0.5, true)));
+        assertFalse(goal.reached(probe(2.5, 1.0, 0.5, false)));
+        assertFalse(goal.reached(probe(2.5, 1.1, 0.5, true)));
+    }
+
+    @Test
+    public void wrapsTurnsIntoHalfACircle() {
+        assertEquals(-170.0, RouteSearch.wrapDegrees(190.0), 1e-9);
+        assertEquals(170.0, RouteSearch.wrapDegrees(-190.0), 1e-9);
+        assertEquals(-180.0, RouteSearch.wrapDegrees(180.0), 1e-9);
+        assertEquals(10.0, RouteSearch.wrapDegrees(730.0), 1e-9);
+    }
+
+    private static BlockGoal stand(int x, int y, int z, double top) {
+        AABB box = new AABB(new Vec3dCore(x, y, z), new Vec3dCore(x + 1, top, z + 1));
+        return new BlockGoal(x, y, z, BlockGoal.Mode.STAND, Collections.singletonList(box));
+    }
+
+    private static RouteProbe probe(double x, double y, double z, boolean ground) {
+        return new RouteProbe(new Vec3dCore(x, y, z), Vec3dCore.ZERO, ground, false, false, false, null, 0f);
+    }
+
+    private static boolean hasJump(List<InputRow> rows) {
+        for (InputRow r : rows) {
+            if (r.isKeyActive(InputRow.Key.JUMP)) return true;
+        }
+        return false;
+    }
+
+    private static String describe(List<InputRow> rows) {
+        StringBuilder sb = new StringBuilder();
+        for (InputRow r : rows) {
+            for (InputRow.Key k : InputRow.Key.ALL) {
+                if (r.isKeyActive(k)) sb.append(k.name()).append(' ');
+            }
+            sb.append(r.getYaw()).append('|');
+        }
+        return sb.toString();
+    }
+
+    private static final class Setup {
+        final MediumWorldFakeSimulator sim;
+        final Checkpoint start;
+
+        Setup(World world, Vec3dCore pos) {
+            sim = new MediumWorldFakeSimulator(world);
+            sim.setStartPosition(pos);
+            sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
+            sim.setStartYaw(-90f);
+            sim.resetToStart();
+            start = sim.saveCheckpoint();
+        }
+
+        RouteSearch search(RouteGoal goal, RouteSearchConfig config) {
+            return new RouteSearch(sim, start, 0, new InputRow(), goal, config, RouteSearch.Patches.NONE);
+        }
+
+        boolean replayReaches(List<InputRow> rows, RouteGoal goal) {
+            sim.restoreCheckpoint(start);
+            for (InputRow r : rows) {
+                sim.applyInput(r);
+                sim.tick();
+            }
+            return goal.reached(RouteProbe.read(sim));
+        }
+
+        double maxZ(List<InputRow> rows) {
+            sim.restoreCheckpoint(start);
+            double max = -Double.MAX_VALUE;
+            for (InputRow r : rows) {
+                sim.applyInput(r);
+                sim.tick();
+                max = Math.max(max, sim.getCurrentPosition().z);
+            }
+            return max;
+        }
+    }
+}
