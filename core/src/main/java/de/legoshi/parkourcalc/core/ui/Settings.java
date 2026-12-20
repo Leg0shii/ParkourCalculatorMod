@@ -91,6 +91,7 @@ public final class Settings {
     private static final boolean DEFAULT_VIEW_SENSE_FINDER = false;
     private static final boolean DEFAULT_SENSE_FINDER_COUNT_VIEW = false;
     private static final boolean DEFAULT_VIEW_RECORDER = false;
+    private static final boolean DEFAULT_VIEW_ROUTE_SEARCH = false;
     private static final boolean DEFAULT_VIEW_BLOCK_OVERRIDES = false;
     private static final boolean DEFAULT_BLOCK_OVERRIDE_OUTLINES_DURING_REPLAY = false;
     private static final boolean DEFAULT_VIEW_KEYSTROKES = false;
@@ -252,6 +253,7 @@ public final class Settings {
     public boolean onejumpStopKeysOnFail = false;
     public boolean onejumpStopTurnOnFail = false;
     public boolean viewRecorder = DEFAULT_VIEW_RECORDER;
+    public boolean viewRouteSearch = DEFAULT_VIEW_ROUTE_SEARCH;
     public boolean viewBlockOverrides = DEFAULT_VIEW_BLOCK_OVERRIDES;
     public boolean blockOverrideOutlinesDuringReplay = DEFAULT_BLOCK_OVERRIDE_OUTLINES_DURING_REPLAY;
     public boolean viewKeystrokes = DEFAULT_VIEW_KEYSTROKES;
@@ -392,6 +394,7 @@ public final class Settings {
         onejumpStopKeysOnFail = false;
         onejumpStopTurnOnFail = false;
         viewRecorder = DEFAULT_VIEW_RECORDER;
+        viewRouteSearch = DEFAULT_VIEW_ROUTE_SEARCH;
         viewBlockOverrides = DEFAULT_VIEW_BLOCK_OVERRIDES;
         blockOverrideOutlinesDuringReplay = DEFAULT_BLOCK_OVERRIDE_OUTLINES_DURING_REPLAY;
         viewKeystrokes = DEFAULT_VIEW_KEYSTROKES;

@@ -18,12 +18,13 @@ import java.util.function.IntConsumer;
 
 public final class BlockPlacing {
 
-    public enum Mode { OFF, PLACE, CHANGE }
+    public enum Mode { OFF, PLACE, CHANGE, PICK }
 
     public static final int LEFT = 0;
     public static final int RIGHT = 1;
     private static final String PLACE_HINT = "Click to place · Esc stop";
     private static final String CHANGE_HINT = "Click to change · Esc stop";
+    private static final String PICK_HINT = "Click to pick · Esc stop";
 
     private final MinecraftAccess mc;
     private final InputData inputData;
@@ -37,6 +38,8 @@ public final class BlockPlacing {
         }
     };
     private Mode mode = Mode.OFF;
+    private String pickPurpose;
+    private Consumer<int[]> pickHandler;
     private BlockHit hit;
     private String held;
 
@@ -80,6 +83,15 @@ public final class BlockPlacing {
         return true;
     }
 
+    public boolean startPick(String purpose, Consumer<int[]> onPicked) {
+        if (!world.isAvailable()) return false;
+        mode = Mode.PICK;
+        pickPurpose = purpose;
+        pickHandler = onPicked;
+        uiOpener.accept(false);
+        return true;
+    }
+
     public void toggle() {
         if (isActive()) {
             stop(false);
@@ -96,6 +108,8 @@ public final class BlockPlacing {
         mode = Mode.OFF;
         hit = null;
         held = null;
+        pickPurpose = null;
+        pickHandler = null;
         world.setPreview(null, 0);
         hud.clearStatus();
         if (reopenUi) uiOpener.accept(true);
@@ -139,6 +153,7 @@ public final class BlockPlacing {
 
     private String boldPrefix() {
         if (mode == Mode.PLACE) return held == null ? "Hold a block" : "Placing " + name(held);
+        if (mode == Mode.PICK) return pickPurpose;
         String looked = lookedAtBlock();
         return looked == null ? "Aim at a block" : "Changing " + name(looked);
     }
@@ -150,6 +165,11 @@ public final class BlockPlacing {
             sb.append('\n');
             sb.append(target == null ? "Aim at a block" : "at " + where(target) + ", tick " + startTick() + " onward");
             sb.append('\n').append(PLACE_HINT);
+        } else if (mode == Mode.PICK) {
+            sb.append('\n');
+            String looked = lookedAtBlock();
+            sb.append(target == null ? "Aim at a block" : name(looked) + " at " + where(target));
+            sb.append('\n').append(PICK_HINT);
         } else {
             if (target != null) sb.append(" at the crosshair");
             sb.append('\n');
@@ -177,6 +197,13 @@ public final class BlockPlacing {
             int[] target = placeTarget();
             if (target == null) return true;
             addRow(target, held, true);
+        } else if (mode == Mode.PICK) {
+            int[] target = changeTarget();
+            if (target == null) return true;
+            Consumer<int[]> handler = pickHandler;
+            stop(true);
+            if (handler != null) handler.accept(target);
+            return true;
         } else {
             int[] target = changeTarget();
             if (target == null) return true;

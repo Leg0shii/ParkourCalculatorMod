@@ -127,6 +127,7 @@ public final class Application {
     private de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverWindow angleSolverWindow;
     private NoTurnSearchController noTurnSearch;
     private SenseSearchController senseSearch;
+    private RouteSearchController routeSearch;
     private final BlockOverrideWorld blockOverrideWorld;
     private final BlockPlacing blockPlacing;
 
@@ -191,6 +192,11 @@ public final class Application {
         Vec3dCore vel = pre != null ? pre.velocity : runner.getStartVelocity();
         float yaw = pre != null ? pre.yaw : runner.getStartYaw();
         return new PlaybackController.StartRange(first, stopExclusive, pos, vel, yaw, getCheckpointSafe(first));
+    }
+
+    private int firstSelectedTick() {
+        Set<Integer> rows = selection.getSelectedRows();
+        return rows.isEmpty() ? 0 : Collections.min(rows) + 1;
     }
 
     private de.legoshi.parkourcalc.core.sim.Checkpoint getCheckpointSafe(int index) {
@@ -331,6 +337,8 @@ public final class Application {
                 settings, this::saveSettings);
         senseSearch = new SenseSearchController(inputData, angleSolverState, angleSolverEngine,
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
+        routeSearch = new RouteSearchController(inputData, simulator, mc, this::getCheckpointSafe,
+                this::finishProgressiveSimulationNow, this::onUserChange);
         de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow stratfinderWindow =
                 new de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow(noTurnSearch);
         turnProfile = new TurnProfileController(angleSolverEngine, angleSolverState, inputData,
@@ -362,6 +370,7 @@ public final class Application {
                 practiceMacro.stop();
                 noTurnSearch.onDocumentReplaced();
                 senseSearch.onDocumentReplaced();
+                routeSearch.onDocumentReplaced();
             }
 
             @Override
@@ -455,6 +464,9 @@ public final class Application {
         overlayManager.register(onejumpSetupWindow);
         overlayManager.register(new de.legoshi.parkourcalc.core.ui.BlockOverridesWindow(inputData, mc, settings,
                 blockOverrideWorld, blockPlacing, this::saveSettings, this::onBlockOverridesChanged));
+        overlayManager.register(new de.legoshi.parkourcalc.core.ui.RouteSearchWindow(routeSearch, settings,
+                this::saveSettings, this::firstSelectedTick,
+                () -> blockPlacing.startPick("Route target", routeSearch::setTarget)));
         overlayManager.register(new de.legoshi.parkourcalc.core.ui.RecorderWindow(recorder, settings, this::toggleRecording,
                 this::saveSettings, systemBridge));
     }
@@ -716,6 +728,7 @@ public final class Application {
         if (solverEngine != null) solverEngine.cancel();
         if (noTurnSearch != null) noTurnSearch.cancel();
         if (senseSearch != null) senseSearch.cancel();
+        if (routeSearch != null) routeSearch.onDocumentReplaced();
         runner.invalidate();
         boxController.clearAll();
         inputData.clear();
@@ -883,6 +896,7 @@ public final class Application {
         blockPlacing.tick();
         if (noTurnSearch != null) noTurnSearch.poll();
         if (senseSearch != null) senseSearch.poll();
+        if (routeSearch != null) routeSearch.poll();
         boolean pathInert = isControlPanelOpen() || !settings.showPath;
         if (pathInert && !dragController.isDragging() && !yawGizmo.isEngaged()) {
             dragController.tick(Vec3dCore.ZERO, Vec3dCore.ZERO, false, 0.0, 0.0, true, false);
