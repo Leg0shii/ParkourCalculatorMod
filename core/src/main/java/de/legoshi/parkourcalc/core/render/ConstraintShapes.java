@@ -51,9 +51,20 @@ public final class ConstraintShapes {
     }
 
     public static boolean satisfied(Constraint c, Vec3dCore foot) {
-        AngleSolverState.Axis axis = spatialAxis(c);
-        if (axis == null) return true;
-        double v = (axis == AngleSolverState.Axis.X) ? foot.x : foot.z;
+        double v;
+        switch (c.getField()) {
+            case X:
+                v = foot.x;
+                break;
+            case Z:
+                v = foot.z;
+                break;
+            case Y:
+                v = foot.y;
+                break;
+            default:
+                return true;
+        }
         if (c.isRange()) {
             double lo = Math.min(c.getLo(), c.getHi());
             double hi = Math.max(c.getLo(), c.getHi());

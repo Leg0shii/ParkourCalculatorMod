@@ -63,6 +63,22 @@ public class LandingConstraintsTest {
     }
 
     @Test
+    public void setFootprintWithSurfaceAddsOneHeightAndClearRemovesIt() {
+        AngleSolverState state = new AngleSolverState();
+        state.setFootprint(6, 1 - HALF, 2 + HALF, 1 - HALF, 2 + HALF, 49.0);
+        state.setFootprint(6, 1 - HALF, 2 + HALF, 1 - HALF, 2 + HALF, 50.5);
+        List<Constraint> list = state.tickConstraintsOrNull(6).getConstraints();
+        assertEquals(3, list.size());
+        Constraint y = null;
+        for (Constraint c : list) if (c.getField() == Constraint.Field.Y) y = c;
+        assertNotNull(y);
+        assertEquals(Constraint.Op.EQ, y.getOp());
+        assertEquals(50.5, y.getValue(), EPS);
+        state.clearFootprint(6);
+        assertEquals(0, state.tickConstraintsOrNull(6).getConstraints().size());
+    }
+
+    @Test
     public void setFootprintReplacesRatherThanStacks() {
         AngleSolverState state = new AngleSolverState();
         state.setFootprint(3, 1 - HALF, 2 + HALF, 1 - HALF, 2 + HALF);

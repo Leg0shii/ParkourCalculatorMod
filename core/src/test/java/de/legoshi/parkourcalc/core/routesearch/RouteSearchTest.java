@@ -111,6 +111,37 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void heightRulesOutAFloorBelowTheBox() {
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.range(Constraint.Field.X, 2, 6, false, false));
+        rows.add(Constraint.range(Constraint.Field.Z, 0, 1, false, false));
+        rows.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 0.0));
+        ConstraintGoal goal = new ConstraintGoal(rows);
+        assertTrue(goal.reached(probe(4.5, 0.0, 0.5, true)));
+        assertFalse(goal.reached(probe(3.0, -3.0, 0.5, true)));
+        assertEquals(0.0, goal.region().min.y, 0.0);
+        assertEquals(0.0, goal.region().max.y, 0.0);
+    }
+
+    @Test
+    public void jumpsOverAPitInsideTheBoxInsteadOfFallingIn() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -4, -10, 20, -3, 10)
+                .add(Cell.SOLID, -10, -3, -10, 2, 0, 10)
+                .add(Cell.SOLID, 4, -3, -10, 20, 0, 10);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.range(Constraint.Field.X, 2, 6, false, false));
+        rows.add(Constraint.range(Constraint.Field.Z, 0, 1, false, false));
+        rows.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 0.0));
+        ConstraintGoal goal = new ConstraintGoal(rows);
+        RouteSearch search = s.search(goal, new RouteSearchConfig());
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+        assertTrue(s.replayReaches(search.rows(), goal));
+        assertTrue(s.minY(search.rows()) > -1.0);
+    }
+
+    @Test
     public void oneSidedGoalNeedsNoBlock() {
         World world = new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10);
         Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
@@ -124,7 +155,7 @@ public class RouteSearchTest {
     }
 
     @Test
-    public void onlyAbsoluteXAndZCount() {
+    public void onlyAbsolutePositionsCount() {
         List<Constraint> rows = new ArrayList<Constraint>();
         rows.add(Constraint.scalar(Constraint.Field.F, Constraint.Op.EQ, 0.0));
         rows.add(Constraint.scalar(Constraint.Field.DX, Constraint.Op.GT, 0.1));
@@ -198,6 +229,17 @@ public class RouteSearchTest {
                 sim.tick();
             }
             return goal.reached(RouteProbe.read(sim));
+        }
+
+        double minY(List<InputRow> rows) {
+            sim.restoreCheckpoint(start);
+            double min = Double.MAX_VALUE;
+            for (InputRow r : rows) {
+                sim.applyInput(r);
+                sim.tick();
+                min = Math.min(min, sim.getCurrentPosition().y);
+            }
+            return min;
         }
 
         double maxZ(List<InputRow> rows) {

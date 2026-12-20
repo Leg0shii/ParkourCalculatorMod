@@ -614,12 +614,23 @@ public final class AngleSolverState {
     public static final double HITBOX_HALF_WIDTH = ConstraintDeriver.HALF;
 
     public void setFootprint(int tick, double xLo, double xHi, double zLo, double zHi) {
+        setFootprint(tick, xLo, xHi, zLo, zHi, Double.NaN);
+    }
+
+    public void setFootprint(int tick, double xLo, double xHi, double zLo, double zHi, double surfaceY) {
         if (tick < 0) return;
         List<Constraint> list = tickConstraints(tick).getConstraints();
         list.removeIf(c -> c.isRange() && !c.isRelative()
                 && (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z));
         list.add(Constraint.range(Constraint.Field.X, xLo, xHi, true, true));
         list.add(Constraint.range(Constraint.Field.Z, zLo, zHi, true, true));
+        if (Double.isNaN(surfaceY)) return;
+        list.removeIf(AngleSolverState::isFootprintHeight);
+        list.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, surfaceY));
+    }
+
+    private static boolean isFootprintHeight(Constraint c) {
+        return c.getField() == Constraint.Field.Y && !c.isRelative() && !c.isRange() && c.getOp() == Constraint.Op.EQ;
     }
 
     public double[] footprintOrNull(int tick) {
@@ -644,8 +655,8 @@ public final class AngleSolverState {
     public void clearFootprint(int tick) {
         TickConstraints tc = ticks.get(tick);
         if (tc == null) return;
-        tc.getConstraints().removeIf(c -> c.isRange() && !c.isRelative()
-                && (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z));
+        tc.getConstraints().removeIf(c -> (c.isRange() && !c.isRelative()
+                && (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z)) || isFootprintHeight(c));
     }
 
     public void putScalarReplacingDirection(int tick, Constraint wall) {

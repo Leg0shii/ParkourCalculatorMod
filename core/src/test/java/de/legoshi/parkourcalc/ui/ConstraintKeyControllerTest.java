@@ -76,7 +76,7 @@ public class ConstraintKeyControllerTest {
 
         controller.onKey(false, false);
 
-        assertEquals("one X range and one Z range", 2, constraints().size());
+        assertEquals("one X range, one Z range and the surface height", 3, constraints().size());
         Constraint x = range(Constraint.Field.X);
         assertEquals("facing X keeps the full X overhang", 5 - HALF, x.getLo(), EPS);
         assertEquals(6 + HALF, x.getHi(), EPS);
@@ -101,6 +101,11 @@ public class ConstraintKeyControllerTest {
         Constraint z = range(Constraint.Field.Z);
         assertEquals(8 - HALF, z.getLo(), EPS);
         assertEquals(9 + HALF, z.getHi(), EPS);
+        Constraint y = null;
+        for (Constraint c : constraints()) if (c.getField() == Constraint.Field.Y) y = c;
+        assertNotNull("the slab top as the height", y);
+        assertEquals(Constraint.Op.EQ, y.getOp());
+        assertEquals(64.5, y.getValue(), EPS);
     }
 
     @Test

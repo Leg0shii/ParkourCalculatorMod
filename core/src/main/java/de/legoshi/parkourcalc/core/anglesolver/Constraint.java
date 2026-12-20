@@ -13,6 +13,7 @@ public final class Constraint {
     public enum Field {
         X("X"),
         Z("Z"),
+        Y("Y"),
         F("F"),
         DX("dX"),
         DZ("dZ"),

@@ -2150,6 +2150,7 @@ public final class AngleSolverEngine {
         switch (c.getField()) {
             case X: return refSeg != null ? path.posX[segTick] - path.posX[refSeg] : path.posX[segTick];
             case Z: return refSeg != null ? path.posZ[segTick] - path.posZ[refSeg] : path.posZ[segTick];
+            case Y: return simulatedY(startTick + segTick, refSeg != null ? startTick + refSeg : -1);
             case F: return segTick < numTicks ? Angles.wrap(gameFacings[segTick]) : null;
             case DX: return segTick >= 1
                     ? (c.isVsOther()
@@ -2168,6 +2169,14 @@ public final class AngleSolverEngine {
                         : Angles.wrap(gameFacings[0] - seedYaw);
             default: return null;
         }
+    }
+
+    private Double simulatedY(int tick, int refTick) {
+        TickState s = boxes.getState(tick);
+        if (s == null) return null;
+        if (refTick < 0) return s.position.y;
+        TickState r = boxes.getState(refTick);
+        return r == null ? null : s.position.y - r.position.y;
     }
 
     public static boolean satisfied(Constraint c, double found) {
