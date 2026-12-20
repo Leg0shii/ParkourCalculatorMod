@@ -35,7 +35,7 @@ public final class RouteSearchController {
     private static final int[] BEAMS = {300, 1500};
     private static final int FAST_BEAM = 3000;
     private static final int FAST_WIDER = 3;
-    private static final int FAST_RANDOM = 8;
+    private static final int FAST_RANDOM = 0;
     public static final int MAX_TICKS = 1000;
     private static final double HINT_SPAN = 16.0;
     private static final int HINT_DEPTH = 32;
