@@ -159,6 +159,8 @@ public final class WaveRoute {
         int[] keys = null;
         float[] yaws = null;
         int guide = 0;
+        StringBuilder note = new StringBuilder();
+        guideNote = "";
         while (guide < GUIDES.length && !cancelled) {
             long left = end - System.nanoTime();
             if (left <= 0L) {
@@ -191,8 +193,13 @@ public final class WaveRoute {
             if (cancelled) {
                 break;
             }
+            long began = System.nanoTime();
             WaveSearch.Result result = s.run(left);
             last = result;
+            note.append(String.format(Locale.ROOT, "%sg%d %d to %s in %.1fs %.0fM", note.length() == 0 ? "" : ", ", guide,
+                    bound, result.found ? String.valueOf(result.ticks) : "none", (System.nanoTime() - began) / 1e9,
+                    result.sims / 1e6));
+            guideNote = note.toString();
             if (!result.found) {
                 guide++;
                 continue;
@@ -224,6 +231,7 @@ public final class WaveRoute {
     }
 
     public volatile String calmNote = "";
+    public volatile String guideNote = "";
 
     public List<InputRow> calm(List<InputRow> rows) {
         if (cancelled || rows == null || rows.isEmpty()) {

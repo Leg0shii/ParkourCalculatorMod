@@ -441,6 +441,7 @@ public class RouteBenchSuite {
         if (name.equals("pportfolio")) return (p, budget) -> parallelPortfolio(p, budget);
         if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
         if (name.equals("calmrows")) return (p, budget) -> calmRows(p);
+        if (name.equals("guidedrows")) return (p, budget) -> guidedRows(p, budget);
         if (name.equals("pathrows")) return (p, budget) -> pathRows(p);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
@@ -504,6 +505,22 @@ public class RouteBenchSuite {
             out.add(row);
         }
         return out;
+    }
+
+    static Result guidedRows(Problem p, long budget) throws Exception {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        long t0 = System.nanoTime();
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        List<InputRow> guided = w.guided(rows, p.threads, budget);
+        res.found = guided != null;
+        res.rows = guided != null ? guided : rows;
+        res.ticks = res.rows.size();
+        res.valid = p.replays(res.rows);
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.note = "from " + rows.size() + " guide=" + w.guideNote;
+        return res;
     }
 
     static Result calmRows(Problem p) throws java.io.IOException {
