@@ -891,11 +891,20 @@ public class RouteBenchSuite {
         at.restoreCheckpoint(p.start);
         List<int[]> columns = new ArrayList<int[]>();
         String given = System.getProperty("pkc.suite.anchor", "");
+        List<double[]> grounds = new ArrayList<double[]>();
         if (given.isEmpty()) {
             columns = p.field.climbColumns(RouteProbe.read(at));
+            for (int i = 0; i < columns.size(); i++) grounds.add(null);
         } else {
             for (String one : given.split(";")) {
                 String[] a = one.split(",");
+                if (a[0].equals("g")) {
+                    grounds.add(new double[]{Double.parseDouble(a[1]), Double.parseDouble(a[2]), Double.parseDouble(a[3]),
+                            Double.parseDouble(a[4]), Double.parseDouble(a[5])});
+                    columns.add(new int[4]);
+                    continue;
+                }
+                grounds.add(null);
                 columns.add(new int[]{Integer.parseInt(a[0]), Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])});
             }
         }
@@ -912,7 +921,16 @@ public class RouteBenchSuite {
         for (int i = 0; i <= columns.size(); i++) {
             de.legoshi.parkourcalc.core.routesearch.RouteGoal goal = p.goal;
             DistanceField field = p.field;
-            if (i < columns.size()) {
+            if (i < columns.size() && grounds.get(i) != null) {
+                double[] g = grounds.get(i);
+                List<Constraint> cs = new ArrayList<Constraint>();
+                cs.add(Constraint.range(Constraint.Field.X, g[0], g[1], true, true));
+                cs.add(Constraint.range(Constraint.Field.Z, g[2], g[3], true, true));
+                cs.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, g[4]));
+                goal = new ConstraintGoal(cs, g[4]);
+                field = DistanceField.build(p.grid, at.getCurrentPosition(), goal.region(), 16, 24, p.costs);
+                note.append("ground ");
+            } else if (i < columns.size()) {
                 int[] c = columns.get(i);
                 goal = new de.legoshi.parkourcalc.core.routesearch.ColumnGoal(c[0], c[1], c[2], c[3]);
                 field = DistanceField.build(p.grid, at.getCurrentPosition(), goal.region(), 16, 24, p.costs);

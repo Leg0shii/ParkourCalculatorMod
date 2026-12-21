@@ -25,6 +25,7 @@ public final class StagedRoute {
     }
 
     private static final long SLICE_NANOS = 200_000_000L;
+    private static final double[] MOMENTUM = {0.0, 4.0};
 
     private final Simulator sim;
     private final FastWorld world;
@@ -124,14 +125,15 @@ public final class StagedRoute {
     }
 
     private List<InputRow> leg(Checkpoint from, int offset, RouteGoal target, DistanceField toward, long end, long began) {
-        RouteSearch s = new RouteSearch(sim, from, startRow + offset, template, target, setup.config(toward), patches);
         List<Simulator> workers = setup.workers();
-        if (workers != null && workers.size() > 1) {
-            s.setWorkers(workers);
-        }
-        search = s;
-        if (cancelled) {
-            s.cancel();
+        RouteSearch[] members = new RouteSearch[MOMENTUM.length];
+        for (int m = 0; m < members.length; m++) {
+            RouteSearchConfig config = setup.config(toward);
+            config.momentumWeight = MOMENTUM[m];
+            members[m] = new RouteSearch(sim, from, startRow + offset, template, target, config, patches);
+            if (workers != null && workers.size() > 1) {
+                members[m].setWorkers(workers);
+            }
         }
         FastWorld[] worlds = null;
         if (timeline != null) {
@@ -144,36 +146,48 @@ public final class StagedRoute {
         RouteLander lander = new RouteLander(wave, landers);
         List<InputRow> rows = null;
         String how = "";
+        int turn = 0;
+        int live = members.length;
         try {
-            while (!cancelled && System.nanoTime() < end) {
+            while (!cancelled && live > 0 && rows == null && System.nanoTime() < end) {
+                RouteSearch s = members[turn++ % members.length];
+                if (s.status() != RouteSearch.Status.RUNNING) {
+                    continue;
+                }
+                search = s;
+                if (cancelled) {
+                    break;
+                }
                 RouteSearch.Status status = s.run(Math.min(SLICE_NANOS, Math.max(1L, end - System.nanoTime())));
                 lander.offer(s.nearMisses());
                 if (status == RouteSearch.Status.FOUND) {
                     rows = s.rows();
                     how = "beam";
-                    break;
+                } else if (status != RouteSearch.Status.RUNNING) {
+                    live--;
                 }
                 List<InputRow> landed = lander.best();
-                if (landed != null) {
+                if (rows == null && landed != null) {
                     rows = landed;
                     how = lander.note();
-                    break;
-                }
-                if (status != RouteSearch.Status.RUNNING) {
-                    break;
                 }
             }
         } finally {
-            if (s.status() == RouteSearch.Status.RUNNING) {
-                s.cancel();
-                s.run(1_000_000L);
+            int depth = 0;
+            int misses = 0;
+            for (RouteSearch s : members) {
+                if (s.status() == RouteSearch.Status.RUNNING) {
+                    s.cancel();
+                    s.run(1_000_000L);
+                }
+                depth = Math.max(depth, s.depth());
+                misses += s.nearMisses().size();
             }
             synchronized (note) {
                 note.append(String.format(Locale.ROOT, "%sstage %d of %d %s at %.1fs (%s, depth %d, misses %d, tries %d)",
                         note.length() == 0 ? "" : ", ", stage + 1, columns.size() + 1,
                         rows == null ? "nothing" : rows.size() + " ticks", (System.nanoTime() - began) / 1e9,
-                        how.isEmpty() ? s.status().name().toLowerCase(Locale.ROOT) : how, s.depth(),
-                        s.nearMisses().size(), lander.tries()));
+                        how.isEmpty() ? "no hit" : how, depth, misses, lander.tries()));
             }
             lander.close();
             search = null;
