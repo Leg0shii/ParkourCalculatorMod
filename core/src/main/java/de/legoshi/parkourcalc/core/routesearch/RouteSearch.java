@@ -680,18 +680,30 @@ public final class RouteSearch {
     }
 
     private List<List<Node>> spreadGroups(Node[] sorted) {
-        java.util.LinkedHashMap<Long, List<Node>> groups = new java.util.LinkedHashMap<Long, List<Node>>();
+        int size = 1024;
+        while (size < sorted.length * 2) size <<= 1;
+        long[] keys = new long[size];
+        int[] slots = new int[size];
+        int mask = size - 1;
+        List<List<Node>> groups = new ArrayList<List<Node>>();
+        int cap = config.beamWidth;
         for (Node n : sorted) {
             if (n.chosen) continue;
-            Long key = spreadKey(n.probe);
-            List<Node> group = groups.get(key);
-            if (group == null) {
+            long key = n.spread;
+            int at = (int) (key ^ (key >>> 29)) & mask;
+            while (slots[at] != 0 && keys[at] != key) at = (at + 1) & mask;
+            List<Node> group;
+            if (slots[at] == 0) {
                 group = new ArrayList<Node>();
-                groups.put(key, group);
+                groups.add(group);
+                keys[at] = key;
+                slots[at] = groups.size();
+            } else {
+                group = groups.get(slots[at] - 1);
             }
-            group.add(n);
+            if (group.size() < cap) group.add(n);
         }
-        return new ArrayList<List<Node>>(groups.values());
+        return groups;
     }
 
     private void phaseQuota(Node[] sorted, List<Node> chosen) {
@@ -726,8 +738,8 @@ public final class RouteSearch {
         int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.climbShare));
         java.util.LinkedHashMap<Long, List<Node>> groups = new java.util.LinkedHashMap<Long, List<Node>>();
         for (Node n : sorted) {
-            if (n.chosen || n.probe.medium != Medium.LADDER) continue;
-            long key = spreadKey(n.probe);
+            if (n.chosen || !n.ladder) continue;
+            long key = n.spread;
             List<Node> g = groups.get(key);
             if (g == null) {
                 g = new ArrayList<Node>();
@@ -1242,7 +1254,8 @@ public final class RouteSearch {
             Cell c = cellOf(p);
             if (visited.contains(c)) return;
             double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
-            out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score));
+            out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score,
+                    spreadKey(p)));
         }
     }
 
@@ -1511,10 +1524,11 @@ public final class RouteSearch {
         final boolean goal;
         final Cell cell;
         final double score;
+        final long spread;
         int index;
 
         Proposal(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe probe, Checkpoint checkpoint,
-                 int hold, int climbAfter, boolean goal, Cell cell, double score) {
+                 int hold, int climbAfter, boolean goal, Cell cell, double score, long spread) {
             this.action = action;
             this.delta = delta;
             this.yaws = yaws;
@@ -1526,6 +1540,7 @@ public final class RouteSearch {
             this.goal = goal;
             this.cell = cell;
             this.score = score;
+            this.spread = spread;
         }
 
         Node node(Node parent, long ordinal) {
@@ -1534,12 +1549,14 @@ public final class RouteSearch {
             n.climbAfter = climbAfter;
             n.cell = cell;
             n.score = score;
+            n.spread = spread;
+            n.ladder = probe.medium == Medium.LADDER;
             return n;
         }
 
         static Proposal goal(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe probe,
                              int hold, int climbAfter) {
-            return new Proposal(action, delta, yaws, turnCost, probe, null, hold, climbAfter, true, null, 0.0);
+            return new Proposal(action, delta, yaws, turnCost, probe, null, hold, climbAfter, true, null, 0.0, 0L);
         }
     }
 
@@ -1556,6 +1573,8 @@ public final class RouteSearch {
         int climbAfter;
         Cell cell;
         double score;
+        long spread;
+        boolean ladder;
         boolean chosen;
 
         Node(Checkpoint checkpoint, Node parent, RouteAction action, float yawDelta, double turnCost,
