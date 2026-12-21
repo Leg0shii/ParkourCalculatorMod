@@ -17,6 +17,7 @@ import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
 import de.legoshi.parkourcalc.core.routesearch.RouteWarmup;
+import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -49,6 +50,7 @@ public final class RouteSearchController {
     private static final int PROBE_LANDERS = 2;
     private static final int WAVE_LANE_THREADS = 16;
     private static final int NARROW_BEAM = 1000;
+    private static final int STAGED_LANDERS = 2;
     private static final long PROBE_MAX_ROW_NANOS = 64_000_000_000L;
     private static final int MEMBER_LANE_THREADS = 10;
     private static final long LANE_POLL_MILLIS = 50L;
@@ -107,6 +109,11 @@ public final class RouteSearchController {
     private volatile int laneBestTicks;
     private volatile boolean laneStop;
     private volatile RouteSearch racePartner;
+    private volatile StagedRoute staged;
+    private volatile List<InputRow> stagedRows;
+    private volatile String stagedNote = "";
+    private volatile int stagedShare;
+    private boolean stagedEnabled = !"false".equals(System.getProperty("pkc.route.staged"));
     private long wideStart;
     private final List<RouteSearch> activeMembers = new ArrayList<RouteSearch>();
     private boolean membersFirst = "members".equals(System.getProperty("pkc.route.improveOrder"));
@@ -786,6 +793,9 @@ public final class RouteSearchController {
         laneStop = false;
         laneBestTicks = 0;
         probeNote = "";
+        stopStaged();
+        stagedRows = null;
+        stagedNote = "";
         wideStart = 0L;
         seedRows = null;
         switchPending = false;
@@ -1034,7 +1044,76 @@ public final class RouteSearchController {
     }
 
     private int mainWorkers() {
-        return probing ? Math.max(1, workerCount() - probeWorkers()) : workerCount();
+        int n = probing ? Math.max(1, workerCount() - probeWorkers()) : workerCount();
+        return Math.max(1, n - stagedShare);
+    }
+
+    private void startStaged(int index, InputRow template, ConstraintGoal g, RouteSearch.Patches patches) {
+        stagedRows = null;
+        stagedNote = "";
+        final FastRoute f = fast;
+        final DistanceField base = field;
+        if (f == null || base == null || !stagedEnabled) return;
+        final int share = Math.max(1, workerCount() / 3);
+        StagedRoute.Setup setup = new StagedRoute.Setup() {
+            @Override
+            public RouteSearchConfig config(DistanceField stageField) {
+                RouteSearchConfig c = baseConfig();
+                c.field = stageField;
+                return c;
+            }
+
+            @Override
+            public List<Simulator> workers() {
+                return f.workers(share);
+            }
+
+            @Override
+            public DistanceField field(final Vec3dCore from, final AABB region) {
+                return mc.runOnServerThread(() -> DistanceField.build(worldGrid(), from, region, FIELD_MARGIN, FIELD_BELOW,
+                        new DistanceField.Costs()));
+            }
+        };
+        FastWorld[] timeline = f.timeline(patches, index, MAX_TICKS);
+        List<Simulator> own = f.workers(1);
+        final StagedRoute st = new StagedRoute(own.get(0), timeline != null ? timeline[0] : f.world, timeline, f.start, index,
+                template, g, base, patches, setup, STAGED_LANDERS);
+        if (st.stages() <= 0) {
+            stagedNote = "no ladder on the way";
+            return;
+        }
+        staged = st;
+        stagedShare = share;
+        final long t0 = System.nanoTime();
+        Thread t = new Thread(() -> {
+            try {
+                List<InputRow> rows = st.run(PORTFOLIO_TOTAL_NANOS);
+                stagedNote = String.format(Locale.ROOT, "%d stages, %s, %s in %.1fs", st.stages(), st.note(),
+                        rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9);
+                if (rows != null && staged == st) stagedRows = rows;
+            } catch (Throwable e) {
+                stagedNote = "staged failed: " + e;
+            } finally {
+                if (staged == st) stagedShare = 0;
+            }
+        }, "pkc-route-staged");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void stopStaged() {
+        StagedRoute st = staged;
+        staged = null;
+        stagedShare = 0;
+        if (st == null) return;
+        st.cancel();
+        if (stagedNote.isEmpty()) stagedNote = st.stages() + " stages, " + st.note() + ", stopped";
+    }
+
+    private String liveStagedNote() {
+        StagedRoute st = staged;
+        if (st != null && stagedNote.isEmpty()) return "running stage " + st.stage() + " of " + st.stages() + ", " + st.note();
+        return stagedNote.isEmpty() ? "off" : stagedNote;
     }
 
     private void startAt(int row, Checkpoint cp, long deadline) {
@@ -1186,9 +1265,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| lander: %s | probe: %s | %s | %s | calm: %s | choice: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), liveProbeNote(), warmupNote, p0Note, calmNote, choiceNote);
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, calmNote, choiceNote);
     }
 
     private void pollRun() {
@@ -1245,6 +1324,7 @@ public final class RouteSearchController {
         if (c != null) c.cancel();
         closeLander();
         stopProbe();
+        stopStaged();
     }
 
     private void closeLander() {
@@ -1269,6 +1349,7 @@ public final class RouteSearchController {
             if (l != null) l.offer(shorterMisses(m.nearMisses()));
             if (m.status() != RouteSearch.Status.RUNNING || portfolioStopped || laneStop) break;
             if (l != null && offeredTicks == 0 && l.best() != null) break;
+            if (offeredTicks == 0 && stagedRows != null) break;
             if (switchReady()) break;
             if (partner != null && partner.status() == RouteSearch.Status.FOUND) break;
         }
@@ -1492,6 +1573,8 @@ public final class RouteSearchController {
     }
 
     private List<InputRow> landed() {
+        List<InputRow> st = stagedRows;
+        if (st != null) return st;
         RouteLander l = lander;
         return l == null ? null : l.best();
     }
@@ -1847,6 +1930,7 @@ public final class RouteSearchController {
                 s.cancel();
                 s.run(1_000_000L);
             } else if (portfolio) {
+                if (retryRow < 0) startStaged(index, template, g, patches);
                 long t0 = System.nanoTime();
                 long slice = findDeadline == Long.MAX_VALUE ? PORTFOLIO_SLICE_NANOS : Math.max(1L, untilDeadline() / PORTFOLIO.length);
                 long gc0 = gcMillis();
@@ -1925,10 +2009,14 @@ public final class RouteSearchController {
                 return;
             }
             List<InputRow> landedFirst = seed != null ? seed : current.status() == RouteSearch.Status.FOUND ? null : landed();
-            if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) stopProbe();
+            if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) {
+                stopProbe();
+                stopStaged();
+            }
             if (landedFirst != null && seed == null) {
                 if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
-                stage("lander [" + liveLanderNote() + "]", started, 0, landedFirst.size());
+                stage(landedFirst == stagedRows ? "staged [" + stagedNote + "]" : "lander [" + liveLanderNote() + "]", started, 0,
+                        landedFirst.size());
                 if (s.status() == RouteSearch.Status.RUNNING) {
                     s.cancel();
                     s.run(1_000_000L);
