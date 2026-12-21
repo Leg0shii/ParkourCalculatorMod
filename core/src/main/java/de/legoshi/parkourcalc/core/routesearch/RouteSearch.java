@@ -81,7 +81,7 @@ public final class RouteSearch {
     private final int startRow;
     private final Patches patches;
     private final double floorY;
-    private final Set<Cell> visited = new HashSet<Cell>();
+    private final CellSet visited = new CellSet();
     private final Set<Long> seenAreas = new HashSet<Long>();
     private final Map<Long, Integer> areaVisits = new HashMap<Long, Integer>();
     private final List<RouteProbe> referenceProbes = new ArrayList<RouteProbe>();
@@ -326,6 +326,9 @@ public final class RouteSearch {
         for (int at = depth + 2; at <= depth + maxHold; at++) {
             if (!later.containsKey(at)) later.put(at, new Shards());
         }
+        final Shards[] byHold = new Shards[maxHold + 1];
+        byHold[1] = next;
+        for (int h = 2; h <= maxHold; h++) byHold[h] = later.get(depth + h);
         long t2 = System.nanoTime();
         accountNanos += t2 - t1;
         List<Callable<Void>> merges = new ArrayList<Callable<Void>>();
@@ -337,7 +340,7 @@ public final class RouteSearch {
                     for (int i = 0; i < total; i++) {
                         Node n = nodes.get(base + i);
                         for (Proposal p : out[i].shards[shard]) {
-                            Map<Cell, Node> bucket = p.hold == 1 ? next.maps[shard] : later.get(depth + p.hold).maps[shard];
+                            CellMap bucket = (p.hold <= maxHold ? byHold[p.hold] : later.get(depth + p.hold)).maps[shard];
                             Node prev = bucket.get(p.cell);
                             if (prev != null && prev.turnCost <= p.turnCost) continue;
                             Node child = p.node(n, ordinals[i]);
@@ -582,14 +585,17 @@ public final class RouteSearch {
                 merges.add(new Callable<Void>() {
                     @Override
                     public Void call() {
-                        Map<Cell, Node> into = next.maps[shard];
-                        for (Map.Entry<Cell, Node> e : due.maps[shard].entrySet()) {
-                            Node prev = into.get(e.getKey());
-                            Node n = e.getValue();
+                        CellMap into = next.maps[shard];
+                        CellMap from = due.maps[shard];
+                        for (int k = 0; k < from.keys.length; k++) {
+                            Cell key = from.keys[k];
+                            if (key == null) continue;
+                            Node prev = into.get(key);
+                            Node n = from.vals[k];
                             if (prev == null || n.turnCost < prev.turnCost
                                     || (n.turnCost == prev.turnCost && n.seq < prev.seq)) {
                                 if (prev != null) prev.checkpoint = null;
-                                into.put(e.getKey(), n);
+                                into.put(key, n);
                             } else {
                                 n.checkpoint = null;
                             }
@@ -898,6 +904,8 @@ public final class RouteSearch {
         long ticks;
         private Expansion out;
         private Node faced;
+        @SuppressWarnings("unchecked")
+        private List<BlockPatch>[] patchRows = new List[256];
         private float facedDelta;
 
         Expander(Simulator sim) {
@@ -913,6 +921,18 @@ public final class RouteSearch {
                 scratch.copyEffectsFrom(template);
                 scratch.setHotbarSlot(template.getHotbarSlot());
             }
+        }
+
+        private List<BlockPatch> patchesAt(int row) {
+            int at = row - startRow;
+            if (at < 0) return patches.at(row);
+            if (at >= patchRows.length) patchRows = Arrays.copyOf(patchRows, Math.max(at + 1, patchRows.length * 2));
+            List<BlockPatch> known = patchRows[at];
+            if (known == null) {
+                known = patches.at(row);
+                patchRows[at] = known;
+            }
+            return known;
         }
 
         private float faceGoal(Node n) {
@@ -1256,7 +1276,7 @@ public final class RouteSearch {
         private final List<Float> trailYaws = new ArrayList<Float>();
 
         private void step(Set<Key> keys, float yawDelta, int row) {
-            sim.setBlockPatches(patches.at(row));
+            sim.setBlockPatches(patchesAt(row));
             if (fast != null) {
                 fast.applyKeys(mask(keys), yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
                         scratch.getSlownessAmplifier());
@@ -1564,29 +1584,144 @@ public final class RouteSearch {
     }
 
     private static final class Shards {
-        @SuppressWarnings("unchecked")
-        final Map<Cell, Node>[] maps = new Map[SHARDS];
+        final CellMap[] maps = new CellMap[SHARDS];
 
         Shards() {
-            for (int i = 0; i < SHARDS; i++) maps[i] = new HashMap<Cell, Node>();
+            for (int i = 0; i < SHARDS; i++) maps[i] = new CellMap();
         }
 
         boolean isEmpty() {
-            for (Map<Cell, Node> m : maps) {
-                if (!m.isEmpty()) return false;
+            for (CellMap m : maps) {
+                if (m.size != 0) return false;
             }
             return true;
         }
 
         Node[] values() {
             int size = 0;
-            for (Map<Cell, Node> m : maps) size += m.size();
+            for (CellMap m : maps) size += m.size;
             Node[] out = new Node[size];
             int i = 0;
-            for (Map<Cell, Node> m : maps) {
-                for (Node n : m.values()) out[i++] = n;
+            for (CellMap m : maps) {
+                for (Node n : m.vals) {
+                    if (n != null) out[i++] = n;
+                }
             }
             return out;
+        }
+    }
+
+    private static final class CellMap {
+        Cell[] keys = new Cell[64];
+        Node[] vals = new Node[64];
+        int[] hashes = new int[64];
+        int size;
+
+        Node get(Cell c) {
+            int mask = keys.length - 1;
+            int at = spread(c.hash) & mask;
+            while (true) {
+                Cell k = keys[at];
+                if (k == null) return null;
+                if (hashes[at] == c.hash && k.equals(c)) return vals[at];
+                at = (at + 1) & mask;
+            }
+        }
+
+        void put(Cell c, Node n) {
+            if ((size + 1) * 2 > keys.length) grow();
+            int mask = keys.length - 1;
+            int at = spread(c.hash) & mask;
+            while (true) {
+                Cell k = keys[at];
+                if (k == null) {
+                    keys[at] = c;
+                    hashes[at] = c.hash;
+                    vals[at] = n;
+                    size++;
+                    return;
+                }
+                if (hashes[at] == c.hash && k.equals(c)) {
+                    vals[at] = n;
+                    return;
+                }
+                at = (at + 1) & mask;
+            }
+        }
+
+        private void grow() {
+            Cell[] oldKeys = keys;
+            Node[] oldVals = vals;
+            keys = new Cell[oldKeys.length * 2];
+            vals = new Node[oldKeys.length * 2];
+            hashes = new int[oldKeys.length * 2];
+            int mask = keys.length - 1;
+            for (int i = 0; i < oldKeys.length; i++) {
+                Cell k = oldKeys[i];
+                if (k == null) continue;
+                int at = spread(k.hash) & mask;
+                while (keys[at] != null) at = (at + 1) & mask;
+                keys[at] = k;
+                hashes[at] = k.hash;
+                vals[at] = oldVals[i];
+            }
+        }
+
+        static int spread(int h) {
+            return h ^ (h >>> 16);
+        }
+    }
+
+    private static final class CellSet {
+        private int[] data = new int[8 * 1024];
+        private int size;
+
+        boolean contains(Cell c) {
+            int[] d = data;
+            int mask = (d.length >>> 3) - 1;
+            int at = CellMap.spread(c.hash) & mask;
+            while (true) {
+                int o = at << 3;
+                if (d[o + 7] == 0) return false;
+                if (d[o] == c.x && d[o + 1] == c.y && d[o + 2] == c.z && d[o + 3] == c.vx && d[o + 4] == c.vy
+                        && d[o + 5] == c.vz && d[o + 6] == c.flags) {
+                    return true;
+                }
+                at = (at + 1) & mask;
+            }
+        }
+
+        void add(Cell c) {
+            if (contains(c)) return;
+            if ((size + 1) * 2 > data.length >>> 3) grow();
+            insert(data, c.x, c.y, c.z, c.vx, c.vy, c.vz, c.flags, c.hash);
+            size++;
+        }
+
+        private static void insert(int[] d, int x, int y, int z, int vx, int vy, int vz, int flags, int hash) {
+            int mask = (d.length >>> 3) - 1;
+            int at = CellMap.spread(hash) & mask;
+            while (d[(at << 3) + 7] != 0) at = (at + 1) & mask;
+            int o = at << 3;
+            d[o] = x;
+            d[o + 1] = y;
+            d[o + 2] = z;
+            d[o + 3] = vx;
+            d[o + 4] = vy;
+            d[o + 5] = vz;
+            d[o + 6] = flags;
+            d[o + 7] = 1;
+        }
+
+        private void grow() {
+            int[] old = data;
+            int[] next = new int[old.length * 2];
+            for (int o = 0; o < old.length; o += 8) {
+                if (old[o + 7] == 0) continue;
+                Cell c = new Cell(old[o], old[o + 1], old[o + 2], old[o + 3], old[o + 4], old[o + 5], old[o + 6]);
+                insert(next, c.x, c.y, c.z, c.vx, c.vy, c.vz, c.flags, c.hash);
+            }
+            data = next;
         }
     }
 
