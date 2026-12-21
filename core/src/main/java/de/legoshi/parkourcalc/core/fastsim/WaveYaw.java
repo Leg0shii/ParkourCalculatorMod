@@ -12,6 +12,10 @@ public final class WaveYaw {
         public double after;
         public int swaps;
         public int idle;
+        public int tries;
+        public int landed;
+        public boolean planLanded;
+        public long relaxNanos;
     }
 
     private static final long RELAX_NANOS = 1_500_000_000L;
@@ -149,7 +153,10 @@ public final class WaveYaw {
             System.arraycopy(keys, 0, outKeys, 0, n);
             System.arraycopy(yaws, 0, outYaws, 0, n);
         }
-        relax(outKeys, outYaws);
+        result.planLanded = replay(world, worlds, start, outKeys, outYaws, goal);
+        long t0 = System.nanoTime();
+        relax(outKeys, outYaws, result);
+        result.relaxNanos = System.nanoTime() - t0;
         double after = travel(start.yaw, outYaws);
         if (after >= result.before) return result;
         result.keys = outKeys;
@@ -161,7 +168,7 @@ public final class WaveYaw {
         return result;
     }
 
-    private void relax(int[] k, float[] y) {
+    private void relax(int[] k, float[] y, Result result) {
         long end = System.nanoTime() + RELAX_NANOS;
         FastPlayer p = new FastPlayer();
         Movement189 movement = new Movement189(world);
@@ -193,7 +200,10 @@ public final class WaveYaw {
                             }
                             k[i] = keys;
                             double c = travel(start.yaw, y);
-                            if (c < cost - 1.0e-6 && lands(p, movement, k, y)) {
+                            boolean better = c < cost - 1.0e-6;
+                            if (better) result.tries++;
+                            if (better && lands(p, movement, k, y)) {
+                                result.landed++;
                                 cost = c;
                                 moved = true;
                                 keep = keys;

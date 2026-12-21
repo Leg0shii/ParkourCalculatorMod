@@ -227,11 +227,12 @@ public final class WaveRoute {
         }
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
         if (!smooth.reached || (smooth.idle == 0 && smooth.after >= smooth.before)) {
-            calmNote = String.format(java.util.Locale.ROOT, "no gain reached=%b idle=%d before=%.3f after=%.3f",
-                    smooth.reached, smooth.idle, smooth.before, smooth.after);
+            calmNote = String.format(java.util.Locale.ROOT, "no gain reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
+                    smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6);
             return null;
         }
-        calmNote = String.format(java.util.Locale.ROOT, "ok idle=%d before=%.3f after=%.3f", smooth.idle, smooth.before, smooth.after);
+        calmNote = String.format(java.util.Locale.ROOT, "ok idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
+                smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6);
         return rows(smooth.keys, smooth.yaws);
     }
 

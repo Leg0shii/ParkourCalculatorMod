@@ -516,6 +516,13 @@ public class RouteBenchSuite {
                 p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
         List<InputRow> calm = w.calm(rows);
         System.out.println("START " + ((FastSimulator.State) p.start).player.describe());
+        String wd = System.getProperty("pkc.suite.worldDump");
+        if (wd != null) {
+            FastWorld[] tl = p.timeline != null ? p.timeline : new FastWorld[] {p.world};
+            for (int i : new int[] {0, 30}) {
+                Files.write(Paths.get(wd + ".world" + i), tl[Math.min(i, tl.length - 1)].dump(4785, 65, 8440, 4815, 90, 8470), StandardCharsets.UTF_8);
+            }
+        }
         StringBuilder sb = new StringBuilder("calm=" + w.calmNote + (calm == null ? "" : " sum=" + summed(calm)) + " sum0=" + summed(rows) + " movable:");
         for (int i = 0; i < rows.size(); i++) {
             int ok = 0;

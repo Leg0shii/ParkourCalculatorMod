@@ -463,6 +463,18 @@ public final class RouteBench {
         log("CALM " + routes.calmNote());
         log("START " + routes.fastStart());
         if (spec.dumpRows != null) {
+            de.legoshi.parkourcalc.core.fastsim.FastWorld[] tl = routes.calmTimeline();
+            if (tl != null) {
+                for (int i : new int[] {0, 30}) {
+                    try {
+                        Files.write(Paths.get(spec.dumpRows + ".world" + i), tl[Math.min(i, tl.length - 1)].dump(4785, 65, 8440, 4815, 90, 8470), StandardCharsets.UTF_8);
+                    } catch (IOException e) {
+                        log("world dump failed " + e.getMessage());
+                    }
+                }
+            }
+        }
+        if (spec.dumpRows != null) {
             StringBuilder js = new StringBuilder("{\"label\":\"").append(label()).append("\",\"at\":").append(at).append(",\"rows\":[");
             for (int i = at; i < Math.min(inputData.size(), at + n); i++) {
                 InputRow r = inputData.get(i);

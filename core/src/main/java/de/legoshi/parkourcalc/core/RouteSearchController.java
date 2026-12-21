@@ -293,6 +293,13 @@ public final class RouteSearchController {
         return foundTicks;
     }
 
+    FastWorld[] calmTimeline() {
+        FastRoute f = fast;
+        if (f == null) return null;
+        FastWorld[] t = f.timeline(searchPatches, searchEnd, 40);
+        return t != null ? t : new FastWorld[] {f.world};
+    }
+
     String fastStart() {
         FastRoute f = fast;
         if (f == null || !(f.start instanceof de.legoshi.parkourcalc.core.fastsim.FastSimulator.State)) return "-";
