@@ -836,6 +836,14 @@ public final class RouteSearchController {
         if (probeNote.isEmpty()) probeNote = p.note.isEmpty() ? "no route" : p.note;
     }
 
+    private String liveProbeNote() {
+        RetryProbe p = probe;
+        if (p == null) return probeNote;
+        synchronized (p.trail) {
+            return p.note.isEmpty() ? "running" : "running, " + p.note;
+        }
+    }
+
     private boolean switchReady() {
         RetryProbe p = probe;
         if (p == null || offeredTicks > 0) return false;
@@ -932,11 +940,13 @@ public final class RouteSearchController {
                 }
             } finally {
                 RouteSearch last = search;
-                trail.append(String.format(Locale.ROOT, "%s%d(%s, depth %d, expanded %d, misses %d, tries %d)",
-                        trail.length() == 0 ? "" : " ", row + 1,
-                        last == null ? "-" : last.status().name().toLowerCase(Locale.ROOT), last == null ? 0 : last.depth(),
-                        last == null ? 0L : last.expanded(), last == null ? 0 : last.nearMisses().size(), l.tries()));
-                if (foundRows == null) note = "no route: " + trail;
+                synchronized (trail) {
+                    trail.append(String.format(Locale.ROOT, "%s%d %.0fs(%s, depth %d, expanded %d, misses %d, tries %d)",
+                            trail.length() == 0 ? "" : " ", row + 1, budget / 1e9,
+                            last == null ? "-" : last.status().name().toLowerCase(Locale.ROOT), last == null ? 0 : last.depth(),
+                            last == null ? 0L : last.expanded(), last == null ? 0 : last.nearMisses().size(), l.tries()));
+                    if (foundRows == null) note = "no route: " + trail;
+                }
                 l.close();
                 lander = null;
             }
@@ -1178,7 +1188,7 @@ public final class RouteSearchController {
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
         return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| lander: %s | probe: %s | %s | %s | calm: %s | choice: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), probeNote, warmupNote, p0Note, calmNote, choiceNote);
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), liveProbeNote(), warmupNote, p0Note, calmNote, choiceNote);
     }
 
     private void pollRun() {
