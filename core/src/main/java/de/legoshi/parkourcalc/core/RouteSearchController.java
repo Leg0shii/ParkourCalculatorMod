@@ -1090,7 +1090,7 @@ public final class RouteSearchController {
             try {
                 List<InputRow> rows = st.run(PORTFOLIO_TOTAL_NANOS);
                 stagedNote = String.format(Locale.ROOT, "%d stages, %s, %s in %.1fs", count, st.note(),
-                        rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9);
+                        rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9) + ", trail " + st.trail();
                 if (rows != null && staged == st) stagedRows = rows;
             } catch (Throwable e) {
                 stagedNote = "staged failed: " + e;
@@ -1108,7 +1108,7 @@ public final class RouteSearchController {
         stagedShare = 0;
         if (st == null) return;
         st.cancel();
-        if (stagedNote.isEmpty()) stagedNote = st.stages() + " stages, " + st.note() + ", stopped";
+        if (stagedNote.isEmpty()) stagedNote = st.stages() + " stages, " + st.note() + ", stopped, trail " + st.trail();
     }
 
     private String liveStagedNote() {
