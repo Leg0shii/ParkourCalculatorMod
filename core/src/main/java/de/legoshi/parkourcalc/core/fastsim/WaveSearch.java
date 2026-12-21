@@ -164,7 +164,7 @@ public final class WaveSearch {
     private int[] calmGroundKeys;
     private float[] calmGroundTurns;
     private final LongSet visited = new LongSet(1 << 20);
-    private final Records records;
+    private final Shards records;
     private final float[] gains = new float[WIDTH];
     private volatile List<FastPlayer> shown = new ArrayList<FastPlayer>();
     private int[] logParent = new int[1 << 20];
@@ -185,7 +185,7 @@ public final class WaveSearch {
         this.gz1 = goalBox[3];
         this.gy = goalBox[4];
         this.config = config;
-        this.records = config.records ? new Records(1 << 18) : null;
+        this.records = config.records ? new Shards(1 << 12) : null;
         for (int k = 0; k < DIRECTIONS; k++) {
             gains[k] = (float) config.recordPositionGain;
             gains[DIRECTIONS + k] = (float) config.recordVelocityGain;
@@ -555,22 +555,25 @@ public final class WaveSearch {
                     }));
                 }
                 for (Future<Long> f : futures) result.sims += f.get();
+                final boolean[][] accepted = records != null ? accept(out, pool) : null;
                 int goalParent = -1;
                 short goalAction = 0;
                 float goalCost = 0.0F;
                 List<FastPlayer> next = new ArrayList<FastPlayer>();
                 int nextBase = logSize;
+                int merged = 0;
                 for (Chunk c : out) {
                     if (c.goalParent >= 0 && (goalParent < 0 || c.goalCost < goalCost)) {
                         goalParent = c.goalParent;
                         goalAction = c.goalAction;
                         goalCost = c.goalCost;
                     }
+                    boolean[] taken = accepted != null ? accepted[merged] : null;
+                    merged++;
                     for (int i = 0; i < c.count; i++) {
                         boolean leader = i == c.pinned;
-                        if (records != null) {
-                            float scale = special(c.states[i]) ? (float) config.recordSpecialScale : 1.0F;
-                            if (!records.offer(c.keys[i], c.features, i * WIDTH, gains, scale) && !leader) continue;
+                        if (taken != null) {
+                            if (!taken[i] && !leader) continue;
                         } else if (!visited.add(c.keys[i]) && !leader) {
                             continue;
                         }
@@ -592,7 +595,7 @@ public final class WaveSearch {
                 }
                 if (next.size() > config.layerCap) {
                     result.capped = true;
-                    next = cap(next, nextBase, tick);
+                    next = cap(next, nextBase, tick, pool);
                     nextBase = logSize - next.size();
                 }
                 int regular = next.size();
@@ -888,10 +891,70 @@ public final class WaveSearch {
         return (y * 256 + vy) * 8 + flags;
     }
 
-    private List<FastPlayer> cap(List<FastPlayer> next, int nextBase, int tick) {
+    private boolean[][] accept(final Chunk[] out, ExecutorService pool) throws Exception {
+        final boolean[][] accepted = new boolean[out.length][];
+        for (int c = 0; c < out.length; c++) {
+            accepted[c] = new boolean[out[c].count];
+        }
+        final AtomicInteger cursor = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<Future<?>>();
+        for (int t = 0; t < Math.min(config.threads, Shards.COUNT); t++) {
+            futures.add(pool.submit(new Runnable() {
+                @Override
+                public void run() {
+                    for (int s = cursor.getAndIncrement(); s < Shards.COUNT; s = cursor.getAndIncrement()) {
+                        Records part = records.parts[s];
+                        for (int c = 0; c < out.length; c++) {
+                            Chunk chunk = out[c];
+                            long[] keys = chunk.keys;
+                            boolean[] taken = accepted[c];
+                            for (int i = 0; i < chunk.count; i++) {
+                                if (Shards.of(keys[i]) != s) {
+                                    continue;
+                                }
+                                float scale = special(chunk.states[i]) ? (float) config.recordSpecialScale : 1.0F;
+                                taken[i] = part.offer(keys[i], chunk.features, i * WIDTH, gains, scale);
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+        for (Future<?> f : futures) {
+            f.get();
+        }
+        return accepted;
+    }
+
+    private double[] scores(final List<FastPlayer> next, final int tick, ExecutorService pool) throws Exception {
         final int n = next.size();
         final double[] score = new double[n];
-        for (int i = 0; i < n; i++) score[i] = score(next.get(i), tick);
+        final int span = 4096;
+        final int spans = (n + span - 1) / span;
+        final AtomicInteger cursor = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<Future<?>>();
+        for (int t = 0; t < Math.min(config.threads, spans); t++) {
+            futures.add(pool.submit(new Runnable() {
+                @Override
+                public void run() {
+                    for (int c = cursor.getAndIncrement(); c < spans; c = cursor.getAndIncrement()) {
+                        int to = Math.min(n, (c + 1) * span);
+                        for (int i = c * span; i < to; i++) {
+                            score[i] = score(next.get(i), tick);
+                        }
+                    }
+                }
+            }));
+        }
+        for (Future<?> f : futures) {
+            f.get();
+        }
+        return score;
+    }
+
+    private List<FastPlayer> cap(List<FastPlayer> next, int nextBase, int tick, ExecutorService pool) throws Exception {
+        final int n = next.size();
+        final double[] score = scores(next, tick, pool);
         boolean[] keep = new boolean[n];
         int kept = 0;
         if (pinned >= 0) {
@@ -1310,6 +1373,41 @@ public final class WaveSearch {
                 keys[i] = k;
                 System.arraycopy(oldValues, o * WIDTH, values, i * WIDTH, WIDTH);
             }
+        }
+    }
+
+    static final class Shards {
+        static final int COUNT = 64;
+        final Records[] parts = new Records[COUNT];
+
+        Shards(int capacity) {
+            for (int i = 0; i < COUNT; i++) {
+                parts[i] = new Records(capacity);
+            }
+        }
+
+        static int of(long key) {
+            return (int) (key >>> 58);
+        }
+
+        int size() {
+            int sum = 0;
+            for (Records part : parts) {
+                sum += part.size();
+            }
+            return sum;
+        }
+
+        boolean contains(long key) {
+            return parts[of(key)].contains(key);
+        }
+
+        boolean improves(long key, float[] f, float[] gains, float scale) {
+            return parts[of(key)].improves(key, f, gains, scale);
+        }
+
+        boolean offer(long key, float[] f, int from, float[] gains, float scale) {
+            return parts[of(key)].offer(key, f, from, gains, scale);
         }
     }
 
