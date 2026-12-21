@@ -1,0 +1,340 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+public final class WaveRoute {
+
+    public static final int NO_BOUND = Integer.MAX_VALUE;
+
+    private static final int HOLD = 0;
+    private static final int TURN = 1;
+    private static final int LOCKED = 2;
+    private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
+    private static final int NUDGES = 3;
+    private static final double EDGE = 1.0e-6;
+    private static final double HEIGHT_SLACK = 0.01;
+    private static final double UNRANKED = 1.0e6;
+    private static final double[][] GUIDES = {{0.75, 8, 40_000}, {3.0, 16, 80_000}};
+    private static final double GUIDE_CELL = 1.0 / 16.0;
+    private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
+    private static final double GUIDE_POSITION_GAIN = 1.0 / 64.0;
+    private static final double GUIDE_VELOCITY_GAIN = 1.0 / 128.0;
+
+    private final FastWorld world;
+    private final Checkpoint start;
+    private final ConstraintGoal goal;
+    private final DistanceField field;
+    private final InputRow template;
+    private Consumer<WaveSearch.Config> tuning;
+    private volatile WaveSearch search;
+    private volatile boolean cancelled;
+    private volatile int depth;
+    private volatile WaveSearch.Result last;
+
+    public WaveRoute(FastWorld world, Checkpoint start, ConstraintGoal goal, DistanceField field, InputRow template) {
+        this.world = world;
+        this.start = start;
+        this.goal = goal;
+        this.field = field;
+        this.template = template;
+    }
+
+    public WaveRoute tune(Consumer<WaveSearch.Config> tuning) {
+        this.tuning = tuning;
+        return this;
+    }
+
+    public void cancel() {
+        cancelled = true;
+        WaveSearch s = search;
+        if (s != null) {
+            s.cancel();
+        }
+    }
+
+    public int depth() {
+        return depth;
+    }
+
+    public WaveSearch.Result last() {
+        return last;
+    }
+
+    public List<InputRow> run(int bound, int threads, long budgetNanos) throws Exception {
+        if (cancelled || budgetNanos <= 0L || bound <= 1) {
+            return null;
+        }
+        FastPlayer origin = origin();
+        WaveSearch.Config config = new WaveSearch.Config();
+        config.threads = Math.max(1, threads);
+        config.bound = bound;
+        config.listener = new WaveSearch.Listener() {
+            @Override
+            public void layer(int layerDepth, int size) {
+                depth = layerDepth;
+            }
+        };
+        if (field != null) {
+            config.rank = new WaveSearch.Rank() {
+                @Override
+                public double remaining(FastPlayer p) {
+                    double v = field.distance(probe(p));
+                    return Double.isNaN(v) ? UNRANKED : v;
+                }
+            };
+        }
+        if (tuning != null) {
+            tuning.accept(config);
+        }
+        WaveSearch s = new WaveSearch(world, origin, reach(), box(origin), config);
+        search = s;
+        if (cancelled) {
+            return null;
+        }
+        WaveSearch.Result result = s.run(budgetNanos);
+        last = result;
+        if (!result.found || cancelled) {
+            return null;
+        }
+        int[] keys = new int[result.ticks];
+        float[] yaws = new float[result.ticks];
+        System.arraycopy(result.keys, 0, keys, 0, result.ticks);
+        System.arraycopy(result.yaws, 0, yaws, 0, result.ticks);
+        return rows(keys, yaws);
+    }
+
+    public List<InputRow> guided(List<InputRow> incumbent, int threads, long budgetNanos) throws Exception {
+        if (cancelled || budgetNanos <= 0L || incumbent == null || incumbent.size() <= 1) {
+            return null;
+        }
+        long end = System.nanoTime() + budgetNanos;
+        FastPlayer origin = origin();
+        double[][] tube = trace(incumbent);
+        int bound = incumbent.size();
+        int[] keys = null;
+        float[] yaws = null;
+        int guide = 0;
+        while (guide < GUIDES.length && !cancelled) {
+            long left = end - System.nanoTime();
+            if (left <= 0L) {
+                break;
+            }
+            WaveSearch.Config config = new WaveSearch.Config();
+            config.threads = Math.max(1, threads);
+            config.bound = bound;
+            config.records = true;
+            config.recordCell = GUIDE_CELL;
+            config.recordSpecialCell = GUIDE_SPECIAL_CELL;
+            config.recordPositionGain = GUIDE_POSITION_GAIN;
+            config.recordVelocityGain = GUIDE_VELOCITY_GAIN;
+            config.tube = tube;
+            config.tubeRadius = GUIDES[guide][0];
+            config.tubeAhead = (int) GUIDES[guide][1];
+            config.layerCap = (int) GUIDES[guide][2];
+            config.listener = new WaveSearch.Listener() {
+                @Override
+                public void layer(int layerDepth, int size) {
+                    depth = layerDepth;
+                }
+            };
+            if (tuning != null) {
+                tuning.accept(config);
+            }
+            WaveSearch s = new WaveSearch(world, origin, reach(), box(origin), config);
+            search = s;
+            if (cancelled) {
+                break;
+            }
+            WaveSearch.Result result = s.run(left);
+            last = result;
+            if (!result.found) {
+                guide++;
+                continue;
+            }
+            keys = result.keys;
+            yaws = result.yaws;
+            bound = result.ticks;
+            tube = trace(origin, keys, yaws);
+        }
+        if (keys == null) {
+            return null;
+        }
+        WaveYaw.Result smooth = WaveYaw.smooth(world, origin, keys, yaws, reach());
+        if (smooth.reached) {
+            List<InputRow> rows = rows(smooth.keys, smooth.yaws);
+            if (rows != null) {
+                return rows;
+            }
+        }
+        return rows(keys, yaws);
+    }
+
+    private double[][] trace(List<InputRow> rows) {
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.restoreCheckpoint(start);
+        double[][] out = new double[rows.size() + 1][];
+        out[0] = new double[]{sim.player().posX, sim.player().posY, sim.player().posZ};
+        for (int i = 0; i < rows.size(); i++) {
+            sim.applyInput(rows.get(i));
+            sim.tick();
+            out[i + 1] = new double[]{sim.player().posX, sim.player().posY, sim.player().posZ};
+        }
+        return out;
+    }
+
+    private double[][] trace(FastPlayer origin, int[] keys, float[] yaws) {
+        FastPlayer p = origin.copy();
+        Movement189 movement = new Movement189(world);
+        double[][] out = new double[keys.length + 1][];
+        out[0] = new double[]{p.posX, p.posY, p.posZ};
+        for (int i = 0; i < keys.length; i++) {
+            p.yaw = yaws[i];
+            movement.tick(p, keys[i]);
+            out[i + 1] = new double[]{p.posX, p.posY, p.posZ};
+        }
+        return out;
+    }
+
+    public List<InputRow> rows(int[] keys, float[] yaws) {
+        float startYaw = origin().yaw;
+        for (int mode = HOLD; mode <= LOCKED; mode++) {
+            List<InputRow> rows = build(keys, yaws, startYaw, mode);
+            if (lands(rows)) {
+                return rows;
+            }
+        }
+        return null;
+    }
+
+    public boolean lands(List<InputRow> rows) {
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.restoreCheckpoint(start);
+        for (InputRow row : rows) {
+            sim.applyInput(row);
+            sim.tick();
+        }
+        return goal.reached(RouteProbe.read(sim));
+    }
+
+    private FastPlayer origin() {
+        FastPlayer p = ((FastSimulator.State) start).player.copy();
+        if (template != null) {
+            p.speed = template.getSpeedAmplifier();
+            p.jumpBoost = template.getJumpBoostAmplifier();
+            p.slowness = template.getSlownessAmplifier();
+        }
+        return p;
+    }
+
+    private WaveSearch.Goal reach() {
+        AABB r = goal.region();
+        final double x0 = r.min.x - EDGE;
+        final double x1 = r.max.x + EDGE;
+        final double z0 = r.min.z - EDGE;
+        final double z1 = r.max.z + EDGE;
+        final double y0 = r.min.y - HEIGHT_SLACK;
+        final double y1 = r.max.y + HEIGHT_SLACK;
+        return new WaveSearch.Goal() {
+            @Override
+            public boolean reached(FastPlayer p) {
+                if (!p.onGround || p.posX < x0 || p.posX > x1 || p.posZ < z0 || p.posZ > z1 || p.posY < y0 || p.posY > y1) {
+                    return false;
+                }
+                return goal.reached(probe(p));
+            }
+        };
+    }
+
+    private double[] box(FastPlayer origin) {
+        AABB r = goal.region();
+        double x0 = finite(r.min.x, origin.posX);
+        double x1 = finite(r.max.x, origin.posX);
+        double z0 = finite(r.min.z, origin.posZ);
+        double z1 = finite(r.max.z, origin.posZ);
+        double low = finite(r.min.y, origin.posY);
+        double high = finite(r.max.y, origin.posY);
+        double y = origin.posY < low ? low : (origin.posY > high ? high : origin.posY);
+        return new double[]{x0, x1, z0, z1, y};
+    }
+
+    private static double finite(double v, double fallback) {
+        return Double.isInfinite(v) || Double.isNaN(v) ? fallback : v;
+    }
+
+    private static RouteProbe probe(FastPlayer p) {
+        return new RouteProbe(new Vec3dCore(p.posX, p.posY, p.posZ), new Vec3dCore(p.motionX, p.motionY, p.motionZ),
+                p.onGround, p.sprinting, p.sneaking, p.collidedHorizontally, null, p.yaw);
+    }
+
+    private List<InputRow> build(int[] keys, float[] yaws, float startYaw, int mode) {
+        List<InputRow> rows = new ArrayList<InputRow>(keys.length);
+        float facing = startYaw;
+        for (int i = 0; i < keys.length; i++) {
+            InputRow row = new InputRow();
+            if (template != null) {
+                row.copyEffectsFrom(template);
+                row.setHotbarSlot(template.getHotbarSlot());
+            }
+            int k = keys[i];
+            row.setKeyActive(InputRow.Key.W, (k & FastMovement.W) != 0);
+            row.setKeyActive(InputRow.Key.S, (k & FastMovement.S) != 0);
+            row.setKeyActive(InputRow.Key.A, (k & FastMovement.A) != 0);
+            row.setKeyActive(InputRow.Key.D, (k & FastMovement.D) != 0);
+            row.setKeyActive(InputRow.Key.JUMP, (k & FastMovement.JUMP) != 0);
+            row.setKeyActive(InputRow.Key.SNEAK, (k & FastMovement.SNEAK) != 0);
+            row.setKeyActive(InputRow.Key.SPRINT, (k & FastMovement.SPRINT) != 0);
+            if (mode == LOCKED) {
+                row.setYaw(Float.valueOf(yaws[i]));
+                row.setYawLocked(true);
+            } else if (mode == TURN || (k & MOVE_KEYS) != 0) {
+                float delta = turn(facing, yaws[i]);
+                row.setYaw(delta == 0f ? null : Float.valueOf(delta));
+                facing += delta;
+            }
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static float turn(float facing, float target) {
+        double want = target;
+        while (want - facing > 180.0) {
+            want -= 360.0;
+        }
+        while (want - facing < -180.0) {
+            want += 360.0;
+        }
+        float goalYaw = (float) want;
+        float delta = (float) (want - facing);
+        if (facing + delta == goalYaw) {
+            return delta;
+        }
+        float up = delta;
+        float down = delta;
+        for (int i = 0; i < NUDGES; i++) {
+            up = Math.nextUp(up);
+            if (facing + up == goalYaw) {
+                return up;
+            }
+            down = Math.nextAfter(down, Double.NEGATIVE_INFINITY);
+            if (facing + down == goalYaw) {
+                return down;
+            }
+        }
+        return delta;
+    }
+}

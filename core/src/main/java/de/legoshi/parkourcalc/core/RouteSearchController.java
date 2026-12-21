@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
+import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -44,6 +45,7 @@ public final class RouteSearchController {
     private static final long PORTFOLIO_TOTAL_NANOS = 60_000_000_000L;
     private static final long PORTFOLIO_AFTER_FOUND_NANOS = 12_000_000_000L;
     private static final long SHORTEN_STALL_NANOS = 8_000_000_000L;
+    private static final long WAVE_NANOS = 20_000_000_000L;
     private static final double[][] PORTFOLIO = {{0.0, 0.0}, {5.0, 0.0}, {5.0, 0.15}, {10.0, 0.3}};
     private static final double SHORTEN_SPREAD = 0.25;
     private static final int FAST_RANDOM = 0;
@@ -94,6 +96,9 @@ public final class RouteSearchController {
     private volatile Throwable workerError;
     private volatile RouteShortener shortener;
     private volatile List<InputRow> shortened;
+    private volatile WaveRoute wave;
+    private volatile List<InputRow> waveRows;
+    private volatile long waveStarted;
     private int shortenedFrom;
     private long shortenNanos = SHORTEN_NANOS;
 
@@ -352,6 +357,8 @@ public final class RouteSearchController {
         portfolioStopped = true;
         RouteSearch m = portfolioMember;
         if (m != null) m.cancel();
+        WaveRoute w = wave;
+        if (w != null) w.cancel();
     }
 
     private RouteSearch.Patches patches() {
@@ -384,8 +391,11 @@ public final class RouteSearchController {
         final int index = searchEnd;
         shortener = null;
         shortened = null;
+        wave = null;
+        waveRows = null;
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final RouteSearch.Patches patches = searchPatches;
+        final boolean stillWorld = fast != null && stillWorld(patches, index);
         final ConstraintGoal g = goal;
         if (fast != null) {
             final RouteSearch s = new RouteSearch(fast.sim, fast.start, index, template, g, config, patches);
@@ -453,6 +463,16 @@ public final class RouteSearchController {
                         shortener = sh;
                         shortened = sh.shorten(current.rows(), budget);
                     }
+                    if (stillWorld && !portfolioStopped && waveRows == null && current.status() == RouteSearch.Status.FOUND) {
+                        List<InputRow> cut = shortened;
+                        List<InputRow> lead = cut != null && cut.size() < current.rows().size() ? cut : current.rows();
+                        int best = lead.size();
+                        long waveLeft = portfolio
+                                ? Math.min(WAVE_NANOS, started + PORTFOLIO_TOTAL_NANOS + WAVE_NANOS - System.nanoTime())
+                                : WAVE_NANOS;
+                        List<InputRow> waved = waveRoute(template, lead, waveLeft);
+                        if (waved != null && waved.size() < best) waveRows = waved;
+                    }
                 } catch (Throwable t) {
                     workerError = t;
                     current.cancel();
@@ -466,6 +486,29 @@ public final class RouteSearchController {
         final Checkpoint cp = searchStart;
         search = mc.runOnServerThread(() -> new RouteSearch(simulator, cp, index, template, g, config, patches));
         lastSearch = search;
+    }
+
+    private List<InputRow> waveRoute(InputRow template, List<InputRow> lead, long nanos) throws Exception {
+        if (nanos <= 0L) return null;
+        WaveRoute w = new WaveRoute(fast.world, fast.start, goal, field, template);
+        waveStarted = System.nanoTime();
+        wave = w;
+        try {
+            if (portfolioStopped) return null;
+            return w.guided(lead, workerCount(), nanos);
+        } finally {
+            wave = null;
+            portfolioNanos += System.nanoTime() - waveStarted;
+        }
+    }
+
+    private static boolean stillWorld(RouteSearch.Patches patches, int index) {
+        List<BlockPatch> first = patches.at(index);
+        for (int r = index + 1; r <= index + MAX_TICKS; r++) {
+            List<BlockPatch> l = patches.at(r);
+            if (l != first && !l.equals(first)) return false;
+        }
+        return true;
     }
 
     private static RouteSearchConfig memberConfig(RouteSearchConfig base, int member) {
@@ -515,6 +558,11 @@ public final class RouteSearchController {
         elapsedNanos = baseElapsed + s.elapsedNanos() + extraNanos;
         RouteSearch live = sh == null ? null : sh.current();
         depth = live != null ? live.depth() : s.depth();
+        WaveRoute w = wave;
+        if (w != null) {
+            elapsedNanos += System.nanoTime() - waveStarted;
+            depth = w.depth();
+        }
     }
 
     private void settle() {
@@ -522,6 +570,21 @@ public final class RouteSearchController {
         progress(s);
         RouteSearch.Status st = s.status();
         if (st == RouteSearch.Status.RUNNING) return;
+        List<InputRow> waved = waveRows;
+        if (waved != null && st != RouteSearch.Status.FOUND && workerError == null && fast != null && !portfolioStopped) {
+            String parted = inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd
+                    ? "Stopped: the TAS changed" : verify(waved);
+            if (parted == null) {
+                search = null;
+                insert(waved);
+                return;
+            }
+            if (st == RouteSearch.Status.CANCELLED) {
+                search = null;
+                fail(parted);
+                return;
+            }
+        }
         if (st == RouteSearch.Status.EXHAUSTED && beamStage + 1 < BEAMS.length) {
             beamStage++;
             baseExpanded = expanded;
@@ -545,6 +608,11 @@ public final class RouteSearchController {
                 shortener = null;
                 shortened = null;
                 shortenedFrom = rows.size();
+                if (waved != null && waved.size() < rows.size() && (better == null || waved.size() < better.size())
+                        && verify(waved) == null) {
+                    insert(waved);
+                    return;
+                }
                 if (better != null && better.size() < rows.size() && verify(better) == null) {
                     insert(better);
                     return;
