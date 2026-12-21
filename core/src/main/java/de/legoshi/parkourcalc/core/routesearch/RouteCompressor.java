@@ -103,6 +103,11 @@ public final class RouteCompressor {
         cancelled = true;
     }
 
+    public int length() {
+        Base b = base;
+        return b == null ? -1 : b.length();
+    }
+
     public List<String> history() {
         synchronized (history) {
             return new ArrayList<String>(history);

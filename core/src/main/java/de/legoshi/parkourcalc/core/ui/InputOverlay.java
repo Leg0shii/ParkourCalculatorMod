@@ -116,6 +116,8 @@ public final class InputOverlay {
     private static final String MENU_DUPLICATE = "Duplicate selected";
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
     private static final String MENU_ADD_END = "Add End row";
+    private static final String MENU_SHORTEN = "Shorten selection";
+    private static final String SHORTEN_TIP = "Searches a path with fewer ticks from the first selected tick to where your path stands after the last one (the X or Z constraints of the row after the selection, else within 0.1 blocks of your landing), and replaces the selection with it once it holds on the real simulation. The rows after it move up; Ctrl+Z brings your path back.";
     private static final String ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route in the Angle Solver to search the ticks up to it.";
 
     private static final String MENU_SET_OBJECTIVE_TICK = "Set solver objective tick";
@@ -2184,6 +2186,7 @@ public final class InputOverlay {
         renderDuplicateOption();
         renderSaveAsNewTasOption();
         renderAddEndOption();
+        renderShortenOption();
 
         // Segment 2: position / yaw state for the current rows.
         ThemeManager.paddedSeparator();
@@ -2519,6 +2522,24 @@ public final class InputOverlay {
         if (routeSearch == null || !routeSearch.canAddEnd()) return;
         if (contextButton(MENU_ADD_END)) addRouteEnd();
         TooltipUtil.onHover(ADD_END_TIP);
+    }
+
+    private void renderShortenOption() {
+        if (routeSearch == null || !routeSearch.canShorten()) return;
+        java.util.Set<Integer> rows = selection.getSelectedRows();
+        if (rows.size() < 2) return;
+        int first = Integer.MAX_VALUE;
+        int last = -1;
+        for (int r : rows) {
+            first = Math.min(first, r);
+            last = Math.max(last, r);
+        }
+        if (last - first + 1 != rows.size()) return;
+        if (contextButton(MENU_SHORTEN)) {
+            openSolverForRoute.run();
+            routeSearch.shorten(first, last);
+        }
+        TooltipUtil.onHover(SHORTEN_TIP);
     }
 
     private void renderRowCountInput() {

@@ -200,6 +200,10 @@ public final class AngleSolverWindow implements RenderInterface {
     private static final String ROUTE_TIP = "Searches keys and turns on the real simulation from the last tick to standing on ground inside the End row's constraints, then puts the found ticks in front of End.";
     private static final String ROUTE_NO_GOAL_TIP = "Put X or Z constraints on the End row first.";
     private static final String ROUTE_STOP_TIP = "Stop the route search.";
+    private static final String TRIM_RUNNING = "Shortening";
+    private static final String TRIM_FOUND = "Path shortened";
+    private static final String TRIM_FAILED = "Not shortened";
+    private static final String TRIM_STOP_TIP = "Stop shortening and keep the shortest path found so far.";
 
     private RouteSearchController routeSearch;
     private Runnable addRouteEnd = () -> { };
@@ -1038,7 +1042,8 @@ public final class AngleSolverWindow implements RenderInterface {
                 else if (runTicks.isRunning()) runTicks.cancel();
                 else engine.stopAndUseBest();
             }
-            TooltipUtil.onHover(routing ? ROUTE_STOP_TIP : "Stop the search and keep the best solution found so far.");
+            TooltipUtil.onHover(routing ? (routeSearch.mode() == RouteSearchController.Mode.SHORTEN ? TRIM_STOP_TIP : ROUTE_STOP_TIP)
+                    : "Stop the search and keep the best solution found so far.");
         } else if (teleportBlocked) {
             Controls.disabledButton("Solve");
         } else if (Controls.primaryButton("Solve")) {
@@ -1086,6 +1091,10 @@ public final class AngleSolverWindow implements RenderInterface {
         float pad = ThemeManager.SM * scale;
         String clock = String.format(Locale.ROOT, "%.1fs", routeSearch.elapsedSeconds());
         RouteSearchController.Phase phase = routeSearch.phase();
+        if (routeSearch.mode() == RouteSearchController.Mode.SHORTEN) {
+            renderTrimPanel(io, phase, clock, pad, scale);
+            return;
+        }
         if (phase == RouteSearchController.Phase.RUNNING) {
             beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
             drawPanelHeader(ROUTE_RUNNING, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
@@ -1103,6 +1112,32 @@ public final class AngleSolverWindow implements RenderInterface {
             String body = !stopped ? failure : colon >= 0 ? capitalize(failure.substring(colon + 2)) : ROUTE_AGAIN;
             beginResultChild(io, ThemeManager.dangerTintColor(0.10f), ThemeManager.dangerTintColor(0.45f), 3, pad);
             drawPanelHeader(stopped ? ROUTE_STOPPED : ROUTE_FAILED, ThemeManager.dangerColor(), Float.NaN, 0f, false,
+                    clock, null, pad, scale);
+            ImGui.textWrapped(body);
+        }
+        endResultChild();
+    }
+
+    private void renderTrimPanel(ImGuiIO io, RouteSearchController.Phase phase, String clock, float pad, float scale) {
+        String ticks = String.format(Locale.ROOT, "%d → %d ticks", routeSearch.trimFrom(), routeSearch.trimTicks());
+        if (phase == RouteSearchController.Phase.RUNNING) {
+            beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
+            drawPanelHeader(TRIM_RUNNING, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
+            ThemeManager.pushTextColor(ThemeManager.textMutedColor());
+            ImGui.text(ticks);
+            ThemeManager.popTextColor();
+        } else if (phase == RouteSearchController.Phase.FOUND) {
+            beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), 3, pad);
+            drawPanelHeader(TRIM_FOUND, ThemeManager.okColor(), Float.NaN, 0f, false, clock, null, pad, scale);
+            ImGui.text(String.format(Locale.ROOT, "%d → %d ticks, the rows after it moved up", routeSearch.trimFrom(),
+                    routeSearch.foundTicks()));
+        } else {
+            String failure = routeSearch.failure();
+            boolean stopped = failure.startsWith(ROUTE_STOPPED);
+            int colon = failure.indexOf(": ");
+            String body = stopped && colon >= 0 ? capitalize(failure.substring(colon + 2)) : failure;
+            beginResultChild(io, ThemeManager.dangerTintColor(0.10f), ThemeManager.dangerTintColor(0.45f), 3, pad);
+            drawPanelHeader(stopped ? ROUTE_STOPPED : TRIM_FAILED, ThemeManager.dangerColor(), Float.NaN, 0f, false,
                     clock, null, pad, scale);
             ImGui.textWrapped(body);
         }

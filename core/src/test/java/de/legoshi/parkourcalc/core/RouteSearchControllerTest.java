@@ -4,12 +4,14 @@ import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -87,6 +89,52 @@ public class RouteSearchControllerTest {
         assertFalse(rig.controller.hasGoal());
         list.add(Constraint.scalar(Constraint.Field.Z, Constraint.Op.LE, 0.0));
         assertTrue(rig.controller.hasGoal());
+    }
+
+    @Test
+    public void shortenRefusesASelectionThatClicks() {
+        Rig rig = new Rig(6);
+        rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        assertTrue(rig.controller.canShorten());
+        rig.controller.shorten(1, 4);
+        assertEquals(RouteSearchController.Mode.SHORTEN, rig.controller.mode());
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals("Tick 4 clicks; select the ticks before or after it", rig.controller.failure());
+        assertEquals(6, rig.inputs.size());
+    }
+
+    @Test
+    public void shortenNeedsAGroundedEndOrConstraintsOnTheNextRow() {
+        Rig rig = new Rig(8);
+        rig.inputs.get(2).setKeyActive(InputRow.Key.JUMP, true);
+        rig.controller.shorten(1, 3);
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals("The selection has to end on the ground, or the row after it needs X or Z constraints",
+                rig.controller.failure());
+        rig.controller.clearStatus();
+        assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
+        assertEquals(RouteSearchController.Mode.ROUTE, rig.controller.mode());
+    }
+
+    @Test
+    public void shortenKeepsBlockOverrideTimingAroundTheCut() {
+        List<BlockOverride> rows = new ArrayList<BlockOverride>();
+        rows.add(new BlockOverride(3, 8, 0, 0, 0, "minecraft:stone", "minecraft:air"));
+        rows.add(new BlockOverride(15, BlockOverride.NO_END, 1, 0, 0, "minecraft:stone", "minecraft:air"));
+        rows.add(new BlockOverride(9, 20, 2, 0, 0, "minecraft:stone", "minecraft:air"));
+        rows.add(new BlockOverride(2, 11, 3, 0, 0, "minecraft:stone", "minecraft:air"));
+        rows.add(new BlockOverride(10, 11, 4, 0, 0, "minecraft:stone", "minecraft:air"));
+        List<BlockOverride> out = RouteSearchController.shifted(rows, 4, 10, 4);
+        assertEquals(3, out.get(0).startTick);
+        assertEquals(8, out.get(0).endTick);
+        assertEquals(12, out.get(1).startTick);
+        assertEquals(BlockOverride.NO_END, out.get(1).endTick);
+        assertEquals(9, out.get(2).startTick);
+        assertEquals(17, out.get(2).endTick);
+        assertEquals(2, out.get(3).startTick);
+        assertEquals(8, out.get(3).endTick);
+        assertEquals(10, out.get(4).startTick);
+        assertEquals(11, out.get(4).endTick);
     }
 
     private static final class Rig {

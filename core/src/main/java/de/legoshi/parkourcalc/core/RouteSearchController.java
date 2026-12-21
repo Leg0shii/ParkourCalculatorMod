@@ -1,18 +1,21 @@
 package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
+import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
@@ -31,6 +34,8 @@ import java.util.function.IntFunction;
 public final class RouteSearchController {
 
     public enum Phase { IDLE, RUNNING, FOUND, FAILED }
+
+    public enum Mode { ROUTE, SHORTEN }
 
     private static final int FIELD_MARGIN = 16;
     private static final int FIELD_BELOW = 24;
@@ -56,6 +61,11 @@ public final class RouteSearchController {
     private static final double HINT_SPAN = 16.0;
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
+    private static final long TRIM_NANOS = 30_000_000_000L;
+    private static final long TRIM_STAGE_NANOS = 10_000_000_000L;
+    private static final long TRIM_STALL_NANOS = 4_000_000_000L;
+    private static final double TRIM_REACH = 0.1;
+    private static final double TRIM_HEIGHT = 1.0e-6;
 
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -105,6 +115,14 @@ public final class RouteSearchController {
     private volatile List<InputRow> wavePlain;
     private volatile long waveStarted;
     private int shortenedFrom;
+    private Mode mode = Mode.ROUTE;
+    private int trimFirst;
+    private int trimLast;
+    private int trimFrom;
+    private volatile int trimBest;
+    private volatile List<List<InputRow>> trimFound;
+    private RouteProbe trimEnd;
+    private long trimStarted;
     private long shortenNanos = SHORTEN_NANOS;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
@@ -138,8 +156,21 @@ public final class RouteSearchController {
     }
 
     public Phase phase() {
-        if (phase == Phase.FAILED && endIndex() < 0) return Phase.IDLE;
+        if (mode == Mode.ROUTE && phase == Phase.FAILED && endIndex() < 0) return Phase.IDLE;
         return phase;
+    }
+
+    public Mode mode() {
+        return mode;
+    }
+
+    public int trimFrom() {
+        return trimFrom;
+    }
+
+    public int trimTicks() {
+        int best = trimBest;
+        return best > 0 ? best : trimFrom;
     }
 
     public boolean isRunning() {
@@ -182,6 +213,7 @@ public final class RouteSearchController {
         solverState.onRowsInserted(rows.size() - 1, 1, rows.size());
         endRowId = end.getId();
         phase = Phase.IDLE;
+        mode = Mode.ROUTE;
         failure = null;
         onUserChange.accept(rows.size() - 1);
         return rows.size() - 1;
@@ -256,6 +288,7 @@ public final class RouteSearchController {
     public void clearStatus() {
         if (phase != Phase.FAILED && phase != Phase.FOUND) return;
         phase = Phase.IDLE;
+        mode = Mode.ROUTE;
         failure = null;
     }
 
@@ -270,8 +303,302 @@ public final class RouteSearchController {
         return isActive() && !isRunning() && hasGoal();
     }
 
+    public boolean canShorten() {
+        return !isRunning() && inputData.size() > 1;
+    }
+
+    public void shorten(int first, int last) {
+        if (!canShorten()) return;
+        mode = Mode.SHORTEN;
+        trimFirst = first;
+        trimLast = last;
+        trimFrom = last - first + 1;
+        trimBest = 0;
+        trimFound = null;
+        elapsedNanos = 0;
+        expanded = 0;
+        depth = 0;
+        foundTicks = 0;
+        String refused = trimRefusal(first, last);
+        if (refused != null) {
+            fail(refused);
+            return;
+        }
+        ensureSimulated.run();
+        Checkpoint cp = checkpointAt.apply(first);
+        if (cp == null) {
+            fail("The simulation does not reach the selection yet");
+            return;
+        }
+        final List<InputRow> human = new ArrayList<InputRow>(trimFrom);
+        for (int i = first; i <= last; i++) human.add(inputData.get(i).copy());
+        final RouteSearch.Patches p = patches();
+        final RouteProbe end = mc.runOnServerThread(() -> {
+            try {
+                simulator.restoreCheckpoint(cp);
+                for (int i = 0; i < human.size(); i++) {
+                    simulator.setBlockPatches(p.at(first + i));
+                    simulator.applyInput(human.get(i));
+                    simulator.tick();
+                }
+                return RouteProbe.read(simulator);
+            } finally {
+                simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
+            }
+        });
+        ConstraintGoal g = trimGoal(last + 1, end);
+        if (g == null) {
+            fail("The selection has to end on the ground, or the row after it needs X or Z constraints");
+            return;
+        }
+        if (!g.reached(end)) {
+            fail("Your path does not reach the constraints of the row after the selection on the ground");
+            return;
+        }
+        goal = g;
+        trimEnd = end;
+        Vec3dCore startPos = startPosition(cp);
+        field = DistanceField.build(worldGrid(), startPos, goal.region(), FIELD_MARGIN, FIELD_BELOW,
+                new DistanceField.Costs());
+        searchStart = cp;
+        searchEnd = first;
+        searchPatches = p;
+        final AABB region = goal.region();
+        fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, first, MAX_TICKS));
+        if (fast == null) {
+            fail("Shorten selection needs the fast simulation, which this game version does not have yet");
+            return;
+        }
+        rowsSignature = inputData.rowSignatureHash();
+        failure = null;
+        phase = Phase.RUNNING;
+        trimStarted = System.nanoTime();
+        launchTrim(human);
+    }
+
+    private String trimRefusal(int first, int last) {
+        if (first < 0 || last >= inputData.size() || last <= first) return "Select at least two ticks in a row";
+        if (isEnd(last) || (endRowId >= 0 && endIndex() >= first && endIndex() <= last)) return "The selection holds the End row";
+        InputRow template = inputData.get(first);
+        for (int i = first; i <= last; i++) {
+            InputRow r = inputData.get(i);
+            if (r.isKeyActive(InputRow.Key.LEFT_CLICK) || r.isKeyActive(InputRow.Key.RIGHT_CLICK)
+                    || r.isKeyActive(InputRow.Key.CLOSE_INVENTORY)) {
+                return String.format(Locale.ROOT, "Tick %d clicks; select the ticks before or after it", i + 1);
+            }
+            if (r.isTeleportEnabled()) return String.format(Locale.ROOT, "Tick %d teleports; select the ticks before or after it", i + 1);
+            if (!r.sameEffects(template) || r.getHotbarSlot() != template.getHotbarSlot()) {
+                return String.format(Locale.ROOT, "Tick %d changes effects or the hotbar slot; select the ticks before or after it", i + 1);
+            }
+        }
+        return null;
+    }
+
+    private ConstraintGoal trimGoal(int next, RouteProbe end) {
+        List<Constraint> own = new ArrayList<Constraint>();
+        TickConstraints tc = next < inputData.size() ? solverState.tickConstraintsOrNull(next) : null;
+        if (tc != null) {
+            for (Constraint c : tc.getConstraints()) {
+                if (ConstraintGoal.counts(c)) own.add(c.copy());
+            }
+        }
+        boolean place = new ConstraintGoal(own).hasPlace();
+        if (!place) {
+            if (!end.onGround) return null;
+            own.add(Constraint.range(Constraint.Field.X, end.position.x - TRIM_REACH, end.position.x + TRIM_REACH, true, true));
+            own.add(Constraint.range(Constraint.Field.Z, end.position.z - TRIM_REACH, end.position.z + TRIM_REACH, true, true));
+        }
+        if (!ConstraintGoal.hasHeight(own)) {
+            own.add(Constraint.range(Constraint.Field.Y, end.position.y - TRIM_HEIGHT, end.position.y + TRIM_HEIGHT, true, true));
+        }
+        return new ConstraintGoal(own);
+    }
+
+    private void launchTrim(final List<InputRow> human) {
+        final FastRoute f = fast;
+        final int index = searchEnd;
+        final RouteSearch.Patches patches = searchPatches;
+        final ConstraintGoal g = goal;
+        final InputRow template = human.get(0);
+        final boolean stillWorld = stillWorld(patches, index);
+        workerError = null;
+        portfolioStopped = false;
+        shortener = null;
+        compressor = null;
+        wave = null;
+        worker = new Thread(() -> {
+            List<List<InputRow>> found = new ArrayList<List<InputRow>>();
+            List<InputRow> best = human;
+            long deadline = System.nanoTime() + TRIM_NANOS;
+            try {
+                long left = deadline - System.nanoTime();
+                if (!portfolioStopped && left > 0) {
+                    RouteShortener sh = shortener(template, 0).stall(TRIM_STALL_NANOS);
+                    shortener = sh;
+                    List<InputRow> r = sh.shorten(best, Math.min(TRIM_STAGE_NANOS, left));
+                    shortener = null;
+                    if (r != null && r.size() < best.size()) {
+                        best = r;
+                        found.add(r);
+                        trimBest = r.size();
+                    }
+                }
+                left = deadline - System.nanoTime();
+                if (stillWorld && !portfolioStopped && left > 0) {
+                    try {
+                        List<InputRow> r = waveRoute(template, best, Math.min(TRIM_STAGE_NANOS, left));
+                        if (r != null && r.size() < best.size()) {
+                            best = r;
+                            found.add(r);
+                            trimBest = r.size();
+                        }
+                    } catch (Throwable ignored) {
+                        wave = null;
+                    }
+                }
+                left = deadline - System.nanoTime();
+                if (!portfolioStopped && left > 0) {
+                    RouteCompressor rc = new RouteCompressor(f.workers(workerCount()), f.start, index, patches, g)
+                            .template(template).stall(TRIM_STALL_NANOS);
+                    compressor = rc;
+                    List<InputRow> r = rc.compress(best, left);
+                    if (r.size() < best.size()) {
+                        found.add(r);
+                        trimBest = r.size();
+                    }
+                }
+            } catch (Throwable t) {
+                workerError = t;
+            } finally {
+                trimFound = found;
+            }
+        }, "pkc-route-shorten");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void pollTrim() {
+        if (inputData.rowSignatureHash() != rowsSignature) {
+            stopPortfolio();
+            RouteShortener sh = shortener;
+            if (sh != null) sh.cancel();
+            RouteCompressor rcx = compressor;
+            if (rcx != null) rcx.cancel();
+        }
+        elapsedNanos = System.nanoTime() - trimStarted;
+        RouteShortener sh = shortener;
+        if (sh != null && sh.current() != null) depth = sh.current().depth();
+        WaveRoute w = wave;
+        if (w != null) depth = w.depth();
+        RouteCompressor rc = compressor;
+        if (rc != null) {
+            int len = rc.length();
+            if (len > 0 && len < trimTicks()) trimBest = len;
+        }
+        if (worker != null && worker.isAlive()) return;
+        compressor = null;
+        shortener = null;
+        if (inputData.rowSignatureHash() != rowsSignature) {
+            fail("Stopped: the TAS changed");
+            return;
+        }
+        if (workerError != null) {
+            fail("Shortening failed: " + workerError);
+            return;
+        }
+        List<List<InputRow>> found = trimFound;
+        for (int k = found == null ? -1 : found.size() - 1; k >= 0; k--) {
+            List<InputRow> rows = found.get(k);
+            if (rows.isEmpty() || rows.size() >= trimFrom) continue;
+            if (verify(rows) == null) {
+                replaceTrim(rows);
+                return;
+            }
+        }
+        fail("No shorter path found");
+    }
+
+    private void replaceTrim(List<InputRow> rows) {
+        final List<InputRow> fresh = new ArrayList<InputRow>(rows.size());
+        for (InputRow r : rows) fresh.add(r.copy());
+        final Checkpoint cp = searchStart;
+        final RouteSearch.Patches p = searchPatches;
+        final int first = trimFirst;
+        float newYaw = mc.runOnServerThread(() -> {
+            try {
+                simulator.restoreCheckpoint(cp);
+                for (int i = 0; i < fresh.size(); i++) {
+                    simulator.setBlockPatches(p.at(first + i));
+                    simulator.applyInput(fresh.get(i));
+                    simulator.tick();
+                }
+                return simulator.getCurrentYaw();
+            } finally {
+                simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
+            }
+        });
+        double pitchSum = 0.0;
+        List<InputRow> all = inputData.getRows();
+        for (int i = trimFirst; i <= trimLast; i++) {
+            Float pitch = all.get(i).getPitch();
+            if (pitch != null) pitchSum += pitch;
+        }
+        int m = fresh.size();
+        int cut = trimFrom - m;
+        for (int i = 0; i < m; i++) all.set(trimFirst + i, fresh.get(i));
+        List<Integer> drop = new ArrayList<Integer>(cut);
+        for (int i = trimLast; i >= trimFirst + m; i--) drop.add(i);
+        inputData.removeRows(drop);
+        solverState.onRowsRemoved(drop);
+        int next = trimFirst + m;
+        if (next < inputData.size()) {
+            InputRow after = inputData.get(next);
+            double yawShift = (double) trimEnd.yaw - newYaw;
+            if (yawShift != 0.0) {
+                Float yaw = after.getYaw();
+                after.setYaw((float) ((yaw == null ? 0.0 : yaw) + yawShift));
+            }
+            if (pitchSum != 0.0) {
+                Float pitch = after.getPitch();
+                after.setPitch((float) ((pitch == null ? 0.0 : pitch) + pitchSum));
+            }
+        }
+        shiftOverrides(trimFirst, trimLast, m);
+        phase = Phase.FOUND;
+        foundTicks = m;
+        failure = null;
+        onUserChange.accept(trimFirst);
+    }
+
+    private void shiftOverrides(int first, int last, int kept) {
+        BlockOverrides overrides = inputData.getBlockOverrides();
+        if (overrides == null || overrides.isEmpty()) return;
+        overrides.replaceAll(shifted(overrides.all(), first, last, kept));
+    }
+
+    static List<BlockOverride> shifted(List<BlockOverride> rows, int first, int last, int kept) {
+        int cut = last - first + 1 - kept;
+        int keptEnd = first + kept;
+        int after = last + 2;
+        List<BlockOverride> next = new ArrayList<BlockOverride>(rows.size());
+        for (BlockOverride o : rows) {
+            int s = o.startTick;
+            int e = o.endTick;
+            boolean inside = s >= keptEnd + 1 && s < after && e != BlockOverride.NO_END && e < after;
+            if (inside) {
+                next.add(o);
+                continue;
+            }
+            int ns = s >= after ? s - cut : Math.min(s, keptEnd + 1);
+            int ne = e == BlockOverride.NO_END ? e : e >= after ? e - cut : Math.min(e, keptEnd);
+            next.add(ns == s && ne == e ? o : o.withTicks(ns, ne));
+        }
+        return next;
+    }
+
     public void search() {
         if (!canSearch()) return;
+        mode = Mode.ROUTE;
         ensureSimulated.run();
         int e = endIndex();
         Checkpoint cp = checkpointAt.apply(e);
@@ -310,7 +637,7 @@ public final class RouteSearchController {
 
     public void cancel() {
         stopPortfolio();
-        if (phase == Phase.RUNNING && search != null) search.cancel();
+        if (phase == Phase.RUNNING && mode == Mode.ROUTE && search != null) search.cancel();
         RouteShortener sh = shortener;
         if (sh != null) sh.cancel();
         RouteCompressor rcx = compressor;
@@ -341,10 +668,15 @@ public final class RouteSearchController {
         search = null;
         endRowId = -1;
         phase = Phase.IDLE;
+        mode = Mode.ROUTE;
         failure = null;
     }
 
     public void poll() {
+        if (phase == Phase.RUNNING && mode == Mode.SHORTEN) {
+            pollTrim();
+            return;
+        }
         if (phase != Phase.RUNNING || search == null) return;
         if (inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd) {
             stopPortfolio();
