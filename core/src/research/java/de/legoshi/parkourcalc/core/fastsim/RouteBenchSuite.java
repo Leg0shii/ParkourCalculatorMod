@@ -513,6 +513,16 @@ public class RouteBenchSuite {
         long t0 = System.nanoTime();
         de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
                 p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        String steps = System.getProperty("pkc.suite.guides");
+        if (steps != null) {
+            String[] parts = steps.split(";");
+            double[][] g = new double[parts.length][];
+            for (int i = 0; i < parts.length; i++) {
+                String[] f = parts[i].split(",");
+                g[i] = new double[] {Double.parseDouble(f[0]), Double.parseDouble(f[1]), Double.parseDouble(f[2]), 1.0 / Double.parseDouble(f[3]), 1.0 / Double.parseDouble(f[4])};
+            }
+            w.guides(g);
+        }
         List<InputRow> guided = w.guided(rows, p.threads, budget);
         res.found = guided != null;
         res.rows = guided != null ? guided : rows;

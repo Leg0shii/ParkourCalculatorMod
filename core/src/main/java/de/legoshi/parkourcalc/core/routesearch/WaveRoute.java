@@ -49,6 +49,7 @@ public final class WaveRoute {
     private FastWorld[] worlds;
     private volatile WaveSearch search;
     private volatile TurnTrack.Config tracking;
+    private double[][] guides = GUIDES;
     private int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
     private volatile boolean cancelled;
     private volatile int depth;
@@ -89,6 +90,11 @@ public final class WaveRoute {
         if (t != null) {
             t.stop = true;
         }
+    }
+
+    public WaveRoute guides(double[][] steps) {
+        this.guides = steps;
+        return this;
     }
 
     public WaveRoute threads(int count) {
@@ -161,7 +167,7 @@ public final class WaveRoute {
         int guide = 0;
         StringBuilder note = new StringBuilder();
         guideNote = "";
-        while (guide < GUIDES.length && !cancelled) {
+        while (guide < guides.length && !cancelled) {
             long left = end - System.nanoTime();
             if (left <= 0L) {
                 break;
@@ -172,12 +178,12 @@ public final class WaveRoute {
             config.records = true;
             config.recordCell = GUIDE_CELL;
             config.recordSpecialCell = GUIDE_SPECIAL_CELL;
-            config.recordPositionGain = GUIDES[guide][3];
-            config.recordVelocityGain = GUIDES[guide][4];
+            config.recordPositionGain = guides[guide][3];
+            config.recordVelocityGain = guides[guide][4];
             config.tube = tube;
-            config.tubeRadius = GUIDES[guide][0];
-            config.tubeAhead = (int) GUIDES[guide][1];
-            config.layerCap = (int) GUIDES[guide][2];
+            config.tubeRadius = guides[guide][0];
+            config.tubeAhead = (int) guides[guide][1];
+            config.layerCap = (int) guides[guide][2];
             config.listener = new WaveSearch.Listener() {
                 @Override
                 public void layer(int layerDepth, int size) {
