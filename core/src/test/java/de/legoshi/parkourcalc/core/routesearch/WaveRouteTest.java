@@ -1,0 +1,141 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class WaveRouteTest {
+
+    private static final long BUDGET = 20_000_000_000L;
+    private static final int LAYER_CAP = 4000;
+
+    @Test
+    public void findsTheStepAndTheRowsReplayOntoIt() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        WaveRoute route = route(world, start, goal);
+        List<InputRow> rows = route.run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(rows);
+        assertFalse(rows.isEmpty());
+        assertTrue(reaches(world, start, goal, rows));
+        assertTrue(jumps(rows));
+    }
+
+    @Test
+    public void aBoundAtTheFoundLengthFindsNothingLonger() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> again = route(world, start, goal).run(first.size() + 1, 2, BUDGET);
+        assertNotNull(again);
+        assertEquals(first.size(), again.size());
+        List<InputRow> shorter = route(world, start, goal).run(first.size(), 2, BUDGET);
+        assertTrue(shorter == null || shorter.size() < first.size());
+        if (shorter != null) {
+            assertTrue(reaches(world, start, goal, shorter));
+        }
+    }
+
+    @Test
+    public void aCancelledRouteReturnsNothing() throws Exception {
+        FastWorld world = step();
+        WaveRoute route = route(world, start(world, 0f), onStep());
+        route.cancel();
+        assertNull(route.run(WaveRoute.NO_BOUND, 2, BUDGET));
+    }
+
+    @Test
+    public void absoluteFacingsBecomeRowsThatLandFromAnyStartFacing() throws Exception {
+        FastWorld world = step();
+        Checkpoint facingAhead = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        WaveRoute found = route(world, facingAhead, goal);
+        assertNotNull(found.run(WaveRoute.NO_BOUND, 2, BUDGET));
+        int ticks = found.last().ticks;
+        int[] keys = new int[ticks];
+        float[] yaws = new float[ticks];
+        System.arraycopy(found.last().keys, 0, keys, 0, ticks);
+        System.arraycopy(found.last().yaws, 0, yaws, 0, ticks);
+        Checkpoint facingAway = start(world, 537.25f);
+        List<InputRow> rows = route(world, facingAway, goal).rows(keys, yaws);
+        assertNotNull(rows);
+        assertEquals(ticks, rows.size());
+        assertTrue(reaches(world, facingAway, goal, rows));
+        for (int i = 0; i < ticks; i++) {
+            assertEquals((keys[i] & FastMovement.JUMP) != 0, rows.get(i).isKeyActive(InputRow.Key.JUMP));
+            assertEquals((keys[i] & FastMovement.SPRINT) != 0, rows.get(i).isKeyActive(InputRow.Key.SPRINT));
+        }
+    }
+
+    private static WaveRoute route(FastWorld world, Checkpoint start, ConstraintGoal goal) {
+        return new WaveRoute(world, start, goal, null, null).tune(c -> c.layerCap = LAYER_CAP);
+    }
+
+    private static boolean reaches(FastWorld world, Checkpoint start, ConstraintGoal goal, List<InputRow> rows) {
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.restoreCheckpoint(start);
+        for (InputRow row : rows) {
+            sim.applyInput(row);
+            sim.tick();
+        }
+        return goal.reached(RouteProbe.read(sim));
+    }
+
+    private static boolean jumps(List<InputRow> rows) {
+        for (InputRow row : rows) {
+            if (row.isKeyActive(InputRow.Key.JUMP)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static ConstraintGoal onStep() {
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.range(Constraint.Field.X, 4, 5, false, false));
+        rows.add(Constraint.range(Constraint.Field.Z, 0, 1, false, false));
+        return new ConstraintGoal(rows, 2.0);
+    }
+
+    private static Checkpoint start(FastWorld world, float yaw) {
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.setStartPosition(new Vec3dCore(0.5, 1.0, 0.5));
+        sim.setStartVelocity(Vec3dCore.ZERO);
+        sim.setStartYaw(yaw);
+        sim.resetToStart();
+        return sim.saveCheckpoint();
+    }
+
+    private static FastWorld step() {
+        FastWorld world = new FastWorld(-8, 0, -8, 12, 6, 8);
+        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+        for (int x = -8; x <= 12; x++) {
+            for (int z = -8; z <= 8; z++) {
+                world.set(x, 0, z, stone);
+            }
+        }
+        for (int z = -2; z <= 2; z++) {
+            world.set(4, 1, z, stone);
+        }
+        return world;
+    }
+}
