@@ -24,6 +24,7 @@ public class WaveRouteTest {
 
     private static final long BUDGET = 20_000_000_000L;
     private static final int LAYER_CAP = 4000;
+    private static final int GUIDED_CAP = 16000;
 
     @Test
     public void findsTheStepAndTheRowsReplayOntoIt() throws Exception {
@@ -84,6 +85,25 @@ public class WaveRouteTest {
             assertEquals((keys[i] & FastMovement.JUMP) != 0, rows.get(i).isKeyActive(InputRow.Key.JUMP));
             assertEquals((keys[i] & FastMovement.SPRINT) != 0, rows.get(i).isKeyActive(InputRow.Key.SPRINT));
         }
+    }
+
+    @Test
+    public void theGuidedSearchCutsTheWaitOutOfASlowRoute() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> slow = new ArrayList<InputRow>();
+        for (int i = 0; i < 5; i++) {
+            slow.add(new InputRow());
+        }
+        slow.addAll(first);
+        assertTrue(reaches(world, start, goal, slow));
+        List<InputRow> guided = new WaveRoute(world, start, goal, null, null).tune(c -> c.layerCap = GUIDED_CAP).guided(slow, 2, BUDGET);
+        assertNotNull(guided);
+        assertTrue(guided.size() < slow.size());
+        assertTrue(reaches(world, start, goal, guided));
     }
 
     private static WaveRoute route(FastWorld world, Checkpoint start, ConstraintGoal goal) {
