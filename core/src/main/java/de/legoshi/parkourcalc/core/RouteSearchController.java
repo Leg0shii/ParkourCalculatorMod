@@ -737,6 +737,8 @@ public final class RouteSearchController {
         retries = null;
         stopProbe();
         probing = false;
+        laneStop = false;
+        laneBestTicks = 0;
         probeNote = "";
         seedRows = null;
         switchPending = false;
@@ -1301,6 +1303,7 @@ public final class RouteSearchController {
             shortener = null;
             compressor = null;
             laneBestTicks = 0;
+            laneStop = false;
         }
         List<InputRow> l = landed();
         if (l != null) submit(l);
