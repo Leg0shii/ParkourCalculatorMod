@@ -1096,8 +1096,10 @@ public final class AngleSolverWindow implements RenderInterface {
             return;
         }
         if (phase == RouteSearchController.Phase.RUNNING) {
+            int live = routeSearch.improvingTicks();
+            String header = live > 0 ? String.format(Locale.ROOT, "Route found, %d ticks, still improving", live) : ROUTE_RUNNING;
             beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
-            drawPanelHeader(ROUTE_RUNNING, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
+            drawPanelHeader(header, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
             ThemeManager.pushTextColor(ThemeManager.textMutedColor());
             ImGui.text(String.format(Locale.ROOT, "Tick %d · %,d states", routeSearch.depth(), routeSearch.expanded()));
             ThemeManager.popTextColor();
@@ -1121,8 +1123,9 @@ public final class AngleSolverWindow implements RenderInterface {
     private void renderTrimPanel(ImGuiIO io, RouteSearchController.Phase phase, String clock, float pad, float scale) {
         String ticks = String.format(Locale.ROOT, "%d → %d ticks", routeSearch.trimFrom(), routeSearch.trimTicks());
         if (phase == RouteSearchController.Phase.RUNNING) {
+            String header = routeSearch.improvingTicks() > 0 ? "Path shortened, still improving" : TRIM_RUNNING;
             beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
-            drawPanelHeader(TRIM_RUNNING, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
+            drawPanelHeader(header, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
             ThemeManager.pushTextColor(ThemeManager.textMutedColor());
             ImGui.text(ticks);
             ThemeManager.popTextColor();

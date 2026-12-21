@@ -126,13 +126,20 @@ public final class RouteSearchController {
     private int trimLast;
     private int trimFrom;
     private volatile int trimBest;
-    private volatile List<List<InputRow>> trimFound;
     private RouteProbe trimEnd;
     private long trimStarted;
     private volatile long firstFoundNanos;
     private long searchStartedNanos;
     private final StringBuilder stages = new StringBuilder();
     private int insertedAt = -1;
+    private final Object offerLock = new Object();
+    private Candidate pending;
+    private volatile int offeredTicks;
+    private volatile int liveTicks;
+    private volatile int offerCeiling = Integer.MAX_VALUE;
+    private volatile String lastGuideNote = "";
+    private long firstInsertNanos;
+    private float trimEndYaw;
     private long shortenNanos = SHORTEN_NANOS;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
@@ -373,7 +380,6 @@ public final class RouteSearchController {
         trimLast = last;
         trimFrom = last - first + 1;
         trimBest = 0;
-        trimFound = null;
         elapsedNanos = 0;
         expanded = 0;
         depth = 0;
@@ -391,7 +397,7 @@ public final class RouteSearchController {
         }
         final List<InputRow> human = new ArrayList<InputRow>(trimFrom);
         for (int i = first; i <= last; i++) human.add(inputData.get(i).copy());
-        final RouteSearch.Patches p = patches();
+        final RouteSearch.Patches p = frozenPatches();
         final RouteProbe end = mc.runOnServerThread(() -> {
             try {
                 simulator.restoreCheckpoint(cp);
@@ -416,6 +422,7 @@ public final class RouteSearchController {
         }
         goal = g;
         trimEnd = end;
+        trimEndYaw = end.yaw;
         Vec3dCore startPos = startPosition(cp);
         field = DistanceField.build(worldGrid(), startPos, goal.region(), FIELD_MARGIN, FIELD_BELOW,
                 new DistanceField.Costs());
@@ -433,6 +440,8 @@ public final class RouteSearchController {
         phase = Phase.RUNNING;
         trimStarted = System.nanoTime();
         searchStartedNanos = trimStarted;
+        resetOffers();
+        offerCeiling = trimFrom;
         firstFoundNanos = 0L;
         synchronized (stages) {
             stages.setLength(0);
@@ -489,88 +498,14 @@ public final class RouteSearchController {
         shortener = null;
         compressor = null;
         wave = null;
-        worker = new Thread(() -> {
-            List<List<InputRow>> found = new ArrayList<List<InputRow>>();
-            List<InputRow> best = human;
-            long deadline = System.nanoTime() + TRIM_NANOS;
-            try {
-                long left = deadline - System.nanoTime();
-                if (!portfolioStopped && left > 0) {
-                    RouteShortener sh = shortener(template, 0).stall(TRIM_STALL_NANOS);
-                    shortener = sh;
-                    long ts = System.nanoTime();
-                    List<InputRow> r = sh.shorten(best, Math.min(TRIM_STAGE_NANOS, left));
-                    stage("shorten", ts, best.size(), size(r));
-                    shortener = null;
-                    if (r != null && r.size() < best.size()) {
-                        best = r;
-                        found.add(r);
-                        trimBest = r.size();
-                    }
-                }
-                left = deadline - System.nanoTime();
-                if (!portfolioStopped && left > 0) {
-                    try {
-                        long tw = System.nanoTime();
-                        List<InputRow> r = waveRoute(template, best, Math.min(TRIM_STAGE_NANOS, left));
-                        stage("wave", tw, best.size(), size(r));
-                        if (r != null && r.size() < best.size()) {
-                            best = r;
-                            found.add(r);
-                            trimBest = r.size();
-                        }
-                    } catch (Throwable ignored) {
-                        wave = null;
-                    }
-                }
-                left = deadline - System.nanoTime();
-                if (!portfolioStopped && left > 0) {
-                    RouteCompressor rc = new RouteCompressor(f.workers(workerCount()), f.start, index, patches, g)
-                            .template(template).stall(TRIM_STALL_NANOS);
-                    compressor = rc;
-                    long tc = System.nanoTime();
-                    List<InputRow> r = rc.compress(best, left);
-                    stage("compress", tc, best.size(), size(r));
-                    if (r.size() < best.size()) {
-                        best = r;
-                        found.add(r);
-                        trimBest = r.size();
-                    }
-                }
-                calmNote = "calm skipped: stopped=" + portfolioStopped + " found=" + found.size();
-                if (!portfolioStopped && !found.isEmpty()) {
-                    try {
-                        WaveRoute calmer = waveOn(template).threads(workerCount());
-                        calming = calmer;
-                        long calmStart = System.nanoTime();
-                        List<InputRow> calm;
-                        try {
-                            calm = portfolioStopped ? null : calmer.calm(best);
-                        } finally {
-                            calming = null;
-                        }
-                        calmNote = String.format(Locale.ROOT, "calm %.1fs: ", (System.nanoTime() - calmStart) / 1e9) + calmer.calmNote;
-                        stage("calm", calmStart, best.size(), size(calm));
-                        if (calm != null && calm.size() == best.size()) {
-                            found.add(calm);
-                        }
-                    } catch (Throwable t) {
-                        calmNote = "calm threw " + t;
-                        wave = null;
-                    }
-                }
-            } catch (Throwable t) {
-                workerError = t;
-            } finally {
-                trimFound = found;
-            }
-        }, "pkc-route-shorten");
+        worker = new Thread(() -> trimWorker(human, f, index, patches, g, template), "pkc-route-shorten");
         worker.setDaemon(true);
         worker.start();
     }
 
     private void pollTrim() {
-        if (inputData.rowSignatureHash() != rowsSignature) {
+        boolean changed = inputData.rowSignatureHash() != rowsSignature;
+        if (changed) {
             stopPortfolio();
             RouteShortener sh = shortener;
             if (sh != null) sh.cancel();
@@ -587,9 +522,17 @@ public final class RouteSearchController {
             int len = rc.length();
             if (len > 0 && len < trimTicks()) trimBest = len;
         }
+        if (!changed) publishTrim();
         if (worker != null && worker.isAlive()) return;
+        if (!portfolioStopped && inputData.rowSignatureHash() == rowsSignature) publishTrim();
         compressor = null;
         shortener = null;
+        if (liveTicks > 0) {
+            trimBest = liveTicks;
+            phase = Phase.FOUND;
+            failure = null;
+            return;
+        }
         if (inputData.rowSignatureHash() != rowsSignature) {
             fail("Stopped: the TAS changed");
             return;
@@ -597,18 +540,6 @@ public final class RouteSearchController {
         if (workerError != null) {
             fail("Shortening failed: " + workerError);
             return;
-        }
-        List<List<InputRow>> found = trimFound;
-        for (int k = found == null ? -1 : found.size() - 1; k >= 0; k--) {
-            List<InputRow> rows = found.get(k);
-            if (rows.isEmpty() || rows.size() >= trimFrom) continue;
-            String failed = verify(rows);
-            if (failed == null) {
-                calmNote += " | used candidate " + k + " of " + found.size();
-                replaceTrim(rows);
-                return;
-            }
-            calmNote += " | candidate " + k + " verify failed: " + failed;
         }
         fail("No shorter path found");
     }
@@ -632,23 +563,25 @@ public final class RouteSearchController {
                 simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
         });
+        int current = liveTicks > 0 ? liveTicks : trimFrom;
+        int last = trimFirst + current - 1;
         double pitchSum = 0.0;
         List<InputRow> all = inputData.getRows();
-        for (int i = trimFirst; i <= trimLast; i++) {
+        for (int i = trimFirst; i <= last; i++) {
             Float pitch = all.get(i).getPitch();
             if (pitch != null) pitchSum += pitch;
         }
         int m = fresh.size();
-        int cut = trimFrom - m;
+        int cut = current - m;
         for (int i = 0; i < m; i++) all.set(trimFirst + i, fresh.get(i));
         List<Integer> drop = new ArrayList<Integer>(cut);
-        for (int i = trimLast; i >= trimFirst + m; i--) drop.add(i);
+        for (int i = last; i >= trimFirst + m; i--) drop.add(i);
         inputData.removeRows(drop);
         solverState.onRowsRemoved(drop);
         int next = trimFirst + m;
         if (next < inputData.size()) {
             InputRow after = inputData.get(next);
-            double yawShift = (double) trimEnd.yaw - newYaw;
+            double yawShift = (double) trimEndYaw - newYaw;
             if (yawShift != 0.0) {
                 Float yaw = after.getYaw();
                 after.setYaw((float) ((yaw == null ? 0.0 : yaw) + yawShift));
@@ -658,9 +591,11 @@ public final class RouteSearchController {
                 after.setPitch((float) ((pitch == null ? 0.0 : pitch) + pitchSum));
             }
         }
-        shiftOverrides(trimFirst, trimLast, m);
+        shiftOverrides(trimFirst, last, m);
+        trimEndYaw = newYaw;
+        liveTicks = m;
+        trimBest = m;
         insertedAt = trimFirst;
-        phase = Phase.FOUND;
         foundTicks = m;
         failure = null;
         onUserChange.accept(trimFirst);
@@ -701,6 +636,8 @@ public final class RouteSearchController {
         }
         firstFoundNanos = 0L;
         insertedAt = -1;
+        resetOffers();
+        offerCeiling = Integer.MAX_VALUE;
         ensureSimulated.run();
         int e = endIndex();
         Checkpoint cp = checkpointAt.apply(e);
@@ -772,6 +709,7 @@ public final class RouteSearchController {
         phase = Phase.IDLE;
         mode = Mode.ROUTE;
         failure = null;
+        resetOffers();
     }
 
     public void poll() {
@@ -780,7 +718,8 @@ public final class RouteSearchController {
             return;
         }
         if (phase != Phase.RUNNING || search == null) return;
-        if (inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd) {
+        boolean changed = inputData.rowSignatureHash() != rowsSignature || (liveTicks == 0 && endIndex() != searchEnd);
+        if (changed) {
             stopPortfolio();
             search.cancel();
             RouteShortener sh = shortener;
@@ -793,6 +732,16 @@ public final class RouteSearchController {
             mc.runOnServerThread(() -> s.step(sliceNanos));
         } else if (worker != null && worker.isAlive()) {
             progress(s);
+            if (!changed) publishRoute();
+            return;
+        }
+        if (fast != null && !changed) publishRoute();
+        if (liveTicks > 0) {
+            search = null;
+            compressor = null;
+            shortener = null;
+            phase = Phase.FOUND;
+            failure = null;
             return;
         }
         settle();
@@ -806,6 +755,18 @@ public final class RouteSearchController {
         if (w != null) w.cancel();
         WaveRoute c = calming;
         if (c != null) c.cancel();
+    }
+
+    private RouteSearch.Patches frozenPatches() {
+        BlockOverrides live = inputData.getBlockOverrides();
+        final BlockOverrides overrides = new BlockOverrides();
+        if (live != null) overrides.replaceAll(new ArrayList<BlockOverride>(live.all()));
+        return new RouteSearch.Patches() {
+            @Override
+            public List<BlockPatch> at(int row) {
+                return overrides.isEmpty() ? Collections.<BlockPatch>emptyList() : overrides.patchesAtRow(row);
+            }
+        };
     }
 
     private RouteSearch.Patches patches() {
@@ -857,151 +818,7 @@ public final class RouteSearchController {
             portfolioExpanded = 0;
             portfolioNanos = 0;
             final boolean portfolio = beamStage == 0;
-            worker = new Thread(() -> {
-                RouteSearch current = s;
-                try {
-                    long started = System.nanoTime();
-                    int winner = 0;
-                    if (portfolio) {
-                        RouteSearch best = null;
-                        long t0 = System.nanoTime();
-                        current.run(PORTFOLIO_SLICE_NANOS);
-                        markFound(current);
-                        stage("p0", t0, 0, current.status() == RouteSearch.Status.FOUND ? current.rows().size() : 0);
-                        if (current.status() == RouteSearch.Status.FOUND) best = current;
-                        for (int k = 1; k < PORTFOLIO.length && !portfolioStopped; k++) {
-                            RouteSearchConfig c = memberConfig(config, k);
-                            if (best != null) c.maxTicks = best.rows().size() - 1;
-                            RouteSearch m = new RouteSearch(fast.sim, fast.start, index, template, g, c, patches);
-                            m.setWorkers(fast.workers(workerCount()));
-                            if (best != null) search = m;
-                            current = m;
-                            portfolioMember = m;
-                            if (portfolioStopped) m.cancel();
-                            long tk = System.nanoTime();
-                            m.run(best != null ? PORTFOLIO_AFTER_FOUND_NANOS : PORTFOLIO_SLICE_NANOS);
-                            markFound(m);
-                            stage("p" + k, tk, best == null ? 0 : best.rows().size(),
-                                    m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
-                            if (m.status() == RouteSearch.Status.RUNNING) {
-                                m.cancel();
-                                m.run(1_000_000L);
-                            }
-                            portfolioMember = null;
-                            if (search != m) {
-                                portfolioExpanded += m.expanded();
-                                portfolioNanos += m.elapsedNanos();
-                            }
-                            if (m.status() == RouteSearch.Status.FOUND && (best == null || m.rows().size() < best.rows().size())) {
-                                best = m;
-                                winner = k;
-                            }
-                        }
-                        if (best != null) {
-                            if (best != s && s.status() == RouteSearch.Status.RUNNING) {
-                                s.cancel();
-                                s.run(1_000_000L);
-                            }
-                            current = best;
-                            search = best;
-                        } else {
-                            current = s;
-                            search = s;
-                            s.run(portfolioStopped ? 1_000_000L : Long.MAX_VALUE / 4);
-                            markFound(s);
-                        }
-                    } else {
-                        s.run(Long.MAX_VALUE / 4);
-                        markFound(s);
-                    }
-                    long left = portfolio ? started + PORTFOLIO_TOTAL_NANOS - System.nanoTime() : shortenNanos;
-                    long budget = Math.min(shortenNanos, Math.max(0L, left));
-                    if (budget > 0 && !portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
-                        RouteShortener sh = shortener(template, winner);
-                        if (portfolio) sh.stall(SHORTEN_STALL_NANOS);
-                        shortener = sh;
-                        long ts = System.nanoTime();
-                        shortened = sh.shorten(current.rows(), budget);
-                        stage("shorten", ts, current.rows().size(), size(shortened));
-                    }
-                    if (!portfolioStopped && waveRows == null && current.status() == RouteSearch.Status.FOUND) {
-                        List<InputRow> cut = shortened;
-                        List<InputRow> lead = cut != null && cut.size() < current.rows().size() ? cut : current.rows();
-                        int best = lead.size();
-                        long waveLeft = portfolio
-                                ? Math.min(WAVE_NANOS, started + PORTFOLIO_TOTAL_NANOS + WAVE_NANOS - System.nanoTime())
-                                : WAVE_NANOS;
-                        try {
-                            long tw = System.nanoTime();
-                            List<InputRow> waved = waveRoute(template, lead, waveLeft);
-                            stage("wave", tw, best, size(waved));
-                            if (waved != null && waved.size() < best) waveRows = waved;
-                        } catch (Throwable ignored) {
-                            waveRows = null;
-                        }
-                    }
-                    if (portfolio && !portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
-                        List<InputRow> cutRows = shortened;
-                        List<InputRow> waveBest = waveRows;
-                        List<InputRow> basis = cutRows != null && cutRows.size() < current.rows().size() ? cutRows : current.rows();
-                        boolean fromWave = waveBest != null && waveBest.size() < basis.size();
-                        if (fromWave) basis = waveBest;
-                        RouteCompressor rc = new RouteCompressor(fast.workers(workerCount()), fast.start, index, patches, g)
-                                .template(template).stall(COMPRESS_STALL_NANOS);
-                        compressor = rc;
-                        if (!portfolioStopped) {
-                            try {
-                                long tc = System.nanoTime();
-                                List<InputRow> squeezed = rc.compress(basis, COMPRESS_NANOS);
-                                stage("compress", tc, basis.size(), size(squeezed));
-                                if (squeezed.size() < basis.size()) {
-                                    if (fromWave) {
-                                        wavePlain = waveBest;
-                                        waveRows = squeezed;
-                                    } else {
-                                        shortened = squeezed;
-                                    }
-                                }
-                            } catch (Throwable ignored) {
-                                compressor = null;
-                            }
-                        }
-                    }
-                    if (portfolioStopped || current.status() != RouteSearch.Status.FOUND) {
-                        calmNote = "calm skipped: stopped=" + portfolioStopped + " status=" + current.status();
-                    }
-                    if (!portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
-                        List<InputRow> found = current.rows();
-                        List<InputRow> chosen = pick(found);
-                        try {
-                            WaveRoute calmer = waveOn(template).threads(workerCount());
-                            calming = calmer;
-                            long calmStart = System.nanoTime();
-                            List<InputRow> calm;
-                            try {
-                                calm = portfolioStopped ? null : calmer.calm(chosen);
-                            } finally {
-                                calming = null;
-                            }
-                            calmNote = String.format(Locale.ROOT, "calm %.1fs: ", (System.nanoTime() - calmStart) / 1e9) + calmer.calmNote
-                                    + (calm == null ? "" : " size=" + calm.size() + "/" + chosen.size());
-                            stage("calm", calmStart, chosen.size(), size(calm));
-                            if (calm != null && calm.size() == chosen.size()) {
-                                calmPlain = chosen == found;
-                                calmFrom = chosen;
-                                calmRows = calm;
-                            }
-                        } catch (Throwable t) {
-                            calmNote = "calm threw " + t;
-                            calmRows = null;
-                        }
-                    }
-                } catch (Throwable t) {
-                    workerError = t;
-                    current.cancel();
-                    s.cancel();
-                }
-            }, "pkc-route-search");
+            worker = new Thread(() -> routeWorker(s, portfolio, config, index, template, g, patches), "pkc-route-search");
             worker.setDaemon(true);
             worker.start();
             return;
@@ -1021,7 +838,321 @@ public final class RouteSearchController {
             return w.guided(lead, workerCount(), nanos);
         } finally {
             wave = null;
+            lastGuideNote = w.guideNote;
             portfolioNanos += System.nanoTime() - waveStarted;
+        }
+    }
+
+    private static final class Candidate {
+        final List<InputRow> calm;
+        final List<InputRow> plain;
+
+        Candidate(List<InputRow> calm, List<InputRow> plain) {
+            this.calm = calm;
+            this.plain = plain;
+        }
+    }
+
+    private void resetOffers() {
+        synchronized (offerLock) {
+            pending = null;
+        }
+        offeredTicks = 0;
+        liveTicks = 0;
+        firstInsertNanos = 0L;
+    }
+
+    private int bound(int fallback) {
+        int o = offeredTicks;
+        return o > 0 ? o : fallback;
+    }
+
+    private List<InputRow> improve(InputRow template, List<InputRow> rows, long waveNanos) {
+        List<InputRow> best = rows;
+        if (!portfolioStopped && waveNanos > 0L) {
+            try {
+                long tw = System.nanoTime();
+                List<InputRow> waved = waveRoute(template, rows, waveNanos);
+                stage("wave [" + lastGuideNote + "]", tw, rows.size(), size(waved));
+                if (waved != null && waved.size() < best.size()) best = waved;
+            } catch (Throwable ignored) {
+                wave = null;
+            }
+        }
+        if (!portfolioStopped) offer(template, best);
+        return best;
+    }
+
+    private void offer(InputRow template, List<InputRow> rows) {
+        int floor = offeredTicks;
+        if (rows == null || rows.isEmpty() || (floor > 0 && rows.size() >= floor) || rows.size() >= offerCeiling) return;
+        List<InputRow> calm = null;
+        try {
+            WaveRoute calmer = waveOn(template).threads(workerCount());
+            calming = calmer;
+            long calmStart = System.nanoTime();
+            try {
+                calm = portfolioStopped ? null : calmer.calm(rows);
+            } finally {
+                calming = null;
+            }
+            calmNote = String.format(Locale.ROOT, "calm %.1fs: ", (System.nanoTime() - calmStart) / 1e9) + calmer.calmNote
+                    + (calm == null ? "" : " size=" + calm.size() + "/" + rows.size());
+            stage("calm", calmStart, rows.size(), size(calm));
+        } catch (Throwable t) {
+            calmNote = "calm threw " + t;
+        }
+        if (calm != null && calm.size() != rows.size()) calm = null;
+        synchronized (offerLock) {
+            pending = new Candidate(calm, rows);
+        }
+        offeredTicks = rows.size();
+    }
+
+    private Candidate takePending() {
+        synchronized (offerLock) {
+            Candidate c = pending;
+            pending = null;
+            return c;
+        }
+    }
+
+    private List<InputRow> verified(Candidate c) {
+        if (c.calm != null) {
+            String failed = verify(c.calm);
+            if (failed == null) {
+                calmNote += " | used";
+                return c.calm;
+            }
+            calmNote += " | not used: verify failed: " + failed;
+        }
+        String failed = verify(c.plain);
+        if (failed == null) return c.plain;
+        calmNote += " | route verify failed: " + failed;
+        return null;
+    }
+
+    private void publishRoute() {
+        Candidate c = takePending();
+        if (c == null || portfolioStopped) return;
+        if (liveTicks > 0 && c.plain.size() >= liveTicks) return;
+        if (inputData.rowSignatureHash() != rowsSignature) return;
+        List<InputRow> rows = verified(c);
+        if (rows == null) return;
+        List<InputRow> copies = new ArrayList<InputRow>(rows.size());
+        for (InputRow r : rows) copies.add(r.copy());
+        List<InputRow> all = inputData.getRows();
+        int e = searchEnd;
+        if (liveTicks == 0) {
+            all.addAll(e, copies);
+            insertedAt = e;
+            solverState.onRowsInserted(e, copies.size(), inputData.size());
+            endRowId = -1;
+            firstInsertNanos = System.nanoTime();
+            stage("insert", firstInsertNanos, 0, copies.size());
+        } else {
+            long tr = System.nanoTime();
+            int old = liveTicks;
+            for (int i = 0; i < copies.size(); i++) all.set(e + i, copies.get(i));
+            List<Integer> drop = new ArrayList<Integer>(old - copies.size());
+            for (int i = e + old - 1; i >= e + copies.size(); i--) drop.add(i);
+            inputData.removeRows(drop);
+            solverState.onRowsRemoved(drop);
+            stage("replace", tr, old, copies.size());
+        }
+        liveTicks = copies.size();
+        foundTicks = copies.size();
+        failure = null;
+        onUserChange.accept(e);
+        rowsSignature = inputData.rowSignatureHash();
+    }
+
+    private void publishTrim() {
+        Candidate c = takePending();
+        if (c == null || portfolioStopped) return;
+        int current = liveTicks > 0 ? liveTicks : trimFrom;
+        if (c.plain.size() >= current) return;
+        if (inputData.rowSignatureHash() != rowsSignature) return;
+        List<InputRow> rows = verified(c);
+        if (rows == null) return;
+        long tr = System.nanoTime();
+        replaceTrim(rows);
+        if (firstInsertNanos == 0L) firstInsertNanos = tr;
+        stage(current == trimFrom ? "insert" : "replace", tr, current, rows.size());
+        rowsSignature = inputData.rowSignatureHash();
+    }
+
+    public int improvingTicks() {
+        return phase == Phase.RUNNING ? liveTicks : 0;
+    }
+
+    double firstInsertSeconds() {
+        long f = firstInsertNanos;
+        return f == 0L ? Double.NaN : (f - searchStartedNanos) / 1.0e9;
+    }
+
+    private long waveBudget(boolean portfolio, long started) {
+        return portfolio ? Math.min(WAVE_NANOS, started + PORTFOLIO_TOTAL_NANOS + WAVE_NANOS - System.nanoTime()) : WAVE_NANOS;
+    }
+
+    private void routeWorker(RouteSearch s, boolean portfolio, RouteSearchConfig config, int index, InputRow template,
+                             ConstraintGoal g, RouteSearch.Patches patches) {
+        RouteSearch current = s;
+        try {
+            long started = System.nanoTime();
+            long capEnd = started + PORTFOLIO_TOTAL_NANOS;
+            int winner = 0;
+            int next = 1;
+            if (portfolio) {
+                long t0 = System.nanoTime();
+                s.run(PORTFOLIO_SLICE_NANOS);
+                markFound(s);
+                stage("p0", t0, 0, s.status() == RouteSearch.Status.FOUND ? s.rows().size() : 0);
+                while (s.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped) {
+                    int k = next++;
+                    RouteSearch m = member(config, k, MAX_TICKS, index, template, g, patches);
+                    long tk = System.nanoTime();
+                    m.run(PORTFOLIO_SLICE_NANOS);
+                    markFound(m);
+                    stage("p" + k, tk, 0, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
+                    settleMember(m);
+                    if (m.status() == RouteSearch.Status.FOUND) {
+                        if (s.status() == RouteSearch.Status.RUNNING) {
+                            s.cancel();
+                            s.run(1_000_000L);
+                        }
+                        current = m;
+                        search = m;
+                        winner = k;
+                        break;
+                    }
+                    portfolioExpanded += m.expanded();
+                    portfolioNanos += m.elapsedNanos();
+                }
+                if (current.status() != RouteSearch.Status.FOUND) {
+                    current = s;
+                    search = s;
+                    s.run(portfolioStopped ? 1_000_000L : Long.MAX_VALUE / 4);
+                    markFound(s);
+                }
+            } else {
+                s.run(Long.MAX_VALUE / 4);
+                markFound(s);
+            }
+            if (portfolioStopped || current.status() != RouteSearch.Status.FOUND) {
+                calmNote = "calm skipped: stopped=" + portfolioStopped + " status=" + current.status();
+                return;
+            }
+            List<InputRow> best = improve(template, current.rows(), waveBudget(portfolio, started));
+            if (portfolio) {
+                for (; next < PORTFOLIO.length && !portfolioStopped && System.nanoTime() < capEnd; next++) {
+                    int floor = bound(best.size());
+                    RouteSearch m = member(config, next, floor - 1, index, template, g, patches);
+                    long tk = System.nanoTime();
+                    m.run(Math.min(PORTFOLIO_AFTER_FOUND_NANOS, capEnd - tk));
+                    markFound(m);
+                    stage("p" + next, tk, floor, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
+                    settleMember(m);
+                    portfolioExpanded += m.expanded();
+                    portfolioNanos += m.elapsedNanos();
+                    if (m.status() == RouteSearch.Status.FOUND && m.rows().size() < bound(best.size())) {
+                        winner = next;
+                        best = improve(template, m.rows(), waveBudget(true, started));
+                    }
+                }
+            }
+            long left = portfolio ? capEnd - System.nanoTime() : shortenNanos;
+            long budget = Math.min(shortenNanos, Math.max(0L, left));
+            if (budget > 0 && !portfolioStopped) {
+                RouteShortener sh = shortener(template, winner);
+                if (portfolio) sh.stall(SHORTEN_STALL_NANOS);
+                shortener = sh;
+                long ts = System.nanoTime();
+                List<InputRow> cut = sh.shorten(best, budget);
+                stage("shorten", ts, best.size(), size(cut));
+                if (cut != null && cut.size() < bound(best.size())) best = improve(template, cut, waveBudget(portfolio, started));
+            }
+            if (portfolio && !portfolioStopped) {
+                RouteCompressor rc = new RouteCompressor(fast.workers(workerCount()), fast.start, index, patches, g)
+                        .template(template).stall(COMPRESS_STALL_NANOS);
+                compressor = rc;
+                long tc = System.nanoTime();
+                List<InputRow> squeezed = rc.compress(best, COMPRESS_NANOS);
+                stage("compress", tc, best.size(), size(squeezed));
+                if (squeezed.size() < bound(best.size())) improve(template, squeezed, waveBudget(true, started));
+            }
+        } catch (Throwable t) {
+            if (offeredTicks > 0) {
+                calmNote += " | improvement stopped: " + t;
+            } else {
+                workerError = t;
+                current.cancel();
+                s.cancel();
+            }
+        }
+    }
+
+    private RouteSearch member(RouteSearchConfig config, int k, int maxTicks, int index, InputRow template, ConstraintGoal g,
+                               RouteSearch.Patches patches) {
+        RouteSearchConfig c = memberConfig(config, k);
+        c.maxTicks = maxTicks;
+        RouteSearch m = new RouteSearch(fast.sim, fast.start, index, template, g, c, patches);
+        m.setWorkers(fast.workers(workerCount()));
+        portfolioMember = m;
+        if (portfolioStopped) m.cancel();
+        return m;
+    }
+
+    private void settleMember(RouteSearch m) {
+        if (m.status() == RouteSearch.Status.RUNNING) {
+            m.cancel();
+            m.run(1_000_000L);
+        }
+        portfolioMember = null;
+    }
+
+    private void trimWorker(List<InputRow> human, FastRoute f, int index, RouteSearch.Patches patches, ConstraintGoal g,
+                            InputRow template) {
+        List<InputRow> best = human;
+        long deadline = System.nanoTime() + TRIM_NANOS;
+        try {
+            long left = deadline - System.nanoTime();
+            if (!portfolioStopped && left > 0) {
+                List<InputRow> r = improve(template, best, Math.min(TRIM_STAGE_NANOS, left));
+                if (r.size() < best.size()) best = r;
+            }
+            left = deadline - System.nanoTime();
+            if (!portfolioStopped && left > 0) {
+                RouteShortener sh = shortener(template, 0).stall(TRIM_STALL_NANOS);
+                shortener = sh;
+                long ts = System.nanoTime();
+                List<InputRow> r = sh.shorten(best, Math.min(TRIM_STAGE_NANOS, left));
+                shortener = null;
+                stage("shorten", ts, best.size(), size(r));
+                if (r != null && r.size() < bound(best.size())) {
+                    long wl = Math.min(TRIM_STAGE_NANOS, deadline - System.nanoTime());
+                    best = improve(template, r, wl);
+                }
+            }
+            left = deadline - System.nanoTime();
+            if (!portfolioStopped && left > 0) {
+                RouteCompressor rc = new RouteCompressor(f.workers(workerCount()), f.start, index, patches, g)
+                        .template(template).stall(TRIM_STALL_NANOS);
+                compressor = rc;
+                long tc = System.nanoTime();
+                List<InputRow> r = rc.compress(best, left);
+                stage("compress", tc, best.size(), size(r));
+                if (r.size() < bound(best.size())) {
+                    long wl = Math.min(TRIM_STAGE_NANOS, deadline - System.nanoTime());
+                    improve(template, r, wl);
+                }
+            }
+        } catch (Throwable t) {
+            if (offeredTicks > 0) {
+                calmNote += " | improvement stopped: " + t;
+            } else {
+                workerError = t;
+            }
         }
     }
 

@@ -307,6 +307,7 @@ public final class RouteBench {
         lastLog = searchStart;
         lastImprove = searchStart;
         bestEver = Double.POSITIVE_INFINITY;
+        earlyTicks = 0;
         tracedDepth = -1;
         if (spec.shorten != null && spec.shorten.length == 2) {
             routes.shorten(spec.shorten[0], spec.shorten[1]);
@@ -346,6 +347,21 @@ public final class RouteBench {
         long now = System.nanoTime();
         double elapsed = (now - searchStart) / 1.0e9;
         if (routes.isRunning()) {
+            int early = routes.improvingTicks();
+            if (early > 0 && early != earlyTicks) {
+                earlyTicks = early;
+                int at = routes.insertedAt();
+                double largest = 0.0;
+                double sum = 0.0;
+                for (int i = at; at >= 0 && i < Math.min(inputData.size(), at + early); i++) {
+                    Float y = inputData.get(i).getYaw();
+                    double yaw = y == null ? 0.0 : y;
+                    largest = Math.max(largest, Math.abs(yaw));
+                    sum += Math.abs(yaw);
+                }
+                log(String.format(Locale.ROOT, "EARLY t=%.1fs firstInsert=%.1fs ticks=%d largestTurn=%.2f summedTurn=%.2f", elapsed,
+                        routes.firstInsertSeconds(), early, largest, sum));
+            }
             if (elapsed > spec.timeoutSec) {
                 routes.cancel();
             }
@@ -412,8 +428,8 @@ public final class RouteBench {
             }
         }
         double first = routes.firstFoundSeconds();
-        log(String.format(Locale.ROOT, "TIMING first=%.1fs total=%.1fs states=%d states/s=%.0f", first, elapsed,
-                routes.expanded(), routes.expanded() / Math.max(1e-9, elapsed)));
+        log(String.format(Locale.ROOT, "TIMING first=%.1fs inserted=%.1fs total=%.1fs states=%d states/s=%.0f", first,
+                routes.firstInsertSeconds(), elapsed, routes.expanded(), routes.expanded() / Math.max(1e-9, elapsed)));
         if (routes.phase() == RouteSearchController.Phase.FOUND) insertedStats();
         if (routes.mode() == RouteSearchController.Mode.SHORTEN) {
             finish(routes.phase() == RouteSearchController.Phase.FOUND
@@ -440,6 +456,8 @@ public final class RouteBench {
                     label(), variant, routes.failure(), elapsed, routes.depth(), routes.expanded()));
         }
     }
+
+    private int earlyTicks;
 
     private void insertedStats() {
         int at = routes.insertedAt();
