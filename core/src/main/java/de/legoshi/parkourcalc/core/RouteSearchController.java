@@ -700,7 +700,7 @@ public final class RouteSearchController {
             return RouteProbe.read(simulator);
         });
         Vec3dCore startPos = from.position;
-        startsInAir = !from.onGround && from.medium == Medium.NONE;
+        startsInAir = inAir(from);
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
         long fieldStart = System.nanoTime();
         field = DistanceField.build(worldGrid(), startPos, goal.region(), FIELD_MARGIN, FIELD_BELOW,
@@ -797,7 +797,7 @@ public final class RouteSearchController {
                 simulator.restoreCheckpoint(at);
                 return RouteProbe.read(simulator);
             });
-            startsInAir = !from.onGround && from.medium == Medium.NONE;
+            startsInAir = inAir(from);
             retryRow = row == endAt ? -1 : row;
             startAt(row, cp, row == endAt ? Long.MAX_VALUE : System.nanoTime() + retryNanos);
             return true;
@@ -1251,7 +1251,8 @@ public final class RouteSearchController {
             int next = 1;
             if (portfolio) {
                 long t0 = System.nanoTime();
-                s.run(Math.min(PORTFOLIO_SLICE_NANOS, untilDeadline()));
+                long slice = findDeadline == Long.MAX_VALUE ? PORTFOLIO_SLICE_NANOS : Math.max(1L, untilDeadline() / PORTFOLIO.length);
+                s.run(Math.min(slice, untilDeadline()));
                 markFound(s);
                 stage("p0", t0, 0, s.status() == RouteSearch.Status.FOUND ? s.rows().size() : 0);
                 while (s.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped
@@ -1259,7 +1260,7 @@ public final class RouteSearchController {
                     int k = next++;
                     RouteSearch m = member(config, k, MAX_TICKS, index, template, g, patches);
                     long tk = System.nanoTime();
-                    m.run(Math.min(PORTFOLIO_SLICE_NANOS, untilDeadline()));
+                    m.run(Math.min(slice, untilDeadline()));
                     markFound(m);
                     stage("p" + k, tk, 0, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
                     settleMember(m);
@@ -1631,6 +1632,12 @@ public final class RouteSearchController {
             simulator.restoreCheckpoint(cp);
             return simulator.getCurrentPosition();
         });
+    }
+
+    private boolean inAir(RouteProbe p) {
+        if (p.onGround || p.medium != Medium.NONE) return false;
+        Vec3dCore at = p.position;
+        return !mc.isClimbable((int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z));
     }
 
     private BlockGrid worldGrid() {
