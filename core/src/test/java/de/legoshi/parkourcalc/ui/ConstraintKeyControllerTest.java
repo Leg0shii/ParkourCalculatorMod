@@ -76,7 +76,7 @@ public class ConstraintKeyControllerTest {
 
         controller.onKey(false, false);
 
-        assertEquals("one X range, one Z range and the surface height", 3, constraints().size());
+        assertEquals("one X range and one Z range", 2, constraints().size());
         Constraint x = range(Constraint.Field.X);
         assertEquals("facing X keeps the full X overhang", 5 - HALF, x.getLo(), EPS);
         assertEquals(6 + HALF, x.getHi(), EPS);
@@ -101,11 +101,49 @@ public class ConstraintKeyControllerTest {
         Constraint z = range(Constraint.Field.Z);
         assertEquals(8 - HALF, z.getLo(), EPS);
         assertEquals(9 + HALF, z.getHi(), EPS);
-        Constraint y = null;
-        for (Constraint c : constraints()) if (c.getField() == Constraint.Field.Y) y = c;
+        assertNull("no height on a row that is not the Route End row", height());
+    }
+
+    @Test
+    public void footprintOnTheRouteEndRowAlsoGetsTheBlockTopAsHeight() {
+        controller.setHeightRow(tick -> tick == TICK);
+        mc.worldBoxes.add(box(5.0, 64.0, 8.0, 6.0, 64.5, 9.0));
+        mc.lookedAtBlock = new int[] {5, 64, 8};
+        mc.lookedAtFace = Face.POS_Y;
+        mc.lookedAtHitVec = new Vec3dCore(5.25, 64.5, 8.5);
+
+        controller.onKey(false, false);
+
+        Constraint y = height();
         assertNotNull("the slab top as the height", y);
         assertEquals(Constraint.Op.EQ, y.getOp());
         assertEquals(64.5, y.getValue(), EPS);
+    }
+
+    @Test
+    public void aNewFootprintOnAnotherRowDropsTheHeightTheKeyWroteBefore() {
+        controller.setHeightRow(tick -> tick == TICK);
+        mc.worldBoxes.add(box(5.0, 64.0, 8.0, 6.0, 64.5, 9.0));
+        mc.lookedAtBlock = new int[] {5, 64, 8};
+        mc.lookedAtFace = Face.POS_Y;
+        mc.lookedAtHitVec = new Vec3dCore(5.25, 64.5, 8.5);
+        controller.onKey(false, false);
+        assertNotNull(height());
+
+        controller.setHeightRow(tick -> false);
+        controller.onKey(false, false);
+
+        assertNull(height());
+        assertNotNull(range(Constraint.Field.X));
+    }
+
+    private Constraint height() {
+        for (Constraint c : constraints()) {
+            if (c.getField() == Constraint.Field.Y) {
+                return c;
+            }
+        }
+        return null;
     }
 
     @Test

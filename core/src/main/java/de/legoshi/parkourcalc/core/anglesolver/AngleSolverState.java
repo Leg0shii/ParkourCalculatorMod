@@ -624,8 +624,8 @@ public final class AngleSolverState {
                 && (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z));
         list.add(Constraint.range(Constraint.Field.X, xLo, xHi, true, true));
         list.add(Constraint.range(Constraint.Field.Z, zLo, zHi, true, true));
-        if (Double.isNaN(surfaceY)) return;
         list.removeIf(AngleSolverState::isFootprintHeight);
+        if (Double.isNaN(surfaceY)) return;
         list.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, surfaceY));
     }
 

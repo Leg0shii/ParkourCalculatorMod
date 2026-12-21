@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 
 public final class ConstraintKeyController {
@@ -28,6 +29,7 @@ public final class ConstraintKeyController {
     private final IntSupplier rowCount;
     private final Settings settings;
     private final Consumer<String> hudMessage;
+    private IntPredicate heightRow;
 
     public ConstraintKeyController(MinecraftAccess mc, AngleSolverState state, SelectionManager selection,
                                    ConstraintSelection constraintSelection, Runnable onChanged,
@@ -42,6 +44,14 @@ public final class ConstraintKeyController {
         this.rowCount = rowCount;
         this.settings = settings;
         this.hudMessage = hudMessage;
+    }
+
+    public void setHeightRow(IntPredicate heightRow) {
+        this.heightRow = heightRow;
+    }
+
+    private double height(int tick, double surfaceY) {
+        return heightRow != null && heightRow.test(tick) ? surfaceY : Double.NaN;
     }
 
     public void onKey(boolean enter, boolean remove) {
@@ -80,7 +90,7 @@ public final class ConstraintKeyController {
             if (hit == null) return;
             List<AABB> obstacles = mc.getCollisionBoxes(bx - 1, by + 1, bz - 1, bx + 1, by + 2, bz + 1);
             double[] r = ConstraintDeriver.deriveCell(bx, bz, by + 1.0, hit.x, hit.z, obstacles);
-            state.setFootprint(tick, r[0], r[1], r[2], r[3], by + 1.0);
+            state.setFootprint(tick, r[0], r[1], r[2], r[3], height(tick, by + 1.0));
             onChanged.run();
             return;
         }
@@ -96,9 +106,9 @@ public final class ConstraintKeyController {
                         mc.getPlayerYaw());
                 if (merge) {
                     double[] merged = mergedFootprint(tick, r, support.max.y, hit);
-                    state.setFootprint(tick, merged[0], merged[1], merged[2], merged[3], support.max.y);
+                    state.setFootprint(tick, merged[0], merged[1], merged[2], merged[3], height(tick, support.max.y));
                 } else {
-                    state.setFootprint(tick, r[0], r[1], r[2], r[3], support.max.y);
+                    state.setFootprint(tick, r[0], r[1], r[2], r[3], height(tick, support.max.y));
                 }
             }
         } else if (ConstraintDeriver.isSide(face)) {

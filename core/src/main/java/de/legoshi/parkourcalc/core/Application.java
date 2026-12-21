@@ -342,6 +342,7 @@ public final class Application {
             }
         });
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
+        constraintKeyController.setHeightRow(routeSearch::isEnd);
         angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
         routeBench = RouteBench.fromSystemProperty(saveController, inputData, angleSolverState, routeSearch,
                 this::onUserChange, mc);
