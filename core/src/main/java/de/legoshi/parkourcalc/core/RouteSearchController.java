@@ -94,6 +94,7 @@ public final class RouteSearchController {
     private volatile RetryProbe probe;
     private volatile List<InputRow> seedRows;
     private volatile boolean switchPending;
+    private volatile boolean probing;
     private String probeNote = "";
     private volatile String landerNote = "";
     private Phase phase = Phase.IDLE;
@@ -727,6 +728,7 @@ public final class RouteSearchController {
         retryRow = -1;
         retries = null;
         stopProbe();
+        probing = false;
         probeNote = "";
         seedRows = null;
         switchPending = false;
@@ -739,7 +741,8 @@ public final class RouteSearchController {
         depth = 0;
         phase = Phase.RUNNING;
         boolean capped = startsInAir && !retryRange().isEmpty();
-        if (capped && fastModel) {
+        probing = capped && fastModel;
+        if (probing) {
             startAt(e, cp, Long.MAX_VALUE);
             if (fast != null) startProbe();
         } else {
@@ -798,6 +801,7 @@ public final class RouteSearchController {
         volatile Checkpoint foundCp;
         volatile List<InputRow> foundRows;
         volatile String note = "";
+        final StringBuilder trail = new StringBuilder();
 
         RetryProbe(List<Integer> rows, List<Checkpoint> cps, List<InputRow> templates, RouteSearchConfig config,
                    ConstraintGoal g, RouteSearch.Patches patches) {
@@ -863,6 +867,11 @@ public final class RouteSearchController {
                     }
                 }
             } finally {
+                RouteSearch last = search;
+                trail.append(String.format(Locale.ROOT, "%s%d(%s, misses %d, tries %d)", trail.length() == 0 ? "" : " ",
+                        row + 1, last == null ? "-" : last.status().name().toLowerCase(Locale.ROOT),
+                        last == null ? 0 : last.nearMisses().size(), l.tries()));
+                if (foundRows == null) note = "no route: " + trail;
                 l.close();
                 lander = null;
             }
@@ -872,13 +881,17 @@ public final class RouteSearchController {
             foundRow = row;
             foundCp = cp;
             foundRows = hit;
-            note = String.format(Locale.ROOT, "tick %d: %d ticks by %s", row + 1, hit.size(), how);
+            note = String.format(Locale.ROOT, "tick %d: %d ticks by %s after %s", row + 1, hit.size(), how, trail);
             foundAt = System.nanoTime();
         }
     }
 
     private int probeWorkers() {
-        return Math.max(1, workerCount() / 4);
+        return Math.max(1, workerCount() / 3);
+    }
+
+    private int mainWorkers() {
+        return probing ? Math.max(1, workerCount() - probeWorkers()) : workerCount();
     }
 
     private void startAt(int row, Checkpoint cp, long deadline) {
@@ -1184,7 +1197,7 @@ public final class RouteSearchController {
         final ConstraintGoal g = goal;
         if (fast != null) {
             final RouteSearch s = new RouteSearch(fast.sim, fast.start, index, template, g, config, patches);
-            s.setWorkers(fast.workers(workerCount()));
+            s.setWorkers(fast.workers(mainWorkers()));
             search = s;
             lastSearch = s;
             workerError = null;
@@ -1600,7 +1613,7 @@ public final class RouteSearchController {
         RouteSearchConfig c = memberConfig(config, k);
         c.maxTicks = maxTicks;
         RouteSearch m = new RouteSearch(fast.sim, fast.start, index, template, g, c, patches);
-        m.setWorkers(fast.workers(workerCount()));
+        m.setWorkers(fast.workers(mainWorkers()));
         portfolioMember = m;
         if (portfolioStopped) m.cancel();
         return m;
