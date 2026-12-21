@@ -424,7 +424,6 @@ public final class RouteSearchController {
         final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
         final InputRow template = human.get(0);
-        final boolean stillWorld = stillWorld(patches, index);
         workerError = null;
         portfolioStopped = false;
         shortener = null;
@@ -448,7 +447,7 @@ public final class RouteSearchController {
                     }
                 }
                 left = deadline - System.nanoTime();
-                if (stillWorld && !portfolioStopped && left > 0) {
+                if (!portfolioStopped && left > 0) {
                     try {
                         List<InputRow> r = waveRoute(template, best, Math.min(TRIM_STAGE_NANOS, left));
                         if (r != null && r.size() < best.size()) {
@@ -467,8 +466,19 @@ public final class RouteSearchController {
                     compressor = rc;
                     List<InputRow> r = rc.compress(best, left);
                     if (r.size() < best.size()) {
+                        best = r;
                         found.add(r);
                         trimBest = r.size();
+                    }
+                }
+                if (!portfolioStopped && !found.isEmpty()) {
+                    try {
+                        List<InputRow> calm = waveOn(template).calm(best);
+                        if (calm != null && calm.size() == best.size()) {
+                            found.add(calm);
+                        }
+                    } catch (Throwable ignored) {
+                        wave = null;
                     }
                 }
             } catch (Throwable t) {
