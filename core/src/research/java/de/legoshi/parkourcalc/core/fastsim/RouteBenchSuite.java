@@ -570,6 +570,7 @@ public class RouteBenchSuite {
         if (name.equals("repairrows")) return (p, budget) -> repairRows(p, budget, false);
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
+        if (name.equals("trimrows")) return (p, budget) -> trimRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
 
@@ -725,6 +726,22 @@ public class RouteBenchSuite {
         res.valid = p.replays(res.rows);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = "from " + rows.size() + " guide=" + w.guideNote + " profile=" + w.guideProfile;
+        return res;
+    }
+
+    static Result trimRows(Problem p, long budget) throws Exception {
+        Result res = new Result();
+        long t0 = System.nanoTime();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        List<InputRow> cut = w.trim(rows, p.threads, budget);
+        res.found = cut != null;
+        res.rows = cut != null ? cut : rows;
+        res.ticks = res.rows.size();
+        res.valid = p.replays(res.rows);
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.note = "from " + rows.size() + " " + w.trimNote;
         return res;
     }
 

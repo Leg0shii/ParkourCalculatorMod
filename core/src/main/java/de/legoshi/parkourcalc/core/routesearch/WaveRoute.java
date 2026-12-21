@@ -315,7 +315,36 @@ public final class WaveRoute {
         return best;
     }
 
+    public List<InputRow> trim(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
+        trimNote = "";
+        if (cancelled || rows == null || rows.size() <= 2 || budgetNanos <= 0L || Double.isInfinite(goal.region().min.y)) {
+            return null;
+        }
+        long began = System.nanoTime();
+        long end = began + budgetNanos;
+        List<InputRow> best = null;
+        List<InputRow> current = rows;
+        while (!cancelled && System.nanoTime() < end) {
+            List<InputRow> next = cutOnce(current, threads, end, true);
+            if (next == null || next.size() >= current.size()) {
+                break;
+            }
+            best = next;
+            current = next;
+        }
+        if (best != null) {
+            trimNote = String.format(Locale.ROOT, "trim %d to %d in %.1fs", rows.size(), best.size(), (System.nanoTime() - began) / 1e9);
+        }
+        return best;
+    }
+
+    public volatile String trimNote = "";
+
     private List<InputRow> cutOnce(List<InputRow> rows, int threads, final long end) throws Exception {
+        return cutOnce(rows, threads, end, false);
+    }
+
+    private List<InputRow> cutOnce(List<InputRow> rows, int threads, final long end, boolean single) throws Exception {
         final int n = rows.size();
         final int[] keys = new int[n];
         final float[] yaws = new float[n];
@@ -333,6 +362,10 @@ public final class WaveRoute {
         }
         final List<double[]> joins = new ArrayList<double[]>();
         for (int i = 0; i < n; i++) {
+            if (single) {
+                joins.add(new double[]{i, i + 1, i});
+                continue;
+            }
             for (int j = i + LOOP_GAP; j < n; j++) {
                 double apart = mismatch(states[i], states[j]);
                 if (!Double.isInfinite(apart)) {
@@ -350,7 +383,7 @@ public final class WaveRoute {
                 return saved != 0 ? saved : Double.compare(a[2], b[2]);
             }
         });
-        final int tries = Math.min(LOOP_TRIES, joins.size());
+        final int tries = single ? joins.size() : Math.min(LOOP_TRIES, joins.size());
         final WaveSearch.Goal reach = reach();
         final AtomicInteger cursor = new AtomicInteger();
         final AtomicInteger shortest = new AtomicInteger(n);

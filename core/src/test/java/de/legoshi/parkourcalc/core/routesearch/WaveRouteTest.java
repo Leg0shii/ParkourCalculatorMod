@@ -128,6 +128,24 @@ public class WaveRouteTest {
     }
 
     @Test
+    public void aRouteWithOneWastedTickLosesIt() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> slow = new ArrayList<InputRow>();
+        slow.add(new InputRow());
+        slow.addAll(first);
+        WaveRoute route = new WaveRoute(world, start, goal, null, null);
+        List<InputRow> cut = route.trim(slow, 2, BUDGET);
+        assertNotNull(cut);
+        assertTrue(cut.size() < slow.size());
+        assertTrue(reaches(world, start, goal, cut));
+        assertTrue(route.trimNote.startsWith("trim " + slow.size() + " to "));
+    }
+
+    @Test
     public void aRouteThatLandsBesideTheGoalIsRepairedOntoIt() throws Exception {
         FastWorld world = step();
         Checkpoint start = start(world, 0f);
