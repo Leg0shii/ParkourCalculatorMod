@@ -263,6 +263,7 @@ public class RouteBenchSuite {
             costs.climb = Double.parseDouble(k[2]);
             costs.jump = Double.parseDouble(k[3]);
             costs.fall = Double.parseDouble(k[4]);
+            if (k.length > 5) costs.drift = Integer.parseInt(k[5]);
         }
         p.field = DistanceField.build(p.grid, sim.getCurrentPosition(), p.goal.region(), 16, 24, costs);
         p.target = -1;
@@ -321,7 +322,7 @@ public class RouteBenchSuite {
         long c0 = System.nanoTime();
         RouteCompressor rc = new RouteCompressor(p.workers(), p.start, p.startRow, null, p.goal)
                 .seed(Long.getLong("pkc.suite.seed", 1L)).maxWindow(Integer.getInteger("pkc.suite.window", 24))
-                .iterations(Integer.getInteger("pkc.suite.iters", 400)).stall((long) (Double.parseDouble(System.getProperty("pkc.suite.cstall", "0")) * 1e9));
+                .iterations(Integer.getInteger("pkc.suite.iters", 400)).dropTwoShare(Double.parseDouble(System.getProperty("pkc.suite.drop2", "0.25"))).stall((long) (Double.parseDouble(System.getProperty("pkc.suite.cstall", "0")) * 1e9));
         List<InputRow> c = rc.compress(best, (long) (cs * 1e9));
         r.note += String.format(Locale.ROOT, " cmp %d->%d win %d %s", best.size(), c.size(), rc.windows(), rc.history());
         if (c.size() < best.size()) {

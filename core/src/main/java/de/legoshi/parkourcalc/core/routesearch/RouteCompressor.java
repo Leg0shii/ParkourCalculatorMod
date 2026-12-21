@@ -31,6 +31,7 @@ public final class RouteCompressor {
     private double checkTolerance = 0.15;
     private long seed;
     private long stallNanos;
+    private double dropTwoShare = 0.25;
     private volatile boolean cancelled;
     private volatile Base base;
     private long startedNanos;
@@ -85,6 +86,11 @@ public final class RouteCompressor {
 
     public RouteCompressor template(InputRow t) {
         template = t;
+        return this;
+    }
+
+    public RouteCompressor dropTwoShare(double share) {
+        dropTwoShare = share;
         return this;
     }
 
@@ -172,19 +178,20 @@ public final class RouteCompressor {
 
     private void attempt(Simulator sim, Random rnd, Base b, int a, int j, InputRow scratch, long deadline) {
         int w = j - a;
-        int m = w - 1;
+        int drop = w >= 6 && rnd.nextDouble() < dropTwoShare ? 2 : 1;
+        int m = w - drop;
         RouteProbe target = b.probes[j];
         int[] bestKeys = null;
         float[] bestYaw = null;
         double best = Double.POSITIVE_INFINITY;
-        for (int d = 0; d < w; d++) {
+        for (int d = 0; d + drop <= w; d++) {
             int[] ck = new int[m];
             float[] cy = new float[m];
             int k = 0;
             float carry = 0f;
             for (int i = 0; i < w; i++) {
-                if (i == d) {
-                    carry = b.yaw[a + i];
+                if (i >= d && i < d + drop) {
+                    carry += b.yaw[a + i];
                     continue;
                 }
                 ck[k] = b.keys[a + i];
@@ -226,7 +233,7 @@ public final class RouteCompressor {
     private boolean tryInstall(Simulator sim, Random rnd, Base b, int a, int j, int[] wk, float[] wy, InputRow scratch,
                                long deadline, boolean repair) {
         int n = b.length();
-        int len = n - 1;
+        int len = n - (j - a - wk.length);
         int[] keys = new int[len];
         float[] yaw = new float[len];
         System.arraycopy(b.keys, 0, keys, 0, a);

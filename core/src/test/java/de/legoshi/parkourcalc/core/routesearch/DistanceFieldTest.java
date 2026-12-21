@@ -104,6 +104,20 @@ public class DistanceFieldTest {
     }
 
     @Test
+    public void climbTargetsListOneFaceAreaPerLadderColumnInReach() {
+        Grid g = floor().box(Kind.CLIMB, 4, 0, 0, 4, 1, 0)
+                .withBoxes(4, 0, 0, new AABB(new Vec3dCore(4, 0, 0.875), new Vec3dCore(5, 1, 1)))
+                .withBoxes(4, 1, 0, new AABB(new Vec3dCore(4, 1, 0.875), new Vec3dCore(5, 2, 1)));
+        DistanceField f = build(g, goalOnTop(6, 1, 0));
+        java.util.List<double[]> near = f.climbTargets(new Vec3dCore(2.5, 0.0, 0.5), 3.0);
+        assertEquals(1, near.size());
+        assertEquals(4.0, near.get(0)[0], 1e-9);
+        assertEquals(5.0, near.get(0)[1], 1e-9);
+        assertEquals(0.575, near.get(0)[3], 1e-9);
+        assertTrue(f.climbTargets(new Vec3dCore(-2.5, 0.0, 0.5), 3.0).isEmpty());
+    }
+
+    @Test
     public void shapesAreClassifiedByHeightAndArea() {
         assertEquals(Kind.STEP, BlockGrid.classify(java.util.Collections.singletonList(
                 new AABB(new Vec3dCore(0, 0, 0), new Vec3dCore(1, 0.5, 1))), 0, 0, 0));

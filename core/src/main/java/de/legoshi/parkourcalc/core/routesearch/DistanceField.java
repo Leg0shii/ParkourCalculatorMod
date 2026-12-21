@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.routesearch.BlockGrid.Kind;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.PriorityQueue;
@@ -32,6 +33,7 @@ public final class DistanceField {
         public double climb = 8.5;
         public double jump = 3.0;
         public double fall = 1.0;
+        public int drift = 4;
     }
 
     private final int x0;
@@ -257,6 +259,16 @@ public final class DistanceField {
             return;
         }
         if (passable(x, y - 1, z)) edge(from, x, y - 1, z, Math.min(b + 1, WALKED_OFF), costs.fall);
+        if (costs.drift > 0 && !water) {
+            for (int[] d : HORIZONTAL) {
+                double len = d[0] != 0 && d[1] != 0 ? Math.sqrt(2.0) : 1.0;
+                for (int k = 1; k <= costs.drift; k++) {
+                    if (!passable(x, y - k, z) || !canStep(x, y - k, z, d[0], d[1])) break;
+                    edge(from, x + d[0], y - k, z + d[1], Math.min(b + k - 1, WALKED_OFF),
+                            Math.max(costs.walk * len, k * costs.fall));
+                }
+            }
+        }
         if (b > 0) {
             for (int[] d : HORIZONTAL) {
                 if (!canStep(x, y, z, d[0], d[1])) continue;
@@ -394,6 +406,30 @@ public final class DistanceField {
             }
         }
         return best == null ? null : new int[]{best[0], best[1]};
+    }
+
+    public List<double[]> climbTargets(Vec3dCore position, double reach) {
+        List<double[]> out = new ArrayList<double[]>();
+        int r = (int) Math.ceil(reach);
+        int px = (int) Math.floor(position.x) - x0;
+        int py = (int) Math.floor(position.y + EPS) - y0;
+        int pz = (int) Math.floor(position.z) - z0;
+        for (int x = px - r; x <= px + r; x++) {
+            for (int z = pz - r; z <= pz + r; z++) {
+                for (int y = py - 1; y <= py + 1; y++) {
+                    if (!inside(x, y, z) || kindAt(x, y, z) != Kind.CLIMB) continue;
+                    int c = index(x, y, z);
+                    double[] area = targets[c];
+                    if (area == null || Float.isInfinite(dist[c * STATES + GROUNDED])) continue;
+                    double dx = gap(position.x, area[0], area[1]);
+                    double dz = gap(position.z, area[2], area[3]);
+                    if (dx * dx + dz * dz > reach * reach) continue;
+                    out.add(new double[]{area[0], area[1], area[2], area[3]});
+                    break;
+                }
+            }
+        }
+        return out;
     }
 
     public double[] waypoint(RouteProbe p) {

@@ -92,7 +92,9 @@ public class RouteOfflineProbe {
         config.groupMargin = 15;
         config.reference = reference;
         apply(config, System.getProperty("pkc.probe.cfg", ""), true);
-        config.field = DistanceField.build(grid, start, goal.region(), 16, 24, new DistanceField.Costs());
+        DistanceField.Costs fieldCosts = new DistanceField.Costs();
+        fieldCosts.drift = Integer.getInteger("pkc.probe.drift", 0);
+        config.field = DistanceField.build(grid, start, goal.region(), 16, 24, fieldCosts);
         final de.legoshi.parkourcalc.core.sim.Checkpoint root = sim.saveCheckpoint();
         RouteSearch search = new RouteSearch(sim, root, tick - 1 + skip, new InputRow(), goal, config, null);
         System.out.println("reference goal tick " + search.referenceGoalTick() + " of " + search.referenceProbes().size());
@@ -112,7 +114,7 @@ public class RouteOfflineProbe {
                     ref.yaw, ref.onGround, ref.sprinting, ref.sneaking, ref.wallCollision, ref.medium));
             for (RouteProbe q : search.layerProbes()) {
                 double dd = Math.max(Math.abs(q.position.x - ref.position.x), Math.max(Math.abs(q.position.y - ref.position.y), Math.abs(q.position.z - ref.position.z)));
-                if (dd > 0.03) continue;
+                if (dd > Double.parseDouble(System.getProperty("pkc.probe.inspectRadius", "0.03"))) continue;
                 System.out.println(String.format(Locale.ROOT, "  kept pos %.4f %.4f %.4f v %.4f %.4f %.4f yaw %.2f g%s s%s sn%s w%s %s",
                         q.position.x, q.position.y, q.position.z, q.velocity.x, q.velocity.y, q.velocity.z, q.yaw,
                         q.onGround, q.sprinting, q.sneaking, q.wallCollision, q.medium));

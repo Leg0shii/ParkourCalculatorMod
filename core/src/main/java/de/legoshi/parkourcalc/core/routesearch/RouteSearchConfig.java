@@ -21,6 +21,7 @@ public final class RouteSearchConfig {
     public double topClimbSpeed = 0.5;
     public double momentumWeight = 0.0;
     public double phaseShare = 0.0;
+    public double climbShare = 0.05;
     public int phaseDepth = 64;
     public double phaseHeight = 0.25;
     public double phaseVelocity = 0.1;
@@ -35,6 +36,8 @@ public final class RouteSearchConfig {
     public int ladderApproachTicks = 24;
     public int[] ladderClimbTicks = {0, 4};
     public double[] ladderCounterDrift = {0.5, 1.0, 2.0};
+    public int ladderEntryTicks = 8;
+    public double ladderEntryReach = 3.0;
     public float[] holdTurns = {0f, RouteAction.FACE_GOAL};
     public boolean archive = false;
     public double archiveCell = 1.0 / 32.0;

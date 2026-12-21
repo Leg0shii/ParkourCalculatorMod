@@ -126,7 +126,7 @@ public final class RouteSearch {
         for (int h : config.holdTicks) longest = Math.max(longest, h);
         int climb = 0;
         for (int c : config.ladderClimbTicks) climb = Math.max(climb, c);
-        this.maxHold = Math.max(longest, config.ladderApproachTicks + climb);
+        this.maxHold = Math.max(Math.max(longest, config.ladderEntryTicks), config.ladderApproachTicks + climb);
         expanders.add(new Expander(sim));
         sim.restoreCheckpoint(start);
         RouteProbe probe = RouteProbe.read(sim);
@@ -618,6 +618,7 @@ public final class RouteSearch {
             n.chosen = true;
             chosen.add(n);
         }
+        if (config.climbShare > 0.0) climbQuota(sorted, chosen);
         if (config.phaseShare > 0.0) phaseQuota(sorted, chosen);
         double bestScore = candidates.isEmpty() ? 0.0 : candidates.get(0).score;
         List<List<Node>> near = new ArrayList<List<Node>>();
@@ -716,6 +717,33 @@ public final class RouteSearch {
         for (int round = 0; chosen.size() < limit; round++) {
             boolean any = false;
             for (List<Node> g : groups) {
+                if (round >= g.size()) continue;
+                any = true;
+                if (chosen.size() >= limit) break;
+                Node n = g.get(round);
+                n.chosen = true;
+                chosen.add(n);
+            }
+            if (!any) break;
+        }
+    }
+
+    private void climbQuota(Node[] sorted, List<Node> chosen) {
+        int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.climbShare));
+        java.util.LinkedHashMap<Long, List<Node>> groups = new java.util.LinkedHashMap<Long, List<Node>>();
+        for (Node n : sorted) {
+            if (n.chosen || n.probe.medium != Medium.LADDER) continue;
+            long key = spreadKey(n.probe);
+            List<Node> g = groups.get(key);
+            if (g == null) {
+                g = new ArrayList<Node>();
+                groups.put(key, g);
+            }
+            g.add(n);
+        }
+        for (int round = 0; chosen.size() < limit; round++) {
+            boolean any = false;
+            for (List<Node> g : groups.values()) {
                 if (round >= g.size()) continue;
                 any = true;
                 if (chosen.size() >= limit) break;
@@ -828,6 +856,7 @@ public final class RouteSearch {
             Checkpoint cp = n.checkpoint;
             holds(n, cp);
             ladderApproach(n, cp);
+            ladderEntry(n, cp);
             single(n, cp);
             random(n, cp);
             Expansion done = out;
@@ -1002,7 +1031,7 @@ public final class RouteSearch {
 
         private void ladderApproach(Node n, Checkpoint cp) {
             if (config.ladderApproachTicks <= 0 || config.field == null || !config.allowSneak) return;
-            if (n.probe.medium != Medium.LADDER || n.probe.wallCollision) return;
+            if (n.probe.wallCollision) return;
             int[] wall = config.field.climbWall(n.probe.position);
             if (wall == null) return;
             for (double heading : approachHeadings(wall, n.probe.velocity)) {
@@ -1012,6 +1041,41 @@ public final class RouteSearch {
                             : RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK);
                     float delta = (float) wrapDegrees(heading + 45.0 * side - n.probe.yaw);
                     creepAndClimb(n, cp, creep, delta);
+                }
+            }
+        }
+
+        private void ladderEntry(Node n, Checkpoint cp) {
+            if (config.ladderEntryTicks <= 0 || config.field == null || n.probe.medium == Medium.LADDER) return;
+            if (config.field.climbWall(n.probe.position) != null) return;
+            for (double[] area : config.field.climbTargets(n.probe.position, config.ladderEntryReach)) {
+                enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT), area);
+                if (n.probe.onGround) enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT, Key.JUMP), area);
+            }
+        }
+
+        private void enterLadder(Node n, Checkpoint cp, Set<Key> keys, double[] area) {
+            sim.restoreCheckpoint(cp);
+            float[] yaws = new float[config.ladderEntryTicks];
+            double turnCost = n.turnCost;
+            RouteProbe p = n.probe;
+            for (int t = 0; t < yaws.length && depth + t < config.maxTicks; t++) {
+                double dx = aimInside(p.position.x, area[0], area[1]) - p.position.x;
+                double dz = aimInside(p.position.z, area[2], area[3]) - p.position.z;
+                double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
+                yaws[t] = (float) wrapDegrees(want - p.yaw);
+                turnCost += Math.abs(yaws[t]) * config.turnCostPerDegree;
+                step(keys, yaws[t], startRow + depth + t);
+                p = RouteProbe.read(sim);
+                if (goal.reached(p)) {
+                    out.goal(Proposal.goal(new RouteAction(keys, yaws[0]), yaws[0], Arrays.copyOf(yaws, t + 1), turnCost,
+                            p, t + 1, 0));
+                    return;
+                }
+                if (p.position.y < floorY) return;
+                if (p.medium == Medium.LADDER || config.field.climbWall(p.position) != null) {
+                    offer(n, new RouteAction(keys, yaws[0]), yaws[0], Arrays.copyOf(yaws, t + 1), turnCost, p, t + 1, 0);
+                    return;
                 }
             }
         }
@@ -1089,6 +1153,11 @@ public final class RouteSearch {
             out.add(StrictMath.toDegrees(StrictMath.atan2(-(wall[0] - k * ax), wall[1] - k * az)));
         }
         return out;
+    }
+
+    private static double aimInside(double v, double lo, double hi) {
+        double margin = Math.min(RouteProbe.HALF_WIDTH, (hi - lo) * 0.5);
+        return clamp(v, lo + margin, hi - margin);
     }
 
     private int visits(RouteProbe p) {
