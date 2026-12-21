@@ -199,8 +199,11 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
+    public volatile String calmNote = "";
+
     public List<InputRow> calm(List<InputRow> rows) {
         if (cancelled || rows == null || rows.isEmpty()) {
+            calmNote = cancelled ? "cancelled" : "no rows";
             return null;
         }
         Movement189 movement = new Movement189(world);
@@ -219,12 +222,16 @@ public final class WaveRoute {
         FastPlayer origin = origin();
         WaveSearch.Goal reach = reach();
         if (!WaveYaw.replay(world, worlds, origin, keys, yaws, reach)) {
+            calmNote = "replay of the route misses the goal";
             return null;
         }
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
         if (!smooth.reached || (smooth.idle == 0 && smooth.after >= smooth.before)) {
+            calmNote = String.format(java.util.Locale.ROOT, "no gain reached=%b idle=%d before=%.3f after=%.3f",
+                    smooth.reached, smooth.idle, smooth.before, smooth.after);
             return null;
         }
+        calmNote = String.format(java.util.Locale.ROOT, "ok idle=%d before=%.3f after=%.3f", smooth.idle, smooth.before, smooth.after);
         return rows(smooth.keys, smooth.yaws);
     }
 

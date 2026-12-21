@@ -27,6 +27,14 @@ public final class FastPlayer {
     public float moveStrafe;
     public int medium;
 
+    public String describe() {
+        return posX + " " + posY + " " + posZ + " v " + motionX + " " + motionY + " " + motionZ + " yaw " + yaw + " g " + onGround
+                + " ch " + collidedHorizontally + " cv " + collidedVertically + " sp " + sprinting + " sn " + sneaking + " jt " + jumpTicks
+                + " jmf " + jumpMovementFactor + " fd " + fallDistance + " ps " + prevSneak + " pmf " + prevMoveForward + " stt " + sprintToggleTimer
+                + " stl " + sprintingTicksLeft + " amp " + speed + "/" + slowness + "/" + jumpBoost + " mv " + moveForward + "/" + moveStrafe
+                + " med " + medium + " w " + inWater + "/" + inWeb;
+    }
+
     public FastPlayer copy() {
         FastPlayer p = new FastPlayer();
         p.copyFrom(this);

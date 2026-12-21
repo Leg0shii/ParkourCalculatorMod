@@ -57,6 +57,7 @@ public final class RouteBench {
         int traceDepth;
         int[] exportBox;
         int[] shorten;
+        String dumpRows;
     }
 
     private Spec spec;
@@ -458,6 +459,31 @@ public final class RouteBench {
                 if (r.isKeyActive(k)) sb.append(k.name().charAt(0));
             }
             sb.append(yaw == 0.0 ? "" : String.format(Locale.ROOT, "%+.1f", yaw)).append(' ');
+        }
+        log("CALM " + routes.calmNote());
+        log("START " + routes.fastStart());
+        if (spec.dumpRows != null) {
+            StringBuilder js = new StringBuilder("{\"label\":\"").append(label()).append("\",\"at\":").append(at).append(",\"rows\":[");
+            for (int i = at; i < Math.min(inputData.size(), at + n); i++) {
+                InputRow r = inputData.get(i);
+                if (i > at) js.append(',');
+                js.append("{\"keys\":[");
+                boolean firstKey = true;
+                for (InputRow.Key k : InputRow.Key.ALL) {
+                    if (!r.isKeyActive(k)) continue;
+                    if (!firstKey) js.append(',');
+                    firstKey = false;
+                    js.append('"').append(k.name()).append('"');
+                }
+                js.append("],\"yaw\":").append(r.getYaw() == null ? "0" : Double.toString(r.getYaw()))
+                        .append(",\"pitch\":").append(r.getPitch() == null ? "0" : Double.toString(r.getPitch())).append('}');
+            }
+            js.append("]}");
+            try {
+                Files.write(Paths.get(spec.dumpRows), Collections.singletonList(js.toString()), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                log("dump failed " + e.getMessage());
+            }
         }
         log(String.format(Locale.ROOT, "INSERTED at=%d ticks=%d largestTurn=%.2f summedTurn=%.2f space=%d verified=true rows=%s",
                 at, n, largest, sum, space, sb.toString().trim()));

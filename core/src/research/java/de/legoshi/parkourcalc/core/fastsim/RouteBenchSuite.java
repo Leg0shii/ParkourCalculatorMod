@@ -271,6 +271,35 @@ public class RouteBenchSuite {
         fp.sprinting = d.sprinting;
         fp.collidedHorizontally = d.wallCollision;
         fp.jumpMovementFactor = d.sprinting ? 0.026F : 0.02F;
+        int warm = Math.min(Integer.getInteger("pkc.suite.warm", 0), tick - 1);
+        if (warm > 0) {
+            FastSimulator ws = new FastSimulator(new Movement189(world));
+            SaveFile.DebugTick w0 = tas.debug.get(tick - 1 - warm);
+            ws.setStartPosition(new Vec3dCore(w0.pos[0], w0.pos[1], w0.pos[2]));
+            ws.setStartVelocity(new Vec3dCore(w0.vel[0], w0.vel[1], w0.vel[2]));
+            ws.setStartYaw(w0.yaw);
+            ws.resetToStart();
+            ws.player().onGround = w0.onGround;
+            ws.player().sprinting = w0.sprinting;
+            ws.player().jumpMovementFactor = w0.sprinting ? 0.026F : 0.02F;
+            for (int i = tick - 1 - warm; i < tick - 1; i++) {
+                ws.applyInput(row(tas.rows.get(i)));
+                ws.tick();
+            }
+            FastPlayer h = ws.player();
+            fp.jumpTicks = h.jumpTicks;
+            fp.prevMoveForward = h.prevMoveForward;
+            fp.sprintingTicksLeft = h.sprintingTicksLeft;
+            fp.sprintToggleTimer = h.sprintToggleTimer;
+            fp.prevSneak = h.prevSneak;
+            fp.jumpMovementFactor = h.jumpMovementFactor;
+        }
+        String startFile = System.getProperty("pkc.suite.start");
+        if (startFile != null) {
+            for (String line : Files.readAllLines(Paths.get(startFile), StandardCharsets.UTF_8)) {
+                if (line.startsWith("START ")) gameStart(fp, line.substring(6).trim().split(" "));
+            }
+        }
         List<InputRow> reference = new ArrayList<InputRow>();
         for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + 160); i++) reference.add(row(tas.rows.get(i)));
         for (int i = 0; i < skip; i++) {
@@ -411,7 +440,102 @@ public class RouteBenchSuite {
         if (name.equals("compressref")) return (p, budget) -> compressReference(p);
         if (name.equals("pportfolio")) return (p, budget) -> parallelPortfolio(p, budget);
         if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
+        if (name.equals("calmrows")) return (p, budget) -> calmRows(p);
         throw new IllegalArgumentException("unknown strategy " + name);
+    }
+
+    static void gameStart(FastPlayer fp, String[] t) {
+        double x = Double.parseDouble(t[0]);
+        double y = Double.parseDouble(t[1]);
+        double z = Double.parseDouble(t[2]);
+        double dx = x - fp.posX;
+        double dy = y - fp.posY;
+        double dz = z - fp.posZ;
+        fp.posX = x;
+        fp.posY = y;
+        fp.posZ = z;
+        fp.minX += dx;
+        fp.maxX += dx;
+        fp.minY += dy;
+        fp.maxY += dy;
+        fp.minZ += dz;
+        fp.maxZ += dz;
+        fp.motionX = Double.parseDouble(t[4]);
+        fp.motionY = Double.parseDouble(t[5]);
+        fp.motionZ = Double.parseDouble(t[6]);
+        fp.yaw = Float.parseFloat(t[8]);
+        fp.onGround = Boolean.parseBoolean(t[10]);
+        fp.collidedHorizontally = Boolean.parseBoolean(t[12]);
+        fp.collidedVertically = Boolean.parseBoolean(t[14]);
+        fp.sprinting = Boolean.parseBoolean(t[16]);
+        fp.sneaking = Boolean.parseBoolean(t[18]);
+        fp.jumpTicks = Integer.parseInt(t[20]);
+        fp.jumpMovementFactor = Float.parseFloat(t[22]);
+        fp.fallDistance = Float.parseFloat(t[24]);
+        fp.prevSneak = Boolean.parseBoolean(t[26]);
+        fp.prevMoveForward = Float.parseFloat(t[28]);
+        fp.sprintToggleTimer = Integer.parseInt(t[30]);
+        fp.sprintingTicksLeft = Integer.parseInt(t[32]);
+        String[] amp = t[34].split("/");
+        fp.speed = Integer.parseInt(amp[0]);
+        fp.slowness = Integer.parseInt(amp[1]);
+        fp.jumpBoost = Integer.parseInt(amp[2]);
+        String[] mv = t[36].split("/");
+        fp.moveForward = Float.parseFloat(mv[0]);
+        fp.moveStrafe = Float.parseFloat(mv[1]);
+        fp.medium = Integer.parseInt(t[38]);
+        String[] wet = t[40].split("/");
+        fp.inWater = Boolean.parseBoolean(wet[0]);
+        fp.inWeb = Boolean.parseBoolean(wet[1]);
+    }
+
+    static List<InputRow> loadRows(String path) throws java.io.IOException {
+        com.google.gson.JsonObject o = new com.google.gson.JsonParser().parse(new String(Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8)).getAsJsonObject();
+        List<InputRow> out = new ArrayList<InputRow>();
+        for (com.google.gson.JsonElement e : o.getAsJsonArray("rows")) {
+            com.google.gson.JsonObject r = e.getAsJsonObject();
+            InputRow row = new InputRow();
+            for (com.google.gson.JsonElement k : r.getAsJsonArray("keys")) {
+                row.setKeyActive(InputRow.Key.valueOf(k.getAsString()), true);
+            }
+            row.setYaw(r.get("yaw").getAsFloat());
+            row.setPitch(r.get("pitch").getAsFloat());
+            out.add(row);
+        }
+        return out;
+    }
+
+    static Result calmRows(Problem p) throws java.io.IOException {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        res.rows = rows;
+        res.ticks = rows.size();
+        res.found = true;
+        res.valid = p.replays(rows);
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        List<InputRow> calm = w.calm(rows);
+        System.out.println("START " + ((FastSimulator.State) p.start).player.describe());
+        StringBuilder sb = new StringBuilder("calm=" + w.calmNote + (calm == null ? "" : " sum=" + summed(calm)) + " sum0=" + summed(rows) + " movable:");
+        for (int i = 0; i < rows.size(); i++) {
+            int ok = 0;
+            for (float d : new float[] {-1f, 1f}) {
+                List<InputRow> t = new ArrayList<InputRow>();
+                for (InputRow r : rows) t.add(r.copy());
+                t.get(i).setYaw(t.get(i).getYaw() + d);
+                if (i + 1 < t.size()) t.get(i + 1).setYaw(t.get(i + 1).getYaw() - d);
+                if (p.replays(t)) ok++;
+            }
+            sb.append(' ').append(i).append(':').append(ok);
+        }
+        res.note = sb.toString();
+        return res;
+    }
+
+    static double summed(List<InputRow> rows) {
+        double s = 0.0;
+        for (InputRow r : rows) s += Math.abs(r.getYaw() == null ? 0.0 : r.getYaw());
+        return s;
     }
 
     static Result firstFind(final Problem p, long budget, boolean archive, long shortenCap) {

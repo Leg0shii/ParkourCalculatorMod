@@ -114,6 +114,7 @@ public final class RouteSearchController {
     private volatile WaveRoute wave;
     private volatile List<InputRow> waveRows;
     private volatile List<InputRow> calmRows;
+    private volatile String calmNote = "";
     private volatile List<InputRow> calmFrom;
     private volatile boolean calmPlain;
     private volatile List<InputRow> wavePlain;
@@ -290,6 +291,16 @@ public final class RouteSearchController {
 
     public int foundTicks() {
         return foundTicks;
+    }
+
+    String fastStart() {
+        FastRoute f = fast;
+        if (f == null || !(f.start instanceof de.legoshi.parkourcalc.core.fastsim.FastSimulator.State)) return "-";
+        return ((de.legoshi.parkourcalc.core.fastsim.FastSimulator.State) f.start).player.describe();
+    }
+
+    String calmNote() {
+        return calmNote;
     }
 
     double firstFoundSeconds() {
@@ -488,13 +499,17 @@ public final class RouteSearchController {
                         trimBest = r.size();
                     }
                 }
+                calmNote = "calm skipped: stopped=" + portfolioStopped + " found=" + found.size();
                 if (!portfolioStopped && !found.isEmpty()) {
                     try {
-                        List<InputRow> calm = waveOn(template).calm(best);
+                        WaveRoute calmer = waveOn(template);
+                        List<InputRow> calm = calmer.calm(best);
+                        calmNote = "calm: " + calmer.calmNote;
                         if (calm != null && calm.size() == best.size()) {
                             found.add(calm);
                         }
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        calmNote = "calm threw " + t;
                         wave = null;
                     }
                 }
@@ -541,10 +556,13 @@ public final class RouteSearchController {
         for (int k = found == null ? -1 : found.size() - 1; k >= 0; k--) {
             List<InputRow> rows = found.get(k);
             if (rows.isEmpty() || rows.size() >= trimFrom) continue;
-            if (verify(rows) == null) {
+            String failed = verify(rows);
+            if (failed == null) {
+                calmNote += " | used candidate " + k + " of " + found.size();
                 replaceTrim(rows);
                 return;
             }
+            calmNote += " | candidate " + k + " verify failed: " + failed;
         }
         fail("No shorter path found");
     }
@@ -773,6 +791,7 @@ public final class RouteSearchController {
         waveRows = null;
         wavePlain = null;
         calmRows = null;
+        calmNote = "";
         calmFrom = null;
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final RouteSearch.Patches patches = searchPatches;
@@ -886,17 +905,23 @@ public final class RouteSearchController {
                             }
                         }
                     }
+                    if (portfolioStopped || current.status() != RouteSearch.Status.FOUND) {
+                        calmNote = "calm skipped: stopped=" + portfolioStopped + " status=" + current.status();
+                    }
                     if (!portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
                         List<InputRow> found = current.rows();
                         List<InputRow> chosen = pick(found);
                         try {
-                            List<InputRow> calm = waveOn(template).calm(chosen);
+                            WaveRoute calmer = waveOn(template);
+                            List<InputRow> calm = calmer.calm(chosen);
+                            calmNote = "calm: " + calmer.calmNote + (calm == null ? "" : " size=" + calm.size() + "/" + chosen.size());
                             if (calm != null && calm.size() == chosen.size()) {
                                 calmPlain = chosen == found;
                                 calmFrom = chosen;
                                 calmRows = calm;
                             }
-                        } catch (Throwable ignored) {
+                        } catch (Throwable t) {
+                            calmNote = "calm threw " + t;
                             calmRows = null;
                         }
                     }
@@ -954,10 +979,20 @@ public final class RouteSearchController {
     private List<InputRow> calmer(List<InputRow> rows, boolean plain) {
         List<InputRow> calm = calmRows;
         boolean same = plain ? calmPlain : calmFrom == rows;
-        if (calm != null && same && calm.size() == rows.size() && verify(calm) == null) {
-            return calm;
+        if (calm == null) {
+            return rows;
         }
-        return rows;
+        if (!same || calm.size() != rows.size()) {
+            calmNote += " | not used: computed for another route";
+            return rows;
+        }
+        String failed = verify(calm);
+        if (failed != null) {
+            calmNote += " | not used: verify failed: " + failed;
+            return rows;
+        }
+        calmNote += " | used";
+        return calm;
     }
 
     private static RouteSearchConfig memberConfig(RouteSearchConfig base, int member) {
