@@ -348,6 +348,10 @@ public final class Movement189 implements FastMovement {
         int l = floor(bMaxY + 1.0D);
         int i1 = floor(bMinZ);
         int j1 = floor(bMaxZ + 1.0D);
+        if (!world.mayHoldWater(i, k, i1, j - 1, l - 1, j1 - 1)) {
+            p.inWater = false;
+            return;
+        }
         boolean found = false;
         double vx = 0.0D, vy = 0.0D, vz = 0.0D;
         for (int x = i; x < j; x++) {
@@ -463,6 +467,9 @@ public final class Movement189 implements FastMovement {
         int l = floor(bMaxY + 1.0D);
         int i1 = floor(bMinZ);
         int j1 = floor(bMaxZ + 1.0D);
+        if (!world.mayHoldLava(i, k, i1, j - 1, l - 1, j1 - 1)) {
+            return false;
+        }
         for (int x = i; x < j; x++) {
             for (int y = k; y < l; y++) {
                 for (int z = i1; z < j1; z++) {
