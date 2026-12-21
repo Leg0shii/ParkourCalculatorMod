@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +28,7 @@ public final class RouteLander {
     private volatile List<InputRow> best;
     private volatile boolean closed;
     private volatile String note = "";
+    private final List<String> trail = Collections.synchronizedList(new ArrayList<String>());
     private int sequence;
 
     public RouteLander(WaveRoute route, int threads) {
@@ -59,6 +62,12 @@ public final class RouteLander {
 
     public String note() {
         return note;
+    }
+
+    public List<String> trail() {
+        synchronized (trail) {
+            return new ArrayList<String>(trail);
+        }
     }
 
     public int tries() {
@@ -96,12 +105,15 @@ public final class RouteLander {
                 return;
             }
             tries.incrementAndGet();
+            long from = System.nanoTime();
             List<InputRow> landed = route.repair(miss.rows, TRY_NANOS, new BooleanSupplier() {
                 @Override
                 public boolean getAsBoolean() {
                     return closed || !shorter(miss.ticks);
                 }
             });
+            trail.add(String.format(Locale.ROOT, "%dt %.3f %s %.1f-%.1fs", miss.ticks, miss.distance,
+                    landed == null ? "no" : "landed " + landed.size(), (from - began) / 1e9, (System.nanoTime() - began) / 1e9));
             if (landed == null) {
                 return;
             }

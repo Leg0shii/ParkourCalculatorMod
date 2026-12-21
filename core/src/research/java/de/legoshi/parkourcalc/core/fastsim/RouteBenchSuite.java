@@ -576,6 +576,7 @@ public class RouteBenchSuite {
         if (name.equals("repairrows")) return (p, budget) -> repairRows(p, budget, false);
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
+        if (name.equals("beamrace")) return (p, budget) -> beamRace(p, budget);
         if (name.equals("trimrows")) return (p, budget) -> trimRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
@@ -794,6 +795,7 @@ public class RouteBenchSuite {
         s.cancel();
         s.run(1_000_000L);
         r.note = how + " depth " + s.depth() + " tries " + lander.tries() + " misses " + s.nearMisses().size();
+        if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + lander.trail();
         lander.close();
         r.total = (System.nanoTime() - t0) / 1e9;
         if (rows == null) return r;
@@ -802,6 +804,78 @@ public class RouteBenchSuite {
         r.rows = rows;
         r.valid = p.replays(rows);
         lastRows = rows;
+        return r;
+    }
+
+    static Result beamRace(final Problem p, long budget) throws Exception {
+        final Result r = new Result();
+        final long t0 = System.nanoTime();
+        final long end = t0 + budget;
+        final String[] configs = System.getProperty("pkc.suite.race", "beamWidth=1000|beamWidth=3000").split("\\|", -1);
+        final long settle = (long) (Double.parseDouble(System.getProperty("pkc.suite.afterFound", "0")) * 1e9);
+        int n = Math.max(1, p.threads / configs.length);
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        final de.legoshi.parkourcalc.core.routesearch.RouteLander lander = new de.legoshi.parkourcalc.core.routesearch.RouteLander(w,
+                Integer.getInteger("pkc.suite.landers", 2));
+        final java.util.concurrent.atomic.AtomicLong stopAt = new java.util.concurrent.atomic.AtomicLong(end);
+        final Object lock = new Object();
+        final List<InputRow>[] best = new List[1];
+        final String[] how = {""};
+        final String[] firstHow = {""};
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(configs.length);
+        List<java.util.concurrent.Future<String>> fs = new ArrayList<java.util.concurrent.Future<String>>();
+        for (int k = 0; k < configs.length; k++) {
+            RouteSearchConfig c = baseConfig(p);
+            RouteOfflineProbe.applyCfg(c, configs[k]);
+            if (c.nearMisses <= 0) c.nearMisses = 200;
+            c.nearMissRadius = Double.parseDouble(System.getProperty("pkc.suite.missRadius", "0.5"));
+            final RouteSearch s = p.searchOwn(p.start, p.startRow, c, n);
+            final String name = configs[k];
+            fs.add(pool.submit(() -> {
+                RouteSearch.Status st = RouteSearch.Status.RUNNING;
+                while (System.nanoTime() < stopAt.get() && st == RouteSearch.Status.RUNNING) {
+                    st = s.run(Math.min(200_000_000L, Math.max(1L, stopAt.get() - System.nanoTime())));
+                    lander.offer(s.nearMisses());
+                    List<InputRow> got = st == RouteSearch.Status.FOUND ? s.rows() : lander.best();
+                    String by = st == RouteSearch.Status.FOUND ? "beam " + name : lander.note();
+                    if (got == null) continue;
+                    synchronized (lock) {
+                        if (best[0] == null || got.size() < best[0].size()) {
+                            if (best[0] == null) {
+                                r.first = (System.nanoTime() - t0) / 1e9;
+                                firstHow[0] = got.size() + " by " + by;
+                                stopAt.set(Math.min(end, System.nanoTime() + settle));
+                            }
+                            best[0] = got;
+                            r.best = (System.nanoTime() - t0) / 1e9;
+                            how[0] = by;
+                        }
+                    }
+                }
+                int depth = s.depth();
+                s.cancel();
+                s.run(1_000_000L);
+                return name + " depth " + depth + (st == RouteSearch.Status.FOUND ? " found " + s.rows().size() : "");
+            }));
+        }
+        pool.shutdown();
+        StringBuilder note = new StringBuilder();
+        for (java.util.concurrent.Future<String> f : fs) note.append(f.get()).append("; ");
+        List<InputRow> late = lander.best();
+        if (late != null && (best[0] == null || late.size() < best[0].size())) {
+            best[0] = late;
+            how[0] = lander.note();
+        }
+        r.note = "first " + firstHow[0] + " | best by " + how[0] + " | " + note + "tries " + lander.tries();
+        lander.close();
+        r.total = (System.nanoTime() - t0) / 1e9;
+        if (best[0] == null) return r;
+        r.found = true;
+        r.ticks = best[0].size();
+        r.rows = best[0];
+        r.valid = p.replays(best[0]);
+        lastRows = best[0];
         return r;
     }
 
