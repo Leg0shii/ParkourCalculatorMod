@@ -906,6 +906,11 @@ public final class RouteSearch {
         private Node faced;
         @SuppressWarnings("unchecked")
         private List<BlockPatch>[] patchRows = new List[256];
+        private Cell[] ownCells = new Cell[1024];
+        private int[] ownHolds = new int[1024];
+        private double[] ownCosts = new double[1024];
+        private int[] ownSlots = new int[1024];
+        private int ownCount;
         private float facedDelta;
 
         Expander(Simulator sim) {
@@ -935,6 +940,56 @@ public final class RouteSearch {
             return known;
         }
 
+        private boolean cheapest(Cell c, int hold, double turnCost) {
+            if (ownCount * 2 >= ownCells.length) growOwn();
+            int mask = ownCells.length - 1;
+            int i = CellMap.spread(c.hash * 31 + hold) & mask;
+            while (true) {
+                Cell k = ownCells[i];
+                if (k == null) {
+                    ownCells[i] = c;
+                    ownHolds[i] = hold;
+                    ownCosts[i] = turnCost;
+                    ownSlots[ownCount++] = i;
+                    return true;
+                }
+                if (ownHolds[i] == hold && k.hash == c.hash && k.equals(c)) {
+                    if (ownCosts[i] <= turnCost) return false;
+                    ownCosts[i] = turnCost;
+                    return true;
+                }
+                i = i + 1 & mask;
+            }
+        }
+
+        private void growOwn() {
+            Cell[] cells = ownCells;
+            int[] holds = ownHolds;
+            double[] costs = ownCosts;
+            int count = ownCount;
+            int[] slots = ownSlots;
+            ownCells = new Cell[cells.length * 2];
+            ownHolds = new int[ownCells.length];
+            ownCosts = new double[ownCells.length];
+            ownSlots = new int[ownCells.length];
+            ownCount = 0;
+            int mask = ownCells.length - 1;
+            for (int o = 0; o < count; o++) {
+                int from = slots[o];
+                int i = CellMap.spread(cells[from].hash * 31 + holds[from]) & mask;
+                while (ownCells[i] != null) i = i + 1 & mask;
+                ownCells[i] = cells[from];
+                ownHolds[i] = holds[from];
+                ownCosts[i] = costs[from];
+                ownSlots[ownCount++] = i;
+            }
+        }
+
+        private void clearOwn() {
+            for (int o = 0; o < ownCount; o++) ownCells[ownSlots[o]] = null;
+            ownCount = 0;
+        }
+
         private float faceGoal(Node n) {
             if (faced != n) {
                 facedDelta = faceGoalDelta(n.probe);
@@ -945,6 +1000,7 @@ public final class RouteSearch {
 
         Expansion expand(Node n) {
             expanding = n;
+            clearOwn();
             out = new Expansion();
             long before = ticks;
             Checkpoint cp = n.checkpoint;
@@ -1055,10 +1111,34 @@ public final class RouteSearch {
                 if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
                 sim.restoreCheckpoint(cp);
                 step(a.keys(), delta, row);
-                RouteProbe p = RouteProbe.read(sim);
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                if (lean && !fast.player().onGround) {
+                    offerAirborne(a, delta, turnCost);
+                    continue;
+                }
+                RouteProbe p = RouteProbe.read(sim);
                 offer(n, a, delta, null, turnCost, p, 1, 0);
             }
+        }
+
+        private void offerAirborne(RouteAction action, float delta, double turnCost) {
+            FastPlayer q = fast.player();
+            if (q.posY < floorY) return;
+            int flags = (q.sprinting ? 2 : 0) | (q.sneaking ? 4 : 0) | (fast.getCurrentTickMedium().ordinal() << 3);
+            Cell c = new Cell(
+                    (int) Math.floor(q.posX / config.cellSize),
+                    (int) Math.floor(q.posY / config.cellSize),
+                    (int) Math.floor(q.posZ / config.cellSize),
+                    (int) Math.floor(q.motionX / config.horizontalVelocityCell),
+                    (int) Math.floor(q.motionY / config.verticalVelocityCell),
+                    (int) Math.floor(q.motionZ / config.horizontalVelocityCell),
+                    flags);
+            if (visited.contains(c)) return;
+            if (!cheapest(c, 1, turnCost)) {
+                out.skip();
+                return;
+            }
+            keep(action, delta, null, turnCost, RouteProbe.read(sim), 1, 0, c);
         }
 
         private void holds(Node n, Checkpoint cp) {
@@ -1351,6 +1431,15 @@ public final class RouteSearch {
             if (p.position.y < floorY) return;
             Cell c = cellOf(p);
             if (visited.contains(c)) return;
+            if (!cheapest(c, hold, turnCost)) {
+                out.skip();
+                return;
+            }
+            keep(action, delta, yaws, turnCost, p, hold, climbAfter, c);
+        }
+
+        private void keep(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p, int hold,
+                          int climbAfter, Cell c) {
             double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
             out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score,
                     spreadKey(p)));
@@ -1580,6 +1669,10 @@ public final class RouteSearch {
         void goal(Proposal p) {
             p.index = count++;
             goals.add(p);
+        }
+
+        void skip() {
+            count++;
         }
     }
 
