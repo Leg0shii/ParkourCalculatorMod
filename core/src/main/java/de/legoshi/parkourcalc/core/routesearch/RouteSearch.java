@@ -893,6 +893,7 @@ public final class RouteSearch {
         final Simulator sim;
         final FastSimulator fast;
         final boolean lean;
+        final boolean risingHolds;
         final InputRow scratch = new InputRow();
         long ticks;
         private Expansion out;
@@ -903,6 +904,11 @@ public final class RouteSearch {
             this.sim = sim;
             this.fast = sim instanceof FastSimulator ? (FastSimulator) sim : null;
             this.lean = fast != null && goal.needsGround();
+            boolean rising = true;
+            for (int k = 1; k < config.holdTicks.length; k++) {
+                if (config.holdTicks[k] <= config.holdTicks[k - 1]) rising = false;
+            }
+            this.risingHolds = rising;
             if (template != null) {
                 scratch.copyEffectsFrom(template);
                 scratch.setHotbarSlot(template.getHotbarSlot());
@@ -1036,6 +1042,53 @@ public final class RouteSearch {
         }
 
         private void holds(Node n, Checkpoint cp) {
+            if (!risingHolds) {
+                holdsEach(n, cp);
+                return;
+            }
+            int[] counts = config.holdTicks;
+            for (RouteAction a : holds) {
+                float delta = a.facesGoal() ? faceGoal(n) : a.turn();
+                double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                sim.restoreCheckpoint(cp);
+                RouteProbe p = null;
+                int done = 0;
+                int goalAt = 0;
+                boolean dead = false;
+                for (int count : counts) {
+                    if (depth + count > config.maxTicks) continue;
+                    if (dead) {
+                        if (goalAt > 0) out.goal(Proposal.goal(a, delta, null, turnCost, p, goalAt, 0));
+                        continue;
+                    }
+                    for (int t = done; t < count; t++) {
+                        step(a.keys(), t == 0 ? delta : 0f, startRow + depth + t);
+                        if (lean && t < count - 1 && !fast.player().onGround) {
+                            if (fast.player().posY < floorY) {
+                                dead = true;
+                                break;
+                            }
+                            continue;
+                        }
+                        p = RouteProbe.read(sim);
+                        if (goal.reached(p)) {
+                            goalAt = t + 1;
+                            out.goal(Proposal.goal(a, delta, null, turnCost, p, goalAt, 0));
+                            dead = true;
+                            break;
+                        }
+                        if (p.position.y < floorY) {
+                            dead = true;
+                            break;
+                        }
+                    }
+                    done = count;
+                    if (!dead) offer(n, a, delta, null, turnCost, p, count, 0);
+                }
+            }
+        }
+
+        private void holdsEach(Node n, Checkpoint cp) {
             for (RouteAction a : holds) {
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
