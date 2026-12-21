@@ -39,6 +39,7 @@ public final class WaveSearch {
         public double verticalVelocityCell = 1.0 / 16.0;
         public int maxTicks = 200;
         public int layerCap = 2_000_000;
+        public int chunk = 2048;
         public int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
         public double margin = 24.0;
         public double maxDrop = 24.0;
@@ -109,7 +110,6 @@ public final class WaveSearch {
         public double cost;
     }
 
-    private static final int CHUNK = 2048;
     private static final int BASIN = 200_000;
     private static final double OPEN_LEAD = 1.0e6;
     private static final double[] POLISH_STEPS = {8.0, 2.0, 0.5, 0.125, 0.03};
@@ -532,7 +532,8 @@ public final class WaveSearch {
                 }
                 final List<FastPlayer> current = layer;
                 final int[] currentIds = ids;
-                final int chunks = (current.size() + CHUNK - 1) / CHUNK;
+                final int chunk = Math.max(1, config.chunk);
+                final int chunks = (current.size() + chunk - 1) / chunk;
                 final Chunk[] out = new Chunk[chunks];
                 final AtomicInteger cursor = new AtomicInteger();
                 final int remaining = config.bound == Integer.MAX_VALUE ? Integer.MAX_VALUE : config.bound - depth - 1;
@@ -547,7 +548,7 @@ public final class WaveSearch {
                             Worker worker = new Worker();
                             long sims = 0;
                             for (int c = cursor.getAndIncrement(); c < chunks; c = cursor.getAndIncrement()) {
-                                out[c] = worker.expand(current, c * CHUNK, Math.min(current.size(), (c + 1) * CHUNK), currentIds, remaining, tick, pin);
+                                out[c] = worker.expand(current, c * chunk, Math.min(current.size(), (c + 1) * chunk), currentIds, remaining, tick, pin);
                                 sims += out[c].sims;
                             }
                             return sims;

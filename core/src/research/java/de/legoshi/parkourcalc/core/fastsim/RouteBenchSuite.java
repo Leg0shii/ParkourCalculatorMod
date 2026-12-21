@@ -523,6 +523,10 @@ public class RouteBenchSuite {
             }
             w.guides(g);
         }
+        final int chunk = Integer.getInteger("pkc.suite.chunk", 0);
+        if (chunk > 0) {
+            w.tune(c -> c.chunk = chunk);
+        }
         List<InputRow> guided = w.guided(rows, p.threads, budget);
         res.found = guided != null;
         res.rows = guided != null ? guided : rows;
