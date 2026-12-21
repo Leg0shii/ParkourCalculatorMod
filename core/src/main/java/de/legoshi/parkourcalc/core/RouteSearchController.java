@@ -1090,7 +1090,7 @@ public final class RouteSearchController {
         final StagedRoute st = new StagedRoute(own.get(0), timeline != null ? timeline[0] : f.world, timeline, f.start, index,
                 template, g, base, patches, setup, STAGED_LANDERS);
         if (st.stages() <= 0) {
-            stagedNote = "no ladder on the way";
+            stagedNote = "no ladder or floating water on the way";
             return;
         }
         staged = st;

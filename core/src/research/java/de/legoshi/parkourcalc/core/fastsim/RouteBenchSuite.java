@@ -918,6 +918,12 @@ public class RouteBenchSuite {
         } else {
             for (String one : given.split(";")) {
                 String[] a = one.split(",");
+                if (a[0].equals("w")) {
+                    grounds.add(new double[]{Double.parseDouble(a[1]), Double.parseDouble(a[2]), Double.parseDouble(a[3]),
+                            Double.parseDouble(a[4]), Double.parseDouble(a[5]), Double.parseDouble(a[6]), 0.0});
+                    columns.add(new int[4]);
+                    continue;
+                }
                 if (a[0].equals("g")) {
                     grounds.add(new double[]{Double.parseDouble(a[1]), Double.parseDouble(a[2]), Double.parseDouble(a[3]),
                             Double.parseDouble(a[4]), Double.parseDouble(a[5])});
@@ -941,7 +947,25 @@ public class RouteBenchSuite {
         for (int i = 0; i <= columns.size(); i++) {
             de.legoshi.parkourcalc.core.routesearch.RouteGoal goal = p.goal;
             DistanceField field = p.field;
-            if (i < columns.size() && grounds.get(i) != null) {
+            if (i < columns.size() && grounds.get(i) != null && grounds.get(i).length == 7) {
+                final double[] g = grounds.get(i);
+                final de.legoshi.parkourcalc.core.sim.AABB box = new de.legoshi.parkourcalc.core.sim.AABB(
+                        new Vec3dCore(g[0], g[4], g[2]), new Vec3dCore(g[1], g[5], g[3]));
+                goal = new de.legoshi.parkourcalc.core.routesearch.RouteGoal() {
+                    @Override
+                    public boolean reached(RouteProbe probe) {
+                        Vec3dCore q = probe.position;
+                        return !probe.onGround && q.x >= g[0] && q.x <= g[1] && q.z >= g[2] && q.z <= g[3] && q.y >= g[4] && q.y <= g[5];
+                    }
+
+                    @Override
+                    public de.legoshi.parkourcalc.core.sim.AABB region() {
+                        return box;
+                    }
+                };
+                field = DistanceField.build(p.grid, at.getCurrentPosition(), goal.region(), 16, 24, p.costs);
+                note.append("box ");
+            } else if (i < columns.size() && grounds.get(i) != null) {
                 double[] g = grounds.get(i);
                 List<Constraint> cs = new ArrayList<Constraint>();
                 cs.add(Constraint.range(Constraint.Field.X, g[0], g[1], true, true));
@@ -1121,6 +1145,7 @@ public class RouteBenchSuite {
                 Files.write(Paths.get(wd + ".world" + i), tl[Math.min(i, tl.length - 1)].dump(4785, 65, 8440, 4815, 90, 8470), StandardCharsets.UTF_8);
             }
         }
+        if (calm != null && p.replays(calm) && System.getProperty("pkc.suite.calmOut") != null) saveRows(System.getProperty("pkc.suite.calmOut"), calm);
         StringBuilder sb = new StringBuilder("calm=" + w.calmNote + (calm == null ? "" : " sum=" + summed(calm)) + " sum0=" + summed(rows) + " movable:");
         for (int i = 0; i < rows.size(); i++) {
             int ok = 0;

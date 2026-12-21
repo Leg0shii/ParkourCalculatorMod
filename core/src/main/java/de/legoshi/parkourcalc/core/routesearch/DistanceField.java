@@ -18,6 +18,8 @@ public final class DistanceField {
     public static final int AIRBORNE = 2;
     private static final int STATES = GROUNDED + 1;
     private static final double EPS = 1.0e-6;
+    public static final int ANCHOR_LADDER = 0;
+    public static final int ANCHOR_WATER = 1;
     private static final int NO_STATE = -1;
     private static final int UNREACHABLE = -2;
     private static final int WAYPOINT_STEPS = 6;
@@ -489,6 +491,62 @@ public final class DistanceField {
             out.add(new int[]{x + x0, z + z0, low + y0, high + y0 + 1});
         }
         return out;
+    }
+
+    public List<int[]> anchors(RouteProbe p) {
+        List<int[]> out = new ArrayList<int[]>();
+        int s = bestState(p);
+        if (s < 0) return out;
+        int layer = sx * sz;
+        long own = anchorKey(anchorAt(s / STATES));
+        long last = own;
+        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+            int[] anchor = anchorAt(s / STATES);
+            long key = anchorKey(anchor);
+            if (key == last) continue;
+            last = key;
+            if (anchor == null || key == own) continue;
+            own = -1;
+            int x = anchor[1];
+            int y = anchor[2];
+            int z = anchor[3];
+            boolean water = anchor[0] == ANCHOR_WATER;
+            Kind kind = water ? Kind.WATER : Kind.CLIMB;
+            int low = y;
+            int high = y;
+            while (kindAt(x, low - 1, z) == kind) low--;
+            while (kindAt(x, high + 1, z) == kind) high++;
+            if (water && (kindAt(x, low - 1, z) != Kind.OPEN || kindAt(x, low - 2, z) != Kind.OPEN)) continue;
+            out.add(new int[]{anchor[0], x + x0, z + z0, low + y0, high + y0 + 1});
+        }
+        return out;
+    }
+
+    private long anchorKey(int[] anchor) {
+        if (anchor == null) return -1L;
+        return ((long) (anchor[3] * sx + anchor[1]) << 1) | anchor[0];
+    }
+
+    private int[] anchorAt(int c) {
+        int x = c % sx;
+        int z = (c / sx) % sz;
+        int y = c / (sx * sz);
+        if (kindAt(x, y, z) == Kind.CLIMB) return new int[]{ANCHOR_LADDER, x, y, z};
+        int w = waterCell(x, y, z);
+        if (w >= 0) return new int[]{ANCHOR_WATER, x, w, z};
+        if (footing(x, y, z)) return null;
+        for (int[] d : SIDES) {
+            w = waterCell(x + d[0], y, z + d[1]);
+            if (w >= 0) return new int[]{ANCHOR_WATER, x + d[0], w, z + d[1]};
+        }
+        return null;
+    }
+
+    private int waterCell(int x, int y, int z) {
+        for (int k = 0; k <= 2; k++) {
+            if (inside(x, y + k, z) && kindAt(x, y + k, z) == Kind.WATER) return y + k;
+        }
+        return -1;
     }
 
     public double[] waypoint(RouteProbe p) {

@@ -38,7 +38,8 @@ public final class StagedRoute {
     private final RouteSearch.Patches patches;
     private final Setup setup;
     private final int landers;
-    private final List<int[]> columns;
+    private final List<int[]> anchors;
+    private final List<List<int[]>> plans = new ArrayList<List<int[]>>();
     private final StringBuilder note = new StringBuilder();
     private final List<String> trail = new ArrayList<String>();
     private volatile boolean cancelled;
@@ -60,11 +61,17 @@ public final class StagedRoute {
         this.setup = setup;
         this.landers = landers;
         sim.restoreCheckpoint(start);
-        this.columns = field == null ? new ArrayList<int[]>() : field.climbColumns(RouteProbe.read(sim));
+        this.anchors = field == null ? new ArrayList<int[]>() : field.anchors(RouteProbe.read(sim));
+        if (!anchors.isEmpty()) {
+            plans.add(anchors);
+        }
+        if (anchors.size() > 1) {
+            plans.add(Collections.singletonList(anchors.get(anchors.size() - 1)));
+        }
     }
 
     public int stages() {
-        return columns.size();
+        return anchors.size();
     }
 
     public int stage() {
@@ -92,71 +99,161 @@ public final class StagedRoute {
     }
 
     public List<InputRow> run(long budgetNanos) {
-        if (columns.isEmpty()) {
+        if (plans.isEmpty()) {
             return null;
         }
         long began = System.nanoTime();
         long end = began + budgetNanos;
-        List<InputRow> rows = new ArrayList<InputRow>();
-        Checkpoint from = start;
-        sim.restoreCheckpoint(start);
-        Vec3dCore at = sim.getCurrentPosition();
-        for (int i = 0; i <= columns.size() && !cancelled; i++) {
-            stage = i;
-            boolean last = i == columns.size();
-            RouteGoal target = goal;
-            DistanceField toward = field;
-            if (!last) {
-                int[] c = columns.get(i);
-                target = new ColumnGoal(c[0], c[1], c[2], c[3]);
-                toward = setup.field(at, target.region());
-            }
-            long now = System.nanoTime();
-            long legEnd = last ? end : now + (end - now) / 2L;
-            List<InputRow> leg = leg(from, rows.size(), target, toward, legEnd, began);
-            if (leg == null) {
-                return null;
-            }
-            sim.restoreCheckpoint(from);
-            for (int k = 0; k < leg.size(); k++) {
-                sim.setBlockPatches(patches.at(startRow + rows.size() + k));
-                sim.applyInput(leg.get(k));
-                sim.tick();
-            }
-            sim.setBlockPatches(Collections.<BlockPatch>emptyList());
-            rows.addAll(leg);
-            from = sim.saveCheckpoint();
-            at = sim.getCurrentPosition();
+        Plan[] running = new Plan[plans.size()];
+        for (int i = 0; i < running.length; i++) {
+            running[i] = new Plan(i, plans.get(i), began, end);
         }
-        return cancelled ? null : rows;
+        try {
+            int live = running.length;
+            int turn = 0;
+            while (!cancelled && live > 0 && System.nanoTime() < end) {
+                Plan plan = running[turn++ % running.length];
+                if (plan.dead) {
+                    continue;
+                }
+                List<InputRow> rows = plan.step();
+                if (rows != null) {
+                    return cancelled ? null : rows;
+                }
+                if (plan.dead) {
+                    live--;
+                }
+            }
+            return null;
+        } finally {
+            for (Plan plan : running) {
+                plan.close();
+            }
+            search = null;
+        }
     }
 
-    private List<InputRow> leg(Checkpoint from, int offset, RouteGoal target, DistanceField toward, long end, long began) {
-        List<Simulator> workers = setup.workers();
-        RouteSearch[] members = new RouteSearch[MOMENTUM.length];
-        for (int m = 0; m < members.length; m++) {
-            RouteSearchConfig config = setup.config(toward);
-            config.momentumWeight = MOMENTUM[m];
-            members[m] = new RouteSearch(sim, from, startRow + offset, template, target, config, patches);
-            if (workers != null && workers.size() > 1) {
-                members[m].setWorkers(workers);
+    private static RouteGoal target(int[] anchor) {
+        if (anchor[0] == DistanceField.ANCHOR_WATER) {
+            return new WaterGoal(anchor[1], anchor[2], anchor[3], anchor[4]);
+        }
+        return new ColumnGoal(anchor[1], anchor[2], anchor[3], anchor[4]);
+    }
+
+    private final class Plan {
+
+        private final int id;
+        private final List<int[]> targets;
+        private final long began;
+        private final long end;
+        private final List<InputRow> rows = new ArrayList<InputRow>();
+        private Checkpoint from = start;
+        private Vec3dCore at;
+        private int index;
+        private Leg leg;
+        private boolean dead;
+
+        Plan(int id, List<int[]> targets, long began, long end) {
+            this.id = id;
+            this.targets = targets;
+            this.began = began;
+            this.end = end;
+            sim.restoreCheckpoint(start);
+            this.at = sim.getCurrentPosition();
+        }
+
+        List<InputRow> step() {
+            if (leg == null) {
+                boolean last = index == targets.size();
+                RouteGoal target = last ? goal : target(targets.get(index));
+                DistanceField toward = last ? field : setup.field(at, target.region());
+                long now = System.nanoTime();
+                leg = new Leg(from, rows.size(), target, toward, last ? end : now + (end - now) / 2L);
+                stage = Math.max(stage, index);
+            }
+            leg.step();
+            if (leg.rows != null) {
+                List<InputRow> found = leg.rows;
+                closeLeg();
+                sim.restoreCheckpoint(from);
+                for (int k = 0; k < found.size(); k++) {
+                    sim.setBlockPatches(patches.at(startRow + rows.size() + k));
+                    sim.applyInput(found.get(k));
+                    sim.tick();
+                }
+                sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+                rows.addAll(found);
+                from = sim.saveCheckpoint();
+                at = sim.getCurrentPosition();
+                index++;
+                if (index > targets.size()) {
+                    dead = true;
+                    return rows;
+                }
+            } else if (leg.over) {
+                closeLeg();
+                dead = true;
+            }
+            return null;
+        }
+
+        void close() {
+            if (leg != null) {
+                closeLeg();
             }
         }
-        FastWorld[] worlds = null;
-        if (timeline != null) {
-            worlds = new FastWorld[timeline.length];
-            for (int i = 0; i < worlds.length; i++) {
-                worlds[i] = timeline[Math.min(timeline.length - 1, i + offset)];
+
+        private void closeLeg() {
+            String label = plans.size() > 1 ? "plan " + (id + 1) + " " : "";
+            String tried = leg.lander.trail().toString();
+            String line = leg.close();
+            synchronized (note) {
+                note.append(String.format(Locale.ROOT, "%s%sstage %d of %d %s at %.1fs %s", note.length() == 0 ? "" : ", ",
+                        label, index + 1, targets.size() + 1, leg.rows == null ? "nothing" : leg.rows.size() + " ticks",
+                        (System.nanoTime() - began) / 1e9, line));
             }
+            synchronized (trail) {
+                trail.add(label + "stage " + (index + 1) + " " + tried);
+            }
+            leg = null;
         }
-        WaveRoute wave = new WaveRoute(worlds != null ? worlds[0] : world, from, target, toward, template).timeline(worlds);
-        RouteLander lander = new RouteLander(wave, landers);
-        List<InputRow> rows = null;
-        String how = "";
-        int turn = 0;
-        int live = members.length;
-        try {
-            while (!cancelled && live > 0 && rows == null && System.nanoTime() < end) {
+    }
+
+    private final class Leg {
+
+        private final RouteSearch[] members = new RouteSearch[MOMENTUM.length];
+        private final RouteLander lander;
+        private final long end;
+        private List<InputRow> rows;
+        private String how = "";
+        private int turn;
+        private int live = MOMENTUM.length;
+        private boolean over;
+
+        Leg(Checkpoint from, int offset, RouteGoal target, DistanceField toward, long end) {
+            this.end = end;
+            List<Simulator> workers = setup.workers();
+            for (int m = 0; m < members.length; m++) {
+                RouteSearchConfig config = setup.config(toward);
+                config.momentumWeight = MOMENTUM[m];
+                members[m] = new RouteSearch(sim, from, startRow + offset, template, target, config, patches);
+                if (workers != null && workers.size() > 1) {
+                    members[m].setWorkers(workers);
+                }
+            }
+            FastWorld[] worlds = null;
+            if (timeline != null) {
+                worlds = new FastWorld[timeline.length];
+                for (int i = 0; i < worlds.length; i++) {
+                    worlds[i] = timeline[Math.min(timeline.length - 1, i + offset)];
+                }
+            }
+            WaveRoute wave = new WaveRoute(worlds != null ? worlds[0] : world, from, target, toward, template).timeline(worlds);
+            this.lander = new RouteLander(wave, landers);
+        }
+
+        void step() {
+            for (int tries = 0; tries < members.length && !cancelled && rows == null; tries++) {
                 int member = turn++ % members.length;
                 RouteSearch s = members[member];
                 if (s.status() != RouteSearch.Status.RUNNING) {
@@ -174,13 +271,17 @@ public final class StagedRoute {
                 } else if (status != RouteSearch.Status.RUNNING) {
                     live--;
                 }
-                List<InputRow> landed = lander.best();
-                if (rows == null && landed != null) {
-                    rows = landed;
-                    how = lander.note();
-                }
+                break;
             }
-        } finally {
+            List<InputRow> landed = lander.best();
+            if (rows == null && landed != null) {
+                rows = landed;
+                how = lander.note();
+            }
+            over = rows != null || live <= 0 || cancelled || System.nanoTime() >= end;
+        }
+
+        String close() {
             int depth = 0;
             int misses = 0;
             for (RouteSearch s : members) {
@@ -191,18 +292,10 @@ public final class StagedRoute {
                 depth = Math.max(depth, s.depth());
                 misses += s.nearMisses().size();
             }
-            synchronized (note) {
-                note.append(String.format(Locale.ROOT, "%sstage %d of %d %s at %.1fs (%s, depth %d, misses %d, tries %d)",
-                        note.length() == 0 ? "" : ", ", stage + 1, columns.size() + 1,
-                        rows == null ? "nothing" : rows.size() + " ticks", (System.nanoTime() - began) / 1e9,
-                        how.isEmpty() ? "no hit" : how, depth, misses, lander.tries()));
-            }
-            synchronized (trail) {
-                trail.add("stage " + (stage + 1) + " " + lander.trail());
-            }
+            String line = String.format(Locale.ROOT, "(%s, depth %d, misses %d, tries %d)", how.isEmpty() ? "no hit" : how,
+                    depth, misses, lander.tries());
             lander.close();
-            search = null;
+            return line;
         }
-        return rows;
     }
 }
