@@ -58,7 +58,7 @@ public final class WaveYaw {
         return new WaveYaw(world, worlds, start, keys.clone(), yaws.clone(), goal).run();
     }
 
-    private static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
+    static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
         if (worlds == null) {
             return world;
         }

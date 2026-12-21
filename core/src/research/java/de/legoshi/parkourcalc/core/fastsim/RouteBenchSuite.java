@@ -546,6 +546,9 @@ public class RouteBenchSuite {
         if (name.equals("exact")) return (p, budget) -> exact(p, budget);
         if (name.equals("guidedrows")) return (p, budget) -> guidedRows(p, budget);
         if (name.equals("pathrows")) return (p, budget) -> pathRows(p);
+        if (name.equals("wave")) return (p, budget) -> plainWave(p, budget);
+        if (name.equals("repairrows")) return (p, budget) -> repairRows(p, budget, false);
+        if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
 
@@ -608,6 +611,62 @@ public class RouteBenchSuite {
             out.add(row);
         }
         return out;
+    }
+
+    static Result plainWave(Problem p, long budget) throws Exception {
+        Result res = new Result();
+        long t0 = System.nanoTime();
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        final String cfg = System.getProperty("pkc.suite.wavecfg", "");
+        w.tune(c -> {
+            for (String part : cfg.split(",")) {
+                if (part.isEmpty()) {
+                    continue;
+                }
+                String[] kv = part.split("=");
+                try {
+                    java.lang.reflect.Field f = WaveSearch.Config.class.getField(kv[0]);
+                    if (f.getType() == int.class) {
+                        f.setInt(c, Integer.parseInt(kv[1]));
+                    } else if (f.getType() == double.class) {
+                        f.setDouble(c, Double.parseDouble(kv[1]));
+                    } else if (f.getType() == boolean.class) {
+                        f.setBoolean(c, Boolean.parseBoolean(kv[1]));
+                    } else if (kv[0].equals("rank") && kv[1].equals("none")) {
+                        f.set(c, null);
+                    }
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalArgumentException(part, e);
+                }
+            }
+        });
+        List<InputRow> found = w.run(Integer.getInteger("pkc.suite.bound", 200), p.threads, budget);
+        WaveSearch.Result last = w.last();
+        res.found = found != null;
+        res.rows = found != null ? found : new ArrayList<InputRow>();
+        res.ticks = res.rows.size();
+        res.valid = found != null && p.replays(found);
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.note = last == null ? "" : String.format(Locale.ROOT, "end=%s sims=%.0fM closed=%d layers=%s", last.end,
+                last.sims / 1e6, last.closed, last.layers);
+        return res;
+    }
+
+    static Result repairRows(Problem p, long budget, boolean unloop) throws Exception {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        long t0 = System.nanoTime();
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        List<InputRow> fixed = unloop ? w.unloop(rows, p.threads, budget) : w.repair(rows, budget);
+        res.found = fixed != null;
+        res.rows = fixed != null ? fixed : rows;
+        res.ticks = res.rows.size();
+        res.valid = fixed != null && p.replays(fixed);
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.note = "from " + rows.size() + " " + w.loopNote;
+        return res;
     }
 
     static Result guidedRows(Problem p, long budget) throws Exception {

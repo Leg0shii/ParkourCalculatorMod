@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.LandRepair;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.TurnTrack;
@@ -15,8 +16,14 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 public final class WaveRoute {
@@ -40,6 +47,14 @@ public final class WaveRoute {
     private static final long TRACK_NANOS = 12_000_000_000L;
     private static final long QUICK_NANOS = 4_000_000_000L;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
+    private static final int LOOP_GAP = 4;
+    private static final double LOOP_RADIUS = 0.5;
+    private static final double LOOP_SPEED = 0.15;
+    private static final int LOOP_TRIES = 48;
+    private static final int LOOP_ROUNDS = 4;
+    private static final long LOOP_TRY_NANOS = 2_000_000_000L;
+    private static final long LOOP_NANOS = 6_000_000_000L;
+    private static final double LOOP_SHARE = 0.3;
 
     private final FastWorld world;
     private final Checkpoint start;
@@ -161,13 +176,17 @@ public final class WaveRoute {
         }
         long end = System.nanoTime() + budgetNanos;
         FastPlayer origin = origin();
+        List<InputRow> cut = unloop(incumbent, threads, Math.min(LOOP_NANOS, (long) (budgetNanos * LOOP_SHARE)));
+        if (cut != null) {
+            incumbent = cut;
+        }
         double[][] tube = trace(incumbent);
         int bound = incumbent.size();
         int[] keys = null;
         float[] yaws = null;
         int guide = 0;
-        StringBuilder note = new StringBuilder();
-        guideNote = "";
+        StringBuilder note = new StringBuilder(cut != null ? loopNote : "");
+        guideNote = note.toString();
         guideProfile = "";
         while (guide < guides.length && !cancelled) {
             long left = end - System.nanoTime();
@@ -219,7 +238,7 @@ public final class WaveRoute {
             tube = trace(origin, keys, yaws);
         }
         if (keys == null) {
-            return null;
+            return cut;
         }
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach());
         if (smooth.reached) {
@@ -237,6 +256,174 @@ public final class WaveRoute {
             }
         }
         return rows(keys, yaws);
+    }
+
+    public volatile String loopNote = "";
+
+    public List<InputRow> repair(List<InputRow> rows, long budgetNanos) {
+        if (cancelled || rows == null || rows.isEmpty() || budgetNanos <= 0L) {
+            return null;
+        }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), landing(budgetNanos));
+        return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
+    }
+
+    public List<InputRow> unloop(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
+        loopNote = "";
+        if (cancelled || rows == null || rows.size() <= LOOP_GAP || budgetNanos <= 0L
+                || Double.isInfinite(goal.region().min.y)) {
+            return null;
+        }
+        long began = System.nanoTime();
+        long end = began + budgetNanos;
+        List<InputRow> best = null;
+        List<InputRow> current = rows;
+        StringBuilder note = new StringBuilder();
+        for (int round = 0; round < LOOP_ROUNDS && !cancelled && System.nanoTime() < end; round++) {
+            List<InputRow> shorter = cutOnce(current, threads, end);
+            if (shorter == null) {
+                break;
+            }
+            note.append(String.format(Locale.ROOT, "%scut %d to %d", note.length() == 0 ? "" : ", ", current.size(),
+                    shorter.size()));
+            best = shorter;
+            current = shorter;
+        }
+        if (best != null) {
+            note.append(String.format(Locale.ROOT, " in %.1fs", (System.nanoTime() - began) / 1e9));
+        }
+        loopNote = note.toString();
+        return best;
+    }
+
+    private List<InputRow> cutOnce(List<InputRow> rows, int threads, final long end) throws Exception {
+        final int n = rows.size();
+        final int[] keys = new int[n];
+        final float[] yaws = new float[n];
+        played(rows, keys, yaws);
+        final FastPlayer origin = origin();
+        FastPlayer[] states = new FastPlayer[n + 1];
+        FastPlayer p = origin.copy();
+        Movement189 movement = new Movement189(world);
+        states[0] = p.copy();
+        for (int i = 0; i < n; i++) {
+            p.yaw = yaws[i];
+            movement.world(worldAt(i));
+            movement.tick(p, keys[i]);
+            states[i + 1] = p.copy();
+        }
+        final List<double[]> joins = new ArrayList<double[]>();
+        for (int i = 0; i < n; i++) {
+            for (int j = i + LOOP_GAP; j < n; j++) {
+                double apart = mismatch(states[i], states[j]);
+                if (!Double.isInfinite(apart)) {
+                    joins.add(new double[]{i, j, apart});
+                }
+            }
+        }
+        if (joins.isEmpty()) {
+            return null;
+        }
+        Collections.sort(joins, new Comparator<double[]>() {
+            @Override
+            public int compare(double[] a, double[] b) {
+                int saved = Double.compare(b[1] - b[0], a[1] - a[0]);
+                return saved != 0 ? saved : Double.compare(a[2], b[2]);
+            }
+        });
+        final int tries = Math.min(LOOP_TRIES, joins.size());
+        final WaveSearch.Goal reach = reach();
+        final AtomicInteger cursor = new AtomicInteger();
+        final AtomicInteger shortest = new AtomicInteger(n);
+        final LandRepair.Result[] landed = new LandRepair.Result[tries];
+        int workers = Math.max(1, Math.min(threads, tries));
+        ExecutorService pool = Executors.newFixedThreadPool(workers);
+        try {
+            List<Future<?>> running = new ArrayList<Future<?>>();
+            for (int t = 0; t < workers; t++) {
+                running.add(pool.submit(new Runnable() {
+                    @Override
+                    public void run() {
+                        for (int c = cursor.getAndIncrement(); c < tries; c = cursor.getAndIncrement()) {
+                            long left = end - System.nanoTime();
+                            int from = (int) joins.get(c)[0];
+                            int to = (int) joins.get(c)[1];
+                            int length = n - (to - from);
+                            if (cancelled || left <= 0L || length >= shortest.get()) {
+                                continue;
+                            }
+                            int[] k = new int[length];
+                            float[] y = new float[length];
+                            System.arraycopy(keys, 0, k, 0, from);
+                            System.arraycopy(yaws, 0, y, 0, from);
+                            System.arraycopy(keys, to, k, from, n - to);
+                            System.arraycopy(yaws, to, y, from, n - to);
+                            LandRepair.Result fixed = LandRepair.repair(world, worlds, origin, k, y, reach,
+                                    landing(Math.min(left, LOOP_TRY_NANOS)));
+                            if (!fixed.landed) {
+                                continue;
+                            }
+                            landed[c] = fixed;
+                            int seen = shortest.get();
+                            while (fixed.ticks < seen && !shortest.compareAndSet(seen, fixed.ticks)) {
+                                seen = shortest.get();
+                            }
+                        }
+                    }
+                }));
+            }
+            for (Future<?> f : running) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        LandRepair.Result best = null;
+        for (LandRepair.Result r : landed) {
+            if (r != null && r.ticks < n && (best == null || r.ticks < best.ticks)) {
+                best = r;
+            }
+        }
+        return best == null ? null : rows(best.keys, best.yaws);
+    }
+
+    private static double mismatch(FastPlayer a, FastPlayer b) {
+        if (a.onGround != b.onGround || a.medium != b.medium || a.inWater != b.inWater) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double dx = a.posX - b.posX;
+        double dy = a.posY - b.posY;
+        double dz = a.posZ - b.posZ;
+        double apart = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double vx = a.motionX - b.motionX;
+        double vy = a.motionY - b.motionY;
+        double vz = a.motionZ - b.motionZ;
+        double speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        if (apart > LOOP_RADIUS || speed > LOOP_SPEED) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return apart + speed;
+    }
+
+    private LandRepair.Config landing(long budgetNanos) {
+        AABB r = goal.region();
+        LandRepair.Config config = new LandRepair.Config();
+        config.x0 = r.min.x - EDGE;
+        config.x1 = r.max.x + EDGE;
+        config.z0 = r.min.z - EDGE;
+        config.z1 = r.max.z + EDGE;
+        config.height = r.min.y;
+        config.budgetNanos = budgetNanos;
+        config.cancelled = new java.util.function.BooleanSupplier() {
+            @Override
+            public boolean getAsBoolean() {
+                return cancelled;
+            }
+        };
+        return config;
     }
 
     public volatile String calmNote = "";

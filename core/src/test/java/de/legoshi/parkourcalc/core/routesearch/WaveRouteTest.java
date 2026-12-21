@@ -107,6 +107,55 @@ public class WaveRouteTest {
     }
 
     @Test
+    public void aRouteThatStandsStillFirstIsCutBackToTheDirectLine() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> looped = new ArrayList<InputRow>();
+        for (int i = 0; i < 8; i++) {
+            looped.add(new InputRow());
+        }
+        looped.addAll(first);
+        WaveRoute route = new WaveRoute(world, start, goal, null, null);
+        List<InputRow> cut = route.unloop(looped, 2, BUDGET);
+        assertNotNull(cut);
+        assertTrue(cut.size() <= first.size() + 3);
+        assertTrue(reaches(world, start, goal, cut));
+        assertTrue(route.loopNote.startsWith("cut " + looped.size() + " to "));
+        assertNull(route.unloop(first.subList(0, 3), 2, BUDGET));
+    }
+
+    @Test
+    public void aRouteThatLandsBesideTheGoalIsRepairedOntoIt() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> turned = new ArrayList<InputRow>();
+        for (int i = 0; i < first.size(); i++) {
+            InputRow source = first.get(i);
+            InputRow row = new InputRow();
+            for (InputRow.Key key : InputRow.Key.ALL) {
+                row.setKeyActive(key, source.isKeyActive(key));
+            }
+            float yaw = source.getYaw() == null ? 0f : source.getYaw();
+            boolean shift = source.isYawLocked() || i == 0;
+            row.setYaw(shift ? Float.valueOf(yaw + 25f) : source.getYaw());
+            row.setYawLocked(source.isYawLocked());
+            turned.add(row);
+        }
+        assertFalse(reaches(world, start, goal, turned));
+        WaveRoute route = new WaveRoute(world, start, goal, null, null);
+        List<InputRow> fixed = route.repair(turned, BUDGET);
+        assertNotNull(fixed);
+        assertTrue(reaches(world, start, goal, fixed));
+        assertTrue(fixed.size() <= first.size() + 12);
+    }
+
+    @Test
     public void calmDropsSpaceHeldInTheAirAndKeepsTheLength() throws Exception {
         FastWorld world = step();
         Checkpoint start = start(world, 0f);
