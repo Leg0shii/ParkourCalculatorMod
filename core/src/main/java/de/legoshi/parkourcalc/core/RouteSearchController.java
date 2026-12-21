@@ -112,6 +112,7 @@ public final class RouteSearchController {
     private volatile List<InputRow> shortened;
     private volatile RouteCompressor compressor;
     private volatile WaveRoute wave;
+    private volatile WaveRoute calming;
     private volatile List<InputRow> waveRows;
     private volatile List<InputRow> calmRows;
     private volatile String calmNote = "";
@@ -509,9 +510,16 @@ public final class RouteSearchController {
                 calmNote = "calm skipped: stopped=" + portfolioStopped + " found=" + found.size();
                 if (!portfolioStopped && !found.isEmpty()) {
                     try {
-                        WaveRoute calmer = waveOn(template);
-                        List<InputRow> calm = calmer.calm(best);
-                        calmNote = "calm: " + calmer.calmNote;
+                        WaveRoute calmer = waveOn(template).threads(workerCount());
+                        calming = calmer;
+                        long calmStart = System.nanoTime();
+                        List<InputRow> calm;
+                        try {
+                            calm = portfolioStopped ? null : calmer.calm(best);
+                        } finally {
+                            calming = null;
+                        }
+                        calmNote = String.format(Locale.ROOT, "calm %.1fs: ", (System.nanoTime() - calmStart) / 1e9) + calmer.calmNote;
                         if (calm != null && calm.size() == best.size()) {
                             found.add(calm);
                         }
@@ -762,6 +770,8 @@ public final class RouteSearchController {
         if (m != null) m.cancel();
         WaveRoute w = wave;
         if (w != null) w.cancel();
+        WaveRoute c = calming;
+        if (c != null) c.cancel();
     }
 
     private RouteSearch.Patches patches() {
@@ -919,9 +929,17 @@ public final class RouteSearchController {
                         List<InputRow> found = current.rows();
                         List<InputRow> chosen = pick(found);
                         try {
-                            WaveRoute calmer = waveOn(template);
-                            List<InputRow> calm = calmer.calm(chosen);
-                            calmNote = "calm: " + calmer.calmNote + (calm == null ? "" : " size=" + calm.size() + "/" + chosen.size());
+                            WaveRoute calmer = waveOn(template).threads(workerCount());
+                            calming = calmer;
+                            long calmStart = System.nanoTime();
+                            List<InputRow> calm;
+                            try {
+                                calm = portfolioStopped ? null : calmer.calm(chosen);
+                            } finally {
+                                calming = null;
+                            }
+                            calmNote = String.format(Locale.ROOT, "calm %.1fs: ", (System.nanoTime() - calmStart) / 1e9) + calmer.calmNote
+                                    + (calm == null ? "" : " size=" + calm.size() + "/" + chosen.size());
                             if (calm != null && calm.size() == chosen.size()) {
                                 calmPlain = chosen == found;
                                 calmFrom = chosen;
