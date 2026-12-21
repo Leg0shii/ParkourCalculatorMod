@@ -38,6 +38,7 @@ public final class RouteSearchConfig {
     public double[] ladderCounterDrift = {0.5, 1.0, 2.0};
     public int ladderEntryTicks = 8;
     public double ladderEntryReach = 3.0;
+    public int[] ladderEntryHolds = {0, 1, 2, 3};
     public float[] holdTurns = {0f, RouteAction.FACE_GOAL};
     public boolean archive = false;
     public double archiveCell = 1.0 / 32.0;

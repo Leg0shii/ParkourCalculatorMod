@@ -126,7 +126,9 @@ public final class RouteSearch {
         for (int h : config.holdTicks) longest = Math.max(longest, h);
         int climb = 0;
         for (int c : config.ladderClimbTicks) climb = Math.max(climb, c);
-        this.maxHold = Math.max(Math.max(longest, config.ladderEntryTicks), config.ladderApproachTicks + climb);
+        int entryHold = 0;
+        for (int h : config.ladderEntryHolds) entryHold = Math.max(entryHold, h);
+        this.maxHold = Math.max(Math.max(longest, config.ladderEntryTicks + entryHold), config.ladderApproachTicks + climb);
         expanders.add(new Expander(sim));
         sim.restoreCheckpoint(start);
         RouteProbe probe = RouteProbe.read(sim);
@@ -1049,21 +1051,27 @@ public final class RouteSearch {
             if (config.ladderEntryTicks <= 0 || config.field == null || n.probe.medium == Medium.LADDER) return;
             if (config.field.climbWall(n.probe.position) != null) return;
             for (double[] area : config.field.climbTargets(n.probe.position, config.ladderEntryReach)) {
-                enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT), area);
-                if (n.probe.onGround) enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT, Key.JUMP), area);
+                for (int hold : config.ladderEntryHolds) {
+                    enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT), area, hold);
+                    if (n.probe.onGround) enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT, Key.JUMP), area, hold);
+                }
             }
         }
 
-        private void enterLadder(Node n, Checkpoint cp, Set<Key> keys, double[] area) {
+        private void enterLadder(Node n, Checkpoint cp, Set<Key> keys, double[] area, int hold) {
             sim.restoreCheckpoint(cp);
-            float[] yaws = new float[config.ladderEntryTicks];
+            float[] yaws = new float[config.ladderEntryTicks + hold];
             double turnCost = n.turnCost;
             RouteProbe p = n.probe;
             for (int t = 0; t < yaws.length && depth + t < config.maxTicks; t++) {
-                double dx = aimInside(p.position.x, area[0], area[1]) - p.position.x;
-                double dz = aimInside(p.position.z, area[2], area[3]) - p.position.z;
-                double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
-                yaws[t] = (float) wrapDegrees(want - p.yaw);
+                if (t < hold) {
+                    yaws[t] = 0f;
+                } else {
+                    double dx = aimInside(p.position.x, area[0], area[1]) - p.position.x;
+                    double dz = aimInside(p.position.z, area[2], area[3]) - p.position.z;
+                    double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
+                    yaws[t] = (float) wrapDegrees(want - p.yaw);
+                }
                 turnCost += Math.abs(yaws[t]) * config.turnCostPerDegree;
                 step(keys, yaws[t], startRow + depth + t);
                 p = RouteProbe.read(sim);

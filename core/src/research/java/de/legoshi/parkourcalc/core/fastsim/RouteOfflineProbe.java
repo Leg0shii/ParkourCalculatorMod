@@ -115,9 +115,9 @@ public class RouteOfflineProbe {
             for (RouteProbe q : search.layerProbes()) {
                 double dd = Math.max(Math.abs(q.position.x - ref.position.x), Math.max(Math.abs(q.position.y - ref.position.y), Math.abs(q.position.z - ref.position.z)));
                 if (dd > Double.parseDouble(System.getProperty("pkc.probe.inspectRadius", "0.03"))) continue;
-                System.out.println(String.format(Locale.ROOT, "  kept pos %.4f %.4f %.4f v %.4f %.4f %.4f yaw %.2f g%s s%s sn%s w%s %s",
+                System.out.println(String.format(Locale.ROOT, "  kept pos %.4f %.4f %.4f v %.4f %.4f %.4f yaw %.2f g%s s%s sn%s w%s %s f %.2f",
                         q.position.x, q.position.y, q.position.z, q.velocity.x, q.velocity.y, q.velocity.z, q.yaw,
-                        q.onGround, q.sprinting, q.sneaking, q.wallCollision, q.medium));
+                        q.onGround, q.sprinting, q.sneaking, q.wallCollision, q.medium, config.field.distance(q)));
             }
             for (int k = 0; k < 14; k++) {
                 RouteProbe r = search.referenceProbes().get(k);
