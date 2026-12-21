@@ -461,6 +461,7 @@ public final class RouteBench {
             sb.append(yaw == 0.0 ? "" : String.format(Locale.ROOT, "%+.1f", yaw)).append(' ');
         }
         log("CALM " + routes.calmNote());
+        log("STAGES " + routes.stageTimeline());
         log("START " + routes.fastStart());
         if (spec.dumpRows != null) {
             de.legoshi.parkourcalc.core.fastsim.FastWorld[] tl = routes.calmTimeline();
