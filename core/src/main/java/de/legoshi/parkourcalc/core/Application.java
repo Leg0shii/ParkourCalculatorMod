@@ -897,6 +897,7 @@ public final class Application {
         }
         tickProgressiveSimulation();
         if (undoController != null && (runTicks == null || !runTicks.isRunning())
+                && (routeSearch == null || !routeSearch.isRunning())
                 && !dragController.isDragging() && !yawGizmo.isEngaged()) {
             undoController.tick(System.nanoTime());
         }

@@ -199,7 +199,7 @@ public final class AngleSolverWindow implements RenderInterface {
     private static final String ROUTE_ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route again.";
     private static final String ROUTE_TIP = "Searches keys and turns on the real simulation from the last tick to standing on ground inside the End row's constraints, then puts the found ticks in front of End.";
     private static final String ROUTE_NO_GOAL_TIP = "Put X or Z constraints on the End row first.";
-    private static final String ROUTE_STOP_TIP = "Stop the route search.";
+    private static final String ROUTE_STOP_TIP = "Stop the route search and keep the shortest route found so far.";
     private static final String TRIM_RUNNING = "Shortening";
     private static final String TRIM_FOUND = "Path shortened";
     private static final String TRIM_FAILED = "Not shortened";
@@ -1097,7 +1097,8 @@ public final class AngleSolverWindow implements RenderInterface {
         }
         if (phase == RouteSearchController.Phase.RUNNING) {
             int live = routeSearch.improvingTicks();
-            String header = live > 0 ? String.format(Locale.ROOT, "Route found, %d ticks, still improving", live) : ROUTE_RUNNING;
+            String header = routeSearch.calmingAfterStop() ? "Calming turns"
+                    : live > 0 ? String.format(Locale.ROOT, "Route found, %d ticks, still improving", live) : ROUTE_RUNNING;
             beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
             drawPanelHeader(header, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
             ThemeManager.pushTextColor(ThemeManager.textMutedColor());
@@ -1123,7 +1124,8 @@ public final class AngleSolverWindow implements RenderInterface {
     private void renderTrimPanel(ImGuiIO io, RouteSearchController.Phase phase, String clock, float pad, float scale) {
         String ticks = String.format(Locale.ROOT, "%d → %d ticks", routeSearch.trimFrom(), routeSearch.trimTicks());
         if (phase == RouteSearchController.Phase.RUNNING) {
-            String header = routeSearch.improvingTicks() > 0 ? "Path shortened, still improving" : TRIM_RUNNING;
+            String header = routeSearch.calmingAfterStop() ? "Calming turns"
+                    : routeSearch.improvingTicks() > 0 ? "Path shortened, still improving" : TRIM_RUNNING;
             beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
             drawPanelHeader(header, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
             ThemeManager.pushTextColor(ThemeManager.textMutedColor());

@@ -62,7 +62,8 @@ public final class RouteSearchController {
     private static final double HINT_SPAN = 16.0;
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
-    private static final long TRIM_NANOS = 30_000_000_000L;
+    private static final long TRIM_NANOS = 40_000_000_000L;
+    private static final long IMPROVE_AFTER_WAVE_NANOS = 25_000_000_000L;
     private static final long TRIM_STAGE_NANOS = 10_000_000_000L;
     private static final long TRIM_STALL_NANOS = 4_000_000_000L;
     private static final double TRIM_REACH = 0.1;
@@ -137,6 +138,7 @@ public final class RouteSearchController {
     private volatile int offeredTicks;
     private volatile int liveTicks;
     private volatile int offerCeiling = Integer.MAX_VALUE;
+    private volatile boolean userStopped;
     private volatile String lastGuideNote = "";
     private long firstInsertNanos;
     private float trimEndYaw;
@@ -441,6 +443,7 @@ public final class RouteSearchController {
         trimStarted = System.nanoTime();
         searchStartedNanos = trimStarted;
         resetOffers();
+        userStopped = false;
         offerCeiling = trimFrom;
         firstFoundNanos = 0L;
         synchronized (stages) {
@@ -524,7 +527,7 @@ public final class RouteSearchController {
         }
         if (!changed) publishTrim();
         if (worker != null && worker.isAlive()) return;
-        if (!portfolioStopped && inputData.rowSignatureHash() == rowsSignature) publishTrim();
+        if ((!portfolioStopped || userStopped) && inputData.rowSignatureHash() == rowsSignature) publishTrim();
         compressor = null;
         shortener = null;
         if (liveTicks > 0) {
@@ -637,6 +640,7 @@ public final class RouteSearchController {
         firstFoundNanos = 0L;
         insertedAt = -1;
         resetOffers();
+        userStopped = false;
         offerCeiling = Integer.MAX_VALUE;
         ensureSimulated.run();
         int e = endIndex();
@@ -675,6 +679,7 @@ public final class RouteSearchController {
     }
 
     public void cancel() {
+        userStopped = true;
         stopPortfolio();
         if (phase == Phase.RUNNING && mode == Mode.ROUTE && search != null) search.cancel();
         RouteShortener sh = shortener;
@@ -879,11 +884,11 @@ public final class RouteSearchController {
                 wave = null;
             }
         }
-        if (!portfolioStopped) offer(template, best);
+        if (!portfolioStopped || userStopped) offer(template, best, false);
         return best;
     }
 
-    private void offer(InputRow template, List<InputRow> rows) {
+    private void offer(InputRow template, List<InputRow> rows, boolean quick) {
         int floor = offeredTicks;
         if (rows == null || rows.isEmpty() || (floor > 0 && rows.size() >= floor) || rows.size() >= offerCeiling) return;
         List<InputRow> calm = null;
@@ -892,13 +897,13 @@ public final class RouteSearchController {
             calming = calmer;
             long calmStart = System.nanoTime();
             try {
-                calm = portfolioStopped ? null : calmer.calm(rows);
+                calm = portfolioStopped && !userStopped ? null : calmer.calm(rows, quick || userStopped);
             } finally {
                 calming = null;
             }
             calmNote = String.format(Locale.ROOT, "calm %.1fs: ", (System.nanoTime() - calmStart) / 1e9) + calmer.calmNote
                     + (calm == null ? "" : " size=" + calm.size() + "/" + rows.size());
-            stage("calm", calmStart, rows.size(), size(calm));
+            stage(quick || userStopped ? "quick calm" : "calm", calmStart, rows.size(), size(calm));
         } catch (Throwable t) {
             calmNote = "calm threw " + t;
         }
@@ -934,7 +939,7 @@ public final class RouteSearchController {
 
     private void publishRoute() {
         Candidate c = takePending();
-        if (c == null || portfolioStopped) return;
+        if (c == null || (portfolioStopped && !userStopped)) return;
         if (liveTicks > 0 && c.plain.size() >= liveTicks) return;
         if (inputData.rowSignatureHash() != rowsSignature) return;
         List<InputRow> rows = verified(c);
@@ -969,7 +974,7 @@ public final class RouteSearchController {
 
     private void publishTrim() {
         Candidate c = takePending();
-        if (c == null || portfolioStopped) return;
+        if (c == null || (portfolioStopped && !userStopped)) return;
         int current = liveTicks > 0 ? liveTicks : trimFrom;
         if (c.plain.size() >= current) return;
         if (inputData.rowSignatureHash() != rowsSignature) return;
@@ -980,6 +985,10 @@ public final class RouteSearchController {
         if (firstInsertNanos == 0L) firstInsertNanos = tr;
         stage(current == trimFrom ? "insert" : "replace", tr, current, rows.size());
         rowsSignature = inputData.rowSignatureHash();
+    }
+
+    public boolean calmingAfterStop() {
+        return phase == Phase.RUNNING && userStopped && calming != null;
     }
 
     public int improvingTicks() {
@@ -1041,9 +1050,12 @@ public final class RouteSearchController {
             }
             if (portfolioStopped || current.status() != RouteSearch.Status.FOUND) {
                 calmNote = "calm skipped: stopped=" + portfolioStopped + " status=" + current.status();
+                if (userStopped && current.status() == RouteSearch.Status.FOUND) offer(template, current.rows(), true);
                 return;
             }
+            offer(template, current.rows(), true);
             List<InputRow> best = improve(template, current.rows(), waveBudget(portfolio, started));
+            capEnd = Math.max(capEnd, System.nanoTime() + IMPROVE_AFTER_WAVE_NANOS);
             if (portfolio) {
                 for (; next < PORTFOLIO.length && !portfolioStopped && System.nanoTime() < capEnd; next++) {
                     int floor = bound(best.size());
@@ -1118,7 +1130,7 @@ public final class RouteSearchController {
         try {
             long left = deadline - System.nanoTime();
             if (!portfolioStopped && left > 0) {
-                List<InputRow> r = improve(template, best, Math.min(TRIM_STAGE_NANOS, left));
+                List<InputRow> r = improve(template, best, Math.min(WAVE_NANOS, left));
                 if (r.size() < best.size()) best = r;
             }
             left = deadline - System.nanoTime();

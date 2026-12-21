@@ -308,6 +308,7 @@ public final class RouteBench {
         lastImprove = searchStart;
         bestEver = Double.POSITIVE_INFINITY;
         earlyTicks = 0;
+        timedOut = false;
         tracedDepth = -1;
         if (spec.shorten != null && spec.shorten.length == 2) {
             routes.shorten(spec.shorten[0], spec.shorten[1]);
@@ -362,7 +363,8 @@ public final class RouteBench {
                 log(String.format(Locale.ROOT, "EARLY t=%.1fs firstInsert=%.1fs ticks=%d largestTurn=%.2f summedTurn=%.2f", elapsed,
                         routes.firstInsertSeconds(), early, largest, sum));
             }
-            if (elapsed > spec.timeoutSec) {
+            if (elapsed > spec.timeoutSec && !timedOut) {
+                timedOut = true;
                 routes.cancel();
             }
             RouteSearch live = routes.lastSearch();
@@ -458,6 +460,7 @@ public final class RouteBench {
     }
 
     private int earlyTicks;
+    private boolean timedOut;
 
     private void insertedStats() {
         int at = routes.insertedAt();
