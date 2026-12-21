@@ -11,6 +11,7 @@ public final class WaveYaw {
         public double before;
         public double after;
         public int swaps;
+        public int idle;
     }
 
     private static final long RELAX_NANOS = 1_500_000_000L;
@@ -19,6 +20,7 @@ public final class WaveYaw {
     private static final int FORMS = 3;
 
     private final FastWorld world;
+    private final FastWorld[] worlds;
     private final FastPlayer start;
     private final WaveSearch.Goal goal;
     private final int[] keys;
@@ -29,8 +31,9 @@ public final class WaveYaw {
     private final int[] swappedKeys;
     private final double[] swappedYaw;
 
-    private WaveYaw(FastWorld world, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal) {
+    private WaveYaw(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal) {
         this.world = world;
+        this.worlds = worlds;
         this.start = start;
         this.goal = goal;
         this.keys = keys;
@@ -43,7 +46,19 @@ public final class WaveYaw {
     }
 
     public static Result smooth(FastWorld world, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal) {
-        return new WaveYaw(world, start, keys.clone(), yaws.clone(), goal).run();
+        return smooth(world, null, start, keys, yaws, goal);
+    }
+
+    public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
+                                WaveSearch.Goal goal) {
+        return new WaveYaw(world, worlds, start, keys.clone(), yaws.clone(), goal).run();
+    }
+
+    private static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
+        if (worlds == null) {
+            return world;
+        }
+        return worlds[Math.min(tick, worlds.length - 1)];
     }
 
     public static double travel(float startYaw, float[] yaws) {
@@ -57,22 +72,68 @@ public final class WaveYaw {
     }
 
     public static boolean replay(FastWorld world, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal) {
+        return replay(world, null, start, keys, yaws, goal);
+    }
+
+    public static boolean replay(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
+                                 WaveSearch.Goal goal) {
         FastPlayer p = start.copy();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
             p.yaw = yaws[i];
+            movement.world(at(world, worlds, i));
             movement.tick(p, keys[i]);
         }
         return goal.reached(p);
     }
 
+    public static int dropIdleJumps(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
+        int n = keys.length;
+        double[] path = new double[n * 3];
+        FastPlayer p = start.copy();
+        Movement189 movement = new Movement189(world);
+        FastPlayer[] before = new FastPlayer[n];
+        for (int i = 0; i < n; i++) {
+            before[i] = p.copy();
+            p.yaw = yaws[i];
+            movement.world(at(world, worlds, i));
+            movement.tick(p, keys[i]);
+            path[i * 3] = p.posX;
+            path[i * 3 + 1] = p.posY;
+            path[i * 3 + 2] = p.posZ;
+        }
+        boolean grounded = p.onGround;
+        int dropped = 0;
+        for (int i = n - 1; i >= 0; i--) {
+            if ((keys[i] & FastMovement.JUMP) == 0) {
+                continue;
+            }
+            keys[i] &= ~FastMovement.JUMP;
+            p.copyFrom(before[i]);
+            boolean same = true;
+            for (int t = i; t < n && same; t++) {
+                p.yaw = yaws[t];
+                movement.world(at(world, worlds, t));
+                movement.tick(p, keys[t]);
+                same = p.posX == path[t * 3] && p.posY == path[t * 3 + 1] && p.posZ == path[t * 3 + 2];
+            }
+            if (same && p.onGround == grounded) {
+                dropped++;
+            } else {
+                keys[i] |= FastMovement.JUMP;
+            }
+        }
+        return dropped;
+    }
+
     private Result run() {
         Result result = new Result();
+        result.idle = dropIdleJumps(world, worlds, start, keys, yaws);
         result.keys = keys.clone();
         result.yaws = yaws.clone();
         result.before = travel(start.yaw, yaws);
         result.after = result.before;
-        result.reached = replay(world, start, keys, yaws, goal);
+        result.reached = replay(world, worlds, start, keys, yaws, goal);
         if (!result.reached || n == 0) return result;
         classify();
         int[] forced = new int[n];
@@ -81,10 +142,10 @@ public final class WaveYaw {
         int[] outKeys = new int[n];
         float[] outYaws = new float[n];
         build(choice, outKeys, outYaws, n);
-        if (!replay(world, start, outKeys, outYaws, goal)) {
+        if (!replay(world, worlds, start, outKeys, outYaws, goal)) {
             careful(forced, outKeys, outYaws);
         }
-        if (!replay(world, start, outKeys, outYaws, goal) || travel(start.yaw, outYaws) >= result.before) {
+        if (!replay(world, worlds, start, outKeys, outYaws, goal) || travel(start.yaw, outYaws) >= result.before) {
             System.arraycopy(keys, 0, outKeys, 0, n);
             System.arraycopy(yaws, 0, outYaws, 0, n);
         }
@@ -152,6 +213,7 @@ public final class WaveYaw {
         p.copyFrom(start);
         for (int i = 0; i < n; i++) {
             p.yaw = y[i];
+            movement.world(at(world, worlds, i));
             movement.tick(p, k[i]);
         }
         return goal.reached(p);
@@ -183,6 +245,7 @@ public final class WaveYaw {
         for (int i = 0; i < n; i++) {
             int k = keys[i];
             p.yaw = yaws[i];
+            movement.world(at(world, worlds, i));
             movement.tick(p, k);
             boolean forward = (k & FastMovement.W) != 0;
             boolean back = (k & FastMovement.S) != 0;
@@ -272,13 +335,13 @@ public final class WaveYaw {
             double prev = i == 0 ? start.yaw : outYaws[i - 1];
             if (free[i]) {
                 outYaws[i] = (float) prev;
-                if (!replay(world, start, outKeys, outYaws, goal)) outYaws[i] = yaws[i];
+                if (!replay(world, worlds, start, outKeys, outYaws, goal)) outYaws[i] = yaws[i];
                 continue;
             }
             if (choice[i] == 1) {
                 outKeys[i] = swappedKeys[i];
                 outYaws[i] = (float) (prev + wrap(swappedYaw[i] - prev));
-                if (replay(world, start, outKeys, outYaws, goal)) {
+                if (replay(world, worlds, start, outKeys, outYaws, goal)) {
                     forced[i] = 1;
                     continue;
                 }
@@ -288,7 +351,7 @@ public final class WaveYaw {
             }
             forced[i] = 0;
             outYaws[i] = (float) (prev + wrap(yaws[i] - prev));
-            if (!replay(world, start, outKeys, outYaws, goal)) outYaws[i] = yaws[i];
+            if (!replay(world, worlds, start, outKeys, outYaws, goal)) outYaws[i] = yaws[i];
         }
     }
 

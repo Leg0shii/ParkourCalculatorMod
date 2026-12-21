@@ -135,6 +135,40 @@ final class FastRoute {
         cells = flat;
     }
 
+    FastWorld[] timeline(RouteSearch.Patches patches, int startRow, int rows) {
+        if (overlays.isEmpty()) {
+            return null;
+        }
+        FastWorld[] merged = new FastWorld[lists.size()];
+        FastWorld[] out = new FastWorld[rows + 1];
+        FastWorld last = null;
+        for (int i = 0; i <= rows; i++) {
+            int at = lists.indexOf(patches.at(startRow + i));
+            if (at >= 0) {
+                if (merged[at] == null) {
+                    merged[at] = merge(overlays.get(at));
+                }
+                last = merged[at];
+            } else if (last == null) {
+                last = merge(overlays.get(0));
+            }
+            out[i] = last;
+        }
+        return out;
+    }
+
+    private FastWorld merge(FastWorld overlay) {
+        FastWorld out = world.copy();
+        for (int y = overlay.minY(); y <= overlay.maxY(); y++) {
+            for (int z = overlay.minZ(); z <= overlay.maxZ(); z++) {
+                for (int x = overlay.minX(); x <= overlay.maxX(); x++) {
+                    out.set(x, y, z, overlay.at(x, y, z));
+                }
+            }
+        }
+        return out;
+    }
+
     List<Simulator> workers(int count) {
         List<Simulator> out = new ArrayList<Simulator>();
         for (int i = 0; i < count; i++) {

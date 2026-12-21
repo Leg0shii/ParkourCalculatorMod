@@ -71,6 +71,65 @@ public class WaveYawTest {
         assertTrue(r.after <= r.before);
     }
 
+    @Test
+    public void aSpaceHeldInTheAirIsDroppedAndTheTakeoffStays() {
+        FastWorld world = floor();
+        FastPlayer start = start(world);
+        int n = 30;
+        int[] keys = new int[n];
+        float[] yaws = new float[n];
+        for (int i = 0; i < n; i++) {
+            keys[i] = W | SPRINT | (i >= 5 && i <= 10 ? JUMP : 0);
+        }
+        FastPlayer end = end(world, start, keys, yaws);
+        assertTrue(end.onGround);
+        WaveSearch.Goal goal = near(end, 0.0);
+        WaveYaw.Result r = WaveYaw.smooth(world, start, keys, yaws, goal);
+        assertTrue(r.reached);
+        assertEquals(5, r.idle);
+        assertEquals(W | SPRINT | JUMP, r.keys[5]);
+        for (int i = 6; i <= 10; i++) {
+            assertEquals(W | SPRINT, r.keys[i]);
+        }
+        assertTrue(WaveYaw.replay(world, start, r.keys, r.yaws, goal));
+    }
+
+    @Test
+    public void aBlockThatGoesAwayIsReplayedOnItsOwnTicks() {
+        FastWorld open = floor();
+        FastWorld shut = floor();
+        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+        shut.set(0, 1, 2, stone);
+        shut.set(0, 2, 2, stone);
+        FastWorld[] worlds = new FastWorld[11];
+        for (int i = 0; i < 10; i++) {
+            worlds[i] = shut;
+        }
+        worlds[10] = open;
+        FastPlayer start = start(open);
+        int n = 30;
+        int[] keys = new int[n];
+        float[] yaws = new float[n];
+        for (int i = 0; i < n; i++) {
+            keys[i] = W | SPRINT;
+        }
+        FastPlayer end = start.copy();
+        Movement189 movement = new Movement189(open);
+        for (int i = 0; i < n; i++) {
+            end.yaw = yaws[i];
+            movement.world(worlds[Math.min(i, worlds.length - 1)]);
+            movement.tick(end, keys[i]);
+        }
+        assertTrue(end.posZ > 3.0);
+        assertTrue(end.posZ < end(open, start, keys, yaws).posZ - 0.5);
+        WaveSearch.Goal goal = near(end, 0.0);
+        assertTrue(WaveYaw.replay(open, worlds, start, keys, yaws, goal));
+        assertTrue(!WaveYaw.replay(open, start, keys, yaws, goal));
+        WaveYaw.Result r = WaveYaw.smooth(open, worlds, start, keys, yaws, goal);
+        assertTrue(r.reached);
+        assertTrue(WaveYaw.replay(open, worlds, start, r.keys, r.yaws, goal));
+    }
+
     private static WaveSearch.Goal near(final FastPlayer end, final double tolerance) {
         return new WaveSearch.Goal() {
             @Override

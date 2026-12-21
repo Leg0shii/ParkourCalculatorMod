@@ -106,6 +106,86 @@ public class WaveRouteTest {
         assertTrue(reaches(world, start, goal, guided));
     }
 
+    @Test
+    public void calmDropsSpaceHeldInTheAirAndKeepsTheLength() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        int takeoff = 0;
+        while (!first.get(takeoff).isKeyActive(InputRow.Key.JUMP)) {
+            takeoff++;
+        }
+        List<InputRow> held = new ArrayList<InputRow>();
+        for (int i = 0; i < first.size(); i++) {
+            InputRow row = first.get(i).copy();
+            if (i > takeoff && i <= takeoff + 4) {
+                row.setKeyActive(InputRow.Key.JUMP, true);
+            }
+            held.add(row);
+        }
+        assertTrue(reaches(world, start, goal, held));
+        List<InputRow> calm = new WaveRoute(world, start, goal, null, null).calm(held);
+        assertNotNull(calm);
+        assertEquals(held.size(), calm.size());
+        assertTrue(reaches(world, start, goal, calm));
+        assertTrue(calm.get(takeoff).isKeyActive(InputRow.Key.JUMP));
+        for (int i = takeoff + 1; i <= takeoff + 4; i++) {
+            assertFalse(calm.get(i).isKeyActive(InputRow.Key.JUMP));
+        }
+    }
+
+    @Test
+    public void aWallThatOpensLaterIsWaitedForAndThenPassed() throws Exception {
+        FastWorld open = step();
+        FastWorld shut = step();
+        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+        for (int z = -8; z <= 8; z++) {
+            for (int y = 1; y <= 5; y++) {
+                shut.set(2, y, z, stone);
+            }
+        }
+        int opensAt = 14;
+        FastWorld[] worlds = new FastWorld[opensAt + 1];
+        for (int i = 0; i < opensAt; i++) {
+            worlds[i] = shut;
+        }
+        worlds[opensAt] = open;
+        Checkpoint start = start(open, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> free = route(open, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(free);
+        List<InputRow> timed = route(shut, start, goal).timeline(worlds).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(timed);
+        assertTrue(timed.size() > free.size());
+        assertTrue(reaches(worlds, start, goal, timed));
+        assertFalse(reaches(shut, start, goal, timed));
+        List<InputRow> slow = new ArrayList<InputRow>();
+        for (int i = 0; i < 4; i++) {
+            slow.add(new InputRow());
+        }
+        slow.addAll(timed);
+        assertTrue(reaches(worlds, start, goal, slow));
+        List<InputRow> guided = new WaveRoute(shut, start, goal, null, null).timeline(worlds)
+                .tune(c -> c.layerCap = GUIDED_CAP).guided(slow, 2, BUDGET);
+        assertNotNull(guided);
+        assertTrue(guided.size() < slow.size());
+        assertTrue(reaches(worlds, start, goal, guided));
+    }
+
+    private static boolean reaches(FastWorld[] worlds, Checkpoint start, ConstraintGoal goal, List<InputRow> rows) {
+        Movement189 movement = new Movement189(worlds[0]);
+        FastSimulator sim = new FastSimulator(movement);
+        sim.restoreCheckpoint(start);
+        for (int i = 0; i < rows.size(); i++) {
+            sim.applyInput(rows.get(i));
+            movement.world(worlds[Math.min(i, worlds.length - 1)]);
+            sim.tick();
+        }
+        return goal.reached(RouteProbe.read(sim));
+    }
+
     private static WaveRoute route(FastWorld world, Checkpoint start, ConstraintGoal goal) {
         return new WaveRoute(world, start, goal, null, null).tune(c -> c.layerCap = LAYER_CAP);
     }

@@ -41,6 +41,7 @@ public final class WaveRoute {
     private final DistanceField field;
     private final InputRow template;
     private Consumer<WaveSearch.Config> tuning;
+    private FastWorld[] worlds;
     private volatile WaveSearch search;
     private volatile boolean cancelled;
     private volatile int depth;
@@ -52,6 +53,18 @@ public final class WaveRoute {
         this.goal = goal;
         this.field = field;
         this.template = template;
+    }
+
+    public WaveRoute timeline(FastWorld[] worlds) {
+        this.worlds = worlds;
+        return this;
+    }
+
+    private FastWorld worldAt(int tick) {
+        if (worlds == null) {
+            return world;
+        }
+        return worlds[Math.min(tick, worlds.length - 1)];
     }
 
     public WaveRoute tune(Consumer<WaveSearch.Config> tuning) {
@@ -98,6 +111,7 @@ public final class WaveRoute {
                 }
             };
         }
+        config.worlds = worlds;
         if (tuning != null) {
             tuning.accept(config);
         }
@@ -152,6 +166,7 @@ public final class WaveRoute {
                     depth = layerDepth;
                 }
             };
+            config.worlds = worlds;
             if (tuning != null) {
                 tuning.accept(config);
             }
@@ -174,7 +189,7 @@ public final class WaveRoute {
         if (keys == null) {
             return null;
         }
-        WaveYaw.Result smooth = WaveYaw.smooth(world, origin, keys, yaws, reach());
+        WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach());
         if (smooth.reached) {
             List<InputRow> rows = rows(smooth.keys, smooth.yaws);
             if (rows != null) {
@@ -184,13 +199,70 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
+    public List<InputRow> calm(List<InputRow> rows) {
+        if (cancelled || rows == null || rows.isEmpty()) {
+            return null;
+        }
+        Movement189 movement = new Movement189(world);
+        FastSimulator sim = new FastSimulator(movement);
+        sim.restoreCheckpoint(start);
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            InputRow row = rows.get(i);
+            sim.applyInput(row);
+            keys[i] = pressed(row);
+            yaws[i] = sim.player().yaw;
+            movement.world(worldAt(i));
+            sim.tick();
+        }
+        FastPlayer origin = origin();
+        WaveSearch.Goal reach = reach();
+        if (!WaveYaw.replay(world, worlds, origin, keys, yaws, reach)) {
+            return null;
+        }
+        WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
+        if (!smooth.reached || (smooth.idle == 0 && smooth.after >= smooth.before)) {
+            return null;
+        }
+        return rows(smooth.keys, smooth.yaws);
+    }
+
+    private static int pressed(InputRow row) {
+        int k = 0;
+        if (row.isKeyActive(InputRow.Key.W)) {
+            k |= FastMovement.W;
+        }
+        if (row.isKeyActive(InputRow.Key.S)) {
+            k |= FastMovement.S;
+        }
+        if (row.isKeyActive(InputRow.Key.A)) {
+            k |= FastMovement.A;
+        }
+        if (row.isKeyActive(InputRow.Key.D)) {
+            k |= FastMovement.D;
+        }
+        if (row.isKeyActive(InputRow.Key.JUMP)) {
+            k |= FastMovement.JUMP;
+        }
+        if (row.isKeyActive(InputRow.Key.SNEAK)) {
+            k |= FastMovement.SNEAK;
+        }
+        if (row.isKeyActive(InputRow.Key.SPRINT)) {
+            k |= FastMovement.SPRINT;
+        }
+        return k;
+    }
+
     private double[][] trace(List<InputRow> rows) {
-        FastSimulator sim = new FastSimulator(new Movement189(world));
+        Movement189 tracer = new Movement189(world);
+        FastSimulator sim = new FastSimulator(tracer);
         sim.restoreCheckpoint(start);
         double[][] out = new double[rows.size() + 1][];
         out[0] = new double[]{sim.player().posX, sim.player().posY, sim.player().posZ};
         for (int i = 0; i < rows.size(); i++) {
             sim.applyInput(rows.get(i));
+            tracer.world(worldAt(i));
             sim.tick();
             out[i + 1] = new double[]{sim.player().posX, sim.player().posY, sim.player().posZ};
         }
@@ -204,6 +276,7 @@ public final class WaveRoute {
         out[0] = new double[]{p.posX, p.posY, p.posZ};
         for (int i = 0; i < keys.length; i++) {
             p.yaw = yaws[i];
+            movement.world(worldAt(i));
             movement.tick(p, keys[i]);
             out[i + 1] = new double[]{p.posX, p.posY, p.posZ};
         }
@@ -222,10 +295,13 @@ public final class WaveRoute {
     }
 
     public boolean lands(List<InputRow> rows) {
-        FastSimulator sim = new FastSimulator(new Movement189(world));
+        Movement189 movement = new Movement189(world);
+        FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
+        int tick = 0;
         for (InputRow row : rows) {
             sim.applyInput(row);
+            movement.world(worldAt(tick++));
             sim.tick();
         }
         return goal.reached(RouteProbe.read(sim));
