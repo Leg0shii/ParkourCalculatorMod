@@ -841,8 +841,10 @@ public final class RouteSearchController {
             RouteLander l = new RouteLander(new WaveRoute(base, f.start, g, field, template).timeline(timeline), PROBE_LANDERS);
             lander = l;
             try {
-                long slice = retryNanos / PORTFOLIO.length;
+                long rowEnd = System.nanoTime() + retryNanos;
                 for (int k = 0; k < PORTFOLIO.length && !stopped && foundRows == null; k++) {
+                    long slice = rowEnd - System.nanoTime();
+                    if (slice <= 0L) break;
                     RouteSearchConfig c = memberConfig(config, k);
                     RouteSearch m = new RouteSearch(f.sim, f.start, row, template, g, c, patches);
                     m.setWorkers(f.workers(probeWorkers()));
@@ -868,9 +870,10 @@ public final class RouteSearchController {
                 }
             } finally {
                 RouteSearch last = search;
-                trail.append(String.format(Locale.ROOT, "%s%d(%s, misses %d, tries %d)", trail.length() == 0 ? "" : " ",
-                        row + 1, last == null ? "-" : last.status().name().toLowerCase(Locale.ROOT),
-                        last == null ? 0 : last.nearMisses().size(), l.tries()));
+                trail.append(String.format(Locale.ROOT, "%s%d(%s, depth %d, expanded %d, misses %d, tries %d)",
+                        trail.length() == 0 ? "" : " ", row + 1,
+                        last == null ? "-" : last.status().name().toLowerCase(Locale.ROOT), last == null ? 0 : last.depth(),
+                        last == null ? 0L : last.expanded(), last == null ? 0 : last.nearMisses().size(), l.tries()));
                 if (foundRows == null) note = "no route: " + trail;
                 l.close();
                 lander = null;
@@ -887,7 +890,7 @@ public final class RouteSearchController {
     }
 
     private int probeWorkers() {
-        return Math.max(1, workerCount() / 3);
+        return Math.max(1, workerCount() / 2);
     }
 
     private int mainWorkers() {
