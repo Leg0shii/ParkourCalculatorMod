@@ -446,6 +446,50 @@ public final class DistanceField {
         return out;
     }
 
+    public List<int[]> chain(RouteProbe p) {
+        List<int[]> out = new ArrayList<int[]>();
+        int layer = sx * sz;
+        int s = bestState(p);
+        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+            int c = s / STATES;
+            int x = c % sx;
+            int z = (c / sx) % sz;
+            int y = c / layer;
+            out.add(new int[]{x + x0, y + y0, z + z0, s % STATES, kindAt(x, y, z).ordinal(), supported(x, y, z) ? 1 : 0});
+        }
+        return out;
+    }
+
+    public List<int[]> climbColumns(RouteProbe p) {
+        List<int[]> out = new ArrayList<int[]>();
+        int s = bestState(p);
+        if (s < 0) return out;
+        int layer = sx * sz;
+        int inside = kindAt(s / STATES % sx, s / STATES / layer, s / STATES / sx % sz) == Kind.CLIMB ? s / STATES % layer : -1;
+        int last = inside;
+        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+            int c = s / STATES;
+            int column = c % layer;
+            int x = c % sx;
+            int z = (c / sx) % sz;
+            int y = c / layer;
+            if (kindAt(x, y, z) != Kind.CLIMB) {
+                last = -1;
+                continue;
+            }
+            if (column == last) continue;
+            last = column;
+            if (column == inside) continue;
+            inside = -1;
+            int low = y;
+            int high = y;
+            while (kindAt(x, low - 1, z) == Kind.CLIMB) low--;
+            while (kindAt(x, high + 1, z) == Kind.CLIMB) high++;
+            out.add(new int[]{x + x0, z + z0, low + y0, high + y0 + 1});
+        }
+        return out;
+    }
+
     public double[] waypoint(RouteProbe p) {
         int s = bestState(p);
         if (s < 0) return null;
