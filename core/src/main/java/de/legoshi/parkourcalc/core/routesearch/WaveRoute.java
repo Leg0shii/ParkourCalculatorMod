@@ -38,6 +38,7 @@ public final class WaveRoute {
     private static final double GUIDE_CELL = 1.0 / 16.0;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
+    private static final long QUICK_NANOS = 4_000_000_000L;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
 
     private final FastWorld world;
@@ -240,6 +241,10 @@ public final class WaveRoute {
     public volatile String guideNote = "";
 
     public List<InputRow> calm(List<InputRow> rows) {
+        return calm(rows, false);
+    }
+
+    public List<InputRow> calm(List<InputRow> rows, boolean quick) {
         if (cancelled || rows == null || rows.isEmpty()) {
             calmNote = cancelled ? "cancelled" : "no rows";
             return null;
@@ -285,7 +290,10 @@ public final class WaveRoute {
             TurnTrack.Config config = new TurnTrack.Config();
             config.threads = Math.max(1, threads);
             config.worlds = worlds;
-            config.nanos = TRACK_NANOS;
+            config.nanos = quick ? QUICK_NANOS : TRACK_NANOS;
+            if (quick) {
+                config.passes = 1;
+            }
             tracking = config;
             long began = System.nanoTime();
             try {
@@ -307,7 +315,7 @@ public final class WaveRoute {
                 tracking = null;
             }
         }
-        if (!cancelled) {
+        if (!cancelled && !quick) {
             TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS);
             note.append(String.format(Locale.ROOT, " | solve watch=%.2f to %.2f steps=%d", settled.watchBefore,
                     settled.watchAfter, settled.steps));

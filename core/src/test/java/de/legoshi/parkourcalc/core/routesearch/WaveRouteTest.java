@@ -128,6 +128,10 @@ public class WaveRouteTest {
         assertTrue(reaches(world, start, goal, held));
         List<InputRow> calm = new WaveRoute(world, start, goal, null, null).calm(held);
         assertNotNull(calm);
+        List<InputRow> quick = new WaveRoute(world, start, goal, null, null).calm(held, true);
+        assertNotNull(quick);
+        assertEquals(held.size(), quick.size());
+        assertTrue(reaches(world, start, goal, quick));
         assertEquals(held.size(), calm.size());
         assertTrue(reaches(world, start, goal, calm));
         assertTrue(calm.get(takeoff).isKeyActive(InputRow.Key.JUMP));
