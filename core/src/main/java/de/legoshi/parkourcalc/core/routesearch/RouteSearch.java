@@ -862,6 +862,7 @@ public final class RouteSearch {
     }
 
     private final Map<Integer, NearMiss> nearMisses = new HashMap<Integer, NearMiss>();
+    private final java.util.ArrayDeque<NearMiss> replacedMisses = new java.util.ArrayDeque<NearMiss>();
     private long expandNanos;
     private long accountNanos;
     private long mergeNanos;
@@ -879,6 +880,7 @@ public final class RouteSearch {
         List<NearMiss> out;
         synchronized (nearMisses) {
             out = new ArrayList<NearMiss>(nearMisses.values());
+            out.addAll(replacedMisses);
         }
         Collections.sort(out, (a, b) -> a.distance != b.distance ? Double.compare(a.distance, b.distance) : Integer.compare(a.ticks, b.ticks));
         return out;
@@ -891,6 +893,10 @@ public final class RouteSearch {
             if (old == null && nearMisses.size() >= config.nearMisses) return;
             List<InputRow> rows = rowsTo(from);
             for (int i = 0; i < keys.size(); i++) rows.add(buildRow(keys.get(i), yaws.get(i)));
+            if (old != null) {
+                replacedMisses.addLast(old);
+                if (replacedMisses.size() > config.nearMisses) replacedMisses.removeFirst();
+            }
             nearMisses.put(ticks, new NearMiss(ticks, distance, rows));
         }
     }

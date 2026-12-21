@@ -4,10 +4,10 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -21,7 +21,7 @@ public final class RouteLander {
 
     private final WaveRoute route;
     private final ThreadPoolExecutor pool;
-    private final Map<Integer, Double> tried = new HashMap<Integer, Double>();
+    private final Set<Long> tried = new HashSet<Long>();
     private final AtomicInteger tries = new AtomicInteger();
     private final long began = System.nanoTime();
     private final Object lock = new Object();
@@ -50,12 +50,10 @@ public final class RouteLander {
                 continue;
             }
             synchronized (tried) {
-                int key = source * SOURCE_SPAN + miss.ticks;
-                Double old = tried.get(key);
-                if (old != null && miss.distance >= old) {
+                long key = ((long) (source * SOURCE_SPAN + miss.ticks) << 32) ^ Double.doubleToLongBits(miss.distance);
+                if (!tried.add(key)) {
                     continue;
                 }
-                tried.put(key, miss.distance);
                 pool.execute(new Attempt(miss, sequence++));
             }
         }
