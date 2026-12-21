@@ -441,6 +441,7 @@ public class RouteBenchSuite {
         if (name.equals("pportfolio")) return (p, budget) -> parallelPortfolio(p, budget);
         if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
         if (name.equals("calmrows")) return (p, budget) -> calmRows(p);
+        if (name.equals("pathrows")) return (p, budget) -> pathRows(p);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
 
@@ -537,6 +538,45 @@ public class RouteBenchSuite {
         }
         res.note = sb.toString();
         return res;
+    }
+
+    static Result pathRows(Problem p) throws java.io.IOException {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        res.rows = rows;
+        res.ticks = rows.size();
+        res.found = true;
+        res.valid = p.replays(rows);
+        FastSimulator sim = p.newSim();
+        sim.restoreCheckpoint(p.start);
+        for (int i = 0; i < rows.size(); i++) {
+            InputRow r = rows.get(i);
+            if (p.patches != null) sim.setBlockPatches(p.patches.at(p.startRow + i));
+            sim.applyInput(r);
+            FastPlayer before = sim.player().copy();
+            sim.tick();
+            FastPlayer a = sim.player();
+            int f = (r.isKeyActive(InputRow.Key.W) ? 1 : 0) - (r.isKeyActive(InputRow.Key.S) ? 1 : 0);
+            int st = (r.isKeyActive(InputRow.Key.A) ? 1 : 0) - (r.isKeyActive(InputRow.Key.D) ? 1 : 0);
+            double input = f == 0 && st == 0 ? Double.NaN : wrapDeg(before.yaw - Math.toDegrees(Math.atan2(st, f)));
+            double vx = a.posX - before.posX;
+            double vz = a.posZ - before.posZ;
+            double heading = Math.hypot(vx, vz) < 1e-6 ? Double.NaN : wrapDeg(Math.toDegrees(Math.atan2(-vx, vz)));
+            StringBuilder k = new StringBuilder();
+            for (InputRow.Key key : InputRow.Key.ALL) if (r.isKeyActive(key)) k.append(key == InputRow.Key.SPRINT ? 'R' : key == InputRow.Key.SNEAK ? 'N' : key.name().charAt(0));
+            System.out.println(String.format(java.util.Locale.ROOT,
+                    "PATH %2d %-6s facing=%8.2f wrapped=%7.2f input=%7.2f move=%7.2f speed=%.4f pos=(%.4f %.4f %.4f) g=%b ch=%b med=%d sp=%b",
+                    i, k, before.yaw, wrapDeg(before.yaw), input, heading, Math.hypot(vx, vz), a.posX, a.posY, a.posZ, a.onGround,
+                    a.collidedHorizontally, a.medium, a.sprinting));
+        }
+        return res;
+    }
+
+    static double wrapDeg(double v) {
+        v %= 360.0;
+        if (v >= 180.0) v -= 360.0;
+        if (v < -180.0) v += 360.0;
+        return v;
     }
 
     static double summed(List<InputRow> rows) {
