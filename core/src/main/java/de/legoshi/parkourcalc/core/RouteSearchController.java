@@ -1084,11 +1084,12 @@ public final class RouteSearchController {
         }
         staged = st;
         stagedShare = share;
+        final int count = st.stages();
         final long t0 = System.nanoTime();
         Thread t = new Thread(() -> {
             try {
                 List<InputRow> rows = st.run(PORTFOLIO_TOTAL_NANOS);
-                stagedNote = String.format(Locale.ROOT, "%d stages, %s, %s in %.1fs", st.stages(), st.note(),
+                stagedNote = String.format(Locale.ROOT, "%d stages, %s, %s in %.1fs", count, st.note(),
                         rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9);
                 if (rows != null && staged == st) stagedRows = rows;
             } catch (Throwable e) {
