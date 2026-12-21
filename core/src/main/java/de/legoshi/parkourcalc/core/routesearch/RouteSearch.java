@@ -526,8 +526,12 @@ public final class RouteSearch {
             return out;
         }
         if (found == null) return Collections.emptyList();
+        return rowsTo(found);
+    }
+
+    private List<InputRow> rowsTo(Node end) {
         List<Node> chain = new ArrayList<Node>();
-        for (Node n = found; n.parent != null; n = n.parent) {
+        for (Node n = end; n.parent != null; n = n.parent) {
             chain.add(n);
         }
         Collections.reverse(chain);
@@ -841,10 +845,12 @@ public final class RouteSearch {
     public static final class NearMiss {
         public final int ticks;
         public final double distance;
+        public final List<InputRow> rows;
 
-        NearMiss(int ticks, double distance) {
+        NearMiss(int ticks, double distance, List<InputRow> rows) {
             this.ticks = ticks;
             this.distance = distance;
+            this.rows = rows;
         }
     }
 
@@ -856,7 +862,13 @@ public final class RouteSearch {
         }
     }
 
-    private void recordNearMiss(int ticks, double distance) {
+    private void recordNearMiss(int ticks, double distance, Node at, List<Set<Key>> keys, List<Float> yaws, int offset) {
+        List<InputRow> rows = null;
+        if (at != null && offset >= 0 && offset < keys.size()) {
+            rows = rowsTo(at);
+            for (int i = 0; i <= offset; i++) rows.add(buildRow(keys.get(i), yaws.get(i)));
+            if (rows.size() != ticks) rows = null;
+        }
         synchronized (nearMisses) {
             for (NearMiss m : nearMisses) {
                 if (m.ticks <= ticks && m.distance <= distance + 1.0e-9) return;
@@ -865,7 +877,7 @@ public final class RouteSearch {
                 NearMiss m = it.next();
                 if (m.ticks >= ticks && m.distance >= distance - 1.0e-9) it.remove();
             }
-            nearMisses.add(new NearMiss(ticks, distance));
+            nearMisses.add(new NearMiss(ticks, distance, rows));
             Collections.sort(nearMisses, (a, b) -> a.distance != b.distance ? Double.compare(a.distance, b.distance) : Integer.compare(a.ticks, b.ticks));
             while (nearMisses.size() > config.nearMisses) nearMisses.remove(nearMisses.size() - 1);
         }
@@ -876,6 +888,10 @@ public final class RouteSearch {
         final InputRow scratch = new InputRow();
         long ticks;
         private Expansion out;
+        private Node current;
+        private int currentLength;
+        private final List<Set<Key>> stepKeys = new ArrayList<Set<Key>>();
+        private final List<Float> stepYaws = new ArrayList<Float>();
 
         Expander(Simulator sim) {
             this.sim = sim;
@@ -886,6 +902,8 @@ public final class RouteSearch {
         }
 
         Expansion expand(Node n) {
+            current = n;
+            currentLength = chainLength(n);
             out = new Expansion();
             long before = ticks;
             Checkpoint cp = n.checkpoint;
@@ -1167,6 +1185,15 @@ public final class RouteSearch {
                 ticks++;
                 return;
             }
+            int offset = current == null ? -1 : row - startRow - currentLength;
+            if (offset >= 0) {
+                while (stepKeys.size() <= offset) {
+                    stepKeys.add(null);
+                    stepYaws.add(0f);
+                }
+                stepKeys.set(offset, keys);
+                stepYaws.set(offset, yawDelta);
+            }
             double y0 = RouteProbe.read(sim).position.y;
             sim.tick();
             ticks++;
@@ -1176,7 +1203,7 @@ public final class RouteSearch {
                 double gx = gap(after.position.x, box.min.x, box.max.x);
                 double gz = gap(after.position.z, box.min.z, box.max.z);
                 double d = Math.sqrt(gx * gx + gz * gz);
-                if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d);
+                if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, current, stepKeys, stepYaws, offset);
             }
         }
 

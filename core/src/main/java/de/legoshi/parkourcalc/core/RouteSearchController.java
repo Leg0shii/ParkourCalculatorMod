@@ -158,6 +158,8 @@ public final class RouteSearchController {
     private volatile boolean deadlineHit;
     private long airFirstNanos = 5_000_000_000L;
     private long retryNanos = 8_000_000_000L;
+    private long retryTotalNanos = 24_000_000_000L;
+    private long retryStarted;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
                                  MinecraftAccess mc, IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated,
@@ -786,7 +788,12 @@ public final class RouteSearchController {
         boolean endCapped = retries == null && findDeadline != Long.MAX_VALUE;
         if (retries == null) {
             retries = retryOrder();
+            retryStarted = System.nanoTime();
             if (endCapped) retries.add(endAt);
+        }
+        if (System.nanoTime() - retryStarted > retryTotalNanos && retries.contains(endAt)) {
+            retries.clear();
+            retries.add(endAt);
         }
         while (!retries.isEmpty()) {
             int row = retries.remove(0);

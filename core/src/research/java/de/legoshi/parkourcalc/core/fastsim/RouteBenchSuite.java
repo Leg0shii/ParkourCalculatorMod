@@ -795,7 +795,22 @@ public class RouteBenchSuite {
         RouteSearch.Status st = run(s, end);
         if (c.nearMisses > 0) {
             StringBuilder sb = new StringBuilder("misses:");
-            for (RouteSearch.NearMiss m : s.nearMisses()) sb.append(String.format(Locale.ROOT, " %dt/%.4f", m.ticks, m.distance));
+            for (RouteSearch.NearMiss m : s.nearMisses()) {
+                sb.append(String.format(Locale.ROOT, " %dt/%.4f", m.ticks, m.distance));
+                if (Boolean.getBoolean("pkc.suite.repair") && m.rows != null) {
+                    de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                            p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+                    long t1 = System.nanoTime();
+                    List<InputRow> fixed = null;
+                    try {
+                        fixed = w.repair(m.rows, (long) (Double.parseDouble(System.getProperty("pkc.suite.repairSec", "4")) * 1e9));
+                    } catch (Throwable e) {
+                        sb.append("(err ").append(e).append(')');
+                    }
+                    sb.append(String.format(Locale.ROOT, "->%s%s(%.1fs)", fixed == null ? "none" : String.valueOf(fixed.size()),
+                            fixed != null && p.replays(fixed) ? "ok" : "", (System.nanoTime() - t1) / 1e9));
+                }
+            }
             r.note = sb + " ";
         }
         if (st == RouteSearch.Status.EXHAUSTED && archive) {
