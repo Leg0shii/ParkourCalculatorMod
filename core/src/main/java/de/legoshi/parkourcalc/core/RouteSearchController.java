@@ -117,6 +117,7 @@ public final class RouteSearchController {
     private volatile int stagedShare;
     private boolean stagedEnabled = !"false".equals(System.getProperty("pkc.route.staged"));
     private boolean probeEarly = Boolean.getBoolean("pkc.route.probeEarly");
+    private int depthBand = Integer.getInteger("pkc.route.depthBand", 60);
     private boolean probeFirstPass = Boolean.getBoolean("pkc.route.probeFirstPass");
     private long wideStart;
     private final List<RouteSearch> activeMembers = new ArrayList<RouteSearch>();
@@ -1353,10 +1354,15 @@ public final class RouteSearchController {
     }
 
     private void runSliced(RouteSearch m, long nanos, RouteSearch partner) {
+        runSliced(m, nanos, partner, Integer.MAX_VALUE);
+    }
+
+    private void runSliced(RouteSearch m, long nanos, RouteSearch partner, int bandEnd) {
         long end = System.nanoTime() + nanos;
         while (true) {
             long left = end - System.nanoTime();
             if (left <= 0L) break;
+            if (m.depth() >= bandEnd) break;
             m.run(Math.min(LANDER_SLICE_NANOS, left));
             RouteLander l = lander;
             if (l != null) l.offer(shorterMisses(m.nearMisses()));
@@ -1955,52 +1961,68 @@ public final class RouteSearchController {
                 Runtime rt = Runtime.getRuntime();
                 long heapMb = (rt.totalMemory() - rt.freeMemory()) >> 20;
                 RouteSearch narrow = narrowRacer(config, index, template, g, patches);
-                if (narrow == null) {
-                    runSliced(s, Math.min(slice, untilDeadline()));
+                if (depthBand > 0) {
+                    BandOutcome b = runBanded(s, narrow, config, index, template, g, patches, slice, seed == null);
+                    if (b.found != null) {
+                        current = b.found;
+                        search = b.found;
+                        winner = b.member;
+                    }
+                    next = b.found != null ? b.member + 1 : PORTFOLIO.length;
+                    List<Simulator> sample = fast.workers(1);
+                    p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB | bands %s",
+                            s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),
+                            sample.isEmpty() ? "-" : sample.get(0).getClass().getSimpleName(), fast.sim.getClass().getSimpleName(),
+                            heapMb, rt.maxMemory() >> 20, b.trail);
+                    markFound(current);
                 } else {
-                    RouteSearch won = race(s, narrow, Math.min(slice, untilDeadline()));
-                    if (won == narrow) {
-                        if (s.status() == RouteSearch.Status.RUNNING) {
-                            s.cancel();
-                            s.run(1_000_000L);
+                    if (narrow == null) {
+                        runSliced(s, Math.min(slice, untilDeadline()));
+                    } else {
+                        RouteSearch won = race(s, narrow, Math.min(slice, untilDeadline()));
+                        if (won == narrow) {
+                            if (s.status() == RouteSearch.Status.RUNNING) {
+                                s.cancel();
+                                s.run(1_000_000L);
+                            }
+                            current = narrow;
+                            search = narrow;
                         }
-                        current = narrow;
-                        search = narrow;
                     }
-                }
-                List<Simulator> sample = fast.workers(1);
-                p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB",
-                        s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),
-                        sample.isEmpty() ? "-" : sample.get(0).getClass().getSimpleName(), fast.sim.getClass().getSimpleName(),
-                        heapMb, rt.maxMemory() >> 20);
-                markFound(current);
-                stage(current == s ? "p0" : "p0 narrow " + NARROW_BEAM, t0, 0,
-                        current.status() == RouteSearch.Status.FOUND ? current.rows().size() : 0);
-                while (current.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped
-                        && untilDeadline() > 0 && landed() == null && !switchReady()) {
-                    int k = next++;
-                    if (!probing && fastModel && probe == null && retryRow < 0 && seed == null && !retryRange().isEmpty()) {
-                        probing = true;
-                        startProbe();
-                    }
-                    RouteSearch m = member(config, k, MAX_TICKS, index, template, g, patches);
-                    long tk = System.nanoTime();
-                    runSliced(m, Math.min(slice, untilDeadline()));
-                    markFound(m);
-                    stage("p" + k, tk, 0, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
-                    settleMember(m);
-                    if (m.status() == RouteSearch.Status.FOUND) {
-                        if (s.status() == RouteSearch.Status.RUNNING) {
-                            s.cancel();
-                            s.run(1_000_000L);
+                    List<Simulator> sample = fast.workers(1);
+                    p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB",
+                            s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),
+                            sample.isEmpty() ? "-" : sample.get(0).getClass().getSimpleName(), fast.sim.getClass().getSimpleName(),
+                            heapMb, rt.maxMemory() >> 20);
+                    markFound(current);
+                    stage(current == s ? "p0" : "p0 narrow " + NARROW_BEAM, t0, 0,
+                            current.status() == RouteSearch.Status.FOUND ? current.rows().size() : 0);
+                    while (current.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped
+                            && untilDeadline() > 0 && landed() == null && !switchReady()) {
+                        int k = next++;
+                        if (!probing && fastModel && probe == null && retryRow < 0 && seed == null && !retryRange().isEmpty()) {
+                            probing = true;
+                            startProbe();
                         }
-                        current = m;
-                        search = m;
-                        winner = k;
-                        break;
+                        RouteSearch m = member(config, k, MAX_TICKS, index, template, g, patches);
+                        long tk = System.nanoTime();
+                        runSliced(m, Math.min(slice, untilDeadline()));
+                        markFound(m);
+                        stage("p" + k, tk, 0, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
+                        settleMember(m);
+                        if (m.status() == RouteSearch.Status.FOUND) {
+                            if (s.status() == RouteSearch.Status.RUNNING) {
+                                s.cancel();
+                                s.run(1_000_000L);
+                            }
+                            current = m;
+                            search = m;
+                            winner = k;
+                            break;
+                        }
+                        portfolioExpanded += m.expanded();
+                        portfolioNanos += m.elapsedNanos();
                     }
-                    portfolioExpanded += m.expanded();
-                    portfolioNanos += m.elapsedNanos();
                 }
                 if (current.status() != RouteSearch.Status.FOUND && landed() == null) {
                     current = s;
@@ -2076,6 +2098,83 @@ public final class RouteSearchController {
         } finally {
             closeLander();
         }
+    }
+
+    private static final class BandOutcome {
+        RouteSearch found;
+        int member;
+        String trail = "";
+    }
+
+    private BandOutcome runBanded(final RouteSearch s, final RouteSearch narrow, final RouteSearchConfig config, final int index,
+                                  final InputRow template, final ConstraintGoal g, final RouteSearch.Patches patches, long slice,
+                                  final boolean mayProbe) {
+        final List<java.util.function.Supplier<RouteSearch>> makers = new ArrayList<java.util.function.Supplier<RouteSearch>>();
+        final List<Integer> members = new ArrayList<Integer>();
+        final List<String> names = new ArrayList<String>();
+        makers.add(() -> s);
+        members.add(0);
+        names.add("p0");
+        if (narrow != null) {
+            narrow.setWorkers(fast.workers(mainWorkers()));
+            makers.add(() -> narrow);
+            members.add(0);
+            names.add("p0 narrow " + NARROW_BEAM);
+        }
+        for (int k = 1; k < PORTFOLIO.length; k++) {
+            final int kk = k;
+            makers.add(() -> {
+                if (portfolioStopped) return null;
+                if (mayProbe && !probing && fastModel && probe == null && retryRow < 0 && !retryRange().isEmpty()) {
+                    probing = true;
+                    startProbe();
+                }
+                RouteSearch m = member(config, kk, MAX_TICKS, index, template, g, patches);
+                portfolioMember = null;
+                return m;
+            });
+            members.add(k);
+            names.add("p" + k);
+        }
+        DepthBands.Result r = DepthBands.run(makers, depthBand, MAX_TICKS, slice, this::untilDeadline, new DepthBands.Runner() {
+            @Override
+            public void run(RouteSearch m, long nanos, int bandEnd) {
+                if (m != s) portfolioMember = m;
+                try {
+                    runSliced(m, nanos, null, bandEnd);
+                } finally {
+                    portfolioMember = null;
+                }
+            }
+
+            @Override
+            public boolean stop() {
+                return portfolioStopped || landed() != null || switchReady();
+            }
+
+            @Override
+            public void band(int bandEnd, long startedNanos, String depths) {
+                stage("band " + bandEnd + " [" + depths + "]", startedNanos, 0, 0);
+            }
+        });
+        BandOutcome out = new BandOutcome();
+        out.trail = r.trail.toString();
+        if (r.found != null) {
+            out.found = r.found;
+            out.member = members.get(r.lane);
+            stage(names.get(r.lane), searchStartedNanos, 0, r.found.rows().size());
+        }
+        for (RouteSearch m : r.lanes) {
+            if (m == null || m == s || m == r.found) continue;
+            settleMember(m);
+            portfolioExpanded += m.expanded();
+            portfolioNanos += m.elapsedNanos();
+        }
+        if (r.found != null && r.found != s && s.status() == RouteSearch.Status.RUNNING) {
+            s.cancel();
+            s.run(1_000_000L);
+        }
+        return out;
     }
 
     private RouteSearch member(RouteSearchConfig config, int k, int maxTicks, int index, InputRow template, ConstraintGoal g,
@@ -2181,7 +2280,11 @@ public final class RouteSearchController {
         return picked == null ? rows : picked;
     }
 
-    private static RouteSearchConfig memberConfig(RouteSearchConfig base, int member) {
+    public static int portfolioSize() {
+        return PORTFOLIO.length;
+    }
+
+    public static RouteSearchConfig memberConfig(RouteSearchConfig base, int member) {
         RouteSearchConfig c = new RouteSearchConfig();
         c.maxTicks = base.maxTicks;
         c.beamWidth = base.beamWidth;
