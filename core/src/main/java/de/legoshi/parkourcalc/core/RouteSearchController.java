@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
@@ -78,6 +79,7 @@ public final class RouteSearchController {
     private final IntConsumer onUserChange;
 
     private int endRowId = -1;
+    private boolean startsInAir;
     private Phase phase = Phase.IDLE;
     private int foundTicks;
     private volatile RouteSearch search;
@@ -194,6 +196,14 @@ public final class RouteSearchController {
 
     public boolean isRunning() {
         return phase == Phase.RUNNING;
+    }
+
+    public boolean startsInAir() {
+        return mode == Mode.ROUTE && startsInAir;
+    }
+
+    public int startTick() {
+        return searchEnd + 1;
     }
 
     public String failure() {
@@ -650,7 +660,12 @@ public final class RouteSearchController {
             return;
         }
         ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
-        Vec3dCore startPos = startPosition(cp);
+        RouteProbe from = mc.runOnServerThread(() -> {
+            simulator.restoreCheckpoint(cp);
+            return RouteProbe.read(simulator);
+        });
+        Vec3dCore startPos = from.position;
+        startsInAir = !from.onGround && from.medium == Medium.NONE;
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
         long fieldStart = System.nanoTime();
         field = DistanceField.build(worldGrid(), startPos, goal.region(), FIELD_MARGIN, FIELD_BELOW,
@@ -1338,7 +1353,10 @@ public final class RouteSearchController {
                     ? "Stopped: the TAS changed" : "Stopped");
             return;
         }
-        fail(String.format(Locale.ROOT, "No route found within %d ticks", MAX_TICKS));
+        fail(startsInAir
+                ? String.format(Locale.ROOT, "No route found. The search starts in the air at tick %d, check the row before it",
+                        searchEnd + 1)
+                : String.format(Locale.ROOT, "No route found within %d ticks", MAX_TICKS));
     }
 
     private String verify(List<InputRow> rows) {

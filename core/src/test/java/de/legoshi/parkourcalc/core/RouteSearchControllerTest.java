@@ -72,6 +72,32 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void aStartOnTheGroundIsNotInTheAir() {
+        Rig rig = new Rig(1);
+        rig.controller.addEnd();
+        rig.state.tickConstraints(rig.controller.endIndex()).getConstraints()
+                .add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 25.0));
+        rig.controller.search();
+        assertFalse(rig.controller.startsInAir());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
+    }
+
+    @Test
+    public void aStartAboveTheGroundIsReportedAsInTheAir() {
+        Rig rig = new Rig(1);
+        rig.sim.setStartPosition(new Vec3dCore(0.5, 3.0, 0.5));
+        rig.controller.addEnd();
+        rig.state.tickConstraints(rig.controller.endIndex()).getConstraints()
+                .add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 25.0));
+        rig.controller.search();
+        assertTrue(rig.controller.startsInAir());
+        assertEquals(rig.controller.endIndex() + 1, rig.controller.startTick());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
+    }
+
+    @Test
     public void deletingTheEndRowEndsTheSession() {
         Rig rig = new Rig(1);
         rig.controller.addEnd();

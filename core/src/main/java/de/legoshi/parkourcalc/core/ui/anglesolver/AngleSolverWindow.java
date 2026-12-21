@@ -1104,6 +1104,11 @@ public final class AngleSolverWindow implements RenderInterface {
             ThemeManager.pushTextColor(ThemeManager.textMutedColor());
             ImGui.text(String.format(Locale.ROOT, "Tick %d · %,d states", routeSearch.depth(), routeSearch.expanded()));
             ThemeManager.popTextColor();
+            if (live <= 0 && routeSearch.startsInAir()) {
+                ThemeManager.pushTextColor(ThemeManager.warningColor());
+                ImGui.text(String.format(Locale.ROOT, "Starts in the air at tick %d", routeSearch.startTick()));
+                ThemeManager.popTextColor();
+            }
         } else if (phase == RouteSearchController.Phase.FOUND) {
             beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), 3, pad);
             drawPanelHeader(ROUTE_FOUND, ThemeManager.okColor(), Float.NaN, 0f, false, clock, null, pad, scale);
