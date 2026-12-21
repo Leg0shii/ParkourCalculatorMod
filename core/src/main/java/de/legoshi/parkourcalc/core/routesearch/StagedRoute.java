@@ -40,6 +40,7 @@ public final class StagedRoute {
     private final int landers;
     private final List<int[]> columns;
     private final StringBuilder note = new StringBuilder();
+    private final List<String> trail = new ArrayList<String>();
     private volatile boolean cancelled;
     private volatile RouteSearch search;
     private volatile int stage;
@@ -73,6 +74,12 @@ public final class StagedRoute {
     public String note() {
         synchronized (note) {
             return note.toString();
+        }
+    }
+
+    public List<String> trail() {
+        synchronized (trail) {
+            return new ArrayList<String>(trail);
         }
     }
 
@@ -150,7 +157,8 @@ public final class StagedRoute {
         int live = members.length;
         try {
             while (!cancelled && live > 0 && rows == null && System.nanoTime() < end) {
-                RouteSearch s = members[turn++ % members.length];
+                int member = turn++ % members.length;
+                RouteSearch s = members[member];
                 if (s.status() != RouteSearch.Status.RUNNING) {
                     continue;
                 }
@@ -159,7 +167,7 @@ public final class StagedRoute {
                     break;
                 }
                 RouteSearch.Status status = s.run(Math.min(SLICE_NANOS, Math.max(1L, end - System.nanoTime())));
-                lander.offer(s.nearMisses());
+                lander.offer(s.nearMisses(), member);
                 if (status == RouteSearch.Status.FOUND) {
                     rows = s.rows();
                     how = "beam";
@@ -188,6 +196,9 @@ public final class StagedRoute {
                         note.length() == 0 ? "" : ", ", stage + 1, columns.size() + 1,
                         rows == null ? "nothing" : rows.size() + " ticks", (System.nanoTime() - began) / 1e9,
                         how.isEmpty() ? "no hit" : how, depth, misses, lander.tries()));
+            }
+            synchronized (trail) {
+                trail.add("stage " + (stage + 1) + " " + lander.trail());
             }
             lander.close();
             search = null;

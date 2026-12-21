@@ -18,6 +18,7 @@ public final class RouteLander {
 
     private static final long TRY_NANOS = 3_000_000_000L;
     private static final double GAIN = 0.8;
+    private static final int SOURCE_SPAN = 1 << 20;
 
     private final WaveRoute route;
     private final ThreadPoolExecutor pool;
@@ -38,6 +39,10 @@ public final class RouteLander {
     }
 
     public void offer(List<RouteSearch.NearMiss> misses) {
+        offer(misses, 0);
+    }
+
+    public void offer(List<RouteSearch.NearMiss> misses, int source) {
         if (closed || misses == null) {
             return;
         }
@@ -46,11 +51,12 @@ public final class RouteLander {
                 continue;
             }
             synchronized (tried) {
-                Double old = tried.get(miss.ticks);
+                int key = source * SOURCE_SPAN + miss.ticks;
+                Double old = tried.get(key);
                 if (old != null && miss.distance > old * GAIN) {
                     continue;
                 }
-                tried.put(miss.ticks, miss.distance);
+                tried.put(key, miss.distance);
                 pool.execute(new Attempt(miss, sequence++));
             }
         }

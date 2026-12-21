@@ -995,6 +995,7 @@ public class RouteBenchSuite {
         List<InputRow> rows = route.run(budget);
         r.total = (System.nanoTime() - t0) / 1e9;
         r.note = route.stages() + " columns, " + route.note();
+        if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + route.trail();
         if (rows == null) return r;
         r.found = true;
         r.first = r.total;
