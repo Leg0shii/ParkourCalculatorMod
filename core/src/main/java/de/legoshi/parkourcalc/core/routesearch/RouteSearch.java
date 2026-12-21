@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -301,7 +303,10 @@ public final class RouteSearch {
                 }
             });
         }
+        long t0 = System.nanoTime();
         runAll(tasks);
+        long t1 = System.nanoTime();
+        expandNanos += t1 - t0;
         final long[] ordinals = new long[count];
         for (int i = 0; i < count; i++) {
             Node n = nodes.get(base + i);
@@ -320,6 +325,8 @@ public final class RouteSearch {
         for (int at = depth + 2; at <= depth + maxHold; at++) {
             if (!later.containsKey(at)) later.put(at, new Shards());
         }
+        long t2 = System.nanoTime();
+        accountNanos += t2 - t1;
         List<Callable<Void>> merges = new ArrayList<Callable<Void>>();
         for (int s = 0; s < SHARDS; s++) {
             final int shard = s;
@@ -342,6 +349,7 @@ public final class RouteSearch {
             });
         }
         runAll(merges);
+        mergeNanos += System.nanoTime() - t2;
     }
 
     private void archiveRound() {
@@ -563,6 +571,7 @@ public final class RouteSearch {
             status = Status.FOUND;
             return;
         }
+        long m0 = System.nanoTime();
         depth++;
         final Shards due = later.remove(depth);
         if (due != null) {
@@ -590,6 +599,7 @@ public final class RouteSearch {
             }
             runAll(merges);
         }
+        mergeNanos += System.nanoTime() - m0;
         if (goalHit != null && chainLength(goalHit) <= depth) {
             found = goalHit;
             status = Status.FOUND;
@@ -605,6 +615,7 @@ public final class RouteSearch {
             status = Status.EXHAUSTED;
             return;
         }
+        long s0 = System.nanoTime();
         Node[] sorted = next.values();
         next = new Shards();
         if (pool != null) {
@@ -612,6 +623,8 @@ public final class RouteSearch {
         } else {
             Arrays.sort(sorted, BY_SCORE);
         }
+        long s1 = System.nanoTime();
+        sortNanos += s1 - s0;
         List<Node> candidates = Arrays.asList(sorted);
         lastCandidates = candidates;
         List<Node> chosen = new ArrayList<Node>();
@@ -629,7 +642,10 @@ public final class RouteSearch {
         double bestScore = candidates.isEmpty() ? 0.0 : candidates.get(0).score;
         List<List<Node>> near = new ArrayList<List<Node>>();
         List<List<Node>> far = new ArrayList<List<Node>>();
-        for (List<Node> group : spreadGroups(sorted)) {
+        long g0 = System.nanoTime();
+        List<List<Node>> spread = spreadGroups(sorted);
+        groupNanos += System.nanoTime() - g0;
+        for (List<Node> group : spread) {
             if (group.get(0).score <= bestScore + config.groupMargin) {
                 near.add(group);
             } else {
@@ -660,50 +676,22 @@ public final class RouteSearch {
         layerBest = chosen.isEmpty() ? null : chosen.get(0).probe;
         layerBestScore = chosen.isEmpty() ? Double.NaN : chosen.get(0).score;
         sampleReference(candidates, chosen, cutoff);
+        pickNanos += System.nanoTime() - s1;
     }
 
     private List<List<Node>> spreadGroups(Node[] sorted) {
-        final long[] keys = new long[sorted.length];
-        Integer[] order = new Integer[sorted.length];
-        int count = 0;
-        for (int i = 0; i < sorted.length; i++) {
-            if (sorted[i].chosen) continue;
-            keys[i] = spreadKey(sorted[i].probe);
-            order[count++] = i;
-        }
-        Comparator<Integer> byKey = new Comparator<Integer>() {
-            @Override
-            public int compare(Integer a, Integer b) {
-                int c = Long.compare(keys[a], keys[b]);
-                return c != 0 ? c : Integer.compare(a, b);
+        java.util.LinkedHashMap<Long, List<Node>> groups = new java.util.LinkedHashMap<Long, List<Node>>();
+        for (Node n : sorted) {
+            if (n.chosen) continue;
+            Long key = spreadKey(n.probe);
+            List<Node> group = groups.get(key);
+            if (group == null) {
+                group = new ArrayList<Node>();
+                groups.put(key, group);
             }
-        };
-        if (pool != null) {
-            Arrays.parallelSort(order, 0, count, byKey);
-        } else {
-            Arrays.sort(order, 0, count, byKey);
+            group.add(n);
         }
-        List<List<Node>> groups = new ArrayList<List<Node>>();
-        final List<Integer> leaders = new ArrayList<Integer>();
-        for (int i = 0; i < count; ) {
-            int j = i;
-            List<Node> group = new ArrayList<Node>();
-            while (j < count && keys[order[j]] == keys[order[i]]) group.add(sorted[order[j++]]);
-            groups.add(group);
-            leaders.add(order[i]);
-            i = j;
-        }
-        Integer[] rank = new Integer[groups.size()];
-        for (int i = 0; i < rank.length; i++) rank[i] = i;
-        Arrays.sort(rank, new Comparator<Integer>() {
-            @Override
-            public int compare(Integer a, Integer b) {
-                return Integer.compare(leaders.get(a), leaders.get(b));
-            }
-        });
-        List<List<Node>> out = new ArrayList<List<Node>>(rank.length);
-        for (Integer r : rank) out.add(groups.get(r));
-        return out;
+        return new ArrayList<List<Node>>(groups.values());
     }
 
     private void phaseQuota(Node[] sorted, List<Node> chosen) {
@@ -855,6 +843,18 @@ public final class RouteSearch {
     }
 
     private final Map<Integer, NearMiss> nearMisses = new HashMap<Integer, NearMiss>();
+    private long expandNanos;
+    private long accountNanos;
+    private long mergeNanos;
+    private long sortNanos;
+    private long groupNanos;
+    private long pickNanos;
+
+    public String profile() {
+        return String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s",
+                expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
+                elapsedNanos / 1e9);
+    }
 
     public List<NearMiss> nearMisses() {
         List<NearMiss> out;
@@ -878,16 +878,28 @@ public final class RouteSearch {
 
     private final class Expander {
         final Simulator sim;
+        final FastSimulator fast;
         final InputRow scratch = new InputRow();
         long ticks;
         private Expansion out;
+        private Node faced;
+        private float facedDelta;
 
         Expander(Simulator sim) {
             this.sim = sim;
+            this.fast = sim instanceof FastSimulator ? (FastSimulator) sim : null;
             if (template != null) {
                 scratch.copyEffectsFrom(template);
                 scratch.setHotbarSlot(template.getHotbarSlot());
             }
+        }
+
+        private float faceGoal(Node n) {
+            if (faced != n) {
+                facedDelta = faceGoalDelta(n.probe);
+                faced = n;
+            }
+            return facedDelta;
         }
 
         Expansion expand(Node n) {
@@ -998,7 +1010,7 @@ public final class RouteSearch {
         private void single(Node n, Checkpoint cp) {
             int row = startRow + depth;
             for (RouteAction a : actions) {
-                float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
+                float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
                 sim.restoreCheckpoint(cp);
                 step(a.keys(), delta, row);
@@ -1010,7 +1022,7 @@ public final class RouteSearch {
 
         private void holds(Node n, Checkpoint cp) {
             for (RouteAction a : holds) {
-                float delta = a.facesGoal() ? faceGoalDelta(n.probe) : a.turn();
+                float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
                 for (int count : config.holdTicks) {
                     if (depth + count > config.maxTicks) continue;
@@ -1169,10 +1181,15 @@ public final class RouteSearch {
         private final List<Float> trailYaws = new ArrayList<Float>();
 
         private void step(Set<Key> keys, float yawDelta, int row) {
-            for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
-            scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
             sim.setBlockPatches(patches.at(row));
-            sim.applyInput(scratch);
+            if (fast != null) {
+                fast.applyKeys(mask(keys), yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
+                        scratch.getSlownessAmplifier());
+            } else {
+                for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
+                scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
+                sim.applyInput(scratch);
+            }
             if (config.nearMisses <= 0 || expanding == null) {
                 sim.tick();
                 ticks++;
@@ -1185,19 +1202,34 @@ public final class RouteSearch {
             }
             trailKeys.add(keys);
             trailYaws.add(yawDelta);
-            Vec3dCore from = RouteProbe.read(sim).position;
+            Vec3dCore from = sim.getCurrentPosition();
             double y0 = from.y;
             sim.tick();
             ticks++;
-            RouteProbe after = RouteProbe.read(sim);
             AABB box = goal.region();
-            if (y0 >= box.min.y && after.position.y < box.min.y + 1.0e-7 && after.velocity.y <= 0.0) {
-                boolean fell = after.position.y < box.min.y - 1.0e-7;
-                double gx = gap(fell ? from.x : after.position.x, box.min.x, box.max.x);
-                double gz = gap(fell ? from.z : after.position.z, box.min.z, box.max.z);
+            if (y0 < box.min.y) {
+                return;
+            }
+            Vec3dCore to = sim.getCurrentPosition();
+            if (to.y < box.min.y + 1.0e-7 && sim.getCurrentVelocity().y <= 0.0) {
+                boolean fell = to.y < box.min.y - 1.0e-7;
+                double gx = gap(fell ? from.x : to.x, box.min.x, box.max.x);
+                double gz = gap(fell ? from.z : to.z, box.min.z, box.max.z);
                 double d = Math.sqrt(gx * gx + gz * gz);
                 if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, expanding, trailKeys, trailYaws);
             }
+        }
+
+        private int mask(Set<Key> keys) {
+            int m = 0;
+            if (keys.contains(Key.W)) m |= FastMovement.W;
+            if (keys.contains(Key.S)) m |= FastMovement.S;
+            if (keys.contains(Key.A)) m |= FastMovement.A;
+            if (keys.contains(Key.D)) m |= FastMovement.D;
+            if (keys.contains(Key.JUMP)) m |= FastMovement.JUMP;
+            if (keys.contains(Key.SNEAK)) m |= FastMovement.SNEAK;
+            if (keys.contains(Key.SPRINT)) m |= FastMovement.SPRINT;
+            return m;
         }
 
         private void offer(Node n, RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p,
@@ -1209,7 +1241,7 @@ public final class RouteSearch {
             if (p.position.y < floorY) return;
             Cell c = cellOf(p);
             if (visited.contains(c)) return;
-            double score = estimate(p) + turnCost + config.revisitCost * visits(p);
+            double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
             out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score));
         }
     }

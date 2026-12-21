@@ -15,6 +15,8 @@ public final class FastWorld {
     private final int cx, cy, cz;
     private final long[] water;
     private final long[] lava;
+    private final long[] waterNear;
+    private final long[] lavaNear;
 
     public FastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         this.x0 = minX;
@@ -29,6 +31,8 @@ public final class FastWorld {
         this.cz = (sz + 3) >> 2;
         this.water = new long[(cx * cy * cz + 63) >> 6];
         this.lava = new long[water.length];
+        this.waterNear = new long[water.length];
+        this.lavaNear = new long[water.length];
         intern(BlockKind.EMPTY);
     }
 
@@ -45,6 +49,8 @@ public final class FastWorld {
         this.cz = o.cz;
         this.water = o.water.clone();
         this.lava = o.lava.clone();
+        this.waterNear = o.waterNear.clone();
+        this.lavaNear = o.lavaNear.clone();
         this.palette.addAll(o.palette);
         this.index.putAll(o.index);
         this.lookup = o.lookup.clone();
@@ -93,28 +99,48 @@ public final class FastWorld {
             int bit = ((dy >> 2) * cz + (dz >> 2)) * cx + (dx >> 2);
             if (kind.has(BlockKind.WATER)) {
                 water[bit >> 6] |= 1L << bit;
+                near(waterNear, dx >> 2, dy >> 2, dz >> 2);
             }
             if (kind.has(BlockKind.LAVA)) {
                 lava[bit >> 6] |= 1L << bit;
+                near(lavaNear, dx >> 2, dy >> 2, dz >> 2);
+            }
+        }
+    }
+
+    private void near(long[] bits, int x, int y, int z) {
+        for (int ay = Math.max(0, y - 1); ay <= y; ay++) {
+            for (int az = Math.max(0, z - 1); az <= z; az++) {
+                for (int ax = Math.max(0, x - 1); ax <= x; ax++) {
+                    int bit = (ay * cz + az) * cx + ax;
+                    bits[bit >> 6] |= 1L << bit;
+                }
             }
         }
     }
 
     public boolean mayHoldWater(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-        return marked(water, minX, minY, minZ, maxX, maxY, maxZ);
+        return marked(water, waterNear, minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     public boolean mayHoldLava(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-        return marked(lava, minX, minY, minZ, maxX, maxY, maxZ);
+        return marked(lava, lavaNear, minX, minY, minZ, maxX, maxY, maxZ);
     }
 
-    private boolean marked(long[] bits, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+    private boolean marked(long[] bits, long[] nearBits, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         int ax = Math.max(0, minX - x0) >> 2;
         int ay = Math.max(0, minY - y0) >> 2;
         int az = Math.max(0, minZ - z0) >> 2;
         int bx = Math.min(sx - 1, maxX - x0) >> 2;
         int by = Math.min(sy - 1, maxY - y0) >> 2;
         int bz = Math.min(sz - 1, maxZ - z0) >> 2;
+        if (bx < ax || by < ay || bz < az) {
+            return false;
+        }
+        if (bx - ax <= 1 && by - ay <= 1 && bz - az <= 1) {
+            int bit = (ay * cz + az) * cx + ax;
+            return (nearBits[bit >> 6] & 1L << bit) != 0L;
+        }
         for (int y = ay; y <= by; y++) {
             for (int z = az; z <= bz; z++) {
                 int row = (y * cz + z) * cx;

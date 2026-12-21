@@ -795,6 +795,8 @@ public class RouteBenchSuite {
         s.cancel();
         s.run(1_000_000L);
         r.note = how + " depth " + s.depth() + " tries " + lander.tries() + " misses " + s.nearMisses().size();
+        r.note += String.format(Locale.ROOT, " sims %.1fM expanded %dk", s.simTicks() / 1e6, s.expanded() / 1000);
+        r.note += " profile " + s.profile();
         if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + lander.trail();
         lander.close();
         r.total = (System.nanoTime() - t0) / 1e9;

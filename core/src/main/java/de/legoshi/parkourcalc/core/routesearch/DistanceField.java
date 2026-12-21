@@ -46,6 +46,7 @@ public final class DistanceField {
     private final double[][] targets;
     private final float[] dist;
     private final int[] via;
+    private final byte[] support;
     private final float maxFinite;
     private int[] edgeFrom = new int[1024];
     private int[] edgeTo = new int[1024];
@@ -76,6 +77,7 @@ public final class DistanceField {
         }
         dist = new float[cells * STATES];
         via = new int[cells * STATES];
+        support = new byte[cells];
         Arrays.fill(dist, Float.POSITIVE_INFINITY);
         Arrays.fill(via, -1);
         maxFinite = 0f;
@@ -92,6 +94,7 @@ public final class DistanceField {
         this.targets = built.targets;
         this.dist = built.dist;
         this.via = built.via;
+        this.support = built.support;
         this.maxFinite = maxFinite;
         this.edgeFrom = null;
         this.edgeTo = null;
@@ -299,6 +302,17 @@ public final class DistanceField {
     }
 
     private boolean supported(int x, int y, int z) {
+        if (!inside(x, y, z)) return supportedNow(x, y, z);
+        int i = index(x, y, z);
+        byte known = support[i];
+        if (known == 0) {
+            known = supportedNow(x, y, z) ? (byte) 1 : (byte) 2;
+            support[i] = known;
+        }
+        return known == 1;
+    }
+
+    private boolean supportedNow(int x, int y, int z) {
         Kind k = kindAt(x, y, z);
         return inWater(x, y, z) || k == Kind.CLIMB || footing(x, y, z);
     }
