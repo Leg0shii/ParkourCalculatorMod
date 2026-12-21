@@ -40,6 +40,7 @@ public final class WaveSearch {
         public int maxTicks = 200;
         public int layerCap = 2_000_000;
         public int chunk = 2048;
+        public int slice = 128;
         public int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
         public double margin = 24.0;
         public double maxDrop = 24.0;
@@ -108,8 +109,27 @@ public final class WaveSearch {
         public double stuckRank = Double.NaN;
         public long polished;
         public double cost;
+        public long expandNanos;
+        public long busyNanos;
+        public long slowestNanos;
+        public long acceptNanos;
+        public long mergeNanos;
+        public long capNanos;
+        public long polishNanos;
+        public long settleNanos;
+        public long emitted;
+        public long offered;
+
+        public String profile() {
+            return String.format(java.util.Locale.ROOT, "expand %.2f busy %.2f slowest %.2f settle %.2f accept %.2f merge %.2f cap %.2f polish %.2f emitted %.1fM offered %.1fM",
+                    expandNanos / 1e9, busyNanos / 1e9, slowestNanos / 1e9, settleNanos / 1e9, acceptNanos / 1e9,
+                    mergeNanos / 1e9, capNanos / 1e9, polishNanos / 1e9, emitted / 1e6, offered / 1e6);
+        }
     }
 
+    private static final byte LEADER = 1;
+    private static final byte PRUNED = 2;
+    private static final byte SPECIAL = 4;
     private static final int BASIN = 200_000;
     private static final double OPEN_LEAD = 1.0e6;
     private static final double[] POLISH_STEPS = {8.0, 2.0, 0.5, 0.125, 0.03};
@@ -535,8 +555,11 @@ public final class WaveSearch {
                 final List<FastPlayer> current = layer;
                 final int[] currentIds = ids;
                 final int chunk = Math.max(1, config.chunk);
-                final int chunks = (current.size() + chunk - 1) / chunk;
-                final Chunk[] out = new Chunk[chunks];
+                final int groups = (current.size() + chunk - 1) / chunk;
+                final int per = Math.max(1, chunk / Math.max(1, config.slice));
+                final int slice = (chunk + per - 1) / per;
+                final int size = current.size();
+                final Chunk[] out = new Chunk[groups * per];
                 final Chunk[] spare = previous;
                 final AtomicInteger cursor = new AtomicInteger();
                 final int remaining = config.bound == Integer.MAX_VALUE ? Integer.MAX_VALUE : config.bound - depth - 1;
@@ -544,6 +567,7 @@ public final class WaveSearch {
                 final int pin = pinned;
                 pinned = -1;
                 List<Future<Long>> futures = new ArrayList<Future<Long>>();
+                long expandBegan = System.nanoTime();
                 for (int t = 0; t < config.threads; t++) {
                     final int slot = t;
                     futures.add(pool.submit(new Callable<Long>() {
@@ -555,9 +579,15 @@ public final class WaveSearch {
                                 workers[slot] = worker;
                             }
                             long sims = 0;
-                            for (int c = cursor.getAndIncrement(); c < chunks; c = cursor.getAndIncrement()) {
+                            for (int c = cursor.getAndIncrement(); c < out.length; c = cursor.getAndIncrement()) {
                                 worker.reuse = spare != null && c < spare.length ? spare[c] : null;
-                                out[c] = worker.expand(current, c * chunk, Math.min(current.size(), (c + 1) * chunk), currentIds, remaining, tick, pin);
+                                long began = System.nanoTime();
+                                int group = c / per;
+                                int end = Math.min(size, (group + 1) * chunk);
+                                int from = Math.min(end, group * chunk + (c % per) * slice);
+                                int to = c % per == per - 1 ? end : Math.min(end, from + slice);
+                                out[c] = worker.expand(current, from, to, currentIds, remaining, tick, pin);
+                                out[c].nanos = System.nanoTime() - began;
                                 sims += out[c].sims;
                             }
                             return sims;
@@ -565,7 +595,37 @@ public final class WaveSearch {
                     }));
                 }
                 for (Future<Long> f : futures) result.sims += f.get();
+                long settleBegan = System.nanoTime();
+                result.expandNanos += settleBegan - expandBegan;
+                long slowest = 0L;
+                for (Chunk c : out) {
+                    result.busyNanos += c.nanos;
+                    result.emitted += c.count;
+                    slowest = Math.max(slowest, c.nanos);
+                }
+                result.slowestNanos += slowest;
+                final AtomicInteger settled = new AtomicInteger();
+                List<Future<?>> settles = new ArrayList<Future<?>>();
+                for (int t = 0; t < Math.min(config.threads, groups); t++) {
+                    final int slot = t;
+                    settles.add(pool.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            for (int g = settled.getAndIncrement(); g < groups; g = settled.getAndIncrement()) {
+                                workers[slot].settle(out, g * per, (g + 1) * per);
+                            }
+                        }
+                    }));
+                }
+                for (Future<?> f : settles) f.get();
+                long acceptBegan = System.nanoTime();
+                result.settleNanos += acceptBegan - settleBegan;
+                for (Chunk c : out) {
+                    result.offered += c.count;
+                }
                 final boolean[][] accepted = records != null ? accept(out, pool) : null;
+                long mergeBegan = System.nanoTime();
+                result.acceptNanos += mergeBegan - acceptBegan;
                 int goalParent = -1;
                 short goalAction = 0;
                 float goalCost = 0.0F;
@@ -593,6 +653,7 @@ public final class WaveSearch {
                     }
                 }
                 previous = out;
+                result.mergeNanos += System.nanoTime() - mergeBegan;
                 if (goalParent >= 0) {
                     result.found = true;
                     result.ticks = depth + 1;
@@ -606,14 +667,18 @@ public final class WaveSearch {
                 }
                 if (next.size() > config.layerCap) {
                     result.capped = true;
+                    long capBegan = System.nanoTime();
                     next = cap(next, nextBase, tick, pool);
+                    result.capNanos += System.nanoTime() - capBegan;
                     nextBase = logSize - next.size();
                 }
                 int regular = next.size();
                 ids = new int[regular + Math.max(0, config.polish) + Math.max(0, config.polishReach)];
                 for (int i = 0; i < regular; i++) ids[i] = nextBase + i;
                 if (config.polish > 0 || config.polishReach > 0) {
+                    long polishBegan = System.nanoTime();
                     int goalId = polish(next, ids, tick, pool);
+                    result.polishNanos += System.nanoTime() - polishBegan;
                     if (goalId >= 0) {
                         result.found = true;
                         result.ticks = tick;
@@ -1168,8 +1233,10 @@ public final class WaveSearch {
         int[] parents = new int[1024];
         short[] actions = new short[1024];
         float[] features = new float[0];
+        byte[] flags = new byte[1024];
         int count;
         long sims;
+        long nanos;
         int goalParent = -1;
         short goalAction;
         float goalCost;
@@ -1184,26 +1251,39 @@ public final class WaveSearch {
             return this;
         }
 
-        void add(long key, FastPlayer state, int parent, short action) {
+        void add(long key, FastPlayer state, int parent, short action, byte flag) {
             if (count == keys.length) {
                 keys = Arrays.copyOf(keys, count * 2);
                 states = Arrays.copyOf(states, count * 2);
                 parents = Arrays.copyOf(parents, count * 2);
                 actions = Arrays.copyOf(actions, count * 2);
+                flags = Arrays.copyOf(flags, count * 2);
             }
             keys[count] = key;
             states[count] = state;
             parents[count] = parent;
             actions[count] = action;
+            flags[count] = flag;
             count++;
         }
 
-        void add(long key, FastPlayer state, int parent, short action, float[] f) {
+        void add(long key, FastPlayer state, int parent, short action, byte flag, float[] f) {
             if ((count + 1) * WIDTH > features.length) {
                 features = Arrays.copyOf(features, Math.max(1024, count * 2) * WIDTH);
             }
             System.arraycopy(f, 0, features, count * WIDTH, WIDTH);
-            add(key, state, parent, action);
+            add(key, state, parent, action, flag);
+        }
+
+        void move(int from, int to, boolean wide) {
+            keys[to] = keys[from];
+            states[to] = states[from];
+            parents[to] = parents[from];
+            actions[to] = actions[from];
+            flags[to] = flags[from];
+            if (wide) {
+                System.arraycopy(features, from * WIDTH, features, to * WIDTH, WIDTH);
+            }
         }
     }
 
@@ -1212,14 +1292,59 @@ public final class WaveSearch {
         private final FastPlayer scratch = new FastPlayer();
         private final LongSet local = new LongSet(1 << 16);
         private final Records localRecords = records != null ? new Records(1 << 14) : null;
+        private final LongSet near = new LongSet(1 << 11);
+        private final Records nearRecords = records != null ? new Records(1 << 11) : null;
         private final float[] f = new float[WIDTH];
         private Chunk reuse;
+
+        void settle(Chunk[] out, int first, int last) {
+            if (localRecords != null) {
+                localRecords.clear();
+            } else {
+                local.clear();
+            }
+            for (int s = first; s < last; s++) {
+                Chunk c = out[s];
+                int kept = 0;
+                int leader = -1;
+                for (int i = 0; i < c.count; i++) {
+                    byte flag = c.flags[i];
+                    boolean keep;
+                    if ((flag & LEADER) != 0) {
+                        keep = true;
+                        leader = kept;
+                    } else if (localRecords != null) {
+                        float scale = (flag & SPECIAL) != 0 ? (float) config.recordSpecialScale : 1.0F;
+                        keep = localRecords.improves(c.keys[i], c.features, i * WIDTH, gains, scale);
+                        if (keep) {
+                            localRecords.offer(c.keys[i], c.features, i * WIDTH, gains, scale);
+                            keep = (flag & PRUNED) == 0;
+                        }
+                    } else {
+                        keep = local.add(c.keys[i]) && (flag & PRUNED) == 0;
+                    }
+                    if (!keep) {
+                        continue;
+                    }
+                    if (kept != i) {
+                        c.move(i, kept, localRecords != null);
+                    }
+                    kept++;
+                }
+                Arrays.fill(c.states, kept, c.count, null);
+                c.count = kept;
+                c.pinned = leader;
+            }
+        }
 
         Chunk expand(List<FastPlayer> layer, int from, int to, int[] ids, int remaining, int tick, int pin) {
             Chunk out = reuse != null ? reuse.reset() : new Chunk();
             reuse = null;
-            local.clear();
-            if (localRecords != null) localRecords.clear();
+            if (nearRecords != null) {
+                nearRecords.clear();
+            } else {
+                near.clear();
+            }
             movement.world(worldAt(tick - 1));
             for (int i = from; i < to; i++) {
                 FastPlayer parent = layer.get(i);
@@ -1258,9 +1383,9 @@ public final class WaveSearch {
                         out.pinned = out.count;
                         if (records != null) {
                             features(scratch, f, 0);
-                            out.add(cellOf(scratch), scratch.copy(), ids[i], (short) a, f);
+                            out.add(cellOf(scratch), scratch.copy(), ids[i], (short) a, LEADER, f);
                         } else {
-                            out.add(keyOf(scratch), scratch.copy(), ids[i], (short) a);
+                            out.add(keyOf(scratch), scratch.copy(), ids[i], (short) a, LEADER);
                         }
                         continue;
                     }
@@ -1284,28 +1409,37 @@ public final class WaveSearch {
                     if (records != null) {
                         long cell = cellOf(scratch);
                         features(scratch, f, 0);
-                        float scale = special(scratch) ? (float) config.recordSpecialScale : 1.0F;
-                        if (!localRecords.improves(cell, f, gains, scale)) continue;
+                        boolean special = special(scratch);
+                        float scale = special ? (float) config.recordSpecialScale : 1.0F;
+                        if (!nearRecords.improves(cell, f, 0, gains, scale)) continue;
                         if (!records.improves(cell, f, gains, scale)) continue;
-                        localRecords.offer(cell, f, 0, gains, scale);
-                        if (remaining != Integer.MAX_VALUE && config.rank != null && config.rankPrune > 0.0) {
-                            double r = config.rank.remaining(scratch);
-                            if (r < config.rankTrust && r * config.rankPrune > remaining) continue;
+                        nearRecords.offer(cell, f, 0, gains, scale);
+                        if (pruned(scratch, remaining)) {
+                            out.add(cell, null, ids[i], (short) a, special ? (byte) (PRUNED | SPECIAL) : PRUNED, f);
+                            continue;
                         }
-                        out.add(cell, scratch.copy(), ids[i], (short) a, f);
+                        out.add(cell, scratch.copy(), ids[i], (short) a, special ? SPECIAL : 0, f);
                         continue;
                     }
                     long key = keyOf(scratch);
                     if (visited.contains(key)) continue;
-                    if (!local.add(key)) continue;
-                    if (remaining != Integer.MAX_VALUE && config.rank != null && config.rankPrune > 0.0) {
-                        double r = config.rank.remaining(scratch);
-                        if (r < config.rankTrust && r * config.rankPrune > remaining) continue;
+                    if (!near.add(key)) continue;
+                    if (pruned(scratch, remaining)) {
+                        out.add(key, null, ids[i], (short) a, PRUNED);
+                        continue;
                     }
-                    out.add(key, scratch.copy(), ids[i], (short) a);
+                    out.add(key, scratch.copy(), ids[i], (short) a, (byte) 0);
                 }
             }
             return out;
+        }
+
+        private boolean pruned(FastPlayer p, int remaining) {
+            if (remaining == Integer.MAX_VALUE || config.rank == null || config.rankPrune <= 0.0) {
+                return false;
+            }
+            double r = config.rank.remaining(p);
+            return r < config.rankTrust && r * config.rankPrune > remaining;
         }
     }
 
@@ -1347,12 +1481,16 @@ public final class WaveSearch {
         }
 
         boolean improves(long key, float[] f, float[] gains, float scale) {
+            return improves(key, f, 0, gains, scale);
+        }
+
+        boolean improves(long key, float[] f, int from, float[] gains, float scale) {
             int i = find(key);
             if (i < 0) return true;
             float[] v = values;
             int at = i * WIDTH;
             for (int r = 0; r < WIDTH; r++) {
-                if (f[r] > v[at + r] + gains[r] * scale) return true;
+                if (f[from + r] > v[at + r] + gains[r] * scale) return true;
             }
             return false;
         }

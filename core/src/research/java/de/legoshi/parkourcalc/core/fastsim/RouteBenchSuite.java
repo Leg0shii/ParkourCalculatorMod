@@ -540,8 +540,16 @@ public class RouteBenchSuite {
             w.guides(g);
         }
         final int chunk = Integer.getInteger("pkc.suite.chunk", 0);
-        if (chunk > 0) {
-            w.tune(c -> c.chunk = chunk);
+        final int slice = Integer.getInteger("pkc.suite.piece", 0);
+        if (chunk > 0 || slice > 0) {
+            w.tune(c -> {
+                if (chunk > 0) {
+                    c.chunk = chunk;
+                }
+                if (slice > 0) {
+                    c.slice = slice;
+                }
+            });
         }
         List<InputRow> guided = w.guided(rows, p.threads, budget);
         res.found = guided != null;
@@ -549,7 +557,7 @@ public class RouteBenchSuite {
         res.ticks = res.rows.size();
         res.valid = p.replays(res.rows);
         res.total = (System.nanoTime() - t0) / 1e9;
-        res.note = "from " + rows.size() + " guide=" + w.guideNote;
+        res.note = "from " + rows.size() + " guide=" + w.guideNote + " profile=" + w.guideProfile;
         return res;
     }
 

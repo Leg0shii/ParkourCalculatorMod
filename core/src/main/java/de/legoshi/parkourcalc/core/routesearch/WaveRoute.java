@@ -168,6 +168,7 @@ public final class WaveRoute {
         int guide = 0;
         StringBuilder note = new StringBuilder();
         guideNote = "";
+        guideProfile = "";
         while (guide < guides.length && !cancelled) {
             long left = end - System.nanoTime();
             if (left <= 0L) {
@@ -207,6 +208,7 @@ public final class WaveRoute {
                     bound, result.found ? String.valueOf(result.ticks) : "none", (System.nanoTime() - began) / 1e9,
                     result.sims / 1e6));
             guideNote = note.toString();
+            guideProfile = guideProfile + (guideProfile.isEmpty() ? "" : " | ") + "g" + guide + " " + result.profile();
             if (!result.found) {
                 guide++;
                 continue;
@@ -239,6 +241,7 @@ public final class WaveRoute {
 
     public volatile String calmNote = "";
     public volatile String guideNote = "";
+    public volatile String guideProfile = "";
 
     public List<InputRow> calm(List<InputRow> rows) {
         return calm(rows, false);
