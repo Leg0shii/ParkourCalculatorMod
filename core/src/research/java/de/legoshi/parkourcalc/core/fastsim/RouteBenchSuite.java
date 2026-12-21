@@ -253,7 +253,14 @@ public class RouteBenchSuite {
         p.start = sim.saveCheckpoint();
         p.startRow = tick - 1 + skip;
         p.reference = reference;
-        p.grid = grid(world);
+        int fieldTick = Integer.getInteger("pkc.suite.fieldTick", -1);
+        if (fieldTick >= 0) {
+            FastWorld view = base.copy();
+            FastParityRun.applyOverrides(view, overrides, fieldTick);
+            p.grid = grid(view);
+        } else {
+            p.grid = grid(world);
+        }
         DistanceField.Costs costs = new DistanceField.Costs();
         String cs2 = System.getProperty("pkc.suite.costs", "");
         if (!cs2.isEmpty()) {
