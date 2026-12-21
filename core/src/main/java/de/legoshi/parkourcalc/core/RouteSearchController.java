@@ -45,6 +45,8 @@ public final class RouteSearchController {
     private static final long UNLOOP_NANOS = 3_000_000_000L;
     private static final long LANDER_SLICE_NANOS = 200_000_000L;
     private static final int LANDER_THREADS = 3;
+    private static final int PROBE_LANDERS = 2;
+    private static final long PROBE_GRACE_NANOS = 1_000_000_000L;
     private static final int NEAR_MISSES = 200;
     private static final double NEAR_MISS_RADIUS = 0.5;
     private static final int UNLOOP_MIN_TICKS = 8;
@@ -89,6 +91,10 @@ public final class RouteSearchController {
     private int endRowId = -1;
     private boolean startsInAir;
     private volatile RouteLander lander;
+    private volatile RetryProbe probe;
+    private volatile List<InputRow> seedRows;
+    private volatile boolean switchPending;
+    private String probeNote = "";
     private volatile String landerNote = "";
     private Phase phase = Phase.IDLE;
     private int foundTicks;
@@ -720,6 +726,10 @@ public final class RouteSearchController {
         replaced = 0;
         retryRow = -1;
         retries = null;
+        stopProbe();
+        probeNote = "";
+        seedRows = null;
+        switchPending = false;
         rowsSignature = inputData.rowSignatureHash();
         failure = null;
         expanded = 0;
@@ -729,8 +739,146 @@ public final class RouteSearchController {
         depth = 0;
         phase = Phase.RUNNING;
         boolean capped = startsInAir && !retryRange().isEmpty();
-        startAt(e, cp, capped ? System.nanoTime() + airFirstNanos : Long.MAX_VALUE);
+        if (capped && fastModel) {
+            startAt(e, cp, Long.MAX_VALUE);
+            if (fast != null) startProbe();
+        } else {
+            startAt(e, cp, capped ? System.nanoTime() + airFirstNanos : Long.MAX_VALUE);
+        }
         settle();
+    }
+
+    private void startProbe() {
+        List<Integer> order = retryOrder();
+        List<Checkpoint> cps = new ArrayList<Checkpoint>();
+        List<Integer> rows = new ArrayList<Integer>();
+        List<InputRow> templates = new ArrayList<InputRow>();
+        for (int row : order) {
+            Checkpoint c = checkpointAt.apply(row);
+            if (c == null) continue;
+            cps.add(c);
+            rows.add(row);
+            templates.add(inputData.get(Math.max(0, row - 1)));
+        }
+        if (rows.isEmpty()) return;
+        RetryProbe p = new RetryProbe(rows, cps, templates, baseConfig(), goal, searchPatches);
+        probe = p;
+        Thread t = new Thread(p, "pkc-route-probe");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void stopProbe() {
+        RetryProbe p = probe;
+        probe = null;
+        if (p == null) return;
+        p.stop();
+        if (probeNote.isEmpty()) probeNote = p.note.isEmpty() ? "no route" : p.note;
+    }
+
+    private boolean switchReady() {
+        RetryProbe p = probe;
+        if (p == null || offeredTicks > 0) return false;
+        long at = p.foundAt;
+        return at != 0L && System.nanoTime() - at > PROBE_GRACE_NANOS;
+    }
+
+    private final class RetryProbe implements Runnable {
+        final List<Integer> rows;
+        final List<Checkpoint> cps;
+        final List<InputRow> templates;
+        final RouteSearchConfig config;
+        final ConstraintGoal g;
+        final RouteSearch.Patches patches;
+        volatile boolean stopped;
+        volatile RouteSearch search;
+        volatile RouteLander lander;
+        volatile long foundAt;
+        volatile int foundRow = -1;
+        volatile Checkpoint foundCp;
+        volatile List<InputRow> foundRows;
+        volatile String note = "";
+
+        RetryProbe(List<Integer> rows, List<Checkpoint> cps, List<InputRow> templates, RouteSearchConfig config,
+                   ConstraintGoal g, RouteSearch.Patches patches) {
+            this.rows = rows;
+            this.cps = cps;
+            this.templates = templates;
+            this.config = config;
+            this.g = g;
+            this.patches = patches;
+        }
+
+        void stop() {
+            stopped = true;
+            RouteSearch s = search;
+            if (s != null) s.cancel();
+            RouteLander l = lander;
+            if (l != null) l.close();
+        }
+
+        @Override
+        public void run() {
+            try {
+                for (int i = 0; i < rows.size() && !stopped && foundRows == null; i++) {
+                    attempt(rows.get(i), cps.get(i), templates.get(i));
+                }
+            } catch (Throwable t) {
+                note = "probe stopped: " + t;
+            }
+        }
+
+        private void attempt(final int row, final Checkpoint cp, InputRow template) {
+            final AABB region = g.region();
+            FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, patches, row, MAX_TICKS));
+            if (f == null || stopped) return;
+            FastWorld[] timeline = f.timeline(patches, row, MAX_TICKS);
+            FastWorld base = timeline != null ? timeline[0] : f.world;
+            RouteLander l = new RouteLander(new WaveRoute(base, f.start, g, field, template).timeline(timeline), PROBE_LANDERS);
+            lander = l;
+            try {
+                long slice = retryNanos / PORTFOLIO.length;
+                for (int k = 0; k < PORTFOLIO.length && !stopped && foundRows == null; k++) {
+                    RouteSearchConfig c = memberConfig(config, k);
+                    RouteSearch m = new RouteSearch(f.sim, f.start, row, template, g, c, patches);
+                    m.setWorkers(f.workers(probeWorkers()));
+                    search = m;
+                    if (stopped) m.cancel();
+                    long end = System.nanoTime() + slice;
+                    while (!stopped) {
+                        long left = end - System.nanoTime();
+                        if (left <= 0L) break;
+                        m.run(Math.min(LANDER_SLICE_NANOS, left));
+                        l.offer(m.nearMisses());
+                        List<InputRow> hit = m.status() == RouteSearch.Status.FOUND ? m.rows() : l.best();
+                        if (hit != null) {
+                            found(row, cp, hit, m.status() == RouteSearch.Status.FOUND ? "p" + k : l.note());
+                            break;
+                        }
+                        if (m.status() != RouteSearch.Status.RUNNING) break;
+                    }
+                    if (m.status() == RouteSearch.Status.RUNNING) {
+                        m.cancel();
+                        m.run(1_000_000L);
+                    }
+                }
+            } finally {
+                l.close();
+                lander = null;
+            }
+        }
+
+        private void found(int row, Checkpoint cp, List<InputRow> hit, String how) {
+            foundRow = row;
+            foundCp = cp;
+            foundRows = hit;
+            note = String.format(Locale.ROOT, "tick %d: %d ticks by %s", row + 1, hit.size(), how);
+            foundAt = System.nanoTime();
+        }
+    }
+
+    private int probeWorkers() {
+        return Math.max(1, workerCount() / 4);
     }
 
     private void startAt(int row, Checkpoint cp, long deadline) {
@@ -883,9 +1031,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| lander: %s | calm: %s | choice: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| lander: %s | probe: %s | calm: %s | choice: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), calmNote, choiceNote);
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), probeNote, calmNote, choiceNote);
     }
 
     private void pollRun() {
@@ -936,6 +1084,7 @@ public final class RouteSearchController {
         WaveRoute c = calming;
         if (c != null) c.cancel();
         closeLander();
+        stopProbe();
     }
 
     private void closeLander() {
@@ -956,6 +1105,7 @@ public final class RouteSearchController {
             if (l != null) l.offer(m.nearMisses());
             if (m.status() != RouteSearch.Status.RUNNING || portfolioStopped) break;
             if (l != null && offeredTicks == 0 && l.best() != null) break;
+            if (switchReady()) break;
         }
     }
 
@@ -992,6 +1142,11 @@ public final class RouteSearchController {
     }
 
     private void launch() {
+        final RouteSearchConfig config = baseConfig();
+        launchWith(config);
+    }
+
+    private RouteSearchConfig baseConfig() {
         final RouteSearchConfig config = new RouteSearchConfig();
         config.maxTicks = MAX_TICKS;
         config.beamWidth = beamWidth();
@@ -1010,6 +1165,10 @@ public final class RouteSearchController {
             }
         }
         if (tuning != null) tuning.accept(config);
+        return config;
+    }
+
+    private void launchWith(final RouteSearchConfig config) {
         final int index = searchEnd;
         shortener = null;
         shortened = null;
@@ -1299,7 +1458,14 @@ public final class RouteSearchController {
             long capEnd = started + PORTFOLIO_TOTAL_NANOS;
             int winner = 0;
             int next = 1;
-            if (portfolio) {
+            List<InputRow> seed = seedRows;
+            seedRows = null;
+            if (seed != null) {
+                if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
+                stage("probe [" + probeNote + "]", started, 0, seed.size());
+                s.cancel();
+                s.run(1_000_000L);
+            } else if (portfolio) {
                 long t0 = System.nanoTime();
                 long slice = findDeadline == Long.MAX_VALUE ? PORTFOLIO_SLICE_NANOS : Math.max(1L, untilDeadline() / PORTFOLIO.length);
                 runSliced(s, Math.min(slice, untilDeadline()));
@@ -1343,8 +1509,17 @@ public final class RouteSearchController {
                 markFound(s);
                 expireAttempt(s);
             }
-            List<InputRow> landedFirst = current.status() == RouteSearch.Status.FOUND ? null : landed();
-            if (landedFirst != null) {
+            if (seed == null && current.status() != RouteSearch.Status.FOUND && landed() == null && switchReady()) {
+                if (s.status() == RouteSearch.Status.RUNNING) {
+                    s.cancel();
+                    s.run(1_000_000L);
+                }
+                switchPending = true;
+                return;
+            }
+            List<InputRow> landedFirst = seed != null ? seed : current.status() == RouteSearch.Status.FOUND ? null : landed();
+            if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) stopProbe();
+            if (landedFirst != null && seed == null) {
                 if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
                 stage("lander [" + liveLanderNote() + "]", started, 0, landedFirst.size());
                 if (s.status() == RouteSearch.Status.RUNNING) {
@@ -1579,6 +1754,20 @@ public final class RouteSearchController {
         progress(s);
         RouteSearch.Status st = s.status();
         if (st == RouteSearch.Status.RUNNING) return;
+        if (switchPending) {
+            switchPending = false;
+            RetryProbe p = probe;
+            stopProbe();
+            if (p != null && p.foundRows != null && !userStopped && inputData.rowSignatureHash() == rowsSignature
+                    && endIndex() == endAt) {
+                probeNote = p.note;
+                retryRow = p.foundRow;
+                seedRows = p.foundRows;
+                startsInAir = false;
+                startAt(p.foundRow, p.foundCp, Long.MAX_VALUE);
+                return;
+            }
+        }
         List<InputRow> waved = waveRows;
         if (waved != null && st != RouteSearch.Status.FOUND && workerError == null && fast != null && !portfolioStopped) {
             String parted = inputData.rowSignatureHash() != rowsSignature || endIndex() != endAt
