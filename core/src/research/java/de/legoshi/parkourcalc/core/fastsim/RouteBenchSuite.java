@@ -351,6 +351,22 @@ public class RouteBenchSuite {
             if (k.length > 5) costs.drift = Integer.parseInt(k[5]);
         }
         p.field = DistanceField.build(p.grid, sim.getCurrentPosition(), p.goal.region(), 16, 24, costs);
+        String probeCells = System.getProperty("pkc.suite.fieldCells", "");
+        if (!probeCells.isEmpty()) {
+            Vec3dCore at = sim.getCurrentPosition();
+            System.out.println("FIELD start " + at.x + " " + at.y + " " + at.z + " max " + p.field.maxFinite());
+            for (String cell : probeCells.split(";")) {
+                String[] c = cell.split(",");
+                int cx = Integer.parseInt(c[0].trim());
+                int cy = Integer.parseInt(c[1].trim());
+                int cz = Integer.parseInt(c[2].trim());
+                StringBuilder line = new StringBuilder("FIELD " + cx + " " + cy + " " + cz);
+                for (int b = 0; b <= DistanceField.GROUNDED; b++) {
+                    line.append(" b").append(b).append('=').append(p.field.cellDistance(cx, cy, cz, b));
+                }
+                System.out.println(line);
+            }
+        }
         p.target = -1;
         for (int i = 0; i < reference.size(); i++) {
             sim.applyInput(reference.get(i));
