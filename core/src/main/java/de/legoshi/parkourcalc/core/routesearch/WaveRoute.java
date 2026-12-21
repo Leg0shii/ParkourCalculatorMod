@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
+import de.legoshi.parkourcalc.core.fastsim.TurnTrack;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -15,6 +16,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 
 public final class WaveRoute {
@@ -35,6 +37,7 @@ public final class WaveRoute {
             {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
     private static final double GUIDE_CELL = 1.0 / 16.0;
     private static final long SETTLE_NANOS = 500_000_000L;
+    private static final long TRACK_NANOS = 12_000_000_000L;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
 
     private final FastWorld world;
@@ -45,6 +48,8 @@ public final class WaveRoute {
     private Consumer<WaveSearch.Config> tuning;
     private FastWorld[] worlds;
     private volatile WaveSearch search;
+    private volatile TurnTrack.Config tracking;
+    private int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
     private volatile boolean cancelled;
     private volatile int depth;
     private volatile WaveSearch.Result last;
@@ -80,6 +85,15 @@ public final class WaveRoute {
         if (s != null) {
             s.cancel();
         }
+        TurnTrack.Config t = tracking;
+        if (t != null) {
+            t.stop = true;
+        }
+    }
+
+    public WaveRoute threads(int count) {
+        this.threads = count;
+        return this;
     }
 
     public int depth() {
@@ -235,29 +249,73 @@ public final class WaveRoute {
             calmNote = "replay of the route misses the goal";
             return null;
         }
+        double firstWatch = TurnSmooth.watch(origin.yaw, yaws);
+        double firstTravel = WaveYaw.travel(origin.yaw, yaws);
+        List<int[]> keySteps = new ArrayList<int[]>();
+        List<float[]> yawSteps = new ArrayList<float[]>();
+        StringBuilder note = new StringBuilder();
+        int[] nowKeys = keys;
+        float[] nowYaws = yaws;
+        double nowWatch = firstWatch;
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
-        if (!smooth.reached) {
-            calmNote = "no gain reached=false";
-            return null;
+        note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
+                smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
+        if (smooth.reached && (smooth.idle > 0 || smooth.after < smooth.before)) {
+            nowKeys = smooth.keys;
+            nowYaws = smooth.yaws;
+            nowWatch = TurnSmooth.watch(origin.yaw, nowYaws);
+            keySteps.add(nowKeys);
+            yawSteps.add(nowYaws);
         }
-        TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, smooth.keys, smooth.yaws, reach,
-                SETTLE_NANOS);
-        if (settled.watchAfter < settled.watchBefore) {
-            List<InputRow> calm = rows(settled.keys, settled.yaws);
+        if (!cancelled) {
+            TurnTrack.Config config = new TurnTrack.Config();
+            config.threads = Math.max(1, threads);
+            config.worlds = worlds;
+            config.nanos = TRACK_NANOS;
+            tracking = config;
+            long began = System.nanoTime();
+            try {
+                TurnTrack.Result tracked = TurnTrack.run(world, origin, nowKeys, nowYaws, reach, config);
+                double watch = TurnSmooth.watch(origin.yaw, tracked.yaws);
+                note.append(String.format(Locale.ROOT, " | track found=%b cost=%.0f to %.0f watch=%.2f to %.2f sims=%.1fM in %.1fs",
+                        tracked.found, tracked.before, tracked.after, nowWatch, watch, tracked.sims / 1e6,
+                        (System.nanoTime() - began) / 1e9));
+                if (tracked.found && watch <= nowWatch) {
+                    nowKeys = tracked.keys;
+                    nowYaws = tracked.yaws;
+                    nowWatch = watch;
+                    keySteps.add(nowKeys);
+                    yawSteps.add(nowYaws);
+                }
+            } catch (Exception e) {
+                note.append(" | track threw ").append(e);
+            } finally {
+                tracking = null;
+            }
+        }
+        if (!cancelled) {
+            TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS);
+            note.append(String.format(Locale.ROOT, " | solve watch=%.2f to %.2f steps=%d", settled.watchBefore,
+                    settled.watchAfter, settled.steps));
+            if (settled.watchAfter < settled.watchBefore) {
+                nowKeys = settled.keys;
+                nowYaws = settled.yaws;
+                keySteps.add(nowKeys);
+                yawSteps.add(nowYaws);
+            }
+        }
+        for (int i = keySteps.size() - 1; i >= 0; i--) {
+            List<InputRow> calm = rows(keySteps.get(i), yawSteps.get(i));
             if (calm != null) {
-                calmNote = String.format(java.util.Locale.ROOT, "ok solved watch=%.2f to %.2f steps=%d",
-                        settled.watchBefore, settled.watchAfter, settled.steps);
+                calmNote = String.format(Locale.ROOT, "ok step=%d/%d watch=%.2f to %.2f travel=%.0f to %.0f | %s", i + 1,
+                        keySteps.size(), firstWatch, TurnSmooth.watch(origin.yaw, yawSteps.get(i)), firstTravel,
+                        WaveYaw.travel(origin.yaw, yawSteps.get(i)), note);
                 return calm;
             }
         }
-        if (smooth.idle == 0 && smooth.after >= smooth.before) {
-            calmNote = String.format(java.util.Locale.ROOT, "no gain reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
-                    smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6);
-            return null;
-        }
-        calmNote = String.format(java.util.Locale.ROOT, "ok idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
-                smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6);
-        return rows(smooth.keys, smooth.yaws);
+        calmNote = String.format(Locale.ROOT, "no gain steps=%d watch=%.2f travel=%.0f | %s", keySteps.size(), firstWatch,
+                firstTravel, note);
+        return null;
     }
 
     private static int pressed(InputRow row) {

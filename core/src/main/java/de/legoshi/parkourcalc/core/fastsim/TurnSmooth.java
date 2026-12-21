@@ -166,6 +166,16 @@ public final class TurnSmooth {
         return result;
     }
 
+    public static double watch(float startYaw, float[] yaws) {
+        double[] d = new double[yaws.length];
+        double prev = startYaw;
+        for (int i = 0; i < yaws.length; i++) {
+            d[i] = wrap(yaws[i] - prev);
+            prev = yaws[i];
+        }
+        return WatchScore.ofDeltas(d).cost;
+    }
+
     private static double watch(double[] v) {
         double[] d = new double[v.length];
         double prev = 0.0;
