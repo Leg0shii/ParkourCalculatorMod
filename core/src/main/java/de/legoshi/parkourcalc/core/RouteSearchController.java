@@ -52,6 +52,7 @@ public final class RouteSearchController {
     private static final int NARROW_BEAM = 1000;
     private static final int STAGED_LANDERS = 2;
     private static final long PROBE_MAX_ROW_NANOS = 64_000_000_000L;
+    private static final long PROBE_FIRST_PASS_NANOS = 2_000_000_000L;
     private static final int MEMBER_LANE_THREADS = 10;
     private static final long LANE_POLL_MILLIS = 50L;
     private static final long PROBE_GRACE_NANOS = 1_000_000_000L;
@@ -114,6 +115,8 @@ public final class RouteSearchController {
     private volatile String stagedNote = "";
     private volatile int stagedShare;
     private boolean stagedEnabled = !"false".equals(System.getProperty("pkc.route.staged"));
+    private boolean probeEarly = Boolean.getBoolean("pkc.route.probeEarly");
+    private boolean probeFirstPass = !"false".equals(System.getProperty("pkc.route.probeFirstPass"));
     private long wideStart;
     private final List<RouteSearch> activeMembers = new ArrayList<RouteSearch>();
     private boolean membersFirst = "members".equals(System.getProperty("pkc.route.improveOrder"));
@@ -899,13 +902,13 @@ public final class RouteSearchController {
         @Override
         public void run() {
             try {
-                long budget = retryNanos;
+                long budget = probeFirstPass && retryNanos > PROBE_FIRST_PASS_NANOS ? PROBE_FIRST_PASS_NANOS : retryNanos;
                 while (!stopped && foundRows == null) {
                     for (int i = 0; i < rows.size() && !stopped && foundRows == null; i++) {
                         attempt(rows.get(i), cps.get(i), templates.get(i), budget);
                     }
                     if (budget >= PROBE_MAX_ROW_NANOS) break;
-                    budget = Math.min(PROBE_MAX_ROW_NANOS, budget * 2);
+                    budget = budget < retryNanos ? retryNanos : Math.min(PROBE_MAX_ROW_NANOS, budget * 2);
                 }
             } catch (Throwable t) {
                 note = "probe stopped: " + t;
@@ -920,8 +923,10 @@ public final class RouteSearchController {
             FastWorld base = timeline != null ? timeline[0] : f.world;
             RouteLander l = new RouteLander(new WaveRoute(base, f.start, g, field, template).timeline(timeline), PROBE_LANDERS);
             lander = l;
+            boolean extended = budget >= retryNanos;
             try {
-                long rowEnd = System.nanoTime() + budget;
+                long rowStart = System.nanoTime();
+                long rowEnd = rowStart + budget;
                 for (int k = 0; k < PORTFOLIO.length && !stopped && foundRows == null; k++) {
                     long slice = rowEnd - System.nanoTime();
                     if (slice <= 0L) break;
@@ -933,6 +938,12 @@ public final class RouteSearchController {
                     long end = System.nanoTime() + slice;
                     while (!stopped) {
                         long left = end - System.nanoTime();
+                        if (left <= 0L && !extended && (!m.nearMisses().isEmpty() || l.tries() > 0)) {
+                            extended = true;
+                            rowEnd = rowStart + retryNanos;
+                            end = rowEnd;
+                            left = end - System.nanoTime();
+                        }
                         if (left <= 0L) break;
                         m.run(Math.min(LANDER_SLICE_NANOS, left));
                         l.offer(m.nearMisses());
@@ -952,7 +963,7 @@ public final class RouteSearchController {
                 RouteSearch last = search;
                 synchronized (trail) {
                     trail.append(String.format(Locale.ROOT, "%s%d %.0fs(%s, depth %d, expanded %d, misses %d, tries %d)",
-                            trail.length() == 0 ? "" : " ", row + 1, budget / 1e9,
+                            trail.length() == 0 ? "" : " ", row + 1, (extended ? Math.max(budget, retryNanos) : budget) / 1e9,
                             last == null ? "-" : last.status().name().toLowerCase(Locale.ROOT), last == null ? 0 : last.depth(),
                             last == null ? 0L : last.expanded(), last == null ? 0 : last.nearMisses().size(), l.tries()));
                     if (foundRows == null) note = "no route: " + trail;
@@ -1932,6 +1943,11 @@ public final class RouteSearchController {
                 s.run(1_000_000L);
             } else if (portfolio) {
                 if (retryRow < 0) startStaged(index, template, g, patches);
+                if (probeEarly && !probing && fastModel && probe == null && retryRow < 0 && !retryRange().isEmpty()) {
+                    probing = true;
+                    startProbe();
+                    s.setWorkers(fast.workers(mainWorkers()));
+                }
                 long t0 = System.nanoTime();
                 long slice = findDeadline == Long.MAX_VALUE ? PORTFOLIO_SLICE_NANOS : Math.max(1L, untilDeadline() / PORTFOLIO.length);
                 long gc0 = gcMillis();
