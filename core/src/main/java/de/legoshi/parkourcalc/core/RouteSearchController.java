@@ -69,6 +69,7 @@ public final class RouteSearchController {
     private static final long SHORTEN_NANOS = 30_000_000_000L;
     private static final long PORTFOLIO_SLICE_NANOS = 15_000_000_000L;
     private static final long PORTFOLIO_TOTAL_NANOS = 60_000_000_000L;
+    private static final long STAGED_NANOS = 150_000_000_000L;
     private static final long PORTFOLIO_AFTER_FOUND_NANOS = 12_000_000_000L;
     private static final long SHORTEN_STALL_NANOS = 8_000_000_000L;
     private static final long COMPRESS_NANOS = 15_000_000_000L;
@@ -1099,7 +1100,7 @@ public final class RouteSearchController {
         final long t0 = System.nanoTime();
         Thread t = new Thread(() -> {
             try {
-                List<InputRow> rows = st.run(PORTFOLIO_TOTAL_NANOS);
+                List<InputRow> rows = st.run(findDeadline == Long.MAX_VALUE ? STAGED_NANOS : Math.max(1L, untilDeadline()));
                 stagedNote = String.format(Locale.ROOT, "%d stages, %s, %s in %.1fs", count, st.note(),
                         rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9) + ", trail " + st.trail();
                 if (rows != null && staged == st) stagedRows = rows;

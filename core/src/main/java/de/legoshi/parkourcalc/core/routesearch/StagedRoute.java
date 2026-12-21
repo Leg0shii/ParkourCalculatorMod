@@ -25,7 +25,17 @@ public final class StagedRoute {
     }
 
     private static final long SLICE_NANOS = 200_000_000L;
-    private static final double[] MOMENTUM = {0.0, 4.0};
+    private static final double[][] MEMBERS = members(System.getProperty("pkc.route.stagedMembers", "0,1;4,1;4,0.34"));
+
+    private static double[][] members(String spec) {
+        String[] parts = spec.split(";");
+        double[][] out = new double[parts.length][];
+        for (int i = 0; i < parts.length; i++) {
+            String[] f = parts[i].split(",");
+            out[i] = new double[]{Double.parseDouble(f[0].trim()), Double.parseDouble(f[1].trim())};
+        }
+        return out;
+    }
 
     private final Simulator sim;
     private final FastWorld world;
@@ -167,8 +177,7 @@ public final class StagedRoute {
                 boolean last = index == targets.size();
                 RouteGoal target = last ? goal : target(targets.get(index));
                 DistanceField toward = last ? field : setup.field(at, target.region());
-                long now = System.nanoTime();
-                leg = new Leg(from, rows.size(), target, toward, last ? end : now + (end - now) / 2L);
+                leg = new Leg(from, rows.size(), target, toward, end);
                 stage = Math.max(stage, index);
             }
             leg.step();
@@ -221,13 +230,13 @@ public final class StagedRoute {
 
     private final class Leg {
 
-        private final RouteSearch[] members = new RouteSearch[MOMENTUM.length];
+        private final RouteSearch[] members = new RouteSearch[MEMBERS.length];
         private final RouteLander lander;
         private final long end;
         private List<InputRow> rows;
         private String how = "";
         private int turn;
-        private int live = MOMENTUM.length;
+        private int live = MEMBERS.length;
         private boolean over;
 
         Leg(Checkpoint from, int offset, RouteGoal target, DistanceField toward, long end) {
@@ -235,7 +244,8 @@ public final class StagedRoute {
             List<Simulator> workers = setup.workers();
             for (int m = 0; m < members.length; m++) {
                 RouteSearchConfig config = setup.config(toward);
-                config.momentumWeight = MOMENTUM[m];
+                config.momentumWeight = MEMBERS[m][0];
+                config.beamWidth = Math.max(1, (int) Math.round(config.beamWidth * MEMBERS[m][1]));
                 members[m] = new RouteSearch(sim, from, startRow + offset, template, target, config, patches);
                 if (workers != null && workers.size() > 1) {
                     members[m].setWorkers(workers);
