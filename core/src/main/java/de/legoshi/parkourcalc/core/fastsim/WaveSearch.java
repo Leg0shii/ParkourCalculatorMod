@@ -1285,8 +1285,9 @@ public final class WaveSearch {
                         long cell = cellOf(scratch);
                         features(scratch, f, 0);
                         float scale = special(scratch) ? (float) config.recordSpecialScale : 1.0F;
+                        if (!localRecords.improves(cell, f, gains, scale)) continue;
                         if (!records.improves(cell, f, gains, scale)) continue;
-                        if (!localRecords.offer(cell, f, 0, gains, scale)) continue;
+                        localRecords.offer(cell, f, 0, gains, scale);
                         if (remaining != Integer.MAX_VALUE && config.rank != null && config.rankPrune > 0.0) {
                             double r = config.rank.remaining(scratch);
                             if (r < config.rankTrust && r * config.rankPrune > remaining) continue;
