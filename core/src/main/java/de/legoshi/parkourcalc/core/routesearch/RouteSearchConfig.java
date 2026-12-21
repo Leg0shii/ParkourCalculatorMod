@@ -13,6 +13,9 @@ public final class RouteSearchConfig {
     public int maxTicks = 200;
     public int beamWidth = 300;
     public double spreadCell = 0.5;
+    public double spreadVelocity = 0.0;
+    public int nearMisses = 0;
+    public double nearMissRadius = 0.3;
     public double groupMargin = Double.POSITIVE_INFINITY;
     public double cellSize = 1.0 / 256.0;
     public double horizontalVelocityCell = 1.0 / 64.0;

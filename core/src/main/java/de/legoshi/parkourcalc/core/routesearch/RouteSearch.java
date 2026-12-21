@@ -838,6 +838,39 @@ public final class RouteSearch {
         return row;
     }
 
+    public static final class NearMiss {
+        public final int ticks;
+        public final double distance;
+
+        NearMiss(int ticks, double distance) {
+            this.ticks = ticks;
+            this.distance = distance;
+        }
+    }
+
+    private final List<NearMiss> nearMisses = new ArrayList<NearMiss>();
+
+    public List<NearMiss> nearMisses() {
+        synchronized (nearMisses) {
+            return new ArrayList<NearMiss>(nearMisses);
+        }
+    }
+
+    private void recordNearMiss(int ticks, double distance) {
+        synchronized (nearMisses) {
+            for (NearMiss m : nearMisses) {
+                if (m.ticks <= ticks && m.distance <= distance + 1.0e-9) return;
+            }
+            for (java.util.Iterator<NearMiss> it = nearMisses.iterator(); it.hasNext(); ) {
+                NearMiss m = it.next();
+                if (m.ticks >= ticks && m.distance >= distance - 1.0e-9) it.remove();
+            }
+            nearMisses.add(new NearMiss(ticks, distance));
+            Collections.sort(nearMisses, (a, b) -> a.distance != b.distance ? Double.compare(a.distance, b.distance) : Integer.compare(a.ticks, b.ticks));
+            while (nearMisses.size() > config.nearMisses) nearMisses.remove(nearMisses.size() - 1);
+        }
+    }
+
     private final class Expander {
         final Simulator sim;
         final InputRow scratch = new InputRow();
@@ -1129,8 +1162,22 @@ public final class RouteSearch {
             scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
             sim.setBlockPatches(patches.at(row));
             sim.applyInput(scratch);
+            if (config.nearMisses <= 0) {
+                sim.tick();
+                ticks++;
+                return;
+            }
+            double y0 = RouteProbe.read(sim).position.y;
             sim.tick();
             ticks++;
+            RouteProbe after = RouteProbe.read(sim);
+            AABB box = goal.region();
+            if (y0 >= box.min.y && after.position.y < box.min.y + 1.0e-7 && after.velocity.y <= 0.0) {
+                double gx = gap(after.position.x, box.min.x, box.max.x);
+                double gz = gap(after.position.z, box.min.z, box.max.z);
+                double d = Math.sqrt(gx * gx + gz * gz);
+                if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d);
+            }
         }
 
         private void offer(Node n, RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p,
@@ -1195,7 +1242,11 @@ public final class RouteSearch {
         long z = (long) Math.floor(p.position.z / config.spreadCell) & 0x1FFFFF;
         long y = (long) Math.floor(p.position.y / config.spreadCell) & 0xFFFFL;
         long medium = p.medium.ordinal() & 0xFL;
-        return mix((x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L));
+        long key = mix((x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L));
+        if (config.spreadVelocity <= 0.0) return key;
+        long vx = (long) Math.floor(p.velocity.x / config.spreadVelocity) & 0xFFFFL;
+        long vz = (long) Math.floor(p.velocity.z / config.spreadVelocity) & 0xFFFFL;
+        return mix(key ^ (vx << 16) ^ vz);
     }
 
     private float faceGoalDelta(RouteProbe p) {

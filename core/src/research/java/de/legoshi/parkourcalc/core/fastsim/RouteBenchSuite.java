@@ -406,6 +406,92 @@ public class RouteBenchSuite {
         };
     }
 
+    static Result exact(final Problem p, long budget) throws Exception {
+        Result res = new Result();
+        ExactLayers.Config c = new ExactLayers.Config();
+        c.nanos = budget;
+        c.threads = p.threads;
+        c.posCell = 1.0 / Double.parseDouble(System.getProperty("pkc.exact.pos", "32"));
+        c.yCell = 1.0 / Double.parseDouble(System.getProperty("pkc.exact.y", "64"));
+        c.velCell = 1.0 / Double.parseDouble(System.getProperty("pkc.exact.vel", "32"));
+        c.vyCell = 1.0 / Double.parseDouble(System.getProperty("pkc.exact.vy", "16"));
+        c.yaws = Integer.getInteger("pkc.exact.yaws", 16);
+        c.maxDepth = Integer.getInteger("pkc.exact.depth", 200);
+        c.setBits = Integer.getInteger("pkc.exact.setBits", 27);
+        c.dominance = Boolean.getBoolean("pkc.exact.dominance");
+        c.sectors = Integer.getInteger("pkc.exact.sectors", 8);
+        String ks = System.getProperty("pkc.exact.keys", "");
+        if (!ks.isEmpty()) {
+            String[] parts = ks.split(",");
+            c.keys = new int[parts.length];
+            for (int i = 0; i < parts.length; i++) {
+                int k = 0;
+                for (char ch : parts[i].toCharArray()) {
+                    if (ch == 'W') k |= FastMovement.W | FastMovement.SPRINT;
+                    if (ch == 'A') k |= FastMovement.A;
+                    if (ch == 'S') k |= FastMovement.S;
+                    if (ch == 'D') k |= FastMovement.D;
+                    if (ch == 'N') k |= FastMovement.SNEAK;
+                }
+                c.keys[i] = k;
+            }
+        }
+        final de.legoshi.parkourcalc.core.sim.AABB r = p.goal.region();
+        final double gy = r.min.y;
+        ExactLayers.Goal g = q -> q.onGround && q.posX >= r.min.x && q.posX <= r.max.x && q.posZ >= r.min.z && q.posZ <= r.max.z
+                && Math.abs(q.posY - gy) < 1.0e-3;
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        double weight = Double.parseDouble(System.getProperty("pkc.exact.weight", "0"));
+        ExactLayers.Result er;
+        final DistanceField field0 = p.field;
+        ExactLayers.Rank hopRank = q -> {
+            double v = field0.distance(new de.legoshi.parkourcalc.core.routesearch.RouteProbe(
+                    new de.legoshi.parkourcalc.core.sim.Vec3dCore(q.posX, q.posY, q.posZ),
+                    new de.legoshi.parkourcalc.core.sim.Vec3dCore(q.motionX, q.motionY, q.motionZ),
+                    q.onGround, q.sprinting, q.sneaking, q.collidedHorizontally, null, q.yaw));
+            return Double.isNaN(v) || Double.isInfinite(v) ? 1000.0 : v;
+        };
+        if (Boolean.getBoolean("pkc.exact.hops")) {
+            ExactLayers.HopConfig hc = new ExactLayers.HopConfig();
+            hc.runMax = Integer.getInteger("pkc.hop.run", 6);
+            hc.yaws = Integer.getInteger("pkc.hop.yaws", 16);
+            hc.weight = Double.parseDouble(System.getProperty("pkc.hop.weight", "0"));
+            hc.batch = Integer.getInteger("pkc.hop.batch", 64);
+            hc.pareto = Boolean.getBoolean("pkc.hop.pareto");
+            hc.groundTicks = Boolean.getBoolean("pkc.hop.ground");
+            hc.switchTicks = Integer.getInteger("pkc.hop.switch", 0);
+            hc.switchYaws = Integer.getInteger("pkc.hop.switchYaws", 8);
+            er = ExactLayers.runHops(p.timeline != null ? p.timeline[0] : p.world, start, g, hopRank, hc, c);
+        } else if (weight > 0) {
+            final DistanceField field = p.field;
+            final double speedBonus = Double.parseDouble(System.getProperty("pkc.exact.speedBonus", "0"));
+            ExactLayers.Rank rank = q -> {
+                double v = field.distance(new de.legoshi.parkourcalc.core.routesearch.RouteProbe(
+                        new de.legoshi.parkourcalc.core.sim.Vec3dCore(q.posX, q.posY, q.posZ),
+                        new de.legoshi.parkourcalc.core.sim.Vec3dCore(q.motionX, q.motionY, q.motionZ),
+                        q.onGround, q.sprinting, q.sneaking, q.collidedHorizontally, null, q.yaw));
+                if (Double.isNaN(v) || Double.isInfinite(v)) v = 1000.0;
+                return v - speedBonus * Math.sqrt(q.motionX * q.motionX + q.motionZ * q.motionZ);
+            };
+            er = ExactLayers.runBestFirst(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, g, rank, weight,
+                    Integer.getInteger("pkc.exact.batch", 2048), c);
+        } else {
+            er = ExactLayers.run(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, g, c);
+        }
+        res.total = er.seconds;
+        res.note = ExactLayers.describe(er, c);
+        if (er.ticks > 0) {
+            res.found = true;
+            res.ticks = er.ticks;
+            res.first = er.seconds;
+            res.best = er.seconds;
+            StringBuilder sb = new StringBuilder(" route:");
+            if (er.actions != null) for (int a : er.actions) sb.append(' ').append(ExactLayers.keysOf(a, c));
+            res.note += sb;
+        }
+        return res;
+    }
+
     static RouteSearchConfig baseConfig(Problem p) {
         RouteSearchConfig c = new RouteSearchConfig();
         c.maxTicks = 200;
@@ -457,6 +543,7 @@ public class RouteBenchSuite {
         if (name.equals("pportfolio")) return (p, budget) -> parallelPortfolio(p, budget);
         if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
         if (name.equals("calmrows")) return (p, budget) -> calmRows(p);
+        if (name.equals("exact")) return (p, budget) -> exact(p, budget);
         if (name.equals("guidedrows")) return (p, budget) -> guidedRows(p, budget);
         if (name.equals("pathrows")) return (p, budget) -> pathRows(p);
         throw new IllegalArgumentException("unknown strategy " + name);
@@ -647,6 +734,11 @@ public class RouteBenchSuite {
         RouteSearchConfig c = baseConfig(p);
         RouteSearch s = p.search(p.start, p.startRow, c);
         RouteSearch.Status st = run(s, end);
+        if (c.nearMisses > 0) {
+            StringBuilder sb = new StringBuilder("misses:");
+            for (RouteSearch.NearMiss m : s.nearMisses()) sb.append(String.format(Locale.ROOT, " %dt/%.4f", m.ticks, m.distance));
+            r.note = sb + " ";
+        }
         if (st == RouteSearch.Status.EXHAUSTED && archive) {
             RouteSearchConfig a = baseConfig(p);
             a.archive = true;
