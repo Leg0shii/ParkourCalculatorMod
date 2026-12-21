@@ -13,6 +13,9 @@ public final class TurnTrack {
     public static final class Config {
         public double radius = 0.05;
         public int cap = 8000;
+        public int minCap = 250;
+        public int paceFrom = 256;
+        public double paceShare = 0.85;
         public int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
         public double rate = 1.0;
         public double keyCost = 4.0;
@@ -41,6 +44,7 @@ public final class TurnTrack {
         public double after;
         public long sims;
         public int widest;
+        public int cap;
     }
 
     private static final int CHUNK = 256;
@@ -100,12 +104,15 @@ public final class TurnTrack {
     public static Result run(FastWorld world, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal,
                              Config config) throws Exception {
         long end = System.nanoTime() + config.nanos;
-        Result result = new TurnTrack(world, start, keys.clone(), yaws.clone(), goal, config).search(end);
+        Result result = new TurnTrack(world, start, keys.clone(), yaws.clone(), goal, config)
+                .search(passEnd(end, 0, config.passes));
         Result latest = result;
         for (int pass = 1; pass < config.passes && latest.found && !config.stop; pass++) {
-            latest = new TurnTrack(world, start, result.keys.clone(), result.yaws.clone(), goal, config).search(end);
+            latest = new TurnTrack(world, start, result.keys.clone(), result.yaws.clone(), goal, config)
+                    .search(passEnd(end, pass, config.passes));
             result.sims += latest.sims;
             result.widest = Math.max(result.widest, latest.widest);
+            result.cap = Math.min(result.cap, latest.cap);
             if (latest.found) {
                 result.keys = latest.keys;
                 result.yaws = latest.yaws;
@@ -113,6 +120,14 @@ public final class TurnTrack {
             }
         }
         return result;
+    }
+
+    private static long passEnd(long end, int pass, int passes) {
+        if (pass >= passes - 1) {
+            return end;
+        }
+        long now = System.nanoTime();
+        return now + Math.max(0L, end - now) / 2L;
     }
 
     private static double step(double turn, double last, Config config) {
@@ -222,6 +237,8 @@ public final class TurnTrack {
 
     private Result search(long end) throws Exception {
         Result result = new Result();
+        int cap = config.cap;
+        result.cap = cap;
         result.keys = refKeys.clone();
         result.yaws = refYaws.clone();
         FastPlayer p = start.copy();
@@ -258,6 +275,7 @@ public final class TurnTrack {
                 }
                 final Layer current = layer;
                 final int now = tick;
+                long tickBegan = System.nanoTime();
                 final int chunks = (current.size + CHUNK - 1) / CHUNK;
                 List<Future<Batch>> futures = new ArrayList<Future<Batch>>();
                 for (int c = 0; c < chunks; c++) {
@@ -305,8 +323,16 @@ public final class TurnTrack {
                     }
                     return result;
                 }
-                layer = merge(batches, tick);
+                layer = merge(batches, tick, cap);
                 result.widest = Math.max(result.widest, layer.size);
+                int left = n - tick - 1;
+                if (current.size >= config.paceFrom) {
+                    long after = System.nanoTime();
+                    double perState = (after - tickBegan) / (double) current.size;
+                    double room = (end - after) * config.paceShare / (perState * left);
+                    cap = (int) Math.max(config.minCap, Math.min(config.cap, room));
+                    result.cap = Math.min(result.cap, cap);
+                }
                 history.add(layer);
                 if (layer.size == 0) {
                     return result;
@@ -318,7 +344,7 @@ public final class TurnTrack {
         return result;
     }
 
-    private Layer merge(List<Batch> batches, int tick) {
+    private Layer merge(List<Batch> batches, int tick, int cap) {
         int total = 0;
         for (Batch b : batches) {
             total += b.size;
@@ -380,7 +406,7 @@ public final class TurnTrack {
             }
         }
         boolean[] chosen = new boolean[count];
-        if (count > config.cap) {
+        if (count > cap) {
             long[] order = new long[count];
             for (int i = 0; i < count; i++) {
                 order[i] = (long) Float.floatToIntBits(cost[i]) << 32 | i;
@@ -409,7 +435,7 @@ public final class TurnTrack {
             }
             int full = 0;
             int taken = 0;
-            while (full <= deepest && taken + perRank[full] <= config.cap) {
+            while (full <= deepest && taken + perRank[full] <= cap) {
                 taken += perRank[full];
                 full++;
             }
@@ -417,7 +443,7 @@ public final class TurnTrack {
                 int i = (int) order[o];
                 if (rank[i] < full) {
                     chosen[i] = true;
-                } else if (rank[i] == full && taken < config.cap) {
+                } else if (rank[i] == full && taken < cap) {
                     chosen[i] = true;
                     taken++;
                 }

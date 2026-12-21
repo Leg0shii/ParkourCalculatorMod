@@ -46,7 +46,8 @@ public final class WaveRoute {
     private static final double GUIDE_CELL = 1.0 / 16.0;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
-    private static final long QUICK_NANOS = 4_000_000_000L;
+    private static final long QUICK_NANOS = 2_000_000_000L;
+    private static final int QUICK_CAP = 4000;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
     private static final int LOOP_GAP = 4;
     private static final double LOOP_RADIUS = 0.5;
@@ -475,6 +476,8 @@ public final class WaveRoute {
         return config;
     }
 
+    public volatile int quickCap = QUICK_CAP;
+    public volatile long quickNanos = QUICK_NANOS;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile String guideNote = "";
@@ -553,18 +556,19 @@ public final class WaveRoute {
             TurnTrack.Config config = new TurnTrack.Config();
             config.threads = Math.max(1, threads);
             config.worlds = worlds;
-            config.nanos = quick ? QUICK_NANOS : TRACK_NANOS;
+            config.nanos = quick ? quickNanos : TRACK_NANOS;
             if (quick) {
                 config.passes = 1;
+                config.cap = quickCap;
             }
             tracking = config;
             long began = System.nanoTime();
             try {
                 TurnTrack.Result tracked = TurnTrack.run(world, origin, nowKeys, nowYaws, reach, config);
                 double watch = TurnSmooth.watch(origin.yaw, tracked.yaws);
-                note.append(String.format(Locale.ROOT, " | track found=%b cost=%.0f to %.0f watch=%.2f to %.2f sims=%.1fM in %.1fs",
+                note.append(String.format(Locale.ROOT, " | track found=%b cost=%.0f to %.0f watch=%.2f to %.2f sims=%.1fM cap=%d in %.1fs",
                         tracked.found, tracked.before, tracked.after, nowWatch, watch, tracked.sims / 1e6,
-                        (System.nanoTime() - began) / 1e9));
+                        tracked.cap, (System.nanoTime() - began) / 1e9));
                 if (tracked.found && watch <= nowWatch) {
                     nowKeys = tracked.keys;
                     nowYaws = tracked.yaws;

@@ -898,7 +898,11 @@ public class RouteBenchSuite {
         res.valid = p.replays(rows);
         de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
                 p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        w.quickCap = Integer.getInteger("pkc.suite.quickCap", w.quickCap);
+        w.quickNanos = Long.getLong("pkc.suite.quickMs", w.quickNanos / 1000000L) * 1000000L;
+        long calmBegan = System.nanoTime();
         List<InputRow> calm = w.calm(rows, Boolean.getBoolean("pkc.suite.quick"));
+        System.out.println("CALM " + (System.nanoTime() - calmBegan) / 1000000L + " ms cap " + w.quickCap);
         System.out.println("START " + ((FastSimulator.State) p.start).player.describe());
         String wd = System.getProperty("pkc.suite.worldDump");
         if (wd != null) {
