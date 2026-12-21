@@ -156,6 +156,43 @@ public class WaveRouteTest {
     }
 
     @Test
+    public void aNearMissOfTheFirstSearchIsLandedInTheBackground() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> turned = new ArrayList<InputRow>();
+        for (int i = 0; i < first.size(); i++) {
+            InputRow source = first.get(i);
+            InputRow row = new InputRow();
+            for (InputRow.Key key : InputRow.Key.ALL) {
+                row.setKeyActive(key, source.isKeyActive(key));
+            }
+            float yaw = source.getYaw() == null ? 0f : source.getYaw();
+            boolean shift = source.isYawLocked() || i == 0;
+            row.setYaw(shift ? Float.valueOf(yaw + 25f) : source.getYaw());
+            row.setYawLocked(source.isYawLocked());
+            turned.add(row);
+        }
+        assertFalse(reaches(world, start, goal, turned));
+        RouteLander lander = new RouteLander(new WaveRoute(world, start, goal, null, null), 2);
+        List<RouteSearch.NearMiss> misses = new ArrayList<RouteSearch.NearMiss>();
+        misses.add(new RouteSearch.NearMiss(turned.size(), 0.2, turned));
+        lander.offer(misses);
+        lander.offer(misses);
+        long end = System.nanoTime() + BUDGET;
+        while (lander.best() == null && System.nanoTime() < end) {
+            Thread.sleep(10L);
+        }
+        lander.close();
+        assertNotNull(lander.best());
+        assertTrue(reaches(world, start, goal, lander.best()));
+        assertEquals(1, lander.tries());
+        assertTrue(lander.note().startsWith("landed a near miss of " + turned.size() + " ticks"));
+    }
+
+    @Test
     public void calmDropsSpaceHeldInTheAirAndKeepsTheLength() throws Exception {
         FastWorld world = step();
         Checkpoint start = start(world, 0f);

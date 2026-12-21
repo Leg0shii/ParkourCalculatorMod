@@ -854,32 +854,25 @@ public final class RouteSearch {
         }
     }
 
-    private final List<NearMiss> nearMisses = new ArrayList<NearMiss>();
+    private final Map<Integer, NearMiss> nearMisses = new HashMap<Integer, NearMiss>();
 
     public List<NearMiss> nearMisses() {
+        List<NearMiss> out;
         synchronized (nearMisses) {
-            return new ArrayList<NearMiss>(nearMisses);
+            out = new ArrayList<NearMiss>(nearMisses.values());
         }
+        Collections.sort(out, (a, b) -> a.distance != b.distance ? Double.compare(a.distance, b.distance) : Integer.compare(a.ticks, b.ticks));
+        return out;
     }
 
-    private void recordNearMiss(int ticks, double distance, Node at, List<Set<Key>> keys, List<Float> yaws, int offset) {
-        List<InputRow> rows = null;
-        if (at != null && offset >= 0 && offset < keys.size()) {
-            rows = rowsTo(at);
-            for (int i = 0; i <= offset; i++) rows.add(buildRow(keys.get(i), yaws.get(i)));
-            if (rows.size() != ticks) rows = null;
-        }
+    private void recordNearMiss(int ticks, double distance, Node from, List<Set<Key>> keys, List<Float> yaws) {
         synchronized (nearMisses) {
-            for (NearMiss m : nearMisses) {
-                if (m.ticks <= ticks && m.distance <= distance + 1.0e-9) return;
-            }
-            for (java.util.Iterator<NearMiss> it = nearMisses.iterator(); it.hasNext(); ) {
-                NearMiss m = it.next();
-                if (m.ticks >= ticks && m.distance >= distance - 1.0e-9) it.remove();
-            }
-            nearMisses.add(new NearMiss(ticks, distance, rows));
-            Collections.sort(nearMisses, (a, b) -> a.distance != b.distance ? Double.compare(a.distance, b.distance) : Integer.compare(a.ticks, b.ticks));
-            while (nearMisses.size() > config.nearMisses) nearMisses.remove(nearMisses.size() - 1);
+            NearMiss old = nearMisses.get(ticks);
+            if (old != null && old.distance <= distance) return;
+            if (old == null && nearMisses.size() >= config.nearMisses) return;
+            List<InputRow> rows = rowsTo(from);
+            for (int i = 0; i < keys.size(); i++) rows.add(buildRow(keys.get(i), yaws.get(i)));
+            nearMisses.put(ticks, new NearMiss(ticks, distance, rows));
         }
     }
 
@@ -888,10 +881,6 @@ public final class RouteSearch {
         final InputRow scratch = new InputRow();
         long ticks;
         private Expansion out;
-        private Node current;
-        private int currentLength;
-        private final List<Set<Key>> stepKeys = new ArrayList<Set<Key>>();
-        private final List<Float> stepYaws = new ArrayList<Float>();
 
         Expander(Simulator sim) {
             this.sim = sim;
@@ -902,8 +891,7 @@ public final class RouteSearch {
         }
 
         Expansion expand(Node n) {
-            current = n;
-            currentLength = chainLength(n);
+            expanding = n;
             out = new Expansion();
             long before = ticks;
             Checkpoint cp = n.checkpoint;
@@ -915,6 +903,7 @@ public final class RouteSearch {
             Expansion done = out;
             done.ticks = ticks - before;
             out = null;
+            expanding = null;
             return done;
         }
 
@@ -1175,35 +1164,39 @@ public final class RouteSearch {
             }
         }
 
+        private Node expanding;
+        private final List<Set<Key>> trailKeys = new ArrayList<Set<Key>>();
+        private final List<Float> trailYaws = new ArrayList<Float>();
+
         private void step(Set<Key> keys, float yawDelta, int row) {
             for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
             scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
             sim.setBlockPatches(patches.at(row));
             sim.applyInput(scratch);
-            if (config.nearMisses <= 0) {
+            if (config.nearMisses <= 0 || expanding == null) {
                 sim.tick();
                 ticks++;
                 return;
             }
-            int offset = current == null ? -1 : row - startRow - currentLength;
-            if (offset >= 0) {
-                while (stepKeys.size() <= offset) {
-                    stepKeys.add(null);
-                    stepYaws.add(0f);
-                }
-                stepKeys.set(offset, keys);
-                stepYaws.set(offset, yawDelta);
+            int done = Math.max(0, row - startRow - depth);
+            while (trailKeys.size() > done) {
+                trailKeys.remove(trailKeys.size() - 1);
+                trailYaws.remove(trailYaws.size() - 1);
             }
-            double y0 = RouteProbe.read(sim).position.y;
+            trailKeys.add(keys);
+            trailYaws.add(yawDelta);
+            Vec3dCore from = RouteProbe.read(sim).position;
+            double y0 = from.y;
             sim.tick();
             ticks++;
             RouteProbe after = RouteProbe.read(sim);
             AABB box = goal.region();
             if (y0 >= box.min.y && after.position.y < box.min.y + 1.0e-7 && after.velocity.y <= 0.0) {
-                double gx = gap(after.position.x, box.min.x, box.max.x);
-                double gz = gap(after.position.z, box.min.z, box.max.z);
+                boolean fell = after.position.y < box.min.y - 1.0e-7;
+                double gx = gap(fell ? from.x : after.position.x, box.min.x, box.max.x);
+                double gz = gap(fell ? from.z : after.position.z, box.min.z, box.max.z);
                 double d = Math.sqrt(gx * gx + gz * gz);
-                if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, current, stepKeys, stepYaws, offset);
+                if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, expanding, trailKeys, trailYaws);
             }
         }
 

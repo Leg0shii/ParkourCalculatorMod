@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class WaveRoute {
@@ -258,16 +259,31 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
+    public volatile String repairNote = "";
     public volatile String loopNote = "";
 
     public List<InputRow> repair(List<InputRow> rows, long budgetNanos) {
+        return repair(rows, budgetNanos, null);
+    }
+
+    public List<InputRow> repair(List<InputRow> rows, long budgetNanos, final BooleanSupplier stop) {
         if (cancelled || rows == null || rows.isEmpty() || budgetNanos <= 0L) {
             return null;
         }
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
-        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), landing(budgetNanos));
+        LandRepair.Config config = landing(budgetNanos);
+        if (stop != null) {
+            config.cancelled = new BooleanSupplier() {
+                @Override
+                public boolean getAsBoolean() {
+                    return cancelled || stop.getAsBoolean();
+                }
+            };
+        }
+        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), config);
+        repairNote = String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
         return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
     }
 
