@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
 import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
@@ -44,6 +45,8 @@ public final class RouteSearchController {
     private static final long PORTFOLIO_TOTAL_NANOS = 60_000_000_000L;
     private static final long PORTFOLIO_AFTER_FOUND_NANOS = 12_000_000_000L;
     private static final long SHORTEN_STALL_NANOS = 8_000_000_000L;
+    private static final long COMPRESS_NANOS = 15_000_000_000L;
+    private static final long COMPRESS_STALL_NANOS = 4_000_000_000L;
     private static final double[][] PORTFOLIO = {{0.0, 0.0}, {5.0, 0.0}, {5.0, 0.15}, {10.0, 0.3}};
     private static final double SHORTEN_SPREAD = 0.25;
     private static final int FAST_RANDOM = 0;
@@ -94,6 +97,7 @@ public final class RouteSearchController {
     private volatile Throwable workerError;
     private volatile RouteShortener shortener;
     private volatile List<InputRow> shortened;
+    private volatile RouteCompressor compressor;
     private int shortenedFrom;
     private long shortenNanos = SHORTEN_NANOS;
 
@@ -303,6 +307,8 @@ public final class RouteSearchController {
         if (phase == Phase.RUNNING && search != null) search.cancel();
         RouteShortener sh = shortener;
         if (sh != null) sh.cancel();
+        RouteCompressor rcx = compressor;
+        if (rcx != null) rcx.cancel();
     }
 
     public void dismiss() {
@@ -324,6 +330,8 @@ public final class RouteSearchController {
         if (search != null) search.cancel();
         RouteShortener sh = shortener;
         if (sh != null) sh.cancel();
+        RouteCompressor rcx = compressor;
+        if (rcx != null) rcx.cancel();
         search = null;
         endRowId = -1;
         phase = Phase.IDLE;
@@ -337,6 +345,8 @@ public final class RouteSearchController {
             search.cancel();
             RouteShortener sh = shortener;
             if (sh != null) sh.cancel();
+            RouteCompressor rcx = compressor;
+            if (rcx != null) rcx.cancel();
         }
         final RouteSearch s = search;
         if (fast == null) {
@@ -453,6 +463,16 @@ public final class RouteSearchController {
                         shortener = sh;
                         shortened = sh.shorten(current.rows(), budget);
                     }
+                    if (portfolio && !portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
+                        List<InputRow> basis = shortened != null && shortened.size() < current.rows().size() ? shortened : current.rows();
+                        RouteCompressor rc = new RouteCompressor(fast.workers(workerCount()), fast.start, index, patches, g)
+                                .template(template).stall(COMPRESS_STALL_NANOS);
+                        compressor = rc;
+                        if (!portfolioStopped) {
+                            List<InputRow> squeezed = rc.compress(basis, COMPRESS_NANOS);
+                            if (squeezed.size() < basis.size()) shortened = squeezed;
+                        }
+                    }
                 } catch (Throwable t) {
                     workerError = t;
                     current.cancel();
@@ -542,6 +562,7 @@ public final class RouteSearchController {
                     return;
                 }
                 List<InputRow> better = shortened;
+                compressor = null;
                 shortener = null;
                 shortened = null;
                 shortenedFrom = rows.size();

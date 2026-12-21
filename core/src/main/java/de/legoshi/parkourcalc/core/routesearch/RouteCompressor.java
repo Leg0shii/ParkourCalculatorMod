@@ -30,12 +30,14 @@ public final class RouteCompressor {
     private int tailIterations = 300;
     private double checkTolerance = 0.15;
     private long seed;
+    private long stallNanos;
     private volatile boolean cancelled;
     private volatile Base base;
     private long startedNanos;
     private volatile long lastImprovedNanos;
     private volatile int improvements;
-    private volatile long windows;
+    private final java.util.concurrent.atomic.AtomicLong windows = new java.util.concurrent.atomic.AtomicLong();
+    private InputRow template;
     private final List<String> history = Collections.synchronizedList(new ArrayList<String>());
 
     private static final class Base {
@@ -81,6 +83,16 @@ public final class RouteCompressor {
         return this;
     }
 
+    public RouteCompressor template(InputRow t) {
+        template = t;
+        return this;
+    }
+
+    public RouteCompressor stall(long nanos) {
+        stallNanos = Math.max(0L, nanos);
+        return this;
+    }
+
     public void cancel() {
         cancelled = true;
     }
@@ -100,7 +112,7 @@ public final class RouteCompressor {
     }
 
     public long windows() {
-        return windows;
+        return windows.get();
     }
 
     public List<InputRow> compress(List<InputRow> route, long budgetNanos) throws Exception {
@@ -137,13 +149,14 @@ public final class RouteCompressor {
         }
         Base fin = base;
         List<InputRow> out = new ArrayList<InputRow>(fin.length());
-        for (int i = 0; i < fin.length(); i++) out.add(row(fin.keys[i], fin.yaw[i]));
+        for (int i = 0; i < fin.length(); i++) out.add(row(fin.keys[i], fin.yaw[i], template));
         return out;
     }
 
     private void work(Simulator sim, Random rnd, long deadline) {
-        InputRow scratch = new InputRow();
-        while (!cancelled && System.nanoTime() < deadline) {
+        InputRow scratch = scratch();
+        while (!cancelled && !Thread.currentThread().isInterrupted() && System.nanoTime() < deadline) {
+            if (stallNanos > 0L && System.nanoTime() - startedNanos - lastImprovedNanos > stallNanos) return;
             Base b = base;
             int n = b.length();
             if (n < 2) return;
@@ -152,7 +165,7 @@ public final class RouteCompressor {
             if (maxW < 2) continue;
             int w = 2 + rnd.nextInt(maxW - 1);
             int a = j - w;
-            windows++;
+            windows.incrementAndGet();
             attempt(sim, rnd, b, a, j, scratch, deadline);
         }
     }
@@ -254,7 +267,7 @@ public final class RouteCompressor {
         float[] best = yaw.clone();
         double bestMiss = missFrom(sim, from, fromRow, keys, best, scratch);
         for (int it = 0; it < tailIterations && !cancelled; it++) {
-            if ((it & 31) == 0 && System.nanoTime() >= deadline) return null;
+            if (System.nanoTime() >= deadline) return null;
             float[] cy = best.clone();
             int t = tailStart + rnd.nextInt(len - tailStart);
             cy[t] += (float) (rnd.nextGaussian() * SIGMAS[rnd.nextInt(4)]);
@@ -360,11 +373,20 @@ public final class RouteCompressor {
         sim.tick();
     }
 
+    private InputRow scratch() {
+        InputRow r = new InputRow();
+        if (template != null) {
+            r.copyEffectsFrom(template);
+            r.setHotbarSlot(template.getHotbarSlot());
+        }
+        return r;
+    }
+
     private Base build(Simulator sim, int[] keys, float[] yaw, int version) {
         int n = keys.length;
         Checkpoint[] states = new Checkpoint[n + 1];
         RouteProbe[] probes = new RouteProbe[n + 1];
-        InputRow scratch = new InputRow();
+        InputRow scratch = scratch();
         sim.restoreCheckpoint(start);
         states[0] = sim.saveCheckpoint();
         probes[0] = RouteProbe.read(sim);
@@ -386,8 +408,12 @@ public final class RouteCompressor {
         return new Base(keys, yaw, states, probes, version);
     }
 
-    private static InputRow row(int mask, float yaw) {
+    private static InputRow row(int mask, float yaw, InputRow template) {
         InputRow r = new InputRow();
+        if (template != null) {
+            r.copyEffectsFrom(template);
+            r.setHotbarSlot(template.getHotbarSlot());
+        }
         for (int k = 0; k < KEYS.length; k++) if ((mask & (1 << k)) != 0) r.setKeyActive(KEYS[k], true);
         if (yaw != 0f) r.setYaw(yaw);
         return r;

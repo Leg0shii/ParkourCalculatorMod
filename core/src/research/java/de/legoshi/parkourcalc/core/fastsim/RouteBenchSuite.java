@@ -321,7 +321,7 @@ public class RouteBenchSuite {
         long c0 = System.nanoTime();
         RouteCompressor rc = new RouteCompressor(p.workers(), p.start, p.startRow, null, p.goal)
                 .seed(Long.getLong("pkc.suite.seed", 1L)).maxWindow(Integer.getInteger("pkc.suite.window", 24))
-                .iterations(Integer.getInteger("pkc.suite.iters", 400));
+                .iterations(Integer.getInteger("pkc.suite.iters", 400)).stall((long) (Double.parseDouble(System.getProperty("pkc.suite.cstall", "0")) * 1e9));
         List<InputRow> c = rc.compress(best, (long) (cs * 1e9));
         r.note += String.format(Locale.ROOT, " cmp %d->%d win %d %s", best.size(), c.size(), rc.windows(), rc.history());
         if (c.size() < best.size()) {
