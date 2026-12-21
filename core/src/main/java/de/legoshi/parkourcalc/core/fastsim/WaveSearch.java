@@ -2,7 +2,9 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -71,6 +73,10 @@ public final class WaveSearch {
         public boolean phaseReach = true;
         public int polish = 0;
         public int polishSpan = 12;
+        public int polishReach = 0;
+        public int polishDirections = 16;
+        public int polishPasses = 2;
+        public double polishLook = 4.0;
         public boolean aligned = true;
         public FastWorld[] worlds;
         public float boost = 1.0F;
@@ -79,6 +85,11 @@ public final class WaveSearch {
         public float[] followYaws;
         public int followSpan = 2;
         public double alignedSpeed = 0.05;
+        public double[] calmTurns;
+        public double calmBudget = Double.POSITIVE_INFINITY;
+        public double calmRate = 1.0;
+        public double calmGain = 8.0;
+        public double calmYawCell = 30.0;
     }
 
     public static final class Result {
@@ -95,18 +106,21 @@ public final class WaveSearch {
         public List<FastPlayer> stuck = new ArrayList<FastPlayer>();
         public double stuckRank = Double.NaN;
         public long polished;
+        public double cost;
     }
 
     private static final int CHUNK = 2048;
     private static final int BASIN = 200_000;
     private static final double OPEN_LEAD = 1.0e6;
     private static final double[] POLISH_STEPS = {8.0, 2.0, 0.5, 0.125, 0.03};
-    private static final int POLISH_PASSES = 2;
     private static final double POLISH_GAIN = 1.0e-7;
+    private static final double REACH_GAIN = 1.0e-5;
     private static final double[] ALIGNED = {0.0, 3.0, -3.0, 7.0, -7.0, 12.0, -12.0};
     private static final double[] ALIGNED_STRAFE = {0.0, 22.5, 45.0};
     private static final int DIRECTIONS = 8;
-    private static final int WIDTH = DIRECTIONS * 3 + 5;
+    private static final int WIDTH = DIRECTIONS * 3 + 6;
+    private static final int STEER_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D
+            | FastMovement.JUMP;
     private static final float[] DIRECTION_X = new float[DIRECTIONS];
     private static final float[] DIRECTION_Z = new float[DIRECTIONS];
 
@@ -144,6 +158,11 @@ public final class WaveSearch {
     private final double[] alignedAirTurns;
     private final int[] alignedGroundKeys;
     private final double[] alignedGroundTurns;
+    private final boolean calm;
+    private int[] calmAirKeys;
+    private float[] calmAirTurns;
+    private int[] calmGroundKeys;
+    private float[] calmGroundTurns;
     private final LongSet visited = new LongSet(1 << 20);
     private final Records records;
     private final float[] gains = new float[WIDTH];
@@ -177,6 +196,8 @@ public final class WaveSearch {
         gains[3 * DIRECTIONS + 2] = (float) config.recordVelocityGain;
         gains[3 * DIRECTIONS + 3] = (float) config.recordVelocityGain;
         gains[3 * DIRECTIONS + 4] = (float) config.recordVelocityGain;
+        gains[3 * DIRECTIONS + 5] = (float) config.calmGain;
+        this.calm = config.calmTurns != null;
         this.loX = Math.min(start.posX, gx0) - config.margin;
         this.hiX = Math.max(start.posX, gx1) + config.margin;
         this.loZ = Math.min(start.posZ, gz0) - config.margin;
@@ -248,10 +269,86 @@ public final class WaveSearch {
             alignedGroundTurns[at] = -turn;
             at++;
         }
+        if (calm) {
+            calmSets();
+        }
+    }
+
+    private void calmSets() {
+        int w = FastMovement.W;
+        int a = FastMovement.A;
+        int d = FastMovement.D;
+        int s = FastMovement.S;
+        int jump = FastMovement.JUMP;
+        int sneak = FastMovement.SNEAK;
+        int sprint = FastMovement.SPRINT;
+        List<int[]> turning = new ArrayList<int[]>();
+        turning.add(new int[]{w | sprint});
+        turning.add(new int[]{w | a | sprint});
+        turning.add(new int[]{w | d | sprint});
+        if (config.sneak) {
+            turning.add(new int[]{w | sneak});
+            turning.add(new int[]{w | a | sneak});
+            turning.add(new int[]{w | d | sneak});
+        }
+        if (config.back) {
+            turning.add(new int[]{s});
+        }
+        List<int[]> jumping = new ArrayList<int[]>();
+        jumping.add(new int[]{w | sprint | jump});
+        if (config.strafeJumps) {
+            jumping.add(new int[]{w | a | sprint | jump});
+            jumping.add(new int[]{w | d | sprint | jump});
+        }
+        int turns = config.calmTurns.length;
+        int idle = config.sneak ? 2 : 1;
+        calmAirKeys = new int[turning.size() * turns + idle];
+        calmAirTurns = new float[calmAirKeys.length];
+        calmGroundKeys = new int[(turning.size() + jumping.size()) * turns + idle + 1];
+        calmGroundTurns = new float[calmGroundKeys.length];
+        int at = 0;
+        for (int[] keys : turning) {
+            for (double turn : config.calmTurns) {
+                calmAirKeys[at] = keys[0];
+                calmAirTurns[at] = (float) turn;
+                calmGroundKeys[at] = keys[0];
+                calmGroundTurns[at] = (float) turn;
+                at++;
+            }
+        }
+        calmAirKeys[at] = 0;
+        calmGroundKeys[at] = 0;
+        at++;
+        if (config.sneak) {
+            calmAirKeys[at] = sneak;
+            calmGroundKeys[at] = sneak;
+            at++;
+        }
+        for (int[] keys : jumping) {
+            for (double turn : config.calmTurns) {
+                calmGroundKeys[at] = keys[0];
+                calmGroundTurns[at] = (float) turn;
+                at++;
+            }
+        }
+        calmGroundKeys[at] = jump;
+    }
+
+    public static double turnCost(float startYaw, int[] keys, float[] yaws, double rate) {
+        double cost = 0.0;
+        double facing = startYaw;
+        double last = 0.0;
+        for (int i = 0; i < keys.length; i++) {
+            double turn = (keys[i] & STEER_KEYS) == 0 ? 0.0 : wrap(yaws[i] - facing);
+            cost += Math.abs(turn) + rate * Math.abs(turn - last);
+            last = turn;
+            facing += turn;
+        }
+        return cost;
     }
 
     private boolean moving(FastPlayer p) {
-        return config.aligned && p.motionX * p.motionX + p.motionZ * p.motionZ >= config.alignedSpeed * config.alignedSpeed;
+        return !calm && config.aligned && p.motionX * p.motionX + p.motionZ * p.motionZ >= config.alignedSpeed * config.alignedSpeed;
     }
 
     private static double course(FastPlayer p) {
@@ -313,7 +410,7 @@ public final class WaveSearch {
 
     private boolean outsideTube(FastPlayer p, int tick) {
         double[][] tube = config.tube;
-        if (config.tubeOpen && nearEnd(p)) return false;
+        if (config.tubeOpen && tick >= tube.length - 1) return !nearEnd(p);
         int from = Math.max(0, tick - config.tubeBehind);
         int to = Math.min(tube.length - 1, tick + config.tubeAhead);
         double limit = config.tubeRadius * config.tubeRadius;
@@ -346,6 +443,11 @@ public final class WaveSearch {
         long flags = (p.onGround ? 1 : 0) | (p.sprinting ? 2 : 0) | (p.prevSneak ? 4 : 0)
                 | (p.prevMoveForward >= 0.8F ? 8 : 0) | (p.collidedHorizontally ? 16 : 0) | (p.inWater ? 32 : 0)
                 | (ladder ? 64 : 0) | (p.jumpTicks > 0 ? 128 : 0) | (p.inWeb ? 256 : 0);
+        if (calm) {
+            long facing = (long) Math.floor((wrap(p.yaw) + 180.0) / config.calmYawCell);
+            long swing = p.turnRate > 0.5F ? 1 : (p.turnRate < -0.5F ? 2 : 0);
+            flags |= facing << 9 | swing << 20;
+        }
         return mix(cx, cz, cy, vx, vz, vy, flags);
     }
 
@@ -368,6 +470,7 @@ public final class WaveSearch {
         out[at + 3 * DIRECTIONS + 2] = (float) p.motionY;
         out[at + 3 * DIRECTIONS + 3] = (float) -p.motionY;
         out[at + 3 * DIRECTIONS + 4] = (float) -Math.sqrt(vx * vx + vz * vz);
+        out[at + 3 * DIRECTIONS + 5] = -p.turnCost;
     }
 
     public void cancel() {
@@ -454,12 +557,14 @@ public final class WaveSearch {
                 for (Future<Long> f : futures) result.sims += f.get();
                 int goalParent = -1;
                 short goalAction = 0;
+                float goalCost = 0.0F;
                 List<FastPlayer> next = new ArrayList<FastPlayer>();
                 int nextBase = logSize;
                 for (Chunk c : out) {
-                    if (c.goalParent >= 0 && goalParent < 0) {
+                    if (c.goalParent >= 0 && (goalParent < 0 || c.goalCost < goalCost)) {
                         goalParent = c.goalParent;
                         goalAction = c.goalAction;
+                        goalCost = c.goalCost;
                     }
                     for (int i = 0; i < c.count; i++) {
                         boolean leader = i == c.pinned;
@@ -491,10 +596,10 @@ public final class WaveSearch {
                     nextBase = logSize - next.size();
                 }
                 int regular = next.size();
-                ids = new int[regular + Math.max(0, config.polish)];
+                ids = new int[regular + Math.max(0, config.polish) + Math.max(0, config.polishReach)];
                 for (int i = 0; i < regular; i++) ids[i] = nextBase + i;
-                if (config.polish > 0) {
-                    int goalId = polish(next, ids, tick);
+                if (config.polish > 0 || config.polishReach > 0) {
+                    int goalId = polish(next, ids, tick, pool);
                     if (goalId >= 0) {
                         result.found = true;
                         result.ticks = tick;
@@ -542,8 +647,7 @@ public final class WaveSearch {
     }
 
     private double score(FastPlayer p, int tick) {
-        if (config.tube != null && config.tubeOpen) {
-            if (!nearEnd(p)) return behind(p, tick);
+        if (config.tube != null && config.tubeOpen && tick >= config.tube.length - 1) {
             return (config.rank != null ? config.rank.remaining(p) : remaining(p, config.capSpeed, config.capClimb)) - OPEN_LEAD;
         }
         if (config.tube != null && config.rank == null) return behind(p, tick);
@@ -575,7 +679,7 @@ public final class WaveSearch {
             float[] ys = yawSet(p);
             if (action < ks.length) {
                 keys[at] = ks[action];
-                yaws[at] = ys[action];
+                yaws[at] = calm ? p.yaw + ys[action] : ys[action];
             } else {
                 int extra = action - ks.length;
                 int[] alignedKeys = p.onGround ? alignedGroundKeys : alignedAirKeys;
@@ -589,85 +693,192 @@ public final class WaveSearch {
                 }
             }
         }
+        if (calm) {
+            yaws[at] = charge(p, keys[at], yaws[at]);
+        }
         p.yaw = yaws[at];
         movement.world(worldAt(at));
         movement.tick(p, keys[at]);
     }
 
-    private int polish(List<FastPlayer> next, int[] ids, int tick) {
-        int regular = next.size();
-        int span = Math.min(tick, config.polishSpan);
-        if (span <= 0) return -1;
-        double[] score = new double[regular];
-        for (int i = 0; i < regular; i++) score[i] = score(next.get(i), tick);
-        double cut = Double.POSITIVE_INFINITY;
-        if (regular > config.polish) {
-            double[] sorted = score.clone();
-            Arrays.sort(sorted);
-            cut = sorted[config.polish - 1];
+    private float charge(FastPlayer p, int keys, float yaw) {
+        if ((keys & STEER_KEYS) == 0) {
+            p.turnCost += (float) (config.calmRate * Math.abs(p.turnRate));
+            p.turnRate = 0.0F;
+            return p.yaw;
         }
+        float turn = (float) wrap(yaw - p.yaw);
+        p.turnCost += (float) (Math.abs(turn) + config.calmRate * Math.abs(turn - p.turnRate));
+        p.turnRate = turn;
+        return p.yaw + turn;
+    }
+
+    private static final class Refined {
+        int parent;
+        int[] keys;
+        float[] yaws;
+        FastPlayer end;
+        boolean goal;
+    }
+
+    private int polish(List<FastPlayer> next, int[] ids, final int tick, ExecutorService pool) throws Exception {
+        final int regular = next.size();
+        final int span = Math.min(tick, config.polishSpan);
+        if (span <= 0) return -1;
+        final double[] score = new double[regular];
+        for (int i = 0; i < regular; i++) score[i] = score(next.get(i), tick);
+        List<int[]> picks = new ArrayList<int[]>();
+        if (config.polish > 0) {
+            double cut = Double.POSITIVE_INFINITY;
+            if (regular > config.polish) {
+                double[] sorted = score.clone();
+                Arrays.sort(sorted);
+                cut = sorted[config.polish - 1];
+            }
+            for (int i = 0; i < regular && picks.size() < config.polish; i++) {
+                if (score[i] <= cut) picks.add(new int[]{i, -1});
+            }
+        }
+        if (config.polishReach > 0) reachPicks(next, score, picks);
+        List<Future<Refined>> futures = new ArrayList<Future<Refined>>(picks.size());
+        for (final int[] pick : picks) {
+            final int id = ids[pick[0]];
+            final double first = score[pick[0]];
+            futures.add(pool.submit(new Callable<Refined>() {
+                @Override
+                public Refined call() {
+                    return refine(id, tick, span, pick[1], first);
+                }
+            }));
+        }
+        List<Refined> done = new ArrayList<Refined>(futures.size());
+        for (Future<Refined> future : futures) done.add(future.get());
+        int added = 0;
+        for (Refined r : done) {
+            if (r == null) continue;
+            int parent = r.parent;
+            for (int e = 0; e < r.keys.length; e++) {
+                forced.put(logSize, new float[]{r.keys[e], r.yaws[e]});
+                append(parent, (short) -1);
+                parent = logSize - 1;
+            }
+            if (r.goal) return parent;
+            ids[regular + added] = parent;
+            next.add(r.end);
+            added++;
+        }
+        polished += added;
+        return -1;
+    }
+
+    private void reachPicks(List<FastPlayer> next, final double[] score, List<int[]> picks) {
+        final Map<Integer, int[]> extremes = new HashMap<Integer, int[]>();
+        final Map<Integer, Double> lowest = new HashMap<Integer, Double>();
+        int regular = score.length;
+        for (int i = 0; i < regular; i++) {
+            FastPlayer q = next.get(i);
+            int ph = phase(q);
+            int[] holders = extremes.get(ph);
+            if (holders == null) {
+                holders = new int[config.polishDirections];
+                Arrays.fill(holders, i);
+                extremes.put(ph, holders);
+                lowest.put(ph, score[i]);
+                continue;
+            }
+            if (score[i] < lowest.get(ph)) lowest.put(ph, score[i]);
+            for (int k = 0; k < holders.length; k++) {
+                if (reach(q, k) > reach(next.get(holders[k]), k)) holders[k] = i;
+            }
+        }
+        List<Integer> phases = new ArrayList<Integer>(extremes.keySet());
+        java.util.Collections.sort(phases, new java.util.Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                int c = Double.compare(lowest.get(a), lowest.get(b));
+                return c != 0 ? c : Integer.compare(a, b);
+            }
+        });
+        int taken = 0;
+        for (int ph : phases) {
+            int[] holders = extremes.get(ph);
+            for (int k = 0; k < holders.length; k++) {
+                if (taken >= config.polishReach) return;
+                picks.add(new int[]{holders[k], k});
+                taken++;
+            }
+        }
+    }
+
+    private double reach(FastPlayer p, int direction) {
+        double look = config.polishLook;
+        double angle = direction * 2.0 * Math.PI / config.polishDirections;
+        return (p.posX + look * p.motionX) * Math.cos(angle) + (p.posZ + look * p.motionZ) * Math.sin(angle);
+    }
+
+    private double aim(FastPlayer p, int tick, int direction, int home) {
+        if (goal.reached(p)) return Double.NEGATIVE_INFINITY;
+        if (direction < 0) return judged(p, tick);
+        if (phase(p) != home || judged(p, tick) == Double.POSITIVE_INFINITY) return Double.POSITIVE_INFINITY;
+        return -reach(p, direction);
+    }
+
+    private Refined refine(int id, int tick, int span, int direction, double first) {
         Movement189 movement = new Movement189(world).boost(config.boost).lift(config.lift);
         FastPlayer p = new FastPlayer();
         FastPlayer from = new FastPlayer();
         int[] keys = new int[tick];
         float[] yaws = new float[tick];
-        int taken = 0;
-        int added = 0;
-        for (int i = 0; i < regular && taken < config.polish; i++) {
-            if (score[i] > cut) continue;
-            taken++;
-            int[] chain = chain(ids[i], tick);
-            p.copyFrom(start);
-            for (int d = 0; d < tick; d++) {
-                if (d == tick - span) from.copyFrom(p);
-                step(p, movement, chain[d + 1], logAction[chain[d + 1]], keys, yaws, d);
-            }
-            double best = score[i];
-            double first = best;
-            for (double turn : POLISH_STEPS) {
-                for (int pass = 0; pass < POLISH_PASSES; pass++) {
-                    boolean moved = false;
-                    for (int d = tick - span; d < tick; d++) {
-                        float keep = yaws[d];
-                        for (int sign = -1; sign <= 1; sign += 2) {
-                            yaws[d] = (float) wrap(keep + sign * turn);
-                            p.copyFrom(from);
-                            for (int e = tick - span; e < tick; e++) {
-                                p.yaw = yaws[e];
-                                movement.world(worldAt(e));
-                                movement.tick(p, keys[e]);
-                            }
-                            double value = goal.reached(p) ? Double.NEGATIVE_INFINITY : judged(p, tick);
-                            if (value < best - POLISH_GAIN) {
-                                best = value;
-                                keep = yaws[d];
-                                moved = true;
-                            }
-                        }
-                        yaws[d] = keep;
-                    }
-                    if (!moved) break;
-                }
-                if (best == Double.NEGATIVE_INFINITY) break;
-            }
-            if (best >= first - POLISH_GAIN) continue;
-            p.copyFrom(from);
-            int parent = chain[tick - span];
-            for (int e = tick - span; e < tick; e++) {
-                p.yaw = yaws[e];
-                movement.world(worldAt(e));
-                movement.tick(p, keys[e]);
-                forced.put(logSize, new float[]{keys[e], yaws[e]});
-                append(parent, (short) -1);
-                parent = logSize - 1;
-            }
-            if (best == Double.NEGATIVE_INFINITY) return parent;
-            ids[regular + added] = parent;
-            next.add(p.copy());
-            added++;
+        int[] chain = chain(id, tick);
+        p.copyFrom(start);
+        for (int d = 0; d < tick; d++) {
+            if (d == tick - span) from.copyFrom(p);
+            step(p, movement, chain[d + 1], logAction[chain[d + 1]], keys, yaws, d);
         }
-        polished += added;
-        return -1;
+        int home = phase(p);
+        double gain = direction < 0 ? POLISH_GAIN : REACH_GAIN;
+        double best = direction < 0 ? first : -reach(p, direction);
+        double begin = best;
+        for (double turn : POLISH_STEPS) {
+            for (int pass = 0; pass < config.polishPasses; pass++) {
+                boolean moved = false;
+                for (int d = tick - span; d < tick; d++) {
+                    float keep = yaws[d];
+                    for (int sign = -1; sign <= 1; sign += 2) {
+                        yaws[d] = (float) wrap(keep + sign * turn);
+                        p.copyFrom(from);
+                        for (int e = tick - span; e < tick; e++) {
+                            p.yaw = yaws[e];
+                            movement.world(worldAt(e));
+                            movement.tick(p, keys[e]);
+                        }
+                        double value = aim(p, tick, direction, home);
+                        if (value < best - gain) {
+                            best = value;
+                            keep = yaws[d];
+                            moved = true;
+                        }
+                    }
+                    yaws[d] = keep;
+                }
+                if (!moved) break;
+            }
+            if (best == Double.NEGATIVE_INFINITY) break;
+        }
+        if (best >= begin - gain) return null;
+        Refined out = new Refined();
+        out.parent = chain[tick - span];
+        out.keys = Arrays.copyOfRange(keys, tick - span, tick);
+        out.yaws = Arrays.copyOfRange(yaws, tick - span, tick);
+        p.copyFrom(from);
+        for (int e = tick - span; e < tick; e++) {
+            p.yaw = yaws[e];
+            movement.world(worldAt(e));
+            movement.tick(p, keys[e]);
+        }
+        out.end = p.copy();
+        out.goal = best == Double.NEGATIVE_INFINITY;
+        return out;
     }
 
     private int phase(FastPlayer p) {
@@ -820,15 +1031,24 @@ public final class WaveSearch {
         if (action >= 0) step(p, movement, -1, action, keys, yaws, ticks - 1);
         result.keys = keys;
         result.yaws = yaws;
+        result.cost = p.turnCost;
         result.found = goal.reached(p);
     }
 
     private int[] keySet(FastPlayer p) {
+        if (calm) {
+            boolean wet = p.inWater || (p.medium & Movement189.MEDIUM_LAVA) != 0;
+            return p.onGround || wet ? calmGroundKeys : calmAirKeys;
+        }
         if (p.inWater || (p.medium & Movement189.MEDIUM_LAVA) != 0) return waterKeys;
         return p.onGround ? groundKeys : commonKeys;
     }
 
     private float[] yawSet(FastPlayer p) {
+        if (calm) {
+            boolean wet = p.inWater || (p.medium & Movement189.MEDIUM_LAVA) != 0;
+            return p.onGround || wet ? calmGroundTurns : calmAirTurns;
+        }
         if (p.inWater || (p.medium & Movement189.MEDIUM_LAVA) != 0) return waterYaws;
         return p.onGround ? groundYaws : commonYaws;
     }
@@ -878,6 +1098,7 @@ public final class WaveSearch {
         long sims;
         int goalParent = -1;
         short goalAction;
+        float goalCost;
         int pinned = -1;
 
         void add(long key, FastPlayer state, int parent, short action) {
@@ -933,14 +1154,21 @@ public final class WaveSearch {
                         int source = tick - 1 + a - followBase - config.followSpan;
                         if (source < 0 || source >= config.followKeys.length) continue;
                         leader = i == pin && a == followBase + config.followSpan;
-                        scratch.yaw = config.followYaws[source];
+                        scratch.yaw = calm ? charge(scratch, config.followKeys[source], config.followYaws[source])
+                                : config.followYaws[source];
                         movement.tick(scratch, config.followKeys[source]);
+                    } else if (calm) {
+                        scratch.yaw = charge(scratch, keys[a], parent.yaw + yaws[a]);
+                        movement.tick(scratch, keys[a]);
                     } else {
                         int pressed = a < keys.length ? keys[a] : extraKeys[a - keys.length];
                         scratch.yaw = a < keys.length ? yaws[a] : (float) wrap(course + extraTurns[a - keys.length]);
                         movement.tick(scratch, pressed);
                     }
                     out.sims++;
+                    if (calm && scratch.turnCost > config.calmBudget) {
+                        continue;
+                    }
                     if (leader && !goal.reached(scratch)) {
                         out.pinned = out.count;
                         if (records != null) {
@@ -952,9 +1180,10 @@ public final class WaveSearch {
                         continue;
                     }
                     if (goal.reached(scratch)) {
-                        if (out.goalParent < 0) {
+                        if (out.goalParent < 0 || scratch.turnCost < out.goalCost) {
                             out.goalParent = ids[i];
                             out.goalAction = (short) a;
+                            out.goalCost = scratch.turnCost;
                         }
                         continue;
                     }

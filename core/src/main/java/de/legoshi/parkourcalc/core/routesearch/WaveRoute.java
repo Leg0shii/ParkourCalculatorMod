@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -33,6 +34,7 @@ public final class WaveRoute {
             {1.0, 10, 80_000, 1.0 / 256.0, 1.0 / 512.0},
             {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
     private static final double GUIDE_CELL = 1.0 / 16.0;
+    private static final long SETTLE_NANOS = 500_000_000L;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
 
     private final FastWorld world;
@@ -191,6 +193,14 @@ public final class WaveRoute {
         }
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach());
         if (smooth.reached) {
+            TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, smooth.keys, smooth.yaws, reach(),
+                    SETTLE_NANOS);
+            if (settled.watchAfter < settled.watchBefore) {
+                List<InputRow> rows = rows(settled.keys, settled.yaws);
+                if (rows != null) {
+                    return rows;
+                }
+            }
             List<InputRow> rows = rows(smooth.keys, smooth.yaws);
             if (rows != null) {
                 return rows;
@@ -226,7 +236,21 @@ public final class WaveRoute {
             return null;
         }
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
-        if (!smooth.reached || (smooth.idle == 0 && smooth.after >= smooth.before)) {
+        if (!smooth.reached) {
+            calmNote = "no gain reached=false";
+            return null;
+        }
+        TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, smooth.keys, smooth.yaws, reach,
+                SETTLE_NANOS);
+        if (settled.watchAfter < settled.watchBefore) {
+            List<InputRow> calm = rows(settled.keys, settled.yaws);
+            if (calm != null) {
+                calmNote = String.format(java.util.Locale.ROOT, "ok solved watch=%.2f to %.2f steps=%d",
+                        settled.watchBefore, settled.watchAfter, settled.steps);
+                return calm;
+            }
+        }
+        if (smooth.idle == 0 && smooth.after >= smooth.before) {
             calmNote = String.format(java.util.Locale.ROOT, "no gain reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
                     smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6);
             return null;

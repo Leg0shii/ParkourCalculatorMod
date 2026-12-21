@@ -26,6 +26,8 @@ public final class FastPlayer {
     public float moveForward;
     public float moveStrafe;
     public int medium;
+    public float turnCost;
+    public float turnRate;
 
     public String describe() {
         return posX + " " + posY + " " + posZ + " v " + motionX + " " + motionY + " " + motionZ + " yaw " + yaw + " g " + onGround
@@ -75,5 +77,7 @@ public final class FastPlayer {
         moveForward = o.moveForward;
         moveStrafe = o.moveStrafe;
         medium = o.medium;
+        turnCost = o.turnCost;
+        turnRate = o.turnRate;
     }
 }
