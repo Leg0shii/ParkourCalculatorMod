@@ -564,6 +564,12 @@ public class RouteBenchSuite {
         if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
         if (name.equals("calmrows")) return (p, budget) -> calmRows(p);
         if (name.equals("exact")) return (p, budget) -> exact(p, budget);
+        if (name.equals("hops")) {
+            if (System.getProperty("pkc.exact.hops") == null) System.setProperty("pkc.exact.hops", "true");
+            if (System.getProperty("pkc.hop.pareto") == null) System.setProperty("pkc.hop.pareto", "true");
+            if (System.getProperty("pkc.exact.pos") == null) System.setProperty("pkc.exact.pos", "8");
+            return (p, budget) -> exact(p, budget);
+        }
         if (name.equals("guidedrows")) return (p, budget) -> guidedRows(p, budget);
         if (name.equals("pathrows")) return (p, budget) -> pathRows(p);
         if (name.equals("wave")) return (p, budget) -> plainWave(p, budget);
@@ -741,7 +747,7 @@ public class RouteBenchSuite {
         res.ticks = res.rows.size();
         res.valid = p.replays(res.rows);
         res.total = (System.nanoTime() - t0) / 1e9;
-        res.note = "from " + rows.size() + " " + w.trimNote;
+        res.note = "from " + rows.size() + (p.replays(rows) ? " replays " : " does not replay ") + w.trimNote;
         return res;
     }
 
