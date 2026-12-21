@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -60,7 +61,7 @@ public final class WaveRoute {
 
     private final FastWorld world;
     private final Checkpoint start;
-    private final ConstraintGoal goal;
+    private final RouteGoal goal;
     private final DistanceField field;
     private final InputRow template;
     private Consumer<WaveSearch.Config> tuning;
@@ -73,7 +74,7 @@ public final class WaveRoute {
     private volatile int depth;
     private volatile WaveSearch.Result last;
 
-    public WaveRoute(FastWorld world, Checkpoint start, ConstraintGoal goal, DistanceField field, InputRow template) {
+    public WaveRoute(FastWorld world, Checkpoint start, RouteGoal goal, DistanceField field, InputRow template) {
         this.world = world;
         this.start = start;
         this.goal = goal;
@@ -712,10 +713,12 @@ public final class WaveRoute {
         final double z1 = r.max.z + EDGE;
         final double y0 = r.min.y - HEIGHT_SLACK;
         final double y1 = r.max.y + HEIGHT_SLACK;
+        final boolean grounded = goal.needsGround();
         return new WaveSearch.Goal() {
             @Override
             public boolean reached(FastPlayer p) {
-                if (!p.onGround || p.posX < x0 || p.posX > x1 || p.posZ < z0 || p.posZ > z1 || p.posY < y0 || p.posY > y1) {
+                if (grounded && (!p.onGround || p.posX < x0 || p.posX > x1 || p.posZ < z0 || p.posZ > z1 || p.posY < y0
+                        || p.posY > y1)) {
                     return false;
                 }
                 return goal.reached(probe(p));
@@ -741,7 +744,16 @@ public final class WaveRoute {
 
     private static RouteProbe probe(FastPlayer p) {
         return new RouteProbe(new Vec3dCore(p.posX, p.posY, p.posZ), new Vec3dCore(p.motionX, p.motionY, p.motionZ),
-                p.onGround, p.sprinting, p.sneaking, p.collidedHorizontally, null, p.yaw);
+                p.onGround, p.sprinting, p.sneaking, p.collidedHorizontally, medium(p.medium), p.yaw);
+    }
+
+    private static Medium medium(int flags) {
+        if (flags == 0) {
+            return Medium.NONE;
+        }
+        return Medium.fromFlags((flags & Movement189.MEDIUM_WEB) != 0, (flags & Movement189.MEDIUM_WATER) != 0,
+                (flags & Movement189.MEDIUM_LAVA) != 0, (flags & Movement189.MEDIUM_LADDER) != 0,
+                (flags & Movement189.MEDIUM_SOUL_SAND) != 0);
     }
 
     private List<InputRow> build(int[] keys, float[] yaws, float startYaw, int mode) {

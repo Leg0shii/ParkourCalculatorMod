@@ -45,6 +45,7 @@ public class RouteBenchSuite {
         int threads;
         RouteSearch.Patches patches;
         FastWorld[] timeline;
+        DistanceField.Costs costs;
 
         FastSimulator newSim() {
             if (patches == null) return new FastSimulator(new Movement189(world));
@@ -378,6 +379,7 @@ public class RouteBenchSuite {
             costs.fall = Double.parseDouble(k[4]);
             if (k.length > 5) costs.drift = Integer.parseInt(k[5]);
         }
+        p.costs = costs;
         p.field = DistanceField.build(p.grid, sim.getCurrentPosition(), p.goal.region(), 16, 24, costs);
         String probeCells = System.getProperty("pkc.suite.fieldCells", "");
         if (!probeCells.isEmpty()) {
@@ -585,6 +587,8 @@ public class RouteBenchSuite {
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("beamrace")) return (p, budget) -> beamRace(p, budget);
+        if (name.equals("anchor")) return (p, budget) -> anchorLand(p, budget);
+        if (name.equals("staged")) return (p, budget) -> staged(p, budget);
         if (name.equals("trimrows")) return (p, budget) -> trimRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
@@ -810,6 +814,173 @@ public class RouteBenchSuite {
         r.total = (System.nanoTime() - t0) / 1e9;
         if (rows == null) return r;
         r.found = true;
+        r.ticks = rows.size();
+        r.rows = rows;
+        r.valid = p.replays(rows);
+        lastRows = rows;
+        return r;
+    }
+
+    static final class Leg {
+        List<InputRow> rows;
+        String note = "";
+        double seconds;
+    }
+
+    static Leg leg(final Problem p, Checkpoint from, int offset, de.legoshi.parkourcalc.core.routesearch.RouteGoal goal,
+                   DistanceField field, long end) throws Exception {
+        Leg out = new Leg();
+        long t0 = System.nanoTime();
+        RouteSearchConfig c = baseConfig(p);
+        c.field = field;
+        if (c.nearMisses <= 0) c.nearMisses = 200;
+        c.nearMissRadius = Double.parseDouble(System.getProperty("pkc.suite.missRadius", "0.5"));
+        boolean traced = offset == 0 && Boolean.getBoolean("pkc.suite.ref");
+        if (traced) c.reference = loadRows(System.getProperty("pkc.suite.rows"));
+        RouteSearch s = new RouteSearch(p.sim, from, p.startRow + offset, new InputRow(), goal, c, p.patches);
+        if (p.threads > 1) s.setWorkers(p.workers());
+        FastWorld[] worlds = null;
+        if (p.timeline != null) {
+            worlds = new FastWorld[p.timeline.length];
+            for (int i = 0; i < worlds.length; i++) worlds[i] = p.timeline[Math.min(p.timeline.length - 1, i + offset)];
+        }
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                worlds != null ? worlds[0] : p.world, from, goal, field, new InputRow()).timeline(worlds);
+        de.legoshi.parkourcalc.core.routesearch.RouteLander lander = new de.legoshi.parkourcalc.core.routesearch.RouteLander(w,
+                Integer.getInteger("pkc.suite.landers", 2));
+        String how = "";
+        while (System.nanoTime() < end && out.rows == null) {
+            RouteSearch.Status st = s.run(Math.min(200_000_000L, Math.max(1L, end - System.nanoTime())));
+            lander.offer(s.nearMisses());
+            if (st == RouteSearch.Status.FOUND) {
+                out.rows = s.rows();
+                how = "beam at depth " + s.depth();
+                break;
+            }
+            List<InputRow> landed = lander.best();
+            if (landed != null) {
+                out.rows = landed;
+                how = lander.note();
+                break;
+            }
+            if (st != RouteSearch.Status.RUNNING) break;
+        }
+        s.cancel();
+        s.run(1_000_000L);
+        if (traced) {
+            for (RouteSearch.ReferenceSample q : s.referenceSamples()) {
+                System.out.println(String.format(Locale.ROOT, "ref depth=%d pos=%.3f %.3f %.3f %s %s score=%.2f cutoff=%.2f rank=%d/%d kept=%d nearest=%.3f", q.depth,
+                        q.reference.position.x, q.reference.position.y, q.reference.position.z, q.reference.onGround ? "g" : "a",
+                        q.reference.medium, q.score, q.greedyCutoff, q.rank, q.candidates, q.kept, q.nearestKept));
+            }
+        }
+        out.seconds = (System.nanoTime() - t0) / 1e9;
+        out.note = String.format(Locale.ROOT, "%s %.1fs %s depth %d tries %d misses %d sims %.1fM",
+                out.rows == null ? "none" : out.rows.size() + "t", out.seconds, how, s.depth(), lander.tries(),
+                s.nearMisses().size(), s.simTicks() / 1e6);
+        if (Boolean.getBoolean("pkc.suite.trail")) out.note += " trail " + lander.trail();
+        lander.close();
+        return out;
+    }
+
+    static Result anchorLand(final Problem p, long budget) throws Exception {
+        Result r = new Result();
+        long t0 = System.nanoTime();
+        long end = t0 + budget;
+        FastSimulator at = p.newSim();
+        at.restoreCheckpoint(p.start);
+        List<int[]> columns = new ArrayList<int[]>();
+        String given = System.getProperty("pkc.suite.anchor", "");
+        if (given.isEmpty()) {
+            columns = p.field.climbColumns(RouteProbe.read(at));
+        } else {
+            for (String one : given.split(";")) {
+                String[] a = one.split(",");
+                columns.add(new int[]{Integer.parseInt(a[0]), Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])});
+            }
+        }
+        if (Boolean.getBoolean("pkc.suite.chain")) {
+            StringBuilder sb = new StringBuilder("CHAIN");
+            for (int[] c : p.field.chain(RouteProbe.read(at))) {
+                sb.append(String.format(Locale.ROOT, " (%d %d %d s%d %s%s)", c[0], c[1], c[2], c[3], BlockGrid.Kind.values()[c[4]], c[5] == 1 ? " sup" : ""));
+            }
+            System.out.println(sb);
+        }
+        List<InputRow> rows = new ArrayList<InputRow>();
+        Checkpoint from = p.start;
+        StringBuilder note = new StringBuilder();
+        for (int i = 0; i <= columns.size(); i++) {
+            de.legoshi.parkourcalc.core.routesearch.RouteGoal goal = p.goal;
+            DistanceField field = p.field;
+            if (i < columns.size()) {
+                int[] c = columns.get(i);
+                goal = new de.legoshi.parkourcalc.core.routesearch.ColumnGoal(c[0], c[1], c[2], c[3]);
+                field = DistanceField.build(p.grid, at.getCurrentPosition(), goal.region(), 16, 24, p.costs);
+                note.append(String.format(Locale.ROOT, "column %d %d %d..%d ", c[0], c[1], c[2], c[3]));
+            }
+            long share = i < columns.size() ? System.nanoTime() + (end - System.nanoTime()) / 2 : end;
+            Leg leg = leg(p, from, rows.size(), goal, field, share);
+            note.append("leg").append(i + 1).append(' ').append(leg.note).append(' ');
+            if (leg.rows == null) {
+                r.note = note.toString();
+                r.total = (System.nanoTime() - t0) / 1e9;
+                return r;
+            }
+            for (int k = 0; k < leg.rows.size(); k++) {
+                if (p.patches != null) at.setBlockPatches(p.patches.at(p.startRow + rows.size() + k));
+                at.applyInput(leg.rows.get(k));
+                at.tick();
+            }
+            rows.addAll(leg.rows);
+            from = at.saveCheckpoint();
+            Vec3dCore q = at.getCurrentPosition();
+            note.append(String.format(Locale.ROOT, "at %.4f %.4f %.4f ", q.x, q.y, q.z));
+        }
+        r.note = note.toString();
+        r.total = (System.nanoTime() - t0) / 1e9;
+        r.found = true;
+        r.first = r.total;
+        r.best = r.total;
+        r.ticks = rows.size();
+        r.rows = rows;
+        r.valid = p.replays(rows);
+        lastRows = rows;
+        return r;
+    }
+
+    static Result staged(final Problem p, long budget) throws Exception {
+        Result r = new Result();
+        long t0 = System.nanoTime();
+        de.legoshi.parkourcalc.core.routesearch.StagedRoute.Setup setup = new de.legoshi.parkourcalc.core.routesearch.StagedRoute.Setup() {
+            @Override
+            public RouteSearchConfig config(DistanceField field) {
+                RouteSearchConfig c = baseConfig(p);
+                c.field = field;
+                c.nearMisses = 200;
+                c.nearMissRadius = 0.5;
+                return c;
+            }
+
+            @Override
+            public List<Simulator> workers() {
+                return p.workers();
+            }
+
+            @Override
+            public DistanceField field(Vec3dCore from, de.legoshi.parkourcalc.core.sim.AABB region) {
+                return DistanceField.build(p.grid, from, region, 16, 24, p.costs);
+            }
+        };
+        de.legoshi.parkourcalc.core.routesearch.StagedRoute route = new de.legoshi.parkourcalc.core.routesearch.StagedRoute(
+                p.newSim(), p.timeline != null ? p.timeline[0] : p.world, p.timeline, p.start, p.startRow, new InputRow(), p.goal,
+                p.field, p.patches, setup, Integer.getInteger("pkc.suite.landers", 2));
+        List<InputRow> rows = route.run(budget);
+        r.total = (System.nanoTime() - t0) / 1e9;
+        r.note = route.stages() + " columns, " + route.note();
+        if (rows == null) return r;
+        r.found = true;
+        r.first = r.total;
+        r.best = r.total;
         r.ticks = rows.size();
         r.rows = rows;
         r.valid = p.replays(rows);
