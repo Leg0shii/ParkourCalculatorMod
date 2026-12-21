@@ -513,6 +513,14 @@ public class RouteBenchSuite {
             if (sh.improvements() > 0) r.best = (s0 - t0 + sh.lastImprovedNanos()) / 1e9;
             r.note += String.format(Locale.ROOT, "sh@%.1f %d->%d %s", (s0 - t0) / 1e9, before, best.size(), sh.history());
         }
+        double ws = Double.parseDouble(System.getProperty("pkc.suite.wave", "0"));
+        if (ws > 0 && best != null) {
+            long w0 = System.nanoTime();
+            List<InputRow> waved = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(p.world, p.start, p.goal, p.field, new InputRow())
+                    .guided(best, p.threads, (long) (ws * 1e9));
+            r.note += String.format(Locale.ROOT, " wave %d->%s %.1fs", best.size(), waved == null ? "-" : String.valueOf(waved.size()), (System.nanoTime() - w0) / 1e9);
+            if (waved != null && waved.size() < best.size() && p.replays(waved)) best = waved;
+        }
         best = compressStep(p, r, best, t0);
         r.ticks = best.size();
         r.rows = best;
