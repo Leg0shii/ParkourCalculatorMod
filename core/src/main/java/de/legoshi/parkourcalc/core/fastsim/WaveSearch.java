@@ -491,6 +491,8 @@ public final class WaveSearch {
                 records.offer(cellOf(start), f, 0, gains, 1.0F);
             }
             int[] ids = {0};
+            final Worker[] workers = new Worker[config.threads];
+            Chunk[] previous = null;
             pinned = config.followKeys != null ? 0 : -1;
             double lowest = Double.POSITIVE_INFINITY;
             int lowestDepth = 0;
@@ -535,6 +537,7 @@ public final class WaveSearch {
                 final int chunk = Math.max(1, config.chunk);
                 final int chunks = (current.size() + chunk - 1) / chunk;
                 final Chunk[] out = new Chunk[chunks];
+                final Chunk[] spare = previous;
                 final AtomicInteger cursor = new AtomicInteger();
                 final int remaining = config.bound == Integer.MAX_VALUE ? Integer.MAX_VALUE : config.bound - depth - 1;
                 final int tick = depth + 1;
@@ -542,12 +545,18 @@ public final class WaveSearch {
                 pinned = -1;
                 List<Future<Long>> futures = new ArrayList<Future<Long>>();
                 for (int t = 0; t < config.threads; t++) {
+                    final int slot = t;
                     futures.add(pool.submit(new Callable<Long>() {
                         @Override
                         public Long call() {
-                            Worker worker = new Worker();
+                            Worker worker = workers[slot];
+                            if (worker == null) {
+                                worker = new Worker();
+                                workers[slot] = worker;
+                            }
                             long sims = 0;
                             for (int c = cursor.getAndIncrement(); c < chunks; c = cursor.getAndIncrement()) {
+                                worker.reuse = spare != null && c < spare.length ? spare[c] : null;
                                 out[c] = worker.expand(current, c * chunk, Math.min(current.size(), (c + 1) * chunk), currentIds, remaining, tick, pin);
                                 sims += out[c].sims;
                             }
@@ -583,6 +592,7 @@ public final class WaveSearch {
                         append(c.parents[i], c.actions[i]);
                     }
                 }
+                previous = out;
                 if (goalParent >= 0) {
                     result.found = true;
                     result.ticks = depth + 1;
@@ -1165,6 +1175,15 @@ public final class WaveSearch {
         float goalCost;
         int pinned = -1;
 
+        Chunk reset() {
+            Arrays.fill(states, 0, count, null);
+            count = 0;
+            sims = 0;
+            goalParent = -1;
+            pinned = -1;
+            return this;
+        }
+
         void add(long key, FastPlayer state, int parent, short action) {
             if (count == keys.length) {
                 keys = Arrays.copyOf(keys, count * 2);
@@ -1194,9 +1213,11 @@ public final class WaveSearch {
         private final LongSet local = new LongSet(1 << 16);
         private final Records localRecords = records != null ? new Records(1 << 14) : null;
         private final float[] f = new float[WIDTH];
+        private Chunk reuse;
 
         Chunk expand(List<FastPlayer> layer, int from, int to, int[] ids, int remaining, int tick, int pin) {
-            Chunk out = new Chunk();
+            Chunk out = reuse != null ? reuse.reset() : new Chunk();
+            reuse = null;
             local.clear();
             if (localRecords != null) localRecords.clear();
             movement.world(worldAt(tick - 1));
