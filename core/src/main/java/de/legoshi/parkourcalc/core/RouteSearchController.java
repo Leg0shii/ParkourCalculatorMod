@@ -41,6 +41,8 @@ public final class RouteSearchController {
 
     private static final int FIELD_MARGIN = 16;
     private static final int FIELD_BELOW = 24;
+    private static final long UNLOOP_NANOS = 3_000_000_000L;
+    private static final int UNLOOP_MIN_TICKS = 8;
     private static final long SLICE_NANOS = 40_000_000L;
     private static final int[] BEAMS = {300, 1500};
     private static final int FAST_BEAM = 3000;
@@ -993,6 +995,26 @@ public final class RouteSearchController {
         lastSearch = search;
     }
 
+    private List<InputRow> unloop(InputRow template, List<InputRow> rows) {
+        if (portfolioStopped || rows.size() < UNLOOP_MIN_TICKS) return rows;
+        WaveRoute w = waveOn(template);
+        wave = w;
+        long t = System.nanoTime();
+        List<InputRow> cut = null;
+        try {
+            cut = w.unloop(rows, workerCount(), UNLOOP_NANOS);
+        } catch (Throwable ignored) {
+            cut = null;
+        } finally {
+            wave = null;
+            portfolioNanos += System.nanoTime() - t;
+        }
+        stage("unloop [" + w.loopNote + "]", t, rows.size(), size(cut));
+        if (cut == null || cut.size() >= rows.size() || portfolioStopped) return rows;
+        offer(template, cut, true);
+        return cut;
+    }
+
     private List<InputRow> waveRoute(InputRow template, List<InputRow> lead, long nanos) throws Exception {
         if (nanos <= 0L) return null;
         WaveRoute w = waveOn(template);
@@ -1272,7 +1294,8 @@ public final class RouteSearchController {
                 return;
             }
             offer(template, current.rows(), true);
-            List<InputRow> best = improve(template, current.rows(), waveBudget(portfolio, started));
+            List<InputRow> first = unloop(template, current.rows());
+            List<InputRow> best = improve(template, first, waveBudget(portfolio, started));
             capEnd = Math.max(capEnd, System.nanoTime() + IMPROVE_AFTER_WAVE_NANOS);
             if (portfolio) {
                 for (; next < PORTFOLIO.length && !portfolioStopped && System.nanoTime() < capEnd; next++) {
