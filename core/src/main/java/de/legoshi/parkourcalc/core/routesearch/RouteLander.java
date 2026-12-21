@@ -17,7 +17,6 @@ import java.util.function.BooleanSupplier;
 public final class RouteLander {
 
     private static final long TRY_NANOS = 3_000_000_000L;
-    private static final double GAIN = 0.8;
     private static final int SOURCE_SPAN = 1 << 20;
 
     private final WaveRoute route;
@@ -53,7 +52,7 @@ public final class RouteLander {
             synchronized (tried) {
                 int key = source * SOURCE_SPAN + miss.ticks;
                 Double old = tried.get(key);
-                if (old != null && miss.distance > old * GAIN) {
+                if (old != null && miss.distance >= old) {
                     continue;
                 }
                 tried.put(key, miss.distance);
