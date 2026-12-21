@@ -2,8 +2,6 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -383,30 +381,26 @@ public final class TurnTrack {
         }
         boolean[] chosen = new boolean[count];
         if (count > config.cap) {
-            Integer[] order = new Integer[count];
+            long[] order = new long[count];
             for (int i = 0; i < count; i++) {
-                order[i] = i;
+                order[i] = (long) Float.floatToIntBits(cost[i]) << 32 | i;
             }
-            final float[] by = cost;
-            Arrays.sort(order, new Comparator<Integer>() {
-                @Override
-                public int compare(Integer a, Integer b) {
-                    int c = Float.compare(by[a], by[b]);
-                    return c != 0 ? c : Integer.compare(a, b);
-                }
-            });
-            HashMap<Long, int[]> groups = new HashMap<Long, int[]>();
+            Arrays.parallelSort(order);
+            int slots = Integer.highestOneBit(count) * 4;
+            long[] groupKeys = new long[slots];
+            int[] groupSizes = new int[slots];
             int[] rank = new int[count];
             int deepest = 0;
             for (int o = 0; o < count; o++) {
-                int i = order[o];
+                int i = (int) order[o];
                 long group = group(batches.get(source[i]).states[index[i]], tick);
-                int[] seen = groups.get(group);
-                if (seen == null) {
-                    seen = new int[1];
-                    groups.put(group, seen);
+                long h = group * 0x9E3779B97F4A7C15L;
+                int at = (int) (h ^ h >>> 32) & slots - 1;
+                while (groupSizes[at] != 0 && groupKeys[at] != group) {
+                    at = at + 1 & slots - 1;
                 }
-                rank[i] = seen[0]++;
+                groupKeys[at] = group;
+                rank[i] = groupSizes[at]++;
                 deepest = Math.max(deepest, rank[i]);
             }
             int[] perRank = new int[deepest + 1];
@@ -420,7 +414,7 @@ public final class TurnTrack {
                 full++;
             }
             for (int o = 0; o < count; o++) {
-                int i = order[o];
+                int i = (int) order[o];
                 if (rank[i] < full) {
                     chosen[i] = true;
                 } else if (rank[i] == full && taken < config.cap) {
