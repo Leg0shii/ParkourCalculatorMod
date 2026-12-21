@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
+import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
 import de.legoshi.parkourcalc.core.routesearch.RouteWindows;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.save.SaveIO;
@@ -84,6 +85,7 @@ public class RouteBenchSuite {
         double total;
         boolean valid;
         String note = "";
+        List<InputRow> rows;
     }
 
     interface Strategy {
@@ -177,6 +179,7 @@ public class RouteBenchSuite {
                     gapCount++;
                 }
                 times.add(r.total);
+                if (r.found && r.rows != null && Boolean.getBoolean("pkc.suite.dump")) dump(p, r.rows);
                 System.out.println(String.format(Locale.ROOT, "%-7s %6d %6s %5s %7.1f %7.1f %7.1f %s%s", p.label, p.target,
                         r.found ? String.valueOf(r.ticks) : "-", r.found ? String.valueOf(r.ticks - p.target) : "-",
                         r.first, r.best, r.total, r.found && !r.valid ? "INVALID " : "", r.note));
@@ -187,6 +190,25 @@ public class RouteBenchSuite {
             System.out.println(String.format(Locale.ROOT, "SUMMARY %s found %d/%d gap %d median %.1f s", name, found, t.length,
                     gapSum, t.length == 0 ? 0.0 : t[t.length / 2]));
         }
+    }
+
+    static void dump(Problem p, List<InputRow> rows) {
+        p.sim.restoreCheckpoint(p.start);
+        StringBuilder sb = new StringBuilder("ROUTE " + p.label + " " + rows.size() + "\n");
+        for (int i = 0; i < rows.size(); i++) {
+            InputRow r = rows.get(i);
+            RouteProbe q = RouteProbe.read(p.sim);
+            StringBuilder k = new StringBuilder();
+            for (InputRow.Key key : InputRow.Key.values()) if (r.isKeyActive(key)) k.append(key.name().charAt(0) == 'S' && key.name().length() > 1 ? key.name().substring(0, 2) : key.name().substring(0, 1)).append(' ');
+            sb.append(String.format(Locale.ROOT, "%3d %-14s yaw %+8.3f  pos %.3f %.3f %.3f %s %s v %.3f %.3f %.3f\n", i, k.toString().trim(), r.getYaw(),
+                    q.position.x, q.position.y, q.position.z, q.onGround ? "g" : "a", q.medium, q.velocity.x, q.velocity.y, q.velocity.z));
+            p.sim.applyInput(r);
+            p.sim.tick();
+        }
+        RouteProbe q = RouteProbe.read(p.sim);
+        sb.append(String.format(Locale.ROOT, "end pos %.3f %.3f %.3f\n", q.position.x, q.position.y, q.position.z));
+        System.out.print(sb);
+        p.sim.restoreCheckpoint(p.start);
     }
 
     static Problem problem(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads)
@@ -293,12 +315,43 @@ public class RouteBenchSuite {
         return c;
     }
 
+    static List<InputRow> compressStep(Problem p, Result r, List<InputRow> best, long t0) throws Exception {
+        double cs = Double.parseDouble(System.getProperty("pkc.suite.compress", "0"));
+        if (cs <= 0 || best == null) return best;
+        long c0 = System.nanoTime();
+        RouteCompressor rc = new RouteCompressor(p.workers(), p.start, p.startRow, null, p.goal)
+                .seed(Long.getLong("pkc.suite.seed", 1L)).maxWindow(Integer.getInteger("pkc.suite.window", 24))
+                .iterations(Integer.getInteger("pkc.suite.iters", 400));
+        List<InputRow> c = rc.compress(best, (long) (cs * 1e9));
+        r.note += String.format(Locale.ROOT, " cmp %d->%d win %d %s", best.size(), c.size(), rc.windows(), rc.history());
+        if (c.size() < best.size()) {
+            r.best = (c0 - t0 + rc.lastImprovedNanos()) / 1e9;
+            return c;
+        }
+        return best;
+    }
+
+    static Result compressReference(Problem p) throws Exception {
+        Result r = new Result();
+        long t0 = System.nanoTime();
+        List<InputRow> ref = new ArrayList<InputRow>(p.reference.subList(0, Math.min(p.reference.size(), p.target + 5)));
+        List<InputRow> best = compressStep(p, r, ref, t0);
+        r.found = best != null;
+        r.first = 0;
+        r.ticks = best.size();
+        r.rows = best;
+        r.valid = p.replays(best);
+        r.total = (System.nanoTime() - t0) / 1e9;
+        return r;
+    }
+
     static Strategy strategy(String name) {
         if (name.equals("beam")) return (p, budget) -> firstFind(p, budget, false, 0L);
         if (name.equals("baseline")) return (p, budget) -> firstFind(p, budget, true, (long) 30e9);
         if (name.equals("longshorten")) return (p, budget) -> firstFind(p, budget, true, budget);
         if (name.equals("window")) return (p, budget) -> withWindows(p, budget, 0L);
         if (name.equals("portfolio")) return (p, budget) -> portfolio(p, budget);
+        if (name.equals("compressref")) return (p, budget) -> compressReference(p);
         if (name.equals("pportfolio")) return (p, budget) -> parallelPortfolio(p, budget);
         if (name.equals("shortwindow")) return (p, budget) -> withWindows(p, budget, (long) 30e9);
         throw new IllegalArgumentException("unknown strategy " + name);
@@ -338,6 +391,7 @@ public class RouteBenchSuite {
             r.note += "from " + firstTicks;
         }
         r.ticks = rows.size();
+        r.rows = rows;
         r.valid = p.replays(rows);
         r.total = (System.nanoTime() - t0) / 1e9;
         lastRows = rows;
@@ -386,6 +440,7 @@ public class RouteBenchSuite {
             if (Boolean.getBoolean("pkc.suite.history")) for (String h : w.history()) System.out.println("  " + h);
         }
         r.ticks = rows.size();
+        r.rows = rows;
         r.valid = p.replays(rows);
         r.total = (System.nanoTime() - t0) / 1e9;
         return r;
@@ -393,7 +448,7 @@ public class RouteBenchSuite {
 
     static List<InputRow> lastRows;
 
-    static Result portfolio(final Problem p, long budget) {
+    static Result portfolio(final Problem p, long budget) throws Exception {
         Result r = new Result();
         long t0 = System.nanoTime();
         long end = t0 + budget;
@@ -458,7 +513,9 @@ public class RouteBenchSuite {
             if (sh.improvements() > 0) r.best = (s0 - t0 + sh.lastImprovedNanos()) / 1e9;
             r.note += String.format(Locale.ROOT, "sh@%.1f %d->%d %s", (s0 - t0) / 1e9, before, best.size(), sh.history());
         }
+        best = compressStep(p, r, best, t0);
         r.ticks = best.size();
+        r.rows = best;
         r.valid = p.replays(best);
         r.total = (System.nanoTime() - t0) / 1e9;
         return r;
@@ -530,6 +587,7 @@ public class RouteBenchSuite {
             r.note += "sh " + before + "->" + best.size();
         }
         r.ticks = best.size();
+        r.rows = best;
         r.valid = p.replays(best);
         r.total = (System.nanoTime() - t0) / 1e9;
         return r;
