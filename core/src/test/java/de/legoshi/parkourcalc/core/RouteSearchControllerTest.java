@@ -98,6 +98,37 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void aDeadStartRetriesFromAnEarlierGroundedRowAndReplacesTheRowsAfterIt() {
+        Rig rig = new Rig(0, new World().add(Cell.SOLID, -10, -1, -10, 3, 0, 10));
+        for (int i = 0; i < 25; i++) {
+            InputRow r = new InputRow();
+            r.setKeyActive(InputRow.Key.W, true);
+            rig.inputs.getRows().add(r);
+        }
+        rig.controller.setRetryNanos(1_000_000_000L, 4_000_000_000L);
+        rig.controller.addEnd();
+        int end = rig.controller.endIndex();
+        assertTrue(rig.positionAtStartOf(end).y < -0.5);
+        rig.state.setFootprint(end, 1.0, 2.0, -0.5, 0.5);
+        rig.controller.search();
+        assertTrue(rig.controller.startsInAir());
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int retry = rig.controller.retryTick();
+        int replaced = rig.controller.replacedRows();
+        assertTrue(retry > 0 && retry <= end);
+        assertEquals(end - (retry - 1), replaced);
+        assertEquals(25 - replaced + rig.controller.foundTicks() + 1, rig.inputs.size());
+        for (int i = 0; i < retry - 1; i++) assertTrue(rig.inputs.get(i).isKeyActive(InputRow.Key.W));
+        int landing = rig.inputs.size() - 1;
+        assertEquals(2, rig.rangeCount(landing));
+        Vec3dCore p = rig.positionAtStartOf(landing);
+        assertEquals(0.0, p.y, 1e-9);
+        assertTrue(p.x >= 1.0 && p.x <= 2.0);
+        assertEquals(retry - 1, rig.lastDirty);
+    }
+
+    @Test
     public void deletingTheEndRowEndsTheSession() {
         Rig rig = new Rig(1);
         rig.controller.addEnd();
@@ -172,9 +203,12 @@ public class RouteSearchControllerTest {
         int lastDirty = -1;
 
         Rig(int rows) {
-            World world = new World()
+            this(rows, new World()
                     .add(Cell.SOLID, -10, -1, -10, 30, 0, 10)
-                    .add(Cell.SOLID, 5, 0, -1, 7, 1, 1);
+                    .add(Cell.SOLID, 5, 0, -1, 7, 1, 1));
+        }
+
+        Rig(int rows, World world) {
             sim = new MediumWorldFakeSimulator(world);
             sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
             sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);

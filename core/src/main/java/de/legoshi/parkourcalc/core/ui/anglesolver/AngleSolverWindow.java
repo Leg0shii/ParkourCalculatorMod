@@ -1104,7 +1104,15 @@ public final class AngleSolverWindow implements RenderInterface {
             ThemeManager.pushTextColor(ThemeManager.textMutedColor());
             ImGui.text(String.format(Locale.ROOT, "Tick %d · %,d states", routeSearch.depth(), routeSearch.expanded()));
             ThemeManager.popTextColor();
-            if (live <= 0 && routeSearch.startsInAir()) {
+            int retry = routeSearch.retryTick();
+            if (live > 0 && retry > 0) {
+                ImGui.text(String.format(Locale.ROOT, "Starts at tick %d, replaces %d of your rows", retry,
+                        routeSearch.replacedRows()));
+            } else if (live <= 0 && retry > 0) {
+                ThemeManager.pushTextColor(ThemeManager.warningColor());
+                ImGui.text(String.format(Locale.ROOT, "Nothing from the End row, trying from tick %d", retry));
+                ThemeManager.popTextColor();
+            } else if (live <= 0 && routeSearch.startsInAir()) {
                 ThemeManager.pushTextColor(ThemeManager.warningColor());
                 ImGui.text(String.format(Locale.ROOT, "Starts in the air at tick %d", routeSearch.startTick()));
                 ThemeManager.popTextColor();
@@ -1112,7 +1120,13 @@ public final class AngleSolverWindow implements RenderInterface {
         } else if (phase == RouteSearchController.Phase.FOUND) {
             beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), 3, pad);
             drawPanelHeader(ROUTE_FOUND, ThemeManager.okColor(), Float.NaN, 0f, false, clock, null, pad, scale);
-            ImGui.text(String.format(Locale.ROOT, "%d ticks added in front of the landing row", routeSearch.foundTicks()));
+            int retry = routeSearch.retryTick();
+            if (retry > 0) {
+                ImGui.textWrapped(String.format(Locale.ROOT, "%d ticks from tick %d on, in place of %d of your rows",
+                        routeSearch.foundTicks(), retry, routeSearch.replacedRows()));
+            } else {
+                ImGui.text(String.format(Locale.ROOT, "%d ticks added in front of the landing row", routeSearch.foundTicks()));
+            }
         } else {
             String failure = routeSearch.failure();
             boolean stopped = failure.startsWith(ROUTE_STOPPED);

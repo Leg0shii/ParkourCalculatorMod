@@ -69,6 +69,7 @@ public final class RouteSearchController {
     private static final long TRIM_STALL_NANOS = 4_000_000_000L;
     private static final double TRIM_REACH = 0.1;
     private static final double TRIM_HEIGHT = 1.0e-6;
+    private static final int RETRY_ROWS = 20;
 
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -145,6 +146,14 @@ public final class RouteSearchController {
     private long firstInsertNanos;
     private float trimEndYaw;
     private long shortenNanos = SHORTEN_NANOS;
+    private int endAt = -1;
+    private int replaced;
+    private int retryRow = -1;
+    private List<Integer> retries;
+    private volatile long findDeadline = Long.MAX_VALUE;
+    private volatile boolean deadlineHit;
+    private long airFirstNanos = 5_000_000_000L;
+    private long retryNanos = 8_000_000_000L;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
                                  MinecraftAccess mc, IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated,
@@ -206,6 +215,14 @@ public final class RouteSearchController {
         return searchEnd + 1;
     }
 
+    public int retryTick() {
+        return mode == Mode.ROUTE && retryRow >= 0 ? retryRow + 1 : -1;
+    }
+
+    public int replacedRows() {
+        return mode == Mode.ROUTE && retryRow >= 0 ? replaced : 0;
+    }
+
     public String failure() {
         return failure;
     }
@@ -258,6 +275,11 @@ public final class RouteSearchController {
 
     void setTuning(Consumer<RouteSearchConfig> tuning) {
         this.tuning = tuning;
+    }
+
+    void setRetryNanos(long airFirst, long retry) {
+        airFirstNanos = airFirst;
+        retryNanos = retry;
     }
 
     void setSliceNanos(long sliceNanos) {
@@ -388,6 +410,11 @@ public final class RouteSearchController {
         if (!canShorten()) return;
         mode = Mode.SHORTEN;
         insertedAt = -1;
+        replaced = 0;
+        retryRow = -1;
+        retries = null;
+        findDeadline = Long.MAX_VALUE;
+        deadlineHit = false;
         trimFirst = first;
         trimLast = last;
         trimFrom = last - first + 1;
@@ -671,16 +698,11 @@ public final class RouteSearchController {
         field = DistanceField.build(worldGrid(), startPos, goal.region(), FIELD_MARGIN, FIELD_BELOW,
                 new DistanceField.Costs());
         fieldNanos = System.nanoTime() - fieldStart;
-        searchStart = cp;
-        searchEnd = e;
         searchPatches = patches();
-        fast = null;
-        if (fastModel) {
-            final RouteSearch.Patches p = searchPatches;
-            final AABB region = goal.region();
-            fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, e, MAX_TICKS));
-        }
-        beamStage = 0;
+        endAt = e;
+        replaced = 0;
+        retryRow = -1;
+        retries = null;
         rowsSignature = inputData.rowSignatureHash();
         failure = null;
         expanded = 0;
@@ -689,8 +711,103 @@ public final class RouteSearchController {
         baseElapsed = 0;
         depth = 0;
         phase = Phase.RUNNING;
-        launch();
+        boolean capped = startsInAir && !retryRange().isEmpty();
+        startAt(e, cp, capped ? System.nanoTime() + airFirstNanos : Long.MAX_VALUE);
         settle();
+    }
+
+    private void startAt(int row, Checkpoint cp, long deadline) {
+        searchStart = cp;
+        searchEnd = row;
+        replaced = endAt - row;
+        findDeadline = deadline;
+        deadlineHit = false;
+        fast = null;
+        if (fastModel) {
+            final RouteSearch.Patches p = searchPatches;
+            final AABB region = goal.region();
+            fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, row, MAX_TICKS));
+        }
+        beamStage = 0;
+        baseExpanded = expanded;
+        baseElapsed = elapsedNanos;
+        launch();
+    }
+
+    private List<Integer> retryRange() {
+        List<Integer> rows = new ArrayList<Integer>();
+        int lo = Math.max(0, endAt - RETRY_ROWS);
+        for (int i = endAt - 1; i >= lo; i--) {
+            InputRow r = inputData.get(i);
+            if (r.isKeyActive(InputRow.Key.LEFT_CLICK) || r.isKeyActive(InputRow.Key.RIGHT_CLICK)
+                    || r.isKeyActive(InputRow.Key.CLOSE_INVENTORY) || r.isTeleportEnabled()) {
+                break;
+            }
+            rows.add(i);
+        }
+        return rows;
+    }
+
+    private List<Integer> retryOrder() {
+        List<Integer> rows = retryRange();
+        final List<Checkpoint> cps = new ArrayList<Checkpoint>(rows.size());
+        final List<Integer> usable = new ArrayList<Integer>(rows.size());
+        for (int i : rows) {
+            Checkpoint c = checkpointAt.apply(i);
+            if (c == null) continue;
+            cps.add(c);
+            usable.add(i);
+        }
+        boolean[] grounded = mc.runOnServerThread(() -> {
+            boolean[] out = new boolean[cps.size()];
+            for (int i = 0; i < cps.size(); i++) {
+                simulator.restoreCheckpoint(cps.get(i));
+                RouteProbe p = RouteProbe.read(simulator);
+                out[i] = p.onGround || p.medium != Medium.NONE;
+            }
+            return out;
+        });
+        List<Integer> order = new ArrayList<Integer>(usable.size() + 1);
+        for (int i = 0; i < usable.size(); i++) if (grounded[i]) order.add(usable.get(i));
+        for (int i = 0; i < usable.size(); i++) if (!grounded[i]) order.add(usable.get(i));
+        return order;
+    }
+
+    private boolean retryEarlier() {
+        if (userStopped || inputData.rowSignatureHash() != rowsSignature || endIndex() != endAt) return false;
+        boolean endCapped = retries == null && findDeadline != Long.MAX_VALUE;
+        if (retries == null) {
+            retries = retryOrder();
+            if (endCapped) retries.add(endAt);
+        }
+        while (!retries.isEmpty()) {
+            int row = retries.remove(0);
+            Checkpoint cp = checkpointAt.apply(row);
+            if (cp == null) continue;
+            final Checkpoint at = cp;
+            RouteProbe from = mc.runOnServerThread(() -> {
+                simulator.restoreCheckpoint(at);
+                return RouteProbe.read(simulator);
+            });
+            startsInAir = !from.onGround && from.medium == Medium.NONE;
+            retryRow = row == endAt ? -1 : row;
+            startAt(row, cp, row == endAt ? Long.MAX_VALUE : System.nanoTime() + retryNanos);
+            return true;
+        }
+        return false;
+    }
+
+    private long untilDeadline() {
+        long d = findDeadline;
+        if (d == Long.MAX_VALUE) return Long.MAX_VALUE / 4;
+        return Math.max(0L, d - System.nanoTime());
+    }
+
+    private void expireAttempt(RouteSearch r) {
+        if (r.status() != RouteSearch.Status.RUNNING || findDeadline == Long.MAX_VALUE) return;
+        deadlineHit = true;
+        r.cancel();
+        r.run(1_000_000L);
     }
 
     public void cancel() {
@@ -738,7 +855,7 @@ public final class RouteSearchController {
             return;
         }
         if (phase != Phase.RUNNING || search == null) return;
-        boolean changed = inputData.rowSignatureHash() != rowsSignature || (liveTicks == 0 && endIndex() != searchEnd);
+        boolean changed = inputData.rowSignatureHash() != rowsSignature || (liveTicks == 0 && endIndex() != endAt);
         if (changed) {
             stopPortfolio();
             search.cancel();
@@ -749,6 +866,10 @@ public final class RouteSearchController {
         }
         final RouteSearch s = search;
         if (fast == null) {
+            if (!changed && s.status() == RouteSearch.Status.RUNNING && System.nanoTime() > findDeadline) {
+                deadlineHit = true;
+                s.cancel();
+            }
             mc.runOnServerThread(() -> s.step(sliceNanos));
         } else if (worker != null && worker.isAlive()) {
             progress(s);
@@ -964,6 +1085,7 @@ public final class RouteSearchController {
         List<InputRow> all = inputData.getRows();
         int e = searchEnd;
         if (liveTicks == 0) {
+            dropReplaced();
             all.addAll(e, copies);
             insertedAt = e;
             solverState.onRowsInserted(e, copies.size(), inputData.size());
@@ -1029,14 +1151,15 @@ public final class RouteSearchController {
             int next = 1;
             if (portfolio) {
                 long t0 = System.nanoTime();
-                s.run(PORTFOLIO_SLICE_NANOS);
+                s.run(Math.min(PORTFOLIO_SLICE_NANOS, untilDeadline()));
                 markFound(s);
                 stage("p0", t0, 0, s.status() == RouteSearch.Status.FOUND ? s.rows().size() : 0);
-                while (s.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped) {
+                while (s.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped
+                        && untilDeadline() > 0) {
                     int k = next++;
                     RouteSearch m = member(config, k, MAX_TICKS, index, template, g, patches);
                     long tk = System.nanoTime();
-                    m.run(PORTFOLIO_SLICE_NANOS);
+                    m.run(Math.min(PORTFOLIO_SLICE_NANOS, untilDeadline()));
                     markFound(m);
                     stage("p" + k, tk, 0, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
                     settleMember(m);
@@ -1056,12 +1179,14 @@ public final class RouteSearchController {
                 if (current.status() != RouteSearch.Status.FOUND) {
                     current = s;
                     search = s;
-                    s.run(portfolioStopped ? 1_000_000L : Long.MAX_VALUE / 4);
+                    s.run(portfolioStopped ? 1_000_000L : untilDeadline());
                     markFound(s);
+                    expireAttempt(s);
                 }
             } else {
-                s.run(Long.MAX_VALUE / 4);
+                s.run(untilDeadline());
                 markFound(s);
+                expireAttempt(s);
             }
             if (portfolioStopped || current.status() != RouteSearch.Status.FOUND) {
                 calmNote = "calm skipped: stopped=" + portfolioStopped + " status=" + current.status();
@@ -1285,7 +1410,7 @@ public final class RouteSearchController {
         if (st == RouteSearch.Status.RUNNING) return;
         List<InputRow> waved = waveRows;
         if (waved != null && st != RouteSearch.Status.FOUND && workerError == null && fast != null && !portfolioStopped) {
-            String parted = inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd
+            String parted = inputData.rowSignatureHash() != rowsSignature || endIndex() != endAt
                     ? "Stopped: the TAS changed" : verify(waved);
             if (parted == null) {
                 search = null;
@@ -1298,6 +1423,9 @@ public final class RouteSearchController {
                 return;
             }
         }
+        boolean noRoute = workerError == null && (st == RouteSearch.Status.EXHAUSTED
+                || (st == RouteSearch.Status.CANCELLED && deadlineHit && !userStopped));
+        if (noRoute && (findDeadline != Long.MAX_VALUE || beamStage + 1 >= BEAMS.length) && retryEarlier()) return;
         if (st == RouteSearch.Status.EXHAUSTED && beamStage + 1 < BEAMS.length) {
             beamStage++;
             baseExpanded = expanded;
@@ -1313,7 +1441,7 @@ public final class RouteSearchController {
         if (st == RouteSearch.Status.FOUND) {
             List<InputRow> rows = s.rows();
             if (fast != null) {
-                if (inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd) {
+                if (inputData.rowSignatureHash() != rowsSignature || endIndex() != endAt) {
                     fail("Stopped: the TAS changed");
                     return;
                 }
@@ -1348,9 +1476,14 @@ public final class RouteSearchController {
             insert(rows);
             return;
         }
-        if (st == RouteSearch.Status.CANCELLED) {
-            fail(inputData.rowSignatureHash() != rowsSignature || endIndex() != searchEnd
+        if (st == RouteSearch.Status.CANCELLED && !(deadlineHit && !userStopped)) {
+            fail(inputData.rowSignatureHash() != rowsSignature || endIndex() != endAt
                     ? "Stopped: the TAS changed" : "Stopped");
+            return;
+        }
+        if (retries != null) {
+            fail(String.format(Locale.ROOT, "No route found from tick %d, nor from the %d rows before it", endAt + 1,
+                    retryRange().size()));
             return;
         }
         fail(startsInAir
@@ -1379,6 +1512,7 @@ public final class RouteSearchController {
         }
         List<InputRow> copies = new ArrayList<InputRow>(found.size());
         for (InputRow r : found) copies.add(r.copy());
+        dropReplaced();
         inputData.getRows().addAll(e, copies);
         insertedAt = e;
         solverState.onRowsInserted(e, copies.size(), inputData.size());
@@ -1387,6 +1521,14 @@ public final class RouteSearchController {
         foundTicks = copies.size();
         failure = null;
         onUserChange.accept(e);
+    }
+
+    private void dropReplaced() {
+        if (replaced <= 0) return;
+        List<Integer> drop = new ArrayList<Integer>(replaced);
+        for (int i = searchEnd + replaced - 1; i >= searchEnd; i--) drop.add(i);
+        inputData.removeRows(drop);
+        solverState.onRowsRemoved(drop);
     }
 
     private Vec3dCore startPosition(Checkpoint cp) {
