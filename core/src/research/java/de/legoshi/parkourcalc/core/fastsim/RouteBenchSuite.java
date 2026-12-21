@@ -123,6 +123,14 @@ public class RouteBenchSuite {
     public void bench() throws Exception {
         String tasPath = System.getProperty("pkc.probe.tas");
         Assume.assumeTrue(tasPath != null && System.getProperty("pkc.suite.segments") != null);
+        double warm = Double.parseDouble(System.getProperty("pkc.suite.warmup", "0"));
+        if (warm > 0) {
+            long w0 = System.nanoTime();
+            int got = de.legoshi.parkourcalc.core.routesearch.RouteWarmup.run((long) (warm * 1e9),
+                    Integer.getInteger("pkc.suite.warmupThreads", de.legoshi.parkourcalc.core.routesearch.RouteWarmup.threads()),
+                    new java.util.concurrent.atomic.AtomicBoolean());
+            System.out.println(String.format(Locale.ROOT, "WARMUP %d routes in %.1f s", got, (System.nanoTime() - w0) / 1e9));
+        }
         SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(tasPath)), StandardCharsets.UTF_8));
         String worldPath = System.getProperty("pkc.probe.world");
         FastWorld base = worldPath == null || worldPath.isEmpty() ? null : FastParityRun.loadWorld(Paths.get(worldPath));
