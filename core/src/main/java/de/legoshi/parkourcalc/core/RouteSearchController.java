@@ -48,6 +48,7 @@ public final class RouteSearchController {
     private static final int LANDER_THREADS = 3;
     private static final int PROBE_LANDERS = 2;
     private static final int WAVE_LANE_THREADS = 16;
+    private static final int NARROW_BEAM = 1000;
     private static final int MEMBER_LANE_THREADS = 10;
     private static final long LANE_POLL_MILLIS = 50L;
     private static final long PROBE_GRACE_NANOS = 1_000_000_000L;
@@ -104,6 +105,8 @@ public final class RouteSearchController {
     private int laneVersion;
     private volatile int laneBestTicks;
     private volatile boolean laneStop;
+    private volatile RouteSearch racePartner;
+    private boolean raceWidths = !"false".equals(System.getProperty("pkc.route.race"));
     private final java.util.concurrent.atomic.AtomicBoolean warmupCancel = new java.util.concurrent.atomic.AtomicBoolean();
     private boolean warmupStarted;
     private volatile String warmupNote = "no warm-up";
@@ -938,6 +941,42 @@ public final class RouteSearchController {
         }
     }
 
+    private RouteSearch narrowRacer(RouteSearchConfig config, int index, InputRow template, ConstraintGoal g,
+                                    RouteSearch.Patches patches) {
+        if (!raceWidths || config.beamWidth <= NARROW_BEAM || workerCount() < 4) return null;
+        RouteSearchConfig c = memberConfig(config, 0);
+        c.beamWidth = NARROW_BEAM;
+        c.maxTicks = config.maxTicks;
+        int share = Math.max(1, mainWorkers() / 3);
+        RouteSearch n = new RouteSearch(fast.sim, fast.start, index, template, g, c, patches);
+        n.setWorkers(fast.workers(share));
+        return n;
+    }
+
+    private RouteSearch race(final RouteSearch wide, final RouteSearch narrow, final long nanos) throws InterruptedException {
+        wide.setWorkers(fast.workers(Math.max(1, mainWorkers() - Math.max(1, mainWorkers() / 3))));
+        racePartner = narrow;
+        Thread t = new Thread(() -> runSliced(narrow, nanos, wide), "pkc-route-narrow");
+        t.setDaemon(true);
+        t.start();
+        try {
+            runSliced(wide, nanos, narrow);
+        } finally {
+            if (narrow.status() == RouteSearch.Status.RUNNING && wide.status() == RouteSearch.Status.FOUND) narrow.cancel();
+            if (portfolioStopped) narrow.cancel();
+            t.join();
+            racePartner = null;
+        }
+        boolean w = wide.status() == RouteSearch.Status.FOUND;
+        boolean n = narrow.status() == RouteSearch.Status.FOUND;
+        if (n && (!w || narrow.rows().size() < wide.rows().size())) return narrow;
+        if (narrow.status() == RouteSearch.Status.RUNNING) {
+            narrow.cancel();
+            narrow.run(1_000_000L);
+        }
+        return wide;
+    }
+
     private int probeWorkers() {
         return Math.max(1, workerCount() / 2);
     }
@@ -1144,6 +1183,8 @@ public final class RouteSearchController {
         portfolioStopped = true;
         RouteSearch m = portfolioMember;
         if (m != null) m.cancel();
+        RouteSearch n = racePartner;
+        if (n != null) n.cancel();
         WaveRoute w = wave;
         if (w != null) w.cancel();
         WaveRoute c = calming;
@@ -1161,6 +1202,10 @@ public final class RouteSearchController {
     }
 
     private void runSliced(RouteSearch m, long nanos) {
+        runSliced(m, nanos, null);
+    }
+
+    private void runSliced(RouteSearch m, long nanos, RouteSearch partner) {
         long end = System.nanoTime() + nanos;
         while (true) {
             long left = end - System.nanoTime();
@@ -1171,6 +1216,7 @@ public final class RouteSearchController {
             if (m.status() != RouteSearch.Status.RUNNING || portfolioStopped || laneStop) break;
             if (l != null && offeredTicks == 0 && l.best() != null) break;
             if (switchReady()) break;
+            if (partner != null && partner.status() == RouteSearch.Status.FOUND) break;
         }
     }
 
@@ -1721,15 +1767,29 @@ public final class RouteSearchController {
                 long gc0 = gcMillis();
                 Runtime rt = Runtime.getRuntime();
                 long heapMb = (rt.totalMemory() - rt.freeMemory()) >> 20;
-                runSliced(s, Math.min(slice, untilDeadline()));
+                RouteSearch narrow = narrowRacer(config, index, template, g, patches);
+                if (narrow == null) {
+                    runSliced(s, Math.min(slice, untilDeadline()));
+                } else {
+                    RouteSearch won = race(s, narrow, Math.min(slice, untilDeadline()));
+                    if (won == narrow) {
+                        if (s.status() == RouteSearch.Status.RUNNING) {
+                            s.cancel();
+                            s.run(1_000_000L);
+                        }
+                        current = narrow;
+                        search = narrow;
+                    }
+                }
                 List<Simulator> sample = fast.workers(1);
                 p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB",
                         s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),
                         sample.isEmpty() ? "-" : sample.get(0).getClass().getSimpleName(), fast.sim.getClass().getSimpleName(),
                         heapMb, rt.maxMemory() >> 20);
-                markFound(s);
-                stage("p0", t0, 0, s.status() == RouteSearch.Status.FOUND ? s.rows().size() : 0);
-                while (s.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped
+                markFound(current);
+                stage(current == s ? "p0" : "p0 narrow " + NARROW_BEAM, t0, 0,
+                        current.status() == RouteSearch.Status.FOUND ? current.rows().size() : 0);
+                while (current.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped
                         && untilDeadline() > 0 && landed() == null) {
                     int k = next++;
                     RouteSearch m = member(config, k, MAX_TICKS, index, template, g, patches);
