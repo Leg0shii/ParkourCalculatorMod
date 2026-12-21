@@ -58,9 +58,11 @@ public final class RouteBench {
         int[] exportBox;
         int[] shorten;
         String dumpRows;
+        double warmupSec;
     }
 
     private Spec spec;
+    private long warmupAt;
     private final Path specPath;
     private long specModified;
     private double bestEver;
@@ -195,6 +197,15 @@ public final class RouteBench {
                 if (++frames >= (variant == 0 && specPathFresh() ? spec.settleFrames : 20)) load();
                 return;
             case LOADED:
+                if (spec.warmupSec > 0 && variant == 0) {
+                    if (warmupAt == 0L) {
+                        warmupAt = System.nanoTime();
+                        routes.windowShown(false);
+                        log("warm-up started, waiting " + spec.warmupSec + " s");
+                        return;
+                    }
+                    if (System.nanoTime() - warmupAt < (long) (spec.warmupSec * 1e9)) return;
+                }
                 startSearch();
                 return;
             case SEARCHING:

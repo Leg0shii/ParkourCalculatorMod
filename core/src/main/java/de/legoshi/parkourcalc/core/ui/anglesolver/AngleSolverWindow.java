@@ -249,6 +249,7 @@ public final class AngleSolverWindow implements RenderInterface {
         ThemeManager.popHeaderChrome();
         if (visible) renderBody(io, rowCount, scale);
         ImGui.end();
+        if (visible && routeSearch != null) routeSearch.windowShown(engine.isSolving());
     }
 
     private void drawTitleBar(float scale) {

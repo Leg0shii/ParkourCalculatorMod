@@ -16,6 +16,7 @@ import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
+import de.legoshi.parkourcalc.core.routesearch.RouteWarmup;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -103,6 +104,19 @@ public final class RouteSearchController {
     private int laneVersion;
     private volatile int laneBestTicks;
     private volatile boolean laneStop;
+    private final java.util.concurrent.atomic.AtomicBoolean warmupCancel = new java.util.concurrent.atomic.AtomicBoolean();
+    private boolean warmupStarted;
+    private volatile String warmupNote = "no warm-up";
+    private volatile String p0Note = "";
+
+    private static long gcMillis() {
+        long sum = 0L;
+        for (java.lang.management.GarbageCollectorMXBean b : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) {
+            long t = b.getCollectionTime();
+            if (t > 0) sum += t;
+        }
+        return sum;
+    }
     private String probeNote = "";
     private volatile String landerNote = "";
     private Phase phase = Phase.IDLE;
@@ -436,6 +450,7 @@ public final class RouteSearchController {
 
     public void shorten(int first, int last) {
         if (!canShorten()) return;
+        warmupCancel.set(true);
         mode = Mode.SHORTEN;
         insertedAt = -1;
         replaced = 0;
@@ -697,8 +712,32 @@ public final class RouteSearchController {
         return next;
     }
 
+    public void windowShown(boolean solving) {
+        if (warmupStarted || !RouteWarmup.enabled() || isRunning() || solving || !mc.isReady()) return;
+        warmupStarted = true;
+        Thread t = new Thread(() -> {
+            try {
+                FastWorld probe = mc.runOnServerThread(() -> mc.snapshotFastWorld(0, 0, 0, 0, 0, 0,
+                        Collections.<BlockPatch>emptyList()));
+                if (probe == null || warmupCancel.get()) {
+                    warmupNote = "warm-up skipped";
+                    return;
+                }
+                long t0 = System.nanoTime();
+                int found = RouteWarmup.run(RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupCancel);
+                warmupNote = String.format(Locale.ROOT, "warm-up %d found in %.1fs%s", found, (System.nanoTime() - t0) / 1e9,
+                        warmupCancel.get() ? ", cancelled" : "");
+            } catch (Throwable e) {
+                warmupNote = "warm-up failed: " + e;
+            }
+        }, "pkc-route-warmup");
+        t.setDaemon(true);
+        t.start();
+    }
+
     public void search() {
         if (!canSearch()) return;
+        warmupCancel.set(true);
         mode = Mode.ROUTE;
         searchStartedNanos = System.nanoTime();
         synchronized (stages) {
@@ -1057,9 +1096,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| lander: %s | probe: %s | calm: %s | choice: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| lander: %s | probe: %s | %s | %s | calm: %s | choice: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), probeNote, calmNote, choiceNote);
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), liveLanderNote(), probeNote, warmupNote, p0Note, calmNote, choiceNote);
     }
 
     private void pollRun() {
@@ -1679,7 +1718,15 @@ public final class RouteSearchController {
             } else if (portfolio) {
                 long t0 = System.nanoTime();
                 long slice = findDeadline == Long.MAX_VALUE ? PORTFOLIO_SLICE_NANOS : Math.max(1L, untilDeadline() / PORTFOLIO.length);
+                long gc0 = gcMillis();
+                Runtime rt = Runtime.getRuntime();
+                long heapMb = (rt.totalMemory() - rt.freeMemory()) >> 20;
                 runSliced(s, Math.min(slice, untilDeadline()));
+                List<Simulator> sample = fast.workers(1);
+                p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB",
+                        s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),
+                        sample.isEmpty() ? "-" : sample.get(0).getClass().getSimpleName(), fast.sim.getClass().getSimpleName(),
+                        heapMb, rt.maxMemory() >> 20);
                 markFound(s);
                 stage("p0", t0, 0, s.status() == RouteSearch.Status.FOUND ? s.rows().size() : 0);
                 while (s.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped
