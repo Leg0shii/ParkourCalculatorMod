@@ -37,6 +37,7 @@ final class FastRoute {
     long snapshotNanos;
     private final List<List<BlockPatch>> lists = new ArrayList<List<BlockPatch>>();
     private final List<FastWorld> overlays = new ArrayList<FastWorld>();
+    private int[] cells = new int[0];
 
     private FastRoute(FastWorld world) {
         this.world = world;
@@ -87,6 +88,7 @@ final class FastRoute {
         int x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
         for (List<BlockPatch> l : distinct) {
             for (BlockPatch p : l) {
+                if (!world.contains(p.x, p.y, p.z)) continue;
                 x0 = Math.min(x0, p.x - 1);
                 y0 = Math.min(y0, p.y - 1);
                 z0 = Math.min(z0, p.z - 1);
@@ -95,12 +97,42 @@ final class FastRoute {
                 z1 = Math.max(z1, p.z + 1);
             }
         }
+        if (x0 > x1) return;
+        java.util.Set<Long> seen = new java.util.HashSet<Long>();
+        List<int[]> around = new ArrayList<int[]>();
+        for (List<BlockPatch> l : distinct) {
+            for (BlockPatch p : l) {
+                if (!world.contains(p.x, p.y, p.z)) continue;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int cx = p.x + dx;
+                            int cy = p.y + dy;
+                            int cz = p.z + dz;
+                            long key = ((long) (cx - x0) << 42) | ((long) (cy - y0) << 21) | (long) (cz - z0);
+                            if (world.contains(cx, cy, cz) && seen.add(key)) around.add(new int[]{cx, cy, cz});
+                        }
+                    }
+                }
+            }
+        }
+        int[] flat = new int[around.size() * 3];
+        for (int i = 0; i < around.size(); i++) {
+            flat[i * 3] = around.get(i)[0];
+            flat[i * 3 + 1] = around.get(i)[1];
+            flat[i * 3 + 2] = around.get(i)[2];
+        }
         for (List<BlockPatch> l : distinct) {
             FastWorld o = mc.snapshotFastWorld(x0, y0, z0, x1, y1, z1, l);
-            if (o == null) return;
+            if (o == null) {
+                lists.clear();
+                overlays.clear();
+                return;
+            }
             lists.add(l);
             overlays.add(o);
         }
+        cells = flat;
     }
 
     List<Simulator> workers(int count) {
@@ -131,12 +163,9 @@ final class FastRoute {
                 }
                 if (o == applied) return;
                 applied = o;
-                for (int y = o.minY(); y <= o.maxY(); y++) {
-                    for (int z = o.minZ(); z <= o.maxZ(); z++) {
-                        for (int x = o.minX(); x <= o.maxX(); x++) {
-                            target.set(x, y, z, o.at(x, y, z));
-                        }
-                    }
+                int[] c = cells;
+                for (int i = 0; i < c.length; i += 3) {
+                    target.set(c[i], c[i + 1], c[i + 2], o.at(c[i], c[i + 1], c[i + 2]));
                 }
             }
         };
