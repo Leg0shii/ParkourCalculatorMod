@@ -146,6 +146,15 @@ public class DistanceFieldTest {
     }
 
     @Test
+    public void aSwimmerSunkBelowAFloatingWaterBlockIsStillInIt() {
+        Grid g = new Grid().box(Kind.WATER, 0, 5, 0, 0, 5, 0).box(Kind.SOLID, 2, 4, 0, 2, 4, 0);
+        DistanceField f = build(g, goalOnTop(2, 5, 0));
+        assertFalse(Double.isInfinite(f.cellDistance(0, 4, 0, DistanceField.GROUNDED)));
+        assertFalse(Double.isInfinite(f.cellDistance(0, 3, 0, DistanceField.GROUNDED)));
+        assertTrue(Double.isInfinite(f.cellDistance(0, 2, 0, DistanceField.GROUNDED)));
+    }
+
+    @Test
     public void waterAtHeadHeightCountsAsSwimming() {
         Grid g = floor().box(Kind.SOLID, 1, 0, -6, 1, 1, 6).box(Kind.WATER, 0, 1, 0, 0, 1, 0);
         DistanceField f = build(g, goalOnTop(1, 2, 0));

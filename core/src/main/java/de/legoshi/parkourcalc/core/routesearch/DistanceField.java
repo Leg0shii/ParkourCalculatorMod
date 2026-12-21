@@ -342,7 +342,8 @@ public final class DistanceField {
     }
 
     private boolean waterColumn(int x, int y, int z) {
-        return kindAt(x, y, z) == Kind.WATER || (inside(x, y + 1, z) && kindAt(x, y + 1, z) == Kind.WATER);
+        return kindAt(x, y, z) == Kind.WATER || (inside(x, y + 1, z) && kindAt(x, y + 1, z) == Kind.WATER)
+                || (inside(x, y + 2, z) && kindAt(x, y + 2, z) == Kind.WATER);
     }
 
     private boolean solid(int x, int y, int z) {

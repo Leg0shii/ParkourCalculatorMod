@@ -849,6 +849,26 @@ public class RouteBenchSuite {
         de.legoshi.parkourcalc.core.routesearch.RouteLander lander = new de.legoshi.parkourcalc.core.routesearch.RouteLander(w,
                 Integer.getInteger("pkc.suite.landers", 2));
         String how = "";
+        int stopDepth = Integer.getInteger("pkc.suite.legDepth", 0);
+        if (stopDepth > 0) {
+            int seen = -1;
+            boolean layerTrail = Boolean.getBoolean("pkc.suite.layerTrail");
+            while (s.depth() < stopDepth && s.run(layerTrail ? 2_000_000L : 50_000_000L) == RouteSearch.Status.RUNNING) {
+                if (layerTrail && s.depth() != seen) {
+                    seen = s.depth();
+                    RouteProbe lb = s.layerBest();
+                    if (lb != null) System.out.println(String.format(Locale.ROOT, "LAYER %d best %.4f %.4f %.4f g%s med %s score %.4f", seen, lb.position.x, lb.position.y, lb.position.z, lb.onGround, lb.medium, s.layerBestScore()));
+                }
+            }
+            StringBuilder sb = new StringBuilder("LEGMISSES depth " + s.depth() + ":");
+            List<RouteSearch.NearMiss> all = new ArrayList<RouteSearch.NearMiss>(s.nearMisses());
+            java.util.Collections.sort(all, (x, y) -> x.ticks != y.ticks ? Integer.compare(x.ticks, y.ticks) : Double.compare(x.distance, y.distance));
+            for (RouteSearch.NearMiss m : all) sb.append(String.format(Locale.ROOT, " %dt/%.6f", m.ticks, m.distance));
+            RouteProbe best = s.layerBest();
+            sb.append(String.format(Locale.ROOT, " best %.6f %.6f %.6f score %.6f", best.position.x, best.position.y, best.position.z, s.layerBestScore()));
+            System.out.println(sb);
+            end = 0L;
+        }
         while (System.nanoTime() < end && out.rows == null) {
             RouteSearch.Status st = s.run(Math.min(200_000_000L, Math.max(1L, end - System.nanoTime())));
             lander.offer(s.nearMisses());
