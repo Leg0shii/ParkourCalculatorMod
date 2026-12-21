@@ -127,6 +127,9 @@ public final class RouteSearchController {
     private volatile List<List<InputRow>> trimFound;
     private RouteProbe trimEnd;
     private long trimStarted;
+    private volatile long firstFoundNanos;
+    private long searchStartedNanos;
+    private int insertedAt = -1;
     private long shortenNanos = SHORTEN_NANOS;
 
     public RouteSearchController(InputData inputData, AngleSolverState solverState, Simulator simulator,
@@ -289,6 +292,19 @@ public final class RouteSearchController {
         return foundTicks;
     }
 
+    double firstFoundSeconds() {
+        long f = firstFoundNanos;
+        return f == 0L ? Double.NaN : (f - searchStartedNanos) / 1.0e9;
+    }
+
+    int insertedAt() {
+        return insertedAt;
+    }
+
+    private void markFound(RouteSearch r) {
+        if (firstFoundNanos == 0L && r.status() == RouteSearch.Status.FOUND) firstFoundNanos = System.nanoTime();
+    }
+
     public void clearStatus() {
         if (phase != Phase.FAILED && phase != Phase.FOUND) return;
         phase = Phase.IDLE;
@@ -314,6 +330,7 @@ public final class RouteSearchController {
     public void shorten(int first, int last) {
         if (!canShorten()) return;
         mode = Mode.SHORTEN;
+        insertedAt = -1;
         trimFirst = first;
         trimLast = last;
         trimFrom = last - first + 1;
@@ -578,6 +595,7 @@ public final class RouteSearchController {
             }
         }
         shiftOverrides(trimFirst, trimLast, m);
+        insertedAt = trimFirst;
         phase = Phase.FOUND;
         foundTicks = m;
         failure = null;
@@ -613,6 +631,9 @@ public final class RouteSearchController {
     public void search() {
         if (!canSearch()) return;
         mode = Mode.ROUTE;
+        searchStartedNanos = System.nanoTime();
+        firstFoundNanos = 0L;
+        insertedAt = -1;
         ensureSimulated.run();
         int e = endIndex();
         Checkpoint cp = checkpointAt.apply(e);
@@ -774,6 +795,7 @@ public final class RouteSearchController {
                     if (portfolio) {
                         RouteSearch best = null;
                         current.run(PORTFOLIO_SLICE_NANOS);
+                        markFound(current);
                         if (current.status() == RouteSearch.Status.FOUND) best = current;
                         for (int k = 1; k < PORTFOLIO.length && !portfolioStopped; k++) {
                             RouteSearchConfig c = memberConfig(config, k);
@@ -785,6 +807,7 @@ public final class RouteSearchController {
                             portfolioMember = m;
                             if (portfolioStopped) m.cancel();
                             m.run(best != null ? PORTFOLIO_AFTER_FOUND_NANOS : PORTFOLIO_SLICE_NANOS);
+                            markFound(m);
                             if (m.status() == RouteSearch.Status.RUNNING) {
                                 m.cancel();
                                 m.run(1_000_000L);
@@ -810,9 +833,11 @@ public final class RouteSearchController {
                             current = s;
                             search = s;
                             s.run(portfolioStopped ? 1_000_000L : Long.MAX_VALUE / 4);
+                            markFound(s);
                         }
                     } else {
                         s.run(Long.MAX_VALUE / 4);
+                        markFound(s);
                     }
                     long left = portfolio ? started + PORTFOLIO_TOTAL_NANOS - System.nanoTime() : shortenNanos;
                     long budget = Math.min(shortenNanos, Math.max(0L, left));
@@ -1085,6 +1110,7 @@ public final class RouteSearchController {
         List<InputRow> copies = new ArrayList<InputRow>(found.size());
         for (InputRow r : found) copies.add(r.copy());
         inputData.getRows().addAll(e, copies);
+        insertedAt = e;
         solverState.onRowsInserted(e, copies.size(), inputData.size());
         endRowId = -1;
         phase = Phase.FOUND;

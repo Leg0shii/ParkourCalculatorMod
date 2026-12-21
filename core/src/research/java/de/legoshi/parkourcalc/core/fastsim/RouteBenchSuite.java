@@ -43,33 +43,60 @@ public class RouteBenchSuite {
         List<InputRow> reference;
         int target;
         int threads;
+        RouteSearch.Patches patches;
+        FastWorld[] timeline;
+
+        FastSimulator newSim() {
+            if (patches == null) return new FastSimulator(new Movement189(world));
+            final FastWorld own = world.copy();
+            FastSimulator s = new FastSimulator(new Movement189(own));
+            s.setPatchHandler(new java.util.function.Consumer<List<de.legoshi.parkourcalc.core.sim.BlockPatch>>() {
+                private List<de.legoshi.parkourcalc.core.sim.BlockPatch> applied;
+
+                @Override
+                public void accept(List<de.legoshi.parkourcalc.core.sim.BlockPatch> list) {
+                    if (list == null || list.isEmpty() || list == applied) return;
+                    applied = list;
+                    for (de.legoshi.parkourcalc.core.sim.BlockPatch bp : list) {
+                        BlockKind kind = FastParityRun.kindOf(bp.block);
+                        own.set(bp.x, bp.y, bp.z, kind);
+                        if (bp.block.contains("door") && !bp.block.contains("trapdoor") && bp.block.contains("half=lower")) {
+                            own.set(bp.x, bp.y + 1, bp.z, kind);
+                        }
+                    }
+                }
+            });
+            return s;
+        }
 
         List<Simulator> workers() {
             List<Simulator> out = new ArrayList<Simulator>();
-            for (int i = 0; i < threads; i++) out.add(new FastSimulator(new Movement189(world)));
+            for (int i = 0; i < threads; i++) out.add(newSim());
             return out;
         }
 
         RouteSearch search(Checkpoint from, int row, RouteSearchConfig c) {
-            RouteSearch s = new RouteSearch(sim, from, row, new InputRow(), goal, c, null);
+            RouteSearch s = new RouteSearch(sim, from, row, new InputRow(), goal, c, patches);
             if (threads > 1) s.setWorkers(workers());
             return s;
         }
 
         RouteSearch searchOwn(Checkpoint from, int row, RouteSearchConfig c, int n) {
-            RouteSearch s = new RouteSearch(new FastSimulator(new Movement189(world)), from, row, new InputRow(), goal, c, null);
+            RouteSearch s = new RouteSearch(newSim(), from, row, new InputRow(), goal, c, patches);
             if (n > 1) {
                 List<Simulator> out = new ArrayList<Simulator>();
-                for (int i = 0; i < n; i++) out.add(new FastSimulator(new Movement189(world)));
+                for (int i = 0; i < n; i++) out.add(newSim());
                 s.setWorkers(out);
             }
             return s;
         }
 
         boolean replays(List<InputRow> rows) {
-            FastSimulator check = new FastSimulator(new Movement189(world));
+            FastSimulator check = newSim();
             check.restoreCheckpoint(start);
-            for (InputRow r : rows) {
+            for (int i = 0; i < rows.size(); i++) {
+                InputRow r = rows.get(i);
+                if (patches != null) check.setBlockPatches(patches.at(startRow + i));
                 check.applyInput(r);
                 check.tick();
             }
@@ -226,7 +253,14 @@ public class RouteBenchSuite {
         FastParityRun.applyOverrides(world, overrides, tick);
         p.world = world;
         p.threads = threads;
-        FastSimulator sim = new FastSimulator(new Movement189(world));
+        if (!overrides.isEmpty() && !Boolean.getBoolean("pkc.suite.staticWorld")) {
+            final de.legoshi.parkourcalc.core.sim.BlockOverrides bo = new de.legoshi.parkourcalc.core.sim.BlockOverrides();
+            for (FastParityRun.OverrideRow r : overrides) {
+                bo.add(new de.legoshi.parkourcalc.core.sim.BlockOverride(r.startTick, r.endTick, r.x, r.y, r.z, r.block, r.before));
+            }
+            p.patches = row -> bo.patchesAtRow(row);
+        }
+        FastSimulator sim = p.newSim();
         SaveFile.DebugTick d = tas.debug.get(tick - 1);
         sim.setStartPosition(new Vec3dCore(d.pos[0], d.pos[1], d.pos[2]));
         sim.setStartVelocity(new Vec3dCore(d.vel[0], d.vel[1], d.vel[2]));
@@ -252,6 +286,21 @@ public class RouteBenchSuite {
         p.sim = sim;
         p.start = sim.saveCheckpoint();
         p.startRow = tick - 1 + skip;
+        if (p.patches != null) {
+            java.util.Map<List<de.legoshi.parkourcalc.core.sim.BlockPatch>, FastWorld> byList =
+                    new java.util.IdentityHashMap<List<de.legoshi.parkourcalc.core.sim.BlockPatch>, FastWorld>();
+            p.timeline = new FastWorld[1001];
+            for (int i = 0; i < p.timeline.length; i++) {
+                List<de.legoshi.parkourcalc.core.sim.BlockPatch> l = p.patches.at(p.startRow + i);
+                FastWorld w = byList.get(l);
+                if (w == null) {
+                    w = base.copy();
+                    FastParityRun.applyOverrides(w, overrides, p.startRow + i + 1);
+                    byList.put(l, w);
+                }
+                p.timeline[i] = w;
+            }
+        }
         p.reference = reference;
         int fieldTick = Integer.getInteger("pkc.suite.fieldTick", -1);
         if (fieldTick >= 0) {
@@ -327,7 +376,7 @@ public class RouteBenchSuite {
         double cs = Double.parseDouble(System.getProperty("pkc.suite.compress", "0"));
         if (cs <= 0 || best == null) return best;
         long c0 = System.nanoTime();
-        RouteCompressor rc = new RouteCompressor(p.workers(), p.start, p.startRow, null, p.goal)
+        RouteCompressor rc = new RouteCompressor(p.workers(), p.start, p.startRow, p.patches, p.goal)
                 .seed(Long.getLong("pkc.suite.seed", 1L)).maxWindow(Integer.getInteger("pkc.suite.window", 24))
                 .iterations(Integer.getInteger("pkc.suite.iters", 400)).dropTwoShare(Double.parseDouble(System.getProperty("pkc.suite.drop2", "0.25"))).stall((long) (Double.parseDouble(System.getProperty("pkc.suite.cstall", "0")) * 1e9));
         List<InputRow> c = rc.compress(best, (long) (cs * 1e9));
@@ -417,14 +466,14 @@ public class RouteBenchSuite {
             RouteWindows w = new RouteWindows(new RouteWindows.Env() {
                 @Override
                 public Simulator newSim() {
-                    return new FastSimulator(new Movement189(p.world));
+                    return p.newSim();
                 }
 
                 @Override
                 public DistanceField field(AABB region, Vec3dCore from) {
                     return useField ? DistanceField.build(p.grid, from, region, 16, 24, new DistanceField.Costs()) : null;
                 }
-            }, p.sim, p.start, p.startRow, new InputRow(), p.goal, null, () -> baseConfig(p), p.threads);
+            }, p.sim, p.start, p.startRow, new InputRow(), p.goal, p.patches, () -> baseConfig(p), p.threads);
             String l = System.getProperty("pkc.suite.windowLengths", "");
             if (!l.isEmpty()) {
                 String[] k = l.split(":");
@@ -513,7 +562,7 @@ public class RouteBenchSuite {
                 c.spreadCell = 0.25;
                 return c;
             };
-            RouteShortener sh = new RouteShortener(p.sim, p.start, p.startRow, null, base, p::search).variant(c -> {
+            RouteShortener sh = new RouteShortener(p.sim, p.start, p.startRow, p.patches, base, p::search).variant(c -> {
             }).stall(stall);
             long s0 = System.nanoTime();
             int before = best.size();
@@ -524,7 +573,8 @@ public class RouteBenchSuite {
         double ws = Double.parseDouble(System.getProperty("pkc.suite.wave", "0"));
         if (ws > 0 && best != null) {
             long w0 = System.nanoTime();
-            List<InputRow> waved = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(p.world, p.start, p.goal, p.field, new InputRow())
+            List<InputRow> waved = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow())
+                    .timeline(p.timeline)
                     .guided(best, p.threads, (long) (ws * 1e9));
             r.note += String.format(Locale.ROOT, " wave %d->%s %.1fs", best.size(), waved == null ? "-" : String.valueOf(waved.size()), (System.nanoTime() - w0) / 1e9);
             if (waved != null && waved.size() < best.size() && p.replays(waved)) best = waved;
@@ -594,7 +644,7 @@ public class RouteBenchSuite {
                 c.spreadCell = 0.25;
                 return c;
             };
-            RouteShortener sh = new RouteShortener(p.sim, p.start, p.startRow, null, base, p::search).variant(c -> {
+            RouteShortener sh = new RouteShortener(p.sim, p.start, p.startRow, p.patches, base, p::search).variant(c -> {
             });
             long s0 = System.nanoTime();
             int before = best.size();
@@ -636,7 +686,7 @@ public class RouteBenchSuite {
             c.spreadCell = 0.25;
             return c;
         };
-        return new RouteShortener(p.sim, p.start, p.startRow, null, base, p::search).variant(c -> {
+        return new RouteShortener(p.sim, p.start, p.startRow, p.patches, base, p::search).variant(c -> {
         });
     }
 

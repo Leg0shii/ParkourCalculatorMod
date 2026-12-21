@@ -56,6 +56,7 @@ public final class RouteBench {
         String exportWorld;
         int traceDepth;
         int[] exportBox;
+        int[] shorten;
     }
 
     private Spec spec;
@@ -257,6 +258,12 @@ public final class RouteBench {
             return;
         }
         List<InputRow> rows = inputData.getRows();
+        if (spec.shorten != null && spec.shorten.length == 2) {
+            log(String.format(Locale.ROOT, "loaded %s rows=%d shorten=%d..%d", imported.value, inputData.size(),
+                    spec.shorten[0], spec.shorten[1]));
+            phase = Phase.LOADED;
+            return;
+        }
         int keep = Math.min(spec.startTick, rows.size());
         List<InputRow> reference = new ArrayList<InputRow>();
         for (int i = keep; i < Math.min(rows.size(), keep + spec.referenceTicks); i++) {
@@ -300,6 +307,12 @@ public final class RouteBench {
         lastImprove = searchStart;
         bestEver = Double.POSITIVE_INFINITY;
         tracedDepth = -1;
+        if (spec.shorten != null && spec.shorten.length == 2) {
+            routes.shorten(spec.shorten[0], spec.shorten[1]);
+            phase = Phase.SEARCHING;
+            watch();
+            return;
+        }
         routes.search();
         phase = Phase.SEARCHING;
         RouteSearch s = routes.lastSearch();
@@ -397,6 +410,18 @@ public final class RouteBench {
                         r.nearestKept));
             }
         }
+        double first = routes.firstFoundSeconds();
+        log(String.format(Locale.ROOT, "TIMING first=%.1fs total=%.1fs states=%d states/s=%.0f", first, elapsed,
+                routes.expanded(), routes.expanded() / Math.max(1e-9, elapsed)));
+        if (routes.phase() == RouteSearchController.Phase.FOUND) insertedStats();
+        if (routes.mode() == RouteSearchController.Mode.SHORTEN) {
+            finish(routes.phase() == RouteSearchController.Phase.FOUND
+                    ? String.format(Locale.ROOT, "RESULT %s shorten %d -> %d time=%.1fs", label(), routes.trimFrom(),
+                    routes.foundTicks(), elapsed)
+                    : String.format(Locale.ROOT, "RESULT %s shorten failed (%s) from=%d time=%.1fs", label(),
+                    routes.failure(), routes.trimFrom(), elapsed));
+            return;
+        }
         if (routes.phase() == RouteSearchController.Phase.FOUND) {
             StringBuilder sb = new StringBuilder();
             if (s != null) {
@@ -413,6 +438,29 @@ public final class RouteBench {
             finish(String.format(Locale.ROOT, "RESULT %s v%d failed (%s) time=%.1fs depth=%d expanded=%d",
                     label(), variant, routes.failure(), elapsed, routes.depth(), routes.expanded()));
         }
+    }
+
+    private void insertedStats() {
+        int at = routes.insertedAt();
+        int n = routes.foundTicks();
+        if (at < 0) return;
+        double largest = 0.0;
+        double sum = 0.0;
+        int space = 0;
+        StringBuilder sb = new StringBuilder();
+        for (int i = at; i < Math.min(inputData.size(), at + n); i++) {
+            InputRow r = inputData.get(i);
+            double yaw = r.getYaw() == null ? 0.0 : r.getYaw();
+            largest = Math.max(largest, Math.abs(yaw));
+            sum += Math.abs(yaw);
+            if (r.isKeyActive(InputRow.Key.JUMP)) space++;
+            for (InputRow.Key k : InputRow.Key.ALL) {
+                if (r.isKeyActive(k)) sb.append(k.name().charAt(0));
+            }
+            sb.append(yaw == 0.0 ? "" : String.format(Locale.ROOT, "%+.1f", yaw)).append(' ');
+        }
+        log(String.format(Locale.ROOT, "INSERTED at=%d ticks=%d largestTurn=%.2f summedTurn=%.2f space=%d verified=true rows=%s",
+                at, n, largest, sum, space, sb.toString().trim()));
     }
 
     private String label() {
