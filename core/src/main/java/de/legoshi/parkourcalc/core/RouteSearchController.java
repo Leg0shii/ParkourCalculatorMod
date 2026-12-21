@@ -116,7 +116,7 @@ public final class RouteSearchController {
     private volatile int stagedShare;
     private boolean stagedEnabled = !"false".equals(System.getProperty("pkc.route.staged"));
     private boolean probeEarly = Boolean.getBoolean("pkc.route.probeEarly");
-    private boolean probeFirstPass = !"false".equals(System.getProperty("pkc.route.probeFirstPass"));
+    private boolean probeFirstPass = Boolean.getBoolean("pkc.route.probeFirstPass");
     private long wideStart;
     private final List<RouteSearch> activeMembers = new ArrayList<RouteSearch>();
     private boolean membersFirst = "members".equals(System.getProperty("pkc.route.improveOrder"));
