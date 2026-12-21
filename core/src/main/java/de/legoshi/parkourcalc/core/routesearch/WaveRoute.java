@@ -240,6 +240,7 @@ public final class WaveRoute {
     }
 
     public volatile String calmNote = "";
+    public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile String guideNote = "";
     public volatile String guideProfile = "";
 
@@ -247,16 +248,23 @@ public final class WaveRoute {
         return calm(rows, false);
     }
 
-    public List<InputRow> calm(List<InputRow> rows, boolean quick) {
-        if (cancelled || rows == null || rows.isEmpty()) {
-            calmNote = cancelled ? "cancelled" : "no rows";
+    public List<InputRow> tidy(List<InputRow> rows) {
+        if (rows == null || rows.isEmpty()) {
             return null;
         }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        if (WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws) == 0) {
+            return null;
+        }
+        return rows(keys, yaws);
+    }
+
+    private void played(List<InputRow> rows, int[] keys, float[] yaws) {
         Movement189 movement = new Movement189(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
         for (int i = 0; i < rows.size(); i++) {
             InputRow row = rows.get(i);
             sim.applyInput(row);
@@ -265,6 +273,17 @@ public final class WaveRoute {
             movement.world(worldAt(i));
             sim.tick();
         }
+    }
+
+    public List<InputRow> calm(List<InputRow> rows, boolean quick) {
+        calmChoices = new ArrayList<List<InputRow>>();
+        if (cancelled || rows == null || rows.isEmpty()) {
+            calmNote = cancelled ? "cancelled" : "no rows";
+            return null;
+        }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
         FastPlayer origin = origin();
         WaveSearch.Goal reach = reach();
         if (!WaveYaw.replay(world, worlds, origin, keys, yaws, reach)) {
@@ -279,6 +298,11 @@ public final class WaveRoute {
         int[] nowKeys = keys;
         float[] nowYaws = yaws;
         double nowWatch = firstWatch;
+        int[] idleKeys = keys.clone();
+        if (WaveYaw.dropIdleJumps(world, worlds, origin, idleKeys, yaws) > 0) {
+            keySteps.add(idleKeys);
+            yawSteps.add(yaws);
+        }
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
         note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
                 smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
@@ -329,14 +353,22 @@ public final class WaveRoute {
                 yawSteps.add(nowYaws);
             }
         }
+        List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
         for (int i = keySteps.size() - 1; i >= 0; i--) {
             List<InputRow> calm = rows(keySteps.get(i), yawSteps.get(i));
-            if (calm != null) {
+            if (calm == null) {
+                continue;
+            }
+            if (choices.isEmpty()) {
                 calmNote = String.format(Locale.ROOT, "ok step=%d/%d watch=%.2f to %.2f travel=%.0f to %.0f | %s", i + 1,
                         keySteps.size(), firstWatch, TurnSmooth.watch(origin.yaw, yawSteps.get(i)), firstTravel,
                         WaveYaw.travel(origin.yaw, yawSteps.get(i)), note);
-                return calm;
             }
+            choices.add(calm);
+        }
+        calmChoices = choices;
+        if (!choices.isEmpty()) {
+            return choices.get(0);
         }
         calmNote = String.format(Locale.ROOT, "no gain steps=%d watch=%.2f travel=%.0f | %s", keySteps.size(), firstWatch,
                 firstTravel, note);

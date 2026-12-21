@@ -138,6 +138,24 @@ public class WaveRouteTest {
         for (int i = takeoff + 1; i <= takeoff + 4; i++) {
             assertFalse(calm.get(i).isKeyActive(InputRow.Key.JUMP));
         }
+        WaveRoute fallbacks = new WaveRoute(world, start, goal, null, null);
+        fallbacks.calm(held);
+        assertFalse(fallbacks.calmChoices.isEmpty());
+        for (List<InputRow> choice : fallbacks.calmChoices) {
+            assertEquals(held.size(), choice.size());
+            assertTrue(reaches(world, start, goal, choice));
+            for (int i = takeoff + 1; i <= takeoff + 4; i++) {
+                assertFalse(choice.get(i).isKeyActive(InputRow.Key.JUMP));
+            }
+        }
+        List<InputRow> tidy = new WaveRoute(world, start, goal, null, null).tidy(held);
+        assertNotNull(tidy);
+        assertEquals(held.size(), tidy.size());
+        assertTrue(reaches(world, start, goal, tidy));
+        assertTrue(tidy.get(takeoff).isKeyActive(InputRow.Key.JUMP));
+        for (int i = takeoff + 1; i <= takeoff + 4; i++) {
+            assertFalse(tidy.get(i).isKeyActive(InputRow.Key.JUMP));
+        }
     }
 
     @Test
