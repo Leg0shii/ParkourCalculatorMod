@@ -118,10 +118,12 @@ public final class RouteSearchController {
     private volatile WaveRoute wave;
     private volatile WaveRoute calming;
     private volatile List<InputRow> waveRows;
-    private volatile List<InputRow> calmRows;
     private volatile String calmNote = "";
-    private volatile List<InputRow> calmFrom;
-    private volatile boolean calmPlain;
+    private volatile String choiceNote = "";
+    private volatile int stops;
+    private volatile boolean offeredQuick;
+    private volatile List<InputRow> offeredRows;
+    private boolean runLogPending;
     private volatile List<InputRow> wavePlain;
     private volatile long waveStarted;
     private int shortenedFrom;
@@ -481,6 +483,8 @@ public final class RouteSearchController {
         searchStartedNanos = trimStarted;
         resetOffers();
         userStopped = false;
+        stops = 0;
+        runLogPending = true;
         offerCeiling = trimFrom;
         firstFoundNanos = 0L;
         synchronized (stages) {
@@ -678,6 +682,8 @@ public final class RouteSearchController {
         insertedAt = -1;
         resetOffers();
         userStopped = false;
+        stops = 0;
+        runLogPending = true;
         offerCeiling = Integer.MAX_VALUE;
         ensureSimulated.run();
         int e = endIndex();
@@ -811,6 +817,7 @@ public final class RouteSearchController {
     }
 
     public void cancel() {
+        if (phase == Phase.RUNNING) stops++;
         userStopped = true;
         stopPortfolio();
         if (phase == Phase.RUNNING && mode == Mode.ROUTE && search != null) search.cancel();
@@ -850,6 +857,22 @@ public final class RouteSearchController {
     }
 
     public void poll() {
+        pollRun();
+        if (runLogPending && phase != Phase.RUNNING) {
+            runLogPending = false;
+            System.out.println(runLine());
+        }
+    }
+
+    String runLine() {
+        String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
+                : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| calm: %s | choice: %s",
+                mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), calmNote, choiceNote);
+    }
+
+    private void pollRun() {
         if (phase == Phase.RUNNING && mode == Mode.SHORTEN) {
             pollTrim();
             return;
@@ -943,9 +966,10 @@ public final class RouteSearchController {
         wave = null;
         waveRows = null;
         wavePlain = null;
-        calmRows = null;
         calmNote = "";
-        calmFrom = null;
+        choiceNote = "";
+        offeredQuick = false;
+        offeredRows = null;
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
@@ -984,13 +1008,15 @@ public final class RouteSearchController {
         }
     }
 
-    private static final class Candidate {
-        final List<InputRow> calm;
+    static final class Candidate {
+        final List<List<InputRow>> choices;
         final List<InputRow> plain;
+        final boolean same;
 
-        Candidate(List<InputRow> calm, List<InputRow> plain) {
-            this.calm = calm;
+        Candidate(List<List<InputRow>> choices, List<InputRow> plain, boolean same) {
+            this.choices = choices;
             this.plain = plain;
+            this.same = same;
         }
     }
 
@@ -1025,29 +1051,61 @@ public final class RouteSearchController {
     }
 
     private void offer(InputRow template, List<InputRow> rows, boolean quick) {
+        offer(template, rows, quick, false);
+    }
+
+    private void offer(InputRow template, List<InputRow> rows, boolean quick, boolean same) {
         int floor = offeredTicks;
-        if (rows == null || rows.isEmpty() || (floor > 0 && rows.size() >= floor) || rows.size() >= offerCeiling) return;
-        List<InputRow> calm = null;
+        if (rows == null || rows.isEmpty() || rows.size() >= offerCeiling) return;
+        if (same ? floor > 0 && rows.size() > floor : floor > 0 && rows.size() >= floor) return;
+        List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
+        boolean quickCalm = quick || userStopped;
         try {
+            boolean stoppedBefore = userStopped;
             WaveRoute calmer = waveOn(template).threads(workerCount());
             calming = calmer;
             long calmStart = System.nanoTime();
             try {
-                calm = portfolioStopped && !userStopped ? null : calmer.calm(rows, quick || userStopped);
+                if (!portfolioStopped || userStopped) calmer.calm(rows, quickCalm);
             } finally {
                 calming = null;
             }
+            choices.addAll(calmer.calmChoices);
             calmNote = String.format(Locale.ROOT, "calm %.1fs: ", (System.nanoTime() - calmStart) / 1e9) + calmer.calmNote
-                    + (calm == null ? "" : " size=" + calm.size() + "/" + rows.size());
-            stage(quick || userStopped ? "quick calm" : "calm", calmStart, rows.size(), size(calm));
+                    + " choices=" + choices.size();
+            stage(quickCalm ? "quick calm" : "calm", calmStart, rows.size(), choices.isEmpty() ? 0 : rows.size());
+            if (choices.isEmpty() && !stoppedBefore && userStopped && stops <= 1) {
+                WaveRoute again = waveOn(template).threads(workerCount());
+                calming = again;
+                long againStart = System.nanoTime();
+                try {
+                    again.calm(rows, true);
+                } finally {
+                    calming = null;
+                }
+                choices.addAll(again.calmChoices);
+                quickCalm = true;
+                calmNote += String.format(Locale.ROOT, " | cut by Stop, quick calm %.1fs: ", (System.nanoTime() - againStart) / 1e9)
+                        + again.calmNote + " choices=" + choices.size();
+                stage("quick calm", againStart, rows.size(), choices.isEmpty() ? 0 : rows.size());
+            }
+            if (choices.isEmpty()) {
+                List<InputRow> tidy = waveOn(template).tidy(rows);
+                if (tidy != null) choices.add(tidy);
+                calmNote += tidy == null ? " | no idle jumps" : " | idle jumps dropped";
+            }
         } catch (Throwable t) {
             calmNote = "calm threw " + t;
         }
-        if (calm != null && calm.size() != rows.size()) calm = null;
+        List<List<InputRow>> sized = new ArrayList<List<InputRow>>(choices.size());
+        for (List<InputRow> c : choices) if (c != null && c.size() == rows.size()) sized.add(c);
+        if (same && sized.isEmpty()) return;
         synchronized (offerLock) {
-            pending = new Candidate(calm, rows);
+            pending = new Candidate(sized, rows, same);
         }
         offeredTicks = rows.size();
+        offeredQuick = quickCalm;
+        offeredRows = rows;
     }
 
     private Candidate takePending() {
@@ -1059,24 +1117,36 @@ public final class RouteSearchController {
     }
 
     private List<InputRow> verified(Candidate c) {
-        if (c.calm != null) {
-            String failed = verify(c.calm);
-            if (failed == null) {
-                calmNote += " | used";
-                return c.calm;
+        List<InputRow> rows = firstPassing(c, this::verify);
+        if (rows == null) calmNote += " | route verify failed";
+        return rows;
+    }
+
+    List<InputRow> firstPassing(Candidate c, java.util.function.Function<List<InputRow>, String> check) {
+        int n = c.choices.size();
+        StringBuilder failed = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            String why = check.apply(c.choices.get(i));
+            if (why == null) {
+                choiceNote = String.format(Locale.ROOT, "calm choice %d of %d%s", i + 1, n, failed);
+                return c.choices.get(i);
             }
-            calmNote += " | not used: verify failed: " + failed;
+            failed.append(String.format(Locale.ROOT, ", choice %d failed: %s", i + 1, why));
         }
-        String failed = verify(c.plain);
-        if (failed == null) return c.plain;
-        calmNote += " | route verify failed: " + failed;
-        return null;
+        if (c.same) {
+            choiceNote += " | recalm not used" + failed;
+            return null;
+        }
+        String why = check.apply(c.plain);
+        if (why != null) return null;
+        choiceNote = (n == 0 ? "raw route, no calm choice" : "raw route") + failed;
+        return c.plain;
     }
 
     private void publishRoute() {
         Candidate c = takePending();
         if (c == null || (portfolioStopped && !userStopped)) return;
-        if (liveTicks > 0 && c.plain.size() >= liveTicks) return;
+        if (liveTicks > 0 && (c.same ? c.plain.size() > liveTicks : c.plain.size() >= liveTicks)) return;
         if (inputData.rowSignatureHash() != rowsSignature) return;
         List<InputRow> rows = verified(c);
         if (rows == null) return;
@@ -1113,7 +1183,7 @@ public final class RouteSearchController {
         Candidate c = takePending();
         if (c == null || (portfolioStopped && !userStopped)) return;
         int current = liveTicks > 0 ? liveTicks : trimFrom;
-        if (c.plain.size() >= current) return;
+        if (c.same ? c.plain.size() > current : c.plain.size() >= current) return;
         if (inputData.rowSignatureHash() != rowsSignature) return;
         List<InputRow> rows = verified(c);
         if (rows == null) return;
@@ -1139,6 +1209,14 @@ public final class RouteSearchController {
 
     private long waveBudget(boolean portfolio, long started) {
         return portfolio ? Math.min(WAVE_NANOS, started + PORTFOLIO_TOTAL_NANOS + WAVE_NANOS - System.nanoTime()) : WAVE_NANOS;
+    }
+
+    private void recalm(InputRow template) {
+        List<InputRow> live = offeredRows;
+        if (portfolioStopped || !offeredQuick || live == null) return;
+        long t = System.nanoTime();
+        offer(template, live, false, true);
+        stage("recalm", t, live.size(), live.size());
     }
 
     private void routeWorker(RouteSearch s, boolean portfolio, RouteSearchConfig config, int index, InputRow template,
@@ -1233,6 +1311,7 @@ public final class RouteSearchController {
                 stage("compress", tc, best.size(), size(squeezed));
                 if (squeezed.size() < bound(best.size())) improve(template, squeezed, waveBudget(true, started));
             }
+            recalm(template);
         } catch (Throwable t) {
             if (offeredTicks > 0) {
                 calmNote += " | improvement stopped: " + t;
@@ -1330,23 +1409,16 @@ public final class RouteSearchController {
         return rows;
     }
 
-    private List<InputRow> calmer(List<InputRow> rows, boolean plain) {
-        List<InputRow> calm = calmRows;
-        boolean same = plain ? calmPlain : calmFrom == rows;
-        if (calm == null) {
-            return rows;
+    private List<InputRow> settled(List<InputRow> rows) {
+        List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
+        try {
+            List<InputRow> tidy = waveOn(inputData.get(Math.max(0, searchEnd - 1))).tidy(rows);
+            if (tidy != null && tidy.size() == rows.size()) choices.add(tidy);
+        } catch (Throwable t) {
+            calmNote += " | tidy threw " + t;
         }
-        if (!same || calm.size() != rows.size()) {
-            calmNote += " | not used: computed for another route";
-            return rows;
-        }
-        String failed = verify(calm);
-        if (failed != null) {
-            calmNote += " | not used: verify failed: " + failed;
-            return rows;
-        }
-        calmNote += " | used";
-        return calm;
+        List<InputRow> picked = firstPassing(new Candidate(choices, rows, false), this::verify);
+        return picked == null ? rows : picked;
     }
 
     private static RouteSearchConfig memberConfig(RouteSearchConfig base, int member) {
@@ -1452,17 +1524,17 @@ public final class RouteSearchController {
                 shortenedFrom = rows.size();
                 if (waved != null && waved.size() < rows.size() && (better == null || waved.size() < better.size())
                         && verify(waved) == null) {
-                    insert(calmer(waved, false));
+                    insert(settled(waved));
                     return;
                 }
                 List<InputRow> plain = wavePlain;
                 if (plain != null && plain.size() < rows.size() && (better == null || plain.size() < better.size())
                         && verify(plain) == null) {
-                    insert(calmer(plain, false));
+                    insert(settled(plain));
                     return;
                 }
                 if (better != null && better.size() < rows.size() && verify(better) == null) {
-                    insert(calmer(better, false));
+                    insert(settled(better));
                     return;
                 }
                 String parted = verify(rows);
@@ -1470,7 +1542,7 @@ public final class RouteSearchController {
                     fail(parted);
                     return;
                 }
-                insert(calmer(rows, true));
+                insert(settled(rows));
                 return;
             }
             insert(rows);

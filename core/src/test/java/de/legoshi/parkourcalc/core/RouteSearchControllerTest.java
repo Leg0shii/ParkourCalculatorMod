@@ -12,10 +12,13 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class RouteSearchControllerTest {
@@ -126,6 +129,29 @@ public class RouteSearchControllerTest {
         assertEquals(0.0, p.y, 1e-9);
         assertTrue(p.x >= 1.0 && p.x <= 2.0);
         assertEquals(retry - 1, rig.lastDirty);
+    }
+
+    @Test
+    public void theFirstCalmChoiceThatPassesIsUsedAndTheRawRouteOnlyWhenNoneDoes() {
+        Rig rig = new Rig(0);
+        List<InputRow> calm = rowsOf(3);
+        List<InputRow> tidy = rowsOf(3);
+        List<InputRow> raw = rowsOf(3);
+        RouteSearchController.Candidate c = new RouteSearchController.Candidate(Arrays.asList(calm, tidy), raw, false);
+        assertSame(calm, rig.controller.firstPassing(c, r -> null));
+        assertSame(tidy, rig.controller.firstPassing(c, r -> r == calm ? "off" : null));
+        assertSame(raw, rig.controller.firstPassing(c, r -> r == raw ? null : "off"));
+        assertNull(rig.controller.firstPassing(c, r -> "off"));
+        RouteSearchController.Candidate recalm = new RouteSearchController.Candidate(Arrays.asList(calm), raw, true);
+        assertNull(rig.controller.firstPassing(recalm, r -> r == raw ? null : "off"));
+        RouteSearchController.Candidate none = new RouteSearchController.Candidate(new ArrayList<List<InputRow>>(), raw, false);
+        assertSame(raw, rig.controller.firstPassing(none, r -> null));
+    }
+
+    private static List<InputRow> rowsOf(int n) {
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < n; i++) rows.add(new InputRow());
+        return rows;
     }
 
     @Test
