@@ -28,11 +28,12 @@ public final class WaveRoute {
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
     private static final double UNRANKED = 1.0e6;
-    private static final double[][] GUIDES = {{0.75, 8, 40_000}, {3.0, 16, 80_000}};
+    private static final double[][] GUIDES = {
+            {0.75, 8, 40_000, 1.0 / 64.0, 1.0 / 128.0},
+            {1.0, 10, 80_000, 1.0 / 256.0, 1.0 / 512.0},
+            {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
     private static final double GUIDE_CELL = 1.0 / 16.0;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
-    private static final double GUIDE_POSITION_GAIN = 1.0 / 64.0;
-    private static final double GUIDE_VELOCITY_GAIN = 1.0 / 128.0;
 
     private final FastWorld world;
     private final Checkpoint start;
@@ -139,8 +140,8 @@ public final class WaveRoute {
             config.records = true;
             config.recordCell = GUIDE_CELL;
             config.recordSpecialCell = GUIDE_SPECIAL_CELL;
-            config.recordPositionGain = GUIDE_POSITION_GAIN;
-            config.recordVelocityGain = GUIDE_VELOCITY_GAIN;
+            config.recordPositionGain = GUIDES[guide][3];
+            config.recordVelocityGain = GUIDES[guide][4];
             config.tube = tube;
             config.tubeRadius = GUIDES[guide][0];
             config.tubeAhead = (int) GUIDES[guide][1];

@@ -102,6 +102,7 @@ public final class RouteSearchController {
     private volatile RouteCompressor compressor;
     private volatile WaveRoute wave;
     private volatile List<InputRow> waveRows;
+    private volatile List<InputRow> wavePlain;
     private volatile long waveStarted;
     private int shortenedFrom;
     private long shortenNanos = SHORTEN_NANOS;
@@ -403,6 +404,7 @@ public final class RouteSearchController {
         shortened = null;
         wave = null;
         waveRows = null;
+        wavePlain = null;
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final RouteSearch.Patches patches = searchPatches;
         final boolean stillWorld = fast != null && stillWorld(patches, index);
@@ -480,8 +482,12 @@ public final class RouteSearchController {
                         long waveLeft = portfolio
                                 ? Math.min(WAVE_NANOS, started + PORTFOLIO_TOTAL_NANOS + WAVE_NANOS - System.nanoTime())
                                 : WAVE_NANOS;
-                        List<InputRow> waved = waveRoute(template, lead, waveLeft);
-                        if (waved != null && waved.size() < best) waveRows = waved;
+                        try {
+                            List<InputRow> waved = waveRoute(template, lead, waveLeft);
+                            if (waved != null && waved.size() < best) waveRows = waved;
+                        } catch (Throwable ignored) {
+                            waveRows = null;
+                        }
                     }
                     if (portfolio && !portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
                         List<InputRow> cutRows = shortened;
@@ -493,10 +499,18 @@ public final class RouteSearchController {
                                 .template(template).stall(COMPRESS_STALL_NANOS);
                         compressor = rc;
                         if (!portfolioStopped) {
-                            List<InputRow> squeezed = rc.compress(basis, COMPRESS_NANOS);
-                            if (squeezed.size() < basis.size()) {
-                                if (fromWave) waveRows = squeezed;
-                                else shortened = squeezed;
+                            try {
+                                List<InputRow> squeezed = rc.compress(basis, COMPRESS_NANOS);
+                                if (squeezed.size() < basis.size()) {
+                                    if (fromWave) {
+                                        wavePlain = waveBest;
+                                        waveRows = squeezed;
+                                    } else {
+                                        shortened = squeezed;
+                                    }
+                                }
+                            } catch (Throwable ignored) {
+                                compressor = null;
                             }
                         }
                     }
@@ -639,6 +653,12 @@ public final class RouteSearchController {
                 if (waved != null && waved.size() < rows.size() && (better == null || waved.size() < better.size())
                         && verify(waved) == null) {
                     insert(waved);
+                    return;
+                }
+                List<InputRow> plain = wavePlain;
+                if (plain != null && plain.size() < rows.size() && (better == null || plain.size() < better.size())
+                        && verify(plain) == null) {
+                    insert(plain);
                     return;
                 }
                 if (better != null && better.size() < rows.size() && verify(better) == null) {
