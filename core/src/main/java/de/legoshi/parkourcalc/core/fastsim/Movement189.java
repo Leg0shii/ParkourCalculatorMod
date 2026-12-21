@@ -20,12 +20,30 @@ public final class Movement189 implements FastMovement {
     private static final UUID SLOWNESS_ID = UUID.fromString("7107DE5E-7CE8-4030-940E-514C1F160890");
     private static final float SPRINT_AIR_FACTOR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
 
-    private final FastWorld world;
+    private FastWorld world;
     private double[] list = new double[6 * 64];
     private int listSize;
 
+    private float boost = 1.0F;
+    private float lift = 1.0F;
+
     public Movement189(FastWorld world) {
         this.world = world;
+    }
+
+    public Movement189 boost(float value) {
+        this.boost = value;
+        return this;
+    }
+
+    public Movement189 lift(float value) {
+        this.lift = value;
+        return this;
+    }
+
+    public Movement189 world(FastWorld value) {
+        this.world = value;
+        return this;
     }
 
     public FastWorld world() {
@@ -147,6 +165,9 @@ public final class Movement189 implements FastMovement {
 
     private void jump(FastPlayer p) {
         p.motionY = (double) 0.42F;
+        if (lift != 1.0F) {
+            p.motionY *= lift;
+        }
         if (p.jumpBoost > 0) {
             p.motionY += (double) ((float) p.jumpBoost * 0.1F);
         }
@@ -182,6 +203,7 @@ public final class Movement189 implements FastMovement {
                 }
                 float f = 0.16277136F / (f4 * f4 * f4);
                 float f5 = p.onGround ? aiMoveSpeed(p) * f : p.jumpMovementFactor;
+                if (boost != 1.0F) f5 *= boost;
                 moveFlying(p, strafe, forward, f5);
                 f4 = 0.91F;
                 if (p.onGround) {

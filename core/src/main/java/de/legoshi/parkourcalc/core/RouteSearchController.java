@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
@@ -112,6 +113,9 @@ public final class RouteSearchController {
     private volatile RouteCompressor compressor;
     private volatile WaveRoute wave;
     private volatile List<InputRow> waveRows;
+    private volatile List<InputRow> calmRows;
+    private volatile List<InputRow> calmFrom;
+    private volatile boolean calmPlain;
     private volatile List<InputRow> wavePlain;
     private volatile long waveStarted;
     private int shortenedFrom;
@@ -737,9 +741,10 @@ public final class RouteSearchController {
         wave = null;
         waveRows = null;
         wavePlain = null;
+        calmRows = null;
+        calmFrom = null;
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final RouteSearch.Patches patches = searchPatches;
-        final boolean stillWorld = fast != null && stillWorld(patches, index);
         final ConstraintGoal g = goal;
         if (fast != null) {
             final RouteSearch s = new RouteSearch(fast.sim, fast.start, index, template, g, config, patches);
@@ -807,7 +812,7 @@ public final class RouteSearchController {
                         shortener = sh;
                         shortened = sh.shorten(current.rows(), budget);
                     }
-                    if (stillWorld && !portfolioStopped && waveRows == null && current.status() == RouteSearch.Status.FOUND) {
+                    if (!portfolioStopped && waveRows == null && current.status() == RouteSearch.Status.FOUND) {
                         List<InputRow> cut = shortened;
                         List<InputRow> lead = cut != null && cut.size() < current.rows().size() ? cut : current.rows();
                         int best = lead.size();
@@ -846,6 +851,20 @@ public final class RouteSearchController {
                             }
                         }
                     }
+                    if (!portfolioStopped && current.status() == RouteSearch.Status.FOUND) {
+                        List<InputRow> found = current.rows();
+                        List<InputRow> chosen = pick(found);
+                        try {
+                            List<InputRow> calm = waveOn(template).calm(chosen);
+                            if (calm != null && calm.size() == chosen.size()) {
+                                calmPlain = chosen == found;
+                                calmFrom = chosen;
+                                calmRows = calm;
+                            }
+                        } catch (Throwable ignored) {
+                            calmRows = null;
+                        }
+                    }
                 } catch (Throwable t) {
                     workerError = t;
                     current.cancel();
@@ -863,7 +882,7 @@ public final class RouteSearchController {
 
     private List<InputRow> waveRoute(InputRow template, List<InputRow> lead, long nanos) throws Exception {
         if (nanos <= 0L) return null;
-        WaveRoute w = new WaveRoute(fast.world, fast.start, goal, field, template);
+        WaveRoute w = waveOn(template);
         waveStarted = System.nanoTime();
         wave = w;
         try {
@@ -875,13 +894,35 @@ public final class RouteSearchController {
         }
     }
 
-    private static boolean stillWorld(RouteSearch.Patches patches, int index) {
-        List<BlockPatch> first = patches.at(index);
-        for (int r = index + 1; r <= index + MAX_TICKS; r++) {
-            List<BlockPatch> l = patches.at(r);
-            if (l != first && !l.equals(first)) return false;
+    private WaveRoute waveOn(InputRow template) {
+        FastWorld[] timeline = fast.timeline(searchPatches, searchEnd, MAX_TICKS);
+        FastWorld base = timeline != null ? timeline[0] : fast.world;
+        return new WaveRoute(base, fast.start, goal, field, template).timeline(timeline);
+    }
+
+    private List<InputRow> pick(List<InputRow> rows) {
+        List<InputRow> better = shortened;
+        List<InputRow> waved = waveRows;
+        List<InputRow> plain = wavePlain;
+        if (waved != null && waved.size() < rows.size() && (better == null || waved.size() < better.size())) {
+            return waved;
         }
-        return true;
+        if (plain != null && plain.size() < rows.size() && (better == null || plain.size() < better.size())) {
+            return plain;
+        }
+        if (better != null && better.size() < rows.size()) {
+            return better;
+        }
+        return rows;
+    }
+
+    private List<InputRow> calmer(List<InputRow> rows, boolean plain) {
+        List<InputRow> calm = calmRows;
+        boolean same = plain ? calmPlain : calmFrom == rows;
+        if (calm != null && same && calm.size() == rows.size() && verify(calm) == null) {
+            return calm;
+        }
+        return rows;
     }
 
     private static RouteSearchConfig memberConfig(RouteSearchConfig base, int member) {
@@ -984,17 +1025,17 @@ public final class RouteSearchController {
                 shortenedFrom = rows.size();
                 if (waved != null && waved.size() < rows.size() && (better == null || waved.size() < better.size())
                         && verify(waved) == null) {
-                    insert(waved);
+                    insert(calmer(waved, false));
                     return;
                 }
                 List<InputRow> plain = wavePlain;
                 if (plain != null && plain.size() < rows.size() && (better == null || plain.size() < better.size())
                         && verify(plain) == null) {
-                    insert(plain);
+                    insert(calmer(plain, false));
                     return;
                 }
                 if (better != null && better.size() < rows.size() && verify(better) == null) {
-                    insert(better);
+                    insert(calmer(better, false));
                     return;
                 }
                 String parted = verify(rows);
@@ -1002,6 +1043,8 @@ public final class RouteSearchController {
                     fail(parted);
                     return;
                 }
+                insert(calmer(rows, true));
+                return;
             }
             insert(rows);
             return;
