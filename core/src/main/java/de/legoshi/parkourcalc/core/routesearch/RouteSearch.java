@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -891,6 +892,7 @@ public final class RouteSearch {
     private final class Expander {
         final Simulator sim;
         final FastSimulator fast;
+        final boolean lean;
         final InputRow scratch = new InputRow();
         long ticks;
         private Expansion out;
@@ -900,6 +902,7 @@ public final class RouteSearch {
         Expander(Simulator sim) {
             this.sim = sim;
             this.fast = sim instanceof FastSimulator ? (FastSimulator) sim : null;
+            this.lean = fast != null && goal.needsGround();
             if (template != null) {
                 scratch.copyEffectsFrom(template);
                 scratch.setHotbarSlot(template.getHotbarSlot());
@@ -1043,6 +1046,13 @@ public final class RouteSearch {
                     boolean dead = false;
                     for (int t = 0; t < count; t++) {
                         step(a.keys(), t == 0 ? delta : 0f, startRow + depth + t);
+                        if (lean && t < count - 1 && !fast.player().onGround) {
+                            if (fast.player().posY < floorY) {
+                                dead = true;
+                                break;
+                            }
+                            continue;
+                        }
                         p = RouteProbe.read(sim);
                         if (goal.reached(p)) {
                             out.goal(Proposal.goal(a, delta, null, turnCost, p, t + 1, 0));
@@ -1214,22 +1224,37 @@ public final class RouteSearch {
             }
             trailKeys.add(keys);
             trailYaws.add(yawDelta);
+            AABB box = goal.region();
+            if (fast != null) {
+                FastPlayer q = fast.player();
+                double x0 = q.posX;
+                double y0 = q.posY;
+                double z0 = q.posZ;
+                sim.tick();
+                ticks++;
+                if (y0 >= box.min.y && q.posY < box.min.y + 1.0e-7 && q.motionY <= 0.0) {
+                    nearMiss(box, x0, z0, q.posX, q.posY, q.posZ, row);
+                }
+                return;
+            }
             Vec3dCore from = sim.getCurrentPosition();
-            double y0 = from.y;
             sim.tick();
             ticks++;
-            AABB box = goal.region();
-            if (y0 < box.min.y) {
+            if (from.y < box.min.y) {
                 return;
             }
             Vec3dCore to = sim.getCurrentPosition();
             if (to.y < box.min.y + 1.0e-7 && sim.getCurrentVelocity().y <= 0.0) {
-                boolean fell = to.y < box.min.y - 1.0e-7;
-                double gx = gap(fell ? from.x : to.x, box.min.x, box.max.x);
-                double gz = gap(fell ? from.z : to.z, box.min.z, box.max.z);
-                double d = Math.sqrt(gx * gx + gz * gz);
-                if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, expanding, trailKeys, trailYaws);
+                nearMiss(box, from.x, from.z, to.x, to.y, to.z, row);
             }
+        }
+
+        private void nearMiss(AABB box, double x0, double z0, double x1, double y1, double z1, int row) {
+            boolean fell = y1 < box.min.y - 1.0e-7;
+            double gx = gap(fell ? x0 : x1, box.min.x, box.max.x);
+            double gz = gap(fell ? z0 : z1, box.min.z, box.max.z);
+            double d = Math.sqrt(gx * gx + gz * gz);
+            if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, expanding, trailKeys, trailYaws);
         }
 
         private int mask(Set<Key> keys) {

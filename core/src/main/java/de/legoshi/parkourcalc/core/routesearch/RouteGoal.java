@@ -6,5 +6,9 @@ public interface RouteGoal {
 
     boolean reached(RouteProbe probe);
 
+    default boolean needsGround() {
+        return false;
+    }
+
     AABB region();
 }

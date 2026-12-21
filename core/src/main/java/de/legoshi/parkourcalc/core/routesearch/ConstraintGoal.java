@@ -68,6 +68,11 @@ public final class ConstraintGoal implements RouteGoal {
     }
 
     @Override
+    public boolean needsGround() {
+        return true;
+    }
+
+    @Override
     public AABB region() {
         return region;
     }
