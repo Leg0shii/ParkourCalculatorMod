@@ -778,7 +778,7 @@ public final class ContactSwap {
 
     private Route play(int[] pressed, float[] yaws) {
         int[] keys = pressed.clone();
-        if (DROPS_IDLE) {
+        if (DROPS_IDLE && config.fromBefore == Integer.MAX_VALUE) {
             WaveYaw.dropIdleJumps(world, worlds, origin, keys, yaws);
         }
         Movement189 movement = Movement189.on(world);
