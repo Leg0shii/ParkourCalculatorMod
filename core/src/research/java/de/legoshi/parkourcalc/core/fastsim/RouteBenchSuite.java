@@ -693,6 +693,8 @@ public class RouteBenchSuite {
         c.airSlack = Double.parseDouble(System.getProperty("pkc.hop.airSlack", String.valueOf(c.airSlack)));
         c.leadLegs = !"false".equals(System.getProperty("pkc.hop.leadLegs"));
         c.entries = !"false".equals(System.getProperty("pkc.hop.entries"));
+        c.sneakCatch = !"false".equals(System.getProperty("pkc.hop.sneakCatch"));
+        c.plateClimb = !"false".equals(System.getProperty("pkc.hop.plate"));
         if ("false".equals(System.getProperty("pkc.hop.slides"))) c.climbSlides = new float[]{0f};
         c.valueSlack = Double.parseDouble(System.getProperty("pkc.hop.valueSlack", String.valueOf(c.valueSlack)));
         c.entryOffset = Double.parseDouble(System.getProperty("pkc.hop.entryOffset", String.valueOf(c.entryOffset)));

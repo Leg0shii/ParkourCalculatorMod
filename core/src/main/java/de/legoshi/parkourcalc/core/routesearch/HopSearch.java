@@ -64,6 +64,7 @@ public final class HopSearch {
         public int[] slideHolds = {4, 8, 12, 18, 27};
         public RouteListener listener;
         public boolean sneakCatch = true;
+        public boolean plateClimb = true;
         public double[] widenSlack = {6.0, 20.0};
         public int widenKeep = 4000;
         public boolean leadLegs = true;
@@ -1398,23 +1399,15 @@ public final class HopSearch {
         FastPlayer s = n.state;
         FastPlayer p = scratch;
         int[] wall = field.climbWall(new Vec3dCore(s.posX, s.posY, s.posZ));
-        float plate = plateYaw(s, n.ticks);
+        float plate = config.plateClimb ? plateYaw(s, n.ticks) : Float.NaN;
         float fieldYaw = wall == null ? Float.NaN : yawToward(wall[0], wall[1]);
         if (!Float.isNaN(plate) && !Float.isNaN(fieldYaw) && Math.abs(wrap(plate - fieldYaw)) < 1.0) plate = Float.NaN;
         int[] holds = {2, 4, 6, 8, 10, 12, 15, 18, 22, 27, 33, 40};
+        boolean gained = false;
         for (int source = 0; source < 2; source++) {
             float wallYaw = source == 0 ? fieldYaw : plate;
             if (Float.isNaN(wallYaw)) continue;
             if (source == 1) result.plateClimbs++;
-            if (s.motionY < -0.05 && config.sneakCatch) {
-                for (int hold : config.slideHolds) {
-                    p.copyFrom(s);
-                    simulate(p, n.ticks, wallYaw, FastMovement.W | FastMovement.SNEAK, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
-                    if (p.posY > s.posY + 0.05) result.sneakCatches++;
-                    push(n, p);
-                    if (bestTicks <= n.ticks + 1) return;
-                }
-            }
             for (float slide : config.climbSlides) {
                 float yaw = wallYaw + slide;
                 for (int hold : slide == 0f ? holds : config.slideHolds) {
@@ -1425,6 +1418,18 @@ public final class HopSearch {
                                 source, yaw, hold, lastLength, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, p.onGround ? "1" : "0", p.medium,
                                 p.collidedHorizontally));
                     }
+                    if (p.posY > s.posY + 0.05) gained = true;
+                    push(n, p);
+                    if (bestTicks <= n.ticks + 1) return;
+                }
+            }
+            if (!gained && s.motionY < -0.05 && config.sneakCatch && (n.parent == null || !special(n.parent.state))
+                    && s.posY - Math.floor(s.posY) < 0.16
+                    && !worldAt(n.ticks).at(floor(s.posX), floor(s.posY) - 1, floor(s.posZ)).has(BlockKind.LADDER)) {
+                for (int hold : config.slideHolds) {
+                    p.copyFrom(s);
+                    simulate(p, n.ticks, wallYaw, FastMovement.W | FastMovement.SNEAK, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
+                    if (p.posY > s.posY + 0.05) result.sneakCatches++;
                     push(n, p);
                     if (bestTicks <= n.ticks + 1) return;
                 }
