@@ -103,6 +103,7 @@ final class ExactLong {
         int slick = -1;
         boolean icy;
         boolean freshIcy;
+        boolean late;
         ExactLongTape tape;
 
         Place(Key key, ProofTiles.Tile tile, double vy, double low, double high) {
@@ -180,6 +181,10 @@ final class ExactLong {
     Place first;
     int limit = NEVER;
     ExactLongNeed left;
+    ExactCase known;
+    ExactBackField field;
+    final java.util.concurrent.atomic.LongAdder late = new java.util.concurrent.atomic.LongAdder();
+    final java.util.concurrent.atomic.LongAdder asking = new java.util.concurrent.atomic.LongAdder();
     int goalTick = -1;
     int tick;
     long wet;
@@ -369,6 +374,22 @@ final class ExactLong {
         s.gait = gait;
         s.icy |= s.freshIcy;
         s.since = Math.min(s.since, now);
+        if (field != null) {
+            long begin = System.nanoTime();
+            s.late = late(s, now);
+            asking.add(System.nanoTime() - begin);
+            if (s.late) late.increment();
+        }
+    }
+
+    private boolean late(Place s, int now) {
+        int left = limit - now;
+        if (left < 0) return true;
+        ProofNode node = new ProofNode(now, (s.low + s.high) / 2, s.vy, s.key.ground, 0, 0, s.gait, new ExactLongView(s.set), null);
+        node.low = s.low;
+        node.high = s.high;
+        if (known.map.alive(node.set, s.low, s.high, s.vy, s.key.ground, left) && !field.dead(node, left)) return false;
+        return known.liquids == null || !known.liquids.possible(node, s.low, s.high, left);
     }
 
     private void record(final Worker w, final ExactLongTape.Book book, final Place from, double[] cover, int now, final boolean keep) {
@@ -618,6 +639,7 @@ final class ExactLong {
                     }));
                 }
                 for (Future<?> f : jobs) f.get();
+                if (field != null) layer.removeIf(s -> s.late);
                 if (watch != null) watch.layer(then, layer);
                 if (say != null && (tick % 10 == 9 || goalTick == then)) say.accept(line(workers, layer, then, begin));
                 if (goalTick >= 0) {
@@ -657,8 +679,8 @@ final class ExactLong {
         }
         int old = 0;
         for (Place s : layer) if (s.since < at - 10) old++;
-        return String.format(Locale.ROOT, "TICK %d open %d old %d places %d tapes %d edges %.1f ops %.1f played %d reached %.1f cut %.2f dominated %.2f goal %d recording %.1f of %.1f s memory %d MB", at, layer.size(), old, places.size(), tapes,
-                edges / (double) Math.max(1, tapes), ops / (double) Math.max(1, tapes), played, reached / (double) Math.max(1, played), cut / (double) Math.max(1, reached + cut), dominated / (double) Math.max(1, reached), goalTick, recording / 1e9 / workers.size(),
+        return String.format(Locale.ROOT, "TICK %d open %d old %d places %d tapes %d edges %.1f ops %.1f played %d reached %.1f cut %.2f dominated %.2f late %d asking %.1f s goal %d recording %.1f of %.1f s memory %d MB", at, layer.size(), old, places.size(), tapes,
+                edges / (double) Math.max(1, tapes), ops / (double) Math.max(1, tapes), played, reached / (double) Math.max(1, played), cut / (double) Math.max(1, reached + cut), dominated / (double) Math.max(1, reached), late.sum(), asking.sum() / 1e9 / workers.size(), goalTick, recording / 1e9 / workers.size(),
                 (System.nanoTime() - begin) / 1e9, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20);
     }
 
