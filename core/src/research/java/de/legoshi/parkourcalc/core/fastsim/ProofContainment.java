@@ -244,7 +244,7 @@ public final class ProofContainment {
     }
 
     private static boolean cell(ProofRules rules, ProofNode n, FastPlayer p) {
-        return rules.inTile(n, p) && ExactGaitMatch.matches(rules, n.gait, p);
+        return rules.inTile(n, p) && ExactGaitMatch.matches(n.gait, p);
     }
 
     private static boolean holds(ProofRules rules, ProofNode n, FastPlayer p) {
@@ -779,7 +779,7 @@ public final class ProofContainment {
             lost[1] = tick;
             if (lost[0] >= 0) return;
             for (ProofSearch.Entry e : entries) {
-                if (q.posY < e.low - 1e-9 || q.posY > e.high + 1e-9 || Math.abs(e.node.vy - q.motionY) > 1e-9 || e.node.ground != q.onGround || !e.node.carries(q)) continue;
+                if (q.posY < e.low - 1e-9 || q.posY > e.high + 1e-9 || Math.abs(e.node.vy - q.motionY) > 1e-9 || e.node.ground != q.onGround || !ExactGaitMatch.matches(e.node.gait, q)) continue;
                 if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, TOLERANCE)) return;
                 miss[0] = Math.min(miss[0], miss(e.node, q));
             }
@@ -1273,7 +1273,7 @@ public final class ProofContainment {
                     if (list != null) {
                         for (int k = 0; k < list.size() && !held; k++) {
                             ProofSearch.Entry e = list.get(k);
-                            held = q.posY >= e.low - 1e-9 && q.posY <= e.high + 1e-9 && e.node.ground == q.onGround && scene.rules().inTile(e.node, q) && e.node.carries(q)
+                            held = q.posY >= e.low - 1e-9 && q.posY <= e.high + 1e-9 && e.node.ground == q.onGround && scene.rules().inTile(e.node, q) && ExactGaitMatch.matches(e.node.gait, q)
                                     && e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, TOLERANCE);
                         }
                     }

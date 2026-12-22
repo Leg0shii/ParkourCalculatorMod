@@ -177,6 +177,7 @@ final class ExactAttackMaker {
     ExactAttackWitness next() {
         String[] list = kinds.split(",");
         String kind = list[random.nextInt(list.length)];
+        if (kind.equals("slips")) return ExactAttackSlip.next(random);
         boolean changing = kind.startsWith("changing");
         String base = changing ? list[random.nextInt(list.length)].replace("changing", "arena") : kind;
         int[] offset = OFFSETS[random.nextInt(OFFSETS.length)];
