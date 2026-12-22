@@ -50,6 +50,7 @@ final class PlanTree implements PlanReach.Landings {
     int mostRepeats = Integer.MAX_VALUE;
     boolean coarse;
     int mostAlike = Integer.MAX_VALUE;
+    boolean byEntry;
     private final Map<List<Integer>, Integer> alike = new HashMap<List<Integer>, Integer>();
     private final PlanMap map;
     private final PlanCells[][] remaining;
@@ -268,7 +269,12 @@ final class PlanTree implements PlanReach.Landings {
         touched++;
         int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
         path.add(new Landing(leg.into(climb), PlanMap.NONE, climb.touch, cells, 0.0));
-        if (mostAlike != Integer.MAX_VALUE && alike.merge(PlanSpread.alike(path), 1, Integer::sum) > mostAlike) {
+        List<Integer> like = mostAlike == Integer.MAX_VALUE ? null : PlanSpread.alike(path);
+        if (like != null && byEntry) {
+            like.add(leg.leave);
+            like.add(climb.enter);
+        }
+        if (like != null && alike.merge(like, 1, Integer::sum) > mostAlike) {
             refused++;
             cut = true;
             path.remove(path.size() - 1);

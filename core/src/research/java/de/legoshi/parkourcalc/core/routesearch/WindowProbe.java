@@ -183,6 +183,7 @@ public final class WindowProbe {
                 case "coarse": base.coarse = Boolean.parseBoolean(kv[1]); break;
                 case "alike": base.mostAlike = Integer.parseInt(kv[1]); break;
                 case "list": base.listWork = Long.parseLong(kv[1]); break;
+                case "entry": base.byEntry = Boolean.parseBoolean(kv[1]); break;
                 case "plans": base.mostPlans = Integer.parseInt(kv[1]); break;
                 case "corridor": wide = Integer.parseInt(kv[1]); break;
                 case "guide": guide = Boolean.parseBoolean(kv[1]); break;
@@ -218,6 +219,7 @@ public final class WindowProbe {
             c.mostRepeats = base.mostRepeats;
             c.coarse = base.coarse;
             c.mostAlike = base.mostAlike;
+            c.byEntry = base.byEntry;
             c.listWork = base.listWork;
             c.mostPlans = base.mostPlans;
             c.firstAttempts = base.firstAttempts;
