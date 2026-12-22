@@ -74,7 +74,7 @@ final class PlanSurface {
                         double top = y + kind.boxes[q * 6 + 4];
                         double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
                         if (standable(world, rect, top)) {
-                            List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, kind.slipperiness, kind.has(BlockKind.SLIME));
+                            List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, PlanGrip.under(world, x, top, z), kind.has(BlockKind.SLIME));
                             double[] same = version < 0 ? null : known.putIfAbsent(Arrays.<Object>asList(key, rect[0], rect[1], rect[2], rect[3]), rect);
                             if (same == null) {
                                 to.accept(key, rect);

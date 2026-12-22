@@ -135,6 +135,10 @@ final class BlockCourses {
         out.add(new Course("ice-run").row(0, 3, 0, ice).from(0.5, 1.0).put(8, 0, 0, STONE).to(8, 1.0));
         out.add(plain("ice-middle").row(6, 8, 0, ice).put(12, 0, 0, STONE).to(12, 1.0));
         out.add(plain("ice-roof").row(3, 14, 0, ice).row(3, 14, 3, STONE).to(14, 1.0));
+        out.add(plain("ice-roof-short").row(3, 9, 0, ice).row(3, 9, 3, STONE).to(9, 1.0));
+        out.add(plain("stone-roof").row(3, 14, 0, STONE).row(3, 14, 3, STONE).to(14, 1.0));
+        out.add(plain("stone-roof-short").row(3, 9, 0, STONE).row(3, 9, 3, STONE).to(9, 1.0));
+        out.add(plain("ice-roof-gaps").row(3, 5, 0, ice).row(8, 10, 0, ice).row(13, 14, 0, ice).row(3, 14, 3, STONE).to(14, 1.0));
         out.add(new Course("soul-run").row(0, 2, 0, soul).from(0.5, 0.875).put(5, 0, 0, STONE).to(5, 1.0));
         out.add(plain("soul-middle").row(5, 6, 0, soul).put(9, 0, 0, STONE).to(9, 1.0));
         out.add(plain("soul-floor").row(3, 7, 0, soul).put(8, 0, 0, STONE).to(8, 1.0));
