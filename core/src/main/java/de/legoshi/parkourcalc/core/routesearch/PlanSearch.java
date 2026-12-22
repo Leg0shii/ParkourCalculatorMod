@@ -65,7 +65,7 @@ public final class PlanSearch {
         public int firstAttempts = 16;
         public int attemptGrowth = 4;
         public int mostStarts = 200;
-        public int rounds = 7;
+        public int rounds = 12;
         public int mostTouches = Integer.getInteger("pkc.plan.touches", 12);
         public boolean spreadTouches = !"false".equals(System.getProperty("pkc.route.spreadTouches"));
         public boolean proves;
