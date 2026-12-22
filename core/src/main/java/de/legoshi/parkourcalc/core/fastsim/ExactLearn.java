@@ -784,7 +784,7 @@ final class ExactLearn {
             int high = low + 1;
             solver.stop[i] = step.stop[axis];
             solver.keep[i] = step.keep[axis];
-            double aside = tick > base && !part[tick - 1].step.free(axis) ? ASIDE : 0.0;
+            double aside = tick == 0 || tick > base && !part[tick - 1].step.free(axis) ? ASIDE : 0.0;
             solver.between(ExactChainSolver.PLACE, t, axis, b.place[low] - aside, b.place[high] + aside);
             if (loose) {
                 solver.crept[i] = true;
