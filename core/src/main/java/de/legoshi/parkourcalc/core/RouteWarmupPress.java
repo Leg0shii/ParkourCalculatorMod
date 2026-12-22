@@ -54,6 +54,7 @@ public final class RouteWarmupPress {
         controller = new RouteSearchController(inputs, state, sim, new Blocks(world, sim),
                 row -> row >= 0 && row <= LEAD_ROWS ? checkpoints[row] : null, () -> { }, row -> { });
         controller.setFastThreads(threads);
+        controller.setQuiet(true);
         if (beam > 0) {
             controller.setTuning(config -> {
                 config.beamWidth = beam;

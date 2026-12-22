@@ -50,6 +50,12 @@ public final class RouteSearchController {
     private static final int FIELD_BELOW = 24;
     private static final long UNLOOP_NANOS = 3_000_000_000L;
     private static final long LANDER_SLICE_NANOS = 200_000_000L;
+    private static final long FIRST_SLICE_NANOS = Math.max(1L, Long.getLong("pkc.route.firstSliceMs", 25L)) * 1_000_000L;
+    private static final int LANDER_THREADS_SET = Integer.getInteger("pkc.route.landerThreads", 0);
+    private static final int FRONT_BEAM_WORKERS = Integer.getInteger("pkc.route.frontBeamWorkers", 0);
+    private static final boolean FRONT_WIDE_LANE = Boolean.getBoolean("pkc.route.frontWideLane");
+    private static final int FRONT_TWO_FROM = Integer.getInteger("pkc.route.frontTwoFrom", 8);
+    private static final boolean RETRY_CAP_INSIDE = !"false".equals(System.getProperty("pkc.route.retryCapInside"));
     private static final int LANDER_THREADS = 3;
     private static final int PROBE_LANDERS = 2;
     private static final int WAVE_LANE_THREADS = 16;
@@ -1157,7 +1163,7 @@ public final class RouteSearchController {
                             left = end - System.nanoTime();
                         }
                         if (left <= 0L) break;
-                        m.run(Math.min(LANDER_SLICE_NANOS, left));
+                        m.run(Math.min(offeredTicks == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS, left));
                         l.offer(m.nearMisses());
                         List<InputRow> hit = m.status() == RouteSearch.Status.FOUND ? m.rows() : l.best();
                         if (hit != null) {
@@ -1282,10 +1288,35 @@ public final class RouteSearchController {
         return Math.max(1, n - stagedShare - frontShare);
     }
 
+    private static String widestBeam(java.util.Collection<String> tasks) {
+        String best = null;
+        int width = 0;
+        for (String t : tasks) {
+            if ("hop".equals(t) || "retry".equals(t)) continue;
+            int w = Integer.parseInt(t.split(":")[0]);
+            if (w > width) {
+                width = w;
+                best = t;
+            }
+        }
+        return best;
+    }
+
+    private int landerThreads() {
+        if (LANDER_THREADS_SET > 0) return LANDER_THREADS_SET;
+        return Math.max(LANDER_THREADS, Math.min(8, workerCount() / 4));
+    }
+
+    private int frontBeamWorkers(int width) {
+        if (FRONT_BEAM_WORKERS > 0) return FRONT_BEAM_WORKERS;
+        if (workerCount() < 16 || width < 1000) return 1;
+        return Math.min(6, workerCount() / 6);
+    }
+
     private int frontLaneCount() {
         if (frontLanes > 0) return frontLanes;
         int total = workerCount();
-        return total >= 16 ? 4 : total >= 8 ? 2 : 1;
+        return total >= 16 ? 4 : total >= Math.min(8, FRONT_TWO_FROM) ? 2 : 1;
     }
 
     private void startFront(final int index, final InputRow template, final ConstraintGoal g, final RouteSearch.Patches patches) {
@@ -1308,7 +1339,15 @@ public final class RouteSearchController {
         final java.util.concurrent.atomic.AtomicInteger cheapLeft = new java.util.concurrent.atomic.AtomicInteger(cheap.size());
         frontCheapLeft = cheap.size();
         final List<java.util.Queue<String>> queues = new ArrayList<java.util.Queue<String>>();
-        for (int i = 0; i < lanes; i++) queues.add(tasks);
+        String widest = widestBeam(tasks);
+        String wide = FRONT_WIDE_LANE && lanes >= 2 && lanes < tasks.size() ? widest : null;
+        if (wide != null) tasks.remove(wide);
+        for (int i = wide == null ? 0 : 1; i < lanes; i++) queues.add(tasks);
+        if (wide != null) {
+            java.util.Queue<String> own = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+            own.add(wide);
+            queues.add(own);
+        }
         if (retryFront && fastModel && retryRow < 0 && !retryRange().isEmpty()) {
             java.util.Queue<String> own = new java.util.concurrent.ConcurrentLinkedQueue<String>();
             own.add("retry");
@@ -1316,9 +1355,11 @@ public final class RouteSearchController {
         }
         final java.util.concurrent.atomic.AtomicInteger alive = new java.util.concurrent.atomic.AtomicInteger(queues.size());
         final long t0 = System.nanoTime();
-        frontShare = frontTakesWorkers ? lanes : 0;
-        final RouteLander ownLander = frontLander ? new RouteLander(waveOn(template), 1) : null;
+        frontShare = frontTakesWorkers ? lanes
+                : widest == null ? 0 : frontBeamWorkers(Integer.parseInt(widest.split(":")[0])) - 1;
+        final RouteLander ownLander = frontLander ? new RouteLander(waveOn(template), workerCount() >= 16 ? 2 : 1) : null;
         frontLand = ownLander;
+        frontLandTraced = ownLander;
         for (int i = 0; i < queues.size(); i++) {
             final java.util.Queue<String> queue = queues.get(i);
             Thread t = new Thread(() -> {
@@ -1431,21 +1472,22 @@ public final class RouteSearchController {
         c.landingValue = true;
         c.goalFunnel = true;
         c.archive = false;
-        List<Simulator> own = f.workers(2);
+        List<Simulator> own = f.workers(1 + frontBeamWorkers(width));
         RouteSearch m = new RouteSearch(own.get(0), f.start, index, template, g, c, patches);
-        m.setWorkers(own.subList(1, 2));
+        m.setWorkers(own.subList(1, own.size()));
         synchronized (frontSearches) {
             frontSearches.add(m);
         }
         try {
             while (frontRun == run && !portfolioStopped && frontRows == null && m.status() == RouteSearch.Status.RUNNING
                     && m.simTicks() < cap) {
-                m.run(LANDER_SLICE_NANOS);
+                m.run(offeredTicks == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS);
                 RouteLander fl = frontLand;
                 if (fl != null && frontRun == run) {
                     fl.offer(m.nearMisses(), width);
                     frontLanded(run, fl);
                 }
+                if (SimTrace.ON && offeredTicks == 0) traceSlice("b" + width, m, fl);
             }
         } finally {
             synchronized (frontSearches) {
@@ -1497,10 +1539,12 @@ public final class RouteSearchController {
             }
             HopSearch.Config c = new HopSearch.Config();
             c.maxSims = roomy ? RETRY_HOP_SIMS : RETRY_HOP_SIMS / 2L;
+            if (RETRY_CAP_INSIDE) c.maxSims = Math.max(1L, Math.min(c.maxSims, cap - sims));
             c.nanos = roomy ? FRONT_HOP_NANOS : RETRY_SMALL_ROW_NANOS;
             c.lateLandNanos = FRONT_HOP_LAND_NANOS;
             c.afterNodes = 30;
             c.afterShare = 0.0;
+            c.capInside = RETRY_CAP_INSIDE;
             HopSearch h = new HopSearch(base, timeline, start, g, field, c);
             retryHop = h;
             if (frontRun != run || portfolioStopped) h.cancel();
@@ -1816,11 +1860,17 @@ public final class RouteSearchController {
         resetOffers();
     }
 
+    private volatile boolean quiet;
+
+    public void setQuiet(boolean on) {
+        quiet = on;
+    }
+
     public void poll() {
         pollRun();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;
-            System.out.println(runLine());
+            if (!quiet) System.out.println(runLine());
         }
     }
 
@@ -1915,9 +1965,10 @@ public final class RouteSearchController {
             long left = end - System.nanoTime();
             if (left <= 0L) break;
             if (m.depth() >= bandEnd) break;
-            m.run(Math.min(LANDER_SLICE_NANOS, left));
+            m.run(Math.min(offeredTicks == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS, left));
             RouteLander l = lander;
             if (l != null) l.offer(shorterMisses(m.nearMisses()));
+            if (SimTrace.ON && offeredTicks == 0) traceSlice("p", m, l);
             if (m.status() != RouteSearch.Status.RUNNING || portfolioStopped || laneStop) break;
             if (l != null && offeredTicks == 0 && l.best() != null) break;
             if (offeredTicks == 0 && stagedRows != null) break;
@@ -1925,6 +1976,42 @@ public final class RouteSearchController {
             if (switchReady()) break;
             if (partner != null && partner.status() == RouteSearch.Status.FOUND) break;
         }
+    }
+
+    private final StringBuilder sliceTrail = new StringBuilder();
+
+    private final java.util.Map<String, String> sliceSeen = new java.util.HashMap<String, String>();
+
+    private void traceSlice(String who, RouteSearch m, RouteLander l) {
+        List<RouteSearch.NearMiss> ms = m.nearMisses();
+        String state = String.format(Locale.ROOT, "depth %d misses %d closest %s | lander tries %d waiting %d best %s", m.depth(), ms.size(),
+                ms.isEmpty() ? "-" : String.format(Locale.ROOT, "%.3f at %dt", ms.get(0).distance, ms.get(0).ticks),
+                l == null ? 0 : l.tries(), l == null ? 0 : l.waiting(), l == null || l.best() == null ? "-" : "" + l.best().size());
+        synchronized (sliceTrail) {
+            if (state.equals(sliceSeen.put(who, state))) return;
+            sliceTrail.append(String.format(Locale.ROOT, "%n    %.2fs %s sims %.2fM %s", (System.nanoTime() - searchStartedNanos) / 1e9,
+                    who, m.simTicks() / 1e6, state));
+        }
+    }
+
+    private volatile RouteLander frontLandTraced;
+
+    private void traceFirst() {
+        synchronized (sliceTrail) {
+            System.out.println("  slices up to the first route (p = portfolio member, bN = front beam):" + sliceTrail);
+            sliceTrail.setLength(0);
+            sliceSeen.clear();
+        }
+        traceLander("lander", lander);
+        traceLander("front lander", frontLandTraced);
+    }
+
+    private void traceLander(String name, RouteLander l) {
+        if (l == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (String t : l.trail()) sb.append(String.format(Locale.ROOT, "%n    ")).append(t);
+        System.out.println(String.format(Locale.ROOT, "  %s tries (seconds since it was made at %.2fs):%s", name,
+                l.sinceNanos(searchStartedNanos) / 1e9, sb));
     }
 
     private List<RouteSearch.NearMiss> shorterMisses(List<RouteSearch.NearMiss> misses) {
@@ -2915,7 +3002,11 @@ public final class RouteSearchController {
             stopFront();
             frontRows = null;
             landerNote = "";
-            lander = new RouteLander(waveOn(template), LANDER_THREADS);
+            synchronized (sliceTrail) {
+                sliceTrail.setLength(0);
+                sliceSeen.clear();
+            }
+            lander = new RouteLander(waveOn(template), landerThreads());
             SimTrace.enter("worker setup");
             long started = System.nanoTime();
             long capEnd = started + PORTFOLIO_TOTAL_NANOS;
@@ -3077,6 +3168,7 @@ public final class RouteSearchController {
                     : winner == 0 ? "p0 narrow" : "p" + winner;
             firstRaw = found;
             if (rawFirst) offerRaw(found);
+            if (SimTrace.ON && !quiet) traceFirst();
             boolean calmInLoop = rawFirst && calmFirstCap > 0 && portfolio;
             if (rawFirst && calmFirstCap > 0) offer(template, found, true, true, calmFirstCap);
             firstCalmOwed = calmInLoop ? found : null;

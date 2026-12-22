@@ -26,6 +26,7 @@ public final class HopSearch {
         public long nanos = 2_000_000_000L;
         public int maxNodes = 20000;
         public long maxSims = Long.MAX_VALUE;
+        public boolean capInside;
         public int maxTicks = 200;
         public int maxTargets = 10;
         public int hopCap = 45;
@@ -287,9 +288,16 @@ public final class HopSearch {
         cancelled = true;
     }
 
+    private long capEnd = Long.MAX_VALUE;
+
+    private boolean capped() {
+        return config.capInside && (cancelled || result.sims >= config.maxSims || System.nanoTime() > capEnd);
+    }
+
     public Result run() {
         long t0 = System.nanoTime();
         long end = t0 + config.nanos;
+        capEnd = end;
         Node root = new Node();
         root.state = origin.copy();
         root.keys = new int[0];
@@ -341,7 +349,7 @@ public final class HopSearch {
                 stopAt = (int) (result.expanded * (1.0 + config.afterShare)) + config.afterNodes;
             }
         }
-        for (int i = 0; i < result.nearMiss.size() && bestKeys == null && !cancelled; i++) {
+        for (int i = 0; i < result.nearMiss.size() && bestKeys == null && !cancelled && !capped(); i++) {
             long before = config.landNanos;
             long beforeReplays = config.landReplays;
             config.landNanos = config.lateLandNanos;
@@ -1147,6 +1155,7 @@ public final class HopSearch {
         FastPlayer p = scratch;
         for (Target t : list) {
             if (bestTicks <= n.ticks + 1) return;
+            if (capped()) return;
             double tx = t.x - s.posX;
             double tz = t.z - s.posZ;
             double dist = Math.sqrt(tx * tx + tz * tz);
