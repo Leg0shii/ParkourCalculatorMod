@@ -40,6 +40,7 @@ final class WindowDescent {
     final WindowRollout rollout;
     final WindowRows rows;
     final WindowMath math = new WindowMath();
+    private final WindowChain chain;
     boolean climbing;
     boolean alongWalls = true;
     boolean hurried;
@@ -57,6 +58,7 @@ final class WindowDescent {
         this.rollout = rollout;
         this.rows = rows;
         this.replay = replay;
+        this.chain = new WindowChain(rollout, rows, math);
         this.spent = spent;
     }
 
@@ -133,17 +135,15 @@ final class WindowDescent {
                     return false;
                 }
             }
-            rollout.linearise(rows.gates);
-            int count = rows.count;
-            double[] values = Arrays.copyOf(rows.value, count);
-            WindowMath.Rows turn = math.rows(turnRows(count, n), count, n);
-            if (!rollout.realWalls && !climbing && alongWalls && ruledOut()) {
+            rollout.chain(rows.gates, chain);
+            chain.load();
+            if (!rollout.realWalls && !climbing && alongWalls && chain.ruledOut(rows.margin)) {
                 impossible = true;
                 break;
             }
             boolean gained = false;
             for (int attempt = 0; attempt < 8 && !gained; attempt++) {
-                double[] next = turned(best, math.hingeStep(turn, values, damping), n, climbing ? 0.3 : 0.7);
+                double[] next = turned(best, chain.step(damping), n, climbing ? 0.3 : 0.7);
                 if (play(plan, next) && (rollout.length == n || climbing && rollout.length <= longest)) {
                     rows.collect(plan);
                     double now = rows.cost();
@@ -191,16 +191,6 @@ final class WindowDescent {
         return worst < POLISH_BELOW && polish(plan, headings);
     }
 
-    private double[][] turnRows(int count, int n) {
-        double[][] out = new double[count][n];
-        for (int k = 0; k < count; k++) {
-            for (int j = 0; j < rows.tick[k]; j++) {
-                out[k][j] = rows.turnGain(k, j);
-            }
-        }
-        return out;
-    }
-
     private static double[] turned(double[] headings, double[] step, int n, double cap) {
         double most = 0.0;
         for (double v : step) {
@@ -212,30 +202,6 @@ final class WindowDescent {
             out[j] += scale * step[j] / RADIANS;
         }
         return out;
-    }
-
-    private boolean ruledOut() {
-        int n = rollout.length;
-        double total = 0.0;
-        double[] pullX = new double[n];
-        double[] pullZ = new double[n];
-        for (int k = 0; k < rows.count; k++) {
-            double v = rows.value[k];
-            if (v <= 0.0) {
-                continue;
-            }
-            total += v * (v - rows.margin);
-            for (int j = 0; j < rows.tick[k]; j++) {
-                pullX[j] += v * rows.gainX(k, j);
-                pullZ[j] += v * rows.gainZ(k, j);
-            }
-        }
-        for (int j = 0; j < n; j++) {
-            double tx = rollout.thrustX[j];
-            double tz = rollout.thrustZ[j];
-            total -= pullX[j] * tx + pullZ[j] * tz + Math.hypot(pullX[j], pullZ[j]) * Math.hypot(tx, tz);
-        }
-        return total > 0.0;
     }
 
     private boolean polish(WindowPlan plan, double[] headings) {

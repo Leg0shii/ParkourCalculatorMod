@@ -521,12 +521,22 @@ public final class PlanSearch {
         for (int i = 0; i < round; i++) {
             wanted *= config.attemptGrowth;
         }
-        int size = level.passed.size();
-        wanted = Math.max(wanted, level.kicks);
-        level.left = size == 0 ? 0 : (int) Math.max(0L, Math.min(wanted, (long) size * config.mostStarts) - level.attempts);
-        for (int i = 0; i < level.left; i++) {
-            int at = level.attempts + i;
-            add(attempt(level, round, level.passed.get(at % size), at / size));
+        wanted = Math.max(wanted, level.kicks) - level.attempts;
+        List<PlanCandidate> next = new ArrayList<PlanCandidate>();
+        for (PlanCandidate c : level.passed) {
+            if (open(level, c) && !c.hopeless(round)) {
+                next.add(c);
+            }
+        }
+        next.sort(Comparator.comparingInt(PlanCandidate::starts));
+        level.left = 0;
+        for (int turn = 0; turn < config.mostStarts && level.left < wanted; turn++) {
+            for (PlanCandidate c : next) {
+                if (c.starts() + turn < config.mostStarts && level.left < wanted) {
+                    add(attempt(level, round, c));
+                    level.left++;
+                }
+            }
         }
         level.attempts += level.left;
         if (level.left == 0) {
@@ -534,13 +544,18 @@ public final class PlanSearch {
         }
     }
 
-    private Task attempt(final Level level, int round, final PlanCandidate candidate, final int start) {
+    private boolean open(Level level, PlanCandidate c) {
+        return c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab);
+    }
+
+    private Task attempt(final Level level, final int round, final PlanCandidate candidate) {
         return new Task(Stage.SOLVE, level, round) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                if (candidate.grab == null || candidate.touches.get() < config.mostTouches && !late(level.root, candidate.grab)) {
+                boolean tries = open(level, candidate) && !candidate.hopeless(round);
+                if (tries) {
                     replay.toward(candidate);
-                    boolean ok = solver.attempt(candidate, start);
+                    boolean ok = solver.attempt(candidate, candidate.nextStart());
                     if (replay.touch != null) {
                         Touch plain = replay.touch;
                         boolean leads = touched(level, candidate, plain, 0);
@@ -563,6 +578,7 @@ public final class PlanSearch {
                     }
                 }
                 synchronized (level) {
+                    level.attempts -= tries ? 0 : 1;
                     if (--level.left == 0) {
                         next(level, round);
                     }
