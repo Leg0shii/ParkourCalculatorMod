@@ -73,6 +73,7 @@ final class WindowRows {
     boolean stepsFromEdge;
     boolean anyMotion;
     boolean wallsAfterClimb;
+    boolean asideLater;
     int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
     int offset;
@@ -357,7 +358,7 @@ final class WindowRows {
             region = chosen.stands(t, rollout.states[t], region, margin + EDGE);
         }
         obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;
-        double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
+        double regionInset = margin + (end ? 0.0 : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
         boolean behindWalls = !end && !stepped && (support != null && (climbing || rollout.realWalls) || lost && rollout.realWalls) && besideWalls(support, region, regionInset, p, t);
@@ -381,7 +382,7 @@ final class WindowRows {
             keepOut(foreign);
             keepOut(webs);
         }
-        addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped || rollout.hops[t - 1] != null);
+        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || rollout.hops[t - 1] != null);
     }
 
     private boolean beforeLadder(WindowContact flown, int t) {
@@ -1000,7 +1001,7 @@ final class WindowRows {
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
                 }
-            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && rollout.climbsTo[0] < 0 && tooEarly(t - 1, i, most == north) > Math.min(-west, -east) && (!ASIDE || leavesRoom(i, west > east))) {
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && (rollout.climbsTo[0] < 0 || asideLater && stoodBefore(t)) && tooEarly(t - 1, i, most == north) > Math.min(-west, -east) && (!ASIDE || leavesRoom(i, west > east))) {
                 if (west > east) {
                     box[1] = Math.min(box[1], obstacles[i * 4]);
                 } else {
@@ -1042,6 +1043,15 @@ final class WindowRows {
         if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
             add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
+    }
+
+    private boolean stoodBefore(int t) {
+        for (int k = 1; k < t; k++) {
+            if (rollout.standsOn[k] >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean leavesRoom(int i, boolean west) {

@@ -39,6 +39,7 @@ final class PlanSolver {
     private static final double BLOCKED = 1.0e-5;
     private static final boolean LETS_GO_BESIDE = !"false".equals(System.getProperty("pkc.plan.letsGoBeside"));
     private static final boolean REPEATS = !"false".equals(System.getProperty("pkc.plan.repeats"));
+    private static final boolean ASIDE_LATER = !"false".equals(System.getProperty("pkc.plan.asideLater"));
     private static final int MOST_REPEATS = 3;
     private static final double REPEAT_GAIN = 0.7;
     private static final boolean CIRCLES = !"false".equals(System.getProperty("pkc.plan.circles"));
@@ -89,6 +90,7 @@ final class PlanSolver {
     private static final int[] TRAIL_LOOKS = {1, 3};
     private final PlanOdds trailed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds aside = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds repeated = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
@@ -137,6 +139,7 @@ final class PlanSolver {
         rows.anyMotion = c.grab != null;
         rollout.keepsTurns = WindowRollout.KEEPS_TURNS && c.grab == null && c.held == null;
         rows.wallsAfterClimb = c.blocked;
+        rows.asideLater = c.aside;
         descent.hurried = false;
         Arrays.fill(rollout.eased, (byte) 0);
         descent.repeats = c::repeats;
@@ -205,9 +208,8 @@ final class PlanSolver {
         }
     }
 
-    private static double beamCost(int ticks) {
-        double length = Math.max(1.0, ticks / SHORT_BEAM);
-        return length * length;
+    private static double beamLength(int ticks) {
+        return Math.max(1.0, ticks / SHORT_BEAM);
     }
 
     private static boolean saved(double before, double after) {
@@ -319,15 +321,16 @@ final class PlanSolver {
             }
             circled.tell(before, saved(before, c.miss));
         }
-        if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss)) {
+        if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss, beamLength(c.ticks))) {
             double before = c.miss;
             climb(c, follow(c, pressing(c), FAST_WIDTH, FAST_TURNS));
-            beamed.tell(before, saved(before, c.miss), beamCost(c.ticks));
+            beamed.tell(before, saved(before, c.miss), beamLength(c.ticks) * beamLength(c.ticks));
             if (c.miss < before) {
                 return;
             }
         }
         repeat(c, repeated);
+        aside(c);
         if (BY_TRAIL && c.miss >= SCREEN && trailed.worth(c.miss)) {
             double before = c.miss;
             alongTrail(c);
@@ -353,6 +356,19 @@ final class PlanSolver {
             climb(c, c.start);
         }
         odds.tell(before, saved(before, c.miss));
+    }
+
+    private void aside(PlanCandidate c) {
+        if (ASIDE_LATER && c.start != null && c.miss >= SCREEN && aside.worth(c.miss)) {
+            double before = c.miss;
+            rows.asideLater = true;
+            for (int i = 0; i < MOST_REPEATS && c.miss > UNSURE; i++) {
+                climb(c, c.start);
+            }
+            aside.tell(before, saved(before, c.miss));
+            c.aside = c.miss < before;
+            rows.asideLater = c.aside;
+        }
     }
 
     private void alongTrail(PlanCandidate c) {

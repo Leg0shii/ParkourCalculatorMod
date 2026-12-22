@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.forge;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+//? if >=1.12
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.forge.sim.BlockOverridePlacer;
 import net.minecraft.block.Block;
@@ -40,6 +42,8 @@ final class FastWorldSnapshot {
         Runnable restore = patches == null || patches.isEmpty() ? null : BlockOverridePlacer.place(world, patches);
         try {
             FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
+            //? if >=1.12
+            out.play(MovementRules.V1_12_2);
             List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
             Map<IBlockState, BlockKind> seen = new IdentityHashMap<IBlockState, BlockKind>();
             for (int y = minY; y <= maxY; y++) {
