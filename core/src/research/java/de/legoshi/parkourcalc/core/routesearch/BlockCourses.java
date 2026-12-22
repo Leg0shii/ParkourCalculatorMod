@@ -173,6 +173,44 @@ final class BlockCourses {
         return out.to(x, top, z);
     }
 
+    static Course wild(int seed) {
+        Course out = mixed(seed);
+        Random random = new Random(seed * 31L + 7L);
+        int x = (int) Math.floor(out.target[0]);
+        int z = (int) Math.floor(out.target[2]);
+        double y = out.target[1];
+        int kind = random.nextInt(4);
+        if (kind == 0) {
+            out.effects(random.nextInt(3), 0, random.nextInt(3));
+        } else if (kind == 1) {
+            int foot = (int) Math.floor(y - 1.0e-6);
+            int at = x + 2 + random.nextInt(3);
+            int height = 3 + random.nextInt(3);
+            for (int up = 0; up < height; up++) {
+                out.put(at + 1, foot + up, z, STONE).put(at, foot + up, z, box("ladder", 4, 0.875, 0, 0, 1, 1, 1));
+            }
+            out.to(at + 1, foot + height, z);
+        } else if (kind == 2) {
+            int foot = (int) Math.floor(y - 1.0e-6);
+            for (int i = x + 1; i <= x + 4; i++) {
+                for (int side = -1; side <= 1; side++) {
+                    out.put(i, foot - 1, z + side, STONE).put(i, foot, z + side, Math.abs(side) == 1 || i == x + 4 ? STONE : WATER);
+                }
+            }
+            out.put(x + 7, foot, z, STONE).to(x + 7, foot + 1.0, z);
+        } else {
+            FastWorld late = out.world.copy();
+            BlockKind goal = out.world.at(x, (int) Math.floor(y - 1.0e-6), z);
+            int tick = 20 + random.nextInt(30);
+            out.world.set(x, (int) Math.floor(y - 1.0e-6), z, AIR);
+            out.timeline = new FastWorld[tick + 1];
+            Arrays.fill(out.timeline, out.world);
+            out.timeline[tick] = late;
+            late.set(x, (int) Math.floor(y - 1.0e-6), z, goal);
+        }
+        return out;
+    }
+
     static List<Course> all() {
         List<Course> out = new ArrayList<Course>();
         BlockKind ice = kind("packed_ice", 0, 0.98F, 0, 0, 0, 1, 1, 1);

@@ -42,7 +42,8 @@ public final class BlockCourseBench {
         List<java.util.concurrent.Future<String>> rows = new ArrayList<java.util.concurrent.Future<String>>();
         List<BlockCourses.Course> courses = Integer.getInteger("pkc.blocks.mixed", 0) == 0 ? BlockCourses.all() : new ArrayList<BlockCourses.Course>();
         for (int i = 0; i < Integer.getInteger("pkc.blocks.mixed", 0); i++) {
-            courses.add(BlockCourses.mixed(Integer.getInteger("pkc.blocks.from", 1) + i));
+            int seed = Integer.getInteger("pkc.blocks.from", 1) + i;
+            courses.add(Boolean.getBoolean("pkc.blocks.wild") ? BlockCourses.wild(seed) : BlockCourses.mixed(seed));
         }
         for (BlockCourses.Course c : courses) {
             if (only.isEmpty() || java.util.Arrays.asList(only.split(",")).contains(c.name)) {
