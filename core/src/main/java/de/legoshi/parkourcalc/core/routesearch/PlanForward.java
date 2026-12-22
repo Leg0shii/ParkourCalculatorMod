@@ -50,6 +50,7 @@ final class PlanForward implements PlanReach.Landings {
     private final Map<Integer, Map<List<Number>, PlanCells>> bounces = new HashMap<Integer, Map<List<Number>, PlanCells>>();
     private final BooleanSupplier stopped;
     private long extraWork;
+    private volatile long doneWork;
     private double speed;
     private int next;
 
@@ -91,13 +92,18 @@ final class PlanForward implements PlanReach.Landings {
             reach.start(limit);
             launch(reach);
         }
+        doneWork = counted();
     }
 
     int last() {
         return limit;
     }
 
-    synchronized long work() {
+    long work() {
+        return Thread.holdsLock(this) ? counted() : doneWork;
+    }
+
+    private long counted() {
         long out = extraWork + reach.work() + backward.work() + direct.work() + wading.work();
         for (Walk walk : resting) {
             out += walk.reach.work();
@@ -139,6 +145,7 @@ final class PlanForward implements PlanReach.Landings {
         PlanCells[][] whole = remaining(target);
         PlanCells[][] out = wading.upTo(target, speed, nodes, climbs);
         climbs.partOf(whole, out);
+        doneWork = counted();
         return out;
     }
 
@@ -154,6 +161,7 @@ final class PlanForward implements PlanReach.Landings {
         if (around == null || around.layers.length <= target) {
             advance(target + PlanBackward.SPARE_TICKS);
             around = new Tables(backward.upTo(target, speed, nodes, climbs));
+            doneWork = counted();
         }
         return around.upTo(target);
     }
@@ -162,6 +170,7 @@ final class PlanForward implements PlanReach.Landings {
         if (straight == null || straight.layers.length <= target) {
             advance(target + PlanBackward.SPARE_TICKS);
             straight = new Tables(direct.upTo(target, speed, nodes, none));
+            doneWork = counted();
         }
         return straight.upTo(target);
     }
@@ -202,8 +211,10 @@ final class PlanForward implements PlanReach.Landings {
                 on.add(s);
             }
             leave(on, next);
+            doneWork = counted();
         }
         climbs.settle(next - 1);
+        doneWork = counted();
     }
 
     private static final class Told {
@@ -445,7 +456,9 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     synchronized boolean meets(PlanCells a, PlanCells b) {
-        return reach.within(a, b) != null;
+        boolean out = reach.within(a, b) != null;
+        doneWork = counted();
+        return out;
     }
 
     private void together(int left) {

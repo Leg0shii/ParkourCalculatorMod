@@ -36,6 +36,17 @@ final class PlanDraft {
         grab = path.isEmpty() ? null : path.get(path.size() - 1).leg.grab;
     }
 
+    boolean lingers(int most) {
+        for (int i = 1; i < path.size(); i++) {
+            PlanTree.Landing in = path.get(i - 1);
+            PlanTree.Landing out = path.get(i);
+            if (in.leg.climb == null && in.leg.grab == null && in.surface >= 0 && out.leg.leave - in.tick + 1 > most) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     synchronized void place(PlanMap map) {
         if (trail != null) {
             return;
