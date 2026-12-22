@@ -42,6 +42,7 @@ public final class PlanCalm {
     private static final double LAST_PRICE = 1.0e5;
     private static final double WATCH = 4.0;
     private static final double CLOSE = 1.0e-3;
+    private static final int LAND_TURNS = 6;
     private static final int COLD = 4;
     static final double WARM = 8.0;
     private static final double NONE = 1.0e18;
@@ -64,6 +65,7 @@ public final class PlanCalm {
     private int n;
     private Result best = new Result();
     private int landings;
+    private final StringBuilder misses = new StringBuilder();
     private int tried;
     private String note = "";
 
@@ -115,7 +117,8 @@ public final class PlanCalm {
                 best = calm.best;
             }
         }
-        best.note = crew[0].note + String.format(Locale.ROOT, "%d of %d seeds land", landings, tried);
+        best.note = crew[0].note + String.format(Locale.ROOT, "%d of %d seeds land%s", landings, tried,
+                crew[0].misses.length() == 0 ? "" : ", breaks" + crew[0].misses);
         return best;
     }
 
@@ -465,8 +468,9 @@ public final class PlanCalm {
         judge(least);
         if (least.path.missed < CLOSE) {
             model.freeze(least.path.place);
+            model.hold(least.path);
         }
-        for (int turn = 0; turn < 6; turn++) {
+        for (int turn = 0; turn < LAND_TURNS; turn++) {
             refine(least, LAST, 30, NONE);
             Result landed = new Result();
             landed.keys = new int[n];
@@ -476,7 +480,7 @@ public final class PlanCalm {
                 landed.yaws[t] = (float) least.yaw[t];
             }
             FastPlayer[] played = play(landed.keys, landed.yaws);
-            if (played[n] != null && goal.reached(played[n]) && model.same(played)) {
+            if (played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0) {
                 landings++;
                 landed.found = true;
                 landed.cost = rate(origin.yaw, landed.yaws);
@@ -491,6 +495,9 @@ public final class PlanCalm {
                 return;
             }
             model.learn(played, least.path);
+            if (turn == LAND_TURNS - 1) {
+                misses.append(' ').append(model.breaks(played)).append(least.path.missed < CLOSE ? "" : "x");
+            }
         }
     }
 
