@@ -43,7 +43,7 @@ final class RouteChainLane {
         this.start = start;
         this.goal = goal;
         this.build = build;
-        this.threads = Math.max(1, Math.min(THREADS, workers / 2));
+        this.threads = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / 2));
         this.known = known;
         this.wanted = wanted;
         this.onRoute = onRoute;
