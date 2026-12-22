@@ -70,18 +70,19 @@ final class PlanCandidate {
     }
 
     static WindowPlan plan(PlanDraft draft, PlanMap map, WindowScene scene) {
+        draft.place(map);
         WindowPlan out = new WindowPlan(map.origin.onGround);
         for (int i = 0; i < draft.surfaces.length; i++) {
             double[] at = draft.anchors[i];
             boolean grabs = draft.surfaces[i] < 0;
             double height = grabs ? draft.trail[draft.ticks][2] : map.surfaces[draft.surfaces[i]].height;
             PlanSurface stood = grabs ? null : map.surfaces[draft.surfaces[i]];
-            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1], draft.bounces[i]);
+            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1], draft.bounces[i], stood.slipperiness);
             if (c.kind == null && !grabs) {
                 return null;
             }
             c.ground = draft.ground[i];
-            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false);
+            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false, map.surfaces[draft.floors[i]].slipperiness);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
             } else if (draft.floors[i] == PlanHop.ROOF) {
@@ -100,6 +101,9 @@ final class PlanCandidate {
             if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo && draft.floors[i] != PlanHop.ROOF) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);
+                if (i > 0 && out.contact(i - 1).slippery()) {
+                    out.contact(i - 1).roofed = scene.roofed(c.ceiling, out.contact(i - 1));
+                }
             }
             if (grabs) {
                 int leave = draft.path.get(draft.path.size() - 1).leg.leave;

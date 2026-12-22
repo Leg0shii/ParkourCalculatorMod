@@ -52,6 +52,19 @@ final class PlanCells {
         return n;
     }
 
+    boolean meets(PlanCells o) {
+        for (int z = Math.max(low, o.low); z <= Math.min(high, o.high); z++) {
+            int here = row(z);
+            int there = o.row(z);
+            for (int w = Math.max(west, o.west); w <= Math.min(east, o.east); w++) {
+                if ((bits[here + w] & o.bits[there + w]) != 0L) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void add(PlanCells o) {
         if (o.low < low || o.high > high || o.west < west || o.east > east) {
             PlanCells wide = new PlanCells(Math.min(low, o.low), Math.max(high, o.high), Math.min(west, o.west), Math.max(east, o.east));

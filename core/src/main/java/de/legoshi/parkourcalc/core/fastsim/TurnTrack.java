@@ -334,6 +334,7 @@ public final class TurnTrack {
                     return result;
                 }
                 layer = merge(batches, tick, cap);
+                current.states = null;
                 result.widest = Math.max(result.widest, layer.size);
                 int left = n - tick - 1;
                 if (current.size >= config.paceFrom) {
