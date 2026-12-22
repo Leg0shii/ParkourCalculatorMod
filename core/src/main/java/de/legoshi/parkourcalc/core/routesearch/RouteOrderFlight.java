@@ -18,6 +18,9 @@ final class RouteOrderFlight {
     static final double AHEAD = 4.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final int MOST_CLAMPS = 3;
+    private static final boolean CLAMPS = !"false".equals(System.getProperty("pkc.order.clamps"));
+    private static final double SLOWER = 1.0e-3;
     private static final double INSIDE = 1.0e-3;
     private static final double FITS = 2.5e-11;
     private static final int LONGER = 200;
@@ -157,6 +160,8 @@ final class RouteOrderFlight {
     long soft;
     boolean hard = true;
     private double inside = INSIDE;
+    private int glideAt;
+    private final Map<Integer, Integer> clamps = new HashMap<Integer, Integer>();
     private double clear = CLEAR;
     private double startX;
     private double startZ;
@@ -528,6 +533,7 @@ final class RouteOrderFlight {
             relax.push[k] *= slow && relax.push[k] <= PlanReach.AIR_PUSH ? WALKING : 1.0;
         }
         speeds.clear();
+        clamps.clear();
         turns.clear();
         for (RouteOrderLabel to : chain) {
             for (RouteOrderLabel.Turn turn : to.turns) {
@@ -642,25 +648,31 @@ final class RouteOrderFlight {
     }
 
     private void glide() {
+        glideAt = 0;
+        glides();
+        relax.pinned();
+    }
+
+    private void glides() {
         double x = startX;
         double z = startZ;
         double moveX = startMoveX;
         double moveZ = startMoveZ;
-        relax.freeX[0] = x;
-        relax.freeZ[0] = z;
-        for (int t = 0; t < n; t++) {
-            boolean fromX = halted(true, t);
-            boolean fromZ = halted(false, t);
+        relax.freeX[glideAt] = x;
+        relax.freeZ[glideAt] = z;
+        for (int t = glideAt; t < n; t++) {
+            boolean first = t == glideAt;
+            boolean fromX = !first && halted(true, t);
+            boolean fromZ = !first && halted(false, t);
             x = fromX ? relax.halt(true, t) : x;
             z = fromZ ? relax.halt(false, t) : z;
-            moveX *= fromX || relax.stillX[t] ? 0.0 : t == 0 ? 1.0 : relax.drag[t - 1];
-            moveZ *= fromZ || relax.stillZ[t] ? 0.0 : t == 0 ? 1.0 : relax.drag[t - 1];
+            moveX = fromX ? 0.0 : relax.stillX[t] && (!first || relax.keepX[t] != 0.0) ? relax.keepX[t] : first ? moveX : relax.drag[t - 1] * moveX;
+            moveZ = fromZ ? 0.0 : relax.stillZ[t] && (!first || relax.keepZ[t] != 0.0) ? relax.keepZ[t] : first ? moveZ : relax.drag[t - 1] * moveZ;
             x += moveX;
             z += moveZ;
             relax.freeX[t + 1] = x;
             relax.freeZ[t + 1] = z;
         }
-        relax.pinned();
     }
 
     double carried(boolean alongX, int t) {
@@ -773,6 +785,10 @@ final class RouteOrderFlight {
 
     String limits(int t) {
         return String.format(Locale.ROOT, " t %d x %.6f..%.6f z %.6f..%.6f grip %d", offset + t, -relax.bound(t, 0), relax.bound(t, 1), -relax.bound(t, 2), relax.bound(t, 3), grips[t]);
+    }
+
+    boolean climbs(int t, double motion) {
+        return t < n && !jumps[t] && motion - y[t + 1] + y[t] > SLOWER;
     }
 
     boolean jumps(int k) {
@@ -906,22 +922,12 @@ final class RouteOrderFlight {
         if (t < n && relax.push[t] > 0.0 && relax.push[t] <= PlanReach.AIR_PUSH) {
             relax.push[t] = PlanReach.AIR_PUSH * (p.jumpMovementFactor < WALKS ? WALKING : 1.0);
         }
-        double x = p.posX;
-        double z = p.posZ;
-        double moveX = Math.abs(p.motionX) < STILL ? 0.0 : p.motionX;
-        double moveZ = Math.abs(p.motionZ) < STILL ? 0.0 : p.motionZ;
-        for (int k = t; k < n; k++) {
-            boolean fromX = k > t && halted(true, k);
-            boolean fromZ = k > t && halted(false, k);
-            x = fromX ? relax.halt(true, k) : x;
-            z = fromZ ? relax.halt(false, k) : z;
-            moveX *= fromX || k > t && relax.stillX[k] ? 0.0 : k == t ? 1.0 : relax.drag[k - 1];
-            moveZ *= fromZ || k > t && relax.stillZ[k] ? 0.0 : k == t ? 1.0 : relax.drag[k - 1];
-            x += moveX;
-            z += moveZ;
-            relax.freeX[k + 1] = x;
-            relax.freeZ[k + 1] = z;
-        }
+        startX = p.posX;
+        startZ = p.posZ;
+        startMoveX = moving(p.motionX);
+        startMoveZ = moving(p.motionZ);
+        glideAt = t;
+        glides();
     }
 
     double again(double wishX, double wishZ, double most) {
@@ -1116,6 +1122,7 @@ final class RouteOrderFlight {
                     continue;
                 }
             }
+            more |= t < n && free(t);
             double from = t < n ? low[t] : y[n];
             double to = (t < n ? high[t] : y[n]) + BODY;
             double[] rung = t < n && slips[t] ? scene.rung(x, z, y[t]) : null;
@@ -1136,14 +1143,48 @@ final class RouteOrderFlight {
     }
 
     private boolean slowed(int t) {
-        double moveX = relax.placeX[t + 1] - (halted(true, t) ? relax.halt(true, t) : relax.placeX[t]);
-        double moveZ = relax.placeZ[t + 1] - (halted(false, t) ? relax.halt(false, t) : relax.placeZ[t]);
+        boolean added = slowed(true, t, relax.placeX);
+        return slowed(false, t, relax.placeZ) || added;
+    }
+
+    private boolean slowed(boolean alongX, int t, double[] place) {
+        double move = place[t + 1] - (halted(alongX, t) ? relax.halt(alongX, t) : place[t]);
         double most = PlanReach.SLIDE + inside;
-        boolean added = moveX < -most && bound(t, RouteOrderDual.STEP, PlanReach.SLIDE);
-        added |= moveX > most && bound(t, RouteOrderDual.STEP + 1, PlanReach.SLIDE);
-        added |= moveZ < -most && bound(t, RouteOrderDual.STEP + 2, PlanReach.SLIDE);
-        added |= moveZ > most && bound(t, RouteOrderDual.STEP + 3, PlanReach.SLIDE);
-        return added;
+        if (Math.abs(move) <= most) {
+            return false;
+        }
+        double comes = comes(alongX, t, place);
+        int side = RouteOrderDual.STEP + (alongX ? 0 : 2) + (move > 0.0 ? 1 : 0);
+        int key = 2 * t + (alongX ? 1 : 0);
+        if (CLAMPS && comes * Math.signum(move) >= PlanReach.SLIDE && clamps.getOrDefault(key, 0) < MOST_CLAMPS && !speeds.containsKey(key)) {
+            clamps.merge(key, 1, Integer::sum);
+            relax.keep(alongX, t, Math.signum(move) * PlanReach.SLIDE);
+            glides();
+            relax.row(t, side, PlanReach.SLIDE);
+            return true;
+        }
+        return bound(t, side, PlanReach.SLIDE);
+    }
+
+    private double comes(boolean alongX, int t, double[] place) {
+        if (t == glideAt || halted(alongX, t)) {
+            return t == glideAt ? alongX ? startMoveX : startMoveZ : 0.0;
+        }
+        return relax.drag[t - 1] * (place[t] - (halted(alongX, t - 1) ? relax.halt(alongX, t - 1) : place[t - 1]));
+    }
+
+    private boolean free(int t) {
+        boolean more = false;
+        for (int axis = 0; axis < 2; axis++) {
+            boolean alongX = axis == 0;
+            double kept = relax.kept(alongX, t);
+            if (kept != 0.0 && (scene.rung(relax.placeX[t], relax.placeZ[t], y[t]) == null || comes(alongX, t, alongX ? relax.placeX : relax.placeZ) * Math.signum(kept) < PlanReach.SLIDE - inside)) {
+                relax.still(alongX, t, false);
+                glides();
+                more = true;
+            }
+        }
+        return more;
     }
 
     private static double moving(double speed) {

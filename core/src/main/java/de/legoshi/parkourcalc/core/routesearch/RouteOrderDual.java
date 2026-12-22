@@ -41,6 +41,8 @@ final class RouteOrderDual {
     final int[] wayZ;
     final boolean[] stillX;
     final boolean[] stillZ;
+    final double[] keepX;
+    final double[] keepZ;
     private final double[] haltZ;
     final double[] leanX;
     final double[] leanZ;
@@ -99,6 +101,8 @@ final class RouteOrderDual {
         stillX = new boolean[most + 1];
         stillZ = new boolean[most + 1];
         haltZ = new double[most + 1];
+        keepX = new double[most + 1];
+        keepZ = new double[most + 1];
         leanX = new double[most + 1];
         leanZ = new double[most + 1];
         setX = new double[most + 1];
@@ -132,6 +136,8 @@ final class RouteOrderDual {
         Arrays.fill(haltX, Double.NaN);
         Arrays.fill(stillX, false);
         Arrays.fill(stillZ, false);
+        Arrays.fill(keepX, 0.0);
+        Arrays.fill(keepZ, 0.0);
         Arrays.fill(haltZ, Double.NaN);
     }
 
@@ -207,6 +213,16 @@ final class RouteOrderDual {
 
     void still(boolean alongX, int at, boolean yes) {
         (alongX ? stillX : stillZ)[at] = yes;
+        (alongX ? keepX : keepZ)[at] = 0.0;
+    }
+
+    void keep(boolean alongX, int at, double speed) {
+        (alongX ? stillX : stillZ)[at] = true;
+        (alongX ? keepX : keepZ)[at] = speed;
+    }
+
+    double kept(boolean alongX, int at) {
+        return (alongX ? keepX : keepZ)[at];
     }
 
     private void grow() {

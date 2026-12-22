@@ -46,6 +46,7 @@ final class RouteOrderLane {
         List<double[]> rects = rects(region);
         config.target = real.length - 1 + SPARE;
         config.stopped = stopped;
+        config.threads = threads;
         search = new RouteOrder(map, region, config);
         RouteOrderLabel end = search.trace(real);
         if (end == null || !end.ends) {
@@ -55,7 +56,19 @@ final class RouteOrderLane {
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
             land(crew, start, rects, real.length - 1, false);
-            land(crew, start, rects, real.length - 1, true);
+            while (end != null && !stopped.getAsBoolean()) {
+                int was = end.tick;
+                search.detours(end);
+                note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined, shortest " + search.shortest());
+                if (search.ends.isEmpty()) {
+                    search.tune();
+                }
+                land(crew, start, rects, was - 1, false);
+                end = null;
+                for (RouteOrderLabel next : search.ends) {
+                    end = next.tick < was && (end == null || next.tick < end.tick) ? next : end;
+                }
+            }
         } finally {
             crew.shutdown();
         }

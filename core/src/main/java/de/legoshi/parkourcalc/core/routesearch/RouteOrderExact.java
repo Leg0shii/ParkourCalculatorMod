@@ -245,7 +245,7 @@ final class RouteOrderExact {
                     return new PlanSearch.Given(Arrays.copyOf(keys, k + 1), Arrays.copyOf(yaws, k + 1));
                 }
                 boolean halts = flight.halted(true, k + 1) || flight.halted(false, k + 1);
-                if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally) {
+                if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally || p.collidedHorizontally && !p.onGround && flight.climbs(k + 1, p.motionY)) {
                     refused += String.format(Locale.ROOT, " way %d y %.4f for %.4f at %.4f %.4f planned %.4f %.4f halts %s hits %s", way, p.posY, flight.height(k + 1), p.posX, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), halts, p.collidedHorizontally);
                     continue;
                 }
