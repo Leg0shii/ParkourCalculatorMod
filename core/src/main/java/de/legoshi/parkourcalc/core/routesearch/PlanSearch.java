@@ -214,6 +214,8 @@ public final class PlanSearch {
     private static final int VARIANT_RANK = 1;
     private static final int MOST_VARIANT_RANK = 8;
     private static final int SPARE_CLIMB_RANK = 3;
+    private static final double NEAR_CATCH = 0.03;
+    private static final int NEAR_STARTS = 4;
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -847,11 +849,22 @@ public final class PlanSearch {
         return c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab);
     }
 
+    private static boolean attempt(PlanSolver solver, PlanCandidate candidate) {
+        int start = candidate.nextStart();
+        boolean ok = solver.attempt(candidate, start);
+        if (start == 0 && candidate.grab != null && candidate.nearest() < NEAR_CATCH) {
+            for (int more = 0; more < NEAR_STARTS && !ok; more++) {
+                ok = solver.attempt(candidate, candidate.nextStart());
+            }
+        }
+        return ok;
+    }
+
     private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
         boolean tries = open(level, candidate) && !candidate.hopeless(round);
         if (tries) {
             replay.toward(candidate);
-            boolean ok = solver.attempt(candidate, candidate.nextStart());
+            boolean ok = attempt(solver, candidate);
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (candidate.grab == null) {
                 result.bound.missed(level.target, candidate.nearest());
