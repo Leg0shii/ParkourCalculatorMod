@@ -229,11 +229,23 @@ final class PlanWholeSolver {
             piece.rows.anyMotion = piece.plan.grab != null;
             Arrays.fill(piece.rollout.eased, (byte) 0);
             piece.rollout.realWalls = false;
+            piece.rollout.heights = heights(piece.plan);
             if (known != null) {
                 System.arraycopy(known, ticks, piece.headings, 0, piece.plan.ticks);
             }
             ticks += piece.plan.ticks;
         }
+    }
+
+    private static double[] heights(PlanCandidate plan) {
+        if (plan.held == null || plan.ladder.wet()) {
+            return null;
+        }
+        double[] out = new double[plan.ticks + 1];
+        for (int t = 0; t < out.length; t++) {
+            out[t] = plan.trail[t][2];
+        }
+        return out;
     }
 
     boolean begin(List<PlanCandidate> plans) {
@@ -246,7 +258,12 @@ final class PlanWholeSolver {
                 toward(pool.get(i));
             }
         }
-        return play();
+        apart(true);
+        try {
+            return play();
+        } finally {
+            apart(false);
+        }
     }
 
     private static void toward(Piece piece) {
@@ -277,7 +294,7 @@ final class PlanWholeSolver {
             Piece piece = pool.get(i);
             if (i > 0) {
                 Piece before = pool.get(i - 1);
-                piece.rollout.startAt(touching(before.rollout.states[before.plan.ticks], wall(before)));
+                piece.rollout.startAt(touching(before.rollout.states[before.plan.ticks], wall(before), piece));
             }
             if (!piece.rollout.play(piece.plan.plan, piece.headings) || piece.rollout.length != piece.plan.ticks) {
                 failed = i + ":" + piece.rollout.player().describe();
@@ -291,9 +308,23 @@ final class PlanWholeSolver {
         return piece.plan.plan.contact(piece.plan.plan.size() - 1).ladder.plan;
     }
 
-    private FastPlayer touching(FastPlayer end, PlanLadder wall) {
+    private static double[] clear(PlanLadder wall, Piece piece, double y) {
+        double[] side = wall.wet() ? wall.wholeAt(y) : wall.tangent();
+        PlanLadder beside = PlanWholeWorlds.APART ? piece.plan.beside : null;
+        if (beside != null && (beside.normalX != 0) != (wall.normalX != 0)) {
+            side = side.clone();
+            if (beside.normalX + beside.normalZ < 0) {
+                side[0] = Math.max(side[0], beside.wall);
+            } else {
+                side[1] = Math.min(side[1], beside.wall);
+            }
+        }
+        return side;
+    }
+
+    private FastPlayer touching(FastPlayer end, PlanLadder wall, Piece piece) {
         FastPlayer p = end.copy();
-        double[] side = wall.wet() ? wall.wholeAt(p.posY) : wall.tangent();
+        double[] side = clear(wall, piece, p.posY);
         p.posX = wall.normalX != 0 ? p.posX : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posX));
         p.posZ = wall.normalZ != 0 || wall.wet() ? p.posZ : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posZ));
         movement.setPosition(p, wall.normalX != 0 ? wall.wall : p.posX, p.posY, wall.normalZ != 0 ? wall.wall : p.posZ);
@@ -672,6 +703,22 @@ final class PlanWholeSolver {
     }
 
     double relax(double most) {
+        apart(true);
+        try {
+            return relaxed(most);
+        } finally {
+            apart(false);
+        }
+    }
+
+    private void apart(boolean on) {
+        if (worlds.flights != (on && PlanWholeWorlds.APART)) {
+            worlds.flights = on && PlanWholeWorlds.APART;
+            pool.get(0).rollout.startAt(origin);
+        }
+    }
+
+    private double relaxed(double most) {
         double best = FAILED;
         proven = false;
         nodes = 0;
@@ -1979,7 +2026,7 @@ final class PlanWholeSolver {
             Piece piece = pool.get(i);
             if (i > 0) {
                 Piece before = pool.get(i - 1);
-                piece.rollout.startAt(touching(before.rollout.states[before.plan.ticks], wall(before)));
+                piece.rollout.startAt(touching(before.rollout.states[before.plan.ticks], wall(before), piece));
             }
             piece.rollout.begin(piece.plan.plan);
             for (int j = 0; j < piece.plan.ticks; j++) {
