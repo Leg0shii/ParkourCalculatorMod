@@ -113,7 +113,11 @@ public final class ExactHeightsTest {
                 }
                 return;
             }
-            if (!tight) count("loose steps");
+            if (!tight) {
+                count("loose steps");
+                System.out.println("LOOSE " + kind + " tick " + tick + " before y " + before.posY + " vy " + before.motionY + " after y " + p.posY + " vy " + p.motionY + " g " + p.onGround
+                        + " held before " + shape.holds(before.posY, before.motionY, TIGHT) + "\n  shape " + shape + "\n  out " + found.shape + " speeds " + Arrays.toString(found.shape.speeds()));
+            }
             at = found;
         }
     }

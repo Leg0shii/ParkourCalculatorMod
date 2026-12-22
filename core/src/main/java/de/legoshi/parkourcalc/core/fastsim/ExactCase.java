@@ -55,11 +55,12 @@ final class ExactCase {
         }
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
-        heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
+        heights = map == null ? reach.heights(horizon, start.posY, start.motionY, start.onGround)
+                : new double[] {Math.min(Math.min(map.bounds()[1], map.lowStart), Math.min(start.posY, goal.y)), map.top(), 0};
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
-        double bottom = liquids != null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && ExactWater.ON ? map != null ? Math.max(heights[1], map.top()) : high : heights[1]) + 3.0);
+        double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
+        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 

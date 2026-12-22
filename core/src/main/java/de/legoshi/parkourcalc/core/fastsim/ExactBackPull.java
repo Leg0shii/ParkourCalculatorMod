@@ -21,6 +21,7 @@ final class ExactBackPull {
     private static final double[] LEADS = ProofSet.LEADS;
     private static final int ONE = one();
 
+    double rest = STOPPED;
     private final double[] full = new double[SIZE];
     private final double[] still = new double[SIZE];
     private final double[][] part = new double[4][WIDTH];
@@ -235,17 +236,17 @@ final class ExactBackPull {
                     double lead = LEADS[k];
                     double value = moved[row + k] + push * Math.abs(lead);
                     if (sneak > 0.0) value = Math.max(value, stayed[row + k] + sneak * Math.abs(lead));
-                    if (still) value += STOPPED * Math.abs(lead);
+                    if (still) value += rest * Math.abs(lead);
                     out[s][k] = Math.min(out[s][k], value + PAD);
                 }
-                out[s][SPEED] = Math.min(out[s][SPEED], child[row + SPEED] / keep + push + (still ? STOPPED : 0.0) + PAD);
+                out[s][SPEED] = Math.min(out[s][SPEED], child[row + SPEED] / keep + push + (still ? rest : 0.0) + PAD);
             }
         }
         if (stop == null) return;
         int over = stop[1] > 0.0 ? 0 : 1;
         out[over][ZERO] = Math.min(out[over][ZERO], stop[1] * stop[0] + TOUCH);
-        out[1 - over][ONE] = Math.min(out[1 - over][ONE], push - stop[1] * stop[0] + STOPPED + TOUCH);
-        out[1 - over][SPEED] = Math.min(out[1 - over][SPEED], push + STOPPED + 2.0 * TOUCH);
+        out[1 - over][ONE] = Math.min(out[1 - over][ONE], push - stop[1] * stop[0] + rest + TOUCH);
+        out[1 - over][SPEED] = Math.min(out[1 - over][SPEED], push + rest + 2.0 * TOUCH);
         for (int s = 0; s < 2; s++) {
             for (int k = 0; k < COUNT; k++) {
                 double lead = LEADS[k];
@@ -263,8 +264,8 @@ final class ExactBackPull {
         return fastest;
     }
 
-    private static boolean resting(double[] from, int axis) {
-        return low(from, axis, SPEED) < STOPPED && high(from, axis, SPEED) > -STOPPED;
+    private boolean resting(double[] from, int axis) {
+        return low(from, axis, SPEED) < rest && high(from, axis, SPEED) > -rest;
     }
 
     private void slow(double[] h, double[] from) {
@@ -277,12 +278,12 @@ final class ExactBackPull {
                 int along = side(axis, own[p]) * WIDTH;
                 int beside = side(1 - axis, cross[p]) * WIDTH;
                 double share = Math.abs(own[p]);
-                double rest = Math.abs(cross[p]);
+                double aside = Math.abs(cross[p]);
                 for (int k = 0; k < COUNT; k++) {
-                    double apart = share * h[along + ZERO] + rest * h[beside + k];
-                    still[row + k] = Math.min(h[row + k], apart) + STOPPED * share * Math.abs(LEADS[k]);
+                    double apart = share * h[along + ZERO] + aside * h[beside + k];
+                    still[row + k] = Math.min(h[row + k], apart) + rest * share * Math.abs(LEADS[k]);
                 }
-                still[row + SPEED] = Math.min(h[row + SPEED], rest * h[beside + SPEED]) + STOPPED * share;
+                still[row + SPEED] = Math.min(h[row + SPEED], aside * h[beside + SPEED]) + rest * share;
             }
             most(h, still);
         }

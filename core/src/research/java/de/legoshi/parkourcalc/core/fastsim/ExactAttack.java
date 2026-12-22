@@ -188,7 +188,7 @@ public final class ExactAttack {
         for (ProofSearch.Entry e : entries) {
             if (e.node.ground != q.onGround || q.posY < e.low - 1.0e-9 || q.posY > e.high + 1.0e-9) continue;
             height = true;
-            if (e.node.vy != q.motionY) continue;
+            if (e.shape == null ? Math.abs(e.node.vy - q.motionY) > (ExactRun.ROUNDED ? 1.0e-9 : 0.0) : !e.shape.holds(q.posY, q.motionY, 1.0e-9)) continue;
             speed = true;
             if (!e.node.carries(q)) continue;
             gait = true;
