@@ -300,6 +300,9 @@ final class ProofMap {
         if (x0 > x1 + EDGE || z0 > z1 + EDGE) return null;
         Pad g = new Pad(x0, x1, z0, z1, p.low, p.high, false, p.slime);
         g.near = p.near;
+        g.foot = p.foot;
+        g.trips = p.trips;
+        g.kind = p.kind;
         g.toGoal = 0;
         g.goal = true;
         return g;
