@@ -461,6 +461,23 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void catchesABlockItsFirstTickOnlyJustReaches() {
+        world.set(1, 0, 1, STONE);
+        new Movement189(world).setPosition(from, 2.4705, 1.65658248110962, 0.4701);
+        from.motionX = -0.15613490034644265;
+        from.motionY = -0.5169479491049732;
+        from.motionZ = 0.20896294088225353;
+        from.onGround = false;
+        from.sprinting = true;
+        from.moveForward = 0.98F;
+        from.jumpMovementFactor = 0.026F;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(1, 1, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(2, r.ticks);
+        assertLands(r, 1, 1, 1.0);
+    }
+
+    @Test
     public void standsOnTheRimOfASlimeBlockLikeOnStone() {
         world.set(0, 0, 0, SLIME);
         world.set(5, 0, 0, STONE);
