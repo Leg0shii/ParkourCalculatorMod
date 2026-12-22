@@ -342,6 +342,7 @@ final class ExactLand {
             double at = axis == 0 ? q.posX : q.posZ;
             if (!step.free(axis) && (Math.abs(at - step.stop[axis]) > SAME || (axis == 0 ? q.motionX : q.motionZ) != 0.0)) return false;
             if (at < step.after[2 * axis] - SAME || at > step.after[2 * axis + 1] + SAME) return false;
+            if (at < places[t][2 * axis] - SAME || at > places[t][2 * axis + 1] + SAME) return false;
         }
         if (!step.unknown && (node.gait & ProofNode.CONTACT) != (ProofNode.gait(q) & ProofNode.CONTACT)) return false;
         ProofTiles.Tile tile = rules.tile(node);
@@ -514,13 +515,16 @@ final class ExactLand {
         StringBuilder out = new StringBuilder(String.format(Locale.ROOT, " stuck %d fits %d at %.6f %.6f %.6f by %.6f %.6f %.6f %s wants %.6f %.6f y %.6f %.6f %s stop %.4f %.4f next %s", t, tried, m.at.posX, m.at.posY, m.at.posZ, m.at.motionX, m.at.motionY, m.at.motionZ, m.at.onGround,
                 pushX[0], pushZ[0], to.y, to.vy, to.ground, step.stop[0], step.stop[1], java.util.Arrays.toString(step.next)));
         double wanted = Math.toDegrees(Math.atan2(-pushX[0], pushZ[0]));
-        for (int keys : new int[] {W | SPRINT, W | A | SPRINT}) {
+        int leap = m.at.onGround && to.y > m.at.posY + LEVEL ? FastMovement.JUMP : 0;
+        for (int keys : new int[] {W | SPRINT | leap, W | A | SPRINT | leap}) {
             FastPlayer q = m.at.copy();
-            q.yaw = (float) (keys == (W | SPRINT) ? wanted : wanted + 45.0);
+            q.yaw = (float) ((keys & A) == 0 ? wanted : wanted + 45.0);
             model.world(way.world(rules, t));
             model.tick(q, keys);
             out.append(String.format(Locale.ROOT, " got %.6f %.6f %.6f by %.6f %.6f %.6f %s fits %s", q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, q.onGround, fits(q, t + 1)));
+            out.append(String.format(Locale.ROOT, " gait %d wants %d", ProofNode.gait(q), to.gait));
         }
+        out.append(" place ").append(java.util.Arrays.toString(places[t]));
         return out.toString();
     }
 
