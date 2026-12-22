@@ -52,7 +52,7 @@ public class RouteChainGrabTest {
         FastWorld world = world();
         long end = System.nanoTime() + 20_000_000_000L;
         List<FastPlayer> caught = new ArrayList<FastPlayer>();
-        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> {
+        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0, 1.0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> {
             FastPlayer p = start();
             Movement189 movement = new Movement189(world);
             for (int i = 0; i < keys.length; i++) {
@@ -87,7 +87,14 @@ public class RouteChainGrabTest {
         }
         long end = System.nanoTime() + 1_000_000_000L;
         List<FastPlayer> caught = new ArrayList<FastPlayer>();
-        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> caught.add(player));
+        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0, 1.0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> caught.add(player));
         assertTrue(caught.isEmpty());
+    }
+
+    @Test
+    public void thePostStandsWhereAJumpFallsIntoTheCell() {
+        assertEquals(0.10, RouteChainGrab.high(-1.0), 0.01);
+        assertEquals(0.5, RouteChainGrab.high(0.0), 0.0);
+        assertEquals(0.5, RouteChainGrab.high(-2.0), 0.0);
     }
 }

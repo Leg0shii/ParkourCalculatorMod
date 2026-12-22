@@ -554,12 +554,17 @@ final class RouteChainMap {
         PlanForward forward = new PlanForward(window, ticks, stopped, new PlanCrew(null), window.pools.length > 0 == map.pools.length > 0 ? fallen : null, stands, holds);
         Set<Node> known = new HashSet<Node>();
         int enough = ticks;
-        for (int tick = 0; tick <= enough && !stopped.getAsBoolean(); tick++) {
+        boolean ends = false;
+        for (Hop hop : from.hops.values()) {
+            ends |= hop.to.bare == 0.0;
+        }
+        for (int tick = 0; tick <= (ends ? ticks : enough) && !stopped.getAsBoolean(); tick++) {
             PlanCells[] cells = forward.reached(tick);
             for (int s = 0; s < cells.length; s++) {
                 for (Node node : cells[s] == null ? new ArrayList<Node>() : this.stands.get(s)) {
                     if (node.left < Double.POSITIVE_INFINITY && !known.contains(node) && meets(cells[s], node.cells)) {
                         known.add(node);
+                        ends &= node.bare != 0.0;
                         enough = node.part != from.part && node.stands() && node.bare < from.bare ? Math.min(enough, tick + FURTHER) : enough;
                         out.add(new Reached(node, tick, parts(from, node, there)));
                     }

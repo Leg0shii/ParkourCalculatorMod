@@ -21,6 +21,7 @@ final class RouteChainWalk {
         boolean back(FastPlayer at, int[] keys, float[] yaws, int onto);
     }
 
+    private static final boolean BACK = !"false".equals(System.getProperty("pkc.route.chainWalkBack"));
     private static final int LOOK = 2;
     private static final int SPARE = 6;
     private static final int LEAST_HOP = 5;
@@ -51,6 +52,7 @@ final class RouteChainWalk {
     private float[] walkedYaws = new float[0];
     private PlanSearch.Given rest;
     private long work;
+    private final List<Step> steps = new ArrayList<Step>();
     private int gained;
     private int reached;
     private int stuck;
@@ -105,6 +107,7 @@ final class RouteChainWalk {
             while (j > i && marks.get(j) - walkedKeys.length > LONGEST) {
                 j--;
             }
+            j = rest == null ? j : Math.max(j, reached);
             PlanSearch.Given way = j == i && rest != null ? null : search(at, passed, j);
             if (way == null && rest != null) {
                 way = rest;
@@ -114,11 +117,28 @@ final class RouteChainWalk {
                 way = search(at, passed, j);
             }
             if (way == null) {
+                int target = i;
+                for (int back = steps.size() - 1; BACK && way == null && back >= 0 && marks.get(target) - steps.get(back).ticks <= LONGEST; back--) {
+                    Step step = steps.get(back);
+                    at = step.at;
+                    passed = step.passed;
+                    i = step.next;
+                    walkedKeys = Arrays.copyOf(walkedKeys, step.ticks);
+                    walkedYaws = Arrays.copyOf(walkedYaws, step.ticks);
+                    note.append(" back");
+                    j = target;
+                    way = i == target ? null : search(at, passed, j);
+                    steps.subList(back, steps.size()).clear();
+                }
+                i = way == null ? target : i;
+            }
+            if (way == null) {
                 note.append(" stuck");
                 stuck = marks.get(i) + 1;
                 return null;
             }
             int begins = walkedKeys.length;
+            steps.add(new Step(at, passed, i, begins));
             FastPlayer p = at.copy();
             Movement189 movement = Movement189.on(worlds.apply(begins));
             int used = 0;
@@ -198,6 +218,20 @@ final class RouteChainWalk {
         work += hit.work;
         note.append(String.format(Locale.ROOT, " (%d to %d%s%s in %.1f s of %.1f)", hit.keys == null ? 0 : hit.keys.length, to - begins, open ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, last[0], (System.nanoTime() - began) / SECOND));
         return hit.keys == null ? null : new PlanSearch.Given(hit.keys, hit.yaws);
+    }
+
+    private static final class Step {
+        final FastPlayer at;
+        final int passed;
+        final int next;
+        final int ticks;
+
+        Step(FastPlayer at, int passed, int next, int ticks) {
+            this.at = at;
+            this.passed = passed;
+            this.next = next;
+            this.ticks = ticks;
+        }
     }
 
     int stuck() {
