@@ -97,6 +97,9 @@ final class PlanCorners {
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
             ask.by.tell(open, landed);
+            if (open && !landed && LATER > 0) {
+                ask.by.put(ask.plan, ask.root, ask.target, whole.worst);
+            }
         }
 
         void answer(Ask ask) {
@@ -117,10 +120,11 @@ final class PlanCorners {
         private void answerAgain(Ask ask) {
             long began = System.nanoTime();
             long workBefore = work();
-            boolean lands = solver.landLater(Collections.singletonList(ask.plan), POSSIBLE, LANDINGS);
-            nanos.addAndGet(System.nanoTime() - began);
-            works.addAndGet(work() - workBefore);
-            tellAgain(lands, cost(work() - workBefore, System.nanoTime() - began));
+            PlanWholeSolver whole = ask.plan.held == null ? solver : from(ask.root);
+            boolean lands = whole.landLater(Collections.singletonList(ask.plan), POSSIBLE, LANDINGS);
+            ask.by.nanos.addAndGet(System.nanoTime() - began);
+            ask.by.works.addAndGet(work() - workBefore);
+            ask.by.tellAgain(lands, cost(work() - workBefore, System.nanoTime() - began));
         }
 
         private boolean answer(PlanCandidate plan, List<Object> path, PlanSearch.Root root) {
@@ -137,7 +141,7 @@ final class PlanCorners {
             works.addAndGet(work() - workBefore);
             tell(open, landed);
             if (open && !landed && LATER > 0) {
-                put(plan, root, Math.min(solver.worst, plan.nearest()));
+                put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
             return !open && (!begun || solver.proven);
         }
@@ -226,8 +230,8 @@ final class PlanCorners {
         return timed ? nanos : SLOWER * work;
     }
 
-    private synchronized void put(PlanCandidate plan, PlanSearch.Root root, double near) {
-        Ask ask = new Ask(this, root, plan, plan.path, plan.ticks, orders++, true);
+    private synchronized void put(PlanCandidate plan, PlanSearch.Root root, int target, double near) {
+        Ask ask = new Ask(this, root, plan, plan.path, target, orders++, true);
         ask.near = near;
         later.add(ask);
     }
