@@ -305,7 +305,7 @@ final class PlanMap implements Cloneable {
             out.goalCells = area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
             out.goals = new boolean[surfaces.length];
             for (int i = 0; i < surfaces.length; i++) {
-                out.goals[i] = surfaces[i].height >= goal.min.y - SAME && surfaces[i].height <= goal.max.y + SAME && meets(out.support[i], out.goalCells);
+                out.goals[i] = stands[i] && surfaces[i].height >= goal.min.y - SAME && surfaces[i].height <= goal.max.y + SAME && near(surfaces[i].rects, goal);
             }
             out.origin = player;
             out.start = player.onGround ? out.surfaceUnder(player) : NONE;
