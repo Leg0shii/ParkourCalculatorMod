@@ -58,7 +58,7 @@ final class ExactRun {
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
-    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
+    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
@@ -75,8 +75,8 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.005,0.004,0.004"),
-                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
+        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.01,0.005,0.004,0.004"),
+                System.getProperty("pkc.proof.coarse", "4,1,0.25,0.25,0.06"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
     }
 
     private static List<Pass> passes(String set, String near, String coarse, String tile, String form) {
