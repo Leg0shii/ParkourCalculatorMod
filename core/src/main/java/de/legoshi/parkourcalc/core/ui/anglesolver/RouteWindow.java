@@ -71,6 +71,7 @@ public final class RouteWindow implements RenderInterface {
     private static final String ADD_END = "Add End row";
     private static final String ADD_END_TIP = "Adds an End row after the last tick, to search a new route from where your TAS stops.";
     private static final String NO_END = "Right-click ticks in the tick list to set Route Start and Route End, or add an End row after the last tick.";
+    private static final String ONLY_START = "Route Start is tick %d. Right-click the tick where the path has to arrive to set Route End.";
     private static final String START_TIP = "Route Start: the search begins where your path stands at this tick, with its speed and facing."
             + " Rows before it are never changed.";
     private static final String END_TIP = "Route End: the tick where the path has to arrive. Its X, Y and Z constraints say where.";
@@ -137,7 +138,7 @@ public final class RouteWindow implements RenderInterface {
 
     private void noEnd() {
         ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-        ImGui.textWrapped(NO_END);
+        ImGui.textWrapped(host.start() < 0 ? NO_END : String.format(Locale.ROOT, ONLY_START, host.start() + 1));
         ThemeManager.popTextColor();
         ThemeManager.sectionSpacing();
         if (Controls.primaryButton(ADD_END)) host.addEndRow();

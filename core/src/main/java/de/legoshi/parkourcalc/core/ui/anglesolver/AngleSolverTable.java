@@ -201,7 +201,7 @@ public final class AngleSolverTable {
     }
 
     private boolean inRoute(int rowIndex) {
-        return routeMarks != null && routeMarks.shown() && rowIndex >= routeMarks.start() && rowIndex <= routeMarks.end();
+        return routeMarks != null && routeMarks.shown() && rowIndex >= routeMarks.start() && rowIndex <= Math.max(routeMarks.start(), routeMarks.end());
     }
 
     public void setRouteEndRow(java.util.function.IntPredicate routeEndRow) {

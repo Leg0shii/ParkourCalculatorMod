@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputOverlay;
-import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverTable;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow;
 
@@ -20,7 +19,6 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     static final boolean SHOWN = Boolean.getBoolean("pkc.route.window");
     private static final int NONE = -1;
-    private static final int FIRST_ROW = -2;
 
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -28,21 +26,21 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private final BooleanSupplier open;
     private final IntFunction<Boolean> onGround;
     private final Runnable addEnd;
-    private int startId = NONE;
-    private int beforeStartId = NONE;
-    private int endId = NONE;
+    private final Runnable changed;
+    private int searchedFrom = NONE;
     private boolean improving;
     private int before;
     private boolean[] groundAfter = new boolean[0];
 
     RouteSpan(InputData inputData, AngleSolverState solverState, RouteSearchController search, BooleanSupplier open,
-              IntFunction<Boolean> onGround, Runnable addEnd) {
+              IntFunction<Boolean> onGround, Runnable addEnd, Runnable changed) {
         this.inputData = inputData;
         this.solverState = solverState;
         this.search = search;
         this.open = open;
         this.onGround = onGround;
         this.addEnd = addEnd;
+        this.changed = changed;
     }
 
     @Override
@@ -57,34 +55,33 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     @Override
     public int start() {
-        int start = indexOf(startId);
-        if (start >= 0) return start;
-        int row = beforeStartId == FIRST_ROW ? 0 : indexOf(beforeStartId) + 1;
-        if (startId == NONE || beforeStartId == NONE || row == 0 && beforeStartId != FIRST_ROW || row >= inputData.size()) return end();
-        startId = inputData.get(row).getId();
-        return row;
+        keepStart();
+        int start = solverState.getRouteStartTick();
+        return start >= inputData.size() ? NONE : start;
     }
 
     @Override
     public int end() {
-        int end = indexOf(endId);
-        return end < 0 ? search.endIndex() : end;
+        int end = solverState.getRouteEndTick();
+        return end >= inputData.size() ? NONE : end;
     }
 
     @Override
     public void setStart(int row) {
         if (search.isRunning() || row < 0 || row >= inputData.size()) return;
-        int end = end();
-        markStart(row);
-        if (end >= 0 && end < row) endId = startId;
+        keepStart();
+        solverState.setRouteStartTick(row);
+        if (end() >= 0 && end() < row) solverState.setRouteEndTick(row);
+        changed.run();
     }
 
     @Override
     public void setEnd(int row) {
         if (search.isRunning() || row < 0 || row >= inputData.size()) return;
-        int start = start();
-        endId = inputData.get(row).getId();
-        if (start < 0 || start > row) markStart(row);
+        keepStart();
+        solverState.setRouteEndTick(row);
+        if (start() < 0 || start() > row) solverState.setRouteStartTick(row);
+        changed.run();
     }
 
     @Override
@@ -92,8 +89,15 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         addEnd.run();
         int end = search.endIndex();
         if (end < 0) return;
-        endId = inputData.get(end).getId();
-        markStart(end);
+        solverState.setRouteStartTick(end);
+        solverState.setRouteEndTick(end);
+        changed.run();
+    }
+
+    private void keepStart() {
+        if (searchedFrom == NONE) return;
+        solverState.setRouteStartTick(searchedFrom);
+        if (!search.isRunning()) searchedFrom = NONE;
     }
 
     @Override
@@ -149,18 +153,13 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     }
 
     private void begin(boolean improve) {
-        markStart(start());
-        endId = inputData.get(end()).getId();
+        keepStart();
+        searchedFrom = start();
         improving = improve;
         before = end() - start();
         int after = end() + 1;
         groundAfter = new boolean[Math.max(0, inputData.size() + 1 - after)];
         for (int i = 0; i < groundAfter.length; i++) groundAfter[i] = Boolean.TRUE.equals(onGround.apply(after + i));
-    }
-
-    private void markStart(int row) {
-        startId = inputData.get(row).getId();
-        beforeStartId = row == 0 ? FIRST_ROW : inputData.get(row - 1).getId();
     }
 
     @Override
@@ -235,14 +234,5 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
             }
         }
         return null;
-    }
-
-    private int indexOf(int id) {
-        if (id == NONE) return NONE;
-        List<InputRow> rows = inputData.getRows();
-        for (int i = rows.size() - 1; i >= 0; i--) {
-            if (rows.get(i).getId() == id) return i;
-        }
-        return NONE;
     }
 }

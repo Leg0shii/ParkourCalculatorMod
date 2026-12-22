@@ -353,11 +353,11 @@ public final class Application {
             routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, () -> settings.viewRoute, row -> {
                 TickState state = boxController.getState(row);
                 return state == null ? null : state.onGround;
-            }, inputOverlay::addRouteEnd);
+            }, inputOverlay::addRouteEnd, saveController::markDirty);
             angleSolverTable.setRouteMarks(routeSpan);
             inputOverlay.setRouteSpanMenu(routeSpan);
         }
-        constraintKeyController.setHeightRow(routeSearch::isEnd);
+        constraintKeyController.setHeightRow(row -> routeSearch.isEnd(row) || routeSpan != null && routeSpan.end() == row);
         if (routeSpan == null) angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
         routeBench = RouteBench.fromSystemProperty(saveController, inputData, angleSolverState, routeSearch,
                 this::onUserChange, mc);
