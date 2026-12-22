@@ -214,7 +214,8 @@ final class ExactRivalField {
     }
 
     double lands(int e, int a) {
-        return soft[e] ? rows[(2 * e + a) * ROW + GAIN] : 1.0;
+        int r = (2 * e + a) * ROW;
+        return soft[e] ? rows[r + GAIN] : part(r);
     }
 
     boolean loose(int e, int a) {
@@ -780,7 +781,7 @@ final class ExactRivalField {
             int n = 2 * (from[e] * DIM + a);
             int t = 2 * (to[e] * DIM + a);
             boolean free = !loose(e, a) && rows[r + GAIN] == 1.0 && rows[r + HOLD] == 1.0;
-            if (free) {
+            if (free || part(r) < 1.0) {
                 rows[r + NEXT_LOW] = Math.max(rows[r + NEXT_LOW], box[t] - rows[r + SHIFT] - ROUND);
                 rows[r + NEXT_HIGH] = Math.min(rows[r + NEXT_HIGH], box[t + 1] - rows[r + SHIFT] + ROUND);
             }
