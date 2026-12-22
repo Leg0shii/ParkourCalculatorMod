@@ -96,6 +96,10 @@ public final class RouteWindow implements RenderInterface {
 
         void setCalmer(boolean calmer);
 
+        boolean pressesButtons();
+
+        void setPressesButtons(boolean presses);
+
         boolean canSearch();
 
         boolean isRunning();
@@ -115,9 +119,10 @@ public final class RouteWindow implements RenderInterface {
     private static final String MODE = "Mode";
     private static final String GOAL = "Goal";
     private static final String PATH = "Path";
+    private static final String BUTTONS = "Buttons";
     private static final String SEARCH = "Search";
     private static final String STOP = "Stop";
-    private static final String[] LABELS = {TICKS, MODE, GOAL, PATH};
+    private static final String[] LABELS = {TICKS, MODE, GOAL, PATH, BUTTONS};
     private static final String[] MODES = {"Extend", "Improve", "Recalculate"};
     private static final String[] MODE_TIPS = {
             "Goes on from the end of your TAS to a new goal block. The rows you already have stay as they are.",
@@ -129,6 +134,12 @@ public final class RouteWindow implements RenderInterface {
     private static final String[] PATH_TIPS = {
             "The path with the fewest ticks.",
             "Up to one tick longer, but the camera turns less. Without such a path the shortest one stays."};
+    private static final String[] PRESSES = {"Ignore", "Press"};
+    private static final String[] PRESS_TIPS = {
+            "Route leaves buttons alone. Trapdoors stay as they are.",
+            "Route may press a button on the way when that opens a trapdoor it needs."
+                    + " It turns the camera to the button, clicks and goes on over the open trapdoor."
+                    + " The shorter path wins, with or without a press."};
     private static final String EXTEND_TICKS_TIP = "Extend goes on from the end of your TAS. Pick Improve or Recalculate to choose the ticks.";
     private static final String START_TIP = "The search begins where your path stands at this tick, with its speed and facing."
             + " Rows before it are never changed.";
@@ -185,6 +196,11 @@ public final class RouteWindow implements RenderInterface {
         SolverWidgets.rowLabel(PATH, labelW);
         int path = SolverWidgets.segmented("routePath", PATHS, PATH_TIPS, host.calmer() ? 1 : 0, ImGui.getContentRegionAvail().x);
         if (path >= 0) host.setCalmer(path == 1);
+        if (busy) ImGui.beginDisabled(true);
+        SolverWidgets.rowLabel(BUTTONS, labelW);
+        int press = SolverWidgets.segmented("routeButtons", PRESSES, PRESS_TIPS, host.pressesButtons() ? 1 : 0, ImGui.getContentRegionAvail().x);
+        if (press >= 0 && !busy) host.setPressesButtons(press == 1);
+        if (busy) ImGui.endDisabled();
         Controls.popInputFrameHeight();
         ThemeManager.sectionSpacing();
         action(busy);

@@ -342,7 +342,8 @@ public final class Application {
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
         routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, boxController::getState,
-                this::constraintKeyName, saveController::markDirty, this::saveSettings);
+                boxController::getPitch, this::constraintKeyName, saveController::markDirty, this::saveSettings);
+        routeSpan.setSelection(selection::getSelectedRows);
         angleSolverTable.setRouteMarks(routeSpan);
         inputOverlay.setRouteSpanMenu(routeSpan);
         constraintKeyController.setGoalRow(routeSpan);

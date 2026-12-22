@@ -1022,7 +1022,10 @@ public final class WaveRoute {
     }
 
     private double[] calmRect() {
-        FastPlayer origin = origin();
+        return calmRect(goal, origin());
+    }
+
+    static double[] calmRect(RouteGoal goal, FastPlayer origin) {
         AABB r = goal.region();
         return new double[]{finite(r.min.x, origin.posX - UNRANKED), finite(r.max.x, origin.posX + UNRANKED),
                 finite(r.min.z, origin.posZ - UNRANKED), finite(r.max.z, origin.posZ + UNRANKED)};
