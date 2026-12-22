@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -28,6 +29,8 @@ final class WindowRows {
     private static final double AIR_DRAG = 0.91;
     private static final double GATE_SPEED = 0.00525;
     static final double REST_SPEED = 0.0049;
+    private static final boolean LOST_JUMPS = !"false".equals(System.getProperty("pkc.plan.lostJumps"));
+    private static final double LEAP = 0.42F;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
     private static final double EDGE_STEP = 0.52;
@@ -195,7 +198,8 @@ final class WindowRows {
         int climb = end ? WindowRollout.NONE : rollout.climbsTo[t];
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing) {
+        boolean lost = !end && !stepped && losesJump(t - 1);
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -268,11 +272,17 @@ final class WindowRows {
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
-        boolean behindWalls = support != null && !end && !stepped && (climbing || rollout.realWalls) && besideWalls(support, region, regionInset, p, t);
+        boolean behindWalls = !end && !stepped && (support != null && (climbing || rollout.realWalls) || lost && rollout.realWalls) && besideWalls(support, region, regionInset, p, t);
         if (!behindWalls && !allowed(support, region, regionInset, nearX, nearZ) && !alongSide(support, region, regionInset, p, end)
                 && !nearest(support, region, regionInset, p.posX, p.posZ)) {
             add(t, 1, 0, UNREACHABLE);
             return;
+        }
+        if (lost && obstacleCount == 0) {
+            gatherObstacles(p, t, false);
+            if (rollout.realWalls) {
+                keepAbove();
+            }
         }
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
@@ -359,12 +369,32 @@ final class WindowRows {
         }
     }
 
+    private boolean losesJump(int t) {
+        FastPlayer p = rollout.states[t];
+        FastPlayer next = rollout.states[t + 1];
+        return LOST_JUMPS && p.onGround && !next.onGround && next.collidedVertically && next.posY == p.posY && (rollout.keys[t] & FastMovement.JUMP) != 0;
+    }
+
+    private void keepAbove() {
+        int kept = 0;
+        for (int i = 0; i < obstacleCount; i++) {
+            if (!atFeet[i]) {
+                System.arraycopy(obstacles, 4 * i, obstacles, 4 * kept, 4);
+                atFeet[kept++] = true;
+            }
+        }
+        obstacleCount = kept;
+    }
+
     private void gatherObstacles(FastPlayer p, int t, boolean end) {
         double low = p.posY;
         double high = p.posY;
         if (!end && rollout.stepsTo[t] < 0) {
             low = Math.min(low, rollout.states[t + 1].posY);
             high = Math.max(high, rollout.states[t + 1].posY);
+            if (losesJump(t - 1)) {
+                high = Math.max(high, rollout.states[t - 1].posY + LEAP);
+            }
         }
         high += WindowScene.BODY - 1.0e-6;
         low = Math.min(low, sunk) + 1.0e-7;
