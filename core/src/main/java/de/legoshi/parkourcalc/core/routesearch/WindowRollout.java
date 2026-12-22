@@ -185,7 +185,8 @@ final class WindowRollout {
         boolean leaves = ground && left == 1 && at != last;
         boolean steps = leaves && contact.exit == WindowContact.Exit.STEP;
         gripsOn[t] = ground ? at : NONE;
-        standsOn[t] = ground && (!leaves || steps) ? at : NONE;
+        boolean sinks = steps && plan.contact(at + 1).height < contact.height - SAME_HEIGHT;
+        standsOn[t] = ground && (!leaves || steps) ? sinks ? at + 1 : at : NONE;
         landsLowOn[t] = NONE;
         stepsTo[t] = NONE;
         hops[t] = null;
@@ -221,7 +222,7 @@ final class WindowRollout {
             yaws[t] = givenYaws[t];
         }
         p.yaw = yaws[t];
-        movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
+        movement.world(ground ? groundWorld(plan, sinks ? at + 1 : at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
         double before = p.posY;
         double fromX = p.posX;
         double fromZ = p.posZ;
