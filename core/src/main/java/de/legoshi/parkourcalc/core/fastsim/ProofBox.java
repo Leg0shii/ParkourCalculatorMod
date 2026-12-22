@@ -74,6 +74,24 @@ final class ProofBox extends ProofSet {
     }
 
     @Override
+    boolean holds(ProofSet other) {
+        ProofBox o = (ProofBox) other;
+        for (int d = 0; d < SIDES; d++) if (o.place[d] > place[d] || o.next[d] > next[d] || o.speed[d] > speed[d]) return false;
+        return true;
+    }
+
+    @Override
+    ProofSet loosened(double grid) {
+        ProofBox out = (ProofBox) copy();
+        for (int d = 0; d < SIDES; d++) {
+            out.place[d] = Math.ceil(place[d] / grid) * grid;
+            out.next[d] = Math.ceil(next[d] / grid) * grid;
+            out.speed[d] = Math.ceil(speed[d] / grid) * grid;
+        }
+        return out;
+    }
+
+    @Override
     boolean contains(double x, double z, double vx, double vz, double tolerance) {
         for (int d = 0; d < SIDES; d++) {
             double p = DX[d] * x + DZ[d] * z;

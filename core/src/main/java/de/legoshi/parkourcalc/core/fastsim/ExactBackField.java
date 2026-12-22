@@ -163,6 +163,7 @@ final class ExactBackField implements ExactLookAhead {
             if (pads[i].goal || pads[i].pool) continue;
             List<Way> own = new ArrayList<Way>();
             for (int j = 0; j < pads.length; j++) {
+                if (!map.close(pads[i], pads[j], horizon - pads[i].fromStart - pads[j].toGoal)) continue;
                 map.ways(pads[i], pads[j], masks);
                 if ((masks[0] | masks[1]) != 0) own.add(new Way(j, masks[0] & ~masks[1], masks[1]));
             }

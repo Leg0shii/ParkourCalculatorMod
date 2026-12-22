@@ -16,6 +16,7 @@ final class ExactRun {
         final double coarse;
         final double tile;
         final ExactSetShape shape;
+        double once;
 
         Pass(boolean box, boolean paired, int sets, double near, double coarse, double tile) {
             this(box, paired, sets, near, coarse, tile, ExactSetShape.USUAL);
@@ -32,6 +33,14 @@ final class ExactRun {
         }
     }
 
+    interface Decide {
+        int UNKNOWN = 0;
+        int REFUSED = 1;
+        int FOUND = 2;
+
+        int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception;
+    }
+
     final ExactCase problem;
     final List<ExactLookAhead> ahead = new ArrayList<ExactLookAhead>();
     ExactRefine refine;
@@ -39,11 +48,15 @@ final class ExactRun {
     int threads = Integer.getInteger("pkc.proof.threads", 2);
     int rounds = Integer.getInteger("pkc.proof.rounds", 64);
     boolean prune = !"false".equals(System.getProperty("pkc.proof.prune"));
+    Decide decide;
     ProofSearch.Watch watch;
     Consumer<String> say;
     BooleanSupplier stopped;
     ProofSearch.Result last;
     ProofTrail trail;
+    private static final double WORTH_AGAIN = 0.7;
+    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
+    private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 3000);
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
@@ -55,7 +68,7 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.02,0.01,0.01,0.004,0.004"),
+        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.005,0.004,0.004"),
                 System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
     }
 
@@ -66,11 +79,13 @@ final class ExactRun {
         String[] wides = coarse.split(",");
         String[] tiles = tile.split(",");
         List<Pass> out = new ArrayList<Pass>();
+        String[] onces = System.getProperty("pkc.proof.once", "0").split(",");
         for (int i = 0; i < sets.length; i++) {
             boolean box = sets[i].startsWith("b");
             boolean paired = sets[i].startsWith("p");
             out.add(new Pass(box, paired, Integer.parseInt(box || paired ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i), shape(shapes[Math.min(i, shapes.length - 1)])));
         }
+        for (int i = 0; i < out.size(); i++) out.get(i).once = number(onces, i);
         return out;
     }
 
@@ -86,6 +101,7 @@ final class ExactRun {
     ExactReport run(long nanos) throws Exception {
         long deadline = System.nanoTime() + nanos;
         ExactReport report = new ExactReport();
+        report.unseen = problem.unseen();
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         if (FIELD && problem.map != null) {
@@ -95,8 +111,11 @@ final class ExactRun {
             tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
         }
         int turns = passes.size() + (refine == null ? 0 : rounds);
+        int before = Integer.MAX_VALUE;
+        int again = AGAIN;
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
+            if (pass.paired && trail != null && trail.size() > PAIRED_MOST && decide == null) break;
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
@@ -106,7 +125,10 @@ final class ExactRun {
             search.stop = stopped;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
-            search.through = i + 1 < turns || cell != null;
+            search.frame = problem.region;
+            search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
+            if (trail != null) trail.loose = search.once > 0.0;
+            search.through = i + 1 < turns || cell != null || decide != null;
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
             report.passes++;
@@ -129,8 +151,15 @@ final class ExactRun {
                 break;
             }
             if (!search.through) break;
+            if (search.once > 0.0) {
+                tell("ONCE repeated %d", r.repeated);
+                trail = ProofTrail.once(r.layers, problem.horizon);
+                r.layers.clear();
+                tell("KEPT %s", trail.kept);
+                continue;
+            }
             if (BACK) {
-                ExactBack back = new ExactBack(rules, problem.goal);
+                ExactBack back = new ExactBack(rules, problem.goal, threads);
                 long begin = System.nanoTime();
                 boolean any = pulled(back, r.layers, search.unsupported || search.leftRegion);
                 double seconds = (System.nanoTime() - begin) / 1e9;
@@ -148,8 +177,24 @@ final class ExactRun {
                 for (ProofSearch.Entry e : r.layers.get(t)) if (e.alive) alive.add(e);
                 watch.layer(t, alive);
             }
-            r.layers.clear();
             tell("KEPT %s", trail.kept);
+            if (decide != null && i + 1 == passes.size()) {
+                int verdict = decide.decide(trail, r.layers, deadline - System.nanoTime());
+                tell("DECIDED %d", verdict);
+                if (verdict == Decide.REFUSED) {
+                    report.open = null;
+                    if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
+                }
+                break;
+            }
+            r.layers.clear();
+            boolean shrunk = trail.size() < WORTH_AGAIN * before && i > 0;
+            before = trail.size();
+            if (again > 0 && shrunk && i < passes.size()) {
+                again--;
+                i--;
+                continue;
+            }
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;

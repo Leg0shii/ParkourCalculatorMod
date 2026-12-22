@@ -24,6 +24,8 @@ final class ProofRules {
     final FastPlayer constants;
     private final FastWorld[] timeline;
     private final FastWorld world;
+    final ExactWorldsModes modes;
+    int mode;
     ProofTiles tiles;
 
     ProofRules(FastWorld[] timeline, FastWorld world, double[] region) {
@@ -31,13 +33,18 @@ final class ProofRules {
     }
 
     ProofRules(FastWorld[] timeline, FastWorld world, double[] region, FastPlayer start) {
+        this(timeline, world, region, start, null);
+    }
+
+    ProofRules(FastWorld[] timeline, FastWorld world, double[] region, FastPlayer start, ExactWorldsModes modes) {
+        this.modes = modes;
         this.timeline = timeline;
         this.world = world;
         this.region = region.clone();
         this.constants = start.copy();
         int[] low = {floor(region[0]) - PAD, floor(region[1]) - PAD_Y, floor(region[2]) - PAD};
         int[] high = {floor(region[3]) + PAD, floor(region[4]) + PAD_Y, floor(region[5]) + PAD};
-        List<FastWorld> worlds = ProofRuleLines.distinct(timeline, world);
+        List<FastWorld> worlds = ExactWorlds.distinct(timeline, world, modes == null ? null : modes.others(), Integer.MAX_VALUE);
         ProofRuleLines[] lines = ProofRuleLines.build(worlds, low, high);
         this.linesX = lines[0];
         this.linesZ = lines[1];
@@ -100,7 +107,11 @@ final class ProofRules {
     }
 
     FastWorld worldAt(int tick) {
-        return timeline == null || timeline.length == 0 ? world : timeline[Math.min(tick, timeline.length - 1)];
+        return modes == null ? ExactWorlds.at(timeline, world, tick) : modes.at(mode, tick);
+    }
+
+    int gait(int gait, int tick) {
+        return modes == null ? gait : ExactWorldsModes.gait(gait, modes.closed(mode, tick));
     }
 
     void step(ProofNode node, Consumer<ProofNode> out) {
