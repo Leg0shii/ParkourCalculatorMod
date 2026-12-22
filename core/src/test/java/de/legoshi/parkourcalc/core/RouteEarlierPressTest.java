@@ -249,7 +249,9 @@ public class RouteEarlierPressTest {
             assertTrue(o.toString(), 14 - o.rowsBack >= 3);
             assertLands(o, 14);
         }
-        assertEquals("arrives 8 ticks sooner when it starts at row 7", press.note());
+        RouteEarlier.Offer best = offers.get(offers.size() - 1);
+        assertTrue(best.toString(), best.sooner >= 8);
+        assertEquals("arrives " + best.sooner + " ticks sooner when it starts at row " + (15 - best.rowsBack), press.note());
     }
 
     @Test

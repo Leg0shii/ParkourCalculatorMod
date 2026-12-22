@@ -16,6 +16,8 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
@@ -57,10 +59,12 @@ final class RouteEarlierPress {
             fresh.note = "no older rows";
             return;
         }
-        fresh.course = course(fresh, first);
-        if (fresh.course == null) {
-            fresh.note = "no fast simulation";
-            return;
+        fresh.region = around(goal.region(), first, routeRow);
+        for (int older = routeRow - first; older > 0; older = older / 2 < LEAST_ROWS ? 0 : older / 2) {
+            Checkpoint at = checkpointAt.apply(routeRow - older);
+            if (at != null) {
+                fresh.starts.put(routeRow - older, mc.runOnServerThread(() -> FastRoute.Start.read(simulator, at)));
+            }
         }
         fresh.thread.start();
     }
@@ -113,26 +117,17 @@ final class RouteEarlierPress {
                 && !row.isTeleportEnabled() && row.sameEffects(like) && row.getHotbarSlot() == like.getHotbarSlot();
     }
 
-    private Course course(Run of, int first) {
-        List<Checkpoint> places = new ArrayList<Checkpoint>();
-        for (int i = first; i <= of.routeRow; i += PLACE_STEP) {
-            Checkpoint at = checkpointAt.apply(i);
-            if (at != null) {
-                places.add(at);
-            } else if (i == first) {
-                return null;
-            }
-        }
-        int rows = of.rows.size() - first;
-        FastRoute fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, places.get(0), around(of.goal.region(), places), of.patches, first, rows));
-        return fast == null ? null : new Course(fast, first, of.rows.subList(first, of.rows.size()));
-    }
-
-    private AABB around(AABB goal, List<Checkpoint> places) {
+    private AABB around(AABB goal, int first, int last) {
         double x0 = goal.min.x, y0 = goal.min.y, z0 = goal.min.z, x1 = goal.max.x, y1 = goal.max.y, z1 = goal.max.z;
-        for (Checkpoint at : places) {
-            simulator.restoreCheckpoint(at);
-            Vec3dCore p = simulator.getCurrentPosition();
+        for (int i = first; i <= last; i += PLACE_STEP) {
+            Checkpoint at = checkpointAt.apply(i);
+            if (at == null) {
+                continue;
+            }
+            Vec3dCore p = mc.runOnServerThread(() -> {
+                simulator.restoreCheckpoint(at);
+                return simulator.getCurrentPosition();
+            });
             x0 = Math.min(x0, p.x);
             y0 = Math.min(y0, p.y);
             z0 = Math.min(z0, p.z);
@@ -173,7 +168,8 @@ final class RouteEarlierPress {
         final int threads;
         final Consumer<RouteEarlier.Offer> onOffer;
         final Thread thread;
-        volatile Course course;
+        final Map<Integer, FastRoute.Start> starts = new TreeMap<Integer, FastRoute.Start>();
+        AABB region;
         volatile Found found;
         volatile boolean stopped;
         volatile String note = "";
@@ -193,18 +189,30 @@ final class RouteEarlierPress {
 
         private void search() {
             try {
-                while (course != null && !stopped) {
+                for (Map.Entry<Integer, FastRoute.Start> at : starts.entrySet()) {
+                    Course course = stopped ? null : course(at.getKey(), at.getValue());
+                    if (course == null) {
+                        note = sooner > 0 || stopped ? note : "no fast simulation";
+                        return;
+                    }
                     RouteEarlier search = prepared(course);
                     search.search();
                     if (sooner == 0) {
                         note = search.brief();
                     }
-                    int fewer = (routeRow - course.first) / 2;
-                    course = search.covers() || fewer < LEAST_ROWS ? null : course(this, routeRow - fewer);
+                    if (search.covers()) {
+                        return;
+                    }
                 }
             } catch (RuntimeException | Error e) {
                 note = sooner > 0 ? note : "failed: " + e;
             }
+        }
+
+        private Course course(int first, FastRoute.Start start) {
+            int count = rows.size() - first;
+            FastRoute fast = mc.runOnServerThread(() -> FastRoute.build(mc, start, region, patches, first, count));
+            return fast == null ? null : new Course(fast, first, rows.subList(first, rows.size()));
         }
 
         private RouteEarlier prepared(Course course) {
