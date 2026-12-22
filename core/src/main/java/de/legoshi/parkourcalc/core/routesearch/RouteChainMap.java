@@ -376,7 +376,7 @@ final class RouteChainMap {
         if (node == start) {
             if (map.start >= 0) {
                 reach.leave(map.start, 0, map.origin(), LONGEST);
-                seen.at(on(map.start, map.origin.posX, map.origin.posZ).id, 0);
+                seen.stand(on(map.start, map.origin.posX, map.origin.posZ), 0);
             } else {
                 reach.start(LONGEST);
             }
@@ -421,8 +421,18 @@ final class RouteChainMap {
     private final class Seen implements PlanReach.Landings {
         final Map<Long, int[]> ticks = new HashMap<Long, int[]>();
         final Map<Node, Double> bounces = new HashMap<Node, Double>();
+        final int[] stood = new int[nodes.size()];
         int from;
         long work;
+
+        private Seen() {
+            Arrays.fill(stood, Integer.MAX_VALUE);
+        }
+
+        private void stand(Node node, int tick) {
+            at(node.id, tick);
+            stood[node.id] = Math.min(stood[node.id], tick);
+        }
 
         private void at(long key, int tick) {
             int[] known = ticks.computeIfAbsent(key, k -> new int[]{Integer.MAX_VALUE});
@@ -433,7 +443,7 @@ final class RouteChainMap {
         public boolean wants(int contact, int tick) {
             if (contact >= 0) {
                 for (Node node : stands.get(contact)) {
-                    if (sooner(node.id, tick)) {
+                    if (stood[node.id] > tick) {
                         return true;
                     }
                 }
@@ -466,12 +476,11 @@ final class RouteChainMap {
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
             for (Node node : stands.get(surface)) {
-                int[] known = ticks.get((long) node.id);
                 if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER && meets(cells, node.cells)) {
                     bounces.put(node, bounce);
                 }
-                if ((known == null || known[0] > tick) && meets(cells, node.cells)) {
-                    at(node.id, tick);
+                if (stood[node.id] > tick && meets(cells, node.cells)) {
+                    stand(node, tick);
                 }
             }
         }
