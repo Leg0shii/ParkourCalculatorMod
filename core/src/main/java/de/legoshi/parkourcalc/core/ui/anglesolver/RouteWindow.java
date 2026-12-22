@@ -83,7 +83,8 @@ public final class RouteWindow implements RenderInterface {
     private static final String IMPROVE_TIP = "Looks for a path with fewer ticks and uses your rows as the guide."
             + " Your rows stay until a shorter path is found.";
     private static final String RECALCULATE_TIP = "Ignores the rows between Start and End and searches the way from Start anew."
-            + " If your rows already reach the End, only a path that is not longer replaces them.";
+            + " If your rows already reach the End, only a path that is not longer replaces them."
+            + " Takes longer than Improve on hard stretches.";
     private static final String BOTH_TIP = " Constraints on the ticks between Start and End are removed once a path is put in."
             + " Ctrl+Z brings your rows back.";
     private static final String STOP_TIP = "Stop the search and keep the shortest path found so far.";
