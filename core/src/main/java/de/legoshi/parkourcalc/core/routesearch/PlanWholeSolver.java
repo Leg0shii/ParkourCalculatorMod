@@ -1029,6 +1029,13 @@ final class PlanWholeSolver {
                 tighten(c);
             }
         }
+        reach.brief = true;
+        boolean goes = forces();
+        reach.brief = false;
+        return goes && forces();
+    }
+
+    private boolean forces() {
         boolean[] stale = {true, true};
         for (int round = 0; round < FORCINGS; round++) {
             for (int axis = 0; axis < 2; axis++) {

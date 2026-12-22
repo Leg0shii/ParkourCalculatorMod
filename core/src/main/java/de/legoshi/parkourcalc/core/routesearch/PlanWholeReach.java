@@ -10,6 +10,8 @@ final class PlanWholeReach {
     private static final double FAR = 1.0e4;
     private static final double ROOM = 1.0e-7;
     private static final double TOUCHING = 1.0e-9;
+    private static final int INPUTS = 12;
+    private static final int RANGES = 6;
 
     final double[][] low;
     final double[][] high;
@@ -28,6 +30,13 @@ final class PlanWholeReach {
     private double[] to = new double[2 * CORNERS];
     private int size;
     boolean onwards;
+    boolean brief;
+    private final double[][] inputs;
+    private final double[] input = new double[INPUTS];
+    private final double[][] over;
+    private final double[][] under;
+    private final double[][] before;
+    private final int[] known = new int[2];
     private final int[] passed = new int[2];
 
     PlanWholeReach(int ticks) {
@@ -43,6 +52,52 @@ final class PlanWholeReach {
         left = new int[2][ticks + 1];
         above = new double[2][ticks + 1];
         below = new double[2][ticks + 1];
+        inputs = new double[2][INPUTS * (ticks + 1)];
+        over = new double[2][ticks + 1];
+        under = new double[2][ticks + 1];
+        before = new double[2][RANGES * (ticks + 1)];
+    }
+
+    private int resume(PlanWholeChain chain, int axis, double slack) {
+        int out = 0;
+        double[] was = inputs[axis];
+        double[] free = axis == 0 ? chain.freeX : chain.freeZ;
+        for (int t = 1; t <= chain.n; t++) {
+            int j = t - 1;
+            input[0] = axis == 0 ? chain.carryX[j] : chain.carryZ[j];
+            input[1] = axis == 0 ? chain.pushX[j] : chain.pushZ[j];
+            input[2] = axis == 0 ? chain.keepX[j] : chain.keepZ[j];
+            input[3] = free[t];
+            input[4] = free[j];
+            input[5] = chain.radius[j];
+            input[6] = chain.aimLeast[j];
+            input[7] = input[6] == 0.0 ? 0.0 : chain.aimX[j];
+            input[8] = input[6] == 0.0 ? 0.0 : chain.aimZ[j];
+            input[9] = chain.slides[j] ? 1.0 : 0.0;
+            input[10] = low[axis][t] - slack;
+            input[11] = high[axis][t] + slack;
+            boolean same = out == j && t <= known[axis];
+            for (int k = 0; same && k < INPUTS; k++) {
+                same = was[INPUTS * t + k] == input[k];
+            }
+            out = same ? t : out;
+            if (!same) {
+                System.arraycopy(input, 0, was, INPUTS * t, INPUTS);
+            }
+        }
+        known[axis] = out;
+        return out;
+    }
+
+    private void ranges(int axis, int until) {
+        double[] of = before[axis];
+        for (int t = 1; t <= until; t++) {
+            int k = RANGES * t;
+            least[axis][t] = of[brief ? k + 4 : k];
+            most[axis][t] = of[brief ? k + 5 : k + 1];
+            slowest[axis][t] = of[k + 2];
+            fastest[axis][t] = of[k + 3];
+        }
     }
 
     boolean shut(int axis, int ticks) {
@@ -142,7 +197,13 @@ final class PlanWholeReach {
         from[1] = 0.0;
         least[axis][0] = free[0];
         most[axis][0] = free[0];
-        for (int t = 1; t <= n; t++) {
+        int same = resume(chain, axis, slack);
+        passed[axis] = same;
+        if (same > 0) {
+            size = sizes[axis][same];
+            System.arraycopy(ahead[axis][same], 0, from, 0, 2 * size);
+        }
+        for (int t = same + 1; t <= n; t++) {
             int j = t - 1;
             for (int i = 0; i < size; i++) {
                 double v = carry[j] * from[2 * i + 1];
@@ -153,29 +214,42 @@ final class PlanWholeReach {
             thrust(chain, axis, j, slack);
             shift(push[j] * 0.5 * (far[0] + far[1]));
             spread(wide + push[j] * 0.5 * (far[1] - far[0]));
-            above[axis][t] = 0.0;
-            below[axis][t] = 0.0;
+            over[axis][t] = 0.0;
+            under[axis][t] = 0.0;
             if (chain.slides[j] && keep[j] != 0.0) {
                 double step = free[t] - free[j];
                 slow(axis, t, -PlanWholeChain.SLIDE - step, PlanWholeChain.SLIDE - step);
             }
             range(axis, t, free[t]);
             speeds(axis, t, free[t] - free[j]);
+            int k = RANGES * t;
+            before[axis][k] = least[axis][t];
+            before[axis][k + 1] = most[axis][t];
+            before[axis][k + 2] = slowest[axis][t];
+            before[axis][k + 3] = fastest[axis][t];
             clip(1.0, 0.0, high[axis][t] + slack - free[t]);
             clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
-            passed[axis] = size == 0 ? j : t;
             if (size == 0) {
+                ranges(axis, t);
                 return false;
             }
+            passed[axis] = t;
+            known[axis] = t;
+            range(axis, t, free[t]);
+            before[axis][k + 4] = least[axis][t];
+            before[axis][k + 5] = most[axis][t];
             if (ahead[axis][t].length < 2 * size) {
                 ahead[axis][t] = new double[4 * size];
             }
             System.arraycopy(from, 0, ahead[axis][t], 0, 2 * size);
             sizes[axis][t] = size;
         }
-        if (onwards) {
+        ranges(axis, n);
+        if (onwards || brief) {
             return true;
         }
+        System.arraycopy(over[axis], 1, above[axis], 1, n);
+        System.arraycopy(under[axis], 1, below[axis], 1, n);
         range(axis, n, free[n]);
         for (int t = n; t > 1; t--) {
             int j = t - 1;
@@ -237,8 +311,8 @@ final class PlanWholeReach {
             a = Math.min(a, from[2 * i + 1]);
             b = Math.max(b, from[2 * i + 1]);
         }
-        above[axis][t] = Math.max(0.0, b - high);
-        below[axis][t] = Math.max(0.0, low - a);
+        over[axis][t] = Math.max(0.0, b - high);
+        under[axis][t] = Math.max(0.0, low - a);
         if (b <= high && a >= low) {
             return;
         }
@@ -329,7 +403,7 @@ final class PlanWholeReach {
     private void speeds(int axis, int t, double drift) {
         double a = Double.MAX_VALUE;
         double b = -Double.MAX_VALUE;
-        for (int i = 0; onwards && i < size; i++) {
+        for (int i = 0; i < size; i++) {
             a = Math.min(a, from[2 * i + 1]);
             b = Math.max(b, from[2 * i + 1]);
         }
