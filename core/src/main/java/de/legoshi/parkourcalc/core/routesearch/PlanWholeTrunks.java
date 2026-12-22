@@ -8,11 +8,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -35,15 +35,16 @@ final class PlanWholeTrunks {
     private final PlanWholeSolver solver;
     private final double possible;
     private final BooleanSupplier stopped;
-    private final Map<List<Object>, Boolean> refused = new HashMap<List<Object>, Boolean>();
-    private final Map<List<Object>, Integer> stays = new HashMap<List<Object>, Integer>();
-    private final Map<List<Object>, PlanWholeSolver.Hint> hints = new HashMap<List<Object>, PlanWholeSolver.Hint>();
-    private final Set<List<Object>> doubtful = new HashSet<List<Object>>();
+    private Map<List<Object>, Boolean> refused = new ConcurrentHashMap<List<Object>, Boolean>();
+    private Map<List<Object>, Integer> stays = new ConcurrentHashMap<List<Object>, Integer>();
+    private Map<List<Object>, PlanWholeSolver.Hint> hints = new ConcurrentHashMap<List<Object>, PlanWholeSolver.Hint>();
+    private Set<List<Object>> doubtful = ConcurrentHashMap.newKeySet();
     private int[] like;
     int[] faces;
     private int start;
     private PlanWholeTails tails;
     private FastPlayer from;
+    private List<PlanCandidate> stem = Collections.emptyList();
     private boolean grabs;
     private final Deque<Visit> open = new ArrayDeque<Visit>();
     private final Map<List<Object>, List<PlanCells>> barren = new HashMap<List<Object>, List<PlanCells>>();
@@ -65,6 +66,23 @@ final class PlanWholeTrunks {
         out.start = PlanMap.NONE;
         out.tails = tails;
         out.from = from;
+        return out;
+    }
+
+    PlanWholeTrunks after(List<PlanCandidate> stem) {
+        PlanWholeTrunks out = later(null, null);
+        out.stem = stem;
+        return out;
+    }
+
+    PlanWholeTrunks beside(PlanWholeSolver solver, BooleanSupplier stopped) {
+        PlanWholeTrunks out = new PlanWholeTrunks(solver, possible, stopped);
+        out.like = like;
+        out.start = start;
+        out.refused = refused;
+        out.stays = stays;
+        out.hints = hints;
+        out.doubtful = doubtful;
         return out;
     }
 
@@ -190,7 +208,7 @@ final class PlanWholeTrunks {
                 return true;
             }
         }
-        if (leg.climb != null || leg.grab.touch - leg.grab.enter < 2) {
+        if (leg.climb != null || leg.grab == null || leg.grab.touch - leg.grab.enter < 2) {
             return false;
         }
         List<Object> trunk = plain(path.subList(0, path.size() - 1));
@@ -264,13 +282,18 @@ final class PlanWholeTrunks {
         List<Object> all = PlanDeadEnds.whole(path);
         PlanWholeSolver.Hint own = hints.get(all);
         PlanWholeSolver.Hint near = own != null ? own : hints.get(PlanDeadEnds.whole(path.subList(0, path.size() - 1)));
-        List<PlanCandidate> alone = Collections.singletonList(way);
+        List<PlanCandidate> alone = new ArrayList<PlanCandidate>(stem);
+        int before = 0;
+        for (PlanCandidate piece : stem) {
+            before += piece.ticks;
+        }
+        alone.add(way);
         if (!solver.begin(alone)) {
             return false;
         }
-        boolean out = near != null && solver.fits(until, possible, near);
+        boolean out = near != null && solver.fits(before + until, possible, near);
         if (!out) {
-            out = (near == null || solver.begin(alone)) && solver.relaxTo(until, possible) <= possible;
+            out = (near == null || solver.begin(alone)) && solver.relaxTo(before + until, possible) <= possible;
         }
         if (out) {
             hints.put(all, solver.hint());
