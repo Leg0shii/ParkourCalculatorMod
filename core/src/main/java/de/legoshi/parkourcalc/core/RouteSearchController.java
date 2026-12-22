@@ -108,7 +108,7 @@ public final class RouteSearchController {
     private static final long TAIL_POLL_MILLIS = 10L;
     private static final long TAIL_QUIET_PER_STATE = Long.getLong("pkc.route.tailQuiet", 2_000L);
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
-    private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 0);
+    private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 8);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
     private static final long PLAN_WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
@@ -1730,7 +1730,7 @@ public final class RouteSearchController {
         c.maxWork = PLAN_WORK;
         c.crewWork = PLAN_CREW_WORK;
         c.waterWork = PLAN_WATER_WORK;
-        c.threads = PLAN_THREADS > 0 ? PLAN_THREADS : workerCount();
+        c.threads = PLAN_THREADS > 0 ? Math.min(PLAN_THREADS, workerCount()) : workerCount();
         c.cancelled = () -> {
             int best = feed.ticks() - leadTicks(run);
             if (best > 0 && best < known[0]) {

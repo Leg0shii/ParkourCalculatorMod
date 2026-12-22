@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 
 final class RouteCrew {
 
-    private static final boolean RANKS = !"false".equals(System.getProperty("pkc.route.ranks"));
+    private static final boolean RANKS = Boolean.getBoolean("pkc.route.ranks");
     private static final int FIRST = Thread.NORM_PRIORITY;
     private static final int SECOND = Integer.getInteger("pkc.route.secondRank", 3);
     private static final int REST = Integer.getInteger("pkc.route.restRank", 1);
@@ -24,9 +24,15 @@ final class RouteCrew {
     private final ThreadGroup second;
     private final ThreadGroup rest;
     private final Map<String, Lane> lanes = new LinkedHashMap<String, Lane>();
+    private final boolean ranks;
     private boolean yielding;
 
     RouteCrew() {
+        this(RANKS);
+    }
+
+    RouteCrew(boolean ranks) {
+        this.ranks = ranks;
         ThreadGroup home = Thread.currentThread().getThreadGroup();
         second = group(home, "pkc-route-second");
         rest = group(home, "pkc-route-rest");
@@ -79,7 +85,7 @@ final class RouteCrew {
     }
 
     synchronized void yieldToLead() {
-        if (yielding || !RANKS) return;
+        if (yielding || !ranks) return;
         yielding = true;
         second.setMaxPriority(SECOND);
         rest.setMaxPriority(REST);

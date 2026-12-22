@@ -31,12 +31,12 @@ public class RouteCrewTest {
         for (Thread t : started) {
             t.join(PATIENCE_MILLIS);
         }
-        new RouteCrew();
+        new RouteCrew(true);
     }
 
     @Test
     public void everyRankStartsAtNormalPriorityInItsOwnGroup() {
-        RouteCrew crew = new RouteCrew();
+        RouteCrew crew = new RouteCrew(true);
         Thread lead = crew.thread(Rank.LEAD, "lead", () -> { });
         Thread second = crew.thread(Rank.SECOND, "second", () -> { });
         Thread rest = crew.thread(Rank.REST, "rest", () -> { });
@@ -51,7 +51,7 @@ public class RouteCrewTest {
 
     @Test
     public void yieldToLeadLowersRunningThreadsButNotTheLead() throws Exception {
-        RouteCrew crew = new RouteCrew();
+        RouteCrew crew = new RouteCrew(true);
         Thread lead = running(crew, Rank.LEAD, "lead");
         Thread second = running(crew, Rank.SECOND, "second");
         Thread rest = running(crew, Rank.REST, "rest");
@@ -67,7 +67,7 @@ public class RouteCrewTest {
 
     @Test
     public void yieldToLeadLowersLaterThreadsAndTheirChildrenButNotTheLead() throws Exception {
-        RouteCrew crew = new RouteCrew();
+        RouteCrew crew = new RouteCrew(true);
         crew.yieldToLead();
         assertPriorities(Thread.NORM_PRIORITY, running(crew, Rank.LEAD, "lead"));
         assertPriorities(SECOND_YIELDED, running(crew, Rank.SECOND, "second"));
@@ -78,10 +78,10 @@ public class RouteCrewTest {
 
     @Test
     public void aNewCrewRestoresThePriorities() throws Exception {
-        RouteCrew old = new RouteCrew();
+        RouteCrew old = new RouteCrew(true);
         old.yieldToLead();
         ThreadGroup group = old.thread(Rank.REST, "old", () -> { }).getThreadGroup();
-        RouteCrew crew = new RouteCrew();
+        RouteCrew crew = new RouteCrew(true);
         Thread second = running(crew, Rank.SECOND, "second");
         Thread rest = running(crew, Rank.REST, "rest");
         assertSame(group, rest.getThreadGroup());
@@ -93,7 +93,7 @@ public class RouteCrewTest {
 
     @Test
     public void makeRunsInTheRankAndPassesTheResultOn() {
-        RouteCrew crew = new RouteCrew();
+        RouteCrew crew = new RouteCrew(true);
         ThreadGroup rest = crew.thread(Rank.REST, "rest", () -> { }).getThreadGroup();
         assertSame(rest, crew.make(Rank.REST, () -> Thread.currentThread().getThreadGroup()));
         assertNotSame(Thread.currentThread(), crew.make(Rank.LEAD, Thread::currentThread));
@@ -103,7 +103,7 @@ public class RouteCrewTest {
     public void makePassesExceptionsOn() {
         IllegalStateException thrown = new IllegalStateException("no lander");
         try {
-            new RouteCrew().make(Rank.REST, () -> {
+            new RouteCrew(true).make(Rank.REST, () -> {
                 throw thrown;
             });
             fail("no exception");
@@ -115,14 +115,14 @@ public class RouteCrewTest {
     @Test
     public void makeKeepsTheInterruptOfItsCaller() {
         Thread.currentThread().interrupt();
-        String made = new RouteCrew().make(Rank.SECOND, () -> "made");
+        String made = new RouteCrew(true).make(Rank.SECOND, () -> "made");
         assertTrue(Thread.interrupted());
         assertEquals("made", made);
     }
 
     @Test
     public void theLedgerAddsThreadSecondsPerLane() {
-        RouteCrew crew = new RouteCrew();
+        RouteCrew crew = new RouteCrew(true);
         assertEquals("", crew.ledger());
         crew.enter("wave");
         assertEquals("wave 0.0+", crew.ledger());
