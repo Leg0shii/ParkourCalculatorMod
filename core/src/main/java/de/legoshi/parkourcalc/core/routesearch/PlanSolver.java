@@ -92,6 +92,7 @@ final class PlanSolver {
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds repeated = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds passed = new PlanOdds();
+    private final PlanOdds second = new PlanOdds(0.2, 0.25, 0.3);
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
@@ -163,6 +164,11 @@ final class PlanSolver {
             }
             if (c.start != null && c.miss >= SCREEN && c.miss < AGAIN) {
                 better(c, steeredFreely(c));
+            }
+            if (c.start != null && c.miss >= SCREEN && c.miss < HOPELESS && second.worth(c.miss)) {
+                double before = c.miss;
+                better(c, descent.relaxQuickly(c.plan, c.start, c.trail));
+                second.tell(before, saved(before, c.miss));
             }
             if (c.miss > UNSURE && c.miss < SCREEN) {
                 c.rough = c.grab == null || c.ticks > CHASED_AT_ONCE;
