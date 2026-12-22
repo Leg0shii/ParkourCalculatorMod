@@ -6,11 +6,14 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 final class PlanWholeMap {
 
     final PlanMap map;
     final PlanForward forward;
+    PlanWholeTrunks trunks;
+    Function<PlanDraft, PlanCandidate> whole;
     private final BooleanSupplier stopped;
 
     PlanWholeMap(PlanMap map, PlanForward forward, BooleanSupplier stopped) {
@@ -45,6 +48,8 @@ final class PlanWholeMap {
         PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
                 known, grab -> from.ladders[grab.ladder].wet() || again(from, grab), mostPlans, mostWork, stopped);
         out.guide = guide;
+        out.trunks = from.held == null ? trunks : null;
+        out.whole = whole;
         out.grow();
         return out;
     }

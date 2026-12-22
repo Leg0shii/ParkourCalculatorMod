@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 final class PlanWholeTrunks {
 
@@ -19,15 +20,20 @@ final class PlanWholeTrunks {
     }
 
     boolean refuses(PlanCandidate way) {
-        PlanReach.Leg leg = way.path.get(way.path.size() - 1).leg;
-        if (way.grab == null || way.held != null || way.ticks - leg.grab.enter < 2) {
+        return way.held == null && way.grab != null && refuses(way.path, () -> way);
+    }
+
+    boolean refuses(List<PlanTree.Landing> path, Supplier<PlanCandidate> way) {
+        PlanReach.Leg leg = path.get(path.size() - 1).leg;
+        if (leg.grab.touch - leg.grab.enter < 2) {
             return false;
         }
-        List<Object> trunk = new ArrayList<Object>(PlanDeadEnds.whole(way.path.subList(0, way.path.size() - 1)));
+        List<Object> trunk = new ArrayList<Object>(PlanDeadEnds.whole(path.subList(0, path.size() - 1)));
         trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, leg.grab.ladder, leg.grab.enter));
         Boolean known = refused.get(trunk);
         if (known == null) {
-            known = !solver.begin(Collections.singletonList(way)) || solver.relaxTo(leg.grab.enter, possible) > possible;
+            PlanCandidate first = way.get();
+            known = first == null || !solver.begin(Collections.singletonList(first)) || solver.relaxTo(leg.grab.enter, possible) > possible;
             refused.put(trunk, known);
         }
         return known;

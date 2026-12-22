@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 final class PlanTree implements PlanReach.Landings {
@@ -43,6 +44,8 @@ final class PlanTree implements PlanReach.Landings {
     PlanOrders.Guide guide;
     BitSet[] leaves;
     PlanAlive alive;
+    PlanWholeTrunks trunks;
+    Function<PlanDraft, PlanCandidate> whole;
     int mostRepeats = Integer.MAX_VALUE;
     private final PlanMap map;
     private final PlanCells[][] remaining;
@@ -218,6 +221,8 @@ final class PlanTree implements PlanReach.Landings {
         int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
         path.add(new Landing(leg.into(climb), PlanMap.NONE, climb.touch, cells, 0.0));
         if (deadEnds.covers(path, before, climb.touch)) {
+            refused++;
+        } else if (trunks != null && trunks.refuses(path, () -> whole.apply(new PlanDraft(map, path, climb.touch, cells)))) {
             refused++;
         } else if (grabbed.add(PlanDeadEnds.whole(path))) {
             PlanDraft draft = new PlanDraft(map, path, climb.touch, cells);

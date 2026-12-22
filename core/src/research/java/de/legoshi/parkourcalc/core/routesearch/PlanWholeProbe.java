@@ -186,6 +186,11 @@ public final class PlanWholeProbe {
         int from = Integer.getInteger("pkc.whole.order", 0);
         long listed = 0L;
         PlanWholeTrunks trunks = new PlanWholeTrunks(solver, 1.0e-3);
+        whole.trunks = trunks;
+        whole.whole = d -> {
+            WindowPlan plan = PlanCandidate.plan(d, map, scene);
+            return plan == null ? null : new PlanCandidate(plan, d, map);
+        };
         java.util.Map<Object, Double> alone = new java.util.HashMap<Object, Double>();
         for (int ticks = from; ticks <= n; ticks++) {
             long start = System.nanoTime();
