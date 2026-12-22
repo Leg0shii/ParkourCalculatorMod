@@ -109,6 +109,7 @@ final class ExactLearn {
             this.speed = speed;
             place = new double[] {Math.max(tile.x0 - INSIDE, step.place[0]), Math.min(tile.x1 + INSIDE, step.place[1]), Math.max(tile.z0 - INSIDE, step.place[2]), Math.min(tile.z1 + INSIDE, step.place[3])};
             after = step.after.clone();
+            if (SEEKS) for (int i = 0; i < 4; i++) after[i] += i % 2 == 0 ? LINE : -LINE;
             if (goal != null) for (int axis = 0; axis < 2; axis++) ExactLandStep.cut(after, axis, goal[2 * axis], goal[2 * axis + 1]);
         }
 

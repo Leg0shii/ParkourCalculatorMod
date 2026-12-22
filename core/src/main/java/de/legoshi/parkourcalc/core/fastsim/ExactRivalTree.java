@@ -112,14 +112,41 @@ final class ExactRivalTree {
     private long questionNanos;
     boolean probing;
     boolean leaping = true;
-    private static final boolean SHAVES = !"false".equals(System.getProperty("pkc.rival.shaves"));
+    private static final boolean SHAVES = Boolean.getBoolean("pkc.rival.shaves");
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int SORTS = 8;
+    private static final int BROAD = Integer.getInteger("pkc.rival.broad", 900);
+    private static final double DUG = Double.parseDouble(System.getProperty("pkc.rival.dug", "1"));
     private static final int KINDS = 17;
     private static final int TICKS = 512;
     private final double[][] act = new double[TICKS][KINDS + 1];
     private double actStep = 1;
+
+    private synchronized void dug(List<ExactRivalCut> asked) {
+        for (ExactRivalCut cut : asked) {
+            if (cut.tick < 0 || cut.tick >= TICKS) continue;
+            act[cut.tick][KINDS] += DUG * actStep / asked.size();
+            act[cut.tick][cut.what] += DUG * actStep / asked.size();
+        }
+    }
+
+    private synchronized String busiest() {
+        StringBuilder out = new StringBuilder();
+        double[][] left = new double[TICKS][];
+        for (int t = 0; t < TICKS; t++) left[t] = act[t].clone();
+        for (int i = 0; i < 12; i++) {
+            int tick = 0;
+            int kind = 0;
+            for (int t = 0; t < TICKS; t++) for (int k = 0; k < KINDS; k++) if (left[t][k] > left[tick][kind]) {
+                tick = t;
+                kind = k;
+            }
+            out.append(String.format(Locale.ROOT, " t%d/%d:%.2f", tick, kind, left[tick][kind] / actStep));
+            left[tick][kind] = 0;
+        }
+        return out.toString();
+    }
 
     private synchronized double[][] lively() {
         double[] most = new double[2];
@@ -289,6 +316,7 @@ final class ExactRivalTree {
     private ExactRivalField cases(ExactRivalField f, int threads) throws InterruptedException {
         long end = begin + (long) ((probing ? 1.0 : PROBE) * (deadline - begin));
         boolean pure = holds(f);
+        if (joined(f).openEdges() > BROAD) return f;
         for (int round = 0; round < 4 && f.openEdges() > 0; round++) {
             final ExactRivalField now = f;
             final int level = ExactRivalJoin.LEVELS - 1;
@@ -1146,6 +1174,7 @@ final class ExactRivalTree {
         for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
         ArrayDeque<Leaf> stack = new ArrayDeque<Leaf>();
         double nearest = Double.POSITIVE_INFINITY;
+        List<ExactRivalCut> asked = new ArrayList<ExactRivalCut>();
         stack.add(new Leaf(one, new Step(null, null, true)));
         for (int count = 0; count < DIG && !stack.isEmpty() && !over(); count++) {
             Leaf own = stack.pollLast();
@@ -1174,12 +1203,15 @@ final class ExactRivalTree {
                 if (more == null) continue;
             }
             if (count == 0) forced.addAll(more);
+            asked.add(more.get(0));
             for (ExactRivalCut cut : more) stack.add(new Leaf(own.field.with(Collections.singletonList(cut)), new Step(own.step, cut, true)));
         }
-        if (dug++ % 40 == 0) tell("DUG depth %d left %d best %.7f forced %d sorted %s first %s", leaf.step.depth, stack.size(), nearest, forced.size(), !pure, one.openEdges());
+        if (dug++ % 40 == 0) tell("BUSY%s", busiest());
+        if (dug % 40 == 1) tell("DUG depth %d left %d best %.7f forced %d sorted %s first %s", leaf.step.depth, stack.size(), nearest, forced.size(), !pure, one.openEdges());
         if (!stack.isEmpty()) synchronized (this) {
             unsure++;
         }
+        else if (LIVELY + SHARP > 0) dug(asked);
         return NONE;
     }
 
