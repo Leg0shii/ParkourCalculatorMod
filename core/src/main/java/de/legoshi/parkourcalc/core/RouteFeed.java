@@ -94,6 +94,8 @@ final class RouteFeed {
     private boolean cut;
     private boolean overdue;
     private int calming;
+    private WaveRoute calmed;
+    private List<InputRow> calmedRows;
     private Thread worker;
     private Candidate pending;
     private List<InputRow> kept;
@@ -529,7 +531,10 @@ final class RouteFeed {
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
             if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
             w.onCalmed = () -> early[0] |= offered(w, rows, from);
+            if (next == FULL && calmedRows == rows) w.continues(calmed);
             w.calm(rows, next < FULL);
+            calmed = next == FULL ? null : w;
+            calmedRows = rows;
             choices.addAll(sized(w, rows));
             if (choices.isEmpty() && next > FIRST) {
                 List<InputRow> tidy = w.tidy(rows);

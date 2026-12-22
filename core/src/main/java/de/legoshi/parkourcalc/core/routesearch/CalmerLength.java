@@ -30,6 +30,7 @@ public final class CalmerLength {
     static final class Config {
         int threads = 1;
         long nanos = Long.getLong("pkc.route.calmerLengthMs", 4000L) * 1_000_000L;
+        long steadyNanos = RouteSiblings.STEADY_NANOS;
         BooleanSupplier cancelled = () -> false;
     }
 
@@ -40,6 +41,8 @@ public final class CalmerLength {
     private static final double WORTH_A_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShare", "0.75"));
     private static final double SMALLER_TURN = 6.0;
     private static final double SAME_SUM = 1.05;
+    private static final double CLEARLY_SMALLER = 0.75;
+    private static final double NEAR_SUM = 1.2;
     private static final double FIRST_SHARE = 0.7;
     private static final double EDGE = 0.01;
     private static final double HELPED = 5.0;
@@ -74,7 +77,7 @@ public final class CalmerLength {
         if (turns[2] > MOST_TURN + EDGE || turns[3] >= shortest[3]) {
             return false;
         }
-        return turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= SAME_SUM * shortest[1]
+        return turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= (turns[2] <= CLEARLY_SMALLER * shortest[2] ? NEAR_SUM : SAME_SUM) * shortest[1]
                 || turns[1] <= WORTH_A_TICK * shortest[1];
     }
 
@@ -119,6 +122,7 @@ public final class CalmerLength {
             c.threads = config.threads;
             c.nanos = ticks < most ? (long) (FIRST_SHARE * (end - now)) : end - now;
             c.cancelled = config.cancelled;
+            c.steadyNanos = config.steadyNanos;
             RouteSiblings siblings = new RouteSiblings(world, worlds, origin, goal, solver, c);
             List<PlanSearch.Given> from = new ArrayList<PlanSearch.Given>();
             for (PlanSearch.Given route : routes) {
