@@ -7,12 +7,12 @@ import java.util.Map;
 final class ExactBackPull {
 
     static final int ANGLES = ProofSet.ANGLES;
-    static final int HALF = ProofSet.HALF;
+    static final int HALF = ExactSetShape.USUAL.half;
     static final int QUARTER = ANGLES / 4;
     static final int COUNT = ProofSet.COUNT;
     static final int WIDTH = ProofSet.WIDTH;
     static final int SPEED = ProofSet.SPEED;
-    static final int ZERO = ProofSet.ZERO;
+    static final int ZERO = ExactSetShape.USUAL.zero;
     static final int SIZE = ANGLES * WIDTH;
     static final double STOPPED = 0.005D;
     static final double CLAMP = 0.1499;
@@ -45,7 +45,7 @@ final class ExactBackPull {
                     from[k] = -1;
                     share[k] = LEADS[0] - lead;
                 } else {
-                    from[k] = ProofSet.below(lead);
+                    from[k] = ExactSetShape.USUAL.below(lead);
                     share[k] = (lead - LEADS[from[k]]) / (LEADS[from[k] + 1] - LEADS[from[k]]);
                     if (share[k] < 1.0e-12) share[k] = 0.0;
                 }
@@ -89,7 +89,8 @@ final class ExactBackPull {
         return (axis == 0 ? 0 : QUARTER) + (sign >= 0 ? 0 : HALF);
     }
 
-    static double[] read(ProofSet set) {
+    static double[] read(ProofSet from) {
+        ProofSet set = from.in(ExactSetShape.USUAL);
         double[] out = new double[SIZE];
         for (int p = 0; p < ANGLES; p++) {
             int row = p * WIDTH;
@@ -103,7 +104,7 @@ final class ExactBackPull {
         int row = p * WIDTH;
         if (lead >= LEADS[COUNT - 1]) return h[row + COUNT - 1] + (lead - LEADS[COUNT - 1]) * h[row + SPEED];
         if (lead <= LEADS[0]) return h[row] + (LEADS[0] - lead) * h[(p + HALF) % ANGLES * WIDTH + SPEED];
-        int k = ProofSet.below(lead);
+        int k = ExactSetShape.USUAL.below(lead);
         double t = (lead - LEADS[k]) / (LEADS[k + 1] - LEADS[k]);
         return t < 1.0e-12 ? h[row + k] : (1 - t) * h[row + k] + t * h[row + k + 1];
     }

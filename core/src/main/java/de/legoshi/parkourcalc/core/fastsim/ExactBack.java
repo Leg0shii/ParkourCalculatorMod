@@ -173,7 +173,7 @@ final class ExactBack {
             }
         }
         if (!any) return null;
-        ProofSet base = node.set instanceof ProofBox ? new ProofSet(own) : node.set;
+        ProofSet base = node.set instanceof ProofBox ? new ProofSet(own) : node.set.in(ExactSetShape.USUAL);
         return base.meet(new ProofSet(sum));
     }
 
