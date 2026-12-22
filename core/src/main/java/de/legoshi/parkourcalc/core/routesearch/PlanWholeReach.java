@@ -8,7 +8,6 @@ final class PlanWholeReach {
     private static final double WIDE = 1000.0;
     private static final int FEW = 200;
     private static final double FAR = 1.0e4;
-    private static final double ROOM = 1.0e-7;
     private static final double TOUCHING = 1.0e-9;
 
     final double[][] low;
@@ -45,9 +44,9 @@ final class PlanWholeReach {
         below = new double[2][ticks + 1];
     }
 
-    boolean shut(int axis, int ticks) {
+    boolean shut(int axis, int ticks, double overlap) {
         for (int t = 1; t <= ticks; t++) {
-            if (low[axis][t] + ROOM > high[axis][t]) {
+            if (low[axis][t] > high[axis][t] + overlap) {
                 return true;
             }
         }
@@ -114,6 +113,16 @@ final class PlanWholeReach {
             }
         }
         return corners > 0;
+    }
+
+    void ending(PlanWholeChain chain, int axis, int t, double[] out) {
+        double free = axis == 0 ? chain.freeX[t] : chain.freeZ[t];
+        out[2 * t] = Double.MAX_VALUE;
+        out[2 * t + 1] = -Double.MAX_VALUE;
+        for (int i = 0; i < left[axis][t]; i++) {
+            out[2 * t] = Math.min(out[2 * t], free + behind[axis][t][2 * i]);
+            out[2 * t + 1] = Math.max(out[2 * t + 1], free + behind[axis][t][2 * i]);
+        }
     }
 
     int passed(int axis) {

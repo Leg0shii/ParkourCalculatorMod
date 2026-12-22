@@ -755,6 +755,10 @@ final class WindowDescent {
 
     private boolean slipped;
 
+    boolean mayPass(double miss) {
+        return !missesForSure(miss);
+    }
+
     private boolean missesForSure(double miss) {
         return !slipped && (miss > RELAX_MISSED && miss < RELAX_ASKED || miss > RELAX_HOPELESS);
     }
