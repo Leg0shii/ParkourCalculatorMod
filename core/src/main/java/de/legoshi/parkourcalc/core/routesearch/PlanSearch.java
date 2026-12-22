@@ -152,6 +152,7 @@ public final class PlanSearch {
         Map<Integer, Double> misses = new ConcurrentHashMap<Integer, Double>();
         volatile int lag;
         volatile boolean waited;
+        PlanLeads.Lead lead = PlanLeads.NONE;
         final AtomicLong listed = new AtomicLong();
         final AtomicInteger landed = new AtomicInteger();
         PlanKicks.Kick kick;
@@ -187,6 +188,7 @@ public final class PlanSearch {
                 known = new Root(start, keys, yaws, ways, map, new PlanOrders.Guide(contacts, 0), order);
                 known.deadEnds = deadEnds;
                 known.misses = misses;
+                known.lead = lead;
                 known.kick = kick;
                 known.turn = turn;
                 known.wades = wades;
@@ -365,6 +367,7 @@ public final class PlanSearch {
 
     private final PlanDull dull = new PlanDull();
     private final PlanEarlier earlier = new PlanEarlier();
+    private final PlanLeads leading = new PlanLeads();
     private static final int EARLIER = Integer.getInteger("pkc.route.earlier", 4);
     private final AtomicInteger put = new AtomicInteger();
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
@@ -388,11 +391,18 @@ public final class PlanSearch {
         boolean whole;
         PlanCorners corner;
         boolean caught;
+        PlanLeads.Near near;
 
         Task(Stage stage, Level level, int round) {
             this.stage = stage;
             this.level = level;
             this.round = round;
+            this.near = level.root.lead.best;
+        }
+
+        Task along(PlanDraft draft) {
+            near = level.root.lead.of(draft);
+            return this;
         }
 
         abstract void run(PlanSolver solver, Replay replay);
@@ -1005,8 +1015,16 @@ public final class PlanSearch {
                 .thenComparingLong(t -> t.order));
     }
 
+    private synchronized void raise(PlanLeads.Lead lead, PlanDraft draft) {
+        List<Task> waiting = new ArrayList<Task>();
+        lanes.forEach(waiting::addAll);
+        lanes.forEach(PriorityQueue::clear);
+        lead.raise(draft);
+        waiting.forEach(this::queue);
+    }
+
     private static double place(Task t) {
-        return t.level.rank - t.dive + ROUND_RANK * t.round + LAG_RANK * (t.lag + t.level.lag + t.level.root.lag);
+        return t.level.rank - t.near.ahead() - t.dive + ROUND_RANK * t.round + LAG_RANK * (t.lag + t.level.lag + t.level.root.lag);
     }
 
     private Task next() {
@@ -1038,6 +1056,9 @@ public final class PlanSearch {
             return toGoal.isEmpty() ? byLadder.poll() : toGoal.poll();
         }
         boolean behind = place(byLadder.peek()) >= place(toGoal.peek()) + LANE_LEAD;
+        if (byLadder.peek().near.ahead() > 0.0 && place(toGoal.peek()) >= place(byLadder.peek()) + LANE_LEAD) {
+            return byLadder.poll();
+        }
         return behind || spent[TO_GOAL] <= spent[BY_LADDER] ? toGoal.poll() : byLadder.poll();
     }
 
@@ -1066,10 +1087,14 @@ public final class PlanSearch {
     private synchronized void add(Task task) {
         task.order = orders++;
         task.dive += config.dive * task.level.root.offset + POOL_DIVE * task.level.root.pools;
-        lanes.get(task.whole ? WHOLE : task.level.root.ways.beside ? BESIDE : SHARED ? task.level.lane : TO_GOAL).add(task);
+        queue(task);
         if (idlers > 0) {
             notify();
         }
+    }
+
+    private void queue(Task task) {
+        lanes.get(task.whole ? WHOLE : task.level.root.ways.beside ? BESIDE : SHARED ? task.level.lane : TO_GOAL).add(task);
     }
 
     private synchronized Task take(boolean lead) {
@@ -1143,7 +1168,7 @@ public final class PlanSearch {
             besideNanos += took;
         } else if (task.corner == null && !task.whole) {
             mainNanos += took;
-            spent[task.level.lane] += took;
+            spent[task.level.lane] += task.near.ahead() > 0.0 ? 0L : took;
         }
         if (problem != null && failure == null) {
             failure = problem;
@@ -1555,6 +1580,9 @@ public final class PlanSearch {
                 tally(level, draft, passes ? PlanTally.PASSED : PlanTally.REFUSED, candidate == null ? Double.NaN : candidate.miss);
                 if (level.root.by != null && candidate != null && draft.grab == null) {
                     level.root.misses.merge(level.target, candidate.miss, Math::min);
+                    if (level.root.lead.nearer(draft, candidate.miss)) {
+                        raise(level.root.lead, draft);
+                    }
                 }
                 int tick = passes || candidate == null ? -1 : solver.deadEnd(candidate);
                 if (tick > 0) {
@@ -1603,7 +1631,7 @@ public final class PlanSearch {
                     }
                 }
             }
-        };
+        }.along(draft);
     }
 
     private boolean comesLate(Root root, PlanReach.Climb grab) {
@@ -1752,7 +1780,7 @@ public final class PlanSearch {
                     }
                 }
             }
-        };
+        }.along(candidate.draft);
     }
 
     private void next(Level level, int round) {
@@ -1840,6 +1868,7 @@ public final class PlanSearch {
                 next(root, candidate), PlanOrders.after(root.order, candidate.path));
         int again = config.ways && !wall.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(wall.x, wall.z), 1, Integer::sum)) : 0;
         next.lag = leads ? 0 : again;
+        next.lead = leads ? leading.of(wall) : PlanLeads.NONE;
         next.wades = root.wades && !wall.wet();
         if (!wall.wet()) {
             earlier.add(wall, next.offset, player.posY);
