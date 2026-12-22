@@ -2538,9 +2538,6 @@ public final class RouteSearchController {
         routeBound = null;
         shortener = null;
         compressor = null;
-        synchronized (activeMembers) {
-            activeMembers.clear();
-        }
         synchronized (laneLock) {
             rivals.clear();
         }
