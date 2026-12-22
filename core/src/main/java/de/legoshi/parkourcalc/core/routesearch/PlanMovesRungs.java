@@ -17,6 +17,15 @@ final class PlanMovesRungs {
         return leg.from < 0 ? map.held == null : ON && (ANYWHERE || pinched(map.ground, ladder, WindowScene.floor(height)));
     }
 
+    static boolean brushed(PlanDraft draft) {
+        for (int i = 0; i < draft.path.size(); i++) {
+            if (draft.path.get(i).leg.brushed != 0L) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static boolean repeats(PlanMap map, PlanReach.Leg leg, PlanLadder ladder) {
         return ON && !ANYWHERE && leg.from >= 0 && leg.climb == null && leg.rung >= 0 && map.ladders[leg.rung].sameColumn(ladder);
     }

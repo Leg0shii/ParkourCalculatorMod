@@ -1847,7 +1847,7 @@ public final class PlanSearch {
                 PlanLeaps.Screened known = stretches ? level.root.leaps.screened(level.target, draft) : null;
                 boolean dead = known != null || level.root.deadEnds.covers(draft.path, 0, draft.ticks) || late(level.root, draft.grab);
                 boolean turns = turns(level.root, draft);
-                boolean catching = catches != null && catches(level.root, draft.grab);
+                boolean catching = catches != null && catches(level.root, draft.grab) && !PlanMovesRungs.brushed(draft);
                 WindowPlan plan = known != null || dead && !turns ? null : PlanCandidate.plan(draft, level.root.map, scene);
                 boolean refused = REFUSED_RANK > 0 && turns && !dead && !level.late && plan != null && corners.first(replay.corners(), plan, draft, level.root, mainNanos);
                 PlanCandidate candidate = known != null ? known.passed : plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
@@ -1891,7 +1891,7 @@ public final class PlanSearch {
                 if (turns && !refused && plan != null && level.target < limit) {
                     corners.ask(plan, draft, level.root);
                 }
-                if (offLadder != null && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.touch != null && !map.ladders[candidate.held.ladder].wet()
+                if (offLadder != null && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.touch != null && !candidate.brushes() && !map.ladders[candidate.held.ladder].wet()
                         && candidate.miss < OFF_LADDER_MISS && level.target < limit) {
                     offLadder.askOffLadder(plan, draft, level.root);
                 }
@@ -1980,7 +1980,7 @@ public final class PlanSearch {
     }
 
     private boolean turns(PlanRoot root, PlanDraft draft) {
-        return corners != null && draft != null && draft.grab == null && root.offset == 0 && root.map.held == null && !root.ways.beside && root.kick == null;
+        return corners != null && draft != null && draft.grab == null && !PlanMovesRungs.brushed(draft) && root.offset == 0 && root.map.held == null && !root.ways.beside && root.kick == null;
     }
 
     private boolean catches(PlanRoot root, PlanReach.Climb grab) {
@@ -2019,6 +2019,9 @@ public final class PlanSearch {
     private static boolean slips(PlanLevel level, PlanCandidate candidate) {
         PlanLevel at = level;
         for (PlanCandidate c = candidate; c != null; c = at.root.by, at = at.root.under) {
+            if (c.brushes()) {
+                return true;
+            }
             for (PlanReach.Climb climb : c.draft.climbs) {
                 if (climb != null && (climb.slips() || climb.beside >= 0 && at.root.map.ladders[climb.beside].narrow())) {
                     return true;
