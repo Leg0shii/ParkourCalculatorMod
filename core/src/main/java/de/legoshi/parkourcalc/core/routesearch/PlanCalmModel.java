@@ -1032,6 +1032,10 @@ final class PlanCalmModel {
         return slows[t] * (path.clamped[i][t] ? Math.signum(path.move[i][t]) * RUNG_SPEED : path.move[i][t]);
     }
 
+    double speed(Path path, int i, int t) {
+        return drag[t - 1] * goes(path, i, t - 1) + kick[i][t - 1] + push[i][t];
+    }
+
     int end(int k) {
         return kind[k] == PLACE ? tick[k] : tick[k] + 1;
     }

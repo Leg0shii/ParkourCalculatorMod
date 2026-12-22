@@ -99,6 +99,7 @@ public final class PlanCalm {
     private PlanCalmModel model;
     private PlanKeysNewton newton;
     private PlanKeysChain chain;
+    private PlanKeysRelax relax;
     private int n;
     private Result best = new Result();
     private int landings;
@@ -211,6 +212,7 @@ public final class PlanCalm {
         }
         newton = new PlanKeysNewton(model, origin.yaw);
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
+        relax = new PlanKeysRelax(model, newton);
         double[][] place = new double[2][n + 1];
         for (int t = 0; t <= n; t++) {
             place[0][t] = trace[t].posX;
@@ -334,12 +336,14 @@ public final class PlanCalm {
         double[] yaw = new double[n];
         int[] set = new int[n];
         PlanCalmModel.Path path;
+        boolean[][] gates;
         double total;
 
         Draft copy() {
             Draft out = new Draft();
             out.yaw = yaw.clone();
             out.set = set.clone();
+            out.gates = gates;
             return out;
         }
 
@@ -412,7 +416,11 @@ public final class PlanCalm {
         if (at.path == null) {
             at.path = model.new Path();
         }
-        model.run(at.yaw, at.set, at.path);
+        if (at.gates == null) {
+            model.run(at.yaw, at.set, at.path);
+        } else {
+            relax.run(at.yaw, at.set, at.path, at.gates);
+        }
         at.total = turns(at.yaw) + held(at) + WATCH * watch(at.yaw);
     }
 
@@ -425,7 +433,8 @@ public final class PlanCalm {
     }
 
     private boolean refine(Draft at, double[] stiffs, int steps, double bar) {
-        if (config.cancelled.getAsBoolean() || !newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)) {
+        if (config.cancelled.getAsBoolean() || !(at.gates == null ? newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)
+                : relax.refine(at.yaw, at.set, stiffs, steps, bar, soft, still, at.gates))) {
             return false;
         }
         judge(at);
@@ -663,6 +672,7 @@ public final class PlanCalm {
                 model.freeze(now.path.place);
                 judge(now);
             }
+            next.gates = random.nextDouble() < PlanKeysRelax.SHARE ? now.path.keeps : null;
             double bar = now.worth(price) - heat * Math.log(1.0 - random.nextDouble());
             if (refine(next, quicks, ROUGH_STEPS, bar - held(next)) && next.worth(price) < bar) {
                 now = next;
@@ -790,6 +800,7 @@ public final class PlanCalm {
 
     private boolean land(Draft least, AtomicReference<Result> lead) {
         judge(least);
+        least.gates = null;
         if (least.path.missed < CLOSE) {
             model.freeze(least.path.place);
             model.firm();
