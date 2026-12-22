@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -17,7 +18,9 @@ final class PlanWholeMap {
     final PlanMap map;
     final PlanForward forward;
     PlanWholeTrunks trunks;
+    PlanWholeTails tails;
     Function<PlanDraft, PlanCandidate> whole;
+    BiFunction<PlanDraft, PlanMap, PlanCandidate> held;
     private final BooleanSupplier stopped;
     private final Map<PlanCells[][], PlanCells[][]> joined = new WeakHashMap<PlanCells[][], PlanCells[][]>();
 
@@ -61,27 +64,40 @@ final class PlanWholeMap {
                 known, grab -> refuses(from, grab), mostPlans, mostWork, stopped);
         out.guide = guide;
         out.trunks = from.held == null ? trunks : null;
-        out.whole = whole;
+        out.whole = draft -> from.held == null ? whole.apply(draft) : held.apply(draft, from);
+        if (out.trunks != null) {
+            trunks.begin(true);
+        }
         out.grow();
         return out;
     }
 
-    PlanTree toGoal(PlanMap from, int ticks, int mostPlans, long mostWork) {
+    PlanTree toGoal(PlanMap from, PlanWholeTrunks trunks, int ticks, int mostPlans, long mostWork) {
         PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_GOAL, from, forward.remainingWithoutLadders(ticks), ticks, forward.climbs, null, stopped);
         PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> true, mostPlans, mostWork, stopped);
         out.alive = alive;
+        if (from.held != null) {
+            follow(out, trunks, from, false);
+        }
         out.grow();
         return out;
     }
 
-    PlanTree toLadder(PlanMap from, int ticks, Set<List<Object>> known, Predicate<PlanReach.Climb> refused, int mostPlans, long mostWork) {
+    PlanTree toLadder(PlanMap from, PlanWholeTrunks trunks, int ticks, Set<List<Object>> known, Predicate<PlanReach.Climb> refused, int mostPlans, long mostWork) {
         PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_LADDER, from, forward.remaining(ticks), ticks, forward.climbs, null, stopped);
         alive.refused = refused;
         PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), known, refused, mostPlans, mostWork, stopped);
         out.alive = alive;
-        out.trunks = from.held == null ? trunks : null;
-        out.whole = whole;
+        follow(out, trunks, from, true);
         out.grow();
         return out;
+    }
+
+    private void follow(PlanTree tree, PlanWholeTrunks trunks, PlanMap from, boolean grabs) {
+        if (trunks != null) {
+            trunks.begin(grabs);
+            tree.trunks = trunks;
+            tree.whole = draft -> from.held == null ? whole.apply(draft) : held.apply(draft, from);
+        }
     }
 }
