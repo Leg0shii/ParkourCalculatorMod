@@ -65,6 +65,7 @@ final class PlanSolver {
     private final WindowRows rows;
     private final PlanEdgeTry edge;
     private final WindowDescent descent;
+    private final WindowTrail trail;
     private final WindowDescent.Replay replay;
     private final WindowThrift catches = new WindowThrift();
     private final WindowThrift landings = new WindowThrift();
@@ -92,6 +93,7 @@ final class PlanSolver {
         this.goalX = 0.5 * (goal[0] + goal[1]);
         this.goalZ = 0.5 * (goal[2] + goal[3]);
         this.descent = new WindowDescent(rollout, rows, replay, spent);
+        this.trail = new WindowTrail(rollout, descent.math, descent.chain);
         this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
     }
 
@@ -636,21 +638,14 @@ final class PlanSolver {
         }
         double damping = 1.0e-2;
         for (int round = 0; round < CHASE_ROUNDS; round++) {
-            rollout.linearise(rows.gates);
-            double[][] hessian = new double[n][n];
-            double[] right = new double[n];
-            normal(rollout.gainX, rollout.thrustZ, n, hessian);
-            normal(rollout.gainZ, rollout.thrustX, n, hessian);
+            rollout.chain(rows.gates, descent.chain);
             for (int t = 1; t <= n; t++) {
-                double ex = c.trail[t][0] - rollout.states[t].posX;
-                double ez = c.trail[t][1] - rollout.states[t].posZ;
-                for (int j = 0; j < t; j++) {
-                    right[j] += rollout.gainZ[t][j] * rollout.thrustX[j] * ez - rollout.gainX[t][j] * rollout.thrustZ[j] * ex;
-                }
+                trail.missX[t] = rollout.states[t].posX - c.trail[t][0];
+                trail.missZ[t] = rollout.states[t].posZ - c.trail[t][1];
             }
             boolean gained = false;
             for (int attempt = 0; attempt < CHASE_TRIES && !gained; attempt++) {
-                double[] step = descent.math.cholesky(hessian, right, damping);
+                double[] step = trail.step(n, damping);
                 double[] next = headings.clone();
                 for (int j = 0; j < n; j++) {
                     next[j] += Math.toDegrees(Math.max(-CHASE_TURN, Math.min(CHASE_TURN, step[j])));
@@ -670,26 +665,6 @@ final class PlanSolver {
             }
         }
         return headings;
-    }
-
-    private static void normal(double[][] gain, double[] thrust, int n, double[][] hessian) {
-        for (int j = 0; j < n; j++) {
-            double once = gain[j + 1][j];
-            if (once == 0.0) {
-                continue;
-            }
-            double sum = 0.0;
-            double squares = 0.0;
-            for (int t = j + 1; t <= n; t++) {
-                sum += gain[t][j];
-                squares += gain[t][j] * gain[t][j];
-            }
-            for (int i = 0; i < j; i++) {
-                double moves = (gain[j + 1][i] - gain[j][i]) / once;
-                hessian[j][i] += thrust[j] * thrust[i] * (gain[j][i] * sum + moves * squares);
-            }
-            hessian[j][j] += thrust[j] * thrust[j] * squares;
-        }
     }
 
     private double distance(PlanCandidate c, double[] headings) {
