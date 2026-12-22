@@ -10,19 +10,30 @@ import java.util.List;
 final class WindowSides {
 
     static final class Side {
-        private final int edge;
-        private final double at;
+        final int edge;
+        final double at;
+        final int tick;
 
         Side(int edge, double at) {
-            this.edge = edge;
-            this.at = at;
+            this(edge, at, 0);
         }
 
-        void hit(FastWorld world, FastPlayer p, double fromX, double fromZ) {
+        private Side(int edge, double at, int tick) {
+            this.edge = edge;
+            this.at = at;
+            this.tick = tick;
+        }
+
+        Side on(int tick) {
+            return new Side(edge, at, tick);
+        }
+
+        void hit(FastWorld world, FastPlayer p, double fromX, double fromZ, int now) {
             boolean alongX = edge < 2;
             double from = alongX ? fromX : fromZ;
             double to = alongX ? p.posX : p.posZ;
-            boolean crosses = edge % 2 == 0 ? from <= at + SAME && to > at : from >= at - SAME && to < at;
+            double inside = now == tick ? TOUCHES : SAME;
+            boolean crosses = edge % 2 == 0 ? from <= at + inside && to > at : from >= at - inside && to < at;
             if (!crosses || !stands(world, p.posY, alongX ? fromZ : p.posX)) {
                 return;
             }

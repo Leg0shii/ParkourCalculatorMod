@@ -179,9 +179,19 @@ final class WindowRows {
         if (ahead != null) {
             getAhead(rollout.length);
         }
+        if (sides.passed != null && sides.passed.tick > 1 && sides.passed.tick <= Math.min(until, rollout.length)) {
+            staysOutside(sides.passed);
+        }
         for (int t = 1; t <= Math.min(until, rollout.length); t++) {
             collectTick(plan, t);
         }
+    }
+
+    private void staysOutside(WindowSides.Side side) {
+        int t = side.tick - 1;
+        int way = side.edge % 2 == 0 ? 1 : -1;
+        double at = side.edge < 2 ? rollout.states[t].posX : rollout.states[t].posZ;
+        add(t, side.edge < 2 ? way : 0, side.edge < 2 ? 0 : way, way * (at - side.at));
     }
 
     boolean xFirst() {

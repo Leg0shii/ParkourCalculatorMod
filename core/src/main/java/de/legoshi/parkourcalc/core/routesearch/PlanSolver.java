@@ -4,6 +4,8 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
 
@@ -93,6 +95,8 @@ final class PlanSolver {
     private final PlanOdds repeated = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds passed = new PlanOdds();
     private final PlanOdds second = new PlanOdds(0.2, 0.25, 0.3);
+    private static final double PRESS_COST = 4.0;
+    private final PlanOdds stopped = new PlanOdds(0.2, 0.3, 0.5);
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
@@ -179,6 +183,10 @@ final class PlanSolver {
             if (c.start != null && c.miss >= SCREEN && c.miss < WALLED && walled.worth(c.miss)) {
                 walled.tell(c.miss, false);
                 alongWalls(c);
+                if (!c.walls && stopped.worth(c.miss)) {
+                    stopped.tell(c.miss, false, PRESS_COST);
+                    pressing(c, c.miss);
+                }
             }
             return c.miss < SCREEN;
         }
@@ -280,6 +288,17 @@ final class PlanSolver {
         if (start != null && descent.relaxedMiss < c.miss) {
             c.start = start;
             c.miss = descent.relaxedMiss;
+        }
+    }
+
+    private void pressing(PlanCandidate c, double before) {
+        double[] free = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
+        List<PlanPress.Start> starts = free == null ? Collections.<PlanPress.Start>emptyList() : press.starts(c, free, SCREEN);
+        if (!starts.isEmpty()) {
+            c.start = free;
+            c.miss = Math.max(BEHIND, starts.get(0).miss);
+            c.presses = true;
+            c.paid = () -> stopped.gain(before);
         }
     }
 
@@ -535,7 +554,8 @@ final class PlanSolver {
             better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
             better(c, chased(c));
         }
-        if (start == (c.miss < TOO_FAST ? 4 : 1) && intoWalls(c)) {
+        if (start == (c.presses ? 0 : c.miss < TOO_FAST ? 4 : 1) && intoWalls(c)) {
+            c.paid.run();
             return true;
         }
         rollout.realWalls = c.walls;
@@ -569,7 +589,7 @@ final class PlanSolver {
     }
 
     private boolean intoWalls(PlanCandidate c) {
-        if (c.walls || c.held != null || c.miss <= TOUCHING || !pressed.worth(c.miss)) {
+        if (c.walls || c.held != null || c.miss <= TOUCHING || !c.presses && !pressed.worth(c.miss)) {
             return false;
         }
         boolean landed = false;

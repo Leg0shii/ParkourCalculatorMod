@@ -352,7 +352,7 @@ final class WindowRollout {
             p.collidedHorizontally = true;
         }
         if (stop != null) {
-            stop.hit(scene.real, p, fromX, fromZ);
+            stop.hit(scene.real, p, fromX, fromZ, t + 1);
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;

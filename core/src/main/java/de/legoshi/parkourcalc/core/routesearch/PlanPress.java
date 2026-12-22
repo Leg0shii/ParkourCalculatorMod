@@ -85,7 +85,7 @@ final class PlanPress {
                 continue;
             }
             before = hit;
-            WindowSides.Side wall = stopped(rollout.states[hit - 1], rollout.states[hit], side);
+            WindowSides.Side wall = stopped(rollout.states[hit - 1], rollout.states[hit], side).on(hit);
             rollout.stop = wall;
             descent.rows.sides.passed = wall;
             for (int until = hit; until < Math.min(end, hit + LONGEST); until++) {
