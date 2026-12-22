@@ -898,12 +898,21 @@ public final class PlanSearch {
         tree.guide = root.guide;
         tree.leaves = level.leaves;
         tree.shares = config.shares;
+        tree.stood = config.shares ? stood(root) : tree.stood;
         tree.coarse = config.coarse && round == 0;
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
         tree.grow();
         work.addAndGet(tree.work());
         return tree;
+    }
+
+    private List<Integer> stood(Root root) {
+        List<Integer> out = new ArrayList<Integer>(root.order);
+        if (root.offset > 0 && first.map.start >= 0) {
+            out.add(first.map.start);
+        }
+        return out;
     }
 
     private void climbing(Level level, int round, PlanTree tree) {

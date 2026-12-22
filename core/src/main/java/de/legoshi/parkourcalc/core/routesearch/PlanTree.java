@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -72,6 +74,7 @@ final class PlanTree implements PlanReach.Landings {
     private int broken;
     private long until;
     boolean shares;
+    Collection<Integer> stood = Collections.emptyList();
     private PlanWants wants;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
@@ -127,7 +130,7 @@ final class PlanTree implements PlanReach.Landings {
             left--;
             int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
             path.add(landing);
-            if (mostRepeats < path.size() && PlanSpread.repeats(path) > mostRepeats) {
+            if (mostRepeats < path.size() && PlanSpread.repeats(stood, path) > mostRepeats) {
                 cut = true;
                 repeated++;
                 path.remove(path.size() - 1);
@@ -214,7 +217,7 @@ final class PlanTree implements PlanReach.Landings {
         List<Long> way = new ArrayList<Long>();
         way.add(key);
         if (mostRepeats < Integer.MAX_VALUE) {
-            way.add(-1L - PlanSpread.repeats(path));
+            way.add(-1L - PlanSpread.repeats(stood, path));
         }
         int last = PlanMap.NONE;
         for (Landing landing : path) {
