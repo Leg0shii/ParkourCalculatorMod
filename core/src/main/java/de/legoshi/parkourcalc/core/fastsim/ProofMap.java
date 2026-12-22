@@ -557,8 +557,23 @@ final class ProofMap {
             else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= overrun) p.foot = begin.posY;
         }
         around.bound();
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (Pad p : pads) {
+                if (p.touch() || p.foot < p.low) continue;
+                for (Pad q : around.around(p, past + walked[1], p.low, p.low + STEP + EDGE)) {
+                    if (q.foot >= p.low - EDGE || q.touch() || gap(p, q.x0, q.x1, q.z0, q.z1) > past + walked[1]) continue;
+                    p.foot = p.low - STEP - EDGE;
+                    more = true;
+                    break;
+                }
+            }
+        }
         for (Pad p : pads) {
             if (p.touch()) continue;
+            p.trips = under(p.x0, p.x1, p.z0, p.z1, p.foot, p.high, past + walked[1]);
+            if (p.trips) continue;
             for (Pad q : around.around(p, past + walked[1], p.foot, p.high + STEP + EDGE)) {
                 if (q == p || q.goal || !above(q, p.foot, p.high) || gap(p, q.x0, q.x1, q.z0, q.z1) > past + walked[1]) continue;
                 p.trips = true;
@@ -571,15 +586,25 @@ final class ProofMap {
         return !q.touch() && q.low > low + EDGE && q.low <= high + STEP + EDGE;
     }
 
+    private boolean under(double x0, double x1, double z0, double z1, double low, double high, double away) {
+        for (Head h : heads) if (brushed(h, low, high) && gap(h, x0, x1, z0, z1) <= away) return true;
+        return false;
+    }
+
+    private boolean brushed(Head h, double low, double high) {
+        return h.y >= low - EDGE && h.y <= high + jump[1] + EDGE;
+    }
+
     private boolean trips(double low, double high) {
+        for (Head h : heads) if (brushed(h, low, high)) return true;
         for (Pad q : pads) if (above(q, low, high)) return true;
         return false;
     }
 
     boolean trips(ProofNode node, double x0, double x1, double z0, double z1) {
         if (!node.ground) return false;
-        for (Pad q : pads) if (above(q, node.low, node.high) && gap(q, x0, x1, z0, z1) <= overrun + EDGE) return true;
-        return false;
+        for (Pad q : pads) if (above(q, node.low, node.high) && gap(q, x0, x1, z0, z1) <= walked[1] + EDGE) return true;
+        return under(x0, x1, z0, z1, node.low, node.high, walked[1] + EDGE);
     }
 
     private void lift() {
