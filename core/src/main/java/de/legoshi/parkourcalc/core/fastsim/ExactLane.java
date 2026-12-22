@@ -162,13 +162,13 @@ public final class ExactLane implements Runnable {
     private void put(int horizon, long nanos, boolean glance) throws Exception {
         long since = System.nanoTime();
         full = false;
-        BooleanSupplier stop = new Halt(() -> over() || full || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
+        BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
         ExactCase problem;
         try {
-            problem = new ExactCase(timeline, world, start, new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE), horizon, true, stop);
+            problem = new ExactCase(timeline, world, start, new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE), horizon, true, null, stop);
         } catch (CancellationException e) {
-            note("%d cut in the setup %.2fs", horizon, (System.nanoTime() - since) / 1.0e9);
-            if (!glance) unfinished(horizon);
+            note("%d %s in the setup %.2fs", horizon, full ? "too big" : "cut", (System.nanoTime() - since) / 1.0e9);
+            if (!glance || full) unfinished(horizon);
             return;
         }
         if (problem.leavesWorld || !covers(problem.region)) {
@@ -201,6 +201,11 @@ public final class ExactLane implements Runnable {
         if (glance && report.stopped) return;
         if (!report.stopped) ceiling = Math.min(ceiling, horizon);
         else unfinished(horizon);
+    }
+
+    private boolean tooBig() {
+        if (!full && config.memoryFull.getAsBoolean()) full = true;
+        return full;
     }
 
     private void unfinished(int horizon) {
@@ -282,7 +287,7 @@ public final class ExactLane implements Runnable {
         public void layer(int tick, Collection<ProofSearch.Entry> entries) {
             if (tick == 0) bytes = 0L;
             for (ProofSearch.Entry e : entries) bytes += e.node.set instanceof ProofBox ? BOX_BYTES : e.node.set.isPaired() ? PAIR_BYTES : SET_BYTES;
-            if (bytes > config.bytes || config.memoryFull.getAsBoolean()) full = true;
+            if (bytes > config.bytes) full = true;
         }
     }
 
