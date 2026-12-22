@@ -22,6 +22,7 @@ final class ExactLongTape {
         final int gait;
         final int until;
         boolean seen;
+        volatile ExactLongLines.Move[] moves;
 
         Edge(ExactLong.Place target, int op, int gait, int until) {
             this.target = target;
@@ -309,6 +310,73 @@ final class ExactLongTape {
             Edge e = book.edges.get(i);
             edges[i] = new Edge(e.target, now[e.op], e.gait, e.until);
         }
+    }
+
+    ExactLongLines.Move[] moves(int op) {
+        List<ExactLongLines.Move> out = new ArrayList<ExactLongLines.Move>();
+        ExactLongLines.Move first = new ExactLongLines.Move();
+        first.plain = true;
+        first.before = -1;
+        trace(op, first, out);
+        return out.toArray(new ExactLongLines.Move[0]);
+    }
+
+    private void trace(int op, ExactLongLines.Move move, List<ExactLongLines.Move> out) {
+        while (op > 0) {
+            int from = at[op];
+            switch (kind[op]) {
+                case JOIN:
+                    trace((int) args[from], move.copy(), out);
+                    break;
+                case GO:
+                    if (move.before >= 0) move.plain = false;
+                    move.before = parent[op];
+                    move.stopX = !Double.isNaN(args[from]);
+                    move.stopZ = !Double.isNaN(args[from + 1]);
+                    move.atX = args[from];
+                    move.atZ = args[from + 1];
+                    move.keepX = args[from + 2];
+                    move.keepZ = args[from + 3];
+                    break;
+                case PUSH:
+                    if (move.before < 0) move.plain = false;
+                    move.push += args[from];
+                    break;
+                case CREEP:
+                    if (move.before >= 0) move.plain = false;
+                    move.before = parent[op];
+                    move.creeps = true;
+                    move.keepX = move.keepZ = args[from];
+                    break;
+                case SLOW:
+                    if (move.before < 0 || args[from] > ExactLongLines.SLOW) move.plain = false;
+                    move.slow = true;
+                    break;
+                case CLAMP:
+                    if (move.before < 0 || move.push != 0.0 || move.slow) move.plain = false;
+                    move.clamp = args[from];
+                    break;
+                case CUT:
+                    break;
+                default:
+                    move.plain = false;
+            }
+            op = parent[op];
+        }
+        if (move.before < 0) move.plain = false;
+        out.add(move);
+    }
+
+    String path(int op) {
+        StringBuilder out = new StringBuilder();
+        String[] names = {"slow", "push", "clamp", "cut", "go", "creep", "join"};
+        while (op > 0) {
+            out.append(names[kind[op]]).append(column[op]);
+            for (int i = at[op]; i < Math.min(at[op] + 4, op + 1 < at.length ? at[op + 1] : args.length); i++) out.append(String.format(java.util.Locale.ROOT, " %.3f", args[i]));
+            out.append(", ");
+            op = parent[op];
+        }
+        return out.toString();
     }
 
     void play(double[] set, Desk desk) {

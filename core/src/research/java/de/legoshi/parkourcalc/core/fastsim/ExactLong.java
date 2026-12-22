@@ -18,6 +18,7 @@ final class ExactLong {
 
     static final int NEVER = 1 << 20;
     static final boolean KEEP = Boolean.getBoolean("pkc.long.early");
+    private static final boolean HOPS = Boolean.getBoolean("pkc.long.lands");
     static final int BLOCK = 16;
     private static final int MARGIN = 4;
     private static final double SLACK = 1.0e-7;
@@ -26,6 +27,7 @@ final class ExactLong {
     private static final double HEIGHT = 1.8F;
     private static final double TIE = 3.0e-12;
     private static final int PIECE = 3;
+    private static final double LINE = 1.0e-4;
     private static final double EDGE = 2.0e-9;
     private static final double DRAG = 0.9800000190734863D;
     private static final double FALL = Math.log(DRAG);
@@ -130,6 +132,9 @@ final class ExactLong {
         double[] set;
         double[] early;
         double[] fresh;
+        double[] lines;
+        double[] freshLines;
+        volatile ExactLongLines.Mark mark;
         int gait;
         int freshGait;
         int since = NEVER;
@@ -143,6 +148,7 @@ final class ExactLong {
         boolean late;
         volatile Object window;
         Place came;
+        List<Place> sources;
         int witness = -1;
         int after;
         int soil;
@@ -154,6 +160,11 @@ final class ExactLong {
             this.vy = vy;
             this.low = low;
             this.high = high;
+        }
+
+        synchronized void from(Place p) {
+            if (sources == null) sources = new ArrayList<Place>(4);
+            if (!sources.contains(p)) sources.add(p);
         }
     }
 
@@ -222,10 +233,17 @@ final class ExactLong {
     Watch watch;
     Place first;
     volatile Place finish;
+    final Place goalPlace = new Place(new Key(0L, -1, 0.0, true, -1, -1, -1, -1), null, 0.0, 0.0, 0.0);
+    private boolean asks;
     int limit = NEVER;
     ExactLongNeed left;
     ExactCase known;
     ExactLongAhead field;
+    ExactLongLines lines;
+    int hops = Integer.getInteger("pkc.long.hops", 0);
+    final List<Place> pending = new ArrayList<Place>();
+    final java.util.concurrent.atomic.AtomicLongArray checks = new java.util.concurrent.atomic.AtomicLongArray(6);
+    final java.util.concurrent.atomic.LongAdder shut = new java.util.concurrent.atomic.LongAdder();
     final java.util.concurrent.atomic.LongAdder late = new java.util.concurrent.atomic.LongAdder();
     final java.util.concurrent.atomic.LongAdder asking = new java.util.concurrent.atomic.LongAdder();
     int goalTick = -1;
@@ -369,6 +387,7 @@ final class ExactLong {
         for (ExactLongTape.Edge e : tape.edges) {
             double[] set = w.desk.value[e.op];
             if (set == null || e.until < now) continue;
+            if (hops > 0 && !e.seen) (e.target == null ? goalPlace : e.target).from(from);
             e.seen = true;
             if (e.target == null) {
                 w.hit = true;
@@ -379,8 +398,16 @@ final class ExactLong {
                 w.cut++;
                 continue;
             }
+            double[] held = null;
+            if (lines != null) {
+                held = lines.next(from, from.set, from.lines, tape, e, w.desk);
+                if (held == ExactLongLines.REFUSED) {
+                    shut.increment();
+                    continue;
+                }
+            }
             w.reached++;
-            take(w, e, set, icy, from);
+            take(w, e, set, held, icy, from);
         }
     }
 
@@ -394,22 +421,26 @@ final class ExactLong {
         return p.least;
     }
 
-    private void take(Worker w, ExactLongTape.Edge e, double[] set, boolean icy, Place from) {
+    private void take(Worker w, ExactLongTape.Edge e, double[] set, double[] held, boolean icy, Place from) {
         Place place = e.target;
-        if (place.set != null && (place.icy || !icy) && (place.gait & ~e.gait) == 0 && ExactLongBox.within(set, place.set)) {
+        if (place.set != null && (place.icy || !icy) && (place.gait & ~e.gait) == 0 && ExactLongBox.within(set, place.set) && (lines == null || lines.within(place, held, place.lines))) {
             w.dominated++;
             return;
         }
         synchronized (place) {
             if (place.fresh == null) {
                 place.fresh = set.clone();
+                place.freshLines = held;
                 place.freshGait = e.gait;
                 place.freshIcy = icy;
-                if (place.set == null) place.came = from;
+                if (place.set == null) {
+                    place.came = from;
+                }
                 w.touched.add(place);
                 return;
             }
             ExactLongBox.join(place.fresh, set);
+            place.freshLines = ExactLongLines.join(place.freshLines, held);
             place.freshGait &= e.gait;
             place.freshIcy |= icy;
         }
@@ -418,12 +449,17 @@ final class ExactLong {
     private void settle(Place s, int now) {
         double[] set = s.fresh;
         s.fresh = null;
+        double[] held = s.freshLines;
+        s.freshLines = null;
         int gait = s.freshGait;
         if (s.set != null) {
             ExactLongBox.join(set, s.set);
+            held = ExactLongLines.join(held, s.lines);
             gait &= s.gait;
         }
         ExactLongBox.inflate(set, settings.slop, settings.slip);
+        ExactLongLines.inflate(held, LINE);
+        s.lines = held;
         ProofTiles.Tile t = s.tile;
         final int q = ExactLongBox.QUARTER;
         set[0] = Math.min(set[0], t.x1 + SLACK);
@@ -437,7 +473,7 @@ final class ExactLong {
             set[v + 2 * q] = Math.min(set[v + 2 * q], SLACK - edge(s, 0, 0));
             set[v + 3 * q] = Math.min(set[v + 3 * q], SLACK - edge(s, 1, 0));
         }
-        if (KEEP && s.set == null) s.early = set.clone();
+        if ((KEEP || lines != null || hops > 0) && s.set == null) s.early = set.clone();
         s.set = set;
         s.gait = gait;
         s.icy |= s.freshIcy;
@@ -548,7 +584,7 @@ final class ExactLong {
         }
         if (!node.ground && !climbs && w.scale >= PIECE && !Double.isNaN(shift)) {
             double line = flight(from.key.ground ? LEAP : from.vy) - flight(node.vy);
-            if (Math.abs(line - shift) < 1.0e-9) {
+            if (Math.abs(line - shift) < TIE) {
                 spread(book, null, new Key(from.key.y, w.scale, node.vy, false, 0, 0, 0, 0), node, from.low + line - TIE, from.high + line + TIE, set, x0, x1, z0, z1, until);
                 return;
             }
@@ -569,7 +605,7 @@ final class ExactLong {
             for (double at = low; at < high; piece++) {
                 Double top = levels.higher(at + 2 * EDGE);
                 double to = top == null || top >= high - 2 * EDGE ? high : top;
-                if (y1 >= at + EDGE && y0 <= to - EDGE) {
+                if (y1 >= at && y0 <= to) {
                     spread(book, null, new Key(k, piece, node.vy, true, 0, 0, 0, 0), node, at == low ? low : at - EDGE, to == high ? high : to + EDGE, set, x0, x1, z0, z1, until);
                 }
                 at = to;
@@ -750,10 +786,20 @@ final class ExactLong {
         for (Place p : places.values()) {
             p.set = null;
             p.fresh = null;
+            p.early = null;
+            p.lines = null;
+            p.freshLines = null;
+            p.came = null;
+            p.sources = null;
+            p.late = false;
+            p.freshIcy = false;
             p.since = NEVER;
             p.icy = false;
             if (p.tape != null) for (ExactLongTape.Edge e : p.tape.edges) e.seen = false;
         }
+        pending.clear();
+        goalPlace.sources = null;
+        asks = false;
         goalTick = -1;
         stopped = false;
         firstLeft = firstWet = NEVER;
@@ -770,7 +816,7 @@ final class ExactLong {
         if (watch != null) watch.layer(0, layer);
         long begin = System.nanoTime();
         try {
-            for (tick = 0; tick < horizon && !layer.isEmpty(); tick++) {
+            for (tick = 0; tick < horizon && !(layer.isEmpty() && pending.isEmpty() && !asks); tick++) {
                 final List<Place> now = layer;
                 final int then = tick + 1;
                 final AtomicInteger next = new AtomicInteger();
@@ -796,7 +842,12 @@ final class ExactLong {
                     layer.addAll(w.touched);
                     w.touched.clear();
                 }
-                if (hit && goalTick < 0) goalTick = then;
+                layer.addAll(pending);
+                pending.clear();
+                if ((hit || asks) && goalTick < 0) {
+                    asks = hops > 0 && new ExactLongHop(this, workers.get(0), 20 * hops).check(goalPlace, then) == ExactLongHop.REFUSED;
+                    if (!asks) goalTick = then;
+                }
                 final List<Place> fresh = layer;
                 next.set(0);
                 jobs.clear();
@@ -807,6 +858,7 @@ final class ExactLong {
                 }
                 for (Future<?> f : jobs) f.get();
                 if (field != null) layer.removeIf(s -> s.late);
+                if (hops > 0) land(workers, pool, layer, then);
                 if (watch != null) watch.layer(then, layer);
                 if (say != null && (tick % 10 == 9 || goalTick == then)) say.accept(line(workers, layer, then, begin));
                 if (goalTick >= 0 && !through) {
@@ -821,8 +873,58 @@ final class ExactLong {
             wet += w.wet;
             firstWet = Math.min(firstWet, w.firstWet);
         }
-        open = layer.size();
+        open = layer.size() + pending.size() + (asks ? 1 : 0);
         if (say != null) say.accept(line(workers, layer, tick, begin));
+    }
+
+    private boolean lands(Place s, int now) {
+        if (s.since != now || s.sources == null || !s.key.ground && !climbs(s)) return false;
+        for (Place q : s.sources) if (!q.key.ground && !climbs(q)) return true;
+        return false;
+    }
+
+    private void land(List<Worker> workers, ExecutorService pool, List<Place> layer, final int now) throws Exception {
+        final List<Place> asked = new ArrayList<Place>();
+        for (Place s : layer) if (lands(s, now)) asked.add(s);
+        if (asked.isEmpty()) return;
+        long begin = System.nanoTime();
+        final AtomicInteger next = new AtomicInteger();
+        final java.util.Set<Place> refused = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Place, Boolean>());
+        List<Future<?>> jobs = new ArrayList<Future<?>>();
+        for (final Worker w : workers) {
+            jobs.add(pool.submit(() -> {
+                ExactLongHop hop = new ExactLongHop(this, w, hops);
+                for (int i = next.getAndIncrement(); i < asked.size(); i = next.getAndIncrement()) {
+                    long before = hop.nodes;
+                    int found = hop.check(asked.get(i), now);
+                    checks.incrementAndGet(found);
+                    if (HOPS) {
+                        Place p = asked.get(i);
+                        System.out.println(String.format(Locale.ROOT, "LAND %s at %d x %.3f y %.3f z %.3f %s starts %d ways %d nearest %.4f %s", found == 0 ? "open" : found == 1 ? "refused" : "tired", now, p.tile.x0, p.low, p.tile.z0, p.key.ground ? "g" : "l", hop.starts, hop.nodes - before, hop.nearest, hop.lastPath));
+                    }
+                    if (found == ExactLongHop.REFUSED) refused.add(asked.get(i));
+                }
+                checks.addAndGet(3, hop.nodes);
+            }));
+        }
+        for (Future<?> f : jobs) f.get();
+        checks.addAndGet(5, System.nanoTime() - begin);
+        for (Place s : refused) {
+            s.fresh = s.set;
+            s.freshLines = s.lines;
+            s.freshGait = s.gait;
+            s.freshIcy = s.icy;
+            s.set = null;
+            s.lines = null;
+            s.early = null;
+            s.since = NEVER;
+            pending.add(s);
+        }
+        layer.removeIf(refused::contains);
+    }
+
+    String landed() {
+        return String.format(Locale.ROOT, "landings open %d refused %d tired %d ways %d programs %d in %.1f s", checks.get(0), checks.get(1), checks.get(2), checks.get(3), checks.get(4), checks.get(5) / 1e9);
     }
 
     private String line(List<Worker> workers, List<Place> layer, int at, long begin) {
@@ -846,9 +948,9 @@ final class ExactLong {
         }
         int old = 0;
         for (Place s : layer) if (s.since < at - 10) old++;
-        return String.format(Locale.ROOT, "TICK %d open %d old %d places %d tapes %d edges %.1f ops %.1f played %d reached %.1f cut %.2f dominated %.2f late %d asking %.1f s goal %d recording %.1f of %.1f s memory %d MB", at, layer.size(), old, places.size(), tapes,
+        return String.format(Locale.ROOT, "TICK %d open %d old %d places %d tapes %d edges %.1f ops %.1f played %d reached %.1f cut %.2f dominated %.2f late %d asking %.1f s goal %d recording %.1f of %.1f s memory %d MB %s", at, layer.size(), old, places.size(), tapes,
                 edges / (double) Math.max(1, tapes), ops / (double) Math.max(1, tapes), played, reached / (double) Math.max(1, played), cut / (double) Math.max(1, reached + cut), dominated / (double) Math.max(1, reached), late.sum(), asking.sum() / 1e9 / workers.size(), goalTick, recording / 1e9 / workers.size(),
-                (System.nanoTime() - begin) / 1e9, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20);
+                (System.nanoTime() - begin) / 1e9, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20, hops > 0 ? landed() : "");
     }
 
     int backward() {
@@ -885,6 +987,10 @@ final class ExactLong {
             now = then;
         }
         return reached;
+    }
+
+    long shut() {
+        return shut.sum();
     }
 
     int blocks() {

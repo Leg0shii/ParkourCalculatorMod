@@ -49,6 +49,36 @@ public final class ExactLongMain {
             Follow beside = new Follow(follow.path);
             one.watch = beside;
             long from = System.nanoTime();
+            String book = System.getProperty("pkc.long.book");
+            if (book != null) {
+                one.lines = new ExactLongLines();
+                for (String part : book.split(",")) if (new java.io.File(part).exists()) one.lines.load(part);
+                say("BOOK %s", one.lines.told());
+            }
+            int lessons = Integer.getInteger("pkc.long.lessons", 0);
+            if (lessons > 0) {
+                if (one.lines == null) one.lines = new ExactLongLines();
+                one.through = false;
+                long until = from + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9);
+                for (int i = 0; i < lessons; i++) {
+                    Follow near = new Follow(follow.path);
+                    one.watch = near;
+                    one.run(limit, until);
+                    if (one.stopped) break;
+                    List<ExactLong.Place> ends = near.landings();
+                    if (one.finish != null) ends.add(0, one.finish);
+                    long asked = System.nanoTime();
+                    int made = one.lines.learn(one, ends, Integer.getInteger("pkc.long.tries", 60));
+                    say("LESSON %d goal %d places %d shut %d learned %d in %.1f s, %s, lost %d", i, one.goalTick, one.places.size(), one.shut(), made, (System.nanoTime() - asked) / 1e9, one.lines.told(), near.lost());
+                    if (made == 0) break;
+                    one.clear();
+                }
+                String made = System.getProperty("pkc.long.write");
+                if (made != null) one.lines.save(made);
+                one.clear();
+                one.watch = beside;
+                one.through = true;
+            }
             one.run(limit, from + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9));
             boolean whole = one.firstWet == ExactLong.NEVER && one.firstLeft == ExactLong.NEVER;
             int found = one.goalTick >= 0 ? one.goalTick : one.stopped ? one.tick + 1 : limit + 1;
@@ -83,6 +113,7 @@ public final class ExactLongMain {
             if (i % 24 == 0) System.out.println("WAY from tick " + i + " y " + q.posY + " in " + k + field.way(at, k));
         }
         System.out.println(left);
+        if (ExactLongHop.TELL) for (int i = 0; i <= whole; i++) System.out.println("ROW " + i + " " + follow.path.get(i).describe());
         tell(p, run, follow, horizon);
         say("BOUND %s limit %d at least %d, blocks not copied: %s", p.label, limit, bound, known.unseen());
     }
@@ -176,6 +207,19 @@ public final class ExactLongMain {
             int lost = 0;
             for (int i = 0; i < path.size(); i++) if (earliest[i] > i) lost++;
             return lost;
+        }
+
+        List<ExactLong.Place> landings() {
+            List<ExactLong.Place> out = new ArrayList<ExactLong.Place>();
+            for (int i = 1; i < path.size(); i++) {
+                if (!path.get(i).onGround || path.get(i - 1).onGround) continue;
+                for (ExactLong.Place at : holds.get(i)) {
+                    if (at.since != earliest[i]) continue;
+                    out.add(at);
+                    break;
+                }
+            }
+            return out;
         }
 
         private void hops() {
