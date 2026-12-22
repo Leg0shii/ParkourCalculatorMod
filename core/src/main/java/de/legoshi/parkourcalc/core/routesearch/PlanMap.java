@@ -127,7 +127,7 @@ final class PlanMap implements Cloneable {
         }
         surfaces = stands.toArray(new PlanSurface[0]);
         for (int s = 0; s < surfaces.length; s++) {
-            standing.add(new IdentityHashMap<List<double[]>, List<double[]>>());
+            standing.add(shared(s) ? new HashMap<List<double[]>, List<double[]>>() : null);
         }
         present = timed == null ? null : present(surfaces, times);
         lifts = PlanLift.collect(surfaces, stop);
@@ -203,17 +203,32 @@ final class PlanMap implements Cloneable {
 
     List<double[]> standsOn(int surface, List<double[]> rects) {
         Map<List<double[]>, List<double[]>> known = standing.get(surface);
+        if (known == null) {
+            return rects;
+        }
         synchronized (known) {
             return known.computeIfAbsent(rects, k -> withoutOthers(surface, k));
         }
+    }
+
+    private boolean shared(int surface) {
+        boolean shared = false;
+        for (int s = 0; OWN_GROUND && s < surfaces.length && !shared; s++) {
+            shared = level(s, surface);
+        }
+        return shared;
+    }
+
+    private boolean level(int other, int surface) {
+        return other != surface && !surfaces[other].perch && Math.abs(surfaces[other].height - surfaces[surface].height) < SAME;
     }
 
     private List<double[]> withoutOthers(int surface, List<double[]> rects) {
         List<double[]> out = new ArrayList<double[]>();
         for (double[] rect : rects) {
             boolean elsewhere = false;
-            for (int s = 0; OWN_GROUND && s < surfaces.length && !elsewhere; s++) {
-                elsewhere = s != surface && !surfaces[s].perch && Math.abs(surfaces[s].height - surfaces[surface].height) < SAME && holds(surfaces[s], rect);
+            for (int s = 0; s < surfaces.length && !elsewhere; s++) {
+                elsewhere = level(s, surface) && holds(surfaces[s], rect);
             }
             if (!elsewhere || holds(surfaces[surface], rect)) {
                 out.add(rect);
