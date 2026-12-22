@@ -246,21 +246,29 @@ final class RouteJointScript {
     }
 
     private Step run(Step like, int tick) {
+        return ground(start, like.from, like.drag, tick);
+    }
+
+    static Step ground(FastPlayer start, double height, double drag, int tick) {
         Step s = new Step();
-        s.from = like.from;
-        s.to = like.from;
-        s.floor = like.from;
+        s.from = height;
+        s.to = height;
+        s.floor = height;
         s.grounded = true;
         s.stands = true;
-        s.drag = like.drag;
-        s.carry = like.drag;
-        s.radius = groundPush(like.drag, false);
-        s.stroll = W_PART * groundPush(like.drag, true);
+        s.drag = drag;
+        s.carry = drag;
+        s.radius = groundPush(start, drag, false);
+        s.stroll = W_PART * groundPush(start, drag, true);
         s.tick = tick;
         return s;
     }
 
     private double groundPush(double drag, boolean walks) {
+        return groundPush(start, drag, walks);
+    }
+
+    private static double groundPush(FastPlayer start, double drag, boolean walks) {
         double speed = walks ? 0.10000000149011612 : Movement189.sprintSpeed(start.speed, start.slowness);
         return speed * MovementRules.GROUND_PUSH / (drag * drag * drag);
     }

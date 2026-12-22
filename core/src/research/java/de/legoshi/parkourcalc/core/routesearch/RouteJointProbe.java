@@ -37,12 +37,14 @@ public final class RouteJointProbe {
         }
         RouteJointPool pool = new RouteJointPool(world, worlds, start, new double[]{goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z});
         int best = Integer.MAX_VALUE;
+        RouteJointPool.Row first = null;
         for (int i = 0; i < keys.size(); i++) {
             RouteJointPool.Row row = pool.row(keys.get(i), yaws.get(i), true);
             if (row == null) {
                 System.out.println("ROUTE " + keys.get(i).length + " refused");
                 continue;
             }
+            first = keys.get(i).length < best ? row : first;
             best = Math.min(best, keys.get(i).length);
             RouteJointPlan own = pool.plan(row, 0);
             double cost = own.settle(RouteJointPool.ENOUGH);
@@ -52,6 +54,7 @@ public final class RouteJointProbe {
         pool.over = () -> System.nanoTime() > end;
         System.out.println("START " + start.posX + " " + start.posZ + " move " + start.motionX + " " + start.motionZ + " ground " + start.onGround + " sprint " + start.sprinting);
         int last = 0;
+        RouteJointPool.Row lastRow = first;
         long thinking = 0L;
         for (int round = 0; System.nanoTime() < end; round++) {
             long t0 = System.nanoTime();
@@ -59,6 +62,11 @@ public final class RouteJointProbe {
             thinking += System.nanoTime() - t0;
             if (row == null) {
                 System.out.println("NONE under " + best + " legs " + pool.legs() + " ms " + (System.nanoTime() - began) / 1000000);
+                if (Integer.getInteger("pkc.joint.fresh", 2) >= 0 && lastRow != null && pool.fresh(lastRow, Integer.getInteger("pkc.joint.fresh", 2))) {
+                    System.out.println("FRESH legs " + pool.legs() + " nodes " + pool.nodes() + " tried " + pool.freshTried + " kept " + pool.freshKept + " ms " + (System.nanoTime() - began) / 1000000);
+                    continue;
+                }
+                System.out.println("FRESH none tried " + pool.freshTried);
                 if (pool.vary()) {
                     System.out.println("VARY legs " + pool.legs());
                     continue;
@@ -86,6 +94,7 @@ public final class RouteJointProbe {
             }
             if (landed) {
                 best = ticks;
+                lastRow = row;
                 save.accept(land.keys, land.yaws);
             } else {
                 pool.close(row);

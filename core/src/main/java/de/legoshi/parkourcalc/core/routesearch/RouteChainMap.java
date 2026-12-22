@@ -60,6 +60,16 @@ final class RouteChainMap {
         boolean stands() {
             return surface >= 0;
         }
+
+        private Node fresh() {
+            Node out = new Node(id, surface, ladder, height, cells, x, z);
+            out.opened = opened;
+            out.left = left;
+            out.bare = bare;
+            out.bounce = bounce;
+            out.part = part;
+            return out;
+        }
     }
 
     static final class Hop {
@@ -159,6 +169,51 @@ final class RouteChainMap {
         crew.shutdown();
         kicked.clear();
         wet = null;
+    }
+
+    RouteChainMap(RouteChainMap o) {
+        this.world = o.world;
+        this.goal = o.goal;
+        this.crew = o.crew;
+        this.map = o.map;
+        this.fallen = o.fallen;
+        this.parts = o.parts;
+        this.shallow = o.shallow;
+        this.aimed = o.aimed;
+        for (Node node : o.nodes) {
+            nodes.add(node.fresh());
+        }
+        this.start = nodes.get(o.start.id);
+        for (List<Node> on : o.stands) {
+            stands.add(on.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList()));
+        }
+        for (Map.Entry<Long, Node> grip : o.grips.entrySet()) {
+            grips.put(grip.getKey(), nodes.get(grip.getValue().id));
+        }
+        for (Node node : o.nodes) {
+            for (Hop hop : node.hops.values()) {
+                Hop own = new Hop(nodes.get(hop.from.id), nodes.get(hop.to.id), hop.ticks, hop.swims);
+                own.bounce = hop.bounce;
+                own.from.hops.put(own.to, own);
+                own.to.back.put(own.from, own);
+            }
+        }
+        this.aims = o.aims.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList());
+    }
+
+    List<Node> way(int spare) {
+        double[] there = distances(start, true);
+        double least = Double.POSITIVE_INFINITY;
+        for (Node node : aims) {
+            least = Math.min(least, there[node.id]);
+        }
+        List<Node> out = new ArrayList<Node>();
+        for (Node node : nodes) {
+            if (node != start && there[node.id] + node.left <= least + spare) {
+                out.add(node);
+            }
+        }
+        return out;
     }
 
     private PlanMap swimming() {

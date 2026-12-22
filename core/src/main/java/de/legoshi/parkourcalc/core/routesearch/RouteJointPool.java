@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,6 +29,9 @@ final class RouteJointPool {
     private static final int MORE = 4;
     private static final double SAME_PLACE = 2.5;
     private static final double SAME_HEIGHT = 1.0e-6;
+    private static final int AHEAD = 2;
+    private static final double HIGHEST = 1.3;
+    private static final double APART = 1.0;
     private static final int NEVER = 1 << 20;
 
     static final class Node {
@@ -174,6 +178,9 @@ final class RouteJointPool {
     private final Set<Long> hopped = new HashSet<Long>();
     boolean exact;
     int cutCount;
+    int freshTried;
+    int freshKept;
+    private final Set<String> tried = new HashSet<String>();
     long solves;
     long windows;
     long fixes;
@@ -308,6 +315,107 @@ final class RouteJointPool {
         }
         stale |= known.size() > before;
         return known.size() > before;
+    }
+
+    boolean fresh(Row row, int most) {
+        int before = known.size();
+        List<double[]> tops = new ArrayList<double[]>();
+        int stays = row.counts.length;
+        int[] arrives = new int[stays + 1];
+        int t = 0;
+        for (int i = 0; i <= stays; i++) {
+            t += row.legs[i].steps.length;
+            arrives[i] = t;
+            t += i < stays ? row.counts[i] - 1 : 0;
+        }
+        for (int i = 1; i < stays; i++) {
+            Node a = row.legs[i].from;
+            Leg in = row.legs[i - 1];
+            if (a.springs || a.run == null) {
+                continue;
+            }
+            tops.clear();
+            int till = Math.min(stays - 1, i + AHEAD);
+            double lowest = a.height;
+            for (int j = i; j <= till; j++) {
+                lowest = Math.min(lowest, row.legs[j].to.height);
+            }
+            int at = arrives[i - 1] + row.counts[i - 1] - 1;
+            FastWorld now = worlds == null ? world : worlds[Math.min(at, worlds.length - 1)];
+            for (int j = i; j <= till; j++) {
+                for (int k = 0; k < row.legs[j].path.length; k += 2) {
+                    surfaces(now, row.legs[j].path[k], lowest - 1.0, a.height + HIGHEST, tops);
+                }
+            }
+            for (double[] top : tops) {
+                for (int j = i; j <= till && !over.getAsBoolean(); j++) {
+                    Leg out = row.legs[j + 1];
+                    Node d = row.legs[j].to;
+                    if (d.springs || d == a || Math.abs(top[0] - a.height) < SAME_HEIGHT && Math.hypot(top[1] - a.x, top[2] - a.z) < SAME_PLACE
+                            || Math.abs(top[0] - d.height) < SAME_HEIGHT && Math.hypot(top[1] - d.x, top[2] - d.z) < SAME_PLACE
+                            || !tried.add(a.id + " " + d.id + " " + Math.round(top[0] * 1000.0) + " " + Math.round(top[1]) + " " + Math.round(top[2]))) {
+                        continue;
+                    }
+                    int room = arrives[j] - at + most;
+                    passes(in, a, top, d, out, row.legs[i].path[0], row.legs[j].path[row.legs[j].steps.length], room);
+                }
+            }
+        }
+        stale |= known.size() > before;
+        return known.size() > before;
+    }
+
+    private void passes(Leg in, Node a, double[] top, Node d, Leg out, double[] from, double[] to, int room) {
+        double[] middle = {top[1], top[2]};
+        RouteJointScript.Step run = RouteJointScript.ground(start, top[0], top[3], in.steps.length == 0 ? 0 : in.steps[in.steps.length - 1].tick);
+        for (int first = 0; first < 2; first++) {
+            RouteJointCatch.Way one = RouteJointHop.way(a.run, top[0], first == 0, from, middle);
+            if (one == null || one.steps.length >= room) {
+                continue;
+            }
+            for (int second = 0; second < 2; second++) {
+                RouteJointCatch.Way two = RouteJointHop.way(run, d.height, second == 0, middle, to);
+                int spare = two == null ? -1 : room - one.steps.length - two.steps.length;
+                if (spare < 1) {
+                    continue;
+                }
+                freshTried++;
+                Node c = new Node(-1, top[0], false, top[1], top[2], run);
+                Leg ac = new Leg(-1, -1, a, c, one.steps, one.path, one.thrust);
+                Leg cd = new Leg(-2, -2, c, d, two.steps, two.path, two.thrust);
+                exact = false;
+                if (holds(new Row(new Leg[]{in, ac, cd, out}, new int[]{2, spare, 1}), 1, 1)) {
+                    Node real = node(a, top[0], false, top[1], top[2], run);
+                    if (reaches(d, real) || reaches(real, a)) {
+                        continue;
+                    }
+                    real.highest = Math.max(real.highest, spare);
+                    leg(a, real, one.steps, one.path, one.thrust, -1).varied = true;
+                    leg(real, d, two.steps, two.path, two.thrust, -1).varied = true;
+                    freshKept++;
+                }
+            }
+        }
+    }
+
+    private void surfaces(FastWorld now, double[] p, double low, double high, List<double[]> out) {
+        for (double[] b : RouteJointScript.boxes(now, RouteJointScript.floor(p[0]), RouteJointScript.floor(p[1]), low, high)) {
+            if (b[4] > high || b[4] < low) {
+                continue;
+            }
+            double[] w = RouteJointScript.wide(b);
+            double x = Math.max(w[0] + 0.05, Math.min(w[1] - 0.05, p[0]));
+            double z = Math.max(w[2] + 0.05, Math.min(w[3] - 0.05, p[1]));
+            boolean seen = false;
+            for (double[] o : out) {
+                seen |= Math.abs(o[0] - b[4]) < SAME_HEIGHT && Math.hypot(o[1] - x, o[2] - z) < APART;
+            }
+            if (!seen) {
+                int cx = RouteJointScript.floor(0.5 * (b[0] + b[3]));
+                int cz = RouteJointScript.floor(0.5 * (b[2] + b[5]));
+                out.add(new double[]{b[4], x, z, (double) now.at(cx, RouteJointScript.floor(b[4]) - 1, cz).slipperiness * (double) MovementRules.AIR_DRAG});
+            }
+        }
     }
 
     private Node node(Node before, double height, boolean springs, double x, double z, RouteJointScript.Step run) {
@@ -633,7 +741,17 @@ final class RouteJointPool {
             list = new ArrayList<int[]>();
             open.put(key, list);
         }
-        list.add(Arrays.copyOfRange(row.counts, a, b));
+        int[] own = Arrays.copyOfRange(row.counts, a, b);
+        for (int[] other : list) {
+            boolean above = true;
+            for (int i = 0; i < own.length && above; i++) {
+                above = own[i] >= other[i];
+            }
+            if (above) {
+                return;
+            }
+        }
+        list.add(own);
         if (b == a + 1) {
             Leg leg = row.legs[a];
             int place = row.legs[b].place;
@@ -681,13 +799,20 @@ final class RouteJointPool {
             return true;
         }
         windows++;
+        if (holds(row, a, b)) {
+            knows(row, a, b + 1);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean holds(Row row, int a, int b) {
         int from = Math.max(0, a - 1);
         Row part = row.part(from, Math.min(row.legs.length - 1, b + 2));
         for (int lean = 0; lean < LEANS; lean++) {
             RouteJointPlan p = plan(part, lean);
             p.window(a - from, b - from);
             if (p.settle(ENOUGH) < CLEAN && (!exact || p.jumpsFull(ENOUGH) < CLEAN)) {
-                knows(row, a, b + 1);
                 return true;
             }
             if (p.cost > HOPELESS) {
