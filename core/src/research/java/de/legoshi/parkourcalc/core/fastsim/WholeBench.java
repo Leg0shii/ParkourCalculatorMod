@@ -13,7 +13,8 @@ final class WholeBench {
     }
 
     static RouteBenchSuite.Result rows(RouteBenchSuite.Problem p) throws Exception {
-        List<InputRow> rows = RouteBenchSuite.loadRows(System.getProperty("pkc.suite.rows").replace("{label}", p.label));
+        String path = System.getProperty("pkc.suite.rows");
+        List<InputRow> rows = path == null ? p.reference.subList(0, p.target) : RouteBenchSuite.loadRows(path.replace("{label}", p.label));
         FastSimulator sim = p.newSim();
         sim.restoreCheckpoint(p.start);
         int[] keys = new int[rows.size()];
