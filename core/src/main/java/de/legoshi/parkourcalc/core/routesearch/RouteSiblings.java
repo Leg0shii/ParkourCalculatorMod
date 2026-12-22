@@ -53,6 +53,8 @@ final class RouteSiblings {
     private static final long NOTHING_NANOS = Long.getLong("pkc.route.siblingNothingMs", 1000L) * 1_000_000L;
     private static final long QUIET_NANOS = Long.getLong("pkc.route.siblingQuietMs", 2500L) * 1_000_000L;
     private static final long LAST_NANOS = 800_000_000L;
+    private static final int LONG = Integer.getInteger("pkc.route.stretchFrom", 45);
+    private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 5000L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
     private static final double GAIN = 0.97;
     private static final long WORK = 1_000_000_000L;
@@ -77,6 +79,7 @@ final class RouteSiblings {
     private final Map<List<Integer>, Integer> kinds = new HashMap<List<Integer>, Integer>();
     private volatile long fresh;
     private volatile boolean settled;
+    private volatile long quietNanos = QUIET_NANOS;
     private volatile BooleanSupplier roundOver = () -> false;
     private volatile long gained = System.nanoTime();
     private double bar = Double.MAX_VALUE;
@@ -88,6 +91,7 @@ final class RouteSiblings {
     private int calmed;
     private int again;
     private final StringBuilder note = new StringBuilder();
+    private final StringBuilder stretched = new StringBuilder();
 
     RouteSiblings(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Solver solver, Config config) {
         this.world = world;
@@ -99,8 +103,8 @@ final class RouteSiblings {
         this.end = System.nanoTime() + config.nanos;
     }
 
-    String note() {
-        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", note);
+    synchronized String note() {
+        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", note.toString() + stretched);
     }
 
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
@@ -117,7 +121,12 @@ final class RouteSiblings {
             own.calm = known;
             looked.add(own);
         }
-        hire(config.threads - config.threads / 2);
+        boolean stretched = keys.length >= LONG && STRETCH_NANOS > 0L;
+        quietNanos = stretched ? Math.max(QUIET_NANOS, STRETCH_NANOS) : QUIET_NANOS;
+        hire(Math.max(1, config.threads - config.threads / 2 - (stretched ? 1 : 0)), null);
+        if (stretched) {
+            hire(1, own);
+        }
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
         for (int next = 0; !over() && !quiet() && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
@@ -129,8 +138,8 @@ final class RouteSiblings {
                 round(own, OWN_NANOS, CATCHES[next++]);
             }
         }
-        hire(config.threads / 2);
-        gained = Math.max(gained, System.nanoTime() - QUIET_NANOS + LAST_NANOS);
+        hire(config.threads / 2, null);
+        gained = Math.max(gained, System.nanoTime() - quietNanos + (stretched ? STRETCH_NANOS / 2 : LAST_NANOS));
         while (!over() && !quiet()) {
             pause();
         }
@@ -141,13 +150,45 @@ final class RouteSiblings {
         return best;
     }
 
+    private void stretches(Route own) {
+        long began = System.nanoTime();
+        BooleanSupplier done = () -> over() || System.nanoTime() - Math.max(began, gained) > STRETCH_NANOS;
+        while (!done.getAsBoolean()) {
+            PlanCalm.Result from = best;
+            BooleanSupplier stale = () -> done.getAsBoolean() || best != from && (from == null || best.cost < GAIN * from.cost);
+            String ends;
+            try {
+                RouteStretches stretches = new RouteStretches(world, worlds, origin, goal, from == null ? own.keys : from.keys, from == null ? own.yaws : from.yaws, stale, this::offer);
+                while (!stale.getAsBoolean() && stretches.step()) {
+                    continue;
+                }
+                ends = stretches.note();
+            } catch (RuntimeException e) {
+                ends = "stretch threw " + e;
+            }
+            while (!stale.getAsBoolean() && !idle()) {
+                pause();
+            }
+            synchronized (this) {
+                stretched.append(String.format(Locale.ROOT, ", %s by %.1fs", ends, (System.nanoTime() - began) / 1e9));
+            }
+            if (best == from) {
+                return;
+            }
+        }
+    }
+
+    private synchronized boolean idle() {
+        return waiting.isEmpty();
+    }
+
     private synchronized int kinds() {
         return kinds.size();
     }
 
-    private void hire(int threads) {
+    private void hire(int threads, Route own) {
         for (int i = 0; i < threads; i++) {
-            Thread t = new Thread(this::work, "pkc-route-sibling-" + crew.size());
+            Thread t = new Thread(() -> work(own), "pkc-route-sibling-" + crew.size());
             t.setDaemon(true);
             t.start();
             crew.add(t);
@@ -155,7 +196,7 @@ final class RouteSiblings {
     }
 
     private boolean quiet() {
-        return System.nanoTime() - gained > QUIET_NANOS;
+        return System.nanoTime() - gained > quietNanos;
     }
 
     private boolean over() {
@@ -180,7 +221,7 @@ final class RouteSiblings {
             if (ready.get() == 0L && running[0] != null && running[0].firstPossibleTick() >= 0) {
                 ready.compareAndSet(0L, now);
             }
-            long most = fresh == Long.MAX_VALUE ? Math.min(nanos, NOTHING_NANOS) : nanos;
+            long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(NOTHING_NANOS, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
             return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS;
         };
         c.cancelled = () -> roundOver.getAsBoolean();
@@ -288,7 +329,10 @@ final class RouteSiblings {
         return out;
     }
 
-    private void work() {
+    private void work(Route own) {
+        if (own != null) {
+            stretches(own);
+        }
         while (!over()) {
             Route route = next();
             if (route == null) {
