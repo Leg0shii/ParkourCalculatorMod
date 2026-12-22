@@ -595,6 +595,13 @@ final class WindowDescent {
         return best;
     }
 
+    double[] relaxRoughly(WindowPlan plan, double[] headings) {
+        quick.hurry(true);
+        double[] out = relaxOnce(plan, headings, null);
+        quick.hurry(false);
+        return out;
+    }
+
     private double[] relaxTwice(WindowPlan plan, double[] headings, double[][] trail) {
         double[] first = relaxOnce(plan, headings, trail);
         double miss = relaxedMiss;

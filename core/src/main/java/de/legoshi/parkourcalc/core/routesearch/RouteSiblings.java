@@ -125,7 +125,7 @@ final class RouteSiblings {
         for (Thread t : crew) {
             finish(t);
         }
-        base = base == null ? search.mapped() : base;
+        base = base == null ? search.ways() : base;
         double after = best == null ? Double.MAX_VALUE : best.cost;
         note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", own ? "own " : "", best == null ? -1.0 : after, (System.nanoTime() - began) / 1e9));
         return after < GAIN * before;
