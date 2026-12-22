@@ -142,6 +142,7 @@ public final class WindowProbe {
         base.mostAlike = 6;
         base.listWork = 100_000L;
         boolean guide = false;
+        int most = MOST_TICKS;
         for (String part : set.split(",")) {
             String[] kv = part.split("=");
             switch (kv[0]) {
@@ -158,13 +159,14 @@ public final class WindowProbe {
                 case "plans": base.mostPlans = Integer.parseInt(kv[1]); break;
                 case "corridor": wide = Integer.parseInt(kv[1]); break;
                 case "guide": guide = Boolean.parseBoolean(kv[1]); break;
+                case "limit": most = Integer.parseInt(kv[1]); break;
                 case "first": base.firstAttempts = Integer.parseInt(kv[1]); break;
                 default: throw new IllegalArgumentException(part);
             }
         }
         long t0 = System.nanoTime();
         PlanMap window = map.window(at[from], start, end, aim.region(), wide);
-        PlanForward forward = new PlanForward(window, MOST_TICKS, () -> System.nanoTime() - t0 > seconds * 1.0e9);
+        PlanForward forward = new PlanForward(window, most, () -> System.nanoTime() - t0 > seconds * 1.0e9);
         int least = forward.seekGoal();
         double opened = (System.nanoTime() - t0) / 1.0e9;
         long work = forward.work();

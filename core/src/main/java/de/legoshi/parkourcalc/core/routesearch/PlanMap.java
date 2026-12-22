@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 
 final class PlanMap implements Cloneable {
 
@@ -33,7 +34,7 @@ final class PlanMap implements Cloneable {
     FastPlayer origin;
     PlanReach.Climb held;
     final PlanSurface[] surfaces;
-    final PlanLift[] lifts;
+    PlanLift[] lifts;
     final PlanLadder[] ladders;
     final PlanPool[] pools;
     long[][] columns;
@@ -57,7 +58,8 @@ final class PlanMap implements Cloneable {
     private final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
-    private final double[] floors;
+    private double[] floors;
+    private boolean[] kept;
     private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
 
     private static final double SAME_HANG = 1.0e4;
@@ -180,6 +182,9 @@ final class PlanMap implements Cloneable {
                 out.strips[i] = holds[i] ? strips[i] : none;
                 out.lowest = holds[i] ? Math.min(out.lowest, ladders[i].low) : out.lowest;
             }
+            out.kept = stands.clone();
+            out.floors = IntStream.range(0, surfaces.length).filter(i -> stands[i]).mapToDouble(i -> surfaces[i].height).sorted().toArray();
+            out.lifts = Arrays.stream(lifts).filter(lift -> stands[lift.floor] && stands[lift.onto]).toArray(PlanLift[]::new);
             out.goalX = (goal.min.x + goal.max.x) / 2.0;
             out.goalZ = (goal.min.z + goal.max.z) / 2.0;
             out.goalCells = area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
@@ -350,12 +355,16 @@ final class PlanMap implements Cloneable {
         return false;
     }
 
+    boolean keeps(int surface) {
+        return kept == null || kept[surface];
+    }
+
     int[] landings(double from, double to, boolean leaving) {
         int[] out = new int[surfaces.length];
         int n = 0;
         for (int s = 0; s < surfaces.length; s++) {
             double top = surfaces[s].height;
-            if (!surfaces[s].perch && top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
+            if (keeps(s) && !surfaces[s].perch && top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
                 out[n++] = s;
             }
         }
@@ -373,8 +382,9 @@ final class PlanMap implements Cloneable {
     }
 
     boolean topBetween(double above, double upTo) {
-        for (PlanSurface s : surfaces) {
-            if (!s.perch && s.height > above && s.height <= upTo) {
+        for (int i = 0; i < surfaces.length; i++) {
+            PlanSurface s = surfaces[i];
+            if (keeps(i) && !s.perch && s.height > above && s.height <= upTo) {
                 return true;
             }
         }
