@@ -101,14 +101,14 @@ public class PlanCalmTest {
         FastPlayer p = from.copy();
         Movement189 movement = new Movement189(world);
         int n = 0;
-        while (p.posX < 6.0 && n < keys.length) {
-            keys[n] = FastMovement.W;
+        while ((p.posX < 6.0 || !p.onGround) && n < keys.length) {
+            keys[n] = FastMovement.W | FastMovement.SPRINT | (p.posY < 1.0 ? FastMovement.JUMP : 0);
             yaws[n] = -90.0F + (n % 2 == 0 ? 12.0F : -12.0F);
             p.yaw = yaws[n];
             movement.tick(p, keys[n]);
             n++;
         }
-        assertTrue(p.onGround && p.posY == 1.0);
+        assertEquals("x " + p.posX, 1.0, p.posY, 0.0);
         double[] rect = {6.0, 7.0, 0.2, 0.8};
         List<Constraint> box = new ArrayList<Constraint>();
         box.add(Constraint.range(Constraint.Field.X, rect[0], rect[1], true, true));
