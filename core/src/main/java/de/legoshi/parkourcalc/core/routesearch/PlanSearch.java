@@ -102,6 +102,7 @@ public final class PlanSearch {
         final float[] yaws;
         final PlanMap map;
         PlanDeadEnds deadEnds = new PlanDeadEnds();
+        final Map<Integer, PlanAlive> alive = new HashMap<Integer, PlanAlive>();
         final Map<List<Integer>, Root> byOrder = new HashMap<List<Integer>, Root>();
         final PlanOrders.Guide guide;
         final List<Integer> order;
@@ -581,7 +582,7 @@ public final class PlanSearch {
             void run(PlanSolver solver, Replay replay) {
                 Root root = level.root;
                 int ticks = level.target - root.offset;
-                PlanOrderTree tree = new PlanOrderTree(root.map, forward.remaining(ticks), ticks, forward.climbs, config.mostOrders << round, config.orderWork << 2 * round,
+                PlanOrderTree tree = new PlanOrderTree(root.map, alive(root, ticks), ticks, forward.climbs, config.mostOrders << round, config.orderWork << 2 * round,
                         () -> level.target >= limit || stopped());
                 tree.grow();
                 listed = tree.work();
@@ -668,11 +669,27 @@ public final class PlanSearch {
         }
     }
 
+    private PlanAlive alive(Root root, int ticks) {
+        Map<Integer, PlanAlive> known = root.offset == 0 ? first.alive : root.alive;
+        synchronized (known) {
+            PlanAlive out = known.get(ticks);
+            if (out == null) {
+                out = new PlanAlive(root.map, forward.remaining(ticks), ticks, forward.climbs, this::abandoned);
+                out.mask();
+                work.addAndGet(out.work());
+                known.put(ticks, out);
+            }
+            return out;
+        }
+    }
+
     private PlanTree grown(Level level, int round) {
         Root root = level.root;
         int ticks = level.target - root.offset;
-        PlanTree tree = new PlanTree(root.map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::refuses, config.mostPlans << round,
+        PlanAlive alive = root.offset == 0 && config.byOrder ? alive(root, ticks) : null;
+        PlanTree tree = new PlanTree(root.map, alive == null ? forward.remaining(ticks) : alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::refuses, config.mostPlans << round,
                 root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> level.target >= limit || abandoned());
+        tree.alive = alive;
         tree.guide = root.guide;
         tree.leaves = level.leaves;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
