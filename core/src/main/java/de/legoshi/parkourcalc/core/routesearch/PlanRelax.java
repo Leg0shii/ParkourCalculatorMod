@@ -20,7 +20,11 @@ final class PlanRelax {
     private static final int SURE_PASS = 2;
     private static final double REFUSED = 0.09;
     private static final double[] FINE = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
+    private static final double[] MIDDLE = {0.3, 0.03, 0.003};
     private static final double[] SHORT = {0.1, 0.01};
+    private static final double[] FIRM = {0.01, 0.001};
+    private static final double[] ALONG_LIMITS = {OPEN, 0.44, 0.34, 0.29, 0.28, 0.27, 0.27, 0.255};
+    private static final double[] LIMITS = {OPEN, 0.51, 0.45, 0.40, 0.305, 0.265, 0.265, 0.25};
     private static final double END_FIRST = 1.0e-3;
     private static final double END_LAST = 1.0e-5;
     private static final double HOLD_FACTOR = 0.1;
@@ -32,11 +36,15 @@ final class PlanRelax {
 
     int n;
     private final double[] link = new double[6];
+    double[] leaning;
     private double hold;
     private double holdFirst;
     private double holdLast;
     private double pulled;
     private double[] stages = FINE;
+    private double[] limits = LIMITS;
+    private boolean givesUp;
+    boolean toGoal;
     final double[] carryX;
     final double[] carryZ;
     final double[] pushX;
@@ -143,7 +151,7 @@ final class PlanRelax {
         }
     }
 
-    double[] pull() {
+    private double[] pull() {
         double x = 0.0;
         double z = 0.0;
         for (int t = 1; t <= n; t++) {
@@ -165,6 +173,34 @@ final class PlanRelax {
 
     void hurry(boolean on) {
         stages = on ? SHORT : FINE;
+    }
+
+    double[] stages() {
+        return stages;
+    }
+
+    void stages(double[] some) {
+        stages = some;
+    }
+
+    boolean firm() {
+        return stages == FIRM;
+    }
+
+    void stayFirm() {
+        stages = FIRM;
+    }
+
+    void mayGiveUp(boolean on, boolean alongTrail) {
+        if (stages != SHORT && stages != FIRM) {
+            stages = toGoal && alongTrail ? MIDDLE : FINE;
+        }
+        givesUp = on;
+        limits = alongTrail ? ALONG_LIMITS : LIMITS;
+    }
+
+    private boolean farOff(int pass, double cost) {
+        return givesUp && stages == FINE && pass < limits.length && cost > limits[pass] * limits[pass];
     }
 
     boolean sameChain() {
@@ -291,10 +327,11 @@ final class PlanRelax {
             boolean settled = upper - lower <= 10.0 * loose && Math.abs(cost - upper) <= loose || pass >= stages.length && cost >= 0.99 * best;
             best = Math.min(best, cost);
             if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE
-                    || pass >= SURE_PASS && lower > REFUSED) {
+                    || pass >= SURE_PASS && lower > REFUSED || refuseAbove == Double.MAX_VALUE && farOff(pass, best)) {
                 break;
             }
         }
+        leaning = pull();
         return best;
     }
 

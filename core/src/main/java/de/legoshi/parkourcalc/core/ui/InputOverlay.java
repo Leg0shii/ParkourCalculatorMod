@@ -14,7 +14,6 @@ import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TeleportCommand;
-import de.legoshi.parkourcalc.core.RouteSearchController;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
 import imgui.ImGui;
@@ -27,6 +26,7 @@ import imgui.type.ImInt;
 import imgui.type.ImString;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -115,10 +115,9 @@ public final class InputOverlay {
 
     private static final String MENU_DUPLICATE = "Duplicate selected";
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
-    private static final String MENU_ADD_END = "Add End row";
-    private static final String MENU_SHORTEN = "Shorten selection";
-    private static final String SHORTEN_TIP = "Searches a path with fewer ticks from the first selected tick to where your path stands after the last one (the X or Z constraints of the row after the selection, else within 0.1 blocks of your landing), and replaces the selection with it once it holds on the real simulation. The rows after it move up; Ctrl+Z brings your path back.";
-    private static final String ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route in the Angle Solver to search the ticks up to it.";
+    private static final String MENU_ROUTE_START = "Set Route Start to tick %d";
+    private static final String MENU_ROUTE_END = "Set Route End to tick %d";
+    private static final String MENU_ROUTE_SPAN = "Set Route Start and End to ticks %d and %d";
 
     private static final String MENU_SET_OBJECTIVE_TICK = "Set solver objective tick";
     private static final String MENU_RESET_OBJECTIVE_TICK = "Objective tick back to the goal tick";
@@ -230,6 +229,7 @@ public final class InputOverlay {
     private float scrollViewMinY = Float.NEGATIVE_INFINITY;
     private float scrollViewMaxY = Float.POSITIVE_INFINITY;
     private int pendingLockToggleRow = -1;
+    private Consumer<Collection<Integer>> yawUnlock;
     private int pitchCallbackRow = -1;
     private int pendingPitchLockToggleRow = -1;
     private int pendingSelectionScrollPath = -1;
@@ -306,18 +306,7 @@ public final class InputOverlay {
     }
 
     private AngleSolverTable angleSolver;
-
-    public void setRouteSearch(RouteSearchController routeSearch, Runnable openSolver) {
-        this.routeSearch = routeSearch;
-        this.openSolverForRoute = openSolver;
-    }
-
-    public void addRouteEnd() {
-        if (routeSearch == null || !routeSearch.canAddEnd()) return;
-        openSolverForRoute.run();
-        int end = routeSearch.addEnd();
-        if (end >= 0) selection.selectOnly(end + 1);
-    }
+    private RouteSpanMenu routeSpan;
 
     public void setAngleSolver(AngleSolverTable angleSolver) {
         this.angleSolver = angleSolver;
@@ -2185,8 +2174,7 @@ public final class InputOverlay {
         renderAddRowOptions();
         renderDuplicateOption();
         renderSaveAsNewTasOption();
-        renderAddEndOption();
-        renderShortenOption();
+        renderRouteSpanOptions();
 
         // Segment 2: position / yaw state for the current rows.
         ThemeManager.paddedSeparator();
@@ -2443,16 +2431,28 @@ public final class InputOverlay {
     private void renderYawLockOption() {
         if (!isYawColumnVisible() || selection.isEmpty()) return;
         boolean anyUnlocked = false;
+        boolean anyLocked = false;
         for (int idx : selection.getSelectedRows()) {
-            if (idx >= 0 && idx < data.size() && !data.get(idx).isYawLocked()) {
+            if (idx < 0 || idx >= data.size()) continue;
+            if (data.get(idx).isYawLocked()) {
+                anyLocked = true;
+            } else {
                 anyUnlocked = true;
-                break;
             }
         }
-        if (anyUnlocked) {
-            if (contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyUnlocked && contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyLocked && contextButton(MENU_UNLOCK_YAW)) unlockSelectedYaws();
+    }
+
+    public void setYawUnlock(Consumer<Collection<Integer>> unlock) {
+        yawUnlock = unlock;
+    }
+
+    private void unlockSelectedYaws() {
+        if (yawUnlock == null) {
+            setYawLockForSelection(false);
         } else {
-            if (contextButton(MENU_UNLOCK_YAW)) setYawLockForSelection(false);
+            yawUnlock.accept(new ArrayList<>(selection.getSelectedRows()));
         }
     }
 
@@ -2518,28 +2518,36 @@ public final class InputOverlay {
         }
     }
 
-    private void renderAddEndOption() {
-        if (routeSearch == null || !routeSearch.canAddEnd()) return;
-        if (contextButton(MENU_ADD_END)) addRouteEnd();
-        TooltipUtil.onHover(ADD_END_TIP);
+    public interface RouteSpanMenu {
+        boolean shown();
+
+        void setStart(int row);
+
+        void setEnd(int row);
+
+        boolean isRunning();
     }
 
-    private void renderShortenOption() {
-        if (routeSearch == null || !routeSearch.canShorten()) return;
+    public void setRouteSpanMenu(RouteSpanMenu routeSpan) {
+        this.routeSpan = routeSpan;
+    }
+
+    private void renderRouteSpanOptions() {
+        if (routeSpan == null || !routeSpan.shown()) return;
         java.util.Set<Integer> rows = selection.getSelectedRows();
-        if (rows.size() < 2) return;
-        int first = Integer.MAX_VALUE;
-        int last = -1;
-        for (int r : rows) {
-            first = Math.min(first, r);
-            last = Math.max(last, r);
+        if (rows.isEmpty() || routeSpan.isRunning()) return;
+        int first = java.util.Collections.min(rows);
+        int last = java.util.Collections.max(rows);
+        ThemeManager.paddedSeparator();
+        if (rows.size() > 1) {
+            if (contextButton(String.format(MENU_ROUTE_SPAN, first + 1, last + 1))) {
+                routeSpan.setStart(first);
+                routeSpan.setEnd(last);
+            }
+            return;
         }
-        if (last - first + 1 != rows.size()) return;
-        if (contextButton(MENU_SHORTEN)) {
-            openSolverForRoute.run();
-            routeSearch.shorten(first, last);
-        }
-        TooltipUtil.onHover(SHORTEN_TIP);
+        if (contextButton(String.format(MENU_ROUTE_START, first + 1))) routeSpan.setStart(first);
+        if (contextButton(String.format(MENU_ROUTE_END, first + 1))) routeSpan.setEnd(first);
     }
 
     private void renderRowCountInput() {
@@ -2633,8 +2641,6 @@ public final class InputOverlay {
         insertRowsAt(selectedRow >= 0 ? selectedRow : data.size(), count);
     }
 
-    private RouteSearchController routeSearch;
-    private Runnable openSolverForRoute = () -> { };
 
     private static class DragDropState {
         int moveTo = -1;

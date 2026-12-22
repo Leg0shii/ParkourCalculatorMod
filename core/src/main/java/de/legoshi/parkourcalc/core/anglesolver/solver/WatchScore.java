@@ -155,7 +155,7 @@ public final class WatchScore {
         return 1.0 - (1.0 - HELD_REVERSAL_COST) * share;
     }
 
-    static int dips(double[] d, int from, int to) {
+    public static int dips(double[] d, int from, int to) {
         int count = 0;
         double extreme = Math.abs(d[from]);
         int dir = 0;

@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 final class PlanHop {
 
@@ -9,6 +11,7 @@ final class PlanHop {
     static final int LEG = -4;
     private static final boolean ON = !"false".equals(System.getProperty("pkc.route.cornerHops"));
     private static final double REACH = 0.7;
+    private static final double AROUND = REACH + 0.5;
     private static final double SAME = 1.0e-6;
     private static final int MOST = 200;
 
@@ -57,24 +60,42 @@ final class PlanHop {
         return new PlanHop(ceiling.rects);
     }
 
-    static PlanHop[] collect(PlanMap map) {
+    static PlanHop[] collect(PlanMap map, PlanStop stop) {
+        double[] tops = Arrays.stream(map.blocks).mapToDouble(b -> b[5]).toArray();
+        List<List<PlanHop>> found = PlanLift.each(ON ? map.surfaces.length : 0).mapToObj(s -> collect(map, s, tops, stop)).collect(Collectors.toList());
+        return found.stream().flatMap(List::stream).limit(MOST).toArray(PlanHop[]::new);
+    }
+
+    private static List<PlanHop> collect(PlanMap map, int surface, double[] tops, PlanStop stop) {
+        stop.check();
         List<PlanHop> out = new ArrayList<PlanHop>();
-        for (int s = 0; ON && s < map.surfaces.length; s++) {
-            PlanSurface from = map.surfaces[s];
-            for (double[] block : from.perch || from.bouncy ? new double[0][] : map.blocks) {
-                double up = block[5] - from.height;
-                if (up <= PlanReach.JUMP || up > PlanReach.STEP || block[4] > from.height + SAME) {
-                    continue;
-                }
-                for (int k = 0; k < 4 && out.size() < MOST; k++) {
-                    PlanHop hop = new PlanHop(map, s, block, k % 2 == 0 ? 1 : -1, k < 2 ? 1 : -1);
-                    if (hop.open(map)) {
-                        out.add(hop);
-                    }
+        PlanSurface from = map.surfaces[surface];
+        for (int i = from.perch || from.bouncy ? tops.length : 0; i < tops.length; i++) {
+            double up = tops[i] - from.height;
+            if (up <= map.effects.jump || up > PlanReach.STEP) {
+                continue;
+            }
+            double[] block = map.blocks[i];
+            if (block[4] > from.height + SAME || !beside(from.rects, block)) {
+                continue;
+            }
+            for (int k = 0; k < 4 && out.size() < MOST; k++) {
+                PlanHop hop = new PlanHop(map, surface, block, k % 2 == 0 ? 1 : -1, k < 2 ? 1 : -1);
+                if (hop.open(map)) {
+                    out.add(hop);
                 }
             }
         }
-        return out.toArray(new PlanHop[0]);
+        return out;
+    }
+
+    private static boolean beside(List<double[]> rects, double[] block) {
+        for (double[] r : rects) {
+            if (r[0] < block[1] + AROUND && r[1] > block[0] - AROUND && r[2] < block[3] + AROUND && r[3] > block[2] - AROUND) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean open(PlanMap map) {

@@ -33,14 +33,15 @@ final class PlanOpening implements PlanReach.Landings {
         return reach.work();
     }
 
-    boolean possible(PlanCells[][] remaining, PlanClimbs climbs, int ticks) {
+    boolean possible(PlanCells[][] remaining, PlanClimbs climbs, int ticks, int until) {
         for (Event e : landings) {
             if (e.tick <= ticks && reach.within(e.cells, remaining[ticks - e.tick][e.surface]) != null) {
                 return true;
             }
         }
+        PlanClimbs.Ends ends = touches.isEmpty() ? null : climbs.fresh(null, remaining, until);
         for (PlanReach.Climb climb : touches.values()) {
-            if (climbs.arrives(climb, remaining, ticks)) {
+            if (climbs.arrives(ends, climb, ticks)) {
                 return true;
             }
         }

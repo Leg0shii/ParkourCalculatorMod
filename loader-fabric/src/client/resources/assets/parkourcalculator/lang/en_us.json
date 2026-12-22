@@ -15,6 +15,8 @@
     "key.parkourcalculator.copy_teleport": "Copy teleport command",
     "key.parkourcalculator.select_tick": "Select tick (unbound: Attack key)",
     "key.parkourcalculator.place_block": "Place block override",
+    "key.parkourcalculator.set_route_start": "Set Route Start",
+    "key.parkourcalculator.set_route_end": "Set Route End",
     "key.parkourcalculator.capture_momentum_block": "Capture Momentum block",
     "key.parkourcalculator.capture_collision_block": "Capture Collision block",
     "key.parkourcalculator.capture_land_block": "Capture Land block",
