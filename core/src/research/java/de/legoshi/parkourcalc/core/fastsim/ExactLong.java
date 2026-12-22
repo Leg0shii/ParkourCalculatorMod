@@ -49,6 +49,16 @@ final class ExactLong {
         double root = Double.parseDouble(System.getProperty("pkc.long.root", "0"));
         double[] split = split(System.getProperty("pkc.long.split", ""));
         int threads = Integer.getInteger("pkc.long.threads", 3);
+
+        Settings() {
+        }
+
+        Settings(String text) {
+            String[] parts = text.split(":", -1);
+            grid = Double.parseDouble(parts[0]);
+            root = Double.parseDouble(parts[1]);
+            split = split(parts[2]);
+        }
     }
 
     private static double[] split(String text) {
