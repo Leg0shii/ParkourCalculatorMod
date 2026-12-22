@@ -27,6 +27,7 @@ final class RouteChainLane {
     private static final long POLL_MILLIS = 20L;
     private static final long LEND_MILLIS = 100L;
     private static final boolean LENDS = !"false".equals(System.getProperty("pkc.route.chainLends"));
+    private static final double CROWDED = 0.5;
     private static final double RUN = 0.36;
     private static final double CLEARLY_LONG = 45.0;
 
@@ -70,6 +71,7 @@ final class RouteChainLane {
         RouteChain.Config c = new RouteChain.Config();
         c.threads = threads;
         c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
+        c.crowded = () -> RouteHeap.shareAfterCollection() > CROWDED;
         c.cancelled = () -> {
             int best = known.getAsInt();
             if (best > 0) {

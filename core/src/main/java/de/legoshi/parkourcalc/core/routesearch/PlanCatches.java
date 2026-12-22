@@ -44,7 +44,7 @@ final class PlanCatches {
             return true;
         }
         Known at = known.computeIfAbsent(PlanClimbs.key(climb), k -> new Known());
-        if (left > at.never && left < at.ever && at.tryLock()) {
+        if (left > at.never && left < at.ever && !stopped.getAsBoolean() && at.tryLock()) {
             try {
                 settle(at, climb, left);
             } finally {
@@ -56,7 +56,7 @@ final class PlanCatches {
 
     private void settle(Known at, PlanReach.Climb climb, int left) {
         for (int more = AHEAD; more >= 0 && left > at.never && left < at.ever; more -= AHEAD) {
-            int ticks = Math.min(left + more, forward.last());
+            int ticks = Math.max(left, Math.min(left + more, forward.last() - climb.touch));
             boolean out = grown(climb, ticks);
             if (stopped.getAsBoolean()) {
                 return;

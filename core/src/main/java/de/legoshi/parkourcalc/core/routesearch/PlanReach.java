@@ -216,6 +216,7 @@ final class PlanReach {
     private static final boolean SLIPS = !"false".equals(System.getProperty("pkc.plan.slips"));
     private static final int TURN_STEP = 2;
     private static final boolean CROSSES = !"false".equals(System.getProperty("pkc.plan.crosses"));
+    private static final boolean LEAVES_WATER = !"false".equals(System.getProperty("pkc.plan.waterToLadder"));
     private static final int ACROSS_TICKS = PlanAcross.TICKS_HELD;
     private static final int COARSE = 20;
     static final double CLIMB = falling(0.2);
@@ -744,13 +745,17 @@ final class PlanReach {
         return CROSSES && leg.climb != null && !map.ladders[leg.climb.ladder].wet();
     }
 
+    private boolean leaves(Leg leg) {
+        return leg.climb != null && map.ladders[leg.climb.ladder].wet();
+    }
+
     private boolean free(Leg leg, int ladder) {
         return leg.climb == null || map.ladders[leg.climb.ladder].wet() || CROSSES && !map.ladders[leg.climb.ladder].sameColumn(map.ladders[ladder]);
     }
 
     boolean meetsLadder(Leg leg, PlanCells cells, int i, double low, double high) {
         PlanLadder ladder = map.ladders[i];
-        return crosses(leg) && !ladder.wet() && free(leg, i) && low < ladder.high + 1 && high >= ladder.low;
+        return (crosses(leg) || LEAVES_WATER && leaves(leg)) && !ladder.wet() && free(leg, i) && low < ladder.high + 1 && high >= ladder.low;
     }
 
     private boolean across(int face, int tick, double y) {

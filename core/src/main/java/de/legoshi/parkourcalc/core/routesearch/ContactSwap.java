@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -20,6 +21,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class ContactSwap {
+
+    private static final boolean DROPS_IDLE = !"false".equals(System.getProperty("pkc.route.swapDropsIdle"));
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -50,6 +53,7 @@ public final class ContactSwap {
         public long shiftInnerAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerAfter", "13")));
         public long shiftLongAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftLongAfter", "16")));
         public long shiftWork = Long.getLong("pkc.route.swapShiftWork", 400_000L);
+        public boolean guides = !"false".equals(System.getProperty("pkc.route.swapGuides"));
         public int shiftWide = Integer.getInteger("pkc.route.swapShiftWide", 2);
         public double shiftInnerRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerRank", "0.1"));
         public double shiftWideRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftWideRank", "3"));
@@ -767,6 +771,7 @@ public final class ContactSwap {
             PlanSearch under = below == null ? null : below.search;
             c.kept = shifts ? null : kept;
             c.shifted = shifts ? kept : null;
+            c.guide = shifts && config.guides ? new PlanGuide(Arrays.copyOfRange(route.states, from, to + 1), Arrays.copyOfRange(route.keys, from, to), Arrays.copyOfRange(route.yaws, from, to), kept) : null;
             c.shiftedWide = wide;
             c.shiftedOpen = shifts && !route.states[to].onGround;
             c.keptCatch = caught;
@@ -806,7 +811,7 @@ public final class ContactSwap {
 
         void describe() {
             if (search != null) {
-                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note()));
+                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note() + (tail == null ? "" : tail.note())));
             }
         }
 
@@ -889,7 +894,11 @@ public final class ContactSwap {
         }
     }
 
-    private Route play(int[] keys, float[] yaws) {
+    private Route play(int[] pressed, float[] yaws) {
+        int[] keys = pressed.clone();
+        if (DROPS_IDLE && config.fromBefore == Integer.MAX_VALUE) {
+            WaveYaw.dropIdleJumps(world, worlds, origin, keys, yaws);
+        }
         Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<FastPlayer> states = new ArrayList<FastPlayer>();

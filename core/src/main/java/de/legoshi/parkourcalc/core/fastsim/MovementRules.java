@@ -29,22 +29,25 @@ public final class MovementRules {
     public static final double SPEED_CUT_1_8 = 0.005D;
     public static final double SPEED_CUT_1_12 = 0.003D;
     public static final double SNEAK_PROBE_1_8 = 1.0D;
+    public static final int SPRINT_TICKS_1_8 = 600;
     public static final double BED_BOUNCE = 0.6600000262260437D;
 
-    public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, SNEAK_PROBE_1_8,
-            false, false, false, false, false, false);
-    public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT,
-            true, true, true, true, true, true);
+    public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, SNEAK_PROBE_1_8, SPRINT_TICKS_1_8,
+            false, false, false, false, false, false, false);
+    public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT, 0,
+            true, true, true, true, true, true, true);
     public static final MovementRules V26_3 = new MovementRules();
 
     public final String version;
     public final double speedCut;
     public final double sneakProbe;
+    public final int sprintTicks;
     public final boolean lowSneak;
     public final boolean foldedYaw;
     public final boolean bouncyBeds;
     public final boolean hatchLadders;
     public final boolean openLiquidEdge;
+    public final boolean wideGather;
     public final boolean facedFlow;
     public final boolean joinedCut;
     public final boolean wideTable;
@@ -54,17 +57,20 @@ public final class MovementRules {
     public final double sneakHeight;
     public final boolean longAxisFirst;
 
-    private MovementRules(String version, double speedCut, double sneakProbe, boolean lowSneak, boolean foldedYaw,
-                          boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge, boolean facedFlow) {
+    private MovementRules(String version, double speedCut, double sneakProbe, int sprintTicks, boolean lowSneak,
+                          boolean foldedYaw, boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge,
+                          boolean wideGather, boolean facedFlow) {
         longAxisFirst = false;
         this.version = version;
         this.speedCut = speedCut;
         this.sneakProbe = sneakProbe;
+        this.sprintTicks = sprintTicks;
         this.lowSneak = lowSneak;
         this.foldedYaw = foldedYaw;
         this.bouncyBeds = bouncyBeds;
         this.hatchLadders = hatchLadders;
         this.openLiquidEdge = openLiquidEdge;
+        this.wideGather = wideGather;
         this.facedFlow = facedFlow;
         this.joinedCut = false;
         this.wideTable = false;
@@ -79,11 +85,13 @@ public final class MovementRules {
         this.version = "26.3";
         this.speedCut = SPEED_CUT_1_12;
         this.sneakProbe = STEP_HEIGHT;
+        this.sprintTicks = 0;
         this.lowSneak = true;
         this.foldedYaw = true;
         this.bouncyBeds = true;
         this.hatchLadders = true;
         this.openLiquidEdge = true;
+        this.wideGather = false;
         this.facedFlow = true;
         this.joinedCut = true;
         this.wideTable = true;

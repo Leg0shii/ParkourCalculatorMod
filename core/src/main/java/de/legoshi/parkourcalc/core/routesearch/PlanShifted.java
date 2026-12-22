@@ -42,6 +42,10 @@ final class PlanShifted extends PlanKept {
         this.offset = offset;
     }
 
+    int first() {
+        return first;
+    }
+
     @Override
     PlanKept from(int offset) {
         if (offset == 0) {
