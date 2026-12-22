@@ -54,7 +54,7 @@ final class ExactLearn {
 
     static final double SLOW = 0.005;
     static boolean flat = Boolean.getBoolean("pkc.learn.flat");
-    private static final double SURE = 1.0e-9;
+    static final double SURE = 1.0e-9;
     private static final double HEIGHT = 1.0e-9;
     private static final double SAME = 1.0e-9;
     private static final double TOUCH = 1.0e-3;
@@ -133,6 +133,12 @@ final class ExactLearn {
         final double[][] sides = new double[8][6];
         private Bunch low;
         private Bunch high;
+
+        private Bunch() {
+            moves = new Move[0];
+            step = null;
+            speed = null;
+        }
 
         Bunch(List<Move> all) {
             moves = all.toArray(new Move[0]);
@@ -241,6 +247,14 @@ final class ExactLearn {
             this.gait = gait;
         }
 
+        String key() {
+            return key(tick, y, vy, ground, gait);
+        }
+
+        static String key(int tick, double y, double vy, boolean ground, int gait) {
+            return tick + " " + Double.doubleToLongBits(y) + " " + Double.doubleToLongBits(vy + 0.0) + " " + ground + " " + gait;
+        }
+
         double[] beyond(double[] state) {
             if (rows == null) reach();
             double most = SURE;
@@ -331,6 +345,20 @@ final class ExactLearn {
         Edge(Spot to, Bunch all) {
             this.to = to;
             this.all = all;
+        }
+
+        Edge heir(Spot to, Bunch all) {
+            Edge e = new Edge(to, all);
+            System.arraycopy(fixed, 0, e.fixed, 0, 6);
+            System.arraycopy(mixtures, 0, e.mixtures, 0, 6);
+            e.parent = this;
+            e.closed = closed;
+            e.dead.addAll(dead);
+            for (double[] row : cuts) {
+                if (e.least(row) > SURE) e.closed = true;
+                e.cuts.add(row);
+            }
+            return e;
         }
 
         void parts(Set<Bunch> cut, boolean[] cases, Bunch b, List<Edge> into) {
@@ -509,8 +537,11 @@ final class ExactLearn {
     private static final boolean CASES = Boolean.getBoolean("pkc.learn.cases");
     private final Set<Integer> cutCases = new HashSet<Integer>();
     private final Set<Integer> between = new HashSet<Integer>();
-    private static final int MIXTURES = Integer.getInteger("pkc.learn.mixtures", 3);
+    private static final int MIXTURES = Integer.getInteger("pkc.learn.mixtures", 12);
     private final double[][] states;
+    private static final Bunch NEW = new Bunch();
+    ExactLearn older;
+    private long heirs;
     Order order;
     private long parted;
     private static final boolean TOGETHER = "true".equals(System.getProperty("pkc.learn.together"));
@@ -618,7 +649,7 @@ final class ExactLearn {
 
     private Spot spot(ProofNode n) {
         int gait = walked(n.gait);
-        String key = n.tick + " " + Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy + 0.0) + " " + n.ground + " " + gait;
+        String key = Spot.key(n.tick, n.y, n.vy, n.ground, gait);
         Spot s = spots.get(key);
         if (s != null || spots.containsKey(key)) return s;
         Map<String, ProofNode> tiles = new LinkedHashMap<String, ProofNode>();
@@ -688,9 +719,62 @@ final class ExactLearn {
             }
         }
         List<Edge> out = new ArrayList<Edge>();
-        for (Map.Entry<String, List<Move>> e : kinds.entrySet()) for (List<Move> near : together(e.getValue())) out.add(new Edge(targets.get(e.getKey()), new Bunch(near)));
+        Edge[] before = before(s);
+        for (Map.Entry<String, List<Move>> e : kinds.entrySet()) for (List<Move> near : together(e.getValue())) {
+            Spot to = targets.get(e.getKey());
+            for (Map.Entry<Bunch, List<Move>> part : parts(before, to, near).entrySet()) {
+                Bunch all = new Bunch(part.getValue());
+                if (part.getKey() == NEW) out.add(new Edge(to, all));
+                else for (Edge old : before) if (old.all == part.getKey()) out.add(old.heir(to, all));
+            }
+        }
         out.sort((a, b) -> Boolean.compare(a.to != null, b.to != null));
         s.edges = ordered(s, out);
+    }
+
+    private Edge[] before(Spot s) {
+        for (ExactLearn l = older; l != null; l = l.older) {
+            Spot had = l.spots.get(s.key());
+            if (had != null && had.edges != null) return had.edges;
+        }
+        return null;
+    }
+
+    private Map<Bunch, List<Move>> parts(Edge[] before, Spot to, List<Move> moves) {
+        Map<Bunch, List<Move>> out = new IdentityHashMap<Bunch, List<Move>>();
+        for (Move m : moves) {
+            Bunch in = before == null ? NEW : within(before, to, m);
+            if (in != NEW) heirs++;
+            out.computeIfAbsent(in, k -> new ArrayList<Move>()).add(m);
+        }
+        return out;
+    }
+
+    private static Bunch within(Edge[] before, Spot to, Move m) {
+        Bunch only = null;
+        boolean many = false;
+        String kind = m.kind();
+        for (Edge e : before) {
+            if (e.all == only || (e.to == null) != (to == null) || to != null && !e.to.key().equals(to.key()) || !e.all.moves[0].kind().equals(kind)) continue;
+            for (Move o : e.all.moves) {
+                if (o.mode != m.mode || !inside(m.place, o.place) || apart(m.after, o.after, m.step, true) || apart(m.step.next, o.step.next, m.step, false)) continue;
+                if (inside(m.after, o.after) && inside(m.step.next, o.step.next) && (m.speed == null || inside(m.speed, o.speed))) return e.all;
+                many |= only != null;
+                only = e.all;
+                break;
+            }
+        }
+        return only == null || many || m.speed != null ? NEW : only;
+    }
+
+    private static boolean inside(double[] a, double[] b) {
+        for (int i = 0; i < 4; i += 2) if (a[i] < b[i] - SAME || a[i + 1] > b[i + 1] + SAME) return false;
+        return true;
+    }
+
+    private static boolean apart(double[] a, double[] b, ExactLandStep step, boolean free) {
+        for (int axis = 0; axis < 2; axis++) if ((!free || step.free(axis)) && !Move.touch(a, b, axis)) return true;
+        return false;
     }
 
     private static List<List<Move>> together(List<Move> all) {
@@ -1814,7 +1898,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d parted %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, parted);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d parted %d heirs %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, parted, heirs);
     }
 }

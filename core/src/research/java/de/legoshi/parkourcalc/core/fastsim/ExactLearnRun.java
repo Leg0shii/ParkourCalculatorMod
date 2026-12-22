@@ -20,6 +20,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
     private final ExactLearn learn;
     int broken;
     int judged;
+    int given;
 
     ExactLearnRun(ExactLearn learn) {
         this.learn = learn;
@@ -71,7 +72,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
                 for (ExactLearn.Edge e : p.edges) {
                     if (e.to == null ? t + 2 < real.size() : Math.abs(e.to.y - b.posY) > LAST_DIGITS || Math.abs(e.to.vy - b.motionY) > LAST_DIGITS || e.to.ground != b.onGround || (e.to.gait & ProofNode.SHAPE & ~ProofNode.gait(b)) != 0) continue;
                     boolean any = false;
-                    for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b);
+                    for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b) && fits(e, m, s, b);
                     if (!any) continue;
                     fits = true;
                     truth.put(e, s);
@@ -84,7 +85,28 @@ final class ExactLearnRun implements ExactLearn.Judge {
             here = then;
         }
         forget(taken);
+        for (Map.Entry<ExactLearn.Edge, double[]> e : truth.entrySet()) inherited(e.getKey(), e.getValue());
         return real.size() - 1;
+    }
+
+    private void inherited(ExactLearn.Edge e, double[] s) {
+        if (e.parent == null) return;
+        given++;
+        boolean wrong = e.closed;
+        for (double[] cut : e.cuts) wrong |= ExactLearn.at(cut, s) > ExactLearn.SURE;
+        for (ExactLearn.Edge o = e; o != null; o = o.parent) wrong |= o.later.shut || refuses(o.later.claims, s);
+        if (!wrong) return;
+        broken++;
+        System.out.println("BROKEN inherited line refuses a real state " + Arrays.toString(s) + (e.closed ? " closed" : ""));
+    }
+
+    private static boolean refuses(List<double[][]> claims, double[] s) {
+        for (double[][] claim : claims) {
+            boolean all = true;
+            for (double[] row : claim) all &= ExactLearn.at(row, s) > ExactLearn.SURE;
+            if (all) return true;
+        }
+        return false;
     }
 
     private void forget(List<Map<ExactLearn.Edge, ExactLearn.Spot>> taken) {
@@ -121,6 +143,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
                 off = Math.max(off, Math.max(Math.min(0.0, wish) - go, go - Math.max(0.0, wish)));
                 continue;
             }
+            off = Math.max(off, Math.abs(to - from) - m.step.clamp);
             if (Math.abs(to - from) < m.step.clamp - 1.0e-9) size = Math.hypot(size, to - from - v);
             if (after == 0.0 && to != from) off = Math.max(off, 1.0);
         }
@@ -193,10 +216,13 @@ final class ExactLearnRun implements ExactLearn.Judge {
         ExactRun run = new ExactRun(c);
         run.say = System.out::println;
         final int[] out = {ExactLearn.DEAD};
+        final ExactLearn[] last = new ExactLearn[1];
         int passes = Integer.getInteger("pkc.learn.passes", 0);
         if (passes > 0) run.passes = run.passes.subList(0, passes);
         run.decide = (trail, open, nanos) -> {
             ExactLearn learn = new ExactLearn(c, trail, open);
+            if (!"false".equals(System.getProperty("pkc.learn.handed"))) learn.older = last[0];
+            last[0] = learn;
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
             if (Boolean.getBoolean("pkc.learn.say")) learn.say = System.out::println;
@@ -205,7 +231,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
             long begin = System.nanoTime();
             out[0] = learn.run((long) (learnSeconds * 1e9));
             judge.report(out[0], (System.nanoTime() - begin) / 1e9);
-            if (real != null) System.out.println("LEARN broken refusals " + judge.broken + " of " + judge.judged + " that met the real way");
+            if (real != null) System.out.println("LEARN broken refusals " + judge.broken + " of " + judge.judged + " that met the real way, inherited steps on it " + judge.given);
             return learn.refused(out[0]) ? ExactRun.Decide.REFUSED : out[0] == ExactLearn.FREE ? ExactRun.Decide.FOUND : ExactRun.Decide.UNKNOWN;
         };
         ExactReport report = run.run((long) ((searchSeconds + learnSeconds) * 1e9));

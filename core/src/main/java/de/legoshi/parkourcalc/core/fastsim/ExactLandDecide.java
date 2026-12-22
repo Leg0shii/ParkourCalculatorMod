@@ -17,7 +17,9 @@ final class ExactLandDecide implements ExactRun.Decide {
     Consumer<ExactLearn> before;
     long failed;
 
+    private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
+    private ExactLearn last;
     private final BooleanSupplier stop;
     private final long most;
 
@@ -43,6 +45,8 @@ final class ExactLandDecide implements ExactRun.Decide {
             return true;
         };
         learn.stop = over;
+        if (HANDED) learn.older = last;
+        last = learn;
         if (before != null) before.accept(learn);
         int answer = learn.run(end - System.nanoTime());
         failed = learn.failed;
