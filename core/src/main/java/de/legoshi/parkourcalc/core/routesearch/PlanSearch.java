@@ -947,7 +947,7 @@ public final class PlanSearch {
     }
 
     private void next(Level level, int round) {
-        if (round + 1 < config.rounds && further(level, round + 1)) {
+        if (further(level, Math.min(round + 1, config.rounds - 1))) {
             return;
         }
         if (round + 1 < config.rounds && (level.cut || !level.passed.isEmpty())) {
