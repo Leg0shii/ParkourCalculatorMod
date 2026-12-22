@@ -111,7 +111,6 @@ final class ExactRivalTree {
     private long questionEdges;
     private long questionNanos;
     boolean probing;
-    boolean leaping = true;
     private static final boolean SHAVES = Boolean.getBoolean("pkc.rival.shaves");
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
@@ -199,11 +198,7 @@ final class ExactRivalTree {
 
     void run(ExactRivalField f, int threads) throws InterruptedException {
         boolean[] mixed = new boolean[f.nodes];
-        for (int e = 0; e < f.edges; e++) {
-            ExactRivalPlace to = places.get(f.to[e]);
-            if (leaping && !f.soft[e] && !to.goal && places.get(f.from[e]).ground && to.vy > 0.2 && f.push[e] > 0.25) f.jump[e] = ExactRivalCut.JUMP;
-            else mixed[f.to[e]] = true;
-        }
+        for (int e = 0; e < f.edges; e++) if (f.jump[e] != ExactRivalCut.JUMP) mixed[f.to[e]] = true;
         for (int e = 0; e < f.edges; e++) if (f.from[e] > 0 && !mixed[f.from[e]] && f.jump[e] == 0) f.jump[e] = ExactRivalCut.LEAPT;
         root = new Step(null, null, true);
         if (probing || PROBE > 0) f = probe(f, threads);
@@ -612,13 +607,14 @@ final class ExactRivalTree {
             double raw = o[a] - f.rows[r + ExactRivalField.SHIFT];
             if (raw < f.rows[r + ExactRivalField.NEXT_LOW] - NEAR || raw > f.rows[r + ExactRivalField.NEXT_HIGH] + NEAR) return false;
             double v = Math.abs(s[2 + a]) < f.rows[r + ExactRivalField.CREEP] ? 0 : s[2 + a];
+            double way = (raw - s[a]) / f.rows[r + ExactRivalField.GAIN];
             int mode = f.mode[2 * e + a];
-            if (mode == ExactRivalCut.TOP && raw - s[a] < f.clamp[e] - NEAR || mode == ExactRivalCut.BOTTOM && raw - s[a] > NEAR - f.clamp[e]) return false;
-            if (raw - s[a] >= f.clamp[e] - NEAR || raw - s[a] <= -f.clamp[e] + NEAR) {
+            if (mode == ExactRivalCut.TOP && way < f.clamp[e] - NEAR || mode == ExactRivalCut.BOTTOM && way > NEAR - f.clamp[e]) return false;
+            if (way >= f.clamp[e] - NEAR || way <= -f.clamp[e] + NEAR) {
                 free = false;
                 continue;
             }
-            u[a] = raw - s[a] - v;
+            u[a] = way - v;
             if (Math.abs(u[a]) > f.push[e] + NEAR) return false;
         }
         if (!free) return true;

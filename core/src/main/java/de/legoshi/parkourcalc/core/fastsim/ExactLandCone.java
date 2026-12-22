@@ -28,7 +28,7 @@ final class ExactLandCone {
     final double[][] wall;
     final double[][] slide;
     final double[][] back;
-    final boolean[][] still;
+    final double[][] share;
     final double[][] thrust;
     final double[][] aim;
     final double[][] centre;
@@ -113,7 +113,9 @@ final class ExactLandCone {
         wall = new double[2][n];
         slide = new double[2][n];
         back = new double[2][n];
-        still = new boolean[2][n];
+        share = new double[2][n];
+        Arrays.fill(share[0], 1.0);
+        Arrays.fill(share[1], 1.0);
         thrust = new double[2][n];
         aim = new double[2][n];
         centre = new double[2][n];
@@ -198,7 +200,7 @@ final class ExactLandCone {
                     v = slide[a][g];
                 }
                 v = (g == 0 ? speed[a] : keep[a][g] * v) + centre[a][g] + by[a][g];
-                if (!still[a][g]) p += v - back[a][g];
+                p += share[a][g] == 0.0 ? 0.0 : share[a][g] * v - back[a][g];
                 places[a][g + 1] = p;
                 moves[a][g + 1] = v;
             }
@@ -261,7 +263,7 @@ final class ExactLandCone {
                 vx = 0.0;
             }
             vx = keepX[g] * vx + byX[g];
-            if (!still[0][g]) px += vx;
+            px += share[0][g] * vx;
             if (stopZ[g]) {
                 pz = 0.0;
                 vz = 0.0;
@@ -270,7 +272,7 @@ final class ExactLandCone {
                 vz = 0.0;
             }
             vz = keepZ[g] * vz + byZ[g];
-            if (!still[1][g]) pz += vz;
+            pz += share[1][g] * vz;
             out[at] = px;
             out[at + 1] = vx;
             out[at + 2] = pz;
@@ -292,7 +294,7 @@ final class ExactLandCone {
             vx += load[at + 1];
             pz += load[at + 2];
             vz += load[at + 3];
-            double bothX = still[0][g] ? vx : px + vx;
+            double bothX = share[0][g] * px + vx;
             pullX[g] = bothX - aim[0][g];
             vx = keepX[g] * bothX;
             if (stop[0][g]) {
@@ -301,7 +303,7 @@ final class ExactLandCone {
             } else if (slide[0][g] != 0.0) {
                 vx = -px;
             }
-            double bothZ = still[1][g] ? vz : pz + vz;
+            double bothZ = share[1][g] * pz + vz;
             pullZ[g] = bothZ - aim[1][g];
             vz = keepZ[g] * bothZ;
             if (stop[1][g]) {
@@ -695,15 +697,15 @@ final class ExactLandCone {
         for (int g = n - 1; g >= 0; g--) {
             double kx = keepX[g];
             double kz = keepZ[g];
-            boolean goX = !still[0][g];
-            boolean goZ = !still[1][g];
-            double xa = goX ? aa + ab : ab;
-            double xb = goX ? xa + ab + bb : bb;
-            double xc = goX ? ac + bc : bc;
-            double xd = (goZ ? xc : 0.0) + (goX ? ad + bd : bd);
-            double za = goZ ? ac + ad : ad;
-            double zc = goZ ? cc + cd : cd;
-            double zd = goZ ? zc + cd + dd : dd;
+            double goX = share[0][g];
+            double goZ = share[1][g];
+            double xa = goX * aa + ab;
+            double xb = goX * (xa + ab) + bb;
+            double xc = goX * ac + bc;
+            double xd = goZ * xc + goX * ad + bd;
+            double za = goZ * ac + ad;
+            double zc = goZ * cc + cd;
+            double zd = goZ * (zc + cd) + dd;
             double xx = diskXX[g] + xb;
             double xz = diskXZ[g] + xd;
             double zz = diskZZ[g] + zd;
@@ -783,8 +785,8 @@ final class ExactLandCone {
         double c = onState[at + 2];
         double d = onState[at + 3];
         for (int g = n - 1; g >= 0; g--) {
-            double x = still[0][g] ? b : a + b;
-            double z = still[1][g] ? d : c + d;
+            double x = share[0][g] * a + b;
+            double z = share[1][g] * c + d;
             b = keepX[g] * x;
             d = keepZ[g] * z;
             if (onX != null) {
@@ -834,9 +836,9 @@ final class ExactLandCone {
             outX[g] = x;
             outZ[g] = z;
             b = keepX[g] * b + x;
-            a += b;
+            a += share[0][g] * b;
             d = keepZ[g] * d + z;
-            c += d;
+            c += share[1][g] * d;
         }
     }
 
@@ -853,8 +855,9 @@ final class ExactLandCone {
             for (int g = n - 1; g >= 0; g--) {
                 p += onPlace[a][g + 1];
                 v += onSpeed[a][g + 1];
-                out[a][g] = p + v;
-                v = (g == 0 ? 0.0 : keep[a][g]) * (p + v);
+                double both = share[a][g] * p + v;
+                out[a][g] = both;
+                v = (g == 0 ? 0.0 : keep[a][g]) * both;
                 if (stop[a][g]) {
                     p = 0.0;
                     v = 0.0;
