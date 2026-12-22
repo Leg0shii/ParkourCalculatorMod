@@ -34,6 +34,7 @@ public final class StagedRoute {
     private static final int[] TOP_WIDTHS = widths(System.getProperty("pkc.route.stagedTopLadder", "1000"));
     private static final double[] TOP_CAPS = caps(System.getProperty("pkc.route.stagedTopLadderCaps", "14"));
     private static final int[] TOP_DEAD = widths(System.getProperty("pkc.route.stagedTopLadderDead", "10"));
+    private static final long WIDE_FROM = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedWideFrom", "3")) * 1e6);
     private static final long EXACT_WAIT = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedExactWait", "5")) * 1e6);
     private static final int LADDER_TICKS = Integer.getInteger("pkc.route.stagedLadderTicks", 80);
     private static final boolean CATCH = Boolean.parseBoolean(System.getProperty("pkc.route.stagedCatch", "true"));
@@ -610,6 +611,9 @@ public final class StagedRoute {
                 waitUntil = 0L;
                 rung++;
                 return rung < ranked.length;
+            }
+            if (used() >= WIDE_FROM) {
+                wide = true;
             }
             RouteSearch s = rung(rung);
             search = s;
