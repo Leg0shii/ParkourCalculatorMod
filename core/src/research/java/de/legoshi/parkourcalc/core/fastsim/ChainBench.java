@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.routesearch.RouteChain;
+import de.legoshi.parkourcalc.core.routesearch.RouteChainSeams;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -50,8 +51,42 @@ final class ChainBench {
             res.found = true;
             res.best = at;
             steps.append(String.format(Locale.ROOT, " [%d at %.1f s]", keys.length, at));
+            if (System.getProperty("pkc.chain.out") != null) {
+                SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out").replace("{label}", p.label) + "." + keys.length), keys, yaws);
+            }
         };
+        final int[][] shortKeys = new int[1][];
+        final float[][] shortYaws = new float[1][];
+        final long[] gained = new long[1];
+        if (System.getProperty("pkc.chain.seams") != null) {
+            final long rest = (long) (Double.parseDouble(System.getProperty("pkc.chain.seams")) * 1e9);
+            RouteChainSeams.Config sc = new RouteChainSeams.Config();
+            sc.cancelled = c.cancelled;
+            sc.onRoute = (keys, yaws) -> {
+                shortKeys[0] = keys;
+                shortYaws[0] = yaws;
+                gained[0] = System.nanoTime();
+                steps.append(String.format(Locale.ROOT, " %d at %.1f s", keys.length, (System.nanoTime() - t0) / 1e9));
+            };
+            final RouteChainSeams seams = new RouteChainSeams(w0, p.timeline, start, p.goal, sc);
+            final java.util.function.BiConsumer<int[], float[]> told = c.onRoute;
+            c.onRoute = (keys, yaws) -> {
+                told.accept(keys, yaws);
+                if (seams.add(keys, yaws)) {
+                    shortKeys[0] = keys;
+                    shortYaws[0] = yaws;
+                }
+                gained[0] = System.nanoTime();
+                while (System.nanoTime() - gained[0] < rest && seams.slice()) {
+                    Thread.yield();
+                }
+            };
+        }
         RouteChain.Result hit = new RouteChain(w0, p.timeline, start, p.goal, c).run();
+        if (shortKeys[0] != null) {
+            hit.keys = shortKeys[0];
+            hit.yaws = shortYaws[0];
+        }
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + String.format(Locale.ROOT, " %d windows, %.1fM work", hit.windows, hit.work / 1e6) + (Boolean.getBoolean("pkc.chain.note") ? hit.note : "");
         if (hit.found()) {
