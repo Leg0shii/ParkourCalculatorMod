@@ -245,6 +245,30 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void aStopWhileLookingForDetoursLeavesTheLengthOpen() {
+        config.proves = true;
+        FastWorld high = new FastWorld(-20, -10, -20, 30, 80, 20);
+        high.set(0, 64, 0, STONE);
+        high.set(4, 0, 0, STONE);
+        high.set(2, 0, 8, STONE);
+        new Movement189(high).setPosition(from, 0.5, 65.0, 0.5);
+        boolean[] stopped = new boolean[1];
+        config.cancelled = () -> stopped[0];
+        PlanSearch.Result whole = new PlanSearch(high, null, from, on(4, 0, 1.0), config).run();
+        assertTrue(whole.bound.note(whole.ticks), whole.bound.shortest(whole.ticks));
+        config.cancelled = () -> {
+            for (StackTraceElement at : stopped[0] ? new StackTraceElement[0] : new Throwable().getStackTrace()) {
+                stopped[0] |= at.getMethodName().equals("detours");
+            }
+            return stopped[0];
+        };
+        PlanSearch.Result cut = new PlanSearch(high, null, from, on(4, 0, 1.0), config).run();
+        assertTrue(stopped[0]);
+        assertEquals(whole.ticks, cut.ticks);
+        assertFalse(cut.bound.shortest(cut.ticks));
+    }
+
+    @Test
     public void severalThreadsReachTheSameLength() {
         int alone = search(on(9, 1, 2.0)).run().ticks;
         config.threads = 3;
