@@ -25,6 +25,8 @@ public final class RouteJointBench {
         start.slowness = 0;
         start.jumpBoost = 0;
         FastWorld world = p.timeline != null ? p.timeline[0] : p.world;
+        java.util.List<int[]> allKeys = new java.util.ArrayList<int[]>();
+        java.util.List<float[]> allYaws = new java.util.ArrayList<float[]>();
         for (int i = 2; i < args.length; i++) {
             List<String> lines = Files.readAllLines(Paths.get(args[i]), StandardCharsets.UTF_8);
             int[] keys = new int[lines.size()];
@@ -34,7 +36,15 @@ public final class RouteJointBench {
                 keys[t] = SwapBench.keys(lines.get(t).substring(0, gap));
                 yaws[t] = Float.parseFloat(lines.get(t).substring(gap + 1));
             }
+            allKeys.add(keys);
+            allYaws.add(yaws);
+            if (args[0].equals("pool")) {
+                continue;
+            }
             new RouteJointProbe(world, p.timeline, start, p.goal, keys, yaws, (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y)).run(args[0]);
+        }
+        if (args[0].equals("pool")) {
+            RouteJointProbe.pool(world, p.timeline, start, p.goal, allKeys, allYaws, (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y));
         }
     }
 }

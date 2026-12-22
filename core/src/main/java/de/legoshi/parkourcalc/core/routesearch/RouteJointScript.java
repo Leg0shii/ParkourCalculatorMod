@@ -48,6 +48,27 @@ final class RouteJointScript {
         double[] cellAfter;
         double[] slime;
         int tick;
+        void sign(StringBuilder out) {
+            out.append('|').append(Math.round(from * 1.0e5)).append(',').append(Math.round(to * 1.0e5)).append(',').append(Math.round(floor * 1.0e5))
+                    .append(',').append(Math.round(radius * 1.0e5)).append(',').append(Math.round(carry * 1.0e5))
+                    .append(grounded ? 'g' : '-').append(jump ? 'j' : '-').append(stands ? 's' : '-').append(bumps ? 'b' : '-').append(climbs ? 'c' : '-').append(sneaks ? 'n' : '-');
+            if (stopX) {
+                out.append('x').append(signX).append(Math.round(wallX * 1.0e4));
+            }
+            if (stopZ) {
+                out.append('z').append(signZ).append(Math.round(wallZ * 1.0e4));
+            }
+            if (ladder) {
+                out.append('l').append((int) cell[0]).append(',').append((int) cell[2]);
+            }
+            if (climbs) {
+                out.append('a').append((int) cellAfter[0]).append(',').append((int) cellAfter[2]);
+            }
+            if (bounces) {
+                out.append('o').append((int) slime[0]).append(',').append((int) slime[2]);
+            }
+        }
+
         final Map<Long, double[][]> sweep = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> still = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> tops = new HashMap<Long, double[][]>();
@@ -77,10 +98,7 @@ final class RouteJointScript {
         this.world = world;
         this.worlds = worlds;
         this.start = start.copy();
-        eras = worlds == null ? null : new int[worlds.length];
-        for (int i = 1; eras != null && i < eras.length; i++) {
-            eras[i] = eras[i - 1] + (worlds[i] == worlds[i - 1] ? 0 : 1);
-        }
+        eras = eras(worlds);
         int n = keys.length;
         steps = new Step[n];
         path = new double[n + 1][];
@@ -127,6 +145,73 @@ final class RouteJointScript {
             stays.add(stay);
             i = j + 1;
         }
+    }
+
+    RouteJointScript(RouteJointPool pool, RouteJointPool.Row row, int lean) {
+        world = pool.world;
+        worlds = pool.worlds;
+        start = pool.start;
+        eras = eras(worlds);
+        whole = true;
+        int n = row.ticks();
+        steps = new Step[n];
+        path = new double[n + 1][];
+        thrust = new double[n][];
+        stayOf = new int[n];
+        int t = 0;
+        for (int k = 0; k < row.legs.length; k++) {
+            RouteJointPool.Leg leg = row.legs[k];
+            int count = k == 0 ? 0 : row.counts[k - 1];
+            if (k > 0) {
+                RouteJointPool.Leg before = row.legs[k - 1];
+                double[] a = before.path[before.steps.length];
+                double[] b = leg.path[0];
+                Stay stay = new Stay();
+                stay.first = t;
+                stay.ticks = count;
+                stay.height = before.to.height;
+                stay.springs = before.to.springs;
+                stay.run = before.to.run;
+                stays.add(stay);
+                double[][][] seen = pool.ground(before, leg);
+                int have = seen == null ? 0 : seen[0].length;
+                for (int j = 0; j < count - 1; j++) {
+                    if (have > 1) {
+                        double at = lean == 1 ? Math.min(j, have - 2) : lean == 2 ? Math.max(0, j - count + have) : (double) j * (have - 1) / (count - 1);
+                        int low = Math.min(have - 2, (int) at);
+                        path[t] = new double[]{seen[0][low][0] + (at - low) * (seen[0][low + 1][0] - seen[0][low][0]), seen[0][low][1] + (at - low) * (seen[0][low + 1][1] - seen[0][low][1])};
+                        thrust[t] = seen[1][low].clone();
+                        stayOf[t] = k - 1;
+                        steps[t++] = stay.run;
+                        continue;
+                    }
+                    double part = lean == 1 ? 0.0 : lean == 2 ? 1.0 : (double) j / (count - 1);
+                    path[t] = new double[]{a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1])};
+                    double far = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                    double push = far > 1.0e-9 ? stay.run.radius / far : 0.0;
+                    thrust[t] = new double[]{push * (b[0] - a[0]), push * (b[1] - a[1])};
+                    stayOf[t] = k - 1;
+                    steps[t++] = stay.run;
+                }
+            }
+            for (int j = 0; j < leg.steps.length; j++) {
+                stayOf[t] = k > 0 && j == 0 ? k - 1 : -1;
+                path[t] = leg.path[j].clone();
+                thrust[t] = leg.thrust[j].clone();
+                steps[t++] = leg.steps[j];
+            }
+        }
+        RouteJointPool.Leg last = row.legs[row.legs.length - 1];
+        path[n] = last.path[last.steps.length].clone();
+        path[0] = new double[]{start.posX, start.posZ};
+    }
+
+    private static int[] eras(FastWorld[] worlds) {
+        int[] out = worlds == null ? null : new int[worlds.length];
+        for (int i = 1; out != null && i < out.length; i++) {
+            out[i] = out[i - 1] + (worlds[i] == worlds[i - 1] ? 0 : 1);
+        }
+        return out;
     }
 
     FastWorld at(int tick) {

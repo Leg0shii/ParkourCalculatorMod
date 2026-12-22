@@ -96,6 +96,53 @@ public final class RouteJointProbe {
         return landed;
     }
 
+    public static void pool(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, java.util.List<int[]> keys, java.util.List<float[]> yaws, java.util.function.BiConsumer<int[], float[]> save) {
+        long began = System.nanoTime();
+        RouteJointPool pool = new RouteJointPool(world, worlds, start, new double[]{goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z});
+        int best = Integer.MAX_VALUE;
+        for (int i = 0; i < keys.size(); i++) {
+            RouteJointPool.Row row = pool.add(keys.get(i), yaws.get(i), true);
+            best = Math.min(best, keys.get(i).length);
+            RouteJointPlan own = pool.plan(row, 0);
+            double cost = own.settle(RouteJointPool.ENOUGH);
+            System.out.println("ROUTE " + keys.get(i).length + " " + row + " cost " + cost + " legs " + pool.legs() + " nodes " + pool.nodes());
+        }
+        long end = began + Long.getLong("pkc.joint.seconds", 40L) * 1000000000L;
+        pool.over = () -> System.nanoTime() > end;
+        int last = 0;
+        long thinking = 0L;
+        for (int round = 0; System.nanoTime() < end; round++) {
+            long t0 = System.nanoTime();
+            RouteJointPool.Row row = pool.next(best);
+            thinking += System.nanoTime() - t0;
+            if (row == null) {
+                System.out.println("NONE under " + best);
+                break;
+            }
+            int ticks = row.ticks();
+            if (ticks != last) {
+                System.out.println("ATLEAST " + ticks + " round " + round + " cuts " + pool.cutCount + " windows " + pool.windows + " ms " + (System.nanoTime() - began) / 1000000 + " master ms " + thinking / 1000000);
+                last = ticks;
+            }
+            RouteJointPlan plan = pool.whole(row);
+            if (plan.cost >= RouteJointPool.CLEAN) {
+                pool.learn(row, plan);
+                continue;
+            }
+            plan.spread(RouteJointPool.SPREADS);
+            RouteJointLand land = new RouteJointLand(plan);
+            boolean landed = land.walk(goal) || land.land(goal);
+            System.out.println("OPEN " + ticks + " landed " + landed + String.format(Locale.ROOT, " miss %.7f", land.miss) + " ms " + (System.nanoTime() - began) / 1000000 + " " + row + (landed ? "" : " " + land.said + plan.where(4)));
+            if (landed) {
+                best = ticks;
+                save.accept(land.keys, land.yaws);
+            } else {
+                pool.close(row);
+            }
+        }
+        System.out.println("END best " + best + " ms " + (System.nanoTime() - began) / 1000000 + " master ms " + thinking / 1000000 + " solves " + pool.solves + " windows " + pool.windows + " cuts " + pool.cutCount);
+    }
+
     private void windows() {
         RouteJointScript script = new RouteJointScript(world, worlds, start, keys, yaws);
         double[] region = {goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z};
