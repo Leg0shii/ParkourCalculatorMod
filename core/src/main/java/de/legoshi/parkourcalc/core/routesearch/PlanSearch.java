@@ -260,7 +260,9 @@ public final class PlanSearch {
         long before;
         boolean cut;
         boolean all;
+        boolean late;
         int lag;
+        final List<PlanDraft> refused = new ArrayList<PlanDraft>();
         final PlanWays ways = new PlanWays();
         final List<PlanCandidate> passed = new ArrayList<PlanCandidate>();
         final Set<List<Integer>> orders = new HashSet<List<Integer>>();
@@ -423,6 +425,7 @@ public final class PlanSearch {
     private final Map<List<Object>, Integer> touches = new ConcurrentHashMap<List<Object>, Integer>();
     private PlanForward forward;
     private WindowScene scene;
+    private static final int REFUSED_RANK = Integer.getInteger("pkc.route.cornerRank", 12);
     private PlanCorners corners;
     private long orders;
     private int running;
@@ -625,7 +628,7 @@ public final class PlanSearch {
         ways = new Ways(map, forward, false, this::abandoned);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
-        corners = PlanCorners.ON && config.ownOrders && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin) : null;
+        corners = PlanCorners.ON && config.ownOrders && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1) : null;
         least = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
         if (config.spare >= 0) {
             shorterThan(firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
@@ -1093,11 +1096,9 @@ public final class PlanSearch {
 
     private synchronized void finished(Task task, long took, Throwable problem) {
         running--;
-        if (task.corner) {
-            corners.took(took);
-        } else if (task.level.root.ways.beside) {
+        if (!task.corner && task.level.root.ways.beside) {
             besideNanos += took;
-        } else if (!task.whole) {
+        } else if (!task.corner && !task.whole) {
             mainNanos += took;
             spent[task.level.lane] += took;
         }
@@ -1135,6 +1136,9 @@ public final class PlanSearch {
             long took = System.nanoTime() - began;
             nanos.addAndGet(task.stage.ordinal(), took);
             sims.addAndGet(solver.sims() + replay.ticks - simsBefore);
+            if (task.corner) {
+                corners.took(cost, took);
+            }
             finished(task, config.threads > 1 ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
         }
     }
@@ -1452,6 +1456,21 @@ public final class PlanSearch {
         return !drafts.isEmpty();
     }
 
+    private void afterwards(Level level, int round) {
+        if (level.refused.isEmpty()) {
+            return;
+        }
+        Level late = new Level(level.root, level.target, level.extra + REFUSED_RANK, level.lane, level.aim);
+        late.late = true;
+        late.left = level.refused.size();
+        late.listed = late.left;
+        List<PlanDraft> drafts = new ArrayList<PlanDraft>(level.refused);
+        level.refused.clear();
+        for (PlanDraft draft : drafts) {
+            add(screening(late, round, draft));
+        }
+    }
+
     private Task later(Task task, double[] turns, int at) {
         task.dive = turns == null ? 0.0 : -config.spread * turns[at];
         return task;
@@ -1477,9 +1496,10 @@ public final class PlanSearch {
                     return;
                 }
                 boolean dead = level.root.deadEnds.covers(draft.path, 0, draft.ticks) || late(level.root, draft.grab);
-                boolean turns = corners != null && draft.grab == null && level.root.offset == 0 && level.root.map.held == null && !level.root.ways.beside && level.root.kick == null;
+                boolean turns = turns(level.root, draft);
                 WindowPlan plan = dead && !turns ? null : PlanCandidate.plan(draft, level.root.map, scene);
-                PlanCandidate candidate = plan == null || dead ? null : new PlanCandidate(plan, draft, level.root.map);
+                boolean refused = REFUSED_RANK > 0 && turns && !dead && !level.late && plan != null && corners.first(replay.corners(), plan, draft, level.root.map, mainNanos);
+                PlanCandidate candidate = plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null) {
                     candidate.draft = draft;
                 }
@@ -1496,7 +1516,7 @@ public final class PlanSearch {
                 if (config.eager && passes && candidate.miss < config.eagerMiss) {
                     tackle(solver, replay, level, candidate, round);
                 }
-                if (turns && plan != null && level.target < limit) {
+                if (turns && !refused && plan != null && level.target < limit) {
                     corners.ask(plan, draft, level.root.map);
                 }
                 if (config.ways && draft.grab != null) {
@@ -1510,6 +1530,9 @@ public final class PlanSearch {
                         }
                         level.passed.add(candidate);
                     }
+                    if (refused) {
+                        level.refused.add(draft);
+                    }
                     if (candidate != null && candidate.pull != null && candidate.miss < FAR_PULL) {
                         level.nearest.add(candidate);
                     }
@@ -1522,6 +1545,7 @@ public final class PlanSearch {
                         level.passed.sort(Comparator.comparingDouble(c -> c.miss));
                         level.kicks = spread(level);
                         attempts(level, round);
+                        afterwards(level, round);
                     }
                 }
             }
@@ -1577,6 +1601,10 @@ public final class PlanSearch {
         if (level.left == 0) {
             next(level, round);
         }
+    }
+
+    private boolean turns(Root root, PlanDraft draft) {
+        return corners != null && draft != null && draft.grab == null && root.offset == 0 && root.map.held == null && !root.ways.beside && root.kick == null;
     }
 
     private boolean open(Level level, PlanCandidate c) {
