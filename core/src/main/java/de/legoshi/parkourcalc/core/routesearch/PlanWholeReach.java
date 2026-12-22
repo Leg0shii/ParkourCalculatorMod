@@ -4,7 +4,8 @@ import java.util.Arrays;
 
 final class PlanWholeReach {
 
-    private static final int CORNERS = 256;
+    private static final int CORNERS = 1024;
+    private static final int FEW = 200;
     private static final double FAR = 1.0e4;
     private static final double ROOM = 1.0e-7;
 
@@ -24,7 +25,7 @@ final class PlanWholeReach {
         high = new double[2][ticks + 1];
         least = new double[2][ticks + 1];
         most = new double[2][ticks + 1];
-        ahead = new double[2][ticks + 1][2 * CORNERS];
+        ahead = new double[2][ticks + 1][128];
         sizes = new int[2][ticks + 1];
     }
 
@@ -55,9 +56,10 @@ final class PlanWholeReach {
                 from[2 * i] = keep[j] * from[2 * i] + v;
                 from[2 * i + 1] = v;
             }
+            double wide = keep[j] == 0.0 ? collapse() : 0.0;
             thrust(chain, axis, j, slack);
             shift(push[j] * 0.5 * (far[0] + far[1]));
-            spread(push[j] * 0.5 * (far[1] - far[0]));
+            spread(wide + push[j] * 0.5 * (far[1] - far[0]));
             clip(1.0, 0.0, high[axis][t] + slack - free[t]);
             clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
             if (chain.slides[j] && keep[j] != 0.0) {
@@ -67,6 +69,9 @@ final class PlanWholeReach {
             }
             if (size == 0) {
                 return false;
+            }
+            if (ahead[axis][t].length < 2 * size) {
+                ahead[axis][t] = new double[4 * size];
             }
             System.arraycopy(from, 0, ahead[axis][t], 0, 2 * size);
             sizes[axis][t] = size;
@@ -118,6 +123,19 @@ final class PlanWholeReach {
             from[2 * i] += by;
             from[2 * i + 1] += by;
         }
+    }
+
+    private double collapse() {
+        double a = Double.MAX_VALUE;
+        double b = -Double.MAX_VALUE;
+        for (int i = 0; i < size; i++) {
+            a = Math.min(a, from[2 * i + 1]);
+            b = Math.max(b, from[2 * i + 1]);
+        }
+        from[0] = 0.5 * (a + b);
+        from[1] = from[0];
+        size = 1;
+        return 0.5 * (b - a);
     }
 
     private void range(int axis, int t, double free) {
@@ -213,7 +231,9 @@ final class PlanWholeReach {
             lastV = nextV;
             last = next;
         }
-        swap(Math.min(out, CORNERS / 2 - 4));
+        if (out <= Math.max(FEW, size)) {
+            swap(out);
+        }
     }
 
     private void meet(double[] shape, int corners) {
