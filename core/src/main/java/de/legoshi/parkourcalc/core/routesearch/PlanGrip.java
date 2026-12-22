@@ -11,6 +11,8 @@ import java.util.TreeSet;
 final class PlanGrip {
 
     static final float PLAIN = 0.6F;
+    static final float SLIME = 0.8F;
+    private static final double FELT_BELOW = 0.2F;
     private static final int REACH = 4;
     private static final double SAME_HEIGHT = 1.0e-6;
 
@@ -22,12 +24,16 @@ final class PlanGrip {
         return world.at(x, cell(height), z).slipperiness;
     }
 
-    static boolean springs(BlockKind kind, float slip) {
-        return kind.has(BlockKind.SLIME) && kind.slipperiness == slip;
+    static boolean springs(double height, float slip) {
+        return slip == SLIME && WindowScene.floor(height - FELT_BELOW) == cell(height);
+    }
+
+    static boolean springsAt(FastWorld world, int x, double height, int z) {
+        return springs(height, under(world, x, height, z));
     }
 
     static BlockKind still(BlockKind kind, float slip) {
-        return kind.has(BlockKind.SLIME) && !springs(kind, slip) ? new BlockKind(kind.id, kind.meta, kind.flags & ~BlockKind.SLIME, slip, kind.boxes) : kind;
+        return kind.has(BlockKind.SLIME) && slip != SLIME ? new BlockKind(kind.id, kind.meta, kind.flags & ~BlockKind.SLIME, slip, kind.boxes) : kind;
     }
 
     static Set<Float> around(FastWorld world, int x, int y, double height, int z) {

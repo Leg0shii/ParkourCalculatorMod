@@ -34,6 +34,8 @@ final class PlanCorners {
     private static final boolean DIVES = !"false".equals(System.getProperty("pkc.route.cornerDives"));
     private static final int SHORTEST_STEM = 2;
     private static final double LATER = Double.parseDouble(System.getProperty("pkc.route.cornerAgain", "0.5"));
+    private static final double STANDING = Double.parseDouble(System.getProperty("pkc.route.cornerStanding", "0.1"));
+    private static final double SLOWLY = Double.parseDouble(System.getProperty("pkc.route.cornerSlowly", "0.5"));
     private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
     interface Lander {
@@ -59,6 +61,7 @@ final class PlanCorners {
         private final long order;
         private final boolean again;
         private double near;
+        private boolean slowly;
 
         private Ask(PlanCorners by, PlanSearch.Root root, PlanCandidate plan, List<PlanTree.Landing> path, int target, long order, boolean again) {
             this.again = again;
@@ -117,6 +120,10 @@ final class PlanCorners {
         }
 
         void answer(Ask ask) {
+            if (ask.slowly) {
+                answerSlowly(ask);
+                return;
+            }
             if (ask.again) {
                 answerAgain(ask);
                 return;
@@ -168,6 +175,19 @@ final class PlanCorners {
             ask.by.tellAgain(lands, cost(work() - workBefore, System.nanoTime() - began));
         }
 
+        private void answerSlowly(Ask ask) {
+            long began = System.nanoTime();
+            long workBefore = work();
+            boolean open = solver.begin(Collections.singletonList(ask.plan)) && solver.slowed(POSSIBLE) < POSSIBLE;
+            boolean lands = open && solver.land(LANDINGS);
+            if (open && !lands && LATER > 0) {
+                ask.by.put(ask.plan, ask.root, ask.target, solver.worst);
+            }
+            ask.by.nanos.addAndGet(System.nanoTime() - began);
+            ask.by.works.addAndGet(work() - workBefore);
+            ask.by.tellSlowly(open, lands, cost(work() - workBefore, System.nanoTime() - began));
+        }
+
         private boolean answer(PlanCandidate plan, List<Object> path, PlanSearch.Root root) {
             if (coveredByStem(plan.path, path, plan.ticks)) {
                 return true;
@@ -187,14 +207,19 @@ final class PlanCorners {
             answers.put(path, new Answer(plan.ticks, !open && (!begun || solver.proven)));
             double[] headings = open ? solver.all() : null;
             byte[] eased = open ? solver.eased() : null;
-            boolean landed = open && (solver.land(LANDINGS) || ground.land(plan, headings, eased));
+            boolean walked = open && (solver.landAtOnce(LANDINGS) || ground.walk(plan, headings, solver.pathX, solver.pathZ));
+            boolean landed = walked || open && !plan.closed && (solver.land(LANDINGS) || ground.land(plan, headings, eased));
             nanos.addAndGet(System.nanoTime() - began);
             works.addAndGet(work() - workBefore);
             tell(open, landed);
             if (open && !landed && LATER > 0) {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
-            return !open && (!begun || solver.proven);
+            boolean refused = !open && (!begun || solver.proven);
+            if (begun && refused && SLOWLY > 0 && Math.hypot(root.start.motionX, root.start.motionZ) < STANDING) {
+                putSlowly(plan, root);
+            }
+            return refused;
         }
     }
 
@@ -234,6 +259,7 @@ final class PlanCorners {
     private final FastPlayer origin;
     private final boolean timed;
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
+    private final PriorityQueue<Ask> standing = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> later = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.near).thenComparingLong(a -> a.order));
     private final Map<List<Object>, Answer> answers = new ConcurrentHashMap<List<Object>, Answer>();
     private final Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
@@ -249,6 +275,10 @@ final class PlanCorners {
     private final AtomicLong firstCost = new AtomicLong();
     private int firstOpen;
     private int again;
+    private int slowly;
+    private int openSlowly;
+    private int landedSlowly;
+    private long spentSlowly;
     private int landedAgain;
     private long spentLater;
 
@@ -293,9 +323,17 @@ final class PlanCorners {
         while (!later.isEmpty() && later.peek().target >= limit) {
             later.poll();
         }
-        double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
-        if (asks.isEmpty() && later.isEmpty() || !idle && (others < FROM || spent * share >= others)) {
+        while (!standing.isEmpty() && standing.peek().target >= limit) {
+            standing.poll();
+        }
+        double share = (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        boolean none = asks.isEmpty() && later.isEmpty();
+        boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
+        if (none && !slow || !idle && (others < FROM || spent * share >= others)) {
             return null;
+        }
+        if (slow) {
+            return standing.poll();
         }
         return asks.isEmpty() || !later.isEmpty() && spentLater <= LATER * spent ? later.poll() : asks.poll();
     }
@@ -324,6 +362,10 @@ final class PlanCorners {
         return firstCost.get() * BEFORE_TRIES < others;
     }
 
+    synchronized long spent() {
+        return spent;
+    }
+
     synchronized void took(long work, long nanos) {
         spent += cost(work, nanos);
     }
@@ -336,6 +378,19 @@ final class PlanCorners {
         Ask ask = new Ask(this, root, plan, plan.path, target, orders++, true);
         ask.near = near;
         later.add(ask);
+    }
+
+    private synchronized void putSlowly(PlanCandidate plan, PlanSearch.Root root) {
+        Ask ask = new Ask(this, root, plan, plan.path, root.offset + plan.ticks, orders++, true);
+        ask.slowly = true;
+        standing.add(ask);
+    }
+
+    private synchronized void tellSlowly(boolean isOpen, boolean isLanded, long cost) {
+        spentSlowly += cost;
+        slowly++;
+        openSlowly += isOpen ? 1 : 0;
+        landedSlowly += isLanded ? 1 : 0;
     }
 
     private synchronized void tellAgain(boolean isLanded, long cost) {
@@ -354,6 +409,6 @@ final class PlanCorners {
 
     @Override
     public synchronized String toString() {
-        return String.format(Locale.ROOT, "corners: %d asked, stems %d refused %d covered %d, %d open (first %d), %d landed, %d of %d later, %d waiting, %.2f s, %.2fM work, %d first", answered, stemsAsked.get(), stemsRefused.get(), covered.get(), open, firstOpen, landed, landedAgain, again, asks.size() + later.size(), 1.0e-9 * nanos.get(), 1.0e-6 * works.get(), asFirst.get());
+        return String.format(Locale.ROOT, "corners: %d asked, stems %d refused %d covered %d, %d open (first %d), %d landed, %d of %d later, %d of %d open %d slowly, %d waiting, %.2f s, %.2fM work, %d first", answered, stemsAsked.get(), stemsRefused.get(), covered.get(), open, firstOpen, landed, landedAgain, again, landedSlowly, slowly, openSlowly, asks.size() + later.size() + standing.size(), 1.0e-9 * nanos.get(), 1.0e-6 * works.get(), asFirst.get());
     }
 }

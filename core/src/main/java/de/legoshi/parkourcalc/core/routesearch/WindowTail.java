@@ -13,9 +13,11 @@ final class WindowTail {
 
     private static final double[] SHIFTS = {0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3};
     private static final double[] PUSHES = {0.002, 0.005, 0.01, 0.02, 0.05, 0.1};
-    private static final double SAFE = 0.6;
+    private static final double SAFE = Double.parseDouble(System.getProperty("pkc.route.tailSafe", "0.6"));
+    private static final double LEARN = Double.parseDouble(System.getProperty("pkc.route.tailLearn", "0.7"));
+    private static final double CLOSEST = 1.0e-4;
     private static final double FAR = 1.0e6;
-    private static final int REPAIRS = 8;
+    private static final int REPAIRS = Integer.getInteger("pkc.route.tailRepairs", 8);
     private static final long REPAIR_REPLAYS = 400L;
     private static final long REPAIR_NANOS = 2_000_000_000L;
 
@@ -29,7 +31,13 @@ final class WindowTail {
     private final double goalHeight;
     private final BooleanSupplier cancelled;
     private final Movement189 movement;
+    private WindowRows.Target target;
     private int repairs;
+    int asked;
+    int fits;
+    int mended;
+    int refused;
+    int learned;
     long ticks;
     int[] landedKeys;
     float[] landedYaws;
@@ -54,7 +62,7 @@ final class WindowTail {
         }
         double[] place = {reach(tick, -1, 0, false), reach(tick, 1, 0, false), reach(tick, 0, -1, false), reach(tick, 0, 1, false)};
         double[] push = {reach(tick, -1, 0, true), reach(tick, 1, 0, true), reach(tick, 0, -1, true), reach(tick, 0, 1, true)};
-        WindowRows.Target target = new WindowRows.Target(new double[]{start.posX - place[0], start.posX + place[1],
+        target = new WindowRows.Target(new double[]{start.posX - place[0], start.posX + place[1],
                 start.posZ - place[2], start.posZ + place[3]});
         target.motion = new double[]{start.motionX - push[0], start.motionX + push[1],
                 start.motionZ - push[2], start.motionZ + push[3]};
@@ -103,14 +111,61 @@ final class WindowTail {
         return false;
     }
 
+    String note() {
+        return asked == 0 ? "" : ", tail asked " + asked + " fits " + fits + " mended " + mended + " refused " + refused + " learned " + learned;
+    }
+
+    private void learn(FastPlayer from, int tick) {
+        if (target == null || LEARN <= 0.0) {
+            return;
+        }
+        double[] rect = target.rects.get(0);
+        double[] was = {start.posX, start.posZ, start.motionX, start.motionZ};
+        double[] now = {from.posX, from.posZ, from.motionX, from.motionZ};
+        boolean one = false;
+        for (int k = 0; k < 4; k++) {
+            FastPlayer p = from.copy();
+            if (k < 2) {
+                movement.setPosition(p, k == 0 ? was[0] : p.posX, p.posY, k == 1 ? was[1] : p.posZ);
+            } else if (k == 2) {
+                p.motionX = was[2];
+            } else {
+                p.motionZ = was[3];
+            }
+            if (lands(p, tick)) {
+                one = true;
+                tighten(k < 2 ? rect : target.motion, 2 * (k % 2), was[k], now[k]);
+            }
+        }
+        if (!one) {
+            for (int k = 0; k < 4; k++) {
+                tighten(k < 2 ? rect : target.motion, 2 * (k % 2), was[k], now[k]);
+            }
+        }
+        learned++;
+    }
+
+    private static void tighten(double[] box, int side, double was, double now) {
+        double gap = Math.max(CLOSEST, LEARN * Math.abs(now - was));
+        if (now < was) {
+            box[side] = Math.max(box[side], was - gap);
+        } else {
+            box[side + 1] = Math.min(box[side + 1], was + gap);
+        }
+    }
+
     boolean finish(FastPlayer from, int tick) {
         if (from.onGround != start.onGround || !from.onGround && !WindowScene.holds(from)) {
             return false;
         }
+        asked++;
         if (lands(from, tick)) {
+            fits++;
             return true;
         }
+        learn(from, tick);
         if (repairs++ >= REPAIRS || cancelled.getAsBoolean()) {
+            refused++;
             return false;
         }
         LandRepair.Config config = new LandRepair.Config();
@@ -128,6 +183,7 @@ final class WindowTail {
         if (!result.landed) {
             return false;
         }
+        mended++;
         landedKeys = result.keys;
         landedYaws = result.yaws;
         return true;

@@ -30,12 +30,21 @@ final class PlanEdgeSearch {
     private final PriorityQueue<Node> open = new PriorityQueue<Node>(Node::order);
     private final Set<String> seen = new HashSet<String>();
     private final Set<String> known = new HashSet<String>();
+    private double[] startX;
+    private double[] startZ;
+    private byte[] startCuts;
     private double floor;
     private double real = -Double.MAX_VALUE;
 
     PlanEdgeSearch(PlanEdge edge) {
         this.edge = edge;
         sides = new PlanEdgeSides(edge);
+    }
+
+    void startAt(double[] x, double[] z, byte[] cuts) {
+        startCuts = cuts;
+        startX = x;
+        startZ = z;
     }
 
     private static final class Node {
@@ -74,7 +83,7 @@ final class PlanEdgeSearch {
 
     PlanEdge.Found run(int mostNodes, double enough, double giveUpUnder) {
         floor = Math.max(ZERO, giveUpUnder);
-        Node first = new Node(null, null, new byte[2 * edge.n], Collections.<Integer, PlanEdgeSides.Flip>emptyMap(), null, PlanEdgeCone.MOST_ROOM, 0.0);
+        Node first = new Node(null, null, startCuts == null ? new byte[2 * edge.n] : startCuts.clone(), Collections.<Integer, PlanEdgeSides.Flip>emptyMap(), null, PlanEdgeCone.MOST_ROOM, 0.0);
         seen.add(first.name());
         solve(first);
         far = plain.room < giveUpUnder;
@@ -95,8 +104,8 @@ final class PlanEdgeSearch {
     }
 
     private void solve(Node node) {
-        double[] x = null;
-        double[] z = null;
+        double[] x = startX;
+        double[] z = startZ;
         if (node.from != null) {
             x = node.from.x.clone();
             z = node.from.z.clone();
