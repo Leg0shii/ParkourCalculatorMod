@@ -439,10 +439,6 @@ public final class PlanSearch {
     private boolean ready;
     private Task helping;
     private final PlanStarts starts = new PlanStarts();
-    private final PlanKin related = new PlanKin();
-    private static final double KIN_DIVE = 1000.0;
-    private static final double KIN_MISS = 0.01;
-    private static final int KIN_TRIES = 3;
 
     private abstract static class Task {
         final Stage stage;
@@ -1221,7 +1217,6 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 replay.corners().answer(ask);
-                byCorners(level, ask.plan.draft, replay);
             }
         };
         out.corner = ask.by;
@@ -1919,16 +1914,12 @@ public final class PlanSearch {
                 boolean catching = catches != null && catches(level.root, draft.grab);
                 WindowPlan plan = known != null || dead && !turns ? null : PlanCandidate.plan(draft, level.root.map, scene);
                 boolean refused = REFUSED_RANK > 0 && turns && !dead && !level.late && plan != null && corners.first(replay.corners(), plan, draft, level.root, mainNanos);
-                byCorners(level, draft, replay);
                 PlanCandidate candidate = known != null ? known.passed : plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null && known == null) {
                     candidate.draft = draft;
                     if (config.guide != null && kept.from(level.root.offset) instanceof PlanShifted) {
                         config.guide.lead(candidate, level.root.offset, ((PlanShifted) kept.from(level.root.offset)).first());
                     }
-                }
-                if (plan != null && knowsKin(level.root, draft)) {
-                    related.joins(level.root, draft);
                 }
                 boolean passes = candidate != null && (known != null || solver.screen(candidate));
                 if (candidate != null && known == null) {
@@ -2116,9 +2107,6 @@ public final class PlanSearch {
             if (ok && candidate.grab == null) {
                 level.root.landed.incrementAndGet();
             }
-            if (ok && knowsKin(level.root, candidate.draft)) {
-                shorter(level, candidate.draft, solver.places());
-            }
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (!ok && candidate.draft != null && candidate.touches.get() == 0 && candidate.roomless() && level.root.offset == 0 && stretches(level, candidate.draft)
                     && level.root.leaps.refuse(PlanOrders.after(Collections.<Integer>emptyList(), candidate.draft.path), level.target, candidate.draft)) {
@@ -2149,52 +2137,6 @@ public final class PlanSearch {
             }
         }
         return tries;
-    }
-
-    private void byCorners(Level level, PlanDraft draft, Replay replay) {
-        if (replay.played != null && knowsKin(level.root, draft)) {
-            shorter(level, draft, replay.played);
-        }
-        replay.played = null;
-    }
-
-    private boolean knowsKin(Root root, PlanDraft draft) {
-        return PlanKin.ON && draft.grab == null && root.map.held == null && config.end == null;
-    }
-
-    private void shorter(Level level, PlanDraft landed, double[][] places) {
-        for (Map.Entry<Integer, List<PlanDraft>> e : related.shorter(level.root, landed, places).entrySet()) {
-            if (e.getKey() + level.root.offset < limit) {
-                Task task = again(new Level(level.root, e.getKey() + level.root.offset, 0, level.lane, level.aim), e.getValue());
-                task.dive = KIN_DIVE;
-                add(task);
-            }
-        }
-    }
-
-    private Task again(final Level level, final List<PlanDraft> drafts) {
-        return new Task(Stage.SOLVE, level, 0) {
-            @Override
-            void run(PlanSolver solver, Replay replay) {
-                List<PlanCandidate> near = new ArrayList<PlanCandidate>();
-                for (PlanDraft draft : drafts) {
-                    PlanKin.Way way = related.way(level.root, draft);
-                    WindowPlan plan = level.target < limit ? PlanCandidate.plan(draft, level.root.map, scene) : null;
-                    if (plan == null) {
-                        continue;
-                    }
-                    PlanCandidate candidate = new PlanCandidate(plan, draft, level.root.map);
-                    candidate.draft = draft;
-                    if (solver.screenAlong(candidate, way.at(draft)) && candidate.miss < KIN_MISS) {
-                        near.add(candidate);
-                    }
-                }
-                near.sort(Comparator.comparingDouble(c -> c.miss));
-                for (PlanCandidate candidate : near.subList(0, Math.min(KIN_TRIES, near.size()))) {
-                    tackle(solver, replay, level, candidate, 0);
-                }
-            }
-        };
     }
 
     private Task attempt(final Level level, final int round, final PlanCandidate candidate) {
@@ -2437,7 +2379,6 @@ public final class PlanSearch {
         boolean gained;
         Touch touch;
         long ticks;
-        double[][] played;
         private PlanCorners.Desk corners;
         private PlanCatchCorners.Desk catches;
 
@@ -2469,16 +2410,12 @@ public final class PlanSearch {
 
         private boolean plays(int[] keys, float[] yaws) {
             FastPlayer p = root.start.copy();
-            List<double[]> places = new ArrayList<double[]>();
-            places.add(PlanKin.place(p));
             for (int i = 0; i < keys.length; i++) {
                 p.yaw = yaws[i];
                 movement.world(worldAt(root.offset + i));
                 movement.tick(p, keys[i]);
                 ticks++;
-                places.add(PlanKin.place(p));
                 if (reach.reached(p)) {
-                    played = places.toArray(new double[0][]);
                     found(root, joined(root.keys, Arrays.copyOf(keys, i + 1)), joined(root.yaws, Arrays.copyOf(yaws, i + 1)));
                     return true;
                 }

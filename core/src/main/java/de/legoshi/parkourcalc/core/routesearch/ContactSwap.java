@@ -74,6 +74,7 @@ public final class ContactSwap {
         public String note = "";
     }
 
+    private static final int MOST_BROKEN = 20;
     private static final int SHORTEST = 4;
     private static final long HELD_BYTES = 1800L;
     private static final int FIRST_JOINT = 2;
@@ -105,6 +106,7 @@ public final class ContactSwap {
     private boolean over;
     private int busy;
     private Throwable failure;
+    private int broken;
 
     public ContactSwap(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -336,7 +338,11 @@ public final class ContactSwap {
         }
         shed();
         if (problem != null) {
-            failure = problem;
+            broken++;
+            h.done = true;
+            h.search = null;
+            failure = problem instanceof Error || broken >= MOST_BROKEN ? problem : null;
+            note(String.format(Locale.ROOT, "%n broken: %s by %s", problem, h));
         } else if (hit != null && hit.found && lines.contains(h.line) && h.loose) {
             if (h.line.hunts.get(h.name) == h) {
                 h.line.lead(h, hit);

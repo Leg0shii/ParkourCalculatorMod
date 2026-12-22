@@ -199,6 +199,7 @@ final class PlanReach {
     }
 
     static final double BOUNCE = 0.1;
+    static final double BOUNCES = 1.0e6;
     private static final long PHASES = 64L;
     static final double DEPTH = 0.1;
     private static final double GRAVITY = 0.08;
@@ -1327,7 +1328,7 @@ final class PlanReach {
     }
 
     double bounce(int surface, double y, double vy) {
-        return map.surfaces[surface].bouncy && vy < -BOUNCE ? map.ground.rules().slimeSpeed(vy, (map.surfaces[surface].height - y) / vy) : 0.0;
+        return map.surfaces[surface].bouncy && vy < -BOUNCE ? Math.rint(map.ground.rules().slimeSpeed(vy, (map.surfaces[surface].height - y) / vy) * BOUNCES) / BOUNCES : 0.0;
     }
 
     private void bump(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {
