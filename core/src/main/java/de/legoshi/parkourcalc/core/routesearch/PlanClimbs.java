@@ -111,6 +111,10 @@ final class PlanClimbs {
             PlanTicks.set(at(node), tick);
         }
 
+        void add(Node node, long[] bits, int ticks) {
+            PlanTicks.addLater(at(node), bits, ticks);
+        }
+
         boolean has(Node node, int tick) {
             return node.id < ticks.length && ticks[node.id] != null && PlanTicks.has(ticks[node.id], tick);
         }
@@ -331,6 +335,17 @@ final class PlanClimbs {
         try {
             if (leg.from >= 0) {
                 add(grabs.computeIfAbsent(leg.from, k -> new LinkedHashMap<Node, long[]>()), node(climb), climb.touch - leg.leave);
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    void grabbed(int surface, Node node, long[] ticks) {
+        lock.writeLock().lock();
+        try {
+            if (surface >= 0) {
+                size += PlanTicks.join(grabs.computeIfAbsent(surface, k -> new LinkedHashMap<Node, long[]>()).computeIfAbsent(node, k -> PlanTicks.none()), ticks);
             }
         } finally {
             lock.writeLock().unlock();
