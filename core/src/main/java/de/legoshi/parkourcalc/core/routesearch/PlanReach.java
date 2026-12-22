@@ -625,11 +625,13 @@ final class PlanReach {
             last = ways.isEmpty() ? last : n;
         }
         PlanCells cells = from;
+        Map<Integer, Swing> swings = new HashMap<Integer, Swing>();
+        swings.put(1, new Swing(hangs.height, hangs.motion, from, from));
         for (int n = 1; n <= last && cells != null; n++) {
             cells = hovered(cells, height, hangs.lowest(n) + WindowScene.BODY);
             PlanCells touching = wanted.get(n - 1).isEmpty() ? null : within(cells, map.strips[ladder]);
             for (PlanHangs.Way way : touching == null ? Collections.<PlanHangs.Way>emptyList() : wanted.get(n - 1)) {
-                PlanCells caught = linked ? caught(from, ladder, hangs, way, n) : touching.copy();
+                PlanCells caught = linked ? within(swung(swings, ladder, way.presses, n).after, map.strips[ladder]) : touching.copy();
                 if (caught != null) {
                     caught.height = way.height;
                     climb(leg, new Climb(ladder, tick, way.presses, tick + n, rounded(way.height), NEVER), caught, tick + n, way.height, limit);
@@ -676,19 +678,33 @@ final class PlanReach {
         return free == null ? out : within(out, free);
     }
 
-    private PlanCells caught(PlanCells from, int ladder, PlanHangs hangs, PlanHangs.Way way, int ticks) {
-        PlanCells cells = from;
-        double y = hangs.height;
-        double vy = hangs.motion;
-        for (int n = 0; n < ticks && cells != null; n++) {
-            boolean sneaks = (way.presses >> n & 1) != 0;
-            double move = PlanHangs.move(vy, sneaks);
-            cells = crept(cells, y, y + move, sneaks ? AIR_PUSH * SNEAKING : AIR_PUSH, HANGING_REACH);
-            cells = within(cells, n == ticks - 1 ? map.strips[ladder] : map.columns[ladder]);
-            y += move;
-            vy = falling(move);
+    private static final class Swing {
+        final double y;
+        final double motion;
+        final PlanCells after;
+        PlanCells held;
+
+        Swing(double y, double motion, PlanCells after, PlanCells held) {
+            this.y = y;
+            this.motion = motion;
+            this.after = after;
+            this.held = held;
         }
-        return cells;
+    }
+
+    private Swing swung(Map<Integer, Swing> swings, int ladder, int presses, int ticks) {
+        int key = presses | 1 << ticks;
+        Swing known = swings.get(key);
+        if (known == null) {
+            int last = ticks - 1;
+            Swing before = swung(swings, ladder, presses & (1 << last) - 1, last);
+            boolean sneaks = (presses >> last & 1) != 0;
+            double move = PlanHangs.move(before.motion, sneaks);
+            PlanCells after = before.held == null ? null : crept(before.held, before.y, before.y + move, sneaks ? AIR_PUSH * SNEAKING : AIR_PUSH, HANGING_REACH);
+            known = new Swing(before.y + move, falling(move), after, within(after, map.columns[ladder]));
+            swings.put(key, known);
+        }
+        return known;
     }
 
     private void swim(Leg leg, int index, PlanCells from, int tick, double height, double motion, int limit) {
