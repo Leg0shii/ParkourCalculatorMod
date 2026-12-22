@@ -208,7 +208,7 @@ final class PlanTree implements PlanReach.Landings {
         PlanCells now = cells;
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
-                PlanCells end = map.goals[surface] && (kept == null || kept.over(path.size())) && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
+                PlanCells end = map.goals[surface] && (kept == null || kept.ends(path.size())) && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
                 if (end != null && deadEnds.covers(path, landed, target)) {
                     refused++;
                 } else if (end != null) {
@@ -281,7 +281,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (alive == null || alive.aim.ladders()) && (kept == null || kept.over(path.size())) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+        return (alive == null || alive.aim.ladders()) && (kept == null || kept.catches(path.size(), climb)) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
                 && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb)
                 && (late == null || !late.test(climb)) && arrives(climb);
     }
