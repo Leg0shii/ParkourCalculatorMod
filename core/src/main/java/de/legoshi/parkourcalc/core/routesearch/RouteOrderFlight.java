@@ -67,6 +67,8 @@ final class RouteOrderFlight {
     private static final double LIGHT = 1.0e-3;
     private static final boolean PAID = Boolean.getBoolean("pkc.order.paid");
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.order.rough", "0.003"));
+    private static final boolean LEAST = !"false".equals(System.getProperty("pkc.order.least"));
+    private static final double SAME_SPEED = 2.0e-5;
     private static final boolean WARM = !"false".equals(System.getProperty("pkc.order.warm"));
     private static final double TURNS_FROM = 1.0;
     private static final int EARLIER = 1;
@@ -1395,10 +1397,11 @@ final class RouteOrderFlight {
                 double deepZ = clear(b, alongZ, told ? real[offset + t - 1][2] : z);
                 boolean first = t - 1 > done && (told || knownX == null || knownZ == null || knownX < 2 == knownZ >= 2 ? deepZ > deepX : knownZ >= 2);
                 Integer known = told ? null : turns.get(corner(b, -t));
+                known = known != null && known >= 2 && t - 1 <= done ? null : known;
                 first = known == null ? first : known >= 2;
                 int side = known == null ? first ? alongZ : alongX : known;
                 double limit = (side & 1) == 0 ? -(face(b, side) + clear) : face(b, side) - clear;
-                if (bound(first ? t - 1 : t, side, limit)) {
+                if (bound(first ? t - 1 : t, side, limit, stands.get(first ? t - 1 : t) == null)) {
                     walls[side][first ? t - 1 : t] = b;
                     worst = Math.max(worst, -clear(b, side, first ? z : x));
                     return true;
@@ -1457,13 +1460,23 @@ final class RouteOrderFlight {
         double most = PlanReach.SLIDE + inside;
         int way = RouteOrderDual.STEP + (alongX ? 0 : 2);
         boolean brakes = !clamps.containsKey(2 * t + (alongX ? 1 : 0)) && relax.kept(alongX, t) == 0.0 && relax.price(t, way) + relax.price(t, way + 1) > 0.0;
+        double comes = comes(alongX, t, place);
+        double kept = Math.signum(relax.kept(alongX, t));
+        if (LEAST && kept != 0.0 && (comes * kept < PlanReach.SLIDE || move * kept < PlanReach.SLIDE - SAME_SPEED)) {
+            if (comes * kept - relax.push[t] >= PlanReach.SLIDE) {
+                return bound(t, way + (kept > 0.0 ? 0 : 1), -PlanReach.SLIDE);
+            }
+            clamps.put(2 * t + (alongX ? 1 : 0), MOST_CLAMPS);
+            relax.still(alongX, t, false);
+            glides();
+            return true;
+        }
         if (Math.abs(move) <= most && !brakes) {
             return false;
         }
-        double comes = comes(alongX, t, place);
         int side = way + (move > 0.0 ? 1 : 0);
         int key = 2 * t + (alongX ? 1 : 0);
-        if (CLAMPS && relax.kept(alongX, t) == 0.0 && comes * Math.signum(move) + relax.push[t] >= PlanReach.SLIDE && clamps.getOrDefault(key, 0) < MOST_CLAMPS && !speeds.containsKey(key)) {
+        if (CLAMPS && relax.kept(alongX, t) == 0.0 && comes * Math.signum(move) + (LEAST ? 0.0 : relax.push[t]) >= PlanReach.SLIDE && clamps.getOrDefault(key, 0) < MOST_CLAMPS && !speeds.containsKey(key)) {
             clamps.merge(key, 1, Integer::sum);
             relax.keep(alongX, t, Math.signum(move) * PlanReach.SLIDE);
             glides();
@@ -1491,6 +1504,7 @@ final class RouteOrderFlight {
             double kept = relax.kept(alongX, t);
             if (kept != 0.0 && (!hangs(t) || comes(alongX, t, alongX ? relax.placeX : relax.placeZ) * Math.signum(kept) + relax.push[t] < PlanReach.SLIDE - inside)) {
                 relax.still(alongX, t, false);
+                relax.clear(t, RouteOrderDual.STEP + (alongX ? 0 : 2) + (kept > 0.0 ? 0 : 1));
                 glides();
                 more = true;
             }
@@ -1503,8 +1517,12 @@ final class RouteOrderFlight {
     }
 
     private boolean bound(int tick, int side, double limit) {
+        return bound(tick, side, limit, true);
+    }
+
+    private boolean bound(int tick, int side, double limit, boolean narrow) {
         double room = limit + relax.bound(tick, side ^ 1);
-        limit = side < RouteOrderDual.STEP && room < 0.0 && room > -NARROW ? -relax.bound(tick, side ^ 1) : limit;
+        limit = narrow && side < RouteOrderDual.STEP && room < 0.0 && room > -NARROW ? -relax.bound(tick, side ^ 1) : limit;
         if (relax.bound(tick, side) <= limit + SAME) {
             return false;
         }

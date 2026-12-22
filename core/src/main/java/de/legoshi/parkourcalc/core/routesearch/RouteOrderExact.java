@@ -105,7 +105,7 @@ final class RouteOrderExact {
         String last = "";
         for (int k = 0; k < n; k++) {
             movement.world(worlds.apply(begins + k));
-            was = flight.limits(k + 1);
+            was = flight.limits(k + 1) + String.format(Locale.ROOT, " plan %.6f %.6f to %.6f %.6f thrust %.4f %.4f", flight.placeX(k), flight.placeZ(k), flight.placeX(k + 1), flight.placeZ(k + 1), flight.thrustX(k), flight.thrustZ(k));
             if (Math.hypot(flight.thrustX(k), flight.thrustZ(k)) < WHOLE) {
                 known = flight.whole(known, wishX, wishZ, SLACK);
             }
@@ -162,6 +162,11 @@ final class RouteOrderExact {
             }
             if (best == null || least > LOST_WAY) {
                 refused += String.format(Locale.ROOT, " at %.6f %.4f %.6f hits %s%s%s was%s", at.posX, at.posY, at.posZ, at.collidedHorizontally, flight.limits(k), flight.limits(k + 1), last);
+                refused += " NOW" + was;
+                text.append(" WALLS").append(flight.prices()).append(" PLACE");
+                for (int t = Math.max(0, k - 2); t < Math.min(n, k + 12); t++) {
+                    text.append(String.format(Locale.ROOT, " %d %.4f %.4f %.4f", t, flight.placeX(t), flight.height(t), flight.placeZ(t)));
+                }
                 text.append(String.format(Locale.ROOT, " | steering ends at %d of %d, much %.3f, miss %.5f worst %.5f at %d%s [%s]", k + 1, n, much, best == null ? -1.0 : Math.sqrt(least), Math.sqrt(worst), worstAt, refused, flight.broken()));
                 return null;
             }
