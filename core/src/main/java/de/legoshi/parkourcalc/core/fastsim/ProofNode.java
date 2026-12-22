@@ -4,8 +4,9 @@ final class ProofNode {
 
     static final int CONTACT = 1;
     static final int SLOW = 2;
+    static final int BRANCHES = 60;
     static final int LOW = 64;
-    private static final int FLAGS = CONTACT | SLOW;
+    static final int FLAGS = CONTACT | SLOW;
     static final int SHAPE = FLAGS | LOW;
 
     final int tick;
