@@ -141,6 +141,31 @@ public class ExactLaneTest {
     }
 
     @Test
+    public void aGoalWithoutAHeightAsksEveryFloorInItsBox() {
+        List<InputRow> rows = shortest();
+        world.set(0, 0, 3, BlockKind.EMPTY);
+        world.set(0, -1, 3, BlockKind.of("minecraft:stone", 0, 0.6F, new double[] {0, 0, 0, 1, 1, 1}));
+        for (boolean any : new boolean[]{false, true}) {
+            ExactLane.Config config = new ExactLane.Config();
+            config.anyHeight = any;
+            ExactLane lane = lane(box(2.0, 3.5), rows, config);
+            lane.run();
+            assertEquals(lane.note(), ExactVerdict.State.SETTLED, lane.verdict().state);
+            assertEquals(lane.note(), any, lane.note().contains("at height 0.0000 no"));
+        }
+    }
+
+    @Test
+    public void aGoalOnOneLineTakesWhatTheConstraintTakes() {
+        List<InputRow> rows = shortest();
+        List<FastPlayer> way = lane(goal, rows, new ExactLane.Config()).replay(rows);
+        double line = way.get(way.size() - 1).posZ + 5.0e-5;
+        ExactLane lane = lane(box(line, line), rows, new ExactLane.Config());
+        lane.run();
+        assertEquals(lane.note(), ExactVerdict.State.SETTLED, lane.verdict().state);
+    }
+
+    @Test
     public void aWaitInTheMiddleIsFoundWithTheRestHeldToItsContacts() {
         int least = shortest().size();
         ExactLane judge = judge(least);

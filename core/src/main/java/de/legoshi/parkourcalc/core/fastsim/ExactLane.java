@@ -1,12 +1,14 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +38,7 @@ public final class ExactLane implements Runnable {
         public long hungerNanos = Long.getLong("pkc.route.exactHungerMs", 4_000L) * 1_000_000L;
         public int most = Integer.getInteger("pkc.route.exactMost", 120);
         public int longest = Integer.MAX_VALUE;
+        public boolean anyHeight;
         public boolean climbs = true;
         public int tailFirst = 20;
         public int tailsOver = QUICK_TICKS;
@@ -70,8 +73,10 @@ public final class ExactLane implements Runnable {
     private static final int TAIL_LEAP = 20;
     private static final int OTHER_STEP = 10;
     private static final int FREE_BEFORE = 15;
+    private static final double EQUAL = 1.0e-4;
+    private static final double CLIMB = 0.42;
     private static final int FREE_LEAST = 5;
-    private static final int FREE_PASSES = 3;
+    private static final int FREE_PASSES = Integer.getInteger("pkc.route.exactFreePasses", 6);
     private static final double TAIL_QUICK = 1.0;
     private static final double QUICK_SECONDS = 0.25;
     private static final double SLOW_SECONDS = 4.0;
@@ -122,12 +127,13 @@ public final class ExactLane implements Runnable {
     private int freeLevel;
     private int freeAt;
     private int freeNext;
+    private final Map<Double, Integer> cleared = new HashMap<Double, Integer>();
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
         this.timeline = timeline;
         this.start = start.copy();
-        this.goal = goal;
+        this.goal = widened(goal);
         this.route = route;
         this.config = config;
     }
@@ -185,7 +191,10 @@ public final class ExactLane implements Runnable {
             if (best > 0 && refused >= best - 1) {
                 boolean there = arrives(route.get());
                 if (there && refused >= best) throw new IllegalStateException("a route of " + best + " ticks where " + refused + " were refused");
-                if (there) return ExactVerdict.State.SETTLED;
+                if (there) {
+                    if (elsewhere(best)) return ExactVerdict.State.SETTLED;
+                    continue;
+                }
                 if (!config.searching.getAsBoolean()) throw new IllegalStateException("the route ends at another height");
             }
             if (best > 0 && tails(best)) continue;
@@ -379,7 +388,7 @@ public final class ExactLane implements Runnable {
         ExactDuel end = new ExactDuel(problem, stop, config.freeNanos, config.decides);
         ExactRun run = run(problem, stop, end);
         run.ahead.add(rail);
-        run.passes = run.passes.stream().filter(pass -> pass.sets == 1).limit(FREE_PASSES).collect(Collectors.toList());
+        run.passes = run.passes.stream().filter(pass -> pass.sets == 1 || FREE_PASSES > 3).limit(FREE_PASSES).collect(Collectors.toList());
         ExactReport report = run.run(Math.max(1L, config.freeNanos - (System.nanoTime() - since)));
         double seconds = (System.nanoTime() - since) / 1.0e9;
         boolean found = !end.found().isEmpty();
@@ -690,11 +699,65 @@ public final class ExactLane implements Runnable {
             if (Double.isInfinite(side) || Double.isNaN(side)) return "the goal has no end on one side";
         }
         TreeSet<Double> tops = new TreeSet<Double>();
-        for (FastWorld w : worlds()) tops(w, tops);
+        for (FastWorld w : worlds()) tops(w, goal.min.y - SAME_HEIGHT, goal.max.y + SAME_HEIGHT, tops);
         if (tops.isEmpty()) return "nothing to stand on in the goal";
         if (tops.last() - tops.first() > SAME_HEIGHT) return "the goal holds several heights";
         height = tops.first();
         return "";
+    }
+
+    private static AABB widened(AABB g) {
+        double x = g.max.x - g.min.x < 2.0 * EQUAL ? EQUAL : 0.0;
+        double z = g.max.z - g.min.z < 2.0 * EQUAL ? EQUAL : 0.0;
+        return new AABB(new Vec3dCore(g.min.x - x, g.min.y, g.min.z - z), new Vec3dCore(g.max.x + x, g.max.y, g.max.z + z));
+    }
+
+    private boolean elsewhere(int best) throws Exception {
+        if (!config.anyHeight) return true;
+        int horizon = best - 1;
+        double low = start.posY;
+        double fall = Math.min(0.0, start.motionY);
+        for (int t = 0; t < horizon; t++) {
+            low += fall;
+            fall = (fall - 0.08) * 0.98;
+        }
+        double high = start.posY + 1.0 + horizon * Math.max(CLIMB, start.motionY);
+        TreeSet<Double> tops = new TreeSet<Double>();
+        for (FastWorld w : worlds()) {
+            if (low - 1.0 < ExactWorlds.known(w) || high + 1.0 > w.maxY()) throw new IllegalStateException("another height of the goal may lie beyond the known blocks");
+            tops(w, low - SAME_HEIGHT, high, tops);
+        }
+        for (double top : tops) {
+            if (Math.abs(top - height) <= SAME_HEIGHT || cleared.getOrDefault(top, 0) >= horizon) continue;
+            if (!clears(top, horizon)) return false;
+            cleared.put(top, horizon);
+        }
+        return true;
+    }
+
+    private boolean clears(double top, int horizon) throws Exception {
+        asked = horizon;
+        full = false;
+        long since = System.nanoTime();
+        BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > config.nanos);
+        ProofSearch.Goal there = new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, top, ExactCase.GOAL_TOLERANCE);
+        ExactReport report = null;
+        boolean known = false;
+        boolean taken = false;
+        try {
+            ExactCase problem = new ExactCase(timeline, world, start, there, horizon, true, modes(horizon), stop, () -> 0);
+            known = !problem.leavesWorld && covers(problem.region);
+            ExactDuel end = config.door == null || problem.modes != null ? null : new ExactDuel(problem, stop, config.nanos, config.decides);
+            report = run(problem, stop, end).run(config.nanos);
+            taken = end != null && !end.found().isEmpty() && open(end.found(), 0, null);
+        } catch (CancellationException e) {
+            check();
+        }
+        boolean no = known && report != null && report.refused >= horizon;
+        note("%d at height %.4f %s %.2fs", horizon, top, taken ? "found" : no ? "no" : "open", (System.nanoTime() - since) / 1.0e9);
+        if (no) return true;
+        if (taken || overtaken(horizon)) return false;
+        throw new IllegalStateException("another height of the goal is open");
     }
 
     private List<FastWorld> worlds() {
@@ -703,20 +766,29 @@ public final class ExactLane implements Runnable {
         return all;
     }
 
-    private void tops(FastWorld w, TreeSet<Double> tops) {
-        double low = Math.max(goal.min.y - SAME_HEIGHT, w.minY());
-        double high = Math.min(goal.max.y + SAME_HEIGHT, w.maxY() + 1.0);
+    private void tops(FastWorld w, double from, double to, TreeSet<Double> tops) {
+        double low = Math.max(from, w.minY());
+        double high = Math.min(to, w.maxY() + 1.0);
         for (int x = floor(goal.min.x - BESIDE); x <= floor(goal.max.x + BESIDE); x++) {
             for (int z = floor(goal.min.z - BESIDE); z <= floor(goal.max.z + BESIDE); z++) {
                 for (int y = floor(low) - 1; y <= floor(high); y++) {
                     BlockKind kind = w.at(x, y, z);
                     for (int i = 0; i < kind.boxCount; i++) {
                         double top = y + kind.boxes[i * 6 + 4];
-                        if (top >= low && top <= high) tops.add(top);
+                        if (top >= low && top <= high && !buried(w, x, top, z)) tops.add(top);
                     }
                 }
             }
         }
+    }
+
+    private static boolean buried(FastWorld w, int x, double top, int z) {
+        int y = floor(top + SAME_HEIGHT);
+        if (y > w.maxY() || Math.abs(top - y) > SAME_HEIGHT) return false;
+        BlockKind above = w.at(x, y, z);
+        if (above.boxCount != 1) return false;
+        double[] b = above.boxes;
+        return b[0] <= 0.0 && b[1] <= 0.0 && b[2] <= 0.0 && b[3] >= 1.0 && b[4] >= 1.0 && b[5] >= 1.0;
     }
 
     private boolean covers(double[] region) {

@@ -661,6 +661,7 @@ public final class RouteSearchController {
         c.presses = EXACT_PRESSES && pressesButtons.getAsBoolean();
         c.memory = c.presses ? exactPressMemory : exactMemory;
         c.landed = rows -> rows == exactPressed;
+        c.anyHeight = !ConstraintGoal.hasHeight(goal.constraints());
         if (!EXACT_AFTER) {
             c.longest = EXACT_LONGEST;
             c.climbs = false;

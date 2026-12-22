@@ -16,20 +16,23 @@ public final class ExactFree {
 
     public static void main(String[] args) throws Exception {
         String file = args[0];
-        int wide = Integer.parseInt(args[1]);
+        String[] widths = args[1].split(",");
         int step = Integer.parseInt(args[2]);
         double each = Double.parseDouble(args[3]);
         double total = Double.parseDouble(args[4]);
         String out = args[5];
         int before = Integer.getInteger("pkc.free.before", 15);
         int less = Integer.getInteger("pkc.free.less", 1);
-        int at = Integer.getInteger("pkc.free.at", 0);
+        int first = Integer.getInteger("pkc.free.at", 0);
         boolean loud = Boolean.getBoolean("pkc.free.say");
         RouteBenchSuite.Problem p = ProofMain.load();
         List<String> rows = Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8);
         List<FastPlayer> path = ProofMain.route(p, file);
-        int first = path.size() - 1;
+        int ticks = path.size() - 1;
         long begin = System.nanoTime();
+        for (String width : widths) {
+        int wide = Integer.parseInt(width);
+        int at = first;
         while (at < path.size() - 5 && System.nanoTime() - begin < total * 1e9) {
             int to = at + wide;
             while (to < path.size() - 1 && !path.get(to).onGround) to++;
@@ -53,15 +56,15 @@ public final class ExactFree {
                 for (ExactRun.Pass pass : run.passes) if (!pass.paired) plain.add(pass);
                 run.passes = plain;
                 if (loud) run.say = System.out::println;
-                ExactLandDecide decide = new ExactLandDecide(c, stop, (long) (each * 1e9));
-                if (loud) decide.say = System.out::println;
+                ExactDuel decide = new ExactDuel(c, stop, (long) (each * 1e9), System.getProperty("pkc.proof.decide", ExactDuel.WALK));
+                if (loud && decide.walk != null) decide.walk.say = System.out::println;
                 run.decide = decide;
                 ExactReport r = run.run((long) (each * 1e9));
-                found = !decide.found.isEmpty();
+                found = !decide.found().isEmpty();
                 said = String.format(Locale.ROOT, "%s setup %.2f passes %d nodes %d unsupported %s", found ? "FOUND" : r.refused >= c.horizon ? "no" : stop.getAsBoolean() ? "cut" : "open", setup, r.passes, r.nodes, r.unsupported);
                 if (found) {
                     List<String> all = new ArrayList<String>(rows.subList(0, from));
-                    for (ExactLand.Move m : decide.found) all.add(m.keys + " " + m.yaw);
+                    for (ExactLand.Move m : decide.found()) all.add(m.keys + " " + m.yaw);
                     Files.write(Paths.get(out), all, StandardCharsets.UTF_8);
                     List<FastPlayer> again = ProofMain.route(p, out);
                     boolean lands = goal.possible(new ProofNode(0, again.get(again.size() - 1).posY, 0.0, again.get(again.size() - 1).onGround, 0, 0,
@@ -76,9 +79,10 @@ public final class ExactFree {
             } catch (java.util.concurrent.CancellationException e) {
                 said = "cut in the setup";
             }
-            System.out.println(String.format(Locale.ROOT, "FREE %d to %d of %d: %s %.2fs", at, to, path.size() - 1, said, (System.nanoTime() - since) / 1e9));
-            if (!found || less == 0) at += step;
+            System.out.println(String.format(Locale.ROOT, "FREE %d: %d to %d of %d: %s %.2fs", wide, at, to, path.size() - 1, said, (System.nanoTime() - since) / 1e9));
+            at = found && less > 0 ? Math.max(0, at - wide) : at + Math.max(step, wide * 2 / 3);
         }
-        System.out.println("FREE from " + first + " to " + (path.size() - 1) + String.format(Locale.ROOT, " in %.1f s", (System.nanoTime() - begin) / 1e9));
+        }
+        System.out.println("FREE from " + ticks + " to " + (path.size() - 1) + String.format(Locale.ROOT, " in %.1f s", (System.nanoTime() - begin) / 1e9));
     }
 }
