@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.SpliceSearch;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.TurnTrack;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
@@ -287,6 +288,54 @@ public final class WaveRoute {
         LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), config);
         repairNote = String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
         return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
+    }
+
+    public volatile String spliceNote = "";
+    public volatile String spliceBrief = "";
+    public volatile long spliceSims;
+
+    public List<InputRow> splice(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
+        return splice(rows, threads, budgetNanos, null);
+    }
+
+    public List<InputRow> splice(List<InputRow> rows, int threads, long budgetNanos, Consumer<SpliceSearch.Config> tuning)
+            throws Exception {
+        spliceNote = "";
+        if (cancelled || rows == null || rows.size() <= 3 || budgetNanos <= 0L) {
+            return null;
+        }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        SpliceSearch.Config config = new SpliceSearch.Config();
+        config.threads = Math.max(1, threads);
+        config.budgetNanos = budgetNanos;
+        config.cancelled = new BooleanSupplier() {
+            @Override
+            public boolean getAsBoolean() {
+                return cancelled;
+            }
+        };
+        if (tuning != null) {
+            tuning.accept(config);
+        }
+        SpliceSearch.Result found = SpliceSearch.improve(world, worlds, origin(), keys, yaws, reach(),
+                new SpliceSearch.Landing() {
+                    @Override
+                    public LandRepair.Config config(long nanos) {
+                        return landing(nanos);
+                    }
+                }, config);
+        spliceSims = found.sims + found.landTicks;
+        spliceNote = String.format(Locale.ROOT, "splice %d to %d in %.2fs wall, %.2fs cpu, %d beam sims, %d lander ticks: %s",
+                rows.size(), found.keys.length, found.nanos / 1e9, found.cpuNanos / 1e9, found.sims, found.landTicks,
+                found.trail());
+        spliceBrief = String.format(Locale.ROOT, "%d to %d, %d passes, %.1fs cpu, %.1fM sims", rows.size(), found.keys.length,
+                found.passes.size(), found.cpuNanos / 1e9, (found.sims + found.landTicks) / 1e6);
+        if (!found.improved || found.keys.length >= rows.size()) {
+            return null;
+        }
+        return rows(found.keys, found.yaws);
     }
 
     public List<InputRow> unloop(List<InputRow> rows, int threads, long budgetNanos) throws Exception {

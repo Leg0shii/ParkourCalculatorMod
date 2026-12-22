@@ -25,6 +25,7 @@ public final class LandRepair {
         public int hold = 12;
         public int passes = 40;
         public long budgetNanos = 2_000_000_000L;
+        public long maxReplays = Long.MAX_VALUE;
         public BooleanSupplier cancelled;
     }
 
@@ -36,6 +37,7 @@ public final class LandRepair {
         public double missBefore;
         public double missAfter;
         public long replays;
+        public long ticksRun;
         public int passes;
     }
 
@@ -52,6 +54,7 @@ public final class LandRepair {
     private final double[] seen;
     private int landedAt = -1;
     private long replays;
+    private long ticksRun;
 
     private LandRepair(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal,
                        Config config) {
@@ -97,6 +100,7 @@ public final class LandRepair {
         }
         result.passes = pass[0];
         result.replays = replays;
+        result.ticksRun = ticksRun;
         result.missAfter = miss;
         result.landed = miss == 0.0 && landedAt > 0;
         if (!result.landed) {
@@ -256,7 +260,8 @@ public final class LandRepair {
     }
 
     private boolean stopped(long end) {
-        return System.nanoTime() > end || config.cancelled != null && config.cancelled.getAsBoolean();
+        return replays >= config.maxReplays || System.nanoTime() > end
+                || config.cancelled != null && config.cancelled.getAsBoolean();
     }
 
     private double strafe(int i, double miss) {
@@ -332,6 +337,7 @@ public final class LandRepair {
         double fromY = p.posY;
         double fromZ = p.posZ;
         double fall = p.motionY;
+        ticksRun++;
         p.yaw = sourceYaws[Math.min(tick, count - 1)];
         movement.world(WaveYaw.at(world, worlds, tick));
         movement.tick(p, keyAt(sourceKeys, tick));

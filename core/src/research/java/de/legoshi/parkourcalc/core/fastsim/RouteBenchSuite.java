@@ -600,6 +600,9 @@ public class RouteBenchSuite {
         if (name.equals("anchor")) return (p, budget) -> anchorLand(p, budget);
         if (name.equals("staged")) return (p, budget) -> staged(p, budget);
         if (name.equals("trimrows")) return (p, budget) -> trimRows(p, budget);
+        if (name.equals("splicerows")) return (p, budget) -> spliceRows(p, budget);
+        if (name.equals("squeezerows")) return (p, budget) -> squeezeRows(p, budget);
+        if (name.equals("compressrows")) return (p, budget) -> compressRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
 
@@ -755,6 +758,104 @@ public class RouteBenchSuite {
         res.valid = p.replays(res.rows);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = "from " + rows.size() + " guide=" + w.guideNote + " profile=" + w.guideProfile;
+        return res;
+    }
+
+    static Result spliceRows(Problem p, long budget) throws Exception {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        boolean replays = p.replays(rows);
+        long t0 = System.nanoTime();
+        List<InputRow> cut = w.splice(rows, p.threads, budget, c -> {
+            c.beam = Integer.getInteger("pkc.splice.beam", c.beam);
+            c.depth = Integer.getInteger("pkc.splice.depth", c.depth);
+            c.stride = Integer.getInteger("pkc.splice.stride", c.stride);
+            c.ahead = Integer.getInteger("pkc.splice.ahead", c.ahead);
+            c.tries = Integer.getInteger("pkc.splice.tries", c.tries);
+            c.levels = Integer.getInteger("pkc.splice.levels", c.levels);
+            c.quickBeam = Integer.getInteger("pkc.splice.quick", c.quickBeam);
+            c.tryReplays = Long.getLong("pkc.splice.replays", c.tryReplays);
+            c.chains = Integer.getInteger("pkc.splice.chains", c.chains);
+            c.lead = Double.parseDouble(System.getProperty("pkc.splice.lead", String.valueOf(c.lead)));
+            c.reachPos = Double.parseDouble(System.getProperty("pkc.splice.pos", String.valueOf(c.reachPos)));
+            c.reachSpeed = Double.parseDouble(System.getProperty("pkc.splice.speed", String.valueOf(c.reachSpeed)));
+            c.tryNanos = (long) (Double.parseDouble(System.getProperty("pkc.splice.trySec", "0.5")) * 1e9);
+        });
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.found = cut != null;
+        res.rows = cut != null ? cut : rows;
+        res.ticks = res.rows.size();
+        res.valid = p.replays(res.rows) && w.lands(res.rows);
+        boolean calm = false;
+        if (cut != null && Boolean.getBoolean("pkc.splice.calm")) {
+            List<InputRow> calmed = w.calm(cut, true);
+            calm = calmed != null && w.lands(calmed) && p.replays(calmed);
+            res.note = "calm " + (calmed == null ? "none" : calmed.size() + "t lands=" + calm) + " " + w.calmNote + " ";
+        }
+        res.note += "from " + rows.size() + (replays ? " replays " : " does not replay ") + "valid=" + res.valid + " " + w.spliceNote;
+        return res;
+    }
+
+    static Result compressRows(Problem p, long budget) throws Exception {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        long t0 = System.nanoTime();
+        RouteCompressor rc = new RouteCompressor(p.workers(), p.start, p.startRow, p.patches, p.goal)
+                .seed(Long.getLong("pkc.suite.seed", 1L));
+        List<InputRow> c = rc.compress(rows, budget);
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.found = c.size() < rows.size();
+        res.rows = c;
+        res.ticks = c.size();
+        res.valid = p.replays(c);
+        res.note = "from " + rows.size() + " windows " + rc.windows() + " " + rc.history();
+        return res;
+    }
+
+    static Result squeezeRows(Problem p, long budget) throws Exception {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(System.getProperty("pkc.suite.rows"));
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        long t0 = System.nanoTime();
+        long end = t0 + budget;
+        long squeeze = (long) (Double.parseDouble(System.getProperty("pkc.squeeze.compressSec", "12")) * 1e9);
+        StringBuilder note = new StringBuilder("from " + rows.size());
+        List<InputRow> lead = rows;
+        long t = System.nanoTime();
+        List<InputRow> cut = w.unloop(lead, p.threads, Math.min(3_000_000_000L, end - t));
+        note.append(String.format(Locale.ROOT, " | unloop %d to %d %.1fs", lead.size(), cut == null ? lead.size() : cut.size(), (System.nanoTime() - t) / 1e9));
+        if (cut != null && cut.size() < lead.size() && p.replays(cut)) lead = cut;
+        List<InputRow> best = lead;
+        t = System.nanoTime();
+        List<InputRow> direct = w.splice(lead, p.threads, Math.max(1L, (end - t) / 2));
+        note.append(String.format(Locale.ROOT, " | A splice %s at %.1fs", w.spliceBrief, (System.nanoTime() - t0) / 1e9));
+        if (direct != null && direct.size() < best.size() && p.replays(direct)) best = direct;
+        List<InputRow> other = lead;
+        for (int round = 0; round < 4 && System.nanoTime() < end; round++) {
+            int before = other.size();
+            t = System.nanoTime();
+            RouteCompressor rc = new RouteCompressor(p.workers(), p.start, p.startRow, p.patches, p.goal)
+                    .seed(Long.getLong("pkc.suite.seed", 1L) + round).stall(squeeze / 2);
+            List<InputRow> c = rc.compress(other, Math.min(squeeze, Math.max(1L, end - t)));
+            note.append(String.format(Locale.ROOT, " | B compress %d to %d %.1fs at %.1fs", other.size(), c.size(), (System.nanoTime() - t) / 1e9, (System.nanoTime() - t0) / 1e9));
+            if (c.size() < other.size() && p.replays(c)) other = c;
+            if (System.nanoTime() >= end) break;
+            t = System.nanoTime();
+            List<InputRow> spliced = w.splice(other, p.threads, end - t);
+            note.append(String.format(Locale.ROOT, " | B splice %s at %.1fs", w.spliceBrief, (System.nanoTime() - t0) / 1e9));
+            if (spliced != null && spliced.size() < other.size() && p.replays(spliced)) other = spliced;
+            if (other.size() == before) break;
+        }
+        if (other.size() < best.size()) best = other;
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.found = best.size() < rows.size();
+        res.rows = best;
+        res.ticks = best.size();
+        res.valid = p.replays(best) && w.lands(best);
+        res.note = note + " valid=" + res.valid;
         return res;
     }
 

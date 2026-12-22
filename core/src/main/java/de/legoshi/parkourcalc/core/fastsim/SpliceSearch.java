@@ -1,0 +1,603 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+
+public final class SpliceSearch {
+
+    private static final int W = FastMovement.W;
+    private static final int A = FastMovement.A;
+    private static final int D = FastMovement.D;
+    private static final int JUMP = FastMovement.JUMP;
+    private static final int SPRINT = FastMovement.SPRINT;
+    private static final float[] TURNS = {0f, 15f, -15f, 45f, -45f};
+    private static final float REF_TURN = 7f;
+    private static final double SYNC = 1.0e-4;
+
+    public interface Landing {
+        LandRepair.Config config(long budgetNanos);
+    }
+
+    public static final class Config {
+        public int beam = 300;
+        public int depth = 18;
+        public int deepDepth = 64;
+        public int stride = 2;
+        public int ahead = 2;
+        public double lead = 0.0;
+        public double reachPos = 0.15;
+        public double reachSpeed = 0.04;
+        public int tries = 4;
+        public int pool = 48;
+        public long tryNanos = 500_000_000L;
+        public long tryReplays = 4000L;
+        public long budgetNanos = 10_000_000_000L;
+        public int threads = 2;
+        public int passes = 64;
+        public int levels = 3;
+        public int chains = 2;
+        public int quickBeam = 120;
+        public int quickStride = 3;
+        public int leadAhead = 5;
+        public double leadBonus = 0.25;
+        public BooleanSupplier cancelled;
+    }
+
+    public static final class Result {
+        public boolean improved;
+        public int[] keys;
+        public float[] yaws;
+        public long sims;
+        public long landTicks;
+        public long nanos;
+        public long cpuNanos;
+        public final List<String> passes = new ArrayList<String>();
+
+        public String trail() {
+            StringBuilder sb = new StringBuilder();
+            for (String p : passes) {
+                sb.append(sb.length() == 0 ? "" : " | ").append(p);
+            }
+            return sb.toString();
+        }
+    }
+
+    private static final class Found {
+        int from;
+        int[] keys;
+        float[] yaws;
+        String how;
+    }
+
+    private static final class Join {
+        int layer;
+        int node;
+        int at;
+        int length;
+        double apart;
+    }
+
+    private static final class Layer {
+        FastPlayer[] states;
+        int[] parent;
+        int[] key;
+        float[] yaw;
+        int size;
+    }
+
+    private final FastWorld world;
+    private final FastWorld[] worlds;
+    private final FastPlayer origin;
+    private final WaveSearch.Goal goal;
+    private final Landing landing;
+    private final Config config;
+    private final AtomicLong sims = new AtomicLong();
+    private final AtomicLong landTicks = new AtomicLong();
+    private final AtomicLong cpu = new AtomicLong();
+    private final AtomicInteger joins = new AtomicInteger();
+    private final AtomicInteger landings = new AtomicInteger();
+    private long end;
+    private int beam;
+    private int stride;
+    private int ahead;
+    private int tries;
+    private double reachPos;
+    private double reachSpeed;
+    private long tryNanos;
+    private int depth;
+    private double lead;
+
+    private SpliceSearch(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, Landing landing,
+                         Config config) {
+        this.world = world;
+        this.worlds = worlds;
+        this.origin = origin;
+        this.goal = goal;
+        this.landing = landing;
+        this.config = config;
+    }
+
+    public static Result improve(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws,
+                                 WaveSearch.Goal goal, Landing landing, Config config) throws Exception {
+        SpliceSearch search = new SpliceSearch(world, worlds, origin, goal, landing, config);
+        long began = System.nanoTime();
+        search.end = began + config.budgetNanos;
+        Result plain = search.run(keys, yaws, config.quickBeam > 0 ? new int[]{3, 0, 1, 2} : new int[]{0, 1, 2}, "plain first");
+        Result out = plain;
+        if (config.chains > 1 && config.levels > 2 && plain.improved && !search.stopped()) {
+            Result led = search.run(keys, yaws, new int[]{2, 0, 1}, "lead first");
+            if (led.keys.length < plain.keys.length) {
+                led.passes.addAll(0, plain.passes);
+                out = led;
+            } else {
+                plain.passes.addAll(led.passes);
+            }
+        }
+        out.sims = search.sims.get();
+        out.landTicks = search.landTicks.get();
+        out.nanos = System.nanoTime() - began;
+        out.cpuNanos = search.cpu.get();
+        return out;
+    }
+
+    private boolean stopped() {
+        return System.nanoTime() > end || config.cancelled != null && config.cancelled.getAsBoolean();
+    }
+
+    private Result run(int[] startKeys, float[] startYaws, int[] order, String name) throws Exception {
+        Result result = new Result();
+        long began = System.nanoTime();
+        int[] keys = startKeys.clone();
+        float[] yaws = startYaws.clone();
+        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, config.threads));
+        try {
+            int step = 0;
+            for (int pass = 0; pass < config.passes && !stopped(); pass++) {
+                int level = order[step];
+                beam = level == 3 ? config.quickBeam : config.beam;
+                stride = Math.max(1, level == 3 ? config.quickStride : config.stride);
+                ahead = level >= 2 ? config.leadAhead : config.ahead;
+                lead = level >= 2 ? config.leadBonus : config.lead;
+                tries = config.tries;
+                reachPos = config.reachPos;
+                reachSpeed = config.reachSpeed;
+                tryNanos = config.tryNanos;
+                depth = level == 0 || level == 3 ? config.depth : config.deepDepth;
+                long passBegan = System.nanoTime();
+                long simsBefore = sims.get();
+                long landBefore = landTicks.get();
+                long cpuBefore = cpu.get();
+                int joinsBefore = joins.get();
+                int landingsBefore = landings.get();
+                final int n = keys.length;
+                final FastPlayer[] ref = trace(keys, yaws);
+                if (ref == null) {
+                    result.passes.add("incumbent does not land");
+                    break;
+                }
+                final int[] passKeys = keys;
+                final float[] passYaws = yaws;
+                final List<Integer> windows = new ArrayList<Integer>();
+                for (int a = 0; a + 2 < n; a += stride) {
+                    windows.add(a);
+                }
+                final AtomicInteger cursor = new AtomicInteger();
+                final Found[] found = new Found[windows.size()];
+                List<Future<?>> running = new ArrayList<Future<?>>();
+                for (int t = 0; t < Math.max(1, config.threads); t++) {
+                    running.add(pool.submit(new Runnable() {
+                        @Override
+                        public void run() {
+                            ThreadMXBean bean = ManagementFactory.getThreadMXBean();
+                            long c0 = bean.getCurrentThreadCpuTime();
+                            Movement189 movement = new Movement189(world);
+                            for (int w = cursor.getAndIncrement(); w < windows.size(); w = cursor.getAndIncrement()) {
+                                if (stopped()) {
+                                    break;
+                                }
+                                found[w] = window(movement, ref, passKeys, passYaws, windows.get(w));
+                            }
+                            cpu.addAndGet(bean.getCurrentThreadCpuTime() - c0);
+                        }
+                    }));
+                }
+                for (Future<?> f : running) {
+                    f.get();
+                }
+                Found best = null;
+                for (Found f : found) {
+                    if (f != null && f.keys.length < n && (best == null || f.keys.length < best.keys.length)) {
+                        best = f;
+                    }
+                }
+                result.passes.add(String.format(Locale.ROOT,
+                        "%s pass %d level %d: %d to %d%s, wall %.2fs, cpu %.2fs, beam sims %d, lander ticks %d, joins %d, landings %d",
+                        name, pass + 1, level, n, best == null ? n : best.keys.length, best == null ? "" : " (window " + best.from + ", " + best.how + ")",
+                        (System.nanoTime() - passBegan) / 1e9, (cpu.get() - cpuBefore) / 1e9, sims.get() - simsBefore,
+                        landTicks.get() - landBefore, joins.get() - joinsBefore, landings.get() - landingsBefore));
+                if (best == null) {
+                    step++;
+                    if (step >= order.length || order[step] != 3 && order[step] >= config.levels) {
+                        break;
+                    }
+                    continue;
+                }
+                step = 0;
+                keys = best.keys;
+                yaws = best.yaws;
+                result.improved = true;
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        result.keys = keys;
+        result.yaws = yaws;
+        result.sims = sims.get();
+        result.landTicks = landTicks.get();
+        result.nanos = System.nanoTime() - began;
+        result.cpuNanos = cpu.get();
+        return result;
+    }
+
+    private FastPlayer[] trace(int[] keys, float[] yaws) {
+        int n = keys.length;
+        FastPlayer[] out = new FastPlayer[n + 1];
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = origin.copy();
+        out[0] = p.copy();
+        boolean landed = false;
+        for (int i = 0; i < n; i++) {
+            p.yaw = yaws[i];
+            movement.world(WaveYaw.at(world, worlds, i));
+            movement.tick(p, keys[i]);
+            out[i + 1] = p.copy();
+            landed = goal.reached(p);
+        }
+        return landed ? out : null;
+    }
+
+    private Found window(Movement189 movement, FastPlayer[] ref, int[] keys, float[] yaws, int a) {
+        int n = keys.length;
+        int depth = Math.min(this.depth, n - a - 1);
+        if (depth < 1) {
+            return null;
+        }
+        List<Layer> layers = new ArrayList<Layer>();
+        Layer first = new Layer();
+        first.states = new FastPlayer[]{ref[a]};
+        first.parent = new int[]{-1};
+        first.key = new int[]{0};
+        first.yaw = new float[]{0f};
+        first.size = 1;
+        layers.add(first);
+        List<Join> pool = new ArrayList<Join>();
+        FastPlayer scratch = new FastPlayer();
+        int[] keySet = new int[12];
+        float[] yawSet = new float[16];
+        long local = 0L;
+        for (int t = 1; t <= depth && !stopped(); t++) {
+            Layer from = layers.get(t - 1);
+            int tick = a + t - 1;
+            int cap = from.size * 80;
+            FastPlayer[] kids = new FastPlayer[Math.min(cap, 1 << 16)];
+            int[] parent = new int[kids.length];
+            int[] key = new int[kids.length];
+            float[] yaw = new float[kids.length];
+            double[] full = new double[kids.length];
+            double[] flat = new double[kids.length];
+            int count = 0;
+            HashSet<Long> seen = new HashSet<Long>();
+            int r0 = Math.min(n - 1, tick);
+            int r1 = Math.min(n - 1, tick + 1);
+            FastPlayer aim = ref[Math.min(n, tick + 4)];
+            movement.world(WaveYaw.at(world, worlds, tick));
+            for (int s = 0; s < from.size; s++) {
+                FastPlayer p = from.states[s];
+                int nk = 0;
+                nk = add(keySet, nk, keys[r0]);
+                nk = add(keySet, nk, keys[r1]);
+                nk = add(keySet, nk, keys[r1] ^ JUMP);
+                nk = add(keySet, nk, W | SPRINT);
+                nk = add(keySet, nk, W | SPRINT | JUMP);
+                nk = add(keySet, nk, W | SPRINT | A);
+                nk = add(keySet, nk, W | SPRINT | D);
+                nk = add(keySet, nk, 0);
+                float heading = (float) Math.toDegrees(Math.atan2(-(aim.posX - p.posX), aim.posZ - p.posZ));
+                heading = near(heading, yaws[r1]);
+                int ny = 0;
+                ny = add(yawSet, ny, yaws[r0]);
+                ny = add(yawSet, ny, yaws[r1]);
+                ny = add(yawSet, ny, yaws[r1] + REF_TURN);
+                ny = add(yawSet, ny, yaws[r1] - REF_TURN);
+                ny = add(yawSet, ny, p.yaw);
+                for (float turn : TURNS) {
+                    ny = add(yawSet, ny, heading + turn);
+                }
+                for (int ki = 0; ki < nk && count < kids.length; ki++) {
+                    for (int yi = 0; yi < ny && count < kids.length; yi++) {
+                        scratch.copyFrom(p);
+                        scratch.yaw = yawSet[yi];
+                        movement.tick(scratch, keySet[ki]);
+                        local++;
+                        if (goal.reached(scratch)) {
+                            sims.addAndGet(local);
+                            Found f = new Found();
+                            f.from = a;
+                            f.how = "goal in window at " + (a + t);
+                            int[] k = new int[a + t];
+                            float[] y = new float[a + t];
+                            System.arraycopy(keys, 0, k, 0, a);
+                            System.arraycopy(yaws, 0, y, 0, a);
+                            k[a + t - 1] = keySet[ki];
+                            y[a + t - 1] = yawSet[yi];
+                            path(layers, t - 1, s, k, y, a);
+                            f.keys = k;
+                            f.yaws = y;
+                            return f;
+                        }
+                        if (!seen.add(cell(scratch))) {
+                            continue;
+                        }
+                        double bestFull = Double.POSITIVE_INFINITY;
+                        double bestFlat = Double.POSITIVE_INFINITY;
+                        for (int i = a + t + 1; i <= Math.min(n, a + t + ahead + 1); i++) {
+                            FastPlayer q = ref[i];
+                            double dx = scratch.posX - q.posX;
+                            double dz = scratch.posZ - q.posZ;
+                            double dy = Math.abs(scratch.posY - q.posY);
+                            double pos = Math.sqrt(dx * dx + dz * dz);
+                            double vx = scratch.motionX - q.motionX;
+                            double vz = scratch.motionZ - q.motionZ;
+                            double vy = Math.abs(scratch.motionY - q.motionY);
+                            double speed = Math.sqrt(vx * vx + vz * vz);
+                            boolean same = scratch.onGround == q.onGround && scratch.medium == q.medium
+                                    && scratch.inWater == q.inWater;
+                            double f = pos + 2.0 * dy + 4.0 * speed + 2.0 * vy + (same ? 0.0 : 0.5);
+                            double g = pos + 4.0 * speed + 0.25 * dy - lead * (i - a - t);
+                            if (i <= a + t + ahead && f < bestFull) {
+                                bestFull = f;
+                            }
+                            if (g < bestFlat) {
+                                bestFlat = g;
+                            }
+                            if (i < n && same && dy < SYNC && vy < SYNC && pos < reachPos && speed < reachSpeed
+                                    && scratch.sneaking == q.sneaking) {
+                                Join j = new Join();
+                                j.layer = t;
+                                j.node = count;
+                                j.at = i;
+                                j.length = a + t + n - i;
+                                j.apart = pos + 4.0 * speed;
+                                pool.add(j);
+                            }
+                        }
+                        kids[count] = scratch.copy();
+                        parent[count] = s;
+                        key[count] = keySet[ki];
+                        yaw[count] = yawSet[yi];
+                        full[count] = bestFull;
+                        flat[count] = bestFlat;
+                        count++;
+                    }
+                }
+            }
+            Layer next = select(kids, parent, key, yaw, full, flat, count, pool, t);
+            layers.add(next);
+            if (next.size == 0) {
+                break;
+            }
+        }
+        sims.addAndGet(local);
+        joins.addAndGet(pool.size());
+        if (pool.isEmpty()) {
+            return null;
+        }
+        Collections.sort(pool, new Comparator<Join>() {
+            @Override
+            public int compare(Join x, Join y) {
+                int c = Integer.compare(x.length, y.length);
+                return c != 0 ? c : Double.compare(x.apart, y.apart);
+            }
+        });
+        int tried = 0;
+        HashSet<Long> done = new HashSet<Long>();
+        for (Join j : pool) {
+            if (tried >= tries || stopped()) {
+                break;
+            }
+            if (j.node < 0 || !done.add(((long) j.layer << 40) | ((long) j.at << 20) | j.node)) {
+                continue;
+            }
+            tried++;
+            landings.incrementAndGet();
+            int head = a + j.layer;
+            int[] k = new int[j.length];
+            float[] y = new float[j.length];
+            System.arraycopy(keys, 0, k, 0, a);
+            System.arraycopy(yaws, 0, y, 0, a);
+            path(layers, j.layer, j.node, k, y, a);
+            System.arraycopy(keys, j.at, k, head, n - j.at);
+            System.arraycopy(yaws, j.at, y, head, n - j.at);
+            LandRepair.Config c = landing.config(Math.min(tryNanos, Math.max(1L, end - System.nanoTime())));
+            c.maxReplays = config.tryReplays;
+            LandRepair.Result fixed = LandRepair.repair(world, worlds, origin, k, y, goal, c);
+            landTicks.addAndGet(fixed.ticksRun);
+            if (fixed.landed && fixed.ticks < n) {
+                Found f = new Found();
+                f.from = a;
+                f.how = String.format(Locale.ROOT, "joined tick %d after %d, apart %.4f, miss %.4f, %d replays", j.at, j.layer,
+                        j.apart, fixed.missBefore, fixed.replays);
+                f.keys = fixed.keys;
+                f.yaws = fixed.yaws;
+                return f;
+            }
+        }
+        return null;
+    }
+
+    private Layer select(FastPlayer[] kids, int[] parent, int[] key, float[] yaw, final double[] full, final double[] flat,
+                         int count, List<Join> pool, int layer) {
+        Integer[] byFull = new Integer[count];
+        Integer[] byFlat = new Integer[count];
+        for (int i = 0; i < count; i++) {
+            byFull[i] = i;
+            byFlat[i] = i;
+        }
+        Arrays.sort(byFull, new Comparator<Integer>() {
+            @Override
+            public int compare(Integer x, Integer y) {
+                int c = Double.compare(full[x], full[y]);
+                return c != 0 ? c : Integer.compare(x, y);
+            }
+        });
+        Arrays.sort(byFlat, new Comparator<Integer>() {
+            @Override
+            public int compare(Integer x, Integer y) {
+                int c = Double.compare(flat[x], flat[y]);
+                return c != 0 ? c : Integer.compare(x, y);
+            }
+        });
+        int[] slot = new int[count];
+        Arrays.fill(slot, -1);
+        Layer out = new Layer();
+        int keep = Math.min(count, beam);
+        out.states = new FastPlayer[keep];
+        out.parent = new int[keep];
+        out.key = new int[keep];
+        out.yaw = new float[keep];
+        int half = keep / 2;
+        for (int i = 0; i < count && out.size < half; i++) {
+            take(out, slot, byFull[i], kids, parent, key, yaw);
+        }
+        for (int i = 0; i < count && out.size < keep; i++) {
+            take(out, slot, byFlat[i], kids, parent, key, yaw);
+        }
+        for (int i = 0; i < count && out.size < keep; i++) {
+            take(out, slot, byFull[i], kids, parent, key, yaw);
+        }
+        int kept = 0;
+        for (Join j : pool) {
+            if (j.layer == layer && j.node >= 0) {
+                kept++;
+            }
+        }
+        if (kept > config.pool) {
+            List<Join> mine = new ArrayList<Join>();
+            for (Join j : pool) {
+                if (j.layer == layer) {
+                    mine.add(j);
+                }
+            }
+            Collections.sort(mine, new Comparator<Join>() {
+                @Override
+                public int compare(Join x, Join y) {
+                    int c = Integer.compare(x.length, y.length);
+                    return c != 0 ? c : Double.compare(x.apart, y.apart);
+                }
+            });
+            for (int i = config.pool; i < mine.size(); i++) {
+                mine.get(i).node = -1;
+            }
+        }
+        for (Join j : pool) {
+            if (j.layer != layer || j.node < 0) {
+                continue;
+            }
+            if (slot[j.node] < 0 && out.size < out.states.length) {
+                take(out, slot, j.node, kids, parent, key, yaw);
+            }
+            if (slot[j.node] < 0) {
+                out.states = Arrays.copyOf(out.states, out.size + 1);
+                out.parent = Arrays.copyOf(out.parent, out.size + 1);
+                out.key = Arrays.copyOf(out.key, out.size + 1);
+                out.yaw = Arrays.copyOf(out.yaw, out.size + 1);
+                take(out, slot, j.node, kids, parent, key, yaw);
+            }
+            j.node = slot[j.node];
+        }
+        return out;
+    }
+
+    private static void take(Layer out, int[] slot, int i, FastPlayer[] kids, int[] parent, int[] key, float[] yaw) {
+        if (slot[i] >= 0) {
+            return;
+        }
+        slot[i] = out.size;
+        out.states[out.size] = kids[i];
+        out.parent[out.size] = parent[i];
+        out.key[out.size] = key[i];
+        out.yaw[out.size] = yaw[i];
+        out.size++;
+    }
+
+    private static void path(List<Layer> layers, int layer, int node, int[] keys, float[] yaws, int a) {
+        int at = node;
+        for (int t = layer; t >= 1; t--) {
+            Layer l = layers.get(t);
+            keys[a + t - 1] = l.key[at];
+            yaws[a + t - 1] = l.yaw[at];
+            at = l.parent[at];
+        }
+    }
+
+    private static long cell(FastPlayer p) {
+        long h = Math.round(p.posX * 64.0);
+        h = h * 1_000_003L + Math.round(p.posZ * 64.0);
+        h = h * 1_000_003L + Math.round(p.posY * 128.0);
+        h = h * 1_000_003L + Math.round(p.motionX * 128.0);
+        h = h * 1_000_003L + Math.round(p.motionZ * 128.0);
+        h = h * 1_000_003L + Math.round(p.motionY * 128.0);
+        h = h * 31L + (p.onGround ? 1 : 0) + (p.sprinting ? 2 : 0) + (p.sneaking ? 4 : 0) + p.medium * 8L;
+        return h;
+    }
+
+    private static float near(float heading, float around) {
+        double h = heading;
+        while (h - around > 180.0) {
+            h -= 360.0;
+        }
+        while (h - around < -180.0) {
+            h += 360.0;
+        }
+        return (float) h;
+    }
+
+    private static int add(int[] set, int size, int value) {
+        for (int i = 0; i < size; i++) {
+            if (set[i] == value) {
+                return size;
+            }
+        }
+        if (size < set.length) {
+            set[size] = value;
+            return size + 1;
+        }
+        return size;
+    }
+
+    private static int add(float[] set, int size, float value) {
+        for (int i = 0; i < size; i++) {
+            if (Math.abs(set[i] - value) < 0.5f) {
+                return size;
+            }
+        }
+        if (size < set.length) {
+            set[size] = value;
+            return size + 1;
+        }
+        return size;
+    }
+}
