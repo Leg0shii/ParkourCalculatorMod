@@ -100,7 +100,7 @@ public final class PathOracleCheck {
                 return;
             }
         }
-        map = new PlanMap(world, states[0], goal.region(), false);
+        map = mapped(0, false);
         out.events = events(0, ticks);
         if (states[0].onGround && map.start < 0) {
             out.verdict = Verdict.NO_START;
@@ -109,7 +109,7 @@ public final class PathOracleCheck {
         }
         if (!map.hasGoal()) {
             goal = goal(states[ticks], PAST_THE_EDGE);
-            map = new PlanMap(world, states[0], goal.region(), false);
+            map = mapped(0, false);
         }
         if (!map.hasGoal()) {
             out.verdict = Verdict.NO_GOAL;
@@ -163,7 +163,19 @@ public final class PathOracleCheck {
             high.posY = Math.max(high.posY, s.posY + 3);
             high.posZ = Math.max(high.posZ, s.posZ + 3);
         }
-        return new WindowScene(timeline, new FastPlayer[]{low, high});
+        return new WindowScene(timeline, new FastPlayer[]{low, high}, timed(0));
+    }
+
+    private PlanTimed timed(int from) {
+        FastWorld[] worlds = new FastWorld[ticks - from + 3];
+        for (int t = 0; t < worlds.length; t++) {
+            worlds[t] = timeline.at(from + t);
+        }
+        return PlanTimed.of(worlds[0], worlds, worlds.length, states[from], goal.region());
+    }
+
+    private PlanMap mapped(int from, boolean wet) {
+        return new PlanMap(timeline.at(from), timed(from), states[from], goal.region(), wet, PlanStop.NEVER);
     }
 
     List<Answer> everyPart() {
@@ -178,7 +190,7 @@ public final class PathOracleCheck {
             out = new Answer();
             parts.add(out);
             out.from = from;
-            map = new PlanMap(world, states[from], goal.region(), wet);
+            map = mapped(from, wet);
             if (!map.hasGoal() || states[from].onGround && map.start < 0) {
                 out.verdict = map.hasGoal() ? Verdict.NO_START : Verdict.NO_GOAL;
                 return parts;
