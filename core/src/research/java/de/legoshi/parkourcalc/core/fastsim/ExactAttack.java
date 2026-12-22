@@ -27,6 +27,7 @@ public final class ExactAttack {
     private final String looks = System.getProperty("pkc.attack.look", "");
     private final String back = System.getProperty("pkc.attack.back", "");
     private final boolean edges = Boolean.getBoolean("pkc.attack.edges");
+    private final boolean quick = Boolean.getBoolean("pkc.attack.quick");
     private final String passes = System.getProperty("pkc.attack.passes", "");
     private final Map<String, Long> notes = new TreeMap<String, Long>();
     private final Map<String, Integer> shown = new TreeMap<String, Integer>();
@@ -150,6 +151,7 @@ public final class ExactAttack {
             count("edge rows without a record", seen[1]);
             if (fault != null) return fault;
         }
+        if (quick) return null;
         ExactRun run = new ExactRun(c);
         run.ahead.addAll(ahead);
         run.threads = 1 + random.nextInt(2);

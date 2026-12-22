@@ -449,6 +449,7 @@ public final class ProofContainment {
     }
 
     private void tryInputs(Scene scene, Movement189 model, FastWorld world, ProofNode node, List<ProofNode> out, FastPlayer base, int tick, int count, double[] best) {
+        base.inWeb = tick > 0 && ExactBlocks.sticks(scene.at(tick - 1), base.posX, base.posZ, base.posY, base.posY + (double) 1.8F);
         for (int i = 0; i < count; i++) {
             FastPlayer after = base.copy();
             after.yaw = random.nextInt(2) == 0 ? ProofWalks.longYaw(random) : random.nextInt(4) == 0 ? base.yaw : random.nextFloat() * 360.0F - 180.0F;

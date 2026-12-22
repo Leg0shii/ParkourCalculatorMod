@@ -41,6 +41,7 @@ final class ExactAttackMaker {
         if (kind.equals("traps")) return traps(x, z);
         if (kind.equals("gaps")) return gaps(x, z);
         if (kind.equals("roofs")) return roofs(x, z);
+        if (kind.equals("plates")) return plates(x, z);
         if (kind.equals("webs")) return ExactBlocksArena.webs(random, x, z);
         if (kind.equals("webtraps")) return webbed(random.nextBoolean() ? traps(x, z) : random.nextBoolean() ? gaps(x, z) : walls(x, z));
         if (kind.equals("walls")) return walls(x, z);
@@ -117,6 +118,25 @@ final class ExactAttackMaker {
             if (!near || !world.at(x, y, z).has(BlockKind.AIR)) continue;
             world.set(x, y, z, web);
             many--;
+        }
+        return world;
+    }
+
+    private FastWorld plates(int ox, int oz) {
+        int floor = ProofWalks.FLOOR;
+        int size = ProofWalks.SIZE;
+        int[] sixteenths = {1, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 8, 9, 10, 12, 14, 15, 16, 16};
+        FastWorld world = new FastWorld(ox - 2, floor - 4, oz - 2, ox + size + 2, floor + 12, oz + size + 2);
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                int pick = random.nextInt(12);
+                if (pick < 6) world.set(ox + x, floor - 1, oz + z, ProofWalks.STONE);
+                double top = sixteenths[random.nextInt(sixteenths.length)] / 16.0;
+                if (pick >= 3 && pick < 8) world.set(ox + x, floor, oz + z, BlockKind.of("minecraft:plate", 0, 0.6F, new double[] {0.0, 0.0, 0.0, 1.0, top, 1.0}));
+                if (pick == 8) world.set(ox + x, floor, oz + z, ProofWalks.STONE);
+                double next = sixteenths[random.nextInt(sixteenths.length)] / 16.0;
+                if (pick == 8 || pick == 9) world.set(ox + x, floor + 1, oz + z, BlockKind.of("minecraft:plate", 0, 0.6F, new double[] {0.0, 0.0, 0.0, 1.0, next, 1.0}));
+            }
         }
         return world;
     }
