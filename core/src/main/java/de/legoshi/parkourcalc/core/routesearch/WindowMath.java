@@ -31,6 +31,7 @@ final class WindowMath {
     private static final double FLOPS_PER_TICK = 1000.0;
 
     private double[][] triangle = new double[0][0];
+    private int[] joined = new int[0];
     private double[][] square = new double[0][0];
 
     private double flops;
@@ -160,16 +161,26 @@ final class WindowMath {
     }
 
     double[] cholesky(double[][] matrix, double[] right, double damping) {
-        int n = right.length;
-        flops += (double) n * n * n / 6.0;
-        if (triangle.length < n) {
-            triangle = new double[n + 8][n + 8];
+        int all = right.length;
+        flops += (double) all * all * all / 6.0;
+        if (triangle.length < all) {
+            triangle = new double[all + 8][all + 8];
+            joined = new int[all + 8];
         }
         double[][] upper = triangle;
+        double[] out = new double[all];
+        int n = join(matrix, right, damping, out);
+        int[] index = joined;
         for (int i = 0; i < n; i++) {
-            double[] row = matrix[i];
-            for (int j = 0; j <= i; j++) {
-                upper[j][i] = row[j];
+            double[] row = matrix[index[i]];
+            if (n == all) {
+                for (int j = 0; j <= i; j++) {
+                    upper[j][i] = row[j];
+                }
+            } else {
+                for (int j = 0; j <= i; j++) {
+                    upper[j][i] = row[index[j]];
+                }
             }
             upper[i][i] += damping;
         }
@@ -184,7 +195,10 @@ final class WindowMath {
                 subtractScaled(upper[i], pivot[i], pivot, i, n);
             }
         }
-        double[] y = right.clone();
+        double[] y = n == all ? out : new double[n];
+        for (int i = 0; i < n; i++) {
+            y[i] = right[index[i]];
+        }
         for (int i = 0; i < n; i++) {
             y[i] /= upper[i][i];
             subtractScaled(y, y[i], upper[i], i + 1, n);
@@ -197,7 +211,37 @@ final class WindowMath {
             }
             y[i] = sum / row[i];
         }
-        return y;
+        for (int i = 0; i < n && y != out; i++) {
+            out[index[i]] = y[i];
+        }
+        return out;
+    }
+
+    private int join(double[][] matrix, double[] right, double damping, double[] out) {
+        int all = right.length;
+        int[] index = joined;
+        Arrays.fill(index, 0, all, 0);
+        int found = 0;
+        for (int i = all - 1; i > 0 && found < all; i--) {
+            double[] row = matrix[i];
+            for (int j = 0; j < i; j++) {
+                if (row[j] != 0.0) {
+                    found += 2 - index[i] - index[j];
+                    index[i] = 1;
+                    index[j] = 1;
+                }
+            }
+        }
+        int n = 0;
+        for (int i = 0; i < all; i++) {
+            if (index[i] != 0) {
+                index[n++] = i;
+            } else {
+                double root = Math.sqrt(Math.max(matrix[i][i] + damping, 1.0e-300));
+                out[i] = right[i] / root / root;
+            }
+        }
+        return n;
     }
 
     private static void subtractScaled(double[] to, double factor, double[] from, int start, int end) {
