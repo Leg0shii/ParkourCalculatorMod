@@ -34,6 +34,7 @@ public class PlanWholeTest {
         from.onGround = true;
         config.maxTicks = 48;
         config.mostTouches = 1;
+        config.onlyWithLadder = false;
     }
 
     private static ConstraintGoal on(double x, double z, double y) {
