@@ -63,7 +63,7 @@ final class ExactWaterBodies {
     private final List<Core> cores = new ArrayList<Core>();
 
     ExactWaterBodies(List<FastWorld> worlds, List<ProofMap.Pad> pads) {
-        ExactWater water = new ExactWater();
+        ExactWater water = new ExactWater(worlds);
         List<Body> bodies = bodies(pads);
         List<int[]> cells = new ArrayList<int[]>();
         for (Body b : bodies) {

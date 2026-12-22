@@ -237,7 +237,7 @@ final class ProofMap {
             pool.pool = true;
             pads.add(pool);
         }
-        if (ExactWater.ON && ExactWaterBodies.ON) bodies = new ExactWaterBodies(worlds, pads);
+        if (ExactWater.ON && ExactWaterBodies.ON && worlds.get(0).rules() == MovementRules.V1_8_9) bodies = new ExactWaterBodies(worlds, pads);
         highest = Math.max(top + Math.max(2.0, effects.apex + 0.5), start.posY + fallen(start.motionY));
         this.goal = goal;
         double fast = Math.max(effects.topSpeed, Math.hypot(start.motionX, start.motionZ));
