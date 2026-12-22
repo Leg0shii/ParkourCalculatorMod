@@ -223,6 +223,7 @@ public final class PlanSearch {
         final int lane;
         final PlanAlive.Aim aim;
         int listed;
+        final Set<List<Object>> shared = new HashSet<List<Object>>();
         int left;
         int attempts;
         int kicks;
@@ -237,6 +238,23 @@ public final class PlanSearch {
 
         Level(Root root, int target, int extra, int lane) {
             this(root, target, extra, lane, PlanAlive.Aim.ALL);
+        }
+
+        List<PlanDraft> fresh(PlanTree tree) {
+            if (shared.isEmpty() && !tree.cut) {
+                return tree.plans;
+            }
+            List<PlanDraft> fresh = new ArrayList<PlanDraft>();
+            List<List<Object>> names = new ArrayList<List<Object>>();
+            for (PlanDraft draft : tree.plans) {
+                List<Object> name = PlanDeadEnds.whole(draft.path);
+                if (!shared.contains(name)) {
+                    fresh.add(draft);
+                    names.add(name);
+                }
+            }
+            shared.addAll(names);
+            return fresh;
         }
 
         Level(Root root, int target, int extra, int lane, PlanAlive.Aim aim) {
@@ -485,6 +503,9 @@ public final class PlanSearch {
             firstPossibleTick = forward.firstGoalTick;
             return "";
         }
+        if (RouteBound.outOfReach(origin, goal.region(), limit)) {
+            return "goal out of reach";
+        }
         map = new PlanMap(worldAt(0), origin, goal.region(), swims);
         if (swims && !map.kicks()) {
             return NO_WAY;
@@ -552,7 +573,7 @@ public final class PlanSearch {
         int ticks = limit;
         String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), ticks, config.cancelled);
         result.bound.unseen(unseen);
-        if (unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
+        if (ticks <= forward.limit() && unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
             synchronized (this) {
                 limit = ticks + 1;
             }
@@ -976,7 +997,7 @@ public final class PlanSearch {
         synchronized (level) {
             level.work += tree.work();
             level.cut = tree.cut;
-            List<PlanDraft> fresh = tree.plans.subList(Math.min(level.listed, tree.plans.size()), tree.plans.size());
+            List<PlanDraft> fresh = level.fresh(tree);
             level.listed = tree.plans.size();
             level.left = fresh.size();
             double[] turn = config.spread > 0.0 ? chains.turns(fresh, root.order) : null;

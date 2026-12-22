@@ -21,6 +21,7 @@ public final class RouteBound {
     private static final int SPARE = 2;
     private static final double FASTEST = 0.5;
     private static final double RISING = 0.35;
+    private static final double MOST_PER_TICK = 1.0;
 
     private static final class Length {
         final List<DoubleSupplier> climbs = new ArrayList<DoubleSupplier>();
@@ -75,6 +76,12 @@ public final class RouteBound {
             }
         }
         return (int) least;
+    }
+
+    static boolean outOfReach(FastPlayer origin, AABB goal, int ticks) {
+        double x = Math.max(0.0, Math.max(goal.min.x - origin.posX, origin.posX - goal.max.x));
+        double z = Math.max(0.0, Math.max(goal.min.z - origin.posZ, origin.posZ - goal.max.z));
+        return Math.max(Math.hypot(x, z), goal.min.y - origin.posY) > ticks * MOST_PER_TICK;
     }
 
     private static double gap(double from, double to, int block) {
