@@ -35,7 +35,7 @@ public final class PlanMovesCensus {
         int[] low = {WindowScene.floor(p.posX), WindowScene.floor(p.posY) - 2, WindowScene.floor(p.posZ)};
         int[] high = {low[0], low[1] + 4, low[2]};
         boolean corner = false;
-        for (PlanLadder face : PlanLadder.collect(world, low, high)) {
+        for (PlanLadder face : PlanLadder.collect(world, low, high, true)) {
             if (face.holds(p) && !face.narrow()) {
                 return;
             }

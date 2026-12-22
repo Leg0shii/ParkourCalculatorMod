@@ -29,7 +29,10 @@ final class PlanEdgeStart {
             if (share < 1.0e-3) {
                 way = last;
             }
-            if (share < FULL) {
+            double wall = edge.wayIntoWall(found, j);
+            if (!Double.isNaN(wall)) {
+                way = wall;
+            } else if (share < FULL) {
                 if (share < IDLE + (turn == 0 ? 0.0 : 0.5 * random.nextDouble() - 0.25)) {
                     eased[j] = WindowRollout.RELEASED;
                 } else {

@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
+import java.util.Arrays;
 import java.util.Collections;
 
 final class PlanEdgeTry {
@@ -35,6 +36,11 @@ final class PlanEdgeTry {
         rows.offset = tick;
     }
 
+    void against(WindowSides.Side side) {
+        rollout.stop = side;
+        rows.sides.passed = side;
+    }
+
     Verdict ask(PlanCandidate c) {
         return ask(c, c.start, null, null);
     }
@@ -42,6 +48,7 @@ final class PlanEdgeTry {
     Verdict ask(PlanCandidate c, double[] headings, double[] alongX, double[] alongZ) {
         tight = false;
         rows.anyMotion = c.grab != null;
+        Arrays.fill(rollout.eased, (byte) 0);
         if (headings == null || !rollout.play(c.plan, headings) || rollout.length != c.ticks) {
             return Verdict.UNKNOWN;
         }
