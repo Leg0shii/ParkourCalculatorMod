@@ -33,6 +33,9 @@ final class PlanWholeChain {
     final double[] freeX;
     final double[] freeZ;
     final boolean[] slides;
+    final boolean[] caps;
+    final double[] capX;
+    final double[] capZ;
     final double[] placeX;
     final double[] placeZ;
     final double[] thrustX;
@@ -61,8 +64,8 @@ final class PlanWholeChain {
     private final double[] turnZ;
     private final double[] lastX;
     private final double[] lastZ;
-    private final double[] stepX;
-    private final double[] stepZ;
+    final double[] stepX;
+    final double[] stepZ;
     private double pulled;
 
     PlanWholeChain(int most) {
@@ -81,6 +84,9 @@ final class PlanWholeChain {
         freeX = new double[most + 1];
         freeZ = new double[most + 1];
         slides = new boolean[most];
+        caps = new boolean[most];
+        capX = new double[most];
+        capZ = new double[most];
         placeX = new double[most + 1];
         placeZ = new double[most + 1];
         thrustX = new double[most];
@@ -122,7 +128,7 @@ final class PlanWholeChain {
     double miss() {
         double sum = 0.0;
         for (int t = 1; t <= n; t++) {
-            sum += limits(t) + (slides[t - 1] ? fast(stepX[t]) + fast(stepZ[t]) : 0.0) + over(t - 1);
+            sum += limits(t) + (caps[t - 1] ? fast(stepX[t], capX[t - 1]) + fast(stepZ[t], capZ[t - 1]) : 0.0) + over(t - 1);
         }
         return sum;
     }
@@ -137,8 +143,22 @@ final class PlanWholeChain {
         return share[side] > 0.0 && over > 0.0 ? share[side] * over * over : 0.0;
     }
 
-    private static double fast(double move) {
-        double over = Math.abs(move) - SLIDE;
+    void uncut() {
+        for (int j = 0; j < n; j++) {
+            caps[j] = slides[j];
+            capX[j] = slides[j] ? SLIDE : OPEN;
+            capZ[j] = capX[j];
+        }
+    }
+
+    void cut(int axis, int j, double most) {
+        double[] cap = axis == 0 ? capX : capZ;
+        caps[j] = true;
+        cap[j] = Math.min(cap[j], most);
+    }
+
+    private static double fast(double move, double most) {
+        double over = Math.abs(move) - most;
         return over > 0.0 ? DISK * over * over : 0.0;
     }
 
@@ -240,8 +260,8 @@ final class PlanWholeChain {
             stepX[t] = keepX[j] == 0.0 ? 0.0 : placeX[t] - placeX[j];
             stepZ[t] = keepZ[j] == 0.0 ? 0.0 : placeZ[t] - placeZ[j];
             sum += limits(t) + over(j);
-            if (slides[j]) {
-                sum += fast(stepX[t]) + fast(stepZ[t]);
+            if (caps[j]) {
+                sum += fast(stepX[t], capX[j]) + fast(stepZ[t], capZ[j]);
             }
             double dx = thrustX[j] - nearX[j];
             double dz = thrustZ[j] - nearZ[j];
@@ -296,15 +316,15 @@ final class PlanWholeChain {
                     cost += 0.5 * weight * z;
                 }
             }
-            if (slides[j]) {
-                double x = Math.abs(stepX[t]) - SLIDE;
-                double z = Math.abs(stepZ[t]) - SLIDE;
+            if (caps[j]) {
+                double x = Math.abs(stepX[t]) - capX[j];
+                double z = Math.abs(stepZ[t]) - capZ[j];
                 if (x > 0.0) {
                     p11 += 2.0 * DISK;
                     double weight = 2.0 * DISK * x;
                     q1 += Math.copySign(weight, stepX[t]);
                     c1 += Math.copySign(weight, stepX[t]);
-                    gain += weight * (Math.copySign(1.0, stepX[t]) * (freeX[t] - freeX[j]) - SLIDE);
+                    gain += weight * (Math.copySign(1.0, stepX[t]) * (freeX[t] - freeX[j]) - capX[j]);
                     cost += 0.5 * weight * x;
                 }
                 if (z > 0.0) {
@@ -312,7 +332,7 @@ final class PlanWholeChain {
                     double weight = 2.0 * DISK * z;
                     q3 += Math.copySign(weight, stepZ[t]);
                     c3 += Math.copySign(weight, stepZ[t]);
-                    gain += weight * (Math.copySign(1.0, stepZ[t]) * (freeZ[t] - freeZ[j]) - SLIDE);
+                    gain += weight * (Math.copySign(1.0, stepZ[t]) * (freeZ[t] - freeZ[j]) - capZ[j]);
                     cost += 0.5 * weight * z;
                 }
             }
