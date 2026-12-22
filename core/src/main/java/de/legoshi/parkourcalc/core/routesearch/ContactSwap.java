@@ -502,7 +502,7 @@ public final class ContactSwap {
             c.waterWork = 0L;
             c.maxTicks = to - from - 1;
             c.cancelled = config.cancelled;
-            c.twin = below == null ? null : below.search;
+            c.mapped = below == null ? null : below.search.mapped();
             c.leastTicks = below == null ? least : below.lowest + (int) Math.round(config.dive * (to - from - below.lowest));
             RouteGoal aim = goal;
             if (loose) {

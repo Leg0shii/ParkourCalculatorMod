@@ -79,6 +79,8 @@ final class PlanCandidate {
             c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
+            } else if (draft.floors[i] <= PlanHop.LEG) {
+                map.hops[PlanHop.LEG - draft.floors[i]].apply(out.contact(i - 1));
             }
             if (c.lower != null && c.lower.kind == null) {
                 return null;
@@ -126,7 +128,7 @@ final class PlanCandidate {
     }
 
     synchronized boolean hopeless(int round) {
-        if (starts >= MOST_STARTS && nearest > NEAR) {
+        if (starts >= MOST_STARTS << round && nearest > NEAR) {
             return true;
         }
         int patience = nearest <= NO_ROOM ? NO_ROOM_PATIENCE : nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
