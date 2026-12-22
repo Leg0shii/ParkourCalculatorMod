@@ -104,9 +104,10 @@ final class ExactCase {
         return new ProofRules(timeline, world, region, start);
     }
 
-    ProofNode first(ProofRules rules, boolean box) {
+    ProofNode first(ProofRules rules, boolean box, boolean paired) {
         ProofSet at = box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
                 : ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
+        if (paired) at = at.paired();
         return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at, null);
     }
 }
