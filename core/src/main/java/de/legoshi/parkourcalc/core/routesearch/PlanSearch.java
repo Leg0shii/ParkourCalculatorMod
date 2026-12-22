@@ -651,6 +651,8 @@ public final class PlanSearch {
     private PlanWhole second() {
         PlanWhole.Config c = new PlanWhole.Config();
         c.possible = SECOND_LOOK;
+        c.onlyWithLadder = false;
+        c.mapped = timed == null ? forward : null;
         return new PlanWhole(world, timeline, origin, goal, c);
     }
 
