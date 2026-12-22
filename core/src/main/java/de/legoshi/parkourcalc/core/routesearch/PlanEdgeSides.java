@@ -13,6 +13,7 @@ import java.util.Set;
 
 final class PlanEdgeSides {
 
+    private static final boolean EARLIER = !"false".equals(System.getProperty("pkc.plan.edgeEarlier"));
     private static final double INERTIA = 0.005;
     private static final double ACTIVE = 1.0e-3;
     private static final double TINY = 1.0e-9;
@@ -126,7 +127,8 @@ final class PlanEdgeSides {
             if (cone.weight[k] < ACTIVE || cone.onMove[k] || !asked.add(name(k))) {
                 continue;
             }
-            for (int t = cone.tick[k]; t <= Math.min(n, cone.tick[k] + 1); t++) {
+            int first = EARLIER && cone.axis[k] == 0 ? Math.max(1, cone.tick[k] - 1) : cone.tick[k];
+            for (int t = first; t <= Math.min(n, cone.tick[k] + 1); t++) {
                 if (!hard.contains(fact(name(k), t, made))) {
                     flips(f, k, t, out);
                 }
@@ -164,7 +166,11 @@ final class PlanEdgeSides {
                 x = cone.axis[k] == 0 ? inner(low ? raw[0] : line, low ? line : raw[1], x) : x;
                 z = cone.axis[k] == 1 ? inner(low ? raw[2] : line, low ? line : raw[3], z) : z;
             }
-            flip(ground, k, t, x, z, f, seen, out);
+            if (flip(ground, k, t, x, z, f, seen, out) && t < cone.tick[k]) {
+                Flip made = out.get(out.size() - 1);
+                made.nextX = f.x[t + 1] + x - f.x[t];
+                made.nextZ = f.z[t + 1] + z - f.z[t];
+            }
         }
         if (ground.loose != null && cone.tick[k] == t) {
             double past = cone.sign[k] * (cone.limit[k] + DEEP);

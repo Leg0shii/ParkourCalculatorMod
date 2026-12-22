@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -472,6 +473,7 @@ public final class PathOracleCheck {
         out.say("walls touched at%s", touches.length() == 0 ? " no tick" : touches);
         out.say("%d drafts, own keys same up to %d of %d, broken rows %d worst %.4g, relaxed miss %.4g nearest %.4g %s", drafts.size(), best.same, to - from, best.broken, best.worst, miss, nearest, best.cause);
         if (best.same == to - from) {
+            out.say("from its own path against the walls it touches: %s", againstOwnWalls(best.candidate, from));
             out.say("from its own path: free %s, along walls %s, screen's trail %s", fromOwnPath(best.candidate, from, false, ownTrail(best.candidate, from)),
                     fromOwnPath(best.candidate, from, true, ownTrail(best.candidate, from)), fromOwnPath(best.candidate, from, false, best.candidate.trail));
         }
@@ -479,6 +481,29 @@ public final class PathOracleCheck {
             out.say("%s", landed.parted);
         }
         return false;
+    }
+
+    private double heading(int tick) {
+        int keys = path.keys[tick];
+        int ahead = ((keys & FastMovement.W) != 0 ? 1 : 0) - ((keys & FastMovement.S) != 0 ? 1 : 0);
+        int left = ((keys & FastMovement.A) != 0 ? 1 : 0) - ((keys & FastMovement.D) != 0 ? 1 : 0);
+        return path.yaws[tick] - Math.toDegrees(Math.atan2(left, ahead));
+    }
+
+    private String againstOwnWalls(PlanCandidate c, int from) {
+        WindowSides.Side sides = null;
+        for (int t = 1; t <= c.ticks; t++) {
+            FastPlayer a = states[from + t - 1];
+            FastPlayer b = states[from + t];
+            double heading = Math.toRadians(heading(from + t - 1));
+            if (b.collidedHorizontally && b.motionX == 0.0) {
+                sides = WindowSides.joined(-Math.sin(heading) > 0.0 ? 0 : 1, b.posX, sides);
+            }
+            if (b.collidedHorizontally && b.motionZ == 0.0) {
+                sides = WindowSides.joined(Math.cos(heading) > 0.0 ? 2 : 3, b.posZ, sides);
+            }
+        }
+        return sides == null ? "no walls" : fromOwnPath(c, from, true, null, sides);
     }
 
     private double[][] ownTrail(PlanCandidate c, int from) {
@@ -490,6 +515,10 @@ public final class PathOracleCheck {
     }
 
     private String fromOwnPath(PlanCandidate c, int from, boolean walls, double[][] trail) {
+        return fromOwnPath(c, from, walls, trail, null);
+    }
+
+    private String fromOwnPath(PlanCandidate c, int from, boolean walls, double[][] trail, WindowSides.Side sides) {
         WindowRollout rollout = new WindowRollout(states[from], scene);
         WindowRows rows = new WindowRows(scene, rollout, target(states[from]));
         rows.margin = 2.0e-5;
@@ -499,12 +528,13 @@ public final class PathOracleCheck {
         WindowDescent descent = new WindowDescent(rollout, rows, new Landed(from), () -> false);
         descent.quick = new PlanRelax(WindowRollout.MAX_TICKS);
         descent.climbing = c.held != null;
-        rollout.realWalls = walls;
+        rollout.realWalls = walls && sides == null;
+        descent.against(sides);
         double[] start = WindowSearch.CIRCLE;
         if (walls) {
             start = new double[WindowRollout.MAX_TICKS];
             for (int t = 0; t < c.ticks; t++) {
-                start[t] = path.yaws[from + t] - WindowRollout.turn(path.keys[from + t]);
+                start[t] = heading(from + t);
             }
         }
         double[] found = descent.relaxQuickly(c.plan, start, walls ? null : trail);
