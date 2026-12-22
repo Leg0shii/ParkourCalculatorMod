@@ -25,6 +25,8 @@ public class PlanSearchTest {
 
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
+    private static final BlockKind TRAPDOOR = BlockKind.of("minecraft:trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
+
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
 
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
@@ -468,6 +470,42 @@ public class PlanSearchTest {
         }
         assertTrue(p.onGround);
         assertEquals(y + 1.0, p.posY, 1.0e-9);
+    }
+
+    @Test
+    public void jumpsUpThroughATrapdoorThatClosesAroundThePlayer() {
+        assertClimbsOutThroughTheTrapdoor(3);
+    }
+
+    @Test
+    public void jumpsUpThroughATrapdoorItStartsIn() {
+        assertClimbsOutThroughTheTrapdoor(0);
+    }
+
+    private void assertClimbsOutThroughTheTrapdoor(int since) {
+        world.set(0, 0, 0, STONE);
+        for (int y = 1; y <= 4; y++) {
+            world.set(-1, y, 0, STONE);
+            world.set(0, y, -1, STONE);
+            world.set(0, y, 1, STONE);
+            world.set(1, Math.min(y, 2), 0, STONE);
+        }
+        FastWorld closed = world.copy();
+        closed.set(0, 2, 0, TRAPDOOR);
+        FastWorld[] timeline = new FastWorld[config.maxTicks + 2];
+        for (int t = 0; t < timeline.length; t++) {
+            timeline[t] = t < since ? world : closed;
+        }
+        PlanSearch.Result r = new PlanSearch(timeline[0], since == 0 ? null : timeline, from, on(1, 0, 3.0), config).run();
+        assertTrue(r.note, r.found);
+        FastPlayer p = new FastPlayer();
+        p.copyFrom(from);
+        for (int i = 0; i < r.ticks; i++) {
+            p.yaw = r.yaws[i];
+            new Movement189(timeline[i]).tick(p, r.keys[i]);
+        }
+        assertTrue(p.onGround);
+        assertEquals(3.0, p.posY, 1.0e-9);
     }
 
     @Test

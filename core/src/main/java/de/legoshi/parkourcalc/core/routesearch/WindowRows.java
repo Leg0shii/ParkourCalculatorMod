@@ -546,11 +546,12 @@ final class WindowRows {
         double high = highest;
         Around around = around(scene.at(offset + Math.min(t, rollout.length - 1)), WindowScene.floor(span[0]) - 1, WindowScene.floor(span[1]) + 1,
                 WindowScene.floor(span[2]) - 1, WindowScene.floor(span[3]) + 1, WindowScene.floor(low) - 1, WindowScene.floor(high));
+        long shut = scene.shuts.around(rollout.states, t, offset);
         seen++;
         int found = 0;
         for (int k = 0; k < around.count && 4 * found < out.length; k++) {
             int same = around.same[k];
-            if (around.bottom[k] < high && around.top[k] > low && around.seen[same] != seen) {
+            if (around.bottom[k] < high && around.top[k] > low && around.seen[same] != seen && !scene.shuts.lets(shut, around.rects, 4 * k, around.bottom[k], around.top[k])) {
                 around.seen[same] = seen;
                 double[] r = around.rects;
                 if (r[4 * k] < span[1] && r[4 * k + 1] > span[0] && r[4 * k + 2] < span[3] && r[4 * k + 3] > span[2]) {
@@ -596,7 +597,8 @@ final class WindowRows {
             known = new Nearby();
             nearby[t] = known;
         }
-        if (known.world == world && known.low == low && known.high == high && known.feet == p.posY && known.lifted == lifted && known.west == west && known.east == east
+        long shut = scene.shuts.around(rollout.states, t, offset);
+        if (known.world == world && known.shut == shut && known.low == low && known.high == high && known.feet == p.posY && known.lifted == lifted && known.west == west && known.east == east
                 && known.north == north && known.south == south) {
             obstacleCount = known.count;
             obstacles = known.rects;
@@ -608,7 +610,7 @@ final class WindowRows {
         for (int k = 0; k < around.count; k++) {
             double bottom = around.bottom[k];
             double top = around.top[k];
-            if (bottom < high && top > low) {
+            if (bottom < high && top > low && !scene.shuts.lets(shut, around.rects, 4 * k, bottom, top)) {
                 boolean now = bottom < p.posY + WindowScene.BODY - 1.0e-6 && top > p.posY + lifted + 1.0e-7;
                 int same = around.same[k];
                 if (around.seen[same] == seen) {
@@ -622,6 +624,7 @@ final class WindowRows {
             }
         }
         known.world = world;
+        known.shut = shut;
         known.low = low;
         known.high = high;
         known.feet = p.posY;
@@ -744,6 +747,7 @@ final class WindowRows {
 
     private static final class Nearby {
         FastWorld world;
+        long shut;
         double low;
         double high;
         double feet;
