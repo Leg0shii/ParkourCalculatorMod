@@ -24,7 +24,7 @@ final class PlanMap implements Cloneable {
     private static final double SAME = 1.0e-6;
     private static final double HAIR = 1.0e-9;
     private static final double ROUNDING = 1.0e-12;
-    private static final double START_REACH = 0.75;
+    private static final double START_REACH = 1.0e-9;
     private static final double START_SPILL = 1.0;
     private static final double START_AREA = 0.05;
     private static final double KICKED_SPEED = 0.26;
