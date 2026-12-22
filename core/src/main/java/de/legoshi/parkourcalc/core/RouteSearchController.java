@@ -159,6 +159,7 @@ public final class RouteSearchController {
     private boolean rawFirst = !"false".equals(System.getProperty("pkc.route.rawFirst"));
     private boolean frontEnabled = !"false".equals(System.getProperty("pkc.route.front"));
     private boolean frontCarry = !"false".equals(System.getProperty("pkc.route.frontCarry"));
+    private boolean stagedCarry = !"false".equals(System.getProperty("pkc.route.stagedCarry"));
     private boolean frontTakesWorkers = Boolean.getBoolean("pkc.route.frontTakesWorkers");
     private boolean frontLander = !"false".equals(System.getProperty("pkc.route.frontLander"));
     private volatile RouteLander frontLand;
@@ -2717,12 +2718,13 @@ public final class RouteSearchController {
 
     private List<InputRow> landed() {
         List<InputRow> st = stagedRows;
-        if (st != null) return st;
+        if (st != null && !stagedCarry) return st;
         RouteLander l = lander;
         List<InputRow> lb = l == null ? null : l.best();
         List<InputRow> fr = frontRows;
-        if (fr == null) return lb;
-        return lb != null && lb.size() < fr.size() ? lb : fr;
+        List<InputRow> other = fr == null ? lb : lb != null && lb.size() < fr.size() ? lb : fr;
+        if (st == null) return other;
+        return other != null && other.size() < st.size() ? other : st;
     }
 
     private RouteSearch.Patches frozenPatches() {
@@ -3264,7 +3266,9 @@ public final class RouteSearchController {
                 if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
                 stage(landedFirst == stagedRows ? "staged [" + stagedNote + "]" : frontWon ? firstFrom + " [" + liveFrontNote() + "]"
                         : "lander [" + liveLanderNote() + "]", started, 0, landedFirst.size());
-                if (frontWon && frontCarry && portfolio && !portfolioStopped && s.status() == RouteSearch.Status.RUNNING) {
+                boolean stagedWon = landedFirst == stagedRows;
+                if (((frontWon && frontCarry) || (stagedWon && stagedCarry)) && portfolio && !portfolioStopped
+                        && s.status() == RouteSearch.Status.RUNNING) {
                     carry = startCarry(s, landedFirst.size());
                 } else if (s.status() == RouteSearch.Status.RUNNING) {
                     s.cancel();
