@@ -18,6 +18,8 @@ final class RouteOrderFlight {
     static final double AHEAD = 4.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final double STRAIGHTER = 0.95;
+    private static final int HOME = 8;
     private static final int MOST_CLAMPS = 3;
     private static final boolean CLAMPS = !"false".equals(System.getProperty("pkc.order.clamps"));
     private static final double SLOWER = 1.0e-3;
@@ -70,6 +72,7 @@ final class RouteOrderFlight {
         private final Map<Long, List<double[]>> near = new HashMap<Long, List<double[]>>();
 
         private final Map<PlanLadder, double[]> columns = new ConcurrentHashMap<PlanLadder, double[]>();
+        private final Map<Integer, List<double[]>> middles = new ConcurrentHashMap<Integer, List<double[]>>();
         private final Map<Double, List<double[]>> roofs = new ConcurrentHashMap<Double, List<double[]>>();
 
         Scene(PlanMap map) {
@@ -106,6 +109,16 @@ final class RouteOrderFlight {
                 }
             }
             return null;
+        }
+
+        List<double[]> middles(int surface) {
+            return middles.computeIfAbsent(surface, s -> {
+                List<double[]> out = new ArrayList<double[]>();
+                for (double[] r : map.surfaces[s].rects) {
+                    out.add(new double[]{r[0] + WindowScene.HALF_WIDTH, r[1] - WindowScene.HALF_WIDTH, r[2] + WindowScene.HALF_WIDTH, r[3] - WindowScene.HALF_WIDTH});
+                }
+                return out;
+            });
         }
 
         double[] column(PlanLadder ladder) {
@@ -148,6 +161,7 @@ final class RouteOrderFlight {
     private double[][][] trails = new double[0][][];
     private int offset;
     private final boolean[] sneaks;
+    private final boolean[] bars;
     private final Map<List<Object>, Integer> sides = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> turns = new HashMap<List<Object>, Integer>();
     private final Map<Integer, Integer> speeds = new HashMap<Integer, Integer>();
@@ -160,6 +174,7 @@ final class RouteOrderFlight {
     long soft;
     boolean hard = true;
     private double inside = INSIDE;
+    private final Map<Integer, double[]> homes = new HashMap<Integer, double[]>();
     private int glideAt;
     private final Map<Integer, Integer> clamps = new HashMap<Integer, Integer>();
     private double clear = CLEAR;
@@ -189,6 +204,7 @@ final class RouteOrderFlight {
         this.holds = new boolean[most + 2];
         this.walls = new double[RouteOrderDual.SIDES][most + 2][];
         this.sneaks = new boolean[most + 2];
+        this.bars = new boolean[most + 2];
         for (int i = 0; i < most + 2; i++) {
             stands.add(null);
         }
@@ -234,12 +250,14 @@ final class RouteOrderFlight {
             boolean bumped = false;
             for (; k < end; k++) {
                 sneaks[k] = false;
+                bars[k] = false;
                 double move = PlanReach.settled(vy);
                 double grown = move;
                 move = leg.brushes(k - left + leg.leave) ? -PlanReach.SLIDE : move;
                 double next = y[k] + move;
                 boolean hangs = k >= enter && k < touch;
                 if (hangs) {
+                    bars[k] = true;
                     stands.set(k, Collections.singletonList(scene.column(map.ladders[climb.ladder])));
                     sneaks[k] = (climb.presses >> Math.min(k - enter, 31) & 1) != 0;
                     move = Math.max(move, -PlanReach.SLIDE);
@@ -261,6 +279,7 @@ final class RouteOrderFlight {
                     PlanLadder ladder = map.ladders[on(climb, k - left + leg.leave)];
                     y[k] = k == touch ? caught : y[k];
                     stands.set(k, Collections.singletonList(k == loose ? before(ladder) : beyond(ladder)));
+                    bars[k] = k != loose;
                     if (k != loose) {
                         relax.halt(ladder.normalX != 0, k, ladder.wall, ladder.normalX + ladder.normalZ);
                     }
@@ -293,6 +312,9 @@ final class RouteOrderFlight {
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, map.surfaces[to.surface].rects);
                 low[end - 1] = Math.max(y[end - 1], y[end]);
+            }
+            if (to.bounce > 0.0) {
+                stands.set(end, scene.middles(to.surface));
             }
         }
     }
@@ -535,9 +557,15 @@ final class RouteOrderFlight {
         speeds.clear();
         clamps.clear();
         turns.clear();
+        homes.clear();
         for (RouteOrderLabel to : chain) {
             for (RouteOrderLabel.Turn turn : to.turns) {
-                turns.put(corner(turn.block, to.leaves() - from + turn.tick), turn.side);
+                int tick = to.leaves() - from + turn.tick;
+                if (turn.side == HOME) {
+                    homes.put(tick, turn.block);
+                    continue;
+                }
+                turns.put(corner(turn.block, turn.side < RouteOrderDual.SIDES ? tick : -tick), turn.side % RouteOrderDual.SIDES);
             }
         }
         always();
@@ -570,6 +598,10 @@ final class RouteOrderFlight {
             if (leg < 0) {
                 continue;
             }
+            double[] home = stands.get(t) == null || stands.get(t).size() < 2 ? null : home(stands.get(t), relax.placeX[t], relax.placeZ[t]);
+            if (home != null) {
+                out.get(leg).add(new RouteOrderLabel.Turn(t + offset - chain.get(leg).leaves(), home, HOME));
+            }
             Set<List<Object>> met = new HashSet<List<Object>>();
             for (int dx = -AROUND; dx <= AROUND; dx++) {
                 for (int dz = -AROUND; dz <= AROUND; dz++) {
@@ -587,6 +619,10 @@ final class RouteOrderFlight {
                             best = clear(b, side, side < 2 ? relax.placeX[t] : relax.placeZ[t]) > clear(b, best, best < 2 ? relax.placeX[t] : relax.placeZ[t]) ? side : best;
                         }
                         out.get(leg).add(new RouteOrderLabel.Turn(t + offset - chain.get(leg).leaves(), b, best));
+                        double alongX = Math.max(clear(b, 0, relax.placeX[t]), clear(b, 1, relax.placeX[t]));
+                        double alongZ = Math.max(clear(b, 2, relax.placeZ[t - 1]), clear(b, 3, relax.placeZ[t - 1]));
+                        int cross = alongX >= alongZ ? clear(b, 0, relax.placeX[t]) >= alongX ? 0 : 1 : clear(b, 2, relax.placeZ[t - 1]) >= alongZ ? 2 : 3;
+                        out.get(leg).add(new RouteOrderLabel.Turn(t + offset - chain.get(leg).leaves(), b, RouteOrderDual.SIDES + cross));
                     }
                 }
             }
@@ -705,6 +741,7 @@ final class RouteOrderFlight {
     private double settle(double wishX, double wishZ, double most) {
         double miss = 0.0;
         boolean open = true;
+        clamps.clear();
         for (int round = 0; round < ROUNDS && open; round++) {
             solved++;
             miss = relax.solve(WISH * wishX, WISH * wishZ, AHEAD);
@@ -866,12 +903,20 @@ final class RouteOrderFlight {
         for (int round = 0; round < WHOLE_ROUNDS; round++) {
             part = false;
             for (int k = done; k < until; k++) {
-                if (jumps[k] || relax.push[k] == 0.0 || halted(true, k + 1) || halted(false, k + 1)) {
+                if (relax.push[k] == 0.0 || halted(true, k + 1) || halted(false, k + 1)) {
                     continue;
                 }
                 double x = relax.thrustX[k];
                 double z = relax.thrustZ[k];
                 double much = Math.hypot(x, z);
+                if (jumps[k]) {
+                    if (much > STRAIGHTER && much <= NEARLY) {
+                        relax.leanX[k] = LEANS * x / much;
+                        relax.leanZ[k] = LEANS * z / much;
+                        part = true;
+                    }
+                    continue;
+                }
                 double turn = much > NEARLY ? 0.0 : side * Math.acos(Math.min(1.0, much)) * (round == 0 ? 1.0 : HALFWAY);
                 side = much > NEARLY ? side : -side;
                 part |= much <= NEARLY;
@@ -895,7 +940,8 @@ final class RouteOrderFlight {
     }
 
     double over(int t, FastPlayer p) {
-        double sum = 0.0;
+        double[] rect = stands.get(t) == null ? null : nearest(stands.get(t), p.posX, p.posZ);
+        double sum = rect == null ? 0.0 : off(rect, p.posX, p.posZ) * off(rect, p.posX, p.posZ);
         for (int side = 0; side < RouteOrderDual.STEP; side++) {
             double at = side < 2 ? p.posX : p.posZ;
             double over = halted(side < 2, t) ? 0.0 : ((side & 1) == 0 ? -at : at) - relax.bound(t, side) - 0.9 * inside;
@@ -1092,7 +1138,9 @@ final class RouteOrderFlight {
                 double deepX = clear(b, alongX, told ? real[offset + t][0] : x);
                 double deepZ = clear(b, alongZ, told ? real[offset + t - 1][2] : z);
                 boolean first = t - 1 > done && (told || knownX == null || knownZ == null || knownX < 2 == knownZ >= 2 ? deepZ > deepX : knownZ >= 2);
-                int side = first ? alongZ : alongX;
+                Integer known = told ? null : turns.get(corner(b, -t));
+                first = known == null ? first : known >= 2;
+                int side = known == null ? first ? alongZ : alongX : known;
                 double limit = (side & 1) == 0 ? -(face(b, side) + clear) : face(b, side) - clear;
                 if (bound(first ? t - 1 : t, side, limit)) {
                     walls[side][first ? t - 1 : t] = b;
@@ -1111,6 +1159,7 @@ final class RouteOrderFlight {
             double x = relax.placeX[t];
             double z = relax.placeZ[t];
             double[] rect = stands.get(t) == null ? null : nearest(stands.get(t), x, z);
+            rect = rect == null ? null : home(t, rect);
             if (rect != null) {
                 boolean added = x < rect[0] && bound(t, 0, -rect[0] - inside);
                 added |= x > rect[1] && bound(t, 1, rect[1] - inside);
@@ -1130,7 +1179,7 @@ final class RouteOrderFlight {
                 more |= out(t, rung, x, z);
                 continue;
             }
-            more |= t < n && holds[t] && scene.rung(x, z, y[t]) != null && slowed(t);
+            more |= t < n && holds[t] && hangs(t) && slowed(t);
             for (double[] b : halted(true, t) || halted(false, t) ? Collections.<double[]>emptyList() : scene.at(x, z)) {
                 if (inside(b, x, z) && b[4] < to - SAME && b[5] > from + SAME) {
                     more |= out(t, b, x, z);
@@ -1150,20 +1199,26 @@ final class RouteOrderFlight {
     private boolean slowed(boolean alongX, int t, double[] place) {
         double move = place[t + 1] - (halted(alongX, t) ? relax.halt(alongX, t) : place[t]);
         double most = PlanReach.SLIDE + inside;
-        if (Math.abs(move) <= most) {
+        int way = RouteOrderDual.STEP + (alongX ? 0 : 2);
+        boolean brakes = !clamps.containsKey(2 * t + (alongX ? 1 : 0)) && relax.kept(alongX, t) == 0.0 && relax.price(t, way) + relax.price(t, way + 1) > 0.0;
+        if (Math.abs(move) <= most && !brakes) {
             return false;
         }
         double comes = comes(alongX, t, place);
-        int side = RouteOrderDual.STEP + (alongX ? 0 : 2) + (move > 0.0 ? 1 : 0);
+        int side = way + (move > 0.0 ? 1 : 0);
         int key = 2 * t + (alongX ? 1 : 0);
-        if (CLAMPS && comes * Math.signum(move) >= PlanReach.SLIDE && clamps.getOrDefault(key, 0) < MOST_CLAMPS && !speeds.containsKey(key)) {
+        if (CLAMPS && relax.kept(alongX, t) == 0.0 && comes * Math.signum(move) + relax.push[t] >= PlanReach.SLIDE && clamps.getOrDefault(key, 0) < MOST_CLAMPS && !speeds.containsKey(key)) {
             clamps.merge(key, 1, Integer::sum);
             relax.keep(alongX, t, Math.signum(move) * PlanReach.SLIDE);
             glides();
             relax.row(t, side, PlanReach.SLIDE);
             return true;
         }
-        return bound(t, side, PlanReach.SLIDE);
+        return Math.abs(move) > most && bound(t, side, PlanReach.SLIDE);
+    }
+
+    private boolean hangs(int t) {
+        return bars[t] || scene.rung(relax.placeX[t], relax.placeZ[t], y[t]) != null;
     }
 
     private double comes(boolean alongX, int t, double[] place) {
@@ -1178,7 +1233,7 @@ final class RouteOrderFlight {
         for (int axis = 0; axis < 2; axis++) {
             boolean alongX = axis == 0;
             double kept = relax.kept(alongX, t);
-            if (kept != 0.0 && (scene.rung(relax.placeX[t], relax.placeZ[t], y[t]) == null || comes(alongX, t, alongX ? relax.placeX : relax.placeZ) * Math.signum(kept) < PlanReach.SLIDE - inside)) {
+            if (kept != 0.0 && (!hangs(t) || comes(alongX, t, alongX ? relax.placeX : relax.placeZ) * Math.signum(kept) + relax.push[t] < PlanReach.SLIDE - inside)) {
                 relax.still(alongX, t, false);
                 glides();
                 more = true;
@@ -1203,6 +1258,27 @@ final class RouteOrderFlight {
 
     private static double off(double[] r, double x, double z) {
         return Math.hypot(Math.max(0.0, Math.max(r[0] - x, x - r[1])), Math.max(0.0, Math.max(r[2] - z, z - r[3])));
+    }
+
+    private double[] home(int t, double[] nearest) {
+        double[] known = homes.get(t);
+        if (real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE) {
+            known = home(stands.get(t), real[offset + t][0], real[offset + t][2]);
+        }
+        return known == null ? nearest : known;
+    }
+
+    private static double[] home(List<double[]> rects, double x, double z) {
+        double[] best = null;
+        double most = -NARROW;
+        for (double[] r : rects) {
+            double room = Math.min(Math.min(x - r[0], r[1] - x), Math.min(z - r[2], r[3] - z));
+            if (room > most) {
+                most = room;
+                best = r;
+            }
+        }
+        return best;
     }
 
     private static double[] nearest(List<double[]> rects, double x, double z) {
