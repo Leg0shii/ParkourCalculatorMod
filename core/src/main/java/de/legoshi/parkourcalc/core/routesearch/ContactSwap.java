@@ -30,6 +30,10 @@ public final class ContactSwap {
         public BiConsumer<int[], float[]> onRoute;
         public Consumer<ContactSwap> routes;
         public int lines = 3;
+        public double dive = Double.parseDouble(System.getProperty("pkc.route.swapDive", "0.5"));
+        public double diveRank = Double.parseDouble(System.getProperty("pkc.route.swapDiveRank", "2"));
+        public int diveSpan = Integer.getInteger("pkc.route.swapDiveSpan", 8);
+        public int leadsFrom = Integer.getInteger("pkc.route.swapLeads", 73);
         public BooleanSupplier stay;
     }
 
@@ -43,6 +47,9 @@ public final class ContactSwap {
 
     private static final int SHORTEST = 4;
     private static final int FIRST_JOINT = 2;
+    private static final int LEAD_HOPS = 3;
+    private static final int LEAD_LEVELS = 3;
+    private static final double STANDS = 0.3;
 
     private final FastWorld world;
     private final FastWorld[] worlds;
@@ -104,6 +111,9 @@ public final class ContactSwap {
         }
         for (Line line : lines) {
             for (Hunt h : line.hunts.values()) {
+                h.describe();
+            }
+            for (Hunt h : line.dives) {
                 h.describe();
             }
         }
@@ -197,6 +207,16 @@ public final class ContactSwap {
                         next = h;
                     }
                 }
+                for (Hunt h : line.dives) {
+                    if (!h.busy && !h.done && !h.below.done && h.below.searched() && (next == null || h.rank() < next.rank())) {
+                        next = h;
+                    }
+                }
+                for (Hunt h : line.leads) {
+                    if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
+                        next = h;
+                    }
+                }
             }
             if (next != null) {
                 resting = false;
@@ -225,7 +245,11 @@ public final class ContactSwap {
         h.busy = false;
         if (problem != null) {
             failure = problem;
-        } else if (hit != null && hit.found && lines.contains(h.line) && h.line.hunts.get(h.name) == h) {
+        } else if (hit != null && hit.found && lines.contains(h.line) && h.loose) {
+            if (h.line.hunts.get(h.name) == h) {
+                h.line.lead(h, hit);
+            }
+        } else if (hit != null && hit.found && lines.contains(h.line) && (h.below != null ? h.line.dives.contains(h) : h.lead == null ? h.line.hunts.get(h.name) == h : h.line.leads.contains(h))) {
             Route shorter = joined(h, hit);
             if (shorter != null && shorter.ticks() < h.line.route.ticks()) {
                 h.line.route = shorter;
@@ -246,8 +270,8 @@ public final class ContactSwap {
     private Route joined(Hunt h, PlanSearch.Result hit) {
         int joint = h.from + hit.keys.length;
         int tail = h.tail == null ? 0 : h.tail.landedKeys.length;
-        int[] keys = Arrays.copyOf(h.line.route.keys, joint + tail);
-        float[] yaws = Arrays.copyOf(h.line.route.yaws, joint + tail);
+        int[] keys = Arrays.copyOf(h.lead == null ? h.line.route.keys : h.lead.keys, joint + tail);
+        float[] yaws = Arrays.copyOf(h.lead == null ? h.line.route.yaws : h.lead.yaws, joint + tail);
         System.arraycopy(hit.keys, 0, keys, h.from, hit.keys.length);
         System.arraycopy(hit.yaws, 0, yaws, h.from, hit.yaws.length);
         if (tail > 0) {
@@ -276,6 +300,8 @@ public final class ContactSwap {
     private final class Line {
         Route route;
         Map<List<Object>, Hunt> hunts = new LinkedHashMap<List<Object>, Hunt>();
+        List<Hunt> leads = new ArrayList<Hunt>();
+        List<Hunt> dives = new ArrayList<Hunt>();
 
         Line(Route route) {
             this.route = route;
@@ -295,8 +321,21 @@ public final class ContactSwap {
                         for (int t = from; t <= to; t++) {
                             climbs |= WindowScene.holds(route.states[t]);
                         }
-                        add(next, from, to, climbs);
+                        add(next, from, to, climbs, false);
+                        if (hops == 2 && !whole && route.ticks() >= config.leadsFrom) {
+                            add(next, from, to, climbs, true);
+                        }
                     }
+                }
+            }
+            leads.clear();
+            dives.clear();
+            for (Hunt h : next.values()) {
+                if (config.dive > 0.0 && !h.loose) {
+                    Hunt dive = new Hunt(this, h.name, h.from, h.to, h.climbs);
+                    dive.below = h;
+                    dive.route = route;
+                    dives.add(dive);
                 }
             }
             for (Hunt h : hunts.values()) {
@@ -307,10 +346,10 @@ public final class ContactSwap {
             hunts = next;
         }
 
-        private void add(Map<List<Object>, Hunt> next, int from, int to, boolean climbs) {
+        private void add(Map<List<Object>, Hunt> next, int from, int to, boolean climbs, boolean loose) {
             FastPlayer a = route.states[from];
             FastPlayer b = route.states[to];
-            List<Object> name = Arrays.<Object>asList(from, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, a.yaw,
+            List<Object> name = Arrays.<Object>asList(loose, from, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, a.yaw,
                     b.posX, b.posY, b.posZ, b.motionX, b.motionZ, b.yaw);
             Hunt known = hunts.get(name);
             for (Line line : known == null ? lines : new ArrayList<Line>()) {
@@ -322,8 +361,31 @@ public final class ContactSwap {
                 }
             }
             Hunt hunt = known == null ? new Hunt(this, name, from, to, climbs) : known;
+            hunt.loose = loose;
             hunt.shorterThan(to);
             next.put(name, hunt);
+        }
+
+        private void lead(Hunt h, PlanSearch.Result hit) {
+            int tick = h.from + hit.keys.length;
+            int[] keys = Arrays.copyOf(route.keys, tick);
+            float[] yaws = Arrays.copyOf(route.yaws, tick);
+            System.arraycopy(hit.keys, 0, keys, h.from, hit.keys.length);
+            System.arraycopy(hit.yaws, 0, yaws, h.from, hit.yaws.length);
+            Lead lead = new Lead(keys, yaws);
+            note(String.format(Locale.ROOT, "%n lead %d for %d by %s", tick, h.to, h));
+            List<Integer> joints = joints();
+            int at = joints.indexOf(h.to);
+            for (int i = at + 1; at >= 0 && i < joints.size() && i <= at + LEAD_HOPS; i++) {
+                int to = joints.get(i);
+                if (to - tick >= SHORTEST && to - tick <= config.longest && (to == route.ticks() || route.states[to].onGround)) {
+                    Hunt next = new Hunt(this, h.name, tick, to, h.climbs);
+                    next.lead = lead;
+                    next.least = Math.max(1, to - h.to - LEAD_LEVELS);
+                    next.route = route;
+                    leads.add(next);
+                }
+            }
         }
 
         private List<Integer> joints() {
@@ -343,7 +405,32 @@ public final class ContactSwap {
         }
     }
 
+    private final class Lead {
+        final int[] keys;
+        final float[] yaws;
+        final FastPlayer state;
+
+        Lead(int[] keys, float[] yaws) {
+            this.keys = keys;
+            this.yaws = yaws;
+            Movement189 movement = new Movement189(world);
+            state = origin.copy();
+            for (int i = 0; i < keys.length; i++) {
+                state.yaw = yaws[i];
+                movement.world(worlds == null ? world : worlds[Math.min(i, worlds.length - 1)]);
+                movement.tick(state, keys[i]);
+                work.incrementAndGet();
+            }
+        }
+    }
+
     private final class Hunt {
+        boolean loose;
+        Lead lead;
+        int least = 1;
+        Hunt below;
+        long nanos;
+        int lowest;
         Line line;
         final List<Object> name;
         final int from;
@@ -364,9 +451,13 @@ public final class ContactSwap {
             this.climbs = climbs;
         }
 
+        boolean searched() {
+            return lowest > 0 && to - from - lowest >= config.diveSpan;
+        }
+
         double rank() {
             int size = (to - from) / config.quickTicks;
-            return Math.max(used, config.firstWork * (double) (size * size));
+            return Math.max(used, config.firstWork * (double) (size * size)) * (below == null ? 1.0 : config.diveRank);
         }
 
         void shorterThan(int tick) {
@@ -378,6 +469,7 @@ public final class ContactSwap {
         }
 
         PlanSearch.Result slice() {
+            long began = System.nanoTime();
             if (search == null && !open()) {
                 done = true;
                 return null;
@@ -390,6 +482,8 @@ public final class ContactSwap {
             used += Math.max(1L, cost);
             work.addAndGet(cost);
             sims.addAndGet(search.sims() - simmed);
+            nanos += System.nanoTime() - began;
+            lowest = Math.max(lowest, search.firstPossibleTick());
             done = !hit.found && search.idle();
             if (done) {
                 describe();
@@ -408,8 +502,17 @@ public final class ContactSwap {
             c.waterWork = 0L;
             c.maxTicks = to - from - 1;
             c.cancelled = config.cancelled;
+            c.mapped = below == null ? null : below.search.ways();
+            c.leastTicks = below == null ? least : below.lowest + (int) Math.round(config.dive * (to - from - below.lowest));
             RouteGoal aim = goal;
-            if (to < end) {
+            if (loose) {
+                FastPlayer at = route.states[to];
+                double x = Math.floor(at.posX);
+                double z = Math.floor(at.posZ);
+                double[] rect = {x - STANDS, x + 1.0 + STANDS, z - STANDS, z + 1.0 + STANDS};
+                aim = new Joint(new AABB(new Vec3dCore(rect[0], at.posY, rect[2]), new Vec3dCore(rect[1], at.posY, rect[3])));
+                c.end = new Onto(new WindowRows.Target(rect), at.posY);
+            } else if (to < end) {
                 AABB r = goal.region();
                 double wide = 1.0e6;
                 tail = new WindowTail(world, worlds, route.states[to], Arrays.copyOfRange(route.keys, to, end),
@@ -428,7 +531,7 @@ public final class ContactSwap {
                 c.end = new Into(tail, target, from);
             }
             FastWorld[] later = worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(from, worlds.length - 1), worlds.length);
-            search = new PlanSearch(world, later, route.states[from], aim, c);
+            search = new PlanSearch(world, later, lead == null ? route.states[from] : lead.state, aim, c);
             return true;
         }
 
@@ -440,7 +543,7 @@ public final class ContactSwap {
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%d-%d%s %.1fM", from, to, climbs ? " climbs" : "", used / 1.0e6);
+            return String.format(Locale.ROOT, "%s%d-%d%s %.1fM", below != null ? "dive " : loose ? "loose " : lead == null ? "" : "lead ", from, to, climbs ? " climbs" : "", used / 1.0e6) + String.format(Locale.ROOT, " %.2fs", nanos / 1.0e9);
         }
     }
 
@@ -472,6 +575,26 @@ public final class ContactSwap {
         @Override
         public AABB region() {
             return region;
+        }
+    }
+
+    private static final class Onto implements PlanSearch.End {
+        private final WindowRows.Target target;
+        private final double height;
+
+        Onto(WindowRows.Target target, double height) {
+            this.target = target;
+            this.height = height;
+        }
+
+        @Override
+        public WindowRows.Target target() {
+            return target;
+        }
+
+        @Override
+        public boolean finish(FastPlayer player, int tick) {
+            return player.onGround && player.posY == height;
         }
     }
 

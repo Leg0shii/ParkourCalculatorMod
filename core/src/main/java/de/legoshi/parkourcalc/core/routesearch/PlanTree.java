@@ -60,6 +60,7 @@ final class PlanTree implements PlanReach.Landings {
     private final int mostPlans;
     private final long mostWork;
     private final BooleanSupplier stopped;
+    static final boolean HAD = !"false".equals(System.getProperty("pkc.plan.hadGrabs"));
     private final PlanReach reach;
     private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
@@ -245,6 +246,21 @@ final class PlanTree implements PlanReach.Landings {
             arrivals.put(key, ticks);
         }
         return ticks;
+    }
+
+    @Override
+    public boolean had(PlanReach.Leg leg, PlanReach.Climb climb) {
+        if (!HAD || mostAlike != Integer.MAX_VALUE || map.held != null && path.isEmpty() && leg.climb == null) {
+            return false;
+        }
+        if (!expects(climb)) {
+            return true;
+        }
+        path.add(new Landing(leg.into(climb), PlanMap.NONE, climb.touch, null, 0.0));
+        boolean had = grabbed.contains(PlanDeadEnds.whole(path));
+        path.remove(path.size() - 1);
+        touched += had ? 1 : 0;
+        return had;
     }
 
     @Override

@@ -302,6 +302,19 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     @Override
+    public boolean had(PlanReach.Leg leg, PlanReach.Climb climb) {
+        if (!PlanTree.HAD || map.held != null && parent.before == null && leg.climb == null) {
+            return false;
+        }
+        if (!expects(climb)) {
+            return true;
+        }
+        Node child = children.get(PlanOrders.ladder(climb.ladder));
+        Arrival known = child == null ? null : child.arrivals.get((long) climb.touch);
+        return known != null && known.leaves.get(leg.leave);
+    }
+
+    @Override
     public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
         if (map.held != null && parent.before == null && leg.climb == null) {
             return true;
