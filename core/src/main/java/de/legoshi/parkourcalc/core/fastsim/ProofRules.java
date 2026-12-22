@@ -15,6 +15,7 @@ final class ProofRules {
     Wanted wanted;
     boolean unsupported;
     ProofLiquids liquids;
+    final ExactWater water;
     int horizon;
     boolean leftRegion;
     final ProofRuleLines linesX;
@@ -41,8 +42,9 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
+        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
         this.tiles.leap = ExactBlocksEffects.leap(constants.jumpBoost);
-        if (start.inWater || buried(worldAt(0), start)) unsupported = true;
+        if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
     }
 
     private static boolean buried(FastWorld world, FastPlayer p) {

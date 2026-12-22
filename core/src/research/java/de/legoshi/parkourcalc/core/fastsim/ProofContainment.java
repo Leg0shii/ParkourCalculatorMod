@@ -93,7 +93,7 @@ public final class ProofContainment {
         int[][] offsets = {{4800, 8450}, {0, 0}, {-5, -5}, {-700, 123}, {4095, -4}};
         int[] offset = offsets[random.nextInt(offsets.length)];
         String kind = System.getProperty("pkc.contain.arena", "mixed");
-        scene.world = kind.equals("webs") ? ExactBlocksArena.webs(random, offset[0], offset[1]) : kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
+        scene.world = kind.equals("webs") ? ExactBlocksArena.webs(random, offset[0], offset[1]) : kind.equals("pools") || kind.equals("streams") ? ExactWaterArena.build(random, offset[0], offset[1], kind.equals("streams")) : kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
                 : kind.equals("thin") || kind.equals("mixed") && random.nextInt(3) == 0
                 ? ProofWalks.thinArena(random, offset[0], offset[1]) : ProofWalks.arena(random, offset[0], offset[1]);
         if (kind.equals("webs") && random.nextInt(4) == 0 || kind.equals("changing") || kind.equals("mixed") && random.nextInt(4) == 0) scene.timeline = ProofWalks.changing(scene.world, random, 60);
@@ -997,6 +997,7 @@ public final class ProofContainment {
             ProofReach any = reach != null ? reach : new ProofReach(worlds(scene, last), scene.region, target.posY, 1e-4, 1);
             liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), any, start, last, map.slimes() > 0);
         }
+        if (ExactWater.ON) liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), reach, start, last, map.slimes() > 0, map);
         alongPath(scene, path, keys, last, goal(target, 1e-6), map, reach, search);
     }
 
@@ -1004,7 +1005,7 @@ public final class ProofContainment {
         FastPlayer target = path.get(last);
         boolean both = reach != null;
         int dry = last;
-        if (liquidsNow != null && !"webs".equals(System.getProperty("pkc.contain.arena"))) {
+        if (liquidsNow != null && !ExactWater.ON && !"webs".equals(System.getProperty("pkc.contain.arena"))) {
             for (int t = last; t >= 0; t--) if (wet(scene.at(t), path.get(t))) dry = t;
             FastPlayer touch = path.get(dry);
             if (dry < last) count("paths through a liquid");
@@ -1024,11 +1025,12 @@ public final class ProofContainment {
             FastPlayer q = path.get(t);
             states++;
             if (dry < last && t == dry) continue;
-            if (liquidsNow != null && liquidsNow.possible(ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ), q.posY, q.posY, q.motionY, last - t)) continue;
             ProofSet point = ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ);
+            boolean pool = liquidsNow != null && liquidsNow.possible(new ProofNode(t, q.posY, q.motionY, q.onGround, 0, 0, point), q.posY, q.posY, last - t);
+            if (pool && !ExactWater.ON) continue;
             boolean mapped = map.alive(point, q.posY, q.posY, q.motionY, q.onGround, last - t);
             double[] lines = both ? reach.ways(last - t, q.posY, q.motionY, q.onGround) : null;
-            if (mapped && (!both || search.alive(new ProofNode(t, q.posY, q.motionY, q.onGround, 0, 0, point), lines))) continue;
+            if (mapped && (!both || pool || search.alive(new ProofNode(t, q.posY, q.motionY, q.onGround, 0, 0, point), lines))) continue;
             String name = !mapped ? "PRUNED BY MAP" : lines.length == 0 ? "PRUNED BY HEIGHT WITH MAP" : "PRUNED BY PLACE WITH MAP";
             Long count = faults.get(name);
             faults.put(name, count == null ? 1L : count + 1L);
