@@ -126,7 +126,11 @@ final class ExactCase {
         for (int[] at : columns) first = Math.min(first, ticks(dry, fromStart(at)));
         out = dry.clone();
         for (int n = first + 1; n <= horizon; n++) out[n] = Math.max(dry[n], dry[first] + fast[n - first]);
-        back = ways(ice ? over("ice", 0.98F) : over("slime", 0.8F), Math.max(speed, effects.iceSpeed));
+        double[] slid = ways(ice ? over("ice", 0.98F) : over("slime", 0.8F), Math.max(speed, effects.iceSpeed));
+        int near = horizon + 1;
+        for (int[] at : columns) near = Math.min(near, ticks(late, toGoal(at)));
+        back = late.clone();
+        for (int n = near + 1; n <= horizon; n++) back[n] = Math.max(late[n], slid[n - near] + late[near]);
         int last = horizon + 1;
         for (int[] at : columns) {
             int back = ticks(home, toGoal(at));
