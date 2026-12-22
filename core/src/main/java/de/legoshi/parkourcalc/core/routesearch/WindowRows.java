@@ -327,7 +327,7 @@ final class WindowRows {
 
     private void collectHang(WindowContact.Ladder ladder, int t, boolean end) {
         FastPlayer p = rollout.states[t];
-        if (!end && (t < ladder.since || !ladder.wet() && (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) == 0)) {
+        if (!end && (t < ladder.since || !ladder.wet() && ladder.since == 0 && (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) == 0)) {
             return;
         }
         double[] cell = end ? ladder.touch() : ladder.cell;
