@@ -100,6 +100,8 @@ public final class RouteSearchController {
     private static final long QUIET_NANOS = Long.getLong("pkc.route.quietMs", 5000L) * 1_000_000L;
     private static final long PLAN_QUIET_NANOS = Long.getLong("pkc.route.planQuietMs", 10000L) * 1_000_000L;
     private static final long SWAP_QUIET_NANOS = Long.getLong("pkc.route.swapQuietMs", 10000L) * 1_000_000L;
+    private static final int CALM_TAKES_LONG = 100;
+    private static final long LONG_QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 20000L) * 1_000_000L;
     private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.quietShare", "1.5"));
     private static final long RIVAL_NANOS = Long.getLong("pkc.route.rivalMs", 2500L) * 1_000_000L;
@@ -3011,7 +3013,11 @@ public final class RouteSearchController {
         double share = heapShare.getAsDouble();
         WaveRoute swaps = swapping;
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
-        if (share > HEAP_CHAIN_SHARE && share != shareAtStart) chainTooBig = true;
+        if (share > HEAP_CHAIN_SHARE && share != shareAtStart && !chainTooBig && chainLanes.get() > 0) {
+            chainTooBig = true;
+            shareAtStart = share;
+        }
+        if (chainTooBig && share == shareAtStart) return;
         if (share > HEAP_STOP_SHARE && !userStopped) {
             cancel();
             heapStopped = true;
@@ -3574,7 +3580,7 @@ public final class RouteSearchController {
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
-        if (chainLanes.get() > 0) return quiet > Math.max(QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
+        if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
