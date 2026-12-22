@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -10,10 +11,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.PriorityBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 public final class RouteLander {
@@ -21,11 +22,20 @@ public final class RouteLander {
     private static final long TRY_NANOS = 3_000_000_000L;
     private static final int SOURCE_SPAN = 1 << 20;
     private static final boolean RETIME = Boolean.getBoolean("pkc.route.landRetime");
+    private static final boolean MODEL = !"false".equals(System.getProperty("pkc.route.modelLander"));
+    private static final int RAW_EVERY = Integer.getInteger("pkc.route.modelRawEvery", 4);
+    private static final long[] ROUND_REPLAYS = {Long.getLong("pkc.route.landFirstReplays", 1500L), 12000L, Long.MAX_VALUE};
+    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.route.landNear", "0.03"));
+    private static final double LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.landLateShare", "0.1"));
+    private static final long LATE_POLL_MILLIS = 20L;
 
     private final WaveRoute route;
-    private final ThreadPoolExecutor pool;
+    private final ScheduledThreadPoolExecutor pool;
     private final Set<Long> tried = new HashSet<Long>();
     private final AtomicInteger tries = new AtomicInteger();
+    private final AtomicInteger modelTries = new AtomicInteger();
+    private final AtomicLong modelTicks = new AtomicLong();
+    private final long repairTicksBefore;
     private final long began = System.nanoTime();
     private final String stage = SimTrace.stage() == null ? "lander" : SimTrace.stage() + "/lander";
     private final Object lock = new Object();
@@ -33,12 +43,27 @@ public final class RouteLander {
     private volatile boolean closed;
     private volatile String note = "";
     private final List<String> trail = Collections.synchronizedList(new ArrayList<String>());
+    private final List<Attempt> pending = new ArrayList<Attempt>();
+    private final List<ModelLander> models = new ArrayList<ModelLander>();
+    private final FastPlayer start;
+    private final AtomicInteger running = new AtomicInteger();
+    private final AtomicLong lateNanos = new AtomicLong();
+    private long firstOffer;
     private int sequence;
+    private int repairs;
 
     public RouteLander(WaveRoute route, int threads) {
         this.route = route;
+        this.repairTicksBefore = route.repairTicks.get();
         int n = Math.max(1, threads);
-        this.pool = new ThreadPoolExecutor(n, n, 0L, TimeUnit.MILLISECONDS, new PriorityBlockingQueue<Runnable>());
+        this.pool = new ScheduledThreadPoolExecutor(n);
+        for (int i = 0; i < n && MODEL; i++) {
+            ModelLander model = route.modelLander();
+            if (model != null) {
+                models.add(model);
+            }
+        }
+        this.start = models.isEmpty() ? null : route.startPlayer();
     }
 
     public void offer(List<RouteSearch.NearMiss> misses) {
@@ -53,12 +78,12 @@ public final class RouteLander {
             if (miss.rows == null || miss.rows.isEmpty() || !shorter(miss.ticks)) {
                 continue;
             }
-            synchronized (tried) {
+            synchronized (pending) {
                 long key = ((long) (source * SOURCE_SPAN + miss.ticks) << 32) ^ Double.doubleToLongBits(miss.distance);
-                if (!tried.add(key)) {
+                if (closed || !tried.add(key)) {
                     continue;
                 }
-                pool.execute(new Attempt(miss, sequence++, false));
+                queue(new Attempt(miss, sequence++, false, start == null));
             }
         }
     }
@@ -85,13 +110,35 @@ public final class RouteLander {
         return tries.get();
     }
 
+    public int modelTries() {
+        return modelTries.get();
+    }
+
+    public long modelTicks() {
+        return modelTicks.get();
+    }
+
+    public long repairTicks() {
+        return route.repairTicks.get() - repairTicksBefore;
+    }
+
+    public String work() {
+        return String.format(Locale.ROOT, "%.3fM repair ticks in %d tries, %.3fM model ticks in %d", repairTicks() / 1e6, tries(),
+                modelTicks() / 1e6, modelTries());
+    }
+
     public int waiting() {
-        return pool.getQueue().size() + pool.getActiveCount();
+        synchronized (pending) {
+            return pending.size() + running.get();
+        }
     }
 
     public void close() {
         closed = true;
         pool.getQueue().clear();
+        synchronized (pending) {
+            pending.clear();
+        }
         pool.shutdown();
     }
 
@@ -100,78 +147,239 @@ public final class RouteLander {
         return have == null || ticks < have.size();
     }
 
-    private final class Attempt implements Runnable, Comparable<Attempt> {
+    private void queue(Attempt attempt) {
+        if (firstOffer == 0L) {
+            firstOffer = System.nanoTime();
+        }
+        pending.add(attempt);
+        submit(0L);
+    }
+
+    private void submit(long delayMillis) {
+        try {
+            pool.schedule(new Runnable() {
+                @Override
+                public void run() {
+                    SimTrace.enter(stage);
+                    try {
+                        next();
+                    } finally {
+                        SimTrace.enter(null);
+                    }
+                }
+            }, delayMillis, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            closed = true;
+        }
+    }
+
+    private void next() {
+        Attempt attempt;
+        boolean raw;
+        synchronized (pending) {
+            for (java.util.Iterator<Attempt> it = pending.iterator(); it.hasNext(); ) {
+                if (!shorter(it.next().miss.ticks)) {
+                    it.remove();
+                }
+            }
+            if (closed || pending.isEmpty()) {
+                return;
+            }
+            raw = start == null || RAW_EVERY > 0 && repairs % RAW_EVERY == RAW_EVERY - 1;
+            attempt = pick(raw);
+            if (attempt.modeled) {
+                repairs++;
+            } else {
+                raw = false;
+            }
+            if (attempt.late && lateNanos.get() > LATE_SHARE * (System.nanoTime() - firstOffer)) {
+                submit(LATE_POLL_MILLIS);
+                return;
+            }
+            pending.remove(attempt);
+            running.incrementAndGet();
+        }
+        long from = System.nanoTime();
+        try {
+            if (attempt.modeled) {
+                attempt.repair(raw);
+            } else {
+                attempt.model();
+            }
+        } finally {
+            running.decrementAndGet();
+            if (attempt.late) {
+                lateNanos.addAndGet(System.nanoTime() - from);
+            }
+        }
+    }
+
+    private Attempt pick(boolean raw) {
+        Attempt best = null;
+        for (Attempt a : pending) {
+            if (best == null || a.before(best, raw)) {
+                best = a;
+            }
+        }
+        return best;
+    }
+
+    private void landed(List<InputRow> rows, RouteSearch.NearMiss miss, String how) {
+        synchronized (lock) {
+            if (best != null && best.size() <= rows.size()) {
+                return;
+            }
+            best = rows;
+            note = String.format(Locale.ROOT, "landed a near miss of %d ticks (%.3f off)%s as %d ticks at %.1fs, try %d",
+                    miss.ticks, miss.distance, how, rows.size(), (System.nanoTime() - began) / 1e9, tries.get());
+        }
+    }
+
+    private final class Attempt {
 
         private final RouteSearch.NearMiss miss;
         private final int order;
         private final long offered = System.nanoTime();
         private final boolean retime;
+        private boolean modeled;
+        private boolean late;
+        private boolean startedRaw;
+        private int round;
+        private double value;
+        private int[] keys;
+        private float[] yaws;
+        private String modelNote = "";
 
-        Attempt(RouteSearch.NearMiss miss, int order, boolean retime) {
+        Attempt(RouteSearch.NearMiss miss, int order, boolean retime, boolean modeled) {
             this.miss = miss;
             this.order = order;
             this.retime = retime;
+            this.modeled = modeled;
+            this.value = miss.distance;
         }
 
-        @Override
-        public void run() {
-            SimTrace.enter(stage);
-            try {
-                attempt();
-            } finally {
-                SimTrace.enter(null);
+        private void model() {
+            ModelLander model;
+            synchronized (models) {
+                model = models.remove(models.size() - 1);
             }
-        }
-
-        private void attempt() {
-            if (closed || !shorter(miss.ticks)) {
+            List<InputRow> rows = null;
+            try {
+                modelTries.incrementAndGet();
+                long before = model.ticks();
+                int[] plan = new int[miss.rows.size()];
+                float[] turns = new float[miss.rows.size()];
+                route.played(miss.rows, plan, turns);
+                if (model.land(start, plan, turns)) {
+                    rows = route.rows(model.landedKeys(), model.landedYaws());
+                } else if (model.bestKeys() != null && model.missAfter() < miss.distance) {
+                    keys = model.bestKeys();
+                    yaws = model.bestYaws();
+                }
+                if (!Double.isNaN(model.restError())) {
+                    value = model.restError();
+                }
+                modelNote = model.note();
+                modelTicks.addAndGet(model.ticks() - before + plan.length);
+            } finally {
+                synchronized (models) {
+                    models.add(model);
+                }
+            }
+            if (rows != null) {
+                tries.incrementAndGet();
+                trail.add(String.format(Locale.ROOT, "%dt %.4f model landed %d (%s) offered %.2f at %.2fs", miss.ticks, miss.distance,
+                        rows.size(), modelNote, (offered - began) / 1e9, (System.nanoTime() - began) / 1e9));
+                landed(rows, miss, " by the model");
                 return;
             }
-            tries.incrementAndGet();
+            modeled = true;
+            again();
+        }
+
+        private void again() {
+            synchronized (pending) {
+                if (!closed) {
+                    queue(this);
+                }
+            }
+        }
+
+        private void repair(boolean raw) {
+            if (round == 0) {
+                tries.incrementAndGet();
+            }
             long from = System.nanoTime();
-            List<InputRow> landed;
+            BooleanSupplier stop = new BooleanSupplier() {
+                @Override
+                public boolean getAsBoolean() {
+                    return closed || !shorter(miss.ticks);
+                }
+            };
+            boolean fromModel = round == 0 && !raw && keys != null;
+            if (round == 0 && !fromModel) {
+                startedRaw = true;
+                keys = new int[miss.rows.size()];
+                yaws = new float[miss.rows.size()];
+                route.played(miss.rows, keys, yaws);
+            }
+            long cap = start == null || retime ? Long.MAX_VALUE : ROUND_REPLAYS[Math.min(round, ROUND_REPLAYS.length - 1)];
+            LandRepair.Result fixed;
             LandRepair.retime(retime);
             try {
-                landed = route.repair(miss.rows, TRY_NANOS, new BooleanSupplier() {
-                    @Override
-                    public boolean getAsBoolean() {
-                        return closed || !shorter(miss.ticks);
-                    }
-                });
+                fixed = route.repairRound(keys, yaws, TRY_NANOS, cap, stop);
             } finally {
                 LandRepair.retime(false);
             }
-            trail.add(String.format(Locale.ROOT, "%dt %.3f%s %s offered %.2f run %.2f-%.2fs%s", miss.ticks, miss.distance,
-                    retime ? " retimed" : "", landed == null ? "no" : "landed " + landed.size(), (offered - began) / 1e9, (from - began) / 1e9,
-                    (System.nanoTime() - began) / 1e9, SimTrace.ON ? " [" + route.repairNote + "]" : ""));
-            if (landed == null) {
-                if (RETIME && !retime && !closed && shorter(miss.ticks + 1)) {
-                    synchronized (tried) {
-                        if (!closed) {
-                            pool.execute(new Attempt(miss, sequence++, true));
-                        }
-                    }
-                }
+            if (fixed == null) {
                 return;
             }
-            synchronized (lock) {
-                if (best != null && best.size() <= landed.size()) {
-                    return;
+            List<InputRow> rows = fixed.landed ? route.rows(fixed.keys, fixed.yaws) : null;
+            trail.add(String.format(Locale.ROOT, "%dt %.4f%s round %d%s %s offered %.2f run %.2f-%.2fs [miss %.4f to %.4f, %d replays, %dk ticks; model %s]",
+                    miss.ticks, miss.distance, retime ? " retimed" : "", round, fromModel ? "" : " raw", rows == null ? "no" : "landed " + rows.size(),
+                    (offered - began) / 1e9, (from - began) / 1e9, (System.nanoTime() - began) / 1e9, fixed.missBefore, fixed.missAfter,
+                    fixed.replays, fixed.ticksRun / 1000, modelNote));
+            if (rows != null) {
+                landed(rows, miss, retime ? " retimed" : "");
+                return;
+            }
+            if (fixed.replays >= cap) {
+                round++;
+                keys = fixed.keys;
+                yaws = fixed.yaws;
+                value = Math.min(value, fixed.missAfter);
+                late = value > NEAR;
+                again();
+            } else if (!startedRaw) {
+                keys = null;
+                round = 0;
+                late = true;
+                value = miss.distance;
+                again();
+            } else if (RETIME && !retime && shorter(miss.ticks + 1)) {
+                synchronized (pending) {
+                    if (!closed) {
+                        queue(new Attempt(miss, sequence++, true, true));
+                    }
                 }
-                best = landed;
-                note = String.format(Locale.ROOT, "landed a near miss of %d ticks (%.3f off)%s as %d ticks at %.1fs, try %d",
-                        miss.ticks, miss.distance, retime ? " retimed" : "", landed.size(), (System.nanoTime() - began) / 1e9,
-                        tries.get());
             }
         }
 
-        @Override
-        public int compareTo(Attempt other) {
-            if (retime != other.retime) {
-                return retime ? 1 : -1;
+        private boolean before(Attempt other, boolean raw) {
+            if (modeled != other.modeled) {
+                return !modeled;
             }
-            int c = Double.compare(miss.distance, other.miss.distance);
-            return c != 0 ? c : Integer.compare(order, other.order);
+            if (late != other.late) {
+                return !late;
+            }
+            if (retime != other.retime) {
+                return !retime;
+            }
+            int c = modeled && !raw ? Double.compare(value, other.value) : 0;
+            if (c == 0) {
+                c = Double.compare(miss.distance, other.miss.distance);
+            }
+            return c != 0 ? c < 0 : order < other.order;
         }
     }
 }

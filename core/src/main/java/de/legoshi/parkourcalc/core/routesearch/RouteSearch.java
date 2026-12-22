@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.StandPatch;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -2766,11 +2767,29 @@ public final class RouteSearch {
             }
         }
 
+        private final Map<List<BlockPatch>, StandPatch> standPatches = new java.util.IdentityHashMap<List<BlockPatch>, StandPatch>();
+
+        private StandPatch standPatch(AABB box) {
+            if (fast == null || !(fast.model() instanceof Movement189)) return null;
+            StandPatch known = standPatches.get(patched);
+            if (known == null && !standPatches.containsKey(patched)) {
+                known = !goal.needsGround() || box.max.y - box.min.y > 1.0e-6 ? null
+                        : StandPatch.of(((Movement189) fast.model()).world(), null, box.min.x, box.max.x, box.min.z, box.max.z, box.min.y);
+                standPatches.put(patched, known);
+            }
+            return known;
+        }
+
         private void nearMiss(AABB box, double x0, double z0, double x1, double y1, double z1, int row) {
             boolean fell = y1 < box.min.y - 1.0e-7;
             double gx = gap(fell ? x0 : x1, box.min.x, box.max.x);
             double gz = gap(fell ? z0 : z1, box.min.z, box.max.z);
             double d = Math.sqrt(gx * gx + gz * gz);
+            if (d > config.nearMissRadius) return;
+            if (StandPatch.ON) {
+                StandPatch place = standPatch(box);
+                if (place != null) d = place.distance(fell ? x0 : x1, fell ? z0 : z1);
+            }
             if (d > 0.0 && d <= config.nearMissRadius) {
                 int ticks = row - startRow + 1;
                 if (!nearMissWanted(ticks, d)) return;

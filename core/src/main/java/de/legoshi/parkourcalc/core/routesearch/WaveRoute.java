@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
+import de.legoshi.parkourcalc.core.fastsim.StandPatch;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.RetimeSearch;
 import de.legoshi.parkourcalc.core.fastsim.SpliceSearch;
@@ -86,6 +87,7 @@ public final class WaveRoute {
 
     public WaveRoute timeline(FastWorld[] worlds) {
         this.worlds = worlds;
+        standKnown = false;
         return this;
     }
 
@@ -278,6 +280,7 @@ public final class WaveRoute {
     public volatile Consumer<List<InputRow>> guidedGain;
     public volatile boolean guidedExhausted;
     public volatile String repairNote = "";
+    public final java.util.concurrent.atomic.AtomicLong repairTicks = new java.util.concurrent.atomic.AtomicLong();
     public volatile String loopNote = "";
 
     public List<InputRow> repair(List<InputRow> rows, long budgetNanos) {
@@ -291,7 +294,30 @@ public final class WaveRoute {
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
+        return repairPlan(keys, yaws, budgetNanos, Long.MAX_VALUE, stop);
+    }
+
+    public ModelLander modelLander() {
+        AABB r = goal.region();
+        boolean covered = goal.needsGround() && !Double.isInfinite(r.min.y) && r.min.x <= r.max.x && r.min.z <= r.max.z;
+        return covered ? new ModelLander(world, worlds, r.min.x, r.max.x, r.min.z, r.max.z, r.min.y) : null;
+    }
+
+    public FastPlayer startPlayer() {
+        return origin();
+    }
+
+    public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos, long maxReplays, final BooleanSupplier stop) {
+        LandRepair.Result fixed = repairRound(keys, yaws, budgetNanos, maxReplays, stop);
+        return fixed != null && fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
+    }
+
+    LandRepair.Result repairRound(int[] keys, float[] yaws, long budgetNanos, long maxReplays, final BooleanSupplier stop) {
+        if (cancelled || keys == null || keys.length == 0 || budgetNanos <= 0L || maxReplays <= 0L) {
+            return null;
+        }
         LandRepair.Config config = landing(budgetNanos);
+        config.maxReplays = maxReplays;
         if (stop != null) {
             config.cancelled = new BooleanSupplier() {
                 @Override
@@ -301,8 +327,9 @@ public final class WaveRoute {
             };
         }
         LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), config);
+        repairTicks.addAndGet(fixed.ticksRun);
         repairNote = String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
-        return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
+        return fixed;
     }
 
     public volatile String spliceNote = "";
@@ -367,14 +394,7 @@ public final class WaveRoute {
     }
 
     public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos, long maxReplays) {
-        if (cancelled || keys == null || keys.length == 0 || budgetNanos <= 0L || maxReplays <= 0L) {
-            return null;
-        }
-        LandRepair.Config capped = landing(budgetNanos);
-        capped.maxReplays = maxReplays;
-        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), capped);
-        repairNote = String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
-        return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
+        return repairPlan(keys, yaws, budgetNanos, maxReplays, null);
     }
 
     public List<InputRow> unloop(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
@@ -547,6 +567,19 @@ public final class WaveRoute {
         return apart + speed;
     }
 
+    private volatile StandPatch stand;
+    private volatile boolean standKnown;
+
+    private StandPatch standPatch() {
+        if (!standKnown) {
+            AABB r = goal.region();
+            stand = StandPatch.ON && goal.needsGround() && r.max.y - r.min.y <= 1.0e-6
+                    ? StandPatch.of(world, worlds, r.min.x, r.max.x, r.min.z, r.max.z, r.min.y) : null;
+            standKnown = true;
+        }
+        return stand;
+    }
+
     private LandRepair.Config landing(long budgetNanos) {
         AABB r = goal.region();
         LandRepair.Config config = new LandRepair.Config();
@@ -555,6 +588,7 @@ public final class WaveRoute {
         config.z0 = r.min.z - EDGE;
         config.z1 = r.max.z + EDGE;
         config.height = r.min.y;
+        config.stand = standPatch();
         config.budgetNanos = budgetNanos;
         config.cancelled = new java.util.function.BooleanSupplier() {
             @Override
@@ -589,7 +623,7 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
-    private void played(List<InputRow> rows, int[] keys, float[] yaws) {
+    void played(List<InputRow> rows, int[] keys, float[] yaws) {
         Movement189 movement = new Movement189(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
