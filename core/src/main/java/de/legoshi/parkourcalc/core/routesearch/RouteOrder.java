@@ -46,8 +46,9 @@ final class RouteOrder {
 
     private static final int SHOWN = Integer.getInteger("pkc.order.shown", -1);
     private static final String TOWARDS = System.getProperty("pkc.order.towards");
-    private static final int LONGEST = 64;
+    private static final int LONGEST = 120;
     private static final int FALLS = 40;
+    private static final int MOST_RUN = 64;
     private static final double HARD_FROM = 1.0;
     private static final double SOLVED = 6.25e-6;
     private static final double RUNG = 2.0;
@@ -423,7 +424,7 @@ final class RouteOrder {
                 }
                 config.note.accept("TRACE listed " + list + " odd " + leaving.odd);
                 StringBuilder rows = new StringBuilder("TRACE real");
-                for (int t = Math.max(0, at.tick - 60); t < real.length && t < at.tick + 40; t++) {
+                for (int t = Math.max(0, at.tick - 60); t < real.length && t < at.tick + 80; t++) {
                     rows.append(String.format(Locale.ROOT, "%n    R %d %.6f %.9f %.6f %s", t, real[t][0], real[t][1], real[t][2], real[t][3] > 0.0 ? "g" : ""));
                 }
                 for (RouteOrderLabel to : leaving.out) {
@@ -971,7 +972,7 @@ final class RouteOrder {
         void go() {
             if (from.surface >= 0 && from.bounce <= 0.0) {
                 PlanCells cells = from.cells;
-                for (run = 0; run <= (real != null ? LONGEST : config.runs) && cells != null && (real != null || from.tick + run + from.left <= config.target); run++) {
+                for (run = 0; run <= (real != null ? MOST_RUN : config.runs) && cells != null && (real != null || from.tick + run + from.left <= config.target); run++) {
                     if (really(from.tick + run, map.surfaces[from.surface].height)) {
                         fly(cells);
                     }

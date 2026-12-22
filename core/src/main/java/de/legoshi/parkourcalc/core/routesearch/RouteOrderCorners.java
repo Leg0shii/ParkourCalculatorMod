@@ -39,6 +39,10 @@ final class RouteOrderCorners {
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         Set<List<Object>> made = new HashSet<List<Object>>();
         for (int[] load : label.loads) {
+            if (load[2] > 0) {
+                corners.late(load[0], out);
+                continue;
+            }
             for (int shift : SHIFTS) {
                 for (int way = 0; way < 2; way++) {
                     corners.move(load[0], load[1], shift, way == 0, made, out);
@@ -46,6 +50,26 @@ final class RouteOrderCorners {
             }
         }
         return out;
+    }
+
+    private void late(int tick, List<RouteOrderLabel> out) {
+        RouteOrderLabel at = chain.get(0).before;
+        for (RouteOrderLabel to : chain) {
+            RouteOrderLabel next = copy(at, to);
+            if (tick >= to.before.tick && tick < to.leaves()) {
+                next.turns = new ArrayList<RouteOrderLabel.Turn>(to.turns);
+                next.turns.add(new RouteOrderLabel.Turn(tick - to.leaves(), new double[6], RouteOrderFlight.LATE));
+            }
+            at = next;
+        }
+        out.add(at);
+    }
+
+    private static RouteOrderLabel copy(RouteOrderLabel at, RouteOrderLabel to) {
+        RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
+        next.node = to.node;
+        next.left = to.left;
+        return next;
     }
 
     private void move(int tick, int side, int shift, boolean early, Set<List<Object>> made, List<RouteOrderLabel> out) {
@@ -74,9 +98,7 @@ final class RouteOrderCorners {
         }
         RouteOrderLabel at = chain.get(0).before;
         for (RouteOrderLabel to : chain) {
-            RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
-            next.node = to.node;
-            next.left = to.left;
+            RouteOrderLabel next = copy(at, to);
             next.turns = to.turns.stream().map(turn -> changed(turn, to.leaves(), changes)).collect(Collectors.toList());
             at = next;
         }

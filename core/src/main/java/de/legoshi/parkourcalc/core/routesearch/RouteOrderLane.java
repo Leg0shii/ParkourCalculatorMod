@@ -64,7 +64,9 @@ final class RouteOrderLane {
                 search.nearly.clear();
                 search.ends.clear();
                 search.ends.add(end);
-                search.tune();
+                if (!Boolean.getBoolean("pkc.order.around")) {
+                    search.tune();
+                }
                 note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                 if (search.shortest() >= was) {
                     search.detours(end);

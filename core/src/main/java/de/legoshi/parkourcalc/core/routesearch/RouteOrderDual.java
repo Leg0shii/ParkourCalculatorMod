@@ -73,6 +73,7 @@ final class RouteOrderDual {
     private double smooth;
     boolean fresh = true;
     boolean patient;
+    double roughly;
     long again;
     double hopeless = Double.POSITIVE_INFINITY;
     long rounds;
@@ -202,6 +203,16 @@ final class RouteOrderDual {
         System.arraycopy(state[6], 0, bound, 0, KINDS * (n + 1));
         System.arraycopy(state[7], 0, rowOf, 0, KINDS * (n + 1));
         fresh = false;
+    }
+
+    boolean pay(int at, int which, double worth) {
+        int row = rowOf[KINDS * at + which];
+        if (row < 0) {
+            return false;
+        }
+        price[row] = worth;
+        fresh = false;
+        return true;
     }
 
     void clear(int at, int which) {
@@ -363,7 +374,7 @@ final class RouteOrderDual {
                     worst = Math.max(worst, Math.abs(slope[i]));
                 }
             }
-            if (worst < (patient ? FINE : SETTLED) || base - now > stiff * hopeless) {
+            if (worst < (roughly > 0.0 ? roughly : patient ? FINE : SETTLED) || base - now > stiff * hopeless) {
                 return;
             }
             newton(free);
@@ -409,6 +420,25 @@ final class RouteOrderDual {
             speed = place + (j + 1 >= n || halted || still[j + 1] ? 0.0 : drag[j] * speed);
             out[j] = speed;
         }
+    }
+
+    double[] worths() {
+        double[] out = new double[n + 1];
+        Arrays.fill(forceX, 0, n + 2, 0.0);
+        Arrays.fill(forceZ, 0, n + 2, 0.0);
+        for (int i = 0; i < rows; i++) {
+            if (!moves[i]) {
+                (side[i] < 2 ? forceX : forceZ)[tick[i]] += (side[i] & 1) == 0 ? price[i] : -price[i];
+            }
+        }
+        double x = 0.0;
+        double z = 0.0;
+        for (int t = n; t > 0; t--) {
+            x = Double.isNaN(haltX[t]) ? x + forceX[t] : 0.0;
+            z = Double.isNaN(haltZ[t]) ? z + forceZ[t] : 0.0;
+            out[t - 1] = x * (placeX[t] - placeX[t - 1]) + z * (placeZ[t] - placeZ[t - 1]);
+        }
+        return out;
     }
 
     private double value(double[] prices, double wishX, double wishZ) {

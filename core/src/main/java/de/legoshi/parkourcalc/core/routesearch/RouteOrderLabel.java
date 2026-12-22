@@ -54,6 +54,11 @@ final class RouteOrderLabel {
     double[] jumps;
     String why = "";
     int[][] loads = new int[0][];
+    List<Turn> warm = Collections.emptyList();
+    List<List<Turn>> rows;
+    double[] worths;
+    List<double[]> paid = Collections.emptyList();
+    List<List<double[]>> prices;
     double[][] leaps;
     double miss = Double.POSITIVE_INFINITY;
     double[] ahead;
@@ -75,6 +80,8 @@ final class RouteOrderLabel {
         bumps = o.bumps;
         turns = o.turns;
         jumps = o.jumps;
+        warm = o.warm;
+        paid = o.paid;
         return this;
     }
 
@@ -103,6 +110,8 @@ final class RouteOrderLabel {
             RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
             next.turns = sides.get(i);
             next.jumps = leaps[i];
+            next.warm = rows.get(i);
+            next.paid = prices.get(i);
             next.node = to.node;
             next.left = to.left;
             next.miss = to.miss;
