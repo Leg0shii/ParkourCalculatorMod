@@ -56,6 +56,8 @@ final class ExactChainSolver {
     private final double[][] pull = new double[KINDS][];
     double[] thrust;
     double[] force;
+    double deep;
+    private static final double NEARLY = 0.5;
     private double[] thrustFirst;
     private double[] thrustSecond;
     private static final int CONE = 16;
@@ -335,7 +337,7 @@ final class ExactChainSolver {
                 trialRest = w;
                 proof = hold(proof, share);
             }
-            if (upper <= 0.0 || lower > SURE && lower >= GOOD * upper || upper - lower <= CLOSE) break;
+            if (now <= 0.0 && (now <= -deep || now - lower <= -NEARLY * now) || lower > SURE && lower >= GOOD * upper || (deep == 0.0 || now <= 0.0 || upper > 0.0) && upper - lower <= CLOSE) break;
             weigh();
             scaling();
             factor();
