@@ -489,6 +489,7 @@ final class ExactLearn {
     private static final int PULL = 4;
     private static final int MOVING = 5;
     private static final int STRENGTH = 6;
+    static final String[] KINDS = {" half ", " sign ", " rest ", " slide ", " pull ", " moving ", " push "};
     private final List<Split> levels = new ArrayList<Split>();
     private BitSet blame = new BitSet();
     private static final boolean REFINE = !"false".equals(System.getProperty("pkc.learn.refine"));
@@ -510,6 +511,7 @@ final class ExactLearn {
     private double miss;
     final double[] misses;
     final long[] shots;
+    final long[] blames;
     private double spare = FAR;
     private int leapTo = -1;
     private int left = Integer.MAX_VALUE;
@@ -583,6 +585,7 @@ final class ExactLearn {
         angle = new double[problem.horizon + 1];
         misses = new double[problem.horizon + 1];
         shots = new long[problem.horizon + 1];
+        blames = new long[7 * problem.horizon + 7];
         Arrays.fill(misses, FAR);
         half = new double[problem.horizon + 1];
         plain();
@@ -1534,6 +1537,10 @@ final class ExactLearn {
             int end = solve(length) ? DEAD : FREE;
             if (end == DEAD) {
                 blame = needed(length);
+                if (!replays) for (int k = blame.nextSetBit(0); k >= 0; k = blame.nextSetBit(k + 1)) {
+                    Split b = levels.get(k);
+                    blames[7 * (b.kind == HALVES ? b.index : b.index / 2) + b.kind]++;
+                }
                 own.parts.add(leaf(length));
             } else {
                 end = choose(length, own);

@@ -81,6 +81,16 @@ final class ExactLandDecide implements ExactRun.Decide {
             if (visits[t] > 0 || shots > 0) line.append(String.format(Locale.ROOT, " %d:%d%s", t, visits[t], shots > 0 ? "/" + shots + "/" + String.format(Locale.ROOT, "%.4f", miss) : ""));
         }
         tell(line.toString());
+        line = new StringBuilder("HUNT choices blamed, tick kind times");
+        final long[] blames = new long[7 * problem.horizon + 7];
+        List<Integer> order = new ArrayList<Integer>();
+        for (int i = 0; i < blames.length; i++) {
+            for (ExactLearn walk : walks) blames[i] += walk.blames[i];
+            if (blames[i] > 0) order.add(i);
+        }
+        order.sort((a, b) -> Long.compare(blames[b], blames[a]));
+        for (int i : order.subList(0, Math.min(30, order.size()))) line.append(' ').append(i / 7).append(ExactLearn.KINDS[i % 7]).append(blames[i]);
+        tell(line.toString());
         tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (sure ? "" : " unsure"));
         if (!found.isEmpty()) return FOUND;
         return sure && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
