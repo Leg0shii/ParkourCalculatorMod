@@ -82,4 +82,19 @@ public class RouteTrendTest {
         trend.start(new int[5], new float[5]);
         assertNull(trend.smooth(10_000_000L, 1));
     }
+
+    @Test
+    public void driftingOnALadderIsNoDirectionToLookInto() {
+        double[][] climb = {new double[13], new double[13]};
+        for (int t = 1; t <= 12; t++) {
+            climb[1][t] = climb[1][t - 1] + (t <= 6 ? 0.2 : -0.05);
+        }
+        double[] held = new double[12];
+        double[] turned = new double[12];
+        for (int t = 6; t < 12; t++) {
+            turned[t] = 25.0 * (t - 5);
+        }
+        assertTrue(RouteTrend.score(0.0, held, climb) < RouteTrend.score(0.0, turned, climb));
+        assertEquals(0.0, RouteTrend.score(0.0, held, climb), 1.0e-9);
+    }
 }

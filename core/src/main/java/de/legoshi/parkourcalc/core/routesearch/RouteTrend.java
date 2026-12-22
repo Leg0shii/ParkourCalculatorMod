@@ -24,6 +24,7 @@ public final class RouteTrend {
 
     static final double FLICK = 60.0;
 
+    static final double DRIFT = Double.parseDouble(System.getProperty("pkc.route.drift", "0.1"));
     private static final double JERK_PER_POINT = 90.0;
     private static final double FLICK_PER_POINT = 3.0;
     private static final Weights ENERGY = new Weights(Norm.L2, 0.0, 1.0, 1.0, 0.0);
@@ -248,9 +249,19 @@ public final class RouteTrend {
         return out + WatchScore.W_WOBBLE * Math.max(0, EvenTurn.stutters(seen) - watch.wobbles);
     }
 
-    private static ForwardPath path(double[][] place) {
+    static ForwardPath path(double[][] place) {
         double[] none = new double[place[0].length];
-        return new ForwardPath(place[0], none, place[1], none, none, none);
+        double[][] walked = new double[2][place[0].length];
+        walked[0][0] = place[0][0];
+        walked[1][0] = place[1][0];
+        for (int t = 1; t < place[0].length; t++) {
+            double x = place[0][t] - place[0][t - 1];
+            double z = place[1][t] - place[1][t - 1];
+            boolean goes = Math.hypot(x, z) >= DRIFT;
+            walked[0][t] = walked[0][t - 1] + (goes ? x : 0.0);
+            walked[1][t] = walked[1][t - 1] + (goes ? z : 0.0);
+        }
+        return new ForwardPath(walked[0], none, walked[1], none, none, none);
     }
 
     private static double psi(double v, Norm norm) {
