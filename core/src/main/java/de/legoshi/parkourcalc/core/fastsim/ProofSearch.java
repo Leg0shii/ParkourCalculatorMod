@@ -347,6 +347,13 @@ final class ProofSearch {
         return false;
     }
 
+    private boolean sunk(ProofNode node, double low, double high, int left) {
+        node.low = low;
+        node.high = high;
+        for (ExactLookAhead a : ahead) if (a.swims() && a.dead(node, left)) return true;
+        return false;
+    }
+
     private ProofSet framed(ProofSet set) {
         boolean in = -set.support(-1, 0, 0) >= frame[0] && set.support(1, 0, 0) <= frame[3] && -set.support(0, -1, 0) >= frame[2] && set.support(0, 1, 0) <= frame[5];
         if (in) return set;
@@ -627,6 +634,11 @@ final class ProofSearch {
             int left = horizon - node.tick;
             ProofNode cut = null;
             boolean wet = false;
+            if (liquids != null && slow == fast && sunk(node, from, to, left) && !liquids.beside(node.set, from, to, slow, fast, left)) {
+                made.pruned++;
+                made.ahead++;
+                return;
+            }
             boolean ahead = map == null || (once(node) ? map.near(node.set, from, to, slow, fast, node.ground, left) : map.alive(node.set, from, to, slow, fast, node.ground, left));
             if (ahead) {
                 wet = liquids != null && !(left > EARLY && (trail != null || node.set instanceof ProofBox)) && liquids.possible(node, from, to, slow, fast, left);
