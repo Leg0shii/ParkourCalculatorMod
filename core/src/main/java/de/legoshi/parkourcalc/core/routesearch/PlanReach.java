@@ -2,12 +2,15 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 final class PlanReach {
 
@@ -129,6 +132,10 @@ final class PlanReach {
     }
 
     interface Landings {
+        default boolean bindsTouchToLeave() {
+            return false;
+        }
+
         default boolean expects(Climb climb) {
             return true;
         }
@@ -196,6 +203,7 @@ final class PlanReach {
     private final long[] scratch;
     private final Map<PlanHangs, Map<Integer, List<List<Hold>>>> holds = new IdentityHashMap<PlanHangs, Map<Integer, List<List<Hold>>>>();
     private final PlanQuickGrow grow;
+    private final Map<List<Object>, BitSet> hung = new HashMap<List<Object>, BitSet>();
     private final Map<Long, PlanCells> climbed = new HashMap<Long, PlanCells>();
     private long touched;
 
@@ -580,7 +588,7 @@ final class PlanReach {
 
     private PlanCells grab(Leg leg, PlanCells cells, int t, double y, double vy, int limit) {
         PlanCells left = cells;
-        for (int i = 0; i < map.ladders.length && leg.climb == null; i++) {
+        for (int i = 0; i < map.ladders.length && (leg.climb == null || map.ladders[leg.climb.ladder].wet()); i++) {
             if (map.ladders[i].wet() || !map.ladders[i].spans(y)) {
                 continue;
             }
@@ -629,21 +637,36 @@ final class PlanReach {
             wanted.add(ways);
             last = ways.isEmpty() ? last : n;
         }
+        boolean bound = landings.bindsTouchToLeave();
+        BitSet at = linked ? null : told(leg.climb != null, ladder, hangs, bound ? leg.leave : -1, tick, bound ? leg.from : PlanMap.NONE);
+        BitSet by = linked || bound ? at : told(leg.climb != null, ladder, hangs, tick - leg.leave, PlanMap.NONE, leg.from);
+        while (at != null && last > 0 && (at.get(last) && by.get(last) || wanted.get(last - 1).isEmpty())) {
+            last--;
+        }
         PlanCells cells = from;
         Map<Integer, Swing> swings = new HashMap<Integer, Swing>();
         swings.put(1, new Swing(hangs.height, hangs.motion, from, from));
         for (int n = 1; n <= last && cells != null; n++) {
             cells = hovered(cells, height, hangs.lowest(n) + WindowScene.BODY);
-            PlanCells touching = wanted.get(n - 1).isEmpty() ? null : within(cells, map.strips[ladder]);
+            PlanCells touching = wanted.get(n - 1).isEmpty() || at != null && at.get(n) && by.get(n) ? null : within(cells, map.strips[ladder]);
+            boolean ends = touching != null && at != null;
             for (PlanHangs.Way way : touching == null ? Collections.<PlanHangs.Way>emptyList() : wanted.get(n - 1)) {
                 PlanCells caught = linked ? within(swung(swings, ladder, way.presses, n).after, map.strips[ladder]) : touching.copy();
                 if (caught != null) {
                     caught.height = way.height;
-                    climb(leg, new Climb(ladder, tick, way.presses, tick + n, rounded(way.height), NEVER), caught, tick + n, way.height, limit);
+                    ends &= !climb(leg, new Climb(ladder, tick, way.presses, tick + n, rounded(way.height), NEVER), caught, tick + n, way.height, limit);
                 }
+            }
+            if (ends) {
+                at.set(n);
+                by.set(n);
             }
             cells = within(cells, map.columns[ladder]);
         }
+    }
+
+    private BitSet told(boolean climbs, int ladder, PlanHangs hangs, int flown, int tick, int from) {
+        return hung.computeIfAbsent(Arrays.<Object>asList(climbs, ladder, hangs, flown, tick, from), k -> new BitSet());
     }
 
     private static final class Hold {
@@ -660,7 +683,11 @@ final class PlanReach {
         List<List<Hold>> known = holds.computeIfAbsent(hangs, k -> new HashMap<Integer, List<List<Hold>>>()).computeIfAbsent(ladder, k -> new ArrayList<List<Hold>>());
         while (known.size() <= ticks) {
             List<Hold> out = new ArrayList<Hold>();
+            Set<Integer> heights = new HashSet<Integer>();
             for (PlanHangs.Way way : hangs.ways(known.size())) {
+                if (!linked && !heights.add(rounded(way.height))) {
+                    continue;
+                }
                 long[] later = map.ladders[ladder].spans(way.height) ? landings.later(ladder, rounded(way.height)) : PlanTicks.none();
                 if (later == null || PlanTicks.first(later) >= 0) {
                     out.add(new Hold(way, later));
@@ -848,9 +875,9 @@ final class PlanReach {
         return open == null ? null : travelled(open, distance, distance * PlanPool.DRAG, nextY, nextY, nextY + WindowScene.BODY);
     }
 
-    private void climb(Leg leg, Climb held, PlanCells from, int tick, double height, int limit) {
+    private boolean climb(Leg leg, Climb held, PlanCells from, int tick, double height, int limit) {
         if (!landings.touch(leg, held, from) || known(held.ladder, 2, tick, height, from)) {
-            return;
+            return false;
         }
         PlanLadder ladder = map.ladders[held.ladder];
         if (ladder.wet()) {
@@ -859,9 +886,10 @@ final class PlanReach {
             if (inside != null) {
                 surge(leg, ladder.pool, held, inside, tick, height, limit);
             }
-            return;
+            return true;
         }
         rise(leg, held, held.ladder, from, tick, height, limit);
+        return true;
     }
 
     private void rise(Leg leg, Climb held, int face, PlanCells from, int tick, double height, int limit) {
