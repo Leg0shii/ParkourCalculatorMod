@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 public final class ContactSwap {
 
@@ -27,6 +28,9 @@ public final class ContactSwap {
         public int threads = 1;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
+        public Consumer<ContactSwap> routes;
+        public int lines = 3;
+        public BooleanSupplier stay;
     }
 
     public static final class Result {
@@ -49,8 +53,10 @@ public final class ContactSwap {
     private final StringBuilder note = new StringBuilder();
     private final AtomicLong work = new AtomicLong();
     private final AtomicLong sims = new AtomicLong();
-    private Map<List<Object>, Hunt> hunts = new LinkedHashMap<List<Object>, Hunt>();
+    private final List<Line> lines = new ArrayList<Line>();
     private Route best;
+    private long gainedAt;
+    private volatile boolean resting;
     private int busy;
     private Throwable failure;
 
@@ -82,7 +88,7 @@ public final class ContactSwap {
     public Result improve(int[] keys, float[] yaws) {
         best = play(keys, yaws);
         if (best != null) {
-            plan();
+            lines.add(new Line(best));
             List<Thread> crew = new ArrayList<Thread>();
             for (int i = 1; i < config.threads; i++) {
                 Thread t = new Thread(this::work, "pkc-route-swap-" + i);
@@ -96,8 +102,10 @@ public final class ContactSwap {
         if (failure != null) {
             throw new IllegalStateException("contact swap failed", failure);
         }
-        for (Hunt h : hunts.values()) {
-            h.describe();
+        for (Line line : lines) {
+            for (Hunt h : line.hunts.values()) {
+                h.describe();
+            }
         }
         Result result = new Result();
         result.keys = best == null ? keys : best.keys;
@@ -108,8 +116,60 @@ public final class ContactSwap {
         return result;
     }
 
+    public synchronized boolean add(int[] keys, float[] yaws) {
+        Route route = play(keys, yaws);
+        if (route == null) {
+            return false;
+        }
+        for (Line line : lines) {
+            if (Arrays.equals(line.route.keys, route.keys) && Arrays.equals(line.route.yaws, route.yaws)) {
+                return false;
+            }
+        }
+        Line fresh = new Line(route);
+        for (Line line : new ArrayList<Line>(lines)) {
+            if (line.hunts.isEmpty()) {
+                lines.remove(line);
+            }
+        }
+        lines.add(fresh);
+        gainedAt = work.get();
+        resting = false;
+        if (route.ticks() < best.ticks()) {
+            best = route;
+        }
+        while (lines.size() > config.lines) {
+            drop();
+        }
+        notifyAll();
+        return true;
+    }
+
+    private void drop() {
+        Line longest = null;
+        for (int i = 1; i < lines.size() - 1; i++) {
+            Line line = lines.get(i);
+            if (longest == null || line.route.ticks() >= longest.route.ticks()) {
+                longest = line;
+            }
+        }
+        lines.remove(longest == null ? lines.get(0) : longest);
+    }
+
+    public boolean resting() {
+        return resting;
+    }
+
+    public long worked() {
+        return work.get();
+    }
+
+    public long simmed() {
+        return sims.get();
+    }
+
     private boolean spent() {
-        return work.get() >= config.maxWork || config.cancelled.getAsBoolean();
+        return work.get() - (config.stay == null ? 0L : gainedAt) >= config.maxWork;
     }
 
     private void work() {
@@ -126,23 +186,32 @@ public final class ContactSwap {
     }
 
     private synchronized Hunt take() {
-        while (failure == null && !spent()) {
+        while (failure == null && !config.cancelled.getAsBoolean()) {
+            if (config.routes != null) {
+                config.routes.accept(this);
+            }
             Hunt next = null;
-            for (Hunt h : hunts.values()) {
-                if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
-                    next = h;
+            for (Line line : spent() ? new ArrayList<Line>() : lines) {
+                for (Hunt h : line.hunts.values()) {
+                    if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
+                        next = h;
+                    }
                 }
             }
             if (next != null) {
+                resting = false;
                 next.busy = true;
                 busy++;
                 return next;
             }
             if (busy == 0) {
-                return null;
+                resting = true;
+                if (config.stay == null || !config.stay.getAsBoolean()) {
+                    return null;
+                }
             }
             try {
-                wait(100L);
+                wait(20L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return null;
@@ -156,14 +225,18 @@ public final class ContactSwap {
         h.busy = false;
         if (problem != null) {
             failure = problem;
-        } else if (hit != null && hit.found && hunts.get(h.name) == h) {
+        } else if (hit != null && hit.found && lines.contains(h.line) && h.line.hunts.get(h.name) == h) {
             Route shorter = joined(h, hit);
-            if (shorter != null && shorter.ticks() < best.ticks()) {
-                best = shorter;
-                note(String.format(Locale.ROOT, "%n -> %d at %.1fM work by %s", best.ticks(), work.get() / 1.0e6, h));
-                plan();
-                if (config.onRoute != null) {
-                    config.onRoute.accept(best.keys.clone(), best.yaws.clone());
+            if (shorter != null && shorter.ticks() < h.line.route.ticks()) {
+                h.line.route = shorter;
+                note(String.format(Locale.ROOT, "%n -> %d at %.1fM work by %s", shorter.ticks(), work.get() / 1.0e6, h));
+                h.line.plan();
+                gainedAt = work.get();
+                if (shorter.ticks() < best.ticks()) {
+                    best = shorter;
+                    if (config.onRoute != null) {
+                        config.onRoute.accept(best.keys.clone(), best.yaws.clone());
+                    }
                 }
             }
         }
@@ -173,8 +246,8 @@ public final class ContactSwap {
     private Route joined(Hunt h, PlanSearch.Result hit) {
         int joint = h.from + hit.keys.length;
         int tail = h.tail == null ? 0 : h.tail.landedKeys.length;
-        int[] keys = Arrays.copyOf(best.keys, joint + tail);
-        float[] yaws = Arrays.copyOf(best.yaws, joint + tail);
+        int[] keys = Arrays.copyOf(h.line.route.keys, joint + tail);
+        float[] yaws = Arrays.copyOf(h.line.route.yaws, joint + tail);
         System.arraycopy(hit.keys, 0, keys, h.from, hit.keys.length);
         System.arraycopy(hit.yaws, 0, yaws, h.from, hit.yaws.length);
         if (tail > 0) {
@@ -200,59 +273,78 @@ public final class ContactSwap {
         }
     }
 
-    private void plan() {
-        Map<List<Object>, Hunt> next = new LinkedHashMap<List<Object>, Hunt>();
-        List<Integer> joints = joints();
-        for (int hops = 2; hops < joints.size(); hops++) {
-            for (int i = 0; i + hops < joints.size(); i++) {
-                int from = joints.get(i);
-                int to = joints.get(i + hops);
-                boolean whole = to == best.ticks();
-                if (to - from >= SHORTEST && to - from <= config.longest && (whole || best.states[to].onGround)) {
-                    boolean climbs = false;
-                    for (int t = from; t <= to; t++) {
-                        climbs |= WindowScene.holds(best.states[t]);
+    private final class Line {
+        Route route;
+        Map<List<Object>, Hunt> hunts = new LinkedHashMap<List<Object>, Hunt>();
+
+        Line(Route route) {
+            this.route = route;
+            plan();
+        }
+
+        private void plan() {
+            Map<List<Object>, Hunt> next = new LinkedHashMap<List<Object>, Hunt>();
+            List<Integer> joints = joints();
+            for (int hops = 2; hops < joints.size(); hops++) {
+                for (int i = 0; i + hops < joints.size(); i++) {
+                    int from = joints.get(i);
+                    int to = joints.get(i + hops);
+                    boolean whole = to == route.ticks();
+                    if (to - from >= SHORTEST && to - from <= config.longest && (whole || route.states[to].onGround)) {
+                        boolean climbs = false;
+                        for (int t = from; t <= to; t++) {
+                            climbs |= WindowScene.holds(route.states[t]);
+                        }
+                        add(next, from, to, climbs);
                     }
-                    add(next, from, to, climbs);
                 }
             }
-        }
-        for (Hunt h : hunts.values()) {
-            if (next.get(h.name) != h) {
-                h.describe();
+            for (Hunt h : hunts.values()) {
+                if (next.get(h.name) != h) {
+                    h.describe();
+                }
             }
+            hunts = next;
         }
-        hunts = next;
-    }
 
-    private void add(Map<List<Object>, Hunt> next, int from, int to, boolean climbs) {
-        FastPlayer a = best.states[from];
-        FastPlayer b = best.states[to];
-        List<Object> name = Arrays.<Object>asList(from, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, a.yaw,
-                b.posX, b.posY, b.posZ, b.motionX, b.motionZ, b.yaw);
-        Hunt known = hunts.get(name);
-        Hunt hunt = known == null ? new Hunt(name, from, to, climbs) : known;
-        hunt.shorterThan(to);
-        next.put(name, hunt);
-    }
-
-    private List<Integer> joints() {
-        List<Integer> joints = new ArrayList<Integer>();
-        joints.add(0);
-        for (int t = 1; t < best.ticks(); t++) {
-            FastPlayer a = best.states[t - 1];
-            FastPlayer b = best.states[t];
-            boolean lands = b.onGround && !a.onGround && !b.inWater && (b.medium & ~Movement189.MEDIUM_LADDER) == 0;
-            boolean grabs = !b.onGround && WindowScene.holds(b) && !WindowScene.holds(a);
-            if ((lands || grabs) && t > FIRST_JOINT) {
-                joints.add(t);
+        private void add(Map<List<Object>, Hunt> next, int from, int to, boolean climbs) {
+            FastPlayer a = route.states[from];
+            FastPlayer b = route.states[to];
+            List<Object> name = Arrays.<Object>asList(from, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, a.yaw,
+                    b.posX, b.posY, b.posZ, b.motionX, b.motionZ, b.yaw);
+            Hunt known = hunts.get(name);
+            for (Line line : known == null ? lines : new ArrayList<Line>()) {
+                Hunt other = line.hunts.get(name);
+                if (known == null && other != null && !other.busy && to <= other.to) {
+                    known = other;
+                    line.hunts.remove(name);
+                    known.line = this;
+                }
             }
+            Hunt hunt = known == null ? new Hunt(this, name, from, to, climbs) : known;
+            hunt.shorterThan(to);
+            next.put(name, hunt);
         }
-        joints.add(best.ticks());
-        return joints;
+
+        private List<Integer> joints() {
+            List<Integer> joints = new ArrayList<Integer>();
+            joints.add(0);
+            for (int t = 1; t < route.ticks(); t++) {
+                FastPlayer a = route.states[t - 1];
+                FastPlayer b = route.states[t];
+                boolean lands = b.onGround && !a.onGround && !b.inWater && (b.medium & ~Movement189.MEDIUM_LADDER) == 0;
+                boolean grabs = !b.onGround && WindowScene.holds(b) && !WindowScene.holds(a);
+                if ((lands || grabs) && t > FIRST_JOINT) {
+                    joints.add(t);
+                }
+            }
+            joints.add(route.ticks());
+            return joints;
+        }
     }
 
     private final class Hunt {
+        Line line;
         final List<Object> name;
         final int from;
         final boolean climbs;
@@ -264,7 +356,8 @@ public final class ContactSwap {
         boolean busy;
         boolean done;
 
-        Hunt(List<Object> name, int from, int to, boolean climbs) {
+        Hunt(Line line, List<Object> name, int from, int to, boolean climbs) {
+            this.line = line;
             this.name = name;
             this.from = from;
             this.to = to;
@@ -278,7 +371,7 @@ public final class ContactSwap {
 
         void shorterThan(int tick) {
             to = tick;
-            route = best;
+            route = line.route;
             if (search != null) {
                 search.shorterThan(to - from);
             }

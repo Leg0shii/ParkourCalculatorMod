@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -17,6 +18,7 @@ final class WindowRows {
     private static final int CAPACITY = 4000;
     private static final int OBSTACLES = 400;
     private static final int CANDIDATES = 300;
+    private static final int AROUNDS = 4096;
     private static final double REACH = 1.5;
     private static final double RELEVANT = 1.0;
     private static final double FAR = 1.0e9;
@@ -28,6 +30,8 @@ final class WindowRows {
     private static final double AIR_DRAG = 0.91;
     private static final double GATE_SPEED = 0.00525;
     static final double REST_SPEED = 0.0049;
+    private static final boolean LOST_JUMPS = !"false".equals(System.getProperty("pkc.plan.lostJumps"));
+    private static final double LEAP = 0.42F;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
     private static final double EDGE_STEP = 0.52;
@@ -78,12 +82,21 @@ final class WindowRows {
     private final WindowScene scene;
     private final WindowRollout rollout;
     private final Target target;
-    private final double[] obstacles = new double[4 * OBSTACLES];
-    private final boolean[] atFeet = new boolean[OBSTACLES];
+    private final double[] ownObstacles = new double[4 * OBSTACLES];
+    private final boolean[] ownAtFeet = new boolean[OBSTACLES];
+    private double[] obstacles = ownObstacles;
+    private boolean[] atFeet = ownAtFeet;
     private int obstacleCount;
     private final Nearby[] nearby = new Nearby[WindowRollout.MAX_TICKS + 1];
     private final double[] xs = new double[2 * OBSTACLES + CANDIDATES + 8];
     private final double[] zs = new double[2 * OBSTACLES + CANDIDATES + 8];
+    private int countX;
+    private int countZ;
+    private final double[] beside = new double[2 * OBSTACLES];
+    private final double[] box = new double[4];
+    private final Around[] arounds = new Around[AROUNDS];
+    private long seen;
+    private Nearby gathered;
     private List<double[]> footing;
     private double sunk;
     private double nearX;
@@ -195,7 +208,8 @@ final class WindowRows {
         int climb = end ? WindowRollout.NONE : rollout.climbsTo[t];
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing) {
+        boolean lost = !end && !stepped && losesJump(t - 1);
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -257,26 +271,38 @@ final class WindowRows {
             region = plan.contact(rollout.standsOn[t - 1]).bounces;
         }
         FastPlayer p = rollout.states[t];
+        obstacles = ownObstacles;
+        atFeet = ownAtFeet;
         obstacleCount = 0;
         sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
         boolean shut = !end && region != null && p.collidedHorizontally && !inside(region, p.posX, p.posZ, 0.0);
         if ((!rollout.realWalls || stepped || shut) && !climbing || climbing && stands) {
             gatherObstacles(p, t, end);
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
+                own();
                 obstacle(flown.ladder.cell, false);
             }
         }
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
-        boolean behindWalls = support != null && !end && !stepped && (climbing || rollout.realWalls) && besideWalls(support, region, regionInset, p, t);
+        boolean behindWalls = !end && !stepped && (support != null && (climbing || rollout.realWalls) || lost && rollout.realWalls) && besideWalls(support, region, regionInset, p, t);
         if (!behindWalls && !allowed(support, region, regionInset, nearX, nearZ) && !alongSide(support, region, regionInset, p, end)
                 && !nearest(support, region, regionInset, p.posX, p.posZ)) {
             add(t, 1, 0, UNREACHABLE);
             return;
         }
+        if (lost && obstacleCount == 0) {
+            gatherObstacles(p, t, false);
+            if (rollout.realWalls) {
+                keepAbove();
+            }
+        }
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
-        obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
+        if (sides.passed != null) {
+            own();
+            obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
+        }
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
     }
 
@@ -360,12 +386,32 @@ final class WindowRows {
         }
     }
 
+    private boolean losesJump(int t) {
+        FastPlayer p = rollout.states[t];
+        FastPlayer next = rollout.states[t + 1];
+        return LOST_JUMPS && p.onGround && !next.onGround && next.collidedVertically && next.posY == p.posY && (rollout.keys[t] & FastMovement.JUMP) != 0;
+    }
+
+    private void keepAbove() {
+        int kept = 0;
+        for (int i = 0; i < obstacleCount; i++) {
+            if (!atFeet[i]) {
+                System.arraycopy(obstacles, 4 * i, obstacles, 4 * kept, 4);
+                atFeet[kept++] = true;
+            }
+        }
+        obstacleCount = kept;
+    }
+
     private void gatherObstacles(FastPlayer p, int t, boolean end) {
         double low = p.posY;
         double high = p.posY;
         if (!end && rollout.stepsTo[t] < 0) {
             low = Math.min(low, rollout.states[t + 1].posY);
             high = Math.max(high, rollout.states[t + 1].posY);
+            if (losesJump(t - 1)) {
+                high = Math.max(high, rollout.states[t - 1].posY + LEAP);
+            }
         }
         high += WindowScene.BODY - 1.0e-6;
         low = Math.min(low, sunk) + 1.0e-7;
@@ -379,25 +425,29 @@ final class WindowRows {
             known = new Nearby();
             nearby[t] = known;
         }
+        gathered = known;
         if (known.world == world && known.low == low && known.high == high && known.feet == p.posY && known.west == west && known.east == east
                 && known.north == north && known.south == south) {
             obstacleCount = known.count;
-            System.arraycopy(known.rects, 0, obstacles, 0, 4 * known.count);
-            System.arraycopy(known.atFeet, 0, atFeet, 0, known.count);
+            obstacles = known.rects;
+            atFeet = known.atFeet;
             return;
         }
-        for (int y = WindowScene.floor(low) - 1; y <= WindowScene.floor(high); y++) {
-            for (int x = west; x <= east; x++) {
-                for (int z = north; z <= south; z++) {
-                    BlockKind kind = world.at(x, y, z);
-                    for (int q = 0; q < kind.boxCount; q++) {
-                        double bottom = y + kind.boxes[q * 6 + 1];
-                        double top = y + kind.boxes[q * 6 + 4];
-                        if (bottom < high && top > low) {
-                            obstacle(WindowScene.grown(kind.boxes, q * 6, x, z),
-                                    bottom < p.posY + WindowScene.BODY - 1.0e-6 && top > p.posY + 1.0e-7);
-                        }
-                    }
+        Around around = around(world, west, east, north, south, WindowScene.floor(low) - 1, WindowScene.floor(high));
+        seen++;
+        for (int k = 0; k < around.count; k++) {
+            double bottom = around.bottom[k];
+            double top = around.top[k];
+            if (bottom < high && top > low) {
+                boolean now = bottom < p.posY + WindowScene.BODY - 1.0e-6 && top > p.posY + 1.0e-7;
+                int same = around.same[k];
+                if (around.seen[same] == seen) {
+                    atFeet[around.slot[same]] |= now;
+                } else if (obstacleCount < OBSTACLES) {
+                    around.seen[same] = seen;
+                    around.slot[same] = obstacleCount;
+                    System.arraycopy(around.rects, 4 * k, obstacles, 4 * obstacleCount, 4);
+                    atFeet[obstacleCount++] = now;
                 }
             }
         }
@@ -412,9 +462,96 @@ final class WindowRows {
         known.count = obstacleCount;
         known.rects = Arrays.copyOf(obstacles, 4 * obstacleCount);
         known.atFeet = Arrays.copyOf(atFeet, obstacleCount);
+        known.sideX = null;
+        obstacles = known.rects;
+        atFeet = known.atFeet;
+    }
+
+    private Around around(FastWorld world, int west, int east, int north, int south, int from, int to) {
+        int hash = (((west * 31 + north) * 31 + from) * 31 + east - west) * 31 + (south - north) * 7 + to - from;
+        int at = (hash ^ hash >>> 11) & AROUNDS - 1;
+        Around known = arounds[at];
+        if (known == null || known.world != world || known.west != west || known.east != east || known.north != north || known.south != south || known.from != from || known.to != to) {
+            known = new Around(world, west, east, north, south, from, to);
+            arounds[at] = known;
+        }
+        return known;
+    }
+
+    private static final class Around {
+        final FastWorld world;
+        final int west;
+        final int east;
+        final int north;
+        final int south;
+        final int from;
+        final int to;
+        int count;
+        double[] rects = new double[64];
+        double[] bottom = new double[16];
+        double[] top = new double[16];
+        final int[] same;
+        final int[] slot;
+        final long[] seen;
+
+        Around(FastWorld world, int west, int east, int north, int south, int from, int to) {
+            this.world = world;
+            this.west = west;
+            this.east = east;
+            this.north = north;
+            this.south = south;
+            this.from = from;
+            this.to = to;
+            for (int y = from; y <= to; y++) {
+                for (int x = west; x <= east; x++) {
+                    for (int z = north; z <= south; z++) {
+                        BlockKind kind = world.at(x, y, z);
+                        for (int q = 0; q < kind.boxCount; q++) {
+                            add(WindowScene.grown(kind.boxes, q * 6, x, z), y + kind.boxes[q * 6 + 1], y + kind.boxes[q * 6 + 4]);
+                        }
+                    }
+                }
+            }
+            same = new int[count];
+            slot = new int[count];
+            seen = new long[count];
+            for (int k = 0; k < count; k++) {
+                while (!equal(same[k], k)) {
+                    same[k]++;
+                }
+            }
+        }
+
+        private void add(double[] rect, double low, double high) {
+            if (count == bottom.length) {
+                rects = Arrays.copyOf(rects, 8 * count);
+                bottom = Arrays.copyOf(bottom, 2 * count);
+                top = Arrays.copyOf(top, 2 * count);
+            }
+            System.arraycopy(rect, 0, rects, 4 * count, 4);
+            bottom[count] = low;
+            top[count++] = high;
+        }
+
+        private boolean equal(int a, int b) {
+            return rects[4 * a] == rects[4 * b] && rects[4 * a + 1] == rects[4 * b + 1] && rects[4 * a + 2] == rects[4 * b + 2]
+                    && rects[4 * a + 3] == rects[4 * b + 3];
+        }
+    }
+
+    private void own() {
+        if (obstacles != ownObstacles) {
+            System.arraycopy(obstacles, 0, ownObstacles, 0, 4 * obstacleCount);
+            System.arraycopy(atFeet, 0, ownAtFeet, 0, obstacleCount);
+            obstacles = ownObstacles;
+            atFeet = ownAtFeet;
+        }
     }
 
     private static final class Nearby {
+        double margin;
+        double[] sideX;
+        double[] sideZ;
         FastWorld world;
         double low;
         double high;
@@ -443,7 +580,8 @@ final class WindowRows {
     }
 
     private static boolean inside(List<double[]> rects, double x, double z, double inset) {
-        for (double[] r : rects) {
+        for (int i = 0; i < rects.size(); i++) {
+            double[] r = rects.get(i);
             if (x >= r[0] + inset && x <= r[1] - inset && z >= r[2] + inset && z <= r[3] - inset) {
                 return true;
             }
@@ -492,34 +630,99 @@ final class WindowRows {
     }
 
     private boolean nearest(List<double[]> support, List<double[]> region, double regionInset, double x, double z) {
-        int n = 0;
-        xs[n] = x;
-        zs[n++] = z;
-        for (int i = 0; i < obstacleCount; i++) {
-            xs[n] = obstacles[i * 4] - margin - HAIR;
-            zs[n++] = obstacles[i * 4 + 2] - margin - HAIR;
-            xs[n] = obstacles[i * 4 + 1] + margin + HAIR;
-            zs[n++] = obstacles[i * 4 + 3] + margin + HAIR;
-        }
-        n = edges(support, n);
-        n = edges(region, n);
+        xs[0] = x;
+        zs[0] = z;
+        countX = 1;
+        countZ = 1;
+        obstacleSides();
+        int n = edges(support, 1 + 2 * obstacleCount);
+        edges(region, n);
         double best = FAR;
-        for (int i = 0; i < n; i++) {
-            double dx = xs[i] - x;
-            if (dx * dx >= best) {
+        for (int i = 0; i < countX; i++) {
+            double atX = xs[i];
+            double dx = atX - x;
+            double alongX = dx * dx;
+            if (alongX >= best || support != null && !across(support, atX, margin + EDGE) || region != null && !across(region, atX, regionInset)) {
                 continue;
             }
-            for (int j = 0; j < n; j++) {
+            int walls = besideAt(atX);
+            for (int j = 0; j < countZ; j++) {
                 double dz = zs[j] - z;
-                double d = dx * dx + dz * dz;
-                if (d < best && allowed(support, region, regionInset, xs[i], zs[j])) {
+                double d = alongX + dz * dz;
+                if (d < best && open(walls, zs[j]) && (support == null || inside(support, atX, zs[j], margin + EDGE))
+                        && (region == null || inside(region, atX, zs[j], regionInset))) {
                     best = d;
-                    nearX = xs[i];
+                    nearX = atX;
                     nearZ = zs[j];
                 }
             }
         }
         return best < FAR;
+    }
+
+    private void obstacleSides() {
+        Nearby known = gathered != null && gathered.rects == obstacles && gathered.count == obstacleCount ? gathered : null;
+        if (known != null && known.sideX != null && known.margin == margin) {
+            System.arraycopy(known.sideX, 0, xs, 1, known.sideX.length);
+            System.arraycopy(known.sideZ, 0, zs, 1, known.sideZ.length);
+            countX = 1 + known.sideX.length;
+            countZ = 1 + known.sideZ.length;
+            return;
+        }
+        for (int i = 0; i < obstacleCount; i++) {
+            candidate(obstacles[i * 4] - margin - HAIR, obstacles[i * 4 + 2] - margin - HAIR);
+            candidate(obstacles[i * 4 + 1] + margin + HAIR, obstacles[i * 4 + 3] + margin + HAIR);
+        }
+        if (known != null) {
+            known.margin = margin;
+            known.sideX = Arrays.copyOfRange(xs, 1, countX);
+            known.sideZ = Arrays.copyOfRange(zs, 1, countZ);
+        }
+    }
+
+    private static boolean across(List<double[]> rects, double x, double inset) {
+        for (int i = 0; i < rects.size(); i++) {
+            double[] r = rects.get(i);
+            if (x >= r[0] + inset && x <= r[1] - inset) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int besideAt(double x) {
+        int n = 0;
+        for (int i = 0; i < obstacleCount; i++) {
+            if (x > obstacles[i * 4] - margin && x < obstacles[i * 4 + 1] + margin) {
+                beside[n++] = obstacles[i * 4 + 2] - margin;
+                beside[n++] = obstacles[i * 4 + 3] + margin;
+            }
+        }
+        return n;
+    }
+
+    private boolean open(int walls, double z) {
+        for (int k = 0; k < walls; k += 2) {
+            if (z > beside[k] && z < beside[k + 1]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void candidate(double x, double z) {
+        countX = fresh(xs, countX, x);
+        countZ = fresh(zs, countZ, z);
+    }
+
+    private static int fresh(double[] known, int n, double at) {
+        for (int i = 1; i < n; i++) {
+            if (known[i] == at) {
+                return n;
+            }
+        }
+        known[n] = at;
+        return n + 1;
     }
 
     private int edges(List<double[]> rects, int n) {
@@ -531,10 +734,9 @@ final class WindowRows {
             if (n > 2 * OBSTACLES + CANDIDATES) {
                 break;
             }
-            xs[n] = r[0] + inset;
-            zs[n++] = r[2] + inset;
-            xs[n] = r[1] - inset;
-            zs[n++] = r[3] - inset;
+            candidate(r[0] + inset, r[2] + inset);
+            candidate(r[1] - inset, r[3] - inset);
+            n += 2;
         }
         return n;
     }
@@ -569,7 +771,10 @@ final class WindowRows {
     }
 
     private void addBox(int t, FastPlayer p, List<double[]> support, List<double[]> region, double regionEdge, boolean stepped) {
-        double[] box = {-FAR, FAR, -FAR, FAR};
+        box[0] = -FAR;
+        box[1] = FAR;
+        box[2] = -FAR;
+        box[3] = FAR;
         narrow(box, support, EDGE);
         narrow(box, region, regionEdge);
         for (int i = 0; i < obstacleCount; i++) {
