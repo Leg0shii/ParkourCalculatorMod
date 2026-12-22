@@ -24,7 +24,8 @@ final class PlanCorners {
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "1.0"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "4.0"));
     private static final int FROM = Integer.getInteger("pkc.route.cornerFrom", 0);
-    private static final long WORK_PER_ROUND = 40L;
+    private static final long WORK_PER_ROUND = 15L;
+    private static final long SLOWER = 3L;
     private static final long BEFORE_TRIES = Long.getLong("pkc.route.cornerFirst", 6L);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.cornerPatience", "15"));
 
@@ -85,6 +86,7 @@ final class PlanCorners {
     private final WindowScene scene;
     private final WindowRows.Target target;
     private final FastPlayer origin;
+    private final boolean timed;
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final Map<List<Object>, Boolean> answers = new ConcurrentHashMap<List<Object>, Boolean>();
     private final Set<List<Object>> seen = new HashSet<List<Object>>();
@@ -96,11 +98,12 @@ final class PlanCorners {
     private int barren;
     private final AtomicLong nanos = new AtomicLong();
     private final AtomicLong works = new AtomicLong();
-    private final AtomicInteger gated = new AtomicInteger();
-    private final AtomicLong gateWork = new AtomicLong();
+    private final AtomicInteger asFirst = new AtomicInteger();
+    private final AtomicLong firstCost = new AtomicLong();
     private int firstOpen;
 
-    PlanCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin) {
+    PlanCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, boolean timed) {
+        this.timed = timed;
         this.scene = scene;
         this.target = target;
         this.origin = origin;
@@ -127,19 +130,24 @@ final class PlanCorners {
         if (known != null || !affords(others)) {
             return Boolean.TRUE.equals(known);
         }
-        long before = desk.work();
+        long workBefore = desk.work();
+        long began = System.nanoTime();
         boolean refused = desk.answer(new PlanCandidate(plan, draft, map), path);
-        gateWork.addAndGet(desk.work() - before);
-        gated.incrementAndGet();
+        firstCost.addAndGet(cost(desk.work() - workBefore, System.nanoTime() - began));
+        asFirst.incrementAndGet();
         return refused;
     }
 
     private boolean affords(long others) {
-        return gateWork.get() * BEFORE_TRIES < others;
+        return firstCost.get() * BEFORE_TRIES < others;
     }
 
-    synchronized void took(long cost) {
-        spent += cost;
+    synchronized void took(long work, long nanos) {
+        spent += cost(work, nanos);
+    }
+
+    private long cost(long work, long nanos) {
+        return timed ? nanos : SLOWER * work;
     }
 
     private synchronized void tell(boolean isOpen, boolean isLanded) {
@@ -152,6 +160,6 @@ final class PlanCorners {
 
     @Override
     public synchronized String toString() {
-        return String.format(Locale.ROOT, "corners: %d asked, %d open (first %d), %d landed, %d waiting, %.2f s, %.2fM work, %d first", answered, open, firstOpen, landed, asks.size(), 1.0e-9 * nanos.get(), 1.0e-6 * works.get(), gated.get());
+        return String.format(Locale.ROOT, "corners: %d asked, %d open (first %d), %d landed, %d waiting, %.2f s, %.2fM work, %d first", answered, open, firstOpen, landed, asks.size(), 1.0e-9 * nanos.get(), 1.0e-6 * works.get(), asFirst.get());
     }
 }

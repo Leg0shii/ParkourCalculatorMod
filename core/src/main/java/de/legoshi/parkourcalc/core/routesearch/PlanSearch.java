@@ -604,7 +604,7 @@ public final class PlanSearch {
         ways = new Ways(map, forward, false, this::abandoned);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
-        corners = PlanCorners.ON && config.ownOrders && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin) : null;
+        corners = PlanCorners.ON && config.ownOrders && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1) : null;
         least = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
         if (config.spare >= 0) {
             limit = Math.min(limit, firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
@@ -1072,11 +1072,9 @@ public final class PlanSearch {
 
     private synchronized void finished(Task task, long took, Throwable problem) {
         running--;
-        if (task.corner) {
-            corners.took(took);
-        } else if (task.level.root.ways.beside) {
+        if (!task.corner && task.level.root.ways.beside) {
             besideNanos += took;
-        } else if (!task.whole) {
+        } else if (!task.corner && !task.whole) {
             mainNanos += took;
             spent[task.level.lane] += took;
         }
@@ -1114,6 +1112,9 @@ public final class PlanSearch {
             long took = System.nanoTime() - began;
             nanos.addAndGet(task.stage.ordinal(), took);
             sims.addAndGet(solver.sims() + replay.ticks - simsBefore);
+            if (task.corner) {
+                corners.took(cost, took);
+            }
             finished(task, config.threads > 1 ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
         }
     }
