@@ -21,8 +21,8 @@ final class PlanCalmModel {
     static final int[] SETS = {W | R, W | A | R, W | D | R, A, D, S, S | A, S | D, 0};
     static final double[] SIDE = {0, -45, 45, -90, 90, 180, -135, 135, 0};
     static final int STILL = 8;
-    private static final double[] SIDE_SIN = new double[SIDE.length];
-    private static final double[] SIDE_COS = new double[SIDE.length];
+    static final double[] SIDE_SIN = new double[SIDE.length];
+    static final double[] SIDE_COS = new double[SIDE.length];
 
     static {
         for (int i = 0; i < SIDE.length; i++) {
@@ -33,12 +33,12 @@ final class PlanCalmModel {
 
     private static final double INPUT = 0.98F;
     private static final double SNEAK = 0.3;
-    private static final double BOOST = 0.2;
-    private static final double FAST = 1.3;
-    private static final double INERTIA = 0.005;
+    static final double BOOST = 0.2;
+    static final double FAST = 1.3;
+    static final double INERTIA = 0.005;
     private static final double AIR = 0.91F;
     private static final double GRIP = 0.16277136F;
-    private static final double RUNG_SPEED = 0.15F;
+    static final double RUNG_SPEED = 0.15F;
     private static final double SAME = 1.0e-7;
     private static final double SAFE = 3.0e-5;
     private static final double PUSH = 1.0e-4;
@@ -56,12 +56,12 @@ final class PlanCalmModel {
     private static final double DOUBT = 0.003;
     private static final double CLEAR = 2.0e-5;
 
-    private static final int PLACE = 0;
-    private static final int RAW = 1;
-    private static final int MOVE = 2;
-    private static final int REACH = 3;
+    static final int PLACE = 0;
+    static final int RAW = 1;
+    static final int MOVE = 2;
+    static final int REACH = 3;
 
-    private final FastPlayer[] trace;
+    final FastPlayer[] trace;
     private final int[] keys;
     private final float[] yaws;
     private final double[] goal;
@@ -71,19 +71,19 @@ final class PlanCalmModel {
     final int n;
     String gap = "";
     boolean sprintsAtStart;
-    private final boolean[] ground;
-    private final boolean[] jumps;
-    private final boolean[] sneaks;
+    final boolean[] ground;
+    final boolean[] jumps;
+    final boolean[] sneaks;
     private final boolean[] blocked;
-    private final double[] pace;
-    private final double[] drag;
-    private final int[][] hit;
-    private final double[][] wall;
-    private final double[][] bias;
-    private final boolean[] wet;
-    private final double[][] push;
-    private final double[][] kick;
-    private final boolean[] rung;
+    final double[] pace;
+    final double[] drag;
+    final int[][] hit;
+    final double[][] wall;
+    final double[][] bias;
+    final boolean[] wet;
+    final double[][] push;
+    final double[][] kick;
+    final boolean[] rung;
     private final boolean[] rungCounts;
     private final List<List<double[]>> bodies = new ArrayList<List<double[]>>();
     private final List<List<double[]>> sweeps = new ArrayList<List<double[]>>();
@@ -219,7 +219,7 @@ final class PlanCalmModel {
         }
     }
 
-    private boolean sprintsAfter(int t, int set) {
+    boolean sprintsAfter(int t, int set) {
         return (SETS[set] & W) != 0 && !sneaks[t] && !blocked[t];
     }
 
@@ -237,7 +237,7 @@ final class PlanCalmModel {
         }
     }
 
-    private static double length(int set, boolean sneaks) {
+    static double length(int set, boolean sneaks) {
         double one = INPUT * (sneaks ? SNEAK : 1.0);
         return SIDE[set] % 90.0 != 0.0 ? Math.min(1.0, one * Math.sqrt(2.0)) : one;
     }
@@ -320,7 +320,7 @@ final class PlanCalmModel {
         return false;
     }
 
-    private boolean[][] held;
+    boolean[][] held;
     private double[][] low;
     private double[][] high;
 
