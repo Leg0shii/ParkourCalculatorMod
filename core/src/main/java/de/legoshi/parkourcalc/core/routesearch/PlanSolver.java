@@ -15,7 +15,10 @@ final class PlanSolver {
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
     static final double SCREEN = 0.15;
+    private static final double AGAIN = 0.25;
+    private static final int STEER_FAR = 8;
     private static final double BEHIND = 0.14;
+    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.near", "0.03"));
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
@@ -27,6 +30,9 @@ final class PlanSolver {
     private static final double CHASE_TURN = 0.7;
     private static final double CHASE_GAIN = 0.95;
     private static final double STANDSTILL = 0.05;
+    private static final double BLOCKED = 1.0e-5;
+    private static final boolean LETS_GO_BESIDE = !"false".equals(System.getProperty("pkc.plan.letsGoBeside"));
+    private static final boolean STEERS_TURNS = !"false".equals(System.getProperty("pkc.plan.steersTurns"));
     private static final int FOLLOW_TURNS = 24;
     private static final int[] LOOKS = {6, 4, 5};
     private static final double FINISHED = 0.1;
@@ -60,6 +66,7 @@ final class PlanSolver {
     private final WindowRows rows;
     private final PlanEdgeTry edge;
     private final WindowDescent descent;
+    private final WindowTrail trail;
     private final WindowDescent.Replay replay;
     private final WindowThrift catches = new WindowThrift();
     private final WindowThrift landings = new WindowThrift();
@@ -87,6 +94,7 @@ final class PlanSolver {
         this.goalX = 0.5 * (goal[0] + goal[1]);
         this.goalZ = 0.5 * (goal[2] + goal[3]);
         this.descent = new WindowDescent(rollout, rows, replay, spent);
+        this.trail = new WindowTrail(rollout, descent.math, descent.chain);
         this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
     }
 
@@ -108,6 +116,7 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
+        rows.wallsAfterClimb = c.blocked;
         descent.hurried = false;
         Arrays.fill(rollout.eased, (byte) 0);
         descent.repeats = c::repeats;
@@ -129,6 +138,9 @@ final class PlanSolver {
             }
             if (c.miss > UNSURE) {
                 overParts(c);
+            }
+            if (c.start != null && c.miss >= SCREEN && c.miss < AGAIN) {
+                better(c, steeredFreely(c));
             }
             if (c.miss > UNSURE && c.miss < SCREEN) {
                 c.rough = c.grab == null;
@@ -205,6 +217,29 @@ final class PlanSolver {
         descent.play(c.plan, WindowSearch.CIRCLE);
         double[] headings = chase(c, along(c));
         return headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
+    }
+
+    private double[] steeredFreely(PlanCandidate c) {
+        double[] out = new double[WindowRollout.MAX_TICKS];
+        rollout.begin(c.plan);
+        for (int t = 0; t < c.ticks; t++) {
+            FastPlayer p = rollout.player();
+            int ahead = Math.min(STEER_FAR, c.ticks - t);
+            double drag = p.onGround ? GROUND_DRAG : PlanReach.DRAG;
+            double coast = 0.0;
+            for (int k = 0; k < ahead; k++) {
+                coast = 1.0 + drag * coast;
+            }
+            double[] at = c.trail[t + ahead];
+            double dx = at[0] - p.posX - coast * p.motionX;
+            double dz = at[1] - p.posZ - coast * p.motionZ;
+            out[t] = Math.toDegrees(Math.atan2(-dx, dz));
+            if (!rollout.step(c.plan, out[t])) {
+                return null;
+            }
+        }
+        Arrays.fill(out, c.ticks, out.length, out[c.ticks - 1]);
+        return descent.relaxQuickly(c.plan, out, null);
     }
 
     private void better(PlanCandidate c, double[] start) {
@@ -296,15 +331,24 @@ final class PlanSolver {
         }
     }
 
+    private static PlanLadder face(PlanCandidate c, int tick) {
+        return STEERS_TURNS && c.held.beside >= 0 && tick >= c.held.turn ? c.beside : c.ladder;
+    }
+
+    private static int holdsUntil(PlanCandidate c, int tick, int end) {
+        return STEERS_TURNS && c.held.beside >= 0 && tick < c.held.turn ? Math.min(c.held.turn, end) : end;
+    }
+
     private double[] steered(PlanCandidate c) {
         double[] out = new double[WindowRollout.MAX_TICKS];
-        boolean alongZ = c.ladder.normalX != 0;
-        double[] side = c.ladder.tangent();
         rollout.begin(c.plan);
         for (int t = 0; t < c.ticks; t++) {
             FastPlayer p = rollout.player();
             boolean holds = t < c.held.release;
-            int ahead = Math.min(STEER_AHEAD, (holds ? c.held.release : c.ticks) - t);
+            PlanLadder face = face(c, t);
+            boolean alongZ = face.normalX != 0;
+            double[] side = face.tangent();
+            int ahead = Math.min(STEER_AHEAD, (holds ? holdsUntil(c, t, c.held.release) : c.ticks) - t);
             double coast = 0.0;
             double gain = 0.0;
             for (int k = 0; k < ahead; k++) {
@@ -323,8 +367,8 @@ final class PlanSolver {
             if (holds) {
                 double part = Math.max(-MOST_ASIDE, Math.min(MOST_ASIDE, (alongZ ? dz : dx) / gain));
                 double press = Math.sqrt(1.0 - part * part);
-                dx = alongZ ? c.ladder.normalX * press : part;
-                dz = alongZ ? part : c.ladder.normalZ * press;
+                dx = alongZ ? face.normalX * press : part;
+                dz = alongZ ? part : face.normalZ * press;
             }
             out[t] = Math.toDegrees(Math.atan2(-dx, dz));
             if (!rollout.step(c.plan, out[t])) {
@@ -337,22 +381,23 @@ final class PlanSolver {
 
     private double[] looking(PlanCandidate c, double[][] trail, int look, int firstEnd) {
         double[] out = new double[WindowRollout.MAX_TICKS];
-        boolean alongZ = c.ladder.normalX != 0;
-        double[] side = c.ladder.tangent();
         rollout.begin(c.plan);
         for (int t = 0; t < c.ticks; t++) {
             FastPlayer p = rollout.player();
             boolean holds = t < c.held.release;
-            int ahead = Math.min(look, (holds ? firstEnd : c.ticks) - t);
+            PlanLadder face = face(c, t);
+            boolean alongZ = face.normalX != 0;
+            double[] side = face.tangent();
+            int ahead = Math.min(look, (holds ? holdsUntil(c, t, firstEnd) : c.ticks) - t);
             double coast = coast(p.onGround ? GROUND_DRAG : PlanReach.DRAG, ahead);
             double[] at = trail[t + ahead];
             double dx = at[0] - p.posX - coast * p.motionX;
             double dz = at[1] - p.posZ - coast * p.motionZ;
             if (holds) {
-                double part = beside(alongZ ? dz : dx, ahead, alongZ ? p.posZ : p.posX, alongZ ? p.motionZ : p.motionX, side, c.held.release - t);
+                double part = beside(alongZ ? dz : dx, ahead, alongZ ? p.posZ : p.posX, alongZ ? p.motionZ : p.motionX, side, holdsUntil(c, t, c.held.release) - t);
                 double press = Math.sqrt(1.0 - part * part);
-                dx = alongZ ? c.ladder.normalX * press : part;
-                dz = alongZ ? part : c.ladder.normalZ * press;
+                dx = alongZ ? face.normalX * press : part;
+                dz = alongZ ? part : face.normalZ * press;
             }
             out[t] = Math.toDegrees(Math.atan2(-dx, dz));
             if (!rollout.step(c.plan, out[t])) {
@@ -429,6 +474,7 @@ final class PlanSolver {
             c.paid.run();
             return true;
         }
+        c.blocked ^= LETS_GO_BESIDE && descent.worst < BLOCKED && c.held != null && c.grab == null && !c.ladder.wet();
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
         }
@@ -551,9 +597,9 @@ final class PlanSolver {
         if (start > 1) {
             WindowSearch.disturb(headings, 0, c.ticks, 0.8, START_NOISE, random);
         }
-        headings = OLD ? descent.relax(c.plan, headings, RELAX_ROUNDS) : descent.relaxRoughly(c.plan, headings);
+        headings = OLD || (c.grab != null || c.held != null) && c.miss < NEAR ? descent.relax(c.plan, headings, RELAX_ROUNDS) : descent.relaxRoughly(c.plan, headings);
         if (headings != null && descent.relaxedMiss <= SCREEN && (start % 2 != 0 || start == 4) && ease(random)) {
-            headings = OLD ? descent.relax(c.plan, headings, RELAX_ROUNDS) : descent.relaxRoughly(c.plan, headings);
+            headings = OLD || (c.grab != null || c.held != null) && c.miss < NEAR ? descent.relax(c.plan, headings, RELAX_ROUNDS) : descent.relaxRoughly(c.plan, headings);
         }
         return headings == null || descent.relaxedMiss > SCREEN ? null : headings;
     }
@@ -593,21 +639,14 @@ final class PlanSolver {
         }
         double damping = 1.0e-2;
         for (int round = 0; round < CHASE_ROUNDS; round++) {
-            rollout.linearise(rows.gates);
-            double[][] hessian = new double[n][n];
-            double[] right = new double[n];
-            normal(rollout.gainX, rollout.thrustZ, n, hessian);
-            normal(rollout.gainZ, rollout.thrustX, n, hessian);
+            rollout.chain(rows.gates, descent.chain);
             for (int t = 1; t <= n; t++) {
-                double ex = c.trail[t][0] - rollout.states[t].posX;
-                double ez = c.trail[t][1] - rollout.states[t].posZ;
-                for (int j = 0; j < t; j++) {
-                    right[j] += rollout.gainZ[t][j] * rollout.thrustX[j] * ez - rollout.gainX[t][j] * rollout.thrustZ[j] * ex;
-                }
+                trail.missX[t] = rollout.states[t].posX - c.trail[t][0];
+                trail.missZ[t] = rollout.states[t].posZ - c.trail[t][1];
             }
             boolean gained = false;
             for (int attempt = 0; attempt < CHASE_TRIES && !gained; attempt++) {
-                double[] step = descent.math.cholesky(hessian, right, damping);
+                double[] step = trail.step(n, damping);
                 double[] next = headings.clone();
                 for (int j = 0; j < n; j++) {
                     next[j] += Math.toDegrees(Math.max(-CHASE_TURN, Math.min(CHASE_TURN, step[j])));
@@ -627,26 +666,6 @@ final class PlanSolver {
             }
         }
         return headings;
-    }
-
-    private static void normal(double[][] gain, double[] thrust, int n, double[][] hessian) {
-        for (int j = 0; j < n; j++) {
-            double once = gain[j + 1][j];
-            if (once == 0.0) {
-                continue;
-            }
-            double sum = 0.0;
-            double squares = 0.0;
-            for (int t = j + 1; t <= n; t++) {
-                sum += gain[t][j];
-                squares += gain[t][j] * gain[t][j];
-            }
-            for (int i = 0; i < j; i++) {
-                double moves = (gain[j + 1][i] - gain[j][i]) / once;
-                hessian[j][i] += thrust[j] * thrust[i] * (gain[j][i] * sum + moves * squares);
-            }
-            hessian[j][j] += thrust[j] * thrust[j] * squares;
-        }
     }
 
     private double distance(PlanCandidate c, double[] headings) {

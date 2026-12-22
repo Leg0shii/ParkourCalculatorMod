@@ -310,6 +310,7 @@ public final class PlanSearch {
     private static final int MOST_VARIANT_RANK = 8;
     private static final int SPARE_CLIMB_RANK = 3;
     private static final double NEAR_CATCH = 0.03;
+    private static final double NEAR_MISS = Double.parseDouble(System.getProperty("pkc.plan.nearMiss", "0.01"));
     private static final int NEAR_STARTS = 4;
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
@@ -813,7 +814,7 @@ public final class PlanSearch {
     private void resume(Given given) {
         forward.remaining(given.keys.length);
         forward.remainingWithoutLadders(given.keys.length);
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<Integer> order = new ArrayList<Integer>();
         int last = PlanMap.NONE;
@@ -1536,8 +1537,9 @@ public final class PlanSearch {
         int start = candidate.nextStart();
         boolean ok = solver.attempt(candidate, start);
         starts.tell(candidate, start, ok);
-        if (start == 0 && candidate.grab != null && candidate.nearest() < NEAR_CATCH) {
-            for (int more = 0; more < NEAR_STARTS && !ok && starts.pays(candidate, candidate.starts()); more++) {
+        boolean close = candidate.miss < NEAR_MISS && candidate.touches.get() == 0;
+        if (start == 0 && candidate.grab != null && (candidate.nearest() < NEAR_CATCH || close)) {
+            for (int more = 0; more < NEAR_STARTS && !ok && (close || starts.pays(candidate, candidate.starts())); more++) {
                 int further = candidate.nextStart();
                 ok = solver.attempt(candidate, further);
                 starts.tell(candidate, further, ok);
@@ -1792,7 +1794,7 @@ public final class PlanSearch {
     }
 
     private final class Replay implements WindowDescent.Replay {
-        final Movement189 movement = new Movement189(world);
+        final Movement189 movement = Movement189.on(world);
         final WaveSearch.Goal reach = WaveRoute.reach(goal);
         Root root;
         Level level;
