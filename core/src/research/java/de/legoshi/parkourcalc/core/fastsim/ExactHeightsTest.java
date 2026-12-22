@@ -72,12 +72,14 @@ public final class ExactHeightsTest {
     private void path(FastWorld world, ProofRules rules, Movement189 model, String kind) {
         FastPlayer p = ProofWalks.randomState(world, model, random);
         if (p == null) return;
+        boolean plunge = kind.equals("springs") && random.nextInt(8) > 0;
+        if (plunge) ExactWaterArena.plunge(world, model, random, p);
         ProofWalks.Driver driver = new ProofWalks.Driver(random);
         ProofSet set = ProofBox.at(p.posX, p.posZ, p.motionX, p.motionZ);
         Spot at = new Spot(new ProofNode(0, p.posY, p.motionY, p.onGround, rules.cellX(p), rules.cellZ(p), ProofNode.gait(p), set, null),
                 ExactHeights.point(p.posY, p.motionY));
         count("paths");
-        for (int tick = 0; tick < 40; tick++) {
+        for (int tick = 0; tick < (plunge ? 4 : 40); tick++) {
             ProofNode n = at.node;
             if (p.posX < rules.region[0] + 2 || p.posX > rules.region[3] - 2 || p.posZ < rules.region[2] + 2 || p.posZ > rules.region[5] - 2
                     || p.posY < rules.region[1] + 2 || p.posY > rules.region[4] - 3) return;
@@ -90,6 +92,7 @@ public final class ExactHeightsTest {
             p.yaw = driver.yaw();
             FastPlayer before = p.copy();
             model.world(world).tick(p, keys);
+            if (before.motionY < -0.15 && p.motionY > 0.25 && !before.onGround) count(p.motionY < 0.31 && p.motionY > 0.29 ? "lifts out of a fall" : "bounces");
             List<Spot> next = step(rules, world, n, shape);
             if (next == null) return;
             count("steps");

@@ -955,7 +955,7 @@ final class ExactLearn {
                 rules.step(from, next -> {
                     if (next.set == null || next.set.empty()) return;
                     ProofSet plain = ExactLandSet.inner(next.set);
-                    ProofNode bare = new ProofNode(next.tick, next.y, next.vy, next.ground, next.cellX, next.cellZ, next.gait, plain, next.tile);
+                    ProofNode bare = ExactLandWay.unwrapped(next);
                     ExactLandStep step = ExactLandSet.step(next.set);
                     double[] speed = null;
                     if (step == null || step.unknown) {
