@@ -12,7 +12,8 @@ final class PlanCandidate {
 
     final WindowPlan plan;
     final int ticks;
-    final double[][] trail;
+    double[][] trail;
+    final List<double[][]> others;
     final List<PlanTree.Landing> path;
     final PlanReach.Climb grab;
     final PlanReach.Climb held;
@@ -52,6 +53,7 @@ final class PlanCandidate {
     private int idle;
     private int repairs;
     private int starts;
+    volatile boolean closed;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
     private double[] nearestHeadings;
@@ -61,6 +63,7 @@ final class PlanCandidate {
         this.plan = plan;
         this.ticks = draft.ticks;
         this.trail = draft.trail;
+        this.others = draft.others;
         this.path = draft.path;
         grab = draft.grab;
         held = map.held == null ? null : draft.climbs[0];
@@ -145,7 +148,7 @@ final class PlanCandidate {
     }
 
     synchronized boolean hopeless(int round) {
-        if (starts >= MOST_STARTS << round && nearest > NEAR) {
+        if (closed || starts >= MOST_STARTS << round && nearest > NEAR) {
             return true;
         }
         int patience = nearest <= NO_ROOM ? NO_ROOM_PATIENCE : nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
