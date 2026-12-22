@@ -312,6 +312,19 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void endsPastTheEdgeOfTheBlockItLandsOn() {
+        world.set(0, 0, 0, STONE);
+        world.set(3, 0, 0, STONE);
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, 4.35, 4.6, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
+        PlanSearch.Result r = new PlanSearch(world, null, from, new ConstraintGoal(box, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 3, 0, 1.0, 0.3);
+    }
+
+    @Test
     public void landsAfterAWallStopsTheFall() {
         for (int y = -2; y <= 8; y++) {
             for (int z = -1; z <= 1; z++) {
