@@ -1884,7 +1884,7 @@ public final class PlanSearch {
 
     private int extra() {
         int extra = usualExtra();
-        return TO_LIMIT && limit <= Math.min(Config.UNKNOWN, WindowRollout.MAX_TICKS) ? Math.max(extra, limit - firstPossibleTick) : extra;
+        return TO_LIMIT && limit != Config.UNKNOWN + 1 ? Math.max(extra, limit - firstPossibleTick) : extra;
     }
 
     private void climbing(PlanLevel level, int round, PlanTree tree) {
