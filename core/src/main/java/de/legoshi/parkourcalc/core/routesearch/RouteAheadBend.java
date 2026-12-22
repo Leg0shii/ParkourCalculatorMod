@@ -95,7 +95,7 @@ final class RouteAheadBend {
 
     RouteAheadBend(RouteMemory.Request request, RouteAheadTrail trail) {
         this.request = request;
-        this.movement = new Movement189(request.world);
+        this.movement = Movement189.on(request.world);
         this.keys = trail.keys;
         this.yaws = trail.yaws;
         this.known = trail.states.clone();

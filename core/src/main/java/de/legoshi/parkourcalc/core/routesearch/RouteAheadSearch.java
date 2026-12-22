@@ -126,6 +126,10 @@ final class RouteAheadSearch {
         return last;
     }
 
+    int firstPossibleTick() {
+        return search.firstPossibleTick();
+    }
+
     long work() {
         return worked;
     }

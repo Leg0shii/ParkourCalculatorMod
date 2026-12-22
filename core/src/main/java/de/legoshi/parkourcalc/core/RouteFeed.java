@@ -9,9 +9,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntFunction;
+import java.util.function.UnaryOperator;
 
 final class RouteFeed {
 
+    private static final double CLEANER = 1.0e-6;
     private static final long FIRST_LOOK_NANOS = Long.getLong("pkc.route.feedFirstMs", 130L) * 1_000_000L;
     private static final int FIRST_LOOK_CAP = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private static final long QUICK_NANOS = Long.getLong("pkc.route.quickCalmMs", 6000L) * 1_000_000L;
@@ -78,6 +80,7 @@ final class RouteFeed {
     private volatile String note = "";
     private volatile WaveRoute running;
     private volatile boolean alone;
+    private UnaryOperator<List<InputRow>> fewer = rows -> null;
     private List<InputRow> best;
     private List<InputRow> calmest;
     private String source = "";
@@ -168,10 +171,59 @@ final class RouteFeed {
         return true;
     }
 
+    RouteFeed fewer(UnaryOperator<List<InputRow>> fewerTurns) {
+        fewer = fewerTurns;
+        return this;
+    }
+
     boolean offer(List<List<InputRow>> choices, List<InputRow> rows, String from) {
-        if (choices.isEmpty() || rows.size() != ticks) return false;
+        return choices.size() > 0 && rows.size() == ticks && offer(rated(choices, false), rows, from);
+    }
+
+    boolean offerFewer(List<List<InputRow>> choices, List<InputRow> rows, String from) {
+        return choices.size() > 0 && rows.size() == ticks && offer(rated(choices, true), rows, from);
+    }
+
+    private static final class Rated {
+        final List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
+        double[] rates = new double[0];
+    }
+
+    private Rated rated(List<List<InputRow>> choices, boolean cleans) {
+        Rated out = new Rated();
         double[] rates = new double[choices.size()];
-        for (int i = 0; i < rates.length; i++) rates[i] = rate.of(choices.get(i));
+        int least = 0;
+        for (int i = 0; i < rates.length; i++) {
+            rates[i] = rate.of(choices.get(i));
+            if (rates[i] < rates[least]) least = i;
+        }
+        List<InputRow> clean = cleans && rates.length > 0 ? cleaned(choices.get(least)) : null;
+        if (clean == null) {
+            out.choices.addAll(choices);
+            out.rates = rates;
+            return out;
+        }
+        out.choices.add(clean);
+        out.choices.addAll(choices);
+        out.rates = new double[rates.length + 1];
+        out.rates[0] = rates[least] - CLEANER;
+        System.arraycopy(rates, 0, out.rates, 1, rates.length);
+        return out;
+    }
+
+    private List<InputRow> cleaned(List<InputRow> rows) {
+        try {
+            List<InputRow> clean = fewer.apply(rows);
+            return clean != null && clean.size() == rows.size() ? clean : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private boolean offer(Rated rated, List<InputRow> rows, String from) {
+        List<List<InputRow>> choices = rated.choices;
+        double[] rates = rated.rates;
+        if (choices.isEmpty() || rows.size() != ticks) return false;
         while (true) {
             List<InputRow> against;
             double known;
@@ -395,6 +447,7 @@ final class RouteFeed {
         long t = System.nanoTime();
         String how = next == FIRST ? "first calm" : next == QUICK ? "quick calm" : "calm";
         List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
+        Rated rated = new Rated();
         String told;
         try {
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
@@ -405,6 +458,7 @@ final class RouteFeed {
                 List<InputRow> tidy = w.tidy(rows);
                 if (tidy != null && tidy.size() == rows.size()) choices.add(tidy);
             }
+            rated = rated(choices, next > FIRST && best() == rows);
             told = String.format(Locale.ROOT, "%s %.1fs: %s choices=%d", how, (System.nanoTime() - t) / 1e9, w.calmNote, choices.size());
         } catch (Throwable e) {
             told = how + " threw " + e;
@@ -415,7 +469,7 @@ final class RouteFeed {
             boolean taken = false;
             if (current) {
                 note = told;
-                taken = offer(choices, rows, from);
+                taken = offer(rated, rows, from);
                 if (!cut || overdue) {
                     level = next;
                     gains.get(gains.size() - 1).calm[next] = System.nanoTime();
