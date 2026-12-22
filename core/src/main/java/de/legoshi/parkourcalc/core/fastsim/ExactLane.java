@@ -57,8 +57,6 @@ public final class ExactLane implements Runnable {
     private static final int STEP = 3;
     private static final int STEP_MOST = 24;
     private static final int REACH = 8;
-    private static final int CLICKS_AROUND = 16;
-    private static final int PRESSED = 8;
     private static final int HUNGER_MOST = 60;
     private static final int TAIL_LEAST = 3;
     private static final int HANDED_MOST = 3;
@@ -366,12 +364,6 @@ public final class ExactLane implements Runnable {
         long since = System.nanoTime();
         full = false;
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
-        String click = config.presses ? unknownClick(horizon) : "";
-        if (!click.isEmpty()) {
-            unknown(horizon);
-            note("%d %s", horizon, click);
-            return;
-        }
         ExactCase problem;
         try {
             problem = new ExactCase(timeline, world, start, target(), horizon, true, modes(horizon), stop, () -> config.climbs ? above(stop) : 0);
@@ -459,11 +451,6 @@ public final class ExactLane implements Runnable {
         step = Math.max(1, step / 2);
     }
 
-    private String unknownClick(int horizon) {
-        if (ExactWorldsPresses.others(timeline, world, start, target(), horizon)) return "reaches a lever or a door by hand";
-        return pressedNear(horizon) ? "reaches a button that is already pressed" : "";
-    }
-
     private void unfinished(int horizon) {
         if (overtaken(horizon)) return;
         if (full || horizon >= cut) {
@@ -547,20 +534,7 @@ public final class ExactLane implements Runnable {
 
     private ExactWorldsModes modes(int horizon) {
         if (!config.presses) return null;
-        return ExactWorldsPresses.modes(timeline, world, start, target(), horizon);
-    }
-
-    private boolean pressedNear(int horizon) {
-        int around = Math.max(CLICKS_AROUND, horizon / 2);
-        for (int x = Math.max(floor(Math.min(start.posX, goal.min.x)) - around, world.minX()); x <= Math.min(floor(Math.max(start.posX, goal.max.x)) + around, world.maxX()); x++) {
-            for (int y = Math.max(floor(Math.min(start.posY, goal.min.y)) - around, world.minY()); y <= Math.min(floor(Math.max(start.posY, goal.max.y)) + around, world.maxY()); y++) {
-                for (int z = Math.max(floor(Math.min(start.posZ, goal.min.z)) - around, world.minZ()); z <= Math.min(floor(Math.max(start.posZ, goal.max.z)) + around, world.maxZ()); z++) {
-                    BlockKind kind = world.at(x, y, z);
-                    if (kind.id.endsWith("_button") && (kind.meta & PRESSED) != 0) return true;
-                }
-            }
-        }
-        return false;
+        return ExactWorldsPresses.modes(timeline, world, start, target(), horizon, true);
     }
 
     boolean arrives(List<InputRow> rows) {

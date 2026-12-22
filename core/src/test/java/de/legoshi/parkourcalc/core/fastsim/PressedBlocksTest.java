@@ -8,6 +8,7 @@ import java.util.List;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -229,5 +230,21 @@ public class PressedBlocksTest {
             assertArrayEquals(new int[]{0, 0, 0}, hand.hatches.get(0));
             assertArrayEquals(new double[]{0, 0, 0, 1, 1, 0.1875}, hand.opened(world).at(0, 1, 0).boxes, 0.0);
         }
+    }
+
+    @Test
+    public void aHatchHeldOpenAtTheStartMayMoveInAnyTickOfTheExactSearch() {
+        set(0, 0, 0, "stone_button", 1 | 8);
+        set(-1, 0, 0, "stone", 0);
+        hatch(-2, 0, 0, 4);
+        FastPlayer start = new FastPlayer();
+        start.posX = -1.5;
+        start.posY = 1.0;
+        start.posZ = 0.5;
+        ProofSearch.Goal goal = new ProofSearch.Goal(-3.0, -2.0, 0.0, 1.0, 1.0, 1.0e-6);
+        assertTrue(buttons().isEmpty());
+        assertEquals("1 -2,0,0", ExactWorldsPresses.modes(null, world, start, goal, 10).hands());
+        set(0, 0, 0, "stone_button", 1);
+        assertNull(ExactWorldsPresses.modes(null, world, start, goal, 10));
     }
 }

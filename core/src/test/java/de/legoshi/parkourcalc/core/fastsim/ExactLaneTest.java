@@ -214,8 +214,7 @@ public class ExactLaneTest {
         config.memory = new ExactMemory();
         ExactLane lever = lane(goal, rows, config);
         lever.run();
-        assertEquals(lever.note(), ExactVerdict.State.OPEN, lever.verdict().state);
-        assertTrue(lever.note(), lever.note().contains("lever"));
+        assertEquals(lever.note(), ExactVerdict.State.SETTLED, lever.verdict().state);
     }
 
     private static BlockKind kind(String name, int meta, double... boxes) {
