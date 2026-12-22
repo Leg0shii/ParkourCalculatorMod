@@ -67,7 +67,7 @@ final class WindowRows {
     final int[] tick = new int[CAPACITY];
     final double[] normalX = new double[CAPACITY];
     final double[] normalZ = new double[CAPACITY];
-    private final double[] lead = new double[CAPACITY];
+    final double[] lead = new double[CAPACITY];
     double[] ahead;
     double reached;
 
@@ -80,6 +80,7 @@ final class WindowRows {
     private final Nearby[] nearby = new Nearby[WindowRollout.MAX_TICKS + 1];
     private final double[] xs = new double[2 * OBSTACLES + CANDIDATES + 8];
     private final double[] zs = new double[2 * OBSTACLES + CANDIDATES + 8];
+    private double sunk;
     private double nearX;
     private double nearZ;
 
@@ -227,6 +228,7 @@ final class WindowRows {
         }
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
+        sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
         if ((!rollout.realWalls || stepped) && !climbing) {
             gatherObstacles(p, t, end);
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
@@ -323,7 +325,7 @@ final class WindowRows {
             high = Math.max(high, rollout.states[t + 1].posY);
         }
         high += WindowScene.BODY - 1.0e-6;
-        low += 1.0e-7;
+        low = Math.min(low, sunk) + 1.0e-7;
         FastWorld world = scene.at(offset + Math.min(t, rollout.length - 1));
         int west = WindowScene.floor(p.posX - REACH);
         int east = WindowScene.floor(p.posX + REACH);
