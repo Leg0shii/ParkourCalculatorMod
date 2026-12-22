@@ -18,19 +18,18 @@ final class ProofReach {
     private static final double CLIMB = (0.2D - 0.08D) * 0.9800000190734863D;
     private static final double SINE = 1.00006;
     private static final double AIR_PUSH = 0.026 * SINE;
-    private static final double RUN_SPEED = 0.13;
     private static final double JUMP_PUSH = 0.2 * SINE;
     private static final double STRAIGHT = 0.98 * SINE;
-    private static final double SPEED_RANGE = 3.0;
     private static final double SLACK = 1.0e-6;
     static final double RUNG = CLIMB;
     private static final double GRAIN = RUNG / 4.0;
     static final double WIDEST = RUNG * Double.parseDouble(System.getProperty("pkc.proof.wide", "1")) - GRAIN;
     private static final int NEVER = 1 << 20;
     private static final double LARGEST_FALL = 3.92;
-    private static final double[] RISES = {0.0, 0.42, 0.7532, 1.00135, 1.1662, 1.2493, 1.2523};
     private static final double[] NOTHING = new double[0];
 
+    private final ExactBlocksEffects effects;
+    private final double fastest;
     private final double[] tops;
     private final double[] peaks;
     private final double[] floors;
@@ -108,6 +107,12 @@ final class ProofReach {
     }
 
     ProofReach(List<FastWorld> worlds, double[] region, double goalHeight, double goalTolerance, int ticks, ProofMap map) {
+        this(worlds, region, goalHeight, goalTolerance, ticks, map, map == null ? ExactBlocksEffects.NONE : map.effects);
+    }
+
+    ProofReach(List<FastWorld> worlds, double[] region, double goalHeight, double goalTolerance, int ticks, ProofMap map, ExactBlocksEffects effects) {
+        this.effects = effects;
+        fastest = Math.max(3.0, 1.5 * effects.iceSpeed);
         longest = ticks;
         this.map = map;
         this.goalHeight = goalHeight;
@@ -125,7 +130,7 @@ final class ProofReach {
         if (map != null) {
             double[] b = map.bounds();
             lowest = Math.min(b[1], map.lowStart) + HEIGHT - 0.1;
-            if (map.slimes() == 0) highest = Math.max(b[4] + 1.26, map.apex) + HEIGHT + 0.42;
+            if (map.slimes() == 0) highest = Math.max(b[4] + effects.apex + 0.01, map.apex) + HEIGHT + effects.leap;
         }
         for (FastWorld w : worlds) {
             for (int x = floor(region[0]) - 1; x <= floor(region[3]) + 1; x++) {
@@ -272,8 +277,8 @@ final class ProofReach {
 
     private int riseTicks(double from, double to) {
         double rise = to - from - EDGE;
-        for (int n = 0; n < RISES.length; n++) if (rise <= RISES[n] + STEP) return n + 1;
-        for (int row = floor(from); row <= floor(to); row++) if (rowAt(ladderRows, row)) return Math.max(1, (int) ((rise - 1.86) / 0.2));
+        for (int n = 0; n < effects.rises.length; n++) if (rise <= effects.rises[n] + STEP + 0.0001) return n + 1;
+        for (int row = floor(from); row <= floor(to); row++) if (rowAt(ladderRows, row)) return Math.max(1, (int) ((rise - effects.apex - STEP - 0.01) / 0.2));
         return NEVER;
     }
 
@@ -330,8 +335,8 @@ final class ProofReach {
         collect(out, key, true, keep, Math.max(thrust(keep), thrust(keep) * STRAIGHT + JUMP_PUSH));
     }
 
-    private static double thrust(double keep) {
-        return RUN_SPEED * 0.16277136 / (keep * keep * keep) * SINE;
+    private double thrust(double keep) {
+        return effects.run * 0.16277136 / (keep * keep * keep) * SINE;
     }
 
     private void collect(final List<Way> out, Key key, boolean jump, final double keep, final double push) {
@@ -349,7 +354,7 @@ final class ProofReach {
         });
     }
 
-    private static double[] envelope(List<double[]> lines) {
+    private double[] envelope(List<double[]> lines) {
         if (lines.isEmpty()) return NOTHING;
         lines.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(b[1], a[1]));
         List<double[]> hull = new ArrayList<double[]>();
@@ -357,11 +362,11 @@ final class ProofReach {
             if (!hull.isEmpty() && hull.get(hull.size() - 1)[0] == line[0]) continue;
             while (!hull.isEmpty()) {
                 double[] last = hull.get(hull.size() - 1);
-                double begin = hull.size() == 1 ? -SPEED_RANGE : meet(hull.get(hull.size() - 2), last);
+                double begin = hull.size() == 1 ? -fastest : meet(hull.get(hull.size() - 2), last);
                 if (meet(last, line) <= begin) hull.remove(hull.size() - 1);
                 else break;
             }
-            if (hull.isEmpty() || meet(hull.get(hull.size() - 1), line) < SPEED_RANGE) hull.add(line);
+            if (hull.isEmpty() || meet(hull.get(hull.size() - 1), line) < fastest) hull.add(line);
         }
         double[] out = new double[hull.size() * 2];
         for (int i = 0; i < hull.size(); i++) {
@@ -377,7 +382,7 @@ final class ProofReach {
 
     void next(double y, double vy, boolean ground, boolean loose, boolean jump, Sink out) {
         double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
-        if (jump) speed = 0.42F;
+        if (jump) speed = effects.leap;
         move(y, speed, ground, loose, false, out);
         if (speed < 0.0D && rows(ladderRows, y, loose)) {
             if (speed < -0.15D) move(y, -0.15D, ground, loose, true, out);

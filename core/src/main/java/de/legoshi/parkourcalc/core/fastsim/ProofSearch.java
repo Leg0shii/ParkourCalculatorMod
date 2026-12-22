@@ -316,7 +316,7 @@ final class ProofSearch {
             own.step(n, sink(from, n.y, n.y, n.y, null, made));
             return;
         }
-        ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy);
+        ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy, ExactBlocksEffects.leap(own.constants.jumpBoost));
         ProofTiles.Tile tile = own.tile(n);
         for (double[] part : heights.parts(from.low, from.high, n.vy)) {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
@@ -328,7 +328,7 @@ final class ProofSearch {
 
     private static ProofNode eased(ProofNode n) {
         if (n.set == null || n.gait == 0) return n;
-        int gait = n.set instanceof ProofBox ? 0 : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
+        int gait = n.set instanceof ProofBox ? n.gait & ~(ProofNode.CONTACT | ProofNode.SLOW) : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
         return gait == n.gait ? n : new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, gait, n.set, n.tile);
     }
 
@@ -390,7 +390,14 @@ final class ProofSearch {
             ProofRules own = workers.get(worker);
             boolean before = own.unsupported;
             own.unsupported = false;
-            expand(now.get(index), own, made);
+            if (own.modes == null) {
+                expand(now.get(index), own, made);
+            } else {
+                for (int mode : own.modes.from(now.get(index).node)) {
+                    own.mode = mode;
+                    expand(now.get(index), own, made);
+                }
+            }
             if (own.unsupported) now.get(index).alive = true;
             own.unsupported |= before;
         }, new ExactCrew.Join<Made>() {

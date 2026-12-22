@@ -64,7 +64,6 @@ final class ExactRun {
     ExactReport run(long nanos) throws Exception {
         long deadline = System.nanoTime() + nanos;
         ExactReport report = new ExactReport();
-        report.unsupported = !problem.plain();
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         int turns = passes.size() + (refine == null ? 0 : rounds);
@@ -94,7 +93,7 @@ final class ExactRun {
             if (r.stopped) break;
             report.open = r.goal == null ? null : ExactChain.of(r.goal);
             if (r.goal == null && !search.unsupported) {
-                if (!search.leftRegion && problem.plain()) report.refused = problem.horizon;
+                if (!search.leftRegion) report.refused = problem.horizon;
                 break;
             }
             if (!search.through) break;

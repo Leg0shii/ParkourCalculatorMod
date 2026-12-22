@@ -52,6 +52,7 @@ final class ProofRuleStep {
     private boolean slime;
     private boolean special;
     private boolean slower;
+    private boolean web;
 
     private static final class Part {
         final ProofSet set;
@@ -192,9 +193,7 @@ final class ProofRuleStep {
     }
 
     private double leap() {
-        double leap = (double) 0.42F;
-        if (rules.constants.jumpBoost > 0) leap += (double) ((float) rules.constants.jumpBoost * 0.1F);
-        return leap;
+        return ExactBlocksEffects.leap(rules.constants.jumpBoost);
     }
 
     private void start(ProofSet set, ProofTiles.Tile tile) {
@@ -209,6 +208,35 @@ final class ProofRuleStep {
             rules.unsupported = true;
             return;
         }
+        FastWorld before = rules.worldAt(Math.max(0, node.tick - 1));
+        if (node.tick == 0) {
+            tick(set, rules.constants.inWeb);
+        } else if (!ExactBlocks.webNear(before, placeLow[0], placeHigh[0], placeLow[1], placeHigh[1], feet, head)) {
+            tick(set, false);
+        } else {
+            double[] cutsX = ExactBlocks.strips(Math.max(lines[0].low(cells[0]), placeLow[0] - SLACK), Math.min(lines[0].high(cells[0]), placeHigh[0] + SLACK));
+            double[] cutsZ = ExactBlocks.strips(Math.max(lines[1].low(cells[1]), placeLow[1] - SLACK), Math.min(lines[1].high(cells[1]), placeHigh[1] + SLACK));
+            ProofSet[] both = new ProofSet[2];
+            for (int i = 0; i + 1 < cutsX.length; i++) {
+                for (int j = 0; j + 1 < cutsZ.length; j++) {
+                    int side = ExactBlocks.sticks(before, (cutsX[i] + cutsX[i + 1]) / 2, (cutsZ[j] + cutsZ[j + 1]) / 2, feet, head) ? 1 : 0;
+                    ProofSet part = cutsX.length > 2 ? set.cutPlace(0, cutsX[i] - SLACK, cutsX[i + 1] + SLACK) : set;
+                    if (part != null && cutsZ.length > 2) part = part.cutPlace(1, cutsZ[j] - SLACK, cutsZ[j + 1] + SLACK);
+                    if (part == null) continue;
+                    if (both[side] == null) both[side] = part.copy();
+                    else both[side].join(part);
+                }
+            }
+            for (int side = 0; side < 2; side++) {
+                if (both[side] == null) continue;
+                range(both[side]);
+                tick(both[side], side == 1);
+            }
+        }
+    }
+
+    private void tick(ProofSet set, boolean web) {
+        this.web = web;
         boolean ladder = at(from[0], floor(feet), from[1]).has(BlockKind.LADDER);
         float keep = 0.91F;
         double walk = 0;
@@ -236,16 +264,13 @@ final class ProofRuleStep {
     }
 
     private double walkSpeed() {
-        int speed = Math.max(0, Math.min(rules.constants.speed, 15));
-        int slow = Math.max(0, Math.min(rules.constants.slowness, 15));
-        double value = 0.10000000149011612D * (1.0D + 0.20000000298023224D * speed)
-                * (1.0D - 0.15000000596046448D * slow);
-        return Math.max(0.0D, value);
+        return ExactBlocksEffects.walkSpeed(rules.constants.speed, rules.constants.slowness);
     }
 
     private void go(ProofSet slow, double push, double sneakPush, double vy, boolean ladder) {
         ProofSet moved = pushed(slow, push, ladder);
         double plain = ladder && vy < -0.15D ? -0.15D : vy;
+        if (web) plain *= ExactBlocks.WEB_FALL;
         ranges(moved);
         gather(plain);
         walk(moved, plain, false);
@@ -259,9 +284,10 @@ final class ProofRuleStep {
         if (node.ground) edge(crept, held);
     }
 
-    private static ProofSet pushed(ProofSet slow, double radius, boolean ladder) {
+    private ProofSet pushed(ProofSet slow, double radius, boolean ladder) {
         ProofSet moved = slow.push(radius * SINE + 1.0e-9);
-        return ladder ? moved.clampSpeed((double) 0.15F) : moved;
+        if (ladder) moved = moved.clampSpeed((double) 0.15F);
+        return web ? ExactBlocks.slowed(moved) : moved;
     }
 
     private void ranges(ProofSet moved) {
@@ -289,7 +315,7 @@ final class ProofRuleStep {
         int y0 = floor(feet + Math.min(vy, 0) - 1.0) - 1;
         int y1 = floor(head + Math.max(vy, STEP) + 0.01);
         int near = world.near(x0, y0, z0, x1, y1, z1);
-        special = (near & (BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND)) != 0;
+        special = (near & (BlockKind.WATER | BlockKind.LAVA | BlockKind.SOUL_SAND)) != 0;
         for (int x = x0; x <= x1; x++) {
             for (int y = y0; y <= y1; y++) {
                 for (int z = z0; z <= z1; z++) {
@@ -408,7 +434,8 @@ final class ProofRuleStep {
             double high = head + lift;
             for (Part x : split(piece, 0, walls(0, from[0], from[1], low, high))) {
                 if (firstX.free() && x.free() && x.cell != firstX.cell) continue;
-                boolean shortX = firstX.free() || x.side == firstX.side && x.noFurther(firstX.stop);
+                boolean shortX = firstX.free() || x.side == firstX.side && x.noFurther(firstX.stop)
+                        || x.free() && (firstX.side > 0 ? lines[0].high(x.cell) <= firstX.stop + SLACK / 2 : lines[0].low(x.cell) >= firstX.stop - SLACK / 2);
                 double[] wallsZ = walls(1, from[1], x.rep, low, high);
                 if (!shortX) {
                     for (Part z : split(x.set, 1, wallsZ)) settle(z.set, x, z, low, high, lift, vy, sneaking);
@@ -442,6 +469,7 @@ final class ProofRuleStep {
         if (stopped) after = onSlime && !sneaking ? Math.abs(vy) : 0.0D;
         double keep = 1.0D;
         if (ground && onSlime && !sneaking && Math.abs(after) < 0.1D) keep = 0.4D + Math.abs(after) * 0.2D;
+        if (web) after = 0.0D;
         emit(set, null, x, z, low, high, after, ground, keep);
     }
 
@@ -457,7 +485,7 @@ final class ProofRuleStep {
         if ((!x.free() || !z.free()) && at(x.rep, floor(low), z.rep).has(BlockKind.LADDER)) after = 0.2D;
         after -= 0.08D;
         after *= 0.9800000190734863D;
-        keep *= friction;
+        keep *= web ? 0.0D : friction;
         if (!soul) {
             finish(set, spread, x, z, low, after, ground, keep);
             return;
@@ -518,7 +546,7 @@ final class ProofRuleStep {
                 if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
                 if (part == null) continue;
             }
-            out.accept(new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, gait, part, t));
+            out.accept(new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(gait, node.tick + 1), part, t));
         }
     }
 
@@ -562,7 +590,7 @@ final class ProofRuleStep {
                 double bottom = lifted ? low + moved : low;
                 double top = lifted ? high + moved : high;
                 boolean stopped = vy != moved;
-                double after = stopped ? 0.0D : vy;
+                double after = stopped || web ? 0.0D : vy;
                 boolean ground = stopped && vy < 0.0D;
                 double[] box = {x.free() ? Math.max(Math.max(lines[0].low(x.cell), wallsX[0]), reachLow[0]) - SLACK : x.stop,
                         x.free() ? Math.min(Math.min(lines[0].high(x.cell), wallsX[1]), reachHigh[0]) + SLACK : x.stop,
@@ -719,12 +747,11 @@ final class ProofRuleStep {
         int bz0 = floor(z - HALF);
         int bz1 = floor(z + HALF);
         int near = world.near(bx0, floor(low), bz0, bx1, floor(high), bz1);
-        if ((near & (BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB)) == 0) return false;
+        if ((near & (BlockKind.WATER | BlockKind.LAVA)) == 0) return false;
         double lowWet = low + 0.4000000059604645D;
         double highWet = high - 0.4000000059604645D;
         return meets(BlockKind.WATER, x, z, HALF, floor(lowWet + 0.001D), floor(highWet - 0.001D + 1.0D) - 1)
-                || meets(BlockKind.LAVA, x, z, HALF - 0.10000000149011612D, floor(lowWet), floor(highWet + 1.0D) - 1)
-                || meets(BlockKind.WEB, x, z, HALF, floor(low + 0.001D), floor(high - 0.001D));
+                || meets(BlockKind.LAVA, x, z, HALF - 0.10000000149011612D, floor(lowWet), floor(highWet + 1.0D) - 1);
     }
 
     private boolean meets(int flag, double x, double z, double half, int y0, int y1) {
