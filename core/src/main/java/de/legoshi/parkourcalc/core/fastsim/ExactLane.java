@@ -4,17 +4,18 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Deque;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -144,7 +145,7 @@ public final class ExactLane implements Runnable {
     private int freeBold = 1;
     private int neared = NONE;
     private int own;
-    private final Deque<int[]> freeCut = new ArrayDeque<int[]>();
+    private final Queue<int[]> freeCut = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(cut -> cut[1]).thenComparingInt(cut -> cut[2]).thenComparingInt(cut -> cut[0]));
     private final ExactAsked freeAsked = new ExactAsked();
     private final Map<Double, Integer> cleared = new HashMap<Double, Integer>();
 
@@ -381,28 +382,29 @@ public final class ExactLane implements Runnable {
         int best = way.ticks();
         if (config.freeNanos <= 0L || way.clicks) return false;
         int span = Math.max(1, best - FREE_LEAST);
-        if (freeLap >= span && freeCut.isEmpty()) {
+        if (freeLap >= span) {
             freeLevel++;
             freeLap = 0;
             freeHit = -1;
         }
         while (freeLevel < config.freeWide.length && config.freeWide[freeLevel] >= best) freeLevel++;
-        if (freeLevel >= config.freeWide.length) return false;
-        int wide = config.freeWide[freeLevel];
+        boolean again = freeLevel >= config.freeWide.length;
+        if (again && freeCut.isEmpty()) return false;
+        int level = again ? 0 : config.freeWide[freeLevel];
         asked = best - 1;
         full = false;
         List<Free> open = new ArrayList<Free>();
         int crew = crew();
         AtomicBoolean done = new AtomicBoolean();
-        boolean again = freeLap >= span;
-        if (freeHit >= 0 && freeHit < span && freeBold > 1) open.add(new Free(way, freeHit, wide, 0, freeBold, crew, done));
+        if (!again && freeHit >= 0 && freeHit < span && freeBold > 1) open.add(new Free(way, freeHit, level, 0, freeBold, crew, done));
         freeBold = 1;
         for (int i = crew - open.size(); i > 0 && (again ? !freeCut.isEmpty() : freeLap < span); i--) {
             int[] cut = again ? freeCut.poll() : null;
             int at = again ? cut[0] : (freeStart + freeLap) % span;
+            int wide = again ? cut[2] : level;
             int round = again ? cut[1] : freeAsked.answer(at, wide);
             if (!again) freeLap += Math.min(span - at, freeAsked.next(at, wide) - at);
-            if (!again && round > 0 && round < ExactWindow.ROUNDS) freeCut.add(new int[] {at, round});
+            if (!again && round > 0 && round < ExactWindow.ROUNDS) freeCut.add(new int[] {at, round, wide});
             if (again || round == ExactAsked.NEW) open.add(new Free(way, at, wide, round, 1, crew, done));
             else i++;
         }
@@ -427,11 +429,11 @@ public final class ExactLane implements Runnable {
             boolean found = !free.moves.isEmpty();
             boolean no = free.said.startsWith("no");
             boolean spent = free.said.equals(ExactWindow.CLOSE) || free.said.startsWith("cut") && free.seconds * 1.0e9 >= WHOLE_SHARE * free.nanos;
-            if (free.less == 1 && (no || spent)) freeAsked.answered(free.from, free.at, free.to, free.reach, wide, no ? ExactAsked.DONE : free.round + 1);
-            if (free.less == 1 && free.said.startsWith("cut") && free.round + 1 < ExactWindow.ROUNDS) freeCut.add(new int[] {free.at, free.round + 1});
+            if (free.less == 1 && (no || spent)) freeAsked.answered(free.from, free.at, free.to, free.reach, free.wide, no ? ExactAsked.DONE : free.round + 1);
+            if (free.less == 1 && free.said.startsWith("cut") && free.round + 1 < ExactWindow.ROUNDS) freeCut.add(new int[] {free.at, free.round + 1, free.wide});
             note("free %d to %d %s%s%s%s %.2fs", free.at, free.to, free.round > 0 ? "again " : "", free.less > 1 ? free.less + " less " : "", free.said, found && !open(free.moves, free.from, way) ? " but not taken" : "", free.seconds);
             if (!found) continue;
-            freeNext = Math.max(0, free.at - wide);
+            freeNext = Math.max(0, free.at - free.wide);
             freeHit = free.at;
             freeBold = Math.min(FREE_BOLD, 2 * free.less);
             handed = best == handedAt ? handed + 1 : 1;
