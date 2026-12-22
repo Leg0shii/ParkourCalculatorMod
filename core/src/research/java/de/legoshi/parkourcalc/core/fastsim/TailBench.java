@@ -44,7 +44,9 @@ final class TailBench {
             tc.layerShare = Double.parseDouble(System.getProperty("pkc.tails.share", String.valueOf(tc.layerShare)));
             TailSearch tails = new TailSearch(beam, start, base, p.timeline, p.goal, build, tc);
             List<InputRow> got = null;
-            while (System.nanoTime() < end && beam.simTicks() < cap && beam.status() == RouteSearch.Status.RUNNING) {
+            if (r.rows != null) tails.shorterThan(r.rows.size());
+            while (System.nanoTime() < end && beam.simTicks() < cap && beam.status() == RouteSearch.Status.RUNNING
+                    && (r.rows == null || beam.depth() + 1 < r.rows.size())) {
                 if (tails.aim() && (r.rows == null || tails.best().size() < r.rows.size())) {
                     got = tails.best();
                     note.append(gain(p, r, got, spent + beam.simTicks() + tails.ticks(), tails.how(), width, began));
@@ -60,7 +62,7 @@ final class TailBench {
             beam.run(1_000_000L);
             spent += beam.simTicks() + tails.ticks();
             note.append(String.format(Locale.ROOT, " | b%d depth %d %.2fM %s", width, beam.depth(), beam.simTicks() / 1e6, tails.note()));
-            if (r.rows != null) break;
+            if (r.rows != null && !carryOn) break;
         }
         r.total = (System.nanoTime() - began) / 1e9;
         r.note = String.format(Locale.ROOT, "TAILS %s total %.2fM:%s", p.label, spent / 1e6, note);

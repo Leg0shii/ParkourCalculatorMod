@@ -16,7 +16,9 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 public final class TailSearch {
 
@@ -32,6 +34,7 @@ public final class TailSearch {
         public double layerShare = 1.0;
         public long layerFloor = 30_000L;
         public double maxMiss = 0.35;
+        public Consumer<List<InputRow>> onRoute;
         public BooleanSupplier cancelled = new BooleanSupplier() {
             @Override
             public boolean getAsBoolean() {
@@ -40,7 +43,16 @@ public final class TailSearch {
         };
     }
 
-    private static final int BLOCK = 32;
+    private static final int ONE_HOP_BLOCK = 32;
+    private static final int TWO_HOP_BLOCK = 4;
+    private static final ThreadFactory DAEMON = new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "pkc-route-tails");
+            t.setDaemon(true);
+            return t;
+        }
+    };
     private static final int LIMIT_KEY = 1 << 12;
 
     private final RouteSearch beam;
@@ -55,12 +67,14 @@ public final class TailSearch {
     private ExecutorService pool;
     private int aimedDepth = -1;
     private long beamTicks;
+    private long credit;
     private long oneHopWork;
     private long twoHopWork;
     private long aimNanos;
     private long landNanos;
     private int tries;
     private int order;
+    private int ceiling;
     private List<InputRow> best;
     private String how = "";
 
@@ -70,6 +84,7 @@ public final class TailSearch {
         this.start = start;
         this.build = build;
         this.config = config;
+        this.ceiling = config.maxTicks;
         AABB region = goal.region();
         this.covered = !Double.isInfinite(region.min.y) && !Double.isInfinite(region.min.x) && !Double.isInfinite(region.max.x)
                 && !Double.isInfinite(region.min.z) && !Double.isInfinite(region.max.z);
@@ -104,21 +119,21 @@ public final class TailSearch {
         int depth = beam.depth();
         if (!covered || depth == aimedDepth || beam.status() != RouteSearch.Status.RUNNING || depth + 1 >= bound()) return false;
         aimedDepth = depth;
-        long budget = (long) (config.layerShare * Math.max(config.layerFloor, beam.simTicks() - beamTicks));
+        List<InputRow> had = best;
+        credit = Math.min(0L, credit) + (long) (config.layerShare * Math.max(config.layerFloor, beam.simTicks() - beamTicks));
         beamTicks = beam.simTicks();
         long began = System.nanoTime();
         FastPlayer[] states = states(depth);
-        long oneHops = shoot(states, depth, budget, false);
-        oneHopWork += oneHops;
-        twoHopWork += shoot(states, depth, budget - oneHops, true);
+        oneHopWork += shoot(states, depth, false);
+        twoHopWork += shoot(states, depth, true);
         for (RouteSearch.NearMiss m : beam.nearMisses()) {
             if (m.rows != null && !m.rows.isEmpty()) offer(new Try(m.rows, null, m.distance, m.ticks, order, "beam"));
         }
         long aimed = System.nanoTime();
         aimNanos += aimed - began;
-        boolean gained = land();
+        land(config.layerTries);
         landNanos += System.nanoTime() - aimed;
-        return gained;
+        return best != had;
     }
 
     public void close() {
@@ -126,8 +141,12 @@ public final class TailSearch {
         pool = null;
     }
 
+    public void shorterThan(int ticks) {
+        ceiling = Math.min(ceiling, ticks);
+    }
+
     private int bound() {
-        return best == null ? config.maxTicks : best.size();
+        return best == null ? ceiling : Math.min(ceiling, best.size());
     }
 
     private FastPlayer[] states(int depth) {
@@ -136,20 +155,24 @@ public final class TailSearch {
         return out;
     }
 
-    private long shoot(FastPlayer[] states, int depth, long budget, boolean twoHops) {
+    private long shoot(FastPlayer[] states, int depth, boolean twoHops) {
+        int size = twoHops ? TWO_HOP_BLOCK : ONE_HOP_BLOCK;
         int stride = twoHops ? config.twoHopEvery : 1;
         int count = (states.length + stride - 1) / stride;
         if (twoHops) count = Math.min(count, config.twoHopStates);
         long spent = 0L;
-        for (int from = 0; from < count && spent < budget && !config.cancelled.getAsBoolean(); from += BLOCK) {
-            int to = Math.min(count, from + BLOCK);
+        for (int from = 0; from < count && credit > 0L && !config.cancelled.getAsBoolean(); from += size) {
+            int to = Math.min(count, from + size);
             TailAim.Tail[] tails = new TailAim.Tail[to - from];
-            spent += block(states, tails, from, stride, depth, twoHops);
+            long work = block(states, tails, from, stride, depth, twoHops);
+            spent += work;
+            credit -= work;
             for (int i = 0; i < tails.length; i++) {
                 TailAim.Tail t = tails[i];
                 if (t == null || t.miss > config.maxMiss) continue;
                 List<InputRow> prefix = depth == 0 ? Collections.<InputRow>emptyList() : beam.layerRows((from + i) * stride);
                 offer(new Try(prefix, t, t.miss, depth + t.ticks, order, (twoHops ? "two hops" : "one hop") + " from rank " + (from + i) * stride));
+                if (best == null && t.landed()) land(1);
             }
         }
         return spent;
@@ -162,7 +185,7 @@ public final class TailSearch {
         if (crew == 1) {
             shootShare(states, tails, from, stride, depth, twoHops, 0, 1);
         } else {
-            if (pool == null) pool = Executors.newFixedThreadPool(crew);
+            if (pool == null) pool = Executors.newFixedThreadPool(crew, DAEMON);
             List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
             for (int k = 0; k < crew; k++) {
                 final int share = k;
@@ -210,9 +233,8 @@ public final class TailSearch {
         if (t.ticks < bound() && seen.add((long) (Double.doubleToLongBits(t.miss) * 31L) * LIMIT_KEY + t.ticks)) queue.add(t);
     }
 
-    private boolean land() {
-        boolean gained = false;
-        for (int n = 0; n < config.layerTries && !queue.isEmpty() && !config.cancelled.getAsBoolean(); ) {
+    private void land(int most) {
+        for (int n = 0; n < most && !queue.isEmpty() && !config.cancelled.getAsBoolean(); ) {
             Try t = queue.poll();
             if (t.ticks >= bound()) continue;
             n++;
@@ -231,9 +253,8 @@ public final class TailSearch {
             if (rows == null || rows.size() >= bound()) continue;
             best = rows;
             how = String.format(Locale.ROOT, "%s at depth %d, %.3f off", t.from, aimedDepth, t.miss);
-            gained = true;
+            if (config.onRoute != null) config.onRoute.accept(rows);
         }
-        return gained;
     }
 
     private static final class Try implements Comparable<Try> {
