@@ -99,6 +99,7 @@ public final class ExactLane implements Runnable {
     private int wall = NONE;
     private int askedFrom;
     private boolean tailsOver;
+    private boolean wholeAgain;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
@@ -225,7 +226,13 @@ public final class ExactLane implements Runnable {
         Way way = way();
         if (way == null || way.ticks() != best) return true;
         if (way != tailed) follow(way);
-        if (tailsOver) return false;
+        if (tailsOver) {
+            if (wholeAgain || way.clicks || best > config.longest || Math.max(refused, hopeless) >= best - 1) return false;
+            wholeAgain = true;
+            asked = best - 1;
+            put(best - 1, config.nanos, true);
+            return true;
+        }
         int from = way.ticks() - left;
         if (from <= 0) {
             asked = best - 1;
@@ -288,6 +295,7 @@ public final class ExactLane implements Runnable {
         wall = NONE;
         askedFrom = 0;
         tailsOver = way.clicks;
+        wholeAgain = false;
     }
 
     private boolean still(FastPlayer at, int from, int best) {
