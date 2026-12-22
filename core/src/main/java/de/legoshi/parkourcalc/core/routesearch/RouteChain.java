@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -427,6 +428,8 @@ public final class RouteChain {
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
+    private final ArrayDeque<PlanSearch.Given> finds = new ArrayDeque<PlanSearch.Given>();
+    private boolean telling;
     private boolean mapped;
     private int busy;
     private int turn;
@@ -451,14 +454,44 @@ public final class RouteChain {
         this.seams = new RouteChainSeams(world, timeline, origin, goal, sewing);
     }
 
-    private synchronized void shortened(int[] keys, float[] yaws) {
-        if (keys.length < limit) {
+    private void shortened(int[] keys, float[] yaws) {
+        synchronized (this) {
+            if (keys.length >= limit) {
+                return;
+            }
             limit = keys.length;
             result.keys = keys.clone();
             result.yaws = yaws.clone();
             note("SEAMS " + keys.length);
-            if (config.onRoute != null) {
-                config.onRoute.accept(keys.clone(), yaws.clone());
+            finds(keys, yaws);
+        }
+        tellFinds();
+    }
+
+    private void finds(int[] keys, float[] yaws) {
+        if (config.onRoute != null) {
+            synchronized (finds) {
+                finds.addLast(new PlanSearch.Given(keys.clone(), yaws.clone()));
+            }
+        }
+    }
+
+    private void tellFinds() {
+        while (true) {
+            PlanSearch.Given newest;
+            synchronized (finds) {
+                newest = telling ? null : finds.pollLast();
+                if (newest == null) {
+                    return;
+                }
+                telling = true;
+            }
+            try {
+                config.onRoute.accept(newest.keys, newest.yaws);
+            } finally {
+                synchronized (finds) {
+                    telling = false;
+                }
             }
         }
     }
@@ -579,6 +612,7 @@ public final class RouteChain {
                     } finally {
                         done(leg);
                     }
+                    tellFinds();
                     chaining.addAndGet(System.nanoTime() - t0);
                     sew();
                     idle = 0L;
@@ -593,6 +627,7 @@ public final class RouteChain {
                 }
             }
         });
+        tellFinds();
         for (Leg leg : legs) {
             note(leg, "left");
         }
@@ -685,17 +720,20 @@ public final class RouteChain {
 
     boolean joined(Stop from, int[] keys, float[] yaws) {
         if (head == 0) {
+            boolean shorter;
             synchronized (this) {
                 int before = limit;
                 if (!result.found()) {
                     walkOn(keys.length);
                 }
                 shorten(keys, yaws);
-                if (limit < before && config.onRoute != null) {
-                    config.onRoute.accept(result.keys.clone(), result.yaws.clone());
+                shorter = limit < before;
+                if (shorter) {
+                    finds(result.keys, result.yaws);
                 }
-                return limit < before;
             }
+            tellFinds();
+            return shorter;
         }
         synchronized (this) {
             if (result.found()) {
@@ -1249,9 +1287,7 @@ public final class RouteChain {
         seams.add(keys, yaws);
         handOver(first);
         note("ROUTE " + keys.length);
-        if (config.onRoute != null) {
-            config.onRoute.accept(keys.clone(), yaws.clone());
-        }
+        finds(keys, yaws);
     }
 
     private synchronized void done(Leg leg) {

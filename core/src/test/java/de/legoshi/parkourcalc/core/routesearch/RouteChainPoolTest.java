@@ -19,6 +19,7 @@ public class RouteChainPoolTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
     private static final int[][] BLOCKS = {{-1, 0, -3}, {0, 0, -3}, {-1, 0, -2}, {0, 0, -2}, {-1, 0, -1}, {0, 0, -1}, {0, 0, 0}, {1, 1, 3}, {3, 2, 4}, {7, 2, 9}};
+    private static final double STANDING = -0.0784000015258789;
     private static final int WAITS = 4;
     private static final int FLIGHTS = 8;
     private static final long LONGEST_NANOS = 20_000_000_000L;
@@ -77,6 +78,7 @@ public class RouteChainPoolTest {
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 1.0, -1.5);
         start.onGround = true;
+        start.motionY = STANDING;
         RouteGoal goal = new Top(BLOCKS[BLOCKS.length - 1]);
         long began = System.nanoTime();
         RouteChain.Config config = new RouteChain.Config();
@@ -105,7 +107,7 @@ public class RouteChainPoolTest {
             }
         });
         assertFalse(pool.busy());
-        assertTrue(pool.note(), shortest.get() <= known.keys.length);
+        assertTrue(pool.note(), shortest.get() < keys.length);
         assertTrue(pool.note(), pool.note().contains("renewed 3 times"));
     }
 }
