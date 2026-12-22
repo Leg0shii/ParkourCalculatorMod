@@ -34,6 +34,20 @@ public final class ExactLongMain {
         ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ));
         say("FIELD limit %d pads %d options %d map %.1f s field %.1f s liquids %s start %s", limit, field.pads.length, field.options, map, field.seconds, known.liquids != null,
                 field.dead(first, limit) ? "refused" : "open");
+        StringBuilder left = new StringBuilder("LEFT rest/map/field");
+        int whole = 0;
+        while (whole < follow.path.size() && !goal(goal, follow.path.get(whole))) whole++;
+        for (int i = 0; i <= whole; i += i == whole ? 1 : Math.min(8, whole - i)) {
+            FastPlayer q = follow.path.get(i);
+            ProofNode at = new ProofNode(i, q.posY, q.motionY, q.onGround, 0, 0, ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ));
+            int k = 0;
+            while (k < limit && !known.map.alive(at.set, q.posY, q.posY, q.motionY, q.onGround, k)) k++;
+            left.append(String.format(Locale.ROOT, " %d/%d", whole - i, k));
+            while (k < limit && field.dead(at, k)) k++;
+            left.append("/").append(k);
+            if (i % 24 == 0) System.out.println("WAY from tick " + i + " y " + q.posY + " in " + k + field.way(at, k));
+        }
+        System.out.println(left);
         if (Boolean.getBoolean("pkc.long.only")) return;
         deadline = Math.max(deadline, System.nanoTime() + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9));
         run.known = known;

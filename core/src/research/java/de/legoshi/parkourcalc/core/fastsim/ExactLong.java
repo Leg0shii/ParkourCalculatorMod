@@ -317,7 +317,7 @@ final class ExactLong {
                 w.hit = true;
                 continue;
             }
-            if (limit < NEVER && now + 1 + least(e.target, limit - now - 1, icy) > limit) {
+            if (left != null && limit < NEVER && now + 1 + least(e.target, limit - now - 1, icy) > limit) {
                 w.cut++;
                 continue;
             }
