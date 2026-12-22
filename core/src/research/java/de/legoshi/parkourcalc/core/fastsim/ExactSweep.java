@@ -94,6 +94,7 @@ public final class ExactSweep {
             }
             if (found == null) return null;
             now = joined(now, at, found);
+            part(now, at, far);
             k = far + 1;
         }
         return now;
@@ -116,6 +117,7 @@ public final class ExactSweep {
     private boolean onward(int i, int at, List<String> moves) throws Exception {
         List<String> whole = joined(rows, at, moves);
         int last = i;
+        part(whole, at, last);
         for (int k = i + 1; k < stops.size(); k++) {
             if (!real(k)) continue;
             ExactPieces.Stop stop = stops.get(k);
@@ -125,6 +127,7 @@ public final class ExactSweep {
             if (a.rows == null) break;
             whole = joined(rows, at, a.rows);
             last = k;
+            part(whole, at, last);
         }
         if (last + 1 == stops.size()) return kept(whole);
         if (late()) return false;
@@ -134,15 +137,18 @@ public final class ExactSweep {
         if (whole != null) return kept(whole);
         if (late()) return false;
         System.out.println("LOST after " + stops.get(last).tick);
-        other(landed, last, at);
         return false;
+    }
+
+    private void part(List<String> landed, int at, int stop) throws Exception {
+        if (stop + 1 < stops.size()) ExactPieces.write(Paths.get(file + ".other-" + at + "-" + stops.get(stop).tick + "-" + landed.size() + "-part"), landed);
     }
 
     private void other(List<String> landed, int last, int at) throws Exception {
         List<String> whole = null;
         for (int behind = 0; behind <= LATER && whole == null && !late(); behind++) whole = last + 1 == stops.size() ? landed : rest(landed, last + 1, -behind);
         String name = file + ".other-" + at + "-" + stops.get(last).tick;
-        if (whole == null) ExactPieces.write(Paths.get(name + "-part"), landed);
+        if (whole == null) part(landed, at, last);
         if (whole == null) return;
         ExactPieces.write(Paths.get(name), whole);
         System.out.println("OTHER " + whole.size());
