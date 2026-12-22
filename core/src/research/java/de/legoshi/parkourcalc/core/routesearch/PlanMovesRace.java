@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public final class PlanMovesRace {
 
+    private static final String KIND = System.getProperty("pkc.moves.kind");
     private static final int WIDTH = Integer.getInteger("pkc.moves.width", 12000);
     private static final int LONGEST = Integer.getInteger("pkc.moves.ticks", 16);
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.moves.seconds", "2"));
@@ -60,6 +61,9 @@ public final class PlanMovesRace {
             box("fence", 0, 0.375, 0, 0.375, 0.625, 1.5, 0.625), box("trapdoor", 4, 0, 0, 0.8125, 1, 1, 1), box("trapdoor", 7, 0, 0, 0, 0.1875, 1, 1)};
 
     static BlockCourses.Course course(int seed) {
+        if (KIND != null) {
+            return PlanMovesWorlds.course(KIND, seed);
+        }
         Random random = new Random(seed * 7919L + 11L);
         BlockCourses.Course out = new BlockCourses.Course("dense-" + seed);
         out.put(0, 0, 0, STONE).put(1, 0, 0, STONE);

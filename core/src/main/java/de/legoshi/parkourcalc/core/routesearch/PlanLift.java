@@ -62,14 +62,16 @@ final class PlanLift {
 
     static PlanLift[] collect(PlanSurface[] surfaces, PlanStop stop) {
         List<PlanLift> out = new ArrayList<PlanLift>();
+        double highest = PlanMovesHeights.highest(surfaces);
         for (int i = 0; i < surfaces.length; i++) {
             stop.check();
+            double most = PlanMovesHeights.lift(highest, surfaces[i].height);
             for (int k = 0; k < surfaces.length; k++) {
                 double up = surfaces[k].height - surfaces[i].height;
                 if (surfaces[i].perch || surfaces[i].bouncy || up <= SAME) {
                     continue;
                 }
-                if (surfaces[k].perch ? surfaces[k].floors.get(i) : up <= 2.0 * PlanReach.STEP && near(surfaces[i].rects, surfaces[k].rects)) {
+                if (surfaces[k].perch ? surfaces[k].floors.get(i) : up <= most && near(surfaces[i].rects, surfaces[k].rects)) {
                     out.add(new PlanLift(i, k, surfaces[k].perch));
                 }
             }
@@ -193,7 +195,7 @@ final class PlanLift {
         }
     }
 
-    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks, double[] start, double[] goal, double jump) {
+    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks, double[] start, double[] goal, double jump, List<PlanMovesRests> falls) {
         double lowest = Double.MAX_VALUE;
         TreeMap<Double, List<double[]>> open = new TreeMap<Double, List<double[]>>();
         for (PlanSurface s : surfaces) {
@@ -203,6 +205,15 @@ final class PlanLift {
         TreeMap<Long, Sides> found = new TreeMap<Long, Sides>();
         TreeSet<Long> seen = new TreeSet<Long>();
         Floors floors = new Floors(surfaces, blocks);
+        double bottom = lowest;
+        for (PlanMovesRests fall : falls) {
+            fall.steps(bottom, (rects, reach, y, nextY) -> {
+                Sides sides = rest(floors, rects, reach, y, nextY, true);
+                if (!sides.byRect.isEmpty()) {
+                    found.computeIfAbsent(Math.round(y / SAME), k -> new Sides(y)).addAll(sides);
+                }
+            });
+        }
         for (int round = 0; round < ROUNDS; round++) {
             List<Map.Entry<Double, List<double[]>>> froms = new ArrayList<Map.Entry<Double, List<double[]>>>(open.entrySet());
             double[] deepest = {lowest};

@@ -39,7 +39,6 @@ final class WindowRows {
     private static final double STEP = 0.6;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
-    private static final double EDGE_STEP = 0.52;
     private static final boolean STEPS = !"false".equals(System.getProperty("pkc.whole.steps"));
     private static final boolean LIDS = !"false".equals(System.getProperty("pkc.whole.lids"));
     private static final double EDGE_STEP_INSET = 0.01;
@@ -486,7 +485,7 @@ final class WindowRows {
         FastPlayer q = rollout.states[t + 1];
         WindowContact from = plan.contact(rollout.standsOn[t]);
         WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
-        return !rollout.realWalls && p.onGround && !offBefore(plan, t) && to.height - from.height <= EDGE_STEP
+        return !rollout.realWalls && p.onGround && !offBefore(plan, t) && to.height - from.height <= PlanMovesHeights.STEP_FROM_EDGE
                 && !inside(support, p.posX, p.posZ, margin + EDGE) && inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET);
     }
 

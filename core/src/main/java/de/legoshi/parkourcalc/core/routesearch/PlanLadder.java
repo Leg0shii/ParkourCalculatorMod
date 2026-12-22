@@ -87,7 +87,7 @@ final class PlanLadder {
                 continue;
             }
             if (!Double.isNaN(wall)) {
-                PlanLadder face = new PlanLadder(x, z, BESIDE ? Math.max(from, WindowScene.floor(first - WindowScene.BODY) + 1) : first, Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
+                PlanLadder face = new PlanLadder(x, z, BESIDE ? Math.max(from, WindowScene.floor(first - WindowScene.BODY + SAME)) : first, Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
                 face.bottom = BESIDE ? first : -Double.MAX_VALUE;
                 face.top = y;
                 out.add(face);

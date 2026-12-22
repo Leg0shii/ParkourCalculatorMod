@@ -141,7 +141,7 @@ final class PlanMap implements Cloneable {
                 .map(level -> level.toArray(new double[0][])).toArray(double[][][]::new);
         slows = slows(world, near, high);
         stop.check();
-        stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posY, origin.posZ}, new double[]{goalX, goal.min.y, goalZ}, effects.jump));
+        stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posY, origin.posZ}, new double[]{goalX, goal.min.y, goalZ}, effects.jump, PlanMovesRests.falls(world, origin)));
         if (origin.onGround && under(stands, origin, world) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
             stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));

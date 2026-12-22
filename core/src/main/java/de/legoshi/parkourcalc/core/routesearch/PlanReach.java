@@ -210,7 +210,6 @@ final class PlanReach {
     static final double DRAG = 0.91;
     private static final double STILL = 0.005;
     static final double STEP = 0.6;
-    private static final double GAP_STEP = 0.52;
     static final double ROUNDING = 0.5;
     static final double SAME = 1.0e-6;
     private static final double LID = 2.0e-3;
@@ -655,7 +654,7 @@ final class PlanReach {
             if (on != null && up > SAME) {
                 step(step, on, other, push, tick);
             }
-            if (off != null && up <= GAP_STEP) {
+            if (off != null && up <= PlanMovesHeights.STEP_FROM_EDGE) {
                 step(step, off, other, push, tick);
             }
         }
@@ -860,8 +859,7 @@ final class PlanReach {
     }
 
     private void brush(Leg leg, int ladder, PlanCells inside, int tick, double height, int limit) {
-        boolean asks = leg.from < 0 && map.held == null && leg.climb == null && tick < Long.SIZE;
-        if (!asks || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
+        if (!PlanMovesRungs.asks(map, leg, tick) || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
             return;
         }
         for (int i = 0; i < ladder; i++) {
@@ -1223,7 +1221,7 @@ final class PlanReach {
         return true;
     }
 
-    private void rise(Leg leg, Climb held, int face, PlanCells from, int tick, double height, int limit) {
+    void rise(Leg leg, Climb held, int face, PlanCells from, int tick, double height, int limit) {
         PlanCells cells = from;
         double y = height;
         int turns = 0;
@@ -1238,6 +1236,7 @@ final class PlanReach {
             if (t + PlanSlack.TICKS < limit && !held.slips()) {
                 PlanSlack.leave(this, leg, held, face, cells, t, y, limit);
             }
+            PlanMovesRoofs.wait(this, leg, held, face, cells, t, y, limit);
             PlanCells next = crept(cells, y, y + CLIMB, AIR_PUSH, SLIDE);
             y += CLIMB;
             for (int i = 0; TURNS && i < map.ladders.length && held.turn < 0; i++) {
