@@ -62,6 +62,7 @@ final class RouteChainBeam {
     private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
     private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
     private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
+    private static final boolean LED_FIRST = Boolean.getBoolean("pkc.beam.ledFirst");
     private static final int LOOSE = Integer.getInteger("pkc.beam.loose", 6);
     private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
     private static final int MOST_LATE = MEETS ? 1 : Integer.MIN_VALUE;
@@ -570,7 +571,7 @@ final class RouteChainBeam {
         boolean own = a.span(j) <= OWN_ORDERS;
         double most = PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
         if (FIRST_LOOK < 1.0) {
-            return search(a, rest, reached, j, own && a.look == 0, a.look == 0 ? FIRST_LOOK * most : most);
+            return search(a, rest, reached, j, own && a.look == (LED_FIRST ? 1 : 0), a.look == 0 ? FIRST_LOOK * most : most);
         }
         List<PlanSearch.Given> ways = search(a, rest, reached, j, own, most);
         return ways.isEmpty() && own ? search(a, rest, reached, j, false, most) : ways;
