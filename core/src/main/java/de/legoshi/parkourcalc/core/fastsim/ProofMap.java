@@ -264,7 +264,7 @@ final class ProofMap {
         if (ExactWater.ON && ExactWaterBodies.ON && worlds.get(0).rules() == MovementRules.V1_8_9) bodies = new ExactWaterBodies(worlds, pads);
         highest = Math.max(top + Math.max(2.0, effects.apex + 0.5), start.posY + fallen(start.motionY));
         this.goal = goal;
-        double fast = Math.max(effects.topSpeed, Math.hypot(start.motionX, start.motionZ));
+        double fast = Math.max(effects.topSpeed, ExactStart.speed(start));
         keep = ice ? 0.8919 : slippery() ? 0.7281 : 0.5461;
         if (slippery()) fast = Math.max(fast, effects.slimeSpeed);
         if (ice) fast = Math.max(fast, effects.iceSpeed);
