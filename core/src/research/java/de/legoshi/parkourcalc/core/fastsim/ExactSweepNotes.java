@@ -25,7 +25,7 @@ final class ExactSweepNotes {
         }
     }
 
-    private static final String BUILD = System.getProperty("pkc.sweep.build", "8");
+    private static final String BUILD = System.getProperty("pkc.sweep.build", "9");
     private final Path file;
     private final Map<String, Note> notes = new HashMap<String, Note>();
 
