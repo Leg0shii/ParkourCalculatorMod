@@ -651,7 +651,7 @@ final class PlanReach {
             if (vaulted != null) {
                 landings.land(new Leg(surface, tick, WindowContact.Exit.JUMP).over(PlanVault.LEG), other, tick + PlanVault.TICKS, vaulted, 0.0);
             }
-            if (on != null && up > SAME) {
+            if (on != null && (up > SAME || PlanMovesGrips.changes(map, surface, other))) {
                 step(step, on, other, push, tick);
             }
             if (off != null && up <= PlanMovesHeights.STEP_FROM_EDGE) {
@@ -665,8 +665,9 @@ final class PlanReach {
         double distance = from.speed + push;
         PlanCells out = moved(from, distance, distance * DRAG * map.surfaces[leg.from].slipperiness, height);
         out = within(standing(out, to), map.free(height, height + WindowScene.BODY));
+        out = out != null && PlanMovesGrips.changes(map, leg.from, to) ? gripping(to, out) : out;
         if (out != null) {
-            landings.land(leg, to, tick + 1, out, 0.0);
+            PlanMovesHovers.land(map, landings, leg, to, tick + 1, out, 0.0);
         }
     }
 
@@ -1395,7 +1396,7 @@ final class PlanReach {
         for (int s : leaving ? map.landings(y, nextY, true) : landings(y, nextY)) {
             PlanCells out = landings.wants(s, t + 1) ? landing(cells, s, y, distance, speed) : null;
             if (out != null) {
-                landings.land(leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, bounce(s, y, vy));
+                PlanMovesHovers.land(map, landings, leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, bounce(s, y, vy));
             }
         }
     }

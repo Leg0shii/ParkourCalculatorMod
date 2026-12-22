@@ -106,6 +106,7 @@ final class PlanCandidate {
                 c.rects = map.standsOn(draft.surfaces[i], c.rects);
             }
             c.ground = draft.ground[i];
+            c.quiet = draft.quiet[i];
             int middle = PlanVault.middle(draft.floors[i]);
             int under = Math.max(draft.floors[i], middle);
             c.lower = under < 0 ? null : scene.contactAt(at[0], map.surfaces[under].height, at[1], false, map.surfaces[under].slipperiness);

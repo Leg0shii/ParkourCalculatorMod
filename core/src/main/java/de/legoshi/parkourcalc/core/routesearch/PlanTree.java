@@ -240,6 +240,9 @@ final class PlanTree implements PlanReach.Landings {
         PlanCells now = cells;
         BitSet allowed = leaves == null ? null : leaves.from(path.size(), landed);
         for (int t = landed; t <= target && now != null; t++) {
+            if (t == target && bounce < 0.0 && t == landed) {
+                break;
+            }
             if (t == target) {
                 PlanCells end = map.goals[surface] && (kept == null || kept.ends(path)) && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
                 end = plain ? null : end;
@@ -262,7 +265,7 @@ final class PlanTree implements PlanReach.Landings {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            if ((alive == null || alive.leaves(surface, t)) && (kept == null || kept.leaves(path, t)) && (leaves == null || allowed.get(t))) {
+            if (PlanMovesHovers.leaves(bounce, t - landed) && (alive == null || alive.leaves(surface, t)) && (kept == null || kept.leaves(path, t)) && (leaves == null || allowed.get(t))) {
                 if (coarse && Arrays.binarySearch(WAITS, t - landed) < 0) {
                     cut = true;
                 } else {
