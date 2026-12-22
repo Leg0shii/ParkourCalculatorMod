@@ -1,0 +1,465 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+
+public final class PathOracleCheck {
+
+    enum Verdict { LANDS, NOT_LANDED, RELAXED_MISS, NO_WINDOW, NOT_LISTED, BOUND_WRONG, NO_GOAL, NO_START, LIST_CUT, WATER, THREW }
+
+    private static final double GOAL = 0.12;
+    private static final double EDGE = 0.03;
+    private static final double SAME = 1.0e-6;
+    private static final double BROKEN = 1.0e-7;
+    private static final double RELAXED = 1.0e-3;
+    private static final int MOST_DRAFTS = Integer.getInteger("pkc.oracle.drafts", 16);
+    private static final int MOST_TRIES = Integer.getInteger("pkc.oracle.tries", 24);
+    private static final long LIST_WORK = 30_000_000L;
+
+    static final class Answer {
+        Verdict verdict = Verdict.LANDS;
+        int from;
+        int to;
+        int ladder = PlanMap.NONE;
+        String cause = "";
+        String events = "";
+        double miss = Double.NaN;
+        double nearest = Double.NaN;
+        int firstPossible = -1;
+        final StringBuilder text = new StringBuilder();
+
+        void say(String format, Object... args) {
+            text.append("\n    ").append(String.format(Locale.ROOT, format, args));
+        }
+    }
+
+    private final PathOracleMaker.Path path;
+    private final FastWorld world;
+    private final FastPlayer[] states;
+    private final int ticks;
+    private final RouteGoal goal;
+    private final boolean solves;
+    private Answer out = new Answer();
+    private PlanMap map;
+    private PlanForward forward;
+    private WindowScene scene;
+
+    PathOracleCheck(PathOracleMaker.Path path, boolean solves) {
+        this.path = path;
+        this.world = path.world;
+        this.states = path.states;
+        this.ticks = path.keys.length;
+        this.solves = solves;
+        this.goal = goal(states[ticks]);
+    }
+
+    static RouteGoal goal(FastPlayer end) {
+        List<Constraint> cs = new ArrayList<Constraint>();
+        cs.add(Constraint.range(Constraint.Field.X, end.posX - GOAL, end.posX + GOAL, true, true));
+        cs.add(Constraint.range(Constraint.Field.Z, end.posZ - GOAL, end.posZ + GOAL, true, true));
+        cs.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, end.posY));
+        return new ConstraintGoal(cs, end.posY);
+    }
+
+    Answer run() {
+        try {
+            check();
+        } catch (RuntimeException e) {
+            out.verdict = Verdict.THREW;
+            out.cause = e + " at " + Arrays.asList(e.getStackTrace()).subList(0, Math.min(3, e.getStackTrace().length));
+        }
+        return out;
+    }
+
+    private void check() {
+        for (FastPlayer s : states) {
+            if (s.inWater || (s.medium & Movement189.MEDIUM_WATER) != 0) {
+                out.verdict = Verdict.WATER;
+                return;
+            }
+        }
+        map = new PlanMap(world, states[0], goal.region(), false);
+        out.events = events(0, ticks);
+        if (states[0].onGround && map.start < 0) {
+            out.verdict = Verdict.NO_START;
+            out.cause = "start " + stands(states[0]);
+            return;
+        }
+        if (!map.hasGoal()) {
+            out.verdict = Verdict.NO_GOAL;
+            out.cause = "goal " + stands(states[ticks]);
+            return;
+        }
+        forward = new PlanForward(map, ticks + 2, () -> false);
+        out.firstPossible = forward.seekGoal();
+        FastPlayer low = states[0].copy();
+        FastPlayer high = states[0].copy();
+        for (FastPlayer s : states) {
+            low.posX = Math.min(low.posX, s.posX - 3);
+            low.posY = Math.min(low.posY, s.posY - 3);
+            low.posZ = Math.min(low.posZ, s.posZ - 3);
+            high.posX = Math.max(high.posX, s.posX + 3);
+            high.posY = Math.max(high.posY, s.posY + 3);
+            high.posZ = Math.max(high.posZ, s.posZ + 3);
+        }
+        scene = new WindowScene(t -> world, new FastPlayer[]{low, high});
+        PlanMap now = map;
+        int from = 0;
+        while (true) {
+            int touch = -1;
+            int ladder = PlanMap.NONE;
+            for (int t = from + 1; t < ticks && touch < 0; t++) {
+                int l = WindowScene.holds(states[t]) ? map.ladderUnder(states[t]) : PlanMap.NONE;
+                if (l >= 0 && (now.held == null || now.held.ladder != l)) {
+                    touch = t;
+                    ladder = l;
+                }
+            }
+            if (!part(now, from, touch < 0 ? ticks : touch, ladder)) {
+                break;
+            }
+            if (touch < 0) {
+                return;
+            }
+            now = map.holding(states[touch], ladder);
+            from = touch;
+        }
+        if (out.verdict == Verdict.NOT_LISTED && (out.firstPossible < 0 || out.firstPossible > ticks)) {
+            out.verdict = Verdict.BOUND_WRONG;
+        }
+    }
+
+    private String stands(FastPlayer p) {
+        int[] at = under(p);
+        BlockKind kind = at == null ? null : world.at(at[0], at[1], at[2]);
+        return kind == null ? "nothing" : kind.id.replace("minecraft:", "");
+    }
+
+    private int[] under(FastPlayer p) {
+        for (int y = WindowScene.floor(p.posY) + 1; y >= WindowScene.floor(p.posY) - 2; y--) {
+            for (int x = WindowScene.floor(p.posX - 0.3); x <= WindowScene.floor(p.posX + 0.3); x++) {
+                for (int z = WindowScene.floor(p.posZ - 0.3); z <= WindowScene.floor(p.posZ + 0.3); z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        double[] r = WindowScene.grown(kind.boxes, q * 6, x, z);
+                        if (Math.abs(y + kind.boxes[q * 6 + 4] - p.posY) < SAME && p.posX > r[0] && p.posX < r[1] && p.posZ > r[2] && p.posZ < r[3]) {
+                            return new int[]{x, y, z};
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private String event(int t, int from) {
+        FastPlayer a = states[t - 1];
+        FastPlayer b = states[t];
+        String wall = b.collidedHorizontally ? " wall" : "";
+        if (a.onGround && !b.onGround) {
+            return String.format(Locale.ROOT, "leave@%d %s%s", t - 1 - from, b.motionY > 0.0 ? "jump" : b.posY > a.posY + 1.0e-9 ? "bumped" : "walk", wall);
+        }
+        if (!a.onGround && b.onGround) {
+            return String.format(Locale.ROOT, "land@%d %s %.4f%s%s", t - from, stands(b), b.posY, b.posY > a.posY + 1.0e-9 && a.motionY <= 0.0 ? " lifted" : "", wall);
+        }
+        if (a.onGround && Math.abs(b.posY - a.posY) > SAME) {
+            return String.format(Locale.ROOT, "step@%d %s %.4f %s%s", t - from, b.posY > a.posY ? "up" : "down", b.posY, stands(b), wall);
+        }
+        if (!b.onGround && b.collidedVertically && a.motionY > 0.0) {
+            return String.format(Locale.ROOT, "head@%d%s", t - from, wall);
+        }
+        if (WindowScene.holds(b) && !WindowScene.holds(a)) {
+            return String.format(Locale.ROOT, "hold@%d", t - from);
+        }
+        if (!b.onGround && (b.medium & Movement189.MEDIUM_LADDER) != 0 && (a.medium & Movement189.MEDIUM_LADDER) == 0) {
+            return String.format(Locale.ROOT, "rung@%d", t - from);
+        }
+        return b.collidedHorizontally && !a.collidedHorizontally ? String.format(Locale.ROOT, "wall@%d", t - from) : "";
+    }
+
+    private String events(int from, int to) {
+        StringBuilder b = new StringBuilder(states[from].onGround ? "on " + stands(states[from]) : WindowScene.holds(states[from]) ? "held" : "air");
+        for (int t = from + 1; t <= to; t++) {
+            String e = event(t, 0);
+            b.append(e.isEmpty() ? "" : ", " + e);
+        }
+        return b.toString();
+    }
+
+    private String around(int tick, int from, int to) {
+        StringBuilder b = new StringBuilder();
+        for (int t = Math.max(from + 1, tick - 1); t <= Math.min(to, tick + 2); t++) {
+            String e = event(t, 0);
+            b.append(e.isEmpty() ? "" : " " + e.replaceAll("@\\d+", "").replaceAll(" -?\\d+\\.\\d+", ""));
+        }
+        return b.toString();
+    }
+
+    private final class Along extends PlanDeadEnds {
+        final PlanMap map;
+        final int from;
+        final int to;
+        final int ladder;
+        int deepest;
+        int reached;
+        String text = "nothing";
+
+        Along(PlanMap map, int from, int to, int ladder) {
+            this.map = map;
+            this.from = from;
+            this.to = to;
+            this.ladder = ladder;
+        }
+
+        @Override
+        boolean covers(Collection<PlanTree.Landing> path, int a, int b) {
+            int before = 0;
+            int count = 0;
+            for (PlanTree.Landing l : path) {
+                count++;
+                FastPlayer s = from + l.tick <= to ? states[from + l.tick] : null;
+                if (s == null) {
+                    return true;
+                }
+                for (int t = Math.max(1, before + 1); t < l.tick; t++) {
+                    if (states[from + t].onGround && !states[from + t - 1].onGround) {
+                        return true;
+                    }
+                }
+                if (l.leg.grab != null) {
+                    if (ladder < 0 || l.leg.grab.ladder != ladder || from + l.tick != to) {
+                        return true;
+                    }
+                } else if (!s.onGround || Math.abs(s.posY - map.surfaces[l.surface].height) > SAME) {
+                    return true;
+                }
+                if (l.leg.climb == null && (before > 0 || states[from].onGround) && (!states[from + l.leg.leave].onGround || l.leg.exit != WindowContact.Exit.STEP && l.tick > l.leg.leave + 1 && states[from + l.leg.leave + 1].onGround)) {
+                    return true;
+                }
+                before = l.tick;
+            }
+            for (int t = Math.max(1, before + 1); t < b; t++) {
+                if (path.size() > 0 && states[from + t].onGround && !states[from + t - 1].onGround) {
+                    return true;
+                }
+            }
+            if (count > deepest) {
+                deepest = count;
+                reached = before;
+                text = PathOracleCheck.text(path, map);
+            }
+            return false;
+        }
+    }
+
+    static String text(Collection<PlanTree.Landing> path, PlanMap map) {
+        StringBuilder b = new StringBuilder();
+        for (PlanTree.Landing l : path) {
+            b.append(String.format(Locale.ROOT, " | leave %d %s%s%s", l.leg.leave, l.leg.exit, Double.isNaN(l.leg.roof) ? "" : String.format(Locale.ROOT, " roof %.3f", l.leg.roof),
+                    l.leg.floor >= 0 ? " low " + map.surfaces[l.leg.floor].height : ""));
+            b.append(l.leg.grab != null ? String.format(Locale.ROOT, " grab %d enter %d touch %d press %d", l.leg.grab.ladder, l.leg.grab.enter, l.leg.grab.touch, l.leg.grab.presses)
+                    : String.format(Locale.ROOT, " land %d on %d (%.3f)%s", l.tick, l.surface, map.surfaces[l.surface].height, l.bounce > 0 ? " bounce" : ""));
+        }
+        return b.toString();
+    }
+
+    private static final class Fit {
+        PlanDraft draft;
+        PlanCandidate candidate;
+        int same;
+        int broken;
+        boolean walls;
+        double worst;
+        String cause = "";
+    }
+
+    private boolean part(PlanMap map, int from, int to, int ladder) {
+        out.from = from;
+        out.to = to;
+        out.ladder = ladder;
+        Along only = new Along(map, from, to, ladder);
+        int left = ticks - from;
+        PlanTree tree = new PlanTree(map, forward.remaining(left), forward.remainingWithoutLadders(left), left, forward.climbs, only,
+                new HashSet<List<Object>>(), g -> false, 4000, LIST_WORK, () -> false);
+        tree.grow();
+        List<PlanDraft> drafts = ladder >= 0 ? tree.grabs : tree.plans;
+        if (drafts.isEmpty()) {
+            out.verdict = tree.cut ? Verdict.LIST_CUT : Verdict.NOT_LISTED;
+            int next = from + only.reached;
+            while (next < to && (event(next + 1, 0).isEmpty() || event(next + 1, 0).startsWith("wall") || event(next + 1, 0).startsWith("leave"))) {
+                next++;
+            }
+            out.cause = (only.deepest == 0 ? "first " : "after ") + around(next + 1, from + only.reached, to);
+            out.say("deepest%s, stuck before %d", only.text, next + 1);
+            return false;
+        }
+        List<Fit> fits = new ArrayList<Fit>();
+        for (PlanDraft d : drafts) {
+            if (fits.size() >= 400) {
+                break;
+            }
+            WindowPlan plan = PlanCandidate.plan(d, map, scene);
+            if (plan != null) {
+                Fit fit = new Fit();
+                fit.draft = d;
+                fit.candidate = new PlanCandidate(plan, d, map);
+                measure(fit, from);
+                fits.add(fit);
+            }
+        }
+        if (fits.isEmpty()) {
+            out.verdict = Verdict.NO_WINDOW;
+            out.cause = around(to, from, to);
+            out.say("plan%s", text(drafts.get(0).path, map));
+            return false;
+        }
+        fits.sort((a, b) -> a.same != b.same ? Integer.compare(b.same, a.same) : Double.compare(a.worst, b.worst));
+        Fit best = fits.get(0);
+        double miss = Double.MAX_VALUE;
+        double nearest = Double.MAX_VALUE;
+        Landed landed = new Landed(from);
+        for (Fit fit : fits.subList(0, Math.min(MOST_DRAFTS, fits.size()))) {
+            PlanCandidate c = fit.candidate;
+            landed.of = c;
+            PlanSolver solver = new PlanSolver(scene, states[from], target(states[from]), landed, () -> false);
+            solver.startAt(states[from], from);
+            boolean passes = solver.screen(c);
+            miss = Math.min(miss, c.miss);
+            if (!solves && miss < RELAXED) {
+                break;
+            }
+            for (int i = 0; solves && passes && i < MOST_TRIES && !landed.any; i++) {
+                solver.attempt(c, i);
+            }
+            nearest = Math.min(nearest, c.nearest());
+            if (landed.any) {
+                return true;
+            }
+        }
+        out.miss = miss;
+        out.nearest = nearest;
+        if (!solves && miss < RELAXED) {
+            return true;
+        }
+        out.verdict = miss > RELAXED ? Verdict.RELAXED_MISS : Verdict.NOT_LANDED;
+        out.cause = best.same < to - from ? "model parts at" + around(from + best.same + 1, from, to) : (best.walls ? "walls stop it, " : "") + (best.broken > 0 ? "row" + best.cause : "own keys fit, " + shape(from, to));
+        out.say("plan%s", text(best.draft.path, map));
+        out.say("%d drafts, own keys same up to %d of %d, broken rows %d worst %.4g, relaxed miss %.4g nearest %.4g %s", drafts.size(), best.same, to - from, best.broken, best.worst, miss, nearest, best.cause);
+        if (!landed.parted.isEmpty()) {
+            out.say("%s", landed.parted);
+        }
+        return false;
+    }
+
+    private String shape(int from, int to) {
+        StringBuilder b = new StringBuilder();
+        for (int t = from + 1; t <= to; t++) {
+            String e = event(t, 0);
+            b.append(e.isEmpty() || e.startsWith("wall") ? "" : " " + e.substring(0, e.indexOf('@')));
+        }
+        return b.toString();
+    }
+
+    private void measure(Fit fit, int from) {
+        measure(fit, from, false);
+        if (fit.same < fit.candidate.ticks) {
+            int free = fit.same;
+            measure(fit, from, true);
+            fit.walls = fit.same > free;
+        }
+    }
+
+    private void measure(Fit fit, int from, boolean walls) {
+        fit.broken = 0;
+        WindowRollout rollout = new WindowRollout(states[from], scene);
+        rollout.realWalls = walls;
+        WindowRows rows = new WindowRows(scene, rollout, target(states[from]));
+        rows.stepsFromEdge = true;
+        rows.anyMotion = fit.candidate.grab != null;
+        rows.offset = from;
+        rollout.givenKeys = Arrays.copyOf(Arrays.copyOfRange(path.keys, from, ticks), WindowRollout.MAX_TICKS);
+        rollout.givenYaws = Arrays.copyOf(Arrays.copyOfRange(path.yaws, from, ticks), WindowRollout.MAX_TICKS);
+        PlanCandidate c = fit.candidate;
+        for (int i = 0; i <= Math.min(c.ticks + 1, WindowRollout.MAX_TICKS); i++) {
+            rollout.states[i].posY = Double.NaN;
+        }
+        boolean plays = rollout.play(c.plan, new double[WindowRollout.MAX_TICKS]);
+        int reached = 0;
+        while (reached < c.ticks && (!plays || reached < rollout.length) && same(rollout.states[reached + 1], states[from + reached + 1])) {
+            reached++;
+        }
+        fit.same = reached;
+        fit.worst = Double.MAX_VALUE;
+        if (!plays || reached < c.ticks) {
+            return;
+        }
+        rows.collect(c.plan);
+        fit.worst = 0.0;
+        for (int i = 0; i < rows.count; i++) {
+            if (rows.value[i] > BROKEN) {
+                fit.broken++;
+                if (rows.value[i] > fit.worst) {
+                    fit.worst = rows.value[i];
+                    int t = rows.tick[i];
+                    FastPlayer s = states[from + t];
+                    fit.cause = String.format(Locale.ROOT, " [tick %d normal %.0f %.0f %s by %.5f at %.4f %.4f %.4f]%s", from + t, rows.normalX[i], rows.normalZ[i], s.onGround ? "ground" : "air", rows.value[i], s.posX, s.posY, s.posZ, around(from + t, 0, ticks));
+                }
+            }
+        }
+    }
+
+    private static boolean same(FastPlayer a, FastPlayer b) {
+        return Math.abs(a.posX - b.posX) + Math.abs(a.posY - b.posY) + Math.abs(a.posZ - b.posZ) < SAME;
+    }
+
+    private WindowRows.Target target(FastPlayer origin) {
+        return new WindowRows.Target(new double[]{goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z});
+    }
+
+    private final class Landed implements WindowDescent.Replay {
+        final int from;
+        final Movement189 movement = new Movement189(world);
+        final WaveSearch.Goal reach = WaveRoute.reach(goal);
+        PlanCandidate of;
+        boolean any;
+        String parted = "";
+
+        Landed(int from) {
+            this.from = from;
+        }
+
+        @Override
+        public boolean lands(WindowRollout rollout) {
+            FastPlayer p = states[from].copy();
+            for (int i = 0; i < rollout.length; i++) {
+                p.yaw = rollout.yaws[i];
+                movement.tick(p, rollout.keys[i]);
+                if (reach.reached(p) || of.grab != null && WindowScene.holds(p) && i + 1 >= of.ticks) {
+                    any = true;
+                    return true;
+                }
+                if (parted.isEmpty() && !same(p, rollout.states[i + 1])) {
+                    FastPlayer q = rollout.states[i + 1];
+                    parted = String.format(Locale.ROOT, "PARTS at %d of %d: plan %.4f %.4f %.4f %s, game %.4f %.4f %.4f %s", from + i + 1, from + of.ticks, q.posX, q.posY, q.posZ, q.onGround ? "G" : "a", p.posX, p.posY, p.posZ, p.onGround ? "G" : "a");
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean gained() {
+            return any;
+        }
+    }
+}
