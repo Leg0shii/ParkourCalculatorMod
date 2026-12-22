@@ -193,7 +193,11 @@ final class PlanClimbs {
     }
 
     static long key(PlanReach.Climb climb) {
-        return (long) climb.ladder << 32 | climb.height & 0xFFFFFFFFL;
+        return key(climb.ladder, climb.height);
+    }
+
+    static long key(int ladder, int height) {
+        return (long) ladder << 32 | height & 0xFFFFFFFFL;
     }
 
     synchronized void grabbed(PlanReach.Leg leg, PlanReach.Climb climb) {
@@ -221,17 +225,37 @@ final class PlanClimbs {
         }
     }
 
-    synchronized boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
-        Node node = nodes.get(key(climb));
+    boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
+        long[] ticks = arrivals(climb.ladder, climb.height, remaining);
+        return ticks != null && PlanTicks.has(ticks, target - climb.touch);
+    }
+
+    synchronized long[] arrivals(int ladder, int height, PlanCells[][] remaining) {
+        Node node = nodes.get(key(ladder, height));
         if (node == null) {
-            return false;
+            return null;
         }
+        return ends(remaining).ticks[node.id];
+    }
+
+    private Ends ends(PlanCells[][] remaining) {
         Ends ends = reaches.get(remaining);
         if (ends == null || ends.size != size) {
             ends = over(remaining, wholes.containsKey(remaining) ? over(wholes.get(remaining), null) : null);
             reaches.put(remaining, ends);
         }
-        return PlanTicks.has(ends.ticks[node.id], target - climb.touch);
+        return ends;
+    }
+
+    synchronized int[] latest(PlanCells[][] remaining, int target, int ladders) {
+        int[] out = new int[ladders];
+        Arrays.fill(out, -1);
+        Ends ends = ends(remaining);
+        for (Node node : ends.nodes) {
+            int left = PlanTicks.first(ends.ticks[node.id]);
+            out[node.ladder] = left < 0 ? out[node.ladder] : Math.max(out[node.ladder], target - left);
+        }
+        return out;
     }
 
     private Ends over(PlanCells[][] remaining, Ends whole) {

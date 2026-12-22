@@ -102,6 +102,14 @@ final class PlanCalmBench {
                         path, keys.length, quick ? "quick" : "full", rows != null, rows != null && rows.size() == keys.length && p.replays(rows), took,
                         sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
                         TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), wave.calmNote);
+                if (rows != null && !quick) {
+                    int[] pressed = new int[after.length];
+                    wave.played(rows, pressed, after);
+                    if (Boolean.getBoolean("pkc.calm.dump")) {
+                        dump(p, start, world, pressed, after);
+                    }
+                    save(Paths.get(path + ".full"), pressed, after);
+                }
             }
             return;
         }

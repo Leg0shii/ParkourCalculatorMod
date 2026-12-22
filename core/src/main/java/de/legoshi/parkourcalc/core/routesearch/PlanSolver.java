@@ -14,6 +14,7 @@ import java.util.function.BooleanSupplier;
 
 final class PlanSolver {
 
+    private static final boolean HELD_ENDS = !"false".equals(System.getProperty("pkc.plan.heldEnds"));
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
@@ -139,10 +140,14 @@ final class PlanSolver {
     }
 
     private void climb(PlanCandidate c, double[] headings) {
-        if (headings != null && descent.play(c.plan, headings) && rollout.length == c.ticks
-                && descent.relax(c.plan, headings, RELAX_ROUNDS) != null && descent.relaxedMiss < c.miss) {
-            c.start = headings;
+        if (headings == null || !descent.play(c.plan, headings) || rollout.length != c.ticks) {
+            return;
+        }
+        double[] relaxed = descent.relax(c.plan, headings, RELAX_ROUNDS);
+        if (relaxed != null && descent.relaxedMiss < c.miss) {
             c.miss = descent.relaxedMiss;
+            c.played = headings;
+            c.start = descent.play(c.plan, relaxed) && rollout.length == c.ticks ? relaxed : headings;
         }
     }
 
@@ -214,6 +219,10 @@ final class PlanSolver {
     private double[] pressing(PlanCandidate c) {
         double[] headings = along(c);
         Arrays.fill(headings, 0, Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-c.ladder.normalX, c.ladder.normalZ)));
+        if (c.held.beside >= 0) {
+            PlanLadder beside = c.beside;
+            Arrays.fill(headings, Math.min(c.ticks, c.held.turn), Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-beside.normalX, beside.normalZ)));
+        }
         return headings;
     }
 
@@ -294,7 +303,7 @@ final class PlanSolver {
     }
 
     int deadEnd(PlanCandidate c) {
-        return c.start == null || c.held != null ? WindowRollout.NONE : descent.deadEnd(c.plan, c.start, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
+        return c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.played == null ? c.start : c.played, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
     }
 
     boolean attempt(PlanCandidate c, int start) {
