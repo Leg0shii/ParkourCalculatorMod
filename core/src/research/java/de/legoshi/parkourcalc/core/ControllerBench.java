@@ -150,7 +150,9 @@ public final class ControllerBench {
             if (both == null) c.shorten(rig.across[0], rig.across[1]);
             else c.shortenBothRoutes();
         } else if (SHORTEN > 0) {
-            c.shorten(rig.before.size() - SHORTEN - 1, rig.before.size() - 2);
+            int from = rig.before.size() - SHORTEN - 1;
+            if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, rig.before.size() - 2);
+            else c.shortenSpan(from, rig.before.size() - 2);
         } else {
             c.search();
         }
@@ -238,6 +240,7 @@ public final class ControllerBench {
         double largest = 0.0;
         int hard = 0;
         int turning = 0;
+        StringBuilder each = new StringBuilder();
         float[] yaws = new float[count];
         double at = 0.0;
         Double facing = null;
@@ -255,13 +258,14 @@ public final class ControllerBench {
             }
             if (i < from) continue;
             at += turn;
+            each.append(String.format(Locale.ROOT, " %.1f", turn));
             yaws[i - from] = (float) at;
             sum += Math.abs(turn);
             largest = Math.max(largest, Math.abs(turn));
             if (Math.abs(turn) > 20.0) hard++;
             if (Math.abs(turn) > 0.02) turning++;
         }
-        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d, watch %.1f", largest, sum, hard, turning, count, TurnSmooth.watch(0f, yaws));
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d, watch %.1f", largest, sum, hard, turning, count, TurnSmooth.watch(0f, yaws)) + " | each" + each;
     }
 
     private static void stacks() {
