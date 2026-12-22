@@ -49,6 +49,9 @@ public final class PlanCalm {
     static final double KNEE = 45.0;
     static final double STEEP = 0.1;
     static final double BAR = 58.0;
+    static final double EASE = Double.parseDouble(System.getProperty("pkc.route.crowdEase", "12"));
+    static final double CROWD = Double.parseDouble(System.getProperty("pkc.route.crowd", "0"));
+    static final double SPACED = Double.parseDouble(System.getProperty("pkc.route.crowdSpaced", "0"));
     static final double WILD = 2.0;
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
@@ -328,16 +331,25 @@ public final class PlanCalm {
         return STEEP * over * over + WILD * wild * wild;
     }
 
+    static double run(double a, double b) {
+        double over = Math.max(0.0, Math.min(Math.abs(a), Math.abs(b)) - EASE);
+        return CROWD * over * over;
+    }
+
     private double softCost(double d) {
         return Math.sqrt(d * d + soft * soft) - soft + steep(d);
     }
 
     private double turns(double[] yaw) {
         double before = origin.yaw;
+        double last = 0.0;
+        double older = 0.0;
         double out = 0.0;
         for (int t = 0; t < n; t++) {
             double d = wrap(yaw[t] - before);
-            out += still != null && still[t] ? PIN * d * d : softCost(d);
+            out += (still != null && still[t] ? PIN * d * d : softCost(d)) + run(last, d) + SPACED * run(older, d);
+            older = last;
+            last = d;
             before = yaw[t];
         }
         return out;
@@ -796,10 +808,14 @@ public final class PlanCalm {
 
     public static double rate(float from, float[] yaws) {
         double before = from;
+        double last = 0.0;
+        double older = 0.0;
         double out = WATCH * TurnSmooth.watch(from, yaws);
         for (float yaw : yaws) {
             double d = Math.abs(wrap(yaw - before));
-            out += d + steep(d);
+            out += d + steep(d) + run(last, d) + SPACED * run(older, d);
+            older = last;
+            last = d;
             before = yaw;
         }
         return out;

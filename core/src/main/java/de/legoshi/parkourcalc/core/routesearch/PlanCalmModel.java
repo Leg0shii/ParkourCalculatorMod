@@ -773,8 +773,9 @@ final class PlanCalmModel {
             double at = x(played[tick[k]], axis[k]);
             double over = limit[k] + sign[k] * at;
             boolean rests = Math.abs(at - rest[k]) < SAME && path.move[axis[k]][tick[k] - 1] == 0.0;
-            if (over > 0.0 && over < TIGHT && !rests) {
-                double more = Math.min(give[k], Math.min(over, MORE));
+            double off = over - Math.max(0.0, path.miss[k]);
+            if (over < TIGHT && off > 0.0 && over > 0.0 && !rests) {
+                double more = Math.min(give[k], Math.min(off, MORE));
                 limit[k] += more;
                 give[k] -= more;
             }

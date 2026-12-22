@@ -308,7 +308,30 @@ final class PlanKeysNewton {
         for (int t = 0; t < size; t++) {
             sum += out[t];
         }
+        return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.CROWD * (crowd(d, 1) + PlanCalm.SPACED * crowd(d, 2)) : sum;
+    }
+
+    private double crowd(double[] d, int apart) {
+        double sum = 0.0;
+        int size = n;
+        for (int t = apart; t < size; t++) {
+            double over = Math.min(Math.abs(d[t]), Math.abs(d[t - apart])) - PlanCalm.EASE;
+            over = 0.5 * (over + Math.abs(over));
+            sum += over * over;
+        }
         return sum;
+    }
+
+    private void crowd(double[] d, double[] w, int apart, double price) {
+        int size = n;
+        for (int t = apart; t < size; t++) {
+            double now = Math.abs(d[t]);
+            double last = Math.abs(d[t - apart]);
+            double less = Math.min(now, last);
+            if (less > PlanCalm.EASE) {
+                w[now < last ? t : t - apart] += 2.0 * price * (less - PlanCalm.EASE) / less;
+            }
+        }
     }
 
     private void walk(double[] x, double[] z, Spots out) {
@@ -458,6 +481,10 @@ final class PlanKeysNewton {
             if (far > PlanCalm.KNEE) {
                 w[t] += 2.0 * (PlanCalm.STEEP * (far - PlanCalm.KNEE) + PlanCalm.WILD * Math.max(0.0, far - PlanCalm.BAR)) / far;
             }
+        }
+        if (PlanCalm.CROWD > 0.0) {
+            crowd(d, w, 1, PlanCalm.CROWD);
+            crowd(d, w, 2, PlanCalm.CROWD * PlanCalm.SPACED);
         }
         if (still != null) {
             for (int t = 0; t < size; t++) {
