@@ -89,6 +89,7 @@ public final class PlanWhole {
     private PlanWholeMap whole;
     private WindowScene scene;
     private PlanWholeSolver solver;
+    private PlanWholeGround ground;
     private long listed;
     private long solved;
     private long relaxes;
@@ -119,6 +120,7 @@ public final class PlanWhole {
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         whole.trunks = new PlanWholeTrunks(solver, config.possible);
         whole.whole = draft -> candidate(draft, map);
+        ground = new PlanWholeGround(scene, origin, new WindowRows.Target(rect(goal, origin)), this::lands, config.cancelled);
         int least = Math.max(config.leastTicks, first);
         PriorityQueue<int[]> levels = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(l -> l[0] + LATER_TOUCH * (l[1] - 1)).thenComparingInt(l -> l[1]));
         for (int touches = 1; touches <= config.mostTouches; touches++) {
@@ -187,7 +189,14 @@ public final class PlanWhole {
             solver.begin(way.pieces);
             solver.relax();
             String shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
+            double[] headings = solver.all();
             boolean lands = solver.land(40);
+            String by = lands ? "whole" : "";
+            if (PlanWholeGround.covers(way.pieces) && !lands) {
+                boolean also = ground.land(way.pieces.get(0), headings);
+                by += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
+                lands |= also;
+            }
             if (lands) {
                 landed++;
             }
@@ -195,7 +204,7 @@ public final class PlanWhole {
             for (PlanCandidate piece : way.pieces) {
                 text.append(" ").append(piece.plan.text());
             }
-            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, text));
+            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by, text));
             if (!shape.isEmpty()) {
                 result.notes.add(shape + "after the exact tries:" + solver.trace() + solver.describe(true));
             }
