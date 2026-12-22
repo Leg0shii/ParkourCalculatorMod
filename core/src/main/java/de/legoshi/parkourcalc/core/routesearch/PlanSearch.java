@@ -137,6 +137,7 @@ public final class PlanSearch {
         final List<Integer> order;
         PlanOpening opening;
         int lag;
+        final AtomicLong listed = new AtomicLong();
         PlanKicks.Kick kick;
         double turn;
         int pools;
@@ -267,6 +268,8 @@ public final class PlanSearch {
     private static final int SAME_AGAIN = 1;
     private static final int MOST_AGAIN = 24;
     private static final int KICK_SPAN = 3;
+    private static final int WAIT_FROM = Integer.getInteger("pkc.route.waitFrom", 60000);
+    private static final int WAIT_GROWTH = 4;
     private static final int VARIANT_RANK = 1;
     private static final int MOST_VARIANT_RANK = 8;
     private static final int SPARE_CLIMB_RANK = 3;
@@ -609,7 +612,9 @@ public final class PlanSearch {
                 levels.add(level);
             }
             if (config.ownOrders) {
-                add(expanding(level, 0));
+                Task task = expanding(level, 0);
+                task.lag = waits(first);
+                add(task);
             }
         }
     }
@@ -848,6 +853,14 @@ public final class PlanSearch {
         climbing(level, round, tree);
     }
 
+    private static int waits(Root root) {
+        int lag = 0;
+        for (long most = WAIT_FROM; WAIT_FROM > 0 && root.listed.get() > most; most *= WAIT_GROWTH) {
+            lag++;
+        }
+        return lag;
+    }
+
     private static int later(int place) {
         return Math.min(MOST_ORDER_RANK, 32 - Integer.numberOfLeadingZeros(place));
     }
@@ -861,7 +874,9 @@ public final class PlanSearch {
         for (int target = from; target < limit && target <= last && !abandoned(); target++) {
             int ticks = target - root.offset;
             if (root.opening.possible(root.remaining(ticks), root.ways.forward.climbs, ticks)) {
-                add(expanding(new Level(root, target, extra, BY_LADDER), 0));
+                Task task = expanding(new Level(root, target, extra, BY_LADDER), 0);
+                task.lag = waits(root);
+                add(task);
                 return;
             }
         }
@@ -897,6 +912,7 @@ public final class PlanSearch {
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
         tree.grow();
+        root.listed.addAndGet(tree.work());
         work.addAndGet(tree.work());
         return tree;
     }
