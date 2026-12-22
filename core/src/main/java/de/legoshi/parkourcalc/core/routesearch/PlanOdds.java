@@ -7,27 +7,40 @@ final class PlanOdds {
     private static final int SELDOM = 16;
 
     private final double[] below;
-    private final int[] used;
-    private final int[] gained;
+    private final double[] used;
+    private final double[] gained;
     private final int[] asked;
 
     PlanOdds(double... below) {
         this.below = below;
-        this.used = new int[below.length + 1];
-        this.gained = new int[below.length + 1];
+        this.used = new double[below.length + 1];
+        this.gained = new double[below.length + 1];
         this.asked = new int[below.length + 1];
     }
 
     boolean worth(double miss) {
+        return worth(miss, 1.0);
+    }
+
+    boolean worth(double miss, double pause) {
         int k = band(miss);
-        return !ON || used[k] < FREE + PER_GAIN * gained[k] || ++asked[k] % SELDOM == 0;
+        if (!ON || used[k] < FREE + PER_GAIN * gained[k]) {
+            return true;
+        }
+        boolean turn = ++asked[k] >= SELDOM * pause;
+        asked[k] = turn ? 0 : asked[k];
+        return turn;
     }
 
     void tell(double miss, boolean gain) {
+        tell(miss, gain, 1.0);
+    }
+
+    void tell(double miss, boolean gain, double cost) {
         int k = band(miss);
-        used[k]++;
+        used[k] += cost;
         if (gain) {
-            gained[k]++;
+            gained[k] += cost;
         }
     }
 

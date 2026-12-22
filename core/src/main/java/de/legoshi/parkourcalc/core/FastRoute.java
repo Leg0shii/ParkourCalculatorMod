@@ -30,6 +30,8 @@ final class FastRoute {
     static final int ABOVE = 16;
     static final int BELOW = 24;
     private static final double PART = 1.0e-9;
+    private static final long MOST_CELLS = 32_000_000L;
+    private static final int MOST_SIDE = 1024;
 
     final FastSimulator sim;
     final FastWorld world;
@@ -41,33 +43,49 @@ final class FastRoute {
 
     private FastRoute(FastWorld world) {
         this.world = world;
-        this.sim = new FastSimulator(new Movement189(world));
+        this.sim = new FastSimulator(Movement189.on(world));
+    }
+
+    static final class Start {
+        final Vec3dCore position;
+        final Vec3dCore velocity;
+        final float yaw;
+        final StartResumeState resume;
+
+        private Start(Vec3dCore position, Vec3dCore velocity, float yaw, StartResumeState resume) {
+            this.position = position;
+            this.velocity = velocity;
+            this.yaw = yaw;
+            this.resume = resume;
+        }
+
+        static Start read(Simulator real, Checkpoint cp) {
+            real.restoreCheckpoint(cp);
+            return new Start(real.getCurrentPosition(), real.getCurrentVelocity(), real.getCurrentYaw(),
+                    real.describeCheckpoint(cp));
+        }
     }
 
     static FastRoute build(MinecraftAccess mc, Simulator real, Checkpoint cp, AABB goal, RouteSearch.Patches patches,
                            int startRow, int rows) {
+        return build(mc, Start.read(real, cp), goal, patches, startRow, rows);
+    }
+
+    static FastRoute build(MinecraftAccess mc, Start from, AABB goal, RouteSearch.Patches patches, int startRow, int rows) {
         long begin = System.nanoTime();
-        real.restoreCheckpoint(cp);
-        Vec3dCore pos = real.getCurrentPosition();
-        Vec3dCore vel = real.getCurrentVelocity();
-        float yaw = real.getCurrentYaw();
-        StartResumeState resume = real.describeCheckpoint(cp);
-        int x0 = (int) Math.floor(Math.min(pos.x, finite(goal.min.x, pos.x))) - MARGIN;
-        int x1 = (int) Math.floor(Math.max(pos.x, finite(goal.max.x, pos.x))) + MARGIN;
-        int y0 = (int) Math.floor(Math.min(pos.y, finite(goal.min.y, pos.y))) - BELOW;
-        int y1 = (int) Math.floor(Math.max(pos.y, finite(goal.max.y, pos.y))) + ABOVE;
-        int z0 = (int) Math.floor(Math.min(pos.z, finite(goal.min.z, pos.z))) - MARGIN;
-        int z1 = (int) Math.floor(Math.max(pos.z, finite(goal.max.z, pos.z))) + MARGIN;
-        FastWorld world = mc.snapshotFastWorld(x0, y0, z0, x1, y1, z1, patches.at(startRow));
+        Vec3dCore pos = from.position;
+        int[] box = box(pos, goal);
+        if (box == null) return null;
+        FastWorld world = mc.snapshotFastWorld(box[0], box[1], box[2], box[3], box[4], box[5], patches.at(startRow));
         if (world == null) return null;
         FastRoute route = new FastRoute(world);
         route.collectOverlays(mc, patches, startRow, rows);
         FastSimulator sim = route.sim;
         sim.setStartPosition(pos);
-        sim.setStartVelocity(vel);
-        sim.setStartYaw(yaw);
+        sim.setStartVelocity(from.velocity);
+        sim.setStartYaw(from.yaw);
         sim.resetToStart();
-        if (resume != null) resume(sim.player(), resume);
+        if (from.resume != null) resume(sim.player(), from.resume);
         route.start = sim.saveCheckpoint();
         route.snapshotNanos = System.nanoTime() - begin;
         sim.setPatchHandler(route.applier(world));
@@ -173,7 +191,7 @@ final class FastRoute {
         List<Simulator> out = new ArrayList<Simulator>();
         for (int i = 0; i < count; i++) {
             FastWorld w = overlays.isEmpty() ? world : world.copy();
-            FastSimulator worker = new FastSimulator(new Movement189(w));
+            FastSimulator worker = new FastSimulator(Movement189.on(w));
             worker.setPatchHandler(applier(w));
             out.add(worker);
         }
@@ -237,6 +255,31 @@ final class FastRoute {
         if (goal.reached(RouteProbe.read(real))) return null;
         if (parted < 0) return "The game does not reach the End row on the found route";
         return String.format(Locale.ROOT, "The found route parts from the game at tick %d (%.4f blocks)", parted, gap);
+    }
+
+    FastPlayer startPlayer() {
+        return ((FastSimulator.State) start).player.copy();
+    }
+
+    static boolean inReach(Vec3dCore pos, AABB goal) {
+        return box(pos, goal) != null;
+    }
+
+    static int[] box(Vec3dCore pos, AABB goal) {
+        double[] x = side(pos.x, goal.min.x, goal.max.x, MARGIN, MARGIN);
+        double[] y = side(pos.y, goal.min.y, goal.max.y, BELOW, ABOVE);
+        double[] z = side(pos.z, goal.min.z, goal.max.z, MARGIN, MARGIN);
+        double dx = x[1] - x[0] + 1.0;
+        double dy = y[1] - y[0] + 1.0;
+        double dz = z[1] - z[0] + 1.0;
+        if (!(dx <= MOST_SIDE && dy <= MOST_SIDE && dz <= MOST_SIDE && dx * dy * dz <= MOST_CELLS)) return null;
+        return new int[] {(int) x[0], (int) y[0], (int) z[0], (int) x[1], (int) y[1], (int) z[1]};
+    }
+
+    private static double[] side(double from, double lo, double hi, int below, int above) {
+        double a = finite(lo, finite(hi, from));
+        double b = finite(hi, finite(lo, from));
+        return new double[] {Math.floor(Math.min(from, Math.min(a, b))) - below, Math.floor(Math.max(from, Math.max(a, b))) + above};
     }
 
     private static double finite(double v, double fallback) {

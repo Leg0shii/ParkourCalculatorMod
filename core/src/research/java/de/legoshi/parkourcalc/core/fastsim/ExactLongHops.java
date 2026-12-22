@@ -44,7 +44,7 @@ final class ExactLongHops {
         this.map = map;
         this.most = Math.min(LAST - 1, most);
         fastest = map.fastest();
-        overrun = map.overrun();
+        overrun = map.past();
         for (ProofMap.Pad p : map.useful()) {
             double wide = wide(p);
             for (int x = floor(p.x0 - wide); x <= floor(p.x1 + wide); x++) {

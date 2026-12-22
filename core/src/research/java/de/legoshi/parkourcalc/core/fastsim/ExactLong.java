@@ -440,6 +440,7 @@ final class ExactLong {
                 child(w, book, b, node, y0, y1, last[time], keep);
             }
         });
+        if (rules.leftRegion && at < bottom && from.vy <= 0.0) return;
         if (rules.leftRegion) w.leftNow = true;
         else if (rules.unsupported) w.wetNow = true;
     }

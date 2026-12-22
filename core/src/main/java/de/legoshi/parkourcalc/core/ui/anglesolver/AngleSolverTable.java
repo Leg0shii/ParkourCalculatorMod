@@ -182,16 +182,34 @@ public final class AngleSolverTable {
         this.rowCount = rowCount;
     }
 
+    private static final String ROUTE_START_FLAG = "Start";
     private static final String ROUTE_END_FLAG = "End";
     private static final String ROUTE_END_TICK = "...";
     private java.util.function.IntPredicate routeEndRow;
+    private RouteMarks routeMarks;
+
+    public interface RouteMarks {
+        boolean shown();
+
+        int start();
+
+        int end();
+    }
+
+    public void setRouteMarks(RouteMarks routeMarks) {
+        this.routeMarks = routeMarks;
+    }
+
+    private boolean inRoute(int rowIndex) {
+        return routeMarks != null && routeMarks.shown() && rowIndex >= routeMarks.start() && rowIndex <= Math.max(routeMarks.start(), routeMarks.end());
+    }
 
     public void setRouteEndRow(java.util.function.IntPredicate routeEndRow) {
         this.routeEndRow = routeEndRow;
     }
 
     public boolean isActive() {
-        return settings.viewAngleSolver;
+        return settings.viewAngleSolver || settings.viewRoute;
     }
 
     public boolean offersObjectiveTick() {
@@ -506,6 +524,8 @@ public final class AngleSolverTable {
         float x = origin.x + chevW;
         boolean routeEnd = routeEndRow != null && routeEndRow.test(rowIndex);
         if (routeEnd) x = drawFlag(dl, x, origin.y, centerH, ROUTE_END_FLAG, ThemeManager.accentColor());
+        else if (inRoute(rowIndex) && rowIndex == routeMarks.start()) x = drawFlag(dl, x, origin.y, centerH, ROUTE_START_FLAG, ThemeManager.accentColor());
+        else if (inRoute(rowIndex) && rowIndex == routeMarks.end()) x = drawFlag(dl, x, origin.y, centerH, ROUTE_END_FLAG, ThemeManager.accentColor());
         else if (state.isStart(rowIndex)) x = drawFlag(dl, x, origin.y, centerH, "S", ThemeManager.okColor());
         else if (state.isLanding(rowIndex)) x = drawFlag(dl, x, origin.y, centerH, "G", ThemeManager.dangerColor());
 
@@ -527,7 +547,8 @@ public final class AngleSolverTable {
 
     public void drawStartLandingInset(int rowIndex, float minX, float minY, float maxX, float maxY) {
         int col;
-        if (state.isStart(rowIndex)) col = ThemeManager.okColor();
+        if (inRoute(rowIndex)) col = ThemeManager.accentColor();
+        else if (state.isStart(rowIndex)) col = ThemeManager.okColor();
         else if (state.isLanding(rowIndex)) col = ThemeManager.dangerColor();
         else return;
         float s = ThemeManager.uiScale();
@@ -1097,8 +1118,7 @@ public final class AngleSolverTable {
     private void renderConstraintValues(Constraint c) {
         float s = ThemeManager.uiScale();
         float numW = 108f * s;
-        if (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z
-                || c.getField() == Constraint.Field.Y) {
+        if (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z) {
             refBuf.set(c.getRefTick() == null ? 0 : c.getRefTick() + 1);
             ImGui.setNextItemWidth(44f * s);
             if (ImGui.inputInt("##ref", refBuf, 0)) {

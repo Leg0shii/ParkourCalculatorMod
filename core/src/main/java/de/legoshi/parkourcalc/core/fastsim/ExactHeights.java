@@ -1,0 +1,520 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeSet;
+
+final class ExactHeights {
+
+    static final double PAD = 1.0e-10;
+    static final double STILL = 0.005D;
+    private static final double SOFT = -0.1D;
+    private static final double[] NONE = {};
+    private static final double[] LIFTS = {0.0D, ExactWater.SWIM};
+    private static final double[] GAINS = {0.800000011920929D, 0.5D};
+    private static final double RISE = 0.6000000238418579D - 0.02D;
+    private static final double THIN = 1.0e-8;
+    private static final double SLIVER = 1.0e-11;
+    private static final double TOUCH = 1.0e-12;
+    private static final double NEAR = 5.0e-9;
+    private static final double FAR = 8.0;
+    private static final double STRETCH = 100.0;
+    private static final int LISTED = 24;
+    private static final int CORNERS = Integer.getInteger("pkc.heights.corners", 8);
+
+    private final double[] y;
+    private final double[] v;
+    private final double[] speeds;
+
+    private ExactHeights(double[] y, double[] v, double[] speeds) {
+        this.y = y;
+        this.v = v;
+        this.speeds = speeds;
+    }
+
+    static final class Piece {
+        final ExactHeights shape;
+        final double y;
+        final double v;
+
+        Piece(ExactHeights shape, double y, double v) {
+            this.shape = shape;
+            this.y = y;
+            this.v = v;
+        }
+
+        private Piece(ExactHeights shape) {
+            this(shape, middle(shape.y), middle(shape.v));
+        }
+
+        private Piece within(ExactHeights part) {
+            return new Piece(part, middle(part.y) + y - middle(shape.y), middle(part.v) + v - middle(shape.v));
+        }
+
+        private static double middle(double[] a) {
+            double low = a[0];
+            double high = a[0];
+            double sum = 0.0;
+            for (double value : a) {
+                low = Math.min(low, value);
+                high = Math.max(high, value);
+                sum += value;
+            }
+            return low == high ? low : sum / a.length;
+        }
+    }
+
+    static ExactHeights point(double y, double v) {
+        return new ExactHeights(new double[] {y}, new double[] {v}, new double[] {v});
+    }
+
+    static ExactHeights span(double low, double high, double v) {
+        return low == high ? point(low, v) : new ExactHeights(new double[] {low, high}, new double[] {v, v}, new double[] {v});
+    }
+
+    static ExactHeights box(double low, double high, double slow, double fast) {
+        return hull(new double[] {low, high, high, low}, new double[] {slow, slow, fast, fast}, 4, null);
+    }
+
+    boolean exact() {
+        return y.length == 1;
+    }
+
+    double most(double byY, double byV) {
+        double most = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < y.length; i++) most = Math.max(most, byY * y[i] + byV * v[i]);
+        return y.length == 1 ? most : most + PAD;
+    }
+
+    double low() {
+        return -most(-1.0, 0.0);
+    }
+
+    double high() {
+        return most(1.0, 0.0);
+    }
+
+    double quickest() {
+        double slow = slowest();
+        double fast = fastest();
+        return Math.abs(slow) > Math.abs(fast) ? slow : fast;
+    }
+
+    boolean near(ExactHeights other, double wide, double speeds) {
+        return close(high() - low(), other.high() - other.low(), Math.max(high(), other.high()) - Math.min(low(), other.low()), wide)
+                && close(fastest() - slowest(), other.fastest() - other.slowest(), Math.max(fastest(), other.fastest()) - Math.min(slowest(), other.slowest()), speeds);
+    }
+
+    private static boolean close(double own, double other, double all, double limit) {
+        return all <= Math.max(2.0 * limit, 1.2 * Math.max(own, other));
+    }
+
+    static boolean wet(double keepV) {
+        return keepV == GAINS[0] || keepV == GAINS[1];
+    }
+
+    int order(ExactHeights other) {
+        int by = Integer.compare(y.length, other.y.length);
+        for (int i = 0; by == 0 && i < y.length; i++) {
+            by = Double.compare(y[i], other.y[i]);
+            if (by == 0) by = Double.compare(v[i], other.v[i]);
+        }
+        return by;
+    }
+
+    double slowest() {
+        return -most(0.0, -1.0);
+    }
+
+    double fastest() {
+        return most(0.0, 1.0);
+    }
+
+    boolean holds(double atY, double atV, double tolerance) {
+        int n = y.length;
+        if (atY < low() - tolerance || atY > high() + tolerance || atV < slowest() - tolerance || atV > fastest() + tolerance) return false;
+        for (int i = 0; i < n && n > 1; i++) {
+            int j = (i + 1) % n;
+            double ey = y[j] - y[i];
+            double ev = v[j] - v[i];
+            double size = Math.hypot(ey, ev);
+            if (size > 0.0 && ey * (atV - v[i]) - ev * (atY - y[i]) < -tolerance * size) return false;
+        }
+        return true;
+    }
+
+    boolean holds(ExactHeights other) {
+        if (speeds != null) {
+            if (other.speeds == null) return false;
+            for (double speed : other.speeds) if (Arrays.binarySearch(speeds, speed) < 0) return false;
+        }
+        for (int i = 0; i < other.y.length; i++) if (!holds(other.y[i], other.v[i], 0.0)) return false;
+        return true;
+    }
+
+    ExactHeights join(ExactHeights other) {
+        int n = y.length;
+        double[] ys = Arrays.copyOf(y, n + other.y.length);
+        double[] vs = Arrays.copyOf(v, n + other.v.length);
+        System.arraycopy(other.y, 0, ys, n, other.y.length);
+        System.arraycopy(other.v, 0, vs, n, other.v.length);
+        return hull(ys, vs, n + other.y.length, union(speeds, other.speeds)).simple();
+    }
+
+    ExactHeights cut(double byY, double byV, double limit) {
+        int n = y.length;
+        double[] ys = new double[2 * n + 2];
+        double[] vs = new double[2 * n + 2];
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            double a = byY * y[i] + byV * v[i] - limit;
+            double b = byY * y[j] + byV * v[j] - limit;
+            if (a <= TOUCH) {
+                ys[m] = y[i];
+                vs[m++] = v[i];
+            }
+            if (a < 0.0 && b > TOUCH || a > TOUCH && b < 0.0) {
+                double part = a / (a - b);
+                ys[m] = y[i] + part * (y[j] - y[i]);
+                vs[m++] = v[i] == v[j] ? v[i] : v[i] + part * (v[j] - v[i]);
+            }
+        }
+        return m == 0 ? null : hull(ys, vs, m, speeds).kept();
+    }
+
+    ExactHeights step(boolean fixed, double byY, double byV, double plusY, double keepV, double plusV, double[] next) {
+        int n = y.length;
+        double[] ys = new double[n];
+        double[] vs = new double[n];
+        for (int i = 0; i < n; i++) {
+            ys[i] = fixed ? plusY : byY * y[i] + byV * v[i] + plusY;
+            vs[i] = keepV == 0.0 ? plusV : keepV * v[i] + plusV;
+        }
+        return hull(ys, vs, n, next);
+    }
+
+    private static ExactHeights hull(double[] ys, double[] vs, int n, double[] speeds) {
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        Arrays.sort(order, (a, b) -> ys[a] != ys[b] ? Double.compare(ys[a], ys[b]) : Double.compare(vs[a], vs[b]));
+        int[] kept = new int[2 * n + 1];
+        int m = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            int base = m;
+            for (int k = 0; k < n; k++) {
+                int p = order[pass == 0 ? k : n - 1 - k];
+                if (m > 0 && ys[kept[m - 1]] == ys[p] && vs[kept[m - 1]] == vs[p]) continue;
+                int least = pass == 0 ? base + 2 : base + 1;
+                while (m >= least && cross(ys, vs, kept[m - 2], kept[m - 1], p) <= 0.0) m--;
+                kept[m++] = p;
+            }
+        }
+        if (m > 1 && ys[kept[m - 1]] == ys[kept[0]] && vs[kept[m - 1]] == vs[kept[0]]) m--;
+        double[] outY = new double[m];
+        double[] outV = new double[m];
+        for (int i = 0; i < m; i++) {
+            outY[i] = ys[kept[i]];
+            outV[i] = vs[kept[i]];
+        }
+        return new ExactHeights(outY, outV, speeds);
+    }
+
+    private static double cross(double[] ys, double[] vs, int a, int b, int c) {
+        return (ys[b] - ys[a]) * (vs[c] - vs[a]) - (vs[b] - vs[a]) * (ys[c] - ys[a]);
+    }
+
+    private ExactHeights simple() {
+        double[] ys = y;
+        double[] vs = v;
+        while (ys.length > CORNERS) {
+            int n = ys.length;
+            int best = -1;
+            double least = Double.POSITIVE_INFINITY;
+            double atY = 0.0;
+            double atV = 0.0;
+            for (int b = 0; b < n; b++) {
+                int a = (b + n - 1) % n;
+                int c = (b + 1) % n;
+                int d = (b + 2) % n;
+                double ay = ys[b] - ys[a];
+                double av = vs[b] - vs[a];
+                double cy = ys[d] - ys[c];
+                double cv = vs[d] - vs[c];
+                double by = ys[c] - ys[b];
+                double bv = vs[c] - vs[b];
+                double turn = ay * cv - av * cy;
+                if (turn <= 0.0) continue;
+                double far = (by * cv - bv * cy) / turn;
+                double qy = far * ay;
+                double qv = far * av;
+                if (!(Math.abs(qy) + Math.abs(qv) < FAR) || far > STRETCH) continue;
+                if (Math.abs(qy - by) + Math.abs(qv - bv) > STRETCH * (Math.abs(cy) + Math.abs(cv))) continue;
+                double more = Math.abs(by * qv - bv * qy);
+                if (more >= least) continue;
+                least = more;
+                best = b;
+                atY = ys[b] + qy;
+                atV = vs[b] + qv;
+            }
+            if (best < 0) break;
+            double[] nextY = new double[n - 1];
+            double[] nextV = new double[n - 1];
+            int m = 0;
+            for (int i = 0; i < n; i++) {
+                if (i == (best + 1) % n) continue;
+                nextY[m] = i == best ? atY : ys[i];
+                nextV[m++] = i == best ? atV : vs[i];
+            }
+            ys = nextY;
+            vs = nextV;
+        }
+        return ys == y ? this : new ExactHeights(ys, vs, speeds);
+    }
+
+    private static List<Piece> split(Piece from, double byY, double byV, double[] sorted) {
+        List<Piece> out = new ArrayList<Piece>(2);
+        ExactHeights rest = from.shape;
+        double low = -rest.bare(-byY, -byV);
+        double high = rest.bare(byY, byV);
+        boolean above = false;
+        if (low < high) {
+            for (double at : sorted) {
+                if (at < low - ProofHeights.SAME) continue;
+                if (at > high + ProofHeights.SAME) break;
+                double line = Math.max(low, Math.min(high, at));
+                ExactHeights part = rest.cut(byY, byV, line);
+                if (part != null) out.add(side(from.within(part), byY, byV, above, true));
+                rest = rest.cut(-byY, -byV, -line);
+                above = true;
+                if (rest == null) break;
+            }
+        }
+        if (!above) out.add(from);
+        else if (rest != null) out.add(side(from.within(rest), byY, byV, true, false));
+        return out;
+    }
+
+    private static Piece side(Piece own, double byY, double byV, boolean above, boolean under) {
+        ExactHeights shape = own.shape;
+        double low = -shape.bare(-byY, -byV);
+        double high = shape.bare(byY, byV);
+        if (above && under && high - low < THIN) return own;
+        double at = byY * own.y + byV * own.v;
+        double inside = at;
+        if (above) inside = Math.max(inside, low + NEAR);
+        if (under) inside = Math.min(inside, high - NEAR);
+        if (inside == at) return own;
+        double room = inside - at;
+        return byY != 0.0 ? new Piece(shape, own.y + room / byY, own.v) : new Piece(shape, own.y, own.v + room / byV);
+    }
+
+    private static double[] union(double[] a, double[] b) {
+        if (a == null || b == null) return null;
+        double[] out = Arrays.copyOf(a, a.length + b.length);
+        int n = a.length;
+        for (double speed : b) if (Arrays.binarySearch(a, speed) < 0) out[n++] = speed;
+        if (n == a.length) return a;
+        Arrays.sort(out, 0, n);
+        return Arrays.copyOf(out, n);
+    }
+
+    private ExactHeights kept() {
+        if (speeds == null || speeds.length == 1) return this;
+        double slow = slowest();
+        double fast = fastest();
+        double[] out = new double[speeds.length];
+        int n = 0;
+        for (double speed : speeds) if (speed >= slow - PAD && speed <= fast + PAD) out[n++] = speed;
+        if (n == 0) return null;
+        return n == speeds.length ? this : new ExactHeights(y, v, Arrays.copyOf(out, n));
+    }
+
+    double[] speeds() {
+        return speeds;
+    }
+
+    double[] at(double speed) {
+        double low = Double.POSITIVE_INFINITY;
+        double high = Double.NEGATIVE_INFINITY;
+        int n = y.length;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            double a = v[i] - speed;
+            double b = v[j] - speed;
+            if (Math.abs(a) <= PAD) {
+                low = Math.min(low, y[i]);
+                high = Math.max(high, y[i]);
+            }
+            if (a < 0.0 && b > 0.0 || a > 0.0 && b < 0.0) {
+                double cut = y[i] + a / (a - b) * (y[j] - y[i]);
+                low = Math.min(low, cut);
+                high = Math.max(high, cut);
+            }
+        }
+        if (low > high) return null;
+        return y.length == 1 ? new double[] {low, high} : new double[] {low - PAD, high + PAD};
+    }
+
+    private double bare(double byY, double byV) {
+        double most = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < y.length; i++) most = Math.max(most, byY * y[i] + byV * v[i]);
+        return most;
+    }
+
+    double width(double byY, double byV) {
+        return bare(byY, byV) + bare(-byY, -byV);
+    }
+
+    interface Pulls {
+        double[] at(double feet);
+    }
+
+    static Pulls pulls(final ExactWater water, final FastWorld world, final ProofSet set, final ProofTiles.Tile tile) {
+        if (water == null) return null;
+        final double[] low = {Math.max(tile.x0, -set.support(-1, 0, 0)), Math.max(tile.z0, -set.support(0, -1, 0))};
+        final double[] high = {Math.min(tile.x1, set.support(1, 0, 0)), Math.min(tile.z1, set.support(0, 1, 0))};
+        for (int axis = 0; axis < 2; axis++) if (low[axis] > high[axis]) low[axis] = high[axis] = (low[axis] + high[axis]) / 2.0;
+        final double[] linesX = lines(low[0], high[0]);
+        final double[] linesZ = lines(low[1], high[1]);
+        return new Pulls() {
+            @Override
+            public double[] at(double feet) {
+                double[] out = NONE;
+                for (int i = 0; i + 1 < linesX.length; i++) {
+                    for (int j = 0; j + 1 < linesZ.length; j++) {
+                        for (ExactWater.Piece piece : water.pieces(world, set, new double[] {linesX[i], linesX[i + 1]}, new double[] {linesZ[j], linesZ[j + 1]}, low.clone(), high.clone(), feet)) {
+                            if (piece.medium.wet()) out = union(out, new double[] {piece.medium.flow[1]});
+                        }
+                    }
+                }
+                return out;
+            }
+        };
+    }
+
+    private static double[] lines(double low, double high) {
+        TreeSet<Double> found = new TreeSet<Double>();
+        for (double n = Math.floor(low) - 1.0; n <= high + 2.0; n++) {
+            found.add(n - ProofRuleLines.HALF);
+            found.add(n + ProofRuleLines.HALF);
+        }
+        double from = found.floor(low - 1.0e-6);
+        double to = found.ceiling(high + 1.0e-6);
+        double[] out = new double[found.subSet(from, true, to, true).size()];
+        int n = 0;
+        for (double v : found.subSet(from, true, to, true)) out[n++] = v;
+        return out;
+    }
+
+    List<Piece> pieces(ProofHeights heights, boolean ground, Pulls pulls) {
+        List<Piece> out = new ArrayList<Piece>();
+        for (Piece band : bands(heights)) {
+            for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), ground, band.v))) {
+                List<Piece> open = new ArrayList<Piece>(2);
+                open.add(part);
+                if (heights.web() && heights.walled()) open = split(open, heights, 0.0, RISE, 0.0, 0.0);
+                if (heights.liquid() && pulls != null) for (double pull : pulls.at(part.y)) open = swims(open, heights, pull);
+                if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, 0.0, 0.0);
+                out.addAll(split(open, heights, 0.0));
+            }
+        }
+        return out;
+    }
+
+    private static List<Piece> swims(List<Piece> open, ProofHeights heights, double pull) {
+        if (pull != 0.0) {
+            List<Piece> bent = new ArrayList<Piece>(open.size());
+            for (Piece part : open) bent.addAll(split(part, 0.0, 1.0, new double[] {-STILL - pull, STILL - pull}));
+            open = bent;
+        }
+        for (double lift : LIFTS) {
+            open = split(open, heights, 1.0, 0.0, pull, lift);
+            if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, pull, lift);
+            if (!heights.walled()) continue;
+            if (heights.water()) open = split(open, heights, GAINS[0], RISE, pull, lift);
+            if (heights.lava()) open = split(open, heights, GAINS[1], RISE, pull, lift);
+        }
+        return open;
+    }
+
+    private static List<Piece> split(List<Piece> open, ProofHeights heights, double gain, double rise, double pull, double lift) {
+        List<Piece> out = new ArrayList<Piece>(open.size() + 1);
+        for (Piece part : open) {
+            boolean still = Math.abs(part.v + pull) < STILL;
+            out.addAll(split(part, heights, still ? 0.0 : gain, gain * (still ? lift : pull + lift) + rise));
+        }
+        return out;
+    }
+
+    private static List<Piece> split(List<Piece> open, ProofHeights heights, double shift) {
+        List<Piece> out = new ArrayList<Piece>(open.size() + 1);
+        for (Piece part : open) {
+            if (Math.abs(part.v) < STILL) out.add(part);
+            else out.addAll(split(part, heights, 1.0, shift));
+        }
+        return out;
+    }
+
+    private static List<Piece> split(Piece part, ProofHeights heights, double byV, double shift) {
+        double[] cuts = heights.cuts(shift - part.shape.most(-1.0, -byV), shift + part.shape.most(1.0, byV));
+        for (int i = 0; i < cuts.length; i++) cuts[i] -= shift;
+        return split(part, 1.0, byV, cuts);
+    }
+
+    private List<Piece> bands(ProofHeights heights) {
+        double[] bends = heights.bends();
+        List<Piece> bands = split(new Piece(this), 0.0, 1.0, bends);
+        if (!heights.slime()) return bands;
+        List<Piece> out = new ArrayList<Piece>();
+        for (Piece band : bands) {
+            double[] all = band.shape.speeds;
+            if (band.v < SOFT || band.v > -STILL || all == null) {
+                out.add(band);
+                continue;
+            }
+            for (double speed : all) {
+                double[] range = band.shape.at(speed);
+                if (range != null) out.add(new Piece(span(range[0], range[1], speed)));
+            }
+        }
+        return out;
+    }
+
+    static boolean thin(Piece piece) {
+        return piece.y != piece.shape.y[0] && piece.shape.width(1.0, 0.0) < SLIVER;
+    }
+
+    static ExactHeights after(Piece from, double outY, double outV, boolean level, double byV, double keepV, boolean every) {
+        if (from.shape.exact() && from.y == from.shape.y[0] && from.v == from.shape.v[0]) return point(outY, outV);
+        double plus = level ? outY : outY - from.y - byV * from.v;
+        double drop = outV - keepV * from.v;
+        double[] next = {outV};
+        if (keepV != 0.0) {
+            next = nexts(from.shape.speeds, keepV, drop, every);
+        }
+        if (from.shape.width(0.0, 1.0) == 0.0 && from.v == from.shape.v[0]) {
+            keepV = 0.0;
+            drop = outV;
+            next = new double[] {outV};
+        }
+        return from.shape.step(level, 1.0, byV, plus, keepV, drop, next);
+    }
+
+    private static double[] nexts(double[] speeds, double keepV, double drop, boolean every) {
+        if (speeds == null || !every && speeds.length > LISTED) return null;
+        double[] out = new double[speeds.length];
+        for (int i = 0; i < out.length; i++) out[i] = keepV * speeds[i] + drop;
+        Arrays.sort(out);
+        return out;
+    }
+
+    @Override
+    public String toString() {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < y.length; i++) out.append(String.format(Locale.ROOT, "(%.13f %+.13f)", y[i], v[i]));
+        return out.toString();
+    }
+}
