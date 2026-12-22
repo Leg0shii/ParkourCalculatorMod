@@ -1,0 +1,190 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
+
+final class PlanCatchCorners {
+
+    static final boolean ON = !"false".equals(System.getProperty("pkc.route.catchCorners"));
+
+    private static final double POSSIBLE = 1.0e-3;
+    private static final int LANDINGS = Integer.getInteger("pkc.route.catchRounds", 40);
+    private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.catchShare", "1.0"));
+    private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "1.5"));
+    private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.catchPatience", "100"));
+    private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
+    private static final int MOST_RESTS = 2000;
+    private static final long REST_WORK = 2_000_000L;
+    private static final long WORK_PER_ROUND = 45L;
+    private static final long WORK_PER_REACH = 25L;
+    private static final int AT_ONCE = Integer.getInteger("pkc.route.catchAtOnce", 16);
+
+    static final class Ask {
+        final PlanCandidate way;
+        final double height;
+        final int target;
+        private final long order;
+        private int fails;
+        private int from;
+
+        private Ask(PlanCandidate way, double height, int target, long order) {
+            this.way = way;
+            this.height = height;
+            this.target = target;
+            this.order = order;
+        }
+    }
+
+    final class Desk {
+        private final PlanWholeSolver solver;
+        private final PlanWholeTrunks trunks;
+        private final PlanWholeTails tails;
+        private final BooleanSupplier spent;
+
+        Desk(PlanCorners.Lander lander, BooleanSupplier spent) {
+            this.spent = spent;
+            solver = new PlanWholeSolver(scene, target, origin, lander::lands);
+            trunks = new PlanWholeTrunks(solver, POSSIBLE, spent);
+            trunks.over(whole.map, scene);
+            tails = changes ? null : new PlanWholeTails(scene, target, origin);
+        }
+
+        long work() {
+            return WORK_PER_ROUND * solver.chain.rounds + WORK_PER_REACH * solver.reaches + solver.sims();
+        }
+
+        void answer(Ask ask) {
+            long began = System.nanoTime();
+            List<PlanCandidate> rests = rests(ask, this);
+            long listed = System.nanoTime();
+            boolean fits = rests.isEmpty() || !trunks.refuses(ask.way) && trunks.fits(ask.way);
+            long fitted = System.nanoTime();
+            int open = 0;
+            boolean landed = false;
+            int tries = 0;
+            for (; ask.from < rests.size() && fits && !landed && ask.fails < MOST_FAILS && tries < AT_ONCE && !spent.getAsBoolean(); ask.from++) {
+                tries++;
+                List<PlanCandidate> whole = Arrays.asList(ask.way, rests.get(ask.from));
+                if (solver.begin(whole) && solver.relax(POSSIBLE) < POSSIBLE) {
+                    open++;
+                    landed = solver.land(LANDINGS);
+                    ask.fails += landed ? 0 : 1;
+                }
+            }
+            tell(ask, rests.size(), fits, tries, open, landed);
+            timed(listed - began, fitted - listed, System.nanoTime() - fitted);
+        }
+    }
+
+    private final WindowScene scene;
+    private final WindowRows.Target target;
+    private final FastPlayer origin;
+    private final PlanWholeMap whole;
+    private final boolean changes;
+    private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
+    private final Set<List<Object>> seen = new HashSet<List<Object>>();
+    private final Map<List<Object>, PlanMap> places = new ConcurrentHashMap<List<Object>, PlanMap>();
+    private final Map<List<Object>, List<PlanCandidate>> rests = new ConcurrentHashMap<List<Object>, List<PlanCandidate>>();
+    private long orders;
+    private long spent;
+    private int answered;
+    private int restless;
+    private int fitting;
+    private int tried;
+    private int opened;
+    private int landed;
+    private int barren;
+    private final long[] nanos = new long[3];
+
+    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes) {
+        this.scene = scene;
+        this.target = target;
+        this.origin = origin;
+        this.whole = whole;
+        this.changes = changes;
+        whole.held = (draft, from) -> {
+            WindowPlan plan = PlanCandidate.plan(draft, from, scene);
+            return plan == null ? null : new PlanCandidate(plan, draft, from);
+        };
+    }
+
+    private List<PlanCandidate> rests(Ask ask, Desk desk) {
+        int left = ask.target - ask.way.grab.touch;
+        List<Object> key = Arrays.<Object>asList(ask.way.grab.ladder, ask.height, left);
+        List<PlanCandidate> known = rests.get(key);
+        if (known == null) {
+            PlanMap from = places.computeIfAbsent(key.subList(0, 2), k -> whole.along(ask.way.grab.ladder, ask.height));
+            PlanTree tree = whole.toGoal(from, desk.tails == null ? null : desk.trunks.later(desk.tails, from.origin), left, MOST_RESTS, REST_WORK);
+            known = new ArrayList<PlanCandidate>();
+            for (PlanDraft draft : tree.plans) {
+                WindowPlan plan = PlanCandidate.plan(draft, from, scene);
+                PlanCandidate rest = plan == null ? null : new PlanCandidate(plan, draft, from);
+                if (rest != null && (desk.tails == null || desk.tails.fits(rest, from.origin, rest.ticks))) {
+                    known.add(rest);
+                }
+            }
+            if (!desk.spent.getAsBoolean()) {
+                rests.put(key, known);
+            }
+        }
+        return known;
+    }
+
+    synchronized void ask(WindowPlan plan, PlanDraft draft, PlanMap map, int target) {
+        if (seen.add(PlanDeadEnds.whole(draft.path))) {
+            PlanCandidate way = new PlanCandidate(plan, draft, map);
+            asks.add(new Ask(way, whole.forward.height(way.grab), target, orders++));
+        }
+    }
+
+    synchronized Ask next(long others, boolean idle, int limit, boolean found) {
+        while (!asks.isEmpty() && asks.peek().target >= limit) {
+            asks.poll();
+        }
+        double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        return asks.isEmpty() || !idle && spent * share >= others ? null : asks.poll();
+    }
+
+    synchronized void took(long cost) {
+        spent += cost;
+    }
+
+    private synchronized void timed(long list, long fit, long solve) {
+        nanos[0] += list;
+        nanos[1] += fit;
+        nanos[2] += solve;
+    }
+
+    private synchronized void tell(Ask ask, int listed, boolean fits, int tries, int open, boolean lands) {
+        answered++;
+        restless += listed == 0 ? 1 : 0;
+        fitting += listed > 0 && fits ? 1 : 0;
+        tried += tries;
+        opened += open;
+        landed += lands ? 1 : 0;
+        barren = open > 0 ? 0 : barren + tries;
+        if (fits && !lands && ask.fails < MOST_FAILS) {
+            boolean more = ask.from < listed;
+            Ask later = new Ask(ask.way, ask.height, more ? ask.target : ask.target + 1, orders++);
+            later.fails = ask.fails;
+            later.from = more ? ask.from : 0;
+            asks.add(later);
+        }
+    }
+
+    @Override
+    public synchronized String toString() {
+        return String.format(Locale.ROOT, "catch corners: %d asked, %d without a rest, %d fit, %d tried, %d open, %d landed, %d waiting, list %.2f fit %.2f solve %.2f s", answered, restless, fitting, tried, opened, landed, asks.size(), 1.0e-9 * nanos[0], 1.0e-9 * nanos[1], 1.0e-9 * nanos[2]);
+    }
+}
