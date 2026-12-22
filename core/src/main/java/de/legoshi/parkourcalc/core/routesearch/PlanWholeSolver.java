@@ -73,6 +73,9 @@ final class PlanWholeSolver {
     private static final byte WALKS = 1;
     private static final byte WAITS = 2;
     private static final double WALKED = 0.098;
+    private static final double SPRINTED_AIR = 0.026;
+    private static final double WALKED_AIR = 0.02;
+    private static final double AIR_HAIR = 1.0e-4;
     private static final double WALKED_WEAK = 0.95;
     private static final boolean PINCHED = !"false".equals(System.getProperty("pkc.whole.pinched"));
     private static final double NO_ROOM = 1.0e-7;
@@ -175,6 +178,8 @@ final class PlanWholeSolver {
     boolean slows;
     boolean looks;
     private boolean near;
+    private boolean closing = CLOSES;
+    private boolean closed;
     private boolean splits = SPLITS;
     private final int[] cutAxis = new int[MOST_CUTS];
     private final int[] cutTick = new int[MOST_CUTS];
@@ -1825,6 +1830,8 @@ final class PlanWholeSolver {
         for (int t = 0; t < ticks; t++) {
             if (strong[t] > BOOSTED || pace[t] != 0) {
                 chain.radius[t] = pace[t] == WAITS ? 0.0 : pace[t] == WALKS ? Math.min(WALKED, strong[t]) : strong[t];
+            } else if (Math.abs(strong[t] - SPRINTED_AIR) < AIR_HAIR) {
+                chain.radius[t] = t > 0 && pace[t - 1] != 0 ? strong[t] * WALKED_AIR / SPRINTED_AIR : strong[t];
             }
         }
     }
@@ -1923,12 +1930,17 @@ final class PlanWholeSolver {
         open.add(node);
     }
 
+    private boolean holds(int t) {
+        Piece piece = pieceAt(t);
+        return t == piece.from + piece.plan.ticks && piece.plan.grab != null || piece.plan.held != null && t - piece.from <= piece.plan.held.release;
+    }
+
     private boolean pinched() {
         for (int t = 1; t <= ticks; t++) {
             for (int axis = 0; axis < 2; axis++) {
                 double low = chain.bound(t, 2 * axis);
                 double high = chain.bound(t, 2 * axis + 1);
-                boolean wall = walled && walls[axis][t] != null;
+                boolean wall = walled && walls[axis][t] != null || holds(t);
                 if (!wall && low != Double.MAX_VALUE && high != Double.MAX_VALUE && low + high < NO_ROOM - 2.0 * MARGIN) {
                     return true;
                 }
@@ -1995,10 +2007,11 @@ final class PlanWholeSolver {
                 break;
             }
         }
-        return CLOSES && !refused && done <= DONE && cost > DONE * DONE && cost < CLOSE * CLOSE ? close(cost) : cost;
+        return closing && !refused && done <= DONE && cost > DONE * DONE && cost < CLOSE * CLOSE ? close(cost) : cost;
     }
 
     private double close(double cost) {
+        closed = true;
         double now = cost;
         double[] thrustX = Arrays.copyOf(chain.thrustX, ticks);
         double[] thrustZ = Arrays.copyOf(chain.thrustZ, ticks);
@@ -2223,9 +2236,19 @@ final class PlanWholeSolver {
 
     boolean landLater(List<PlanCandidate> plans, double possible, int most) {
         double nearest = worst;
-        boolean landed = landAgain(plans, possible, most, true) || SPLITS && landAgain(plans, possible, most, false);
+        closed = false;
+        boolean landed = landAgain(plans, possible, most, true) || SPLITS && landAgain(plans, possible, most, false) || closed && landLoose(plans, possible, most);
         worst = Math.min(nearest, worst);
         return landed;
+    }
+
+    private boolean landLoose(List<PlanCandidate> plans, double possible, int most) {
+        closing = false;
+        try {
+            return begin(plans) && relax(possible) < possible && land(most);
+        } finally {
+            closing = CLOSES;
+        }
     }
 
     private boolean landAgain(List<PlanCandidate> plans, double possible, int most, boolean cutting) {
