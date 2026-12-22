@@ -171,7 +171,9 @@ public final class ExactLane implements Runnable {
         if (top == best - 1 && best <= GLANCE_MOST && glanced > top) return top;
         int limit = Math.min(top, cut - 1);
         if (limit <= refused) return top - refused <= STEP ? top : refused + 1;
-        return Math.min(limit, Math.max(refused, hopeless) + step);
+        int from = Math.max(refused, hopeless);
+        int most = cut == NONE || from >= cut ? step : Math.min(step, Math.max(1, (cut - from) / 2));
+        return Math.min(limit, from + most);
     }
 
     private void put(int horizon, long nanos, boolean glance) throws Exception {
@@ -189,7 +191,7 @@ public final class ExactLane implements Runnable {
         if (problem.leavesWorld || !covers(problem.region)) {
             ceiling = Math.min(ceiling, horizon);
             step = Math.max(1, step / 2);
-            note("%d leaves the known blocks", horizon);
+            note("%d leaves the known blocks %s", horizon, problem.leavesWorld ? problem.beyond : new ExactWorlds(timeline, world, horizon).unseen(problem.region));
             return;
         }
         hopeless = Math.max(hopeless, Math.min(horizon, problem.least()) - 1);
