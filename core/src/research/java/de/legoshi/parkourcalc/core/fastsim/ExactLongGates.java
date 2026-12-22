@@ -32,6 +32,22 @@ public final class ExactLongGates {
             tops.add(top);
             ticks.add(i);
         }
+        if (Boolean.getBoolean("pkc.gates.list")) {
+            FastWorld base = p.timeline == null ? p.world : p.timeline[0];
+            int before = 0;
+            for (int i = 0; i < tops.size(); i++) {
+                double[] t = tops.get(i);
+                boolean ladder = false;
+                for (int x = (int) Math.floor(t[0]); x <= (int) Math.floor(t[1]); x++) {
+                    for (int z = (int) Math.floor(t[2]); z <= (int) Math.floor(t[3]); z++) ladder |= base.at(x, (int) Math.floor(t[4]), z).has(BlockKind.LADDER);
+                }
+                System.out.println(String.format(Locale.ROOT, "TOP tick %d after %d %.4f,%.2f,%.2f,%.2f,%.2f%s%s", ticks.get(i), ticks.get(i) - before, t[4], t[0], t[1], t[2], t[3],
+                        new ExactStart(t[4], t[0], t[1], t[2], t[3], 0.68).plain(base) ? "" : " NOT PLAIN", ladder ? " ladder beside" : ""));
+                before = ticks.get(i);
+            }
+            System.out.println("still " + ExactLongMain.still(p));
+            return;
+        }
         if (!Boolean.getBoolean("pkc.gates.steps")) {
             if (wanted.isEmpty()) ask(p, start, goal, limit, null, 0);
             for (int i = 0; i < tops.size(); i++) ask(p, start, goal, limit, tops.get(i), ticks.get(i));
@@ -63,7 +79,7 @@ public final class ExactLongGates {
         int least = known.least();
         String table = "";
         if (least <= limit && Boolean.getBoolean("pkc.gates.table")) {
-            ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ));
+            ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ExactStart.set(start));
             table = new ExactBackField(known).dead(first, limit) ? " table refuses" : " table open";
         }
         System.out.println(String.format(Locale.ROOT, "GATE tick %d %s goal %.0f %.1f %.0f limit %d least %s%s tops %d of %d in %.1f s", tick, ban == null ? "none" : String.format(Locale.ROOT, "%.0f %.1f %.0f", ban[0] + 0.31, ban[4], ban[2] + 0.31), (goal.minX + goal.maxX) / 2 - 0.5, goal.y, (goal.minZ + goal.maxZ) / 2 - 0.5, limit,

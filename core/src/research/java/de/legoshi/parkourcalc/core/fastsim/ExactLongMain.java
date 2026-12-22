@@ -15,6 +15,21 @@ public final class ExactLongMain {
         System.out.println(String.format(Locale.ROOT, format, values));
     }
 
+    static boolean still(RouteBenchSuite.Problem p) {
+        int whole = Integer.getInteger("pkc.gate.whole", 400);
+        for (int i = 0; p.timeline != null && i <= Math.min(whole, p.timeline.length - 1); i++) if (p.timeline[i] != p.timeline[0]) return false;
+        return true;
+    }
+
+    static double[] numbers(String name) {
+        String text = System.getProperty(name);
+        if (text == null) return null;
+        String[] parts = text.split(",");
+        double[] out = new double[parts.length];
+        for (int i = 0; i < out.length; i++) out[i] = Double.parseDouble(parts[i]);
+        return out;
+    }
+
     public static void main(String[] args) throws Exception {
         int horizon = Integer.parseInt(args[0]);
         long deadline = System.nanoTime() + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9);
@@ -22,7 +37,18 @@ public final class ExactLongMain {
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
         AABB box = p.goal.region();
         ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, ExactCase.GOAL_TOLERANCE);
-        ExactLong run = new ExactLong(p.timeline, p.world, start, goal, horizon, new ExactLong.Settings());
+        double[] to = numbers("pkc.gate.goal");
+        if (to != null) goal = new ProofSearch.Goal(to[1], to[2], to[3], to[4], to[0], ExactCase.GOAL_TOLERANCE);
+        double[] top = numbers("pkc.gate.start");
+        FastWorld[] timeline = top == null ? p.timeline : null;
+        FastWorld base = top == null || p.timeline == null ? p.world : p.timeline[0];
+        if (top != null) {
+            if (!still(p)) throw new IllegalArgumentException("a block changes on the way, the part has no fixed time");
+            ExactStart.top = new ExactStart(top[0], top[1], top[2], top[3], top[4], top[5]);
+            if (!ExactStart.top.plain(base)) throw new IllegalArgumentException("this block top can not be a start");
+            ExactStart.top.stand(start);
+        }
+        ExactLong run = new ExactLong(timeline, base, start, goal, horizon, new ExactLong.Settings());
         run.say = System.out::println;
         Follow follow = new Follow(System.getProperty("pkc.proof.route") != null ? ProofMain.route(p, System.getProperty("pkc.proof.route")) : ProofMain.path(p, Math.max(p.target, 1)));
         run.watch = follow;
@@ -32,19 +58,20 @@ public final class ExactLongMain {
             return;
         }
         long before = System.nanoTime();
-        ExactCase known = new ExactCase(p.timeline, p.world, start, goal, limit, true);
+        ExactCase known = new ExactCase(timeline, base, start, goal, limit, true);
         double map = (System.nanoTime() - before) / 1e9;
-        ProofNode begin = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ));
+        ProofNode begin = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ExactStart.set(start));
         ExactBackField field = new ExactBackField(known);
         int bound = 0;
         int number = 0;
         for (String text : System.getProperty("pkc.long.rounds", "2:0:").split("/")) {
             ExactLong.Settings settings = new ExactLong.Settings(text);
-            ExactLong one = new ExactLong(p.timeline, p.world, start, goal, horizon, settings);
+            ExactLong one = new ExactLong(timeline, base, start, goal, horizon, settings);
             one.known = known;
             one.field = new ExactLongAhead(known, field);
             one.limit = limit;
             one.facts.addAll(ProofMap.FACTS);
+            if (top != null) one.area = new double[] {top[1], top[2], top[3], top[4], ExactStart.speed(start) + 1.0e-6};
             one.through = true;
             one.say = Boolean.getBoolean("pkc.long.told") ? System.out::println : null;
             Follow beside = new Follow(follow.path);
@@ -112,7 +139,7 @@ public final class ExactLongMain {
             run = one;
             follow = beside;
         }
-        ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ));
+        ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ExactStart.set(start));
         say("FIELD limit %d pads %d options %d map %.1f s field %.1f s liquids %s start %s", limit, field.pads.length, field.options, map, field.seconds, known.liquids != null,
                 field.dead(first, limit) ? "refused" : "open");
         StringBuilder left = new StringBuilder("LEFT rest/map/field");
