@@ -94,6 +94,11 @@ final class ExactRun {
     private static final double THIN_LATE = Double.parseDouble(System.getProperty("pkc.proof.thinLate", "0.4"));
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
     private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", 20000);
+    private static final int LEAN = Integer.getInteger("pkc.proof.lean", 0);
+    private static final int LEAN_SETS = Integer.getInteger("pkc.proof.leanSets", 16);
+    private static final double LEAN_RISE = Double.parseDouble(System.getProperty("pkc.proof.leanRise", "2"));
+    private static final double LEAN_FINER = Double.parseDouble(System.getProperty("pkc.proof.leanFiner", "0.6"));
+    private static final double LEAN_LEFT = Double.parseDouble(System.getProperty("pkc.proof.leanLeft", "6"));
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 600);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
@@ -253,6 +258,22 @@ final class ExactRun {
         return false;
     }
 
+    private int rise;
+    private int[] leaned;
+
+    private int[] lean(int sets) {
+        if (LEAN <= 0 || trail == null) return null;
+        int[] out = new int[problem.horizon + 2];
+        double room = LEAN * Math.pow(LEAN_RISE, rise);
+        for (int t = 0; t < out.length; t++) {
+            int places = t < trail.kept.size() ? trail.kept.get(t) : 0;
+            out[t] = Math.max(sets, places == 0 ? sets : (int) Math.min(LEAN_SETS, room / places));
+            if (leaned != null) out[t] = Math.max(out[t], leaned[t]);
+        }
+        leaned = out;
+        return out;
+    }
+
     private static double number(String[] list, int i) {
         return Double.parseDouble(list[Math.min(i, list.length - 1)]);
     }
@@ -280,12 +301,13 @@ final class ExactRun {
             if (pass.paired && trail != null && trail.size() > PAIRED_MOST) break;
             if (problem.modes != null) problem.modes.width = trail == null || trail.size() > SPLIT_PRESSES ? problem.horizon + 2 : 1;
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
-                    pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
+                    pass.sets, pass.near * Math.pow(LEAN_FINER, rise), prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
             search.cuts = cuts;
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
+            search.setsAt = pass.box ? null : lean(pass.sets);
             search.stop = this::halted;
             search.branches = pass.parted;
             search.sectors = pass.parted ? SECTORS : 0;
@@ -294,7 +316,7 @@ final class ExactRun {
             search.frame = problem.region;
             search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
-            search.through = i + 1 < turns || cell != null || decide != null;
+            search.through = i + 1 < turns || cell != null || decide != null || LEAN > 0;
             search.speeds = number(SPEEDS, i);
             search.rough = pass.rough();
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
@@ -306,8 +328,8 @@ final class ExactRun {
             report.stopped = r.stopped;
             report.unsupported |= search.unsupported;
             report.leftRegion |= search.leftRegion;
-            tell("PASS %s%d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d wide %.2f near %.3f kept %d layers %s", pass.box ? "box " : pass.paired ? "paired " : "sets ", pass.sets, r.goalTick, r.stopped,
-                    r.nodes, r.made, r.joins, r.pruned, r.ahead, r.seconds, tiles.partitions(), pass.coarse, pass.near, trail == null ? 0 : trail.size(), r.perLayer);
+            tell("PASS %s%d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d wide %.2f near %.5f kept %d layers %s", pass.box ? "box " : pass.paired ? "paired " : "sets ", pass.sets, r.goalTick, r.stopped,
+                    r.nodes, r.made, r.joins, r.pruned, r.ahead, r.seconds, tiles.partitions(), pass.coarse, pass.near * Math.pow(LEAN_FINER, rise), trail == null ? 0 : trail.size(), r.perLayer);
             if (r.stopped) break;
             report.open = r.goal == null ? null : ExactChain.of(r.goal);
             if (r.goal == null && !search.unsupported) {
@@ -361,6 +383,13 @@ final class ExactRun {
             }
             if (raced()) break;
             boolean end = i + 1 >= passes.size();
+            if (LEAN > 0 && end && pass.parted && deadline - System.nanoTime() > LEAN_LEFT * 1.0e9 * r.seconds) {
+                rise++;
+                again = 0;
+                i--;
+                r.layers.clear();
+                continue;
+            }
             boolean soon = !late && !end && passes.get(i + 1).parted && trail.size() <= SOON_MOST;
             if (EARLY && decide != null && i > 0 && !pass.rough() && trail.size() <= THIN_MOST) {
                 long left = deadline - System.nanoTime();
