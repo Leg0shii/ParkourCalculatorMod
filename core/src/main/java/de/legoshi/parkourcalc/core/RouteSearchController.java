@@ -116,6 +116,7 @@ public final class RouteSearchController {
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final boolean RETRY_PLAN_WAITS = !"false".equals(System.getProperty("pkc.route.retryPlanWaits"));
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
+    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
     private static final long FEWER_NANOS = Long.getLong("pkc.route.fewerMs", 200L) * 1_000_000L;
     private static final String PLAN_TASK = "plan";
@@ -176,6 +177,7 @@ public final class RouteSearchController {
     private final IntConsumer onUserChange;
 
     private int endRowId = -1;
+    private List<Constraint> joint;
     private boolean startsInAir;
     private volatile boolean endInAir;
     private volatile RouteLander lander;
@@ -494,15 +496,39 @@ public final class RouteSearchController {
     public int addEnd() {
         if (!canAddEnd()) return endIndex();
         List<InputRow> rows = inputData.getRows();
-        InputRow end = blankLike(rows.get(rows.size() - 1));
-        rows.add(end);
-        solverState.onRowsInserted(rows.size() - 1, 1, rows.size());
-        endRowId = end.getId();
+        joint = null;
+        if (JOINS && lastIsBlankLanding()) {
+            joint = solverState.tickConstraints(rows.size() - 1).copy().getConstraints();
+            solverState.clearConstraintsInRange(rows.size() - 1, rows.size() - 1);
+            endRowId = rows.get(rows.size() - 1).getId();
+        } else {
+            InputRow end = blankLike(rows.get(rows.size() - 1));
+            rows.add(end);
+            solverState.onRowsInserted(rows.size() - 1, 1, rows.size());
+            endRowId = end.getId();
+        }
         phase = Phase.IDLE;
         mode = Mode.ROUTE;
         failure = null;
         onUserChange.accept(rows.size() - 1);
         return rows.size() - 1;
+    }
+
+    private boolean lastIsBlankLanding() {
+        int last = inputData.size() - 1;
+        InputRow row = inputData.get(last);
+        for (InputRow.Key key : InputRow.Key.ALL) {
+            if (row.isKeyActive(key)) return false;
+        }
+        boolean turns = row.isYawLocked() || row.isPitchLocked() || row.getYaw() != null && row.getYaw() != 0f || row.getPitch() != null && row.getPitch() != 0f;
+        TickConstraints at = solverState.tickConstraintsOrNull(last);
+        return last > 0 && !turns && !row.isTeleportEnabled() && at != null && !new ConstraintGoal(at.getConstraints()).isEmpty();
+    }
+
+    private void keepJoint(int row) {
+        List<Constraint> kept = joint;
+        joint = null;
+        if (kept != null && replaced == 0) solverState.tickConstraints(row).getConstraints().addAll(kept);
     }
 
     public void setReference(List<InputRow> rows) {
@@ -2486,6 +2512,13 @@ public final class RouteSearchController {
         phase = Phase.IDLE;
         failure = null;
         if (e < 0) return;
+        if (joint != null) {
+            solverState.clearConstraintsInRange(e, e);
+            replaced = 0;
+            keepJoint(e);
+            onUserChange.accept(e);
+            return;
+        }
         List<Integer> one = Collections.singletonList(e);
         inputData.removeRows(one);
         solverState.onRowsRemoved(one);
@@ -2509,6 +2542,7 @@ public final class RouteSearchController {
         if (rcx != null) rcx.cancel();
         search = null;
         lastSearch = null;
+        joint = null;
         endRowId = -1;
         phase = Phase.IDLE;
         mode = Mode.ROUTE;
@@ -3656,6 +3690,7 @@ public final class RouteSearchController {
             all.addAll(e, copies);
             insertedAt = e;
             solverState.onRowsInserted(e, copies.size(), inputData.size());
+            keepJoint(e);
             endRowId = -1;
             firstInsertNanos = System.nanoTime();
             firstSource = c.source;
@@ -4519,6 +4554,7 @@ public final class RouteSearchController {
         inputData.getRows().addAll(e, copies);
         insertedAt = e;
         solverState.onRowsInserted(e, copies.size(), inputData.size());
+        keepJoint(e);
         endRowId = -1;
         phase = Phase.FOUND;
         foundTicks = copies.size();
