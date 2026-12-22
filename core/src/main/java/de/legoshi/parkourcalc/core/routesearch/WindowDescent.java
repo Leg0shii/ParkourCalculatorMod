@@ -25,6 +25,7 @@ final class WindowDescent {
     private static final int RELAX_OUTER = 3;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
+    private static final double DEAD_END_SHARE = 0.02;
 
     interface Replay {
         boolean lands(WindowRollout rollout);
@@ -462,7 +463,7 @@ final class WindowDescent {
                 return kept;
             }
             rollout.linearise(rows.gates);
-            Relaxation relaxation = new Relaxation(plan);
+            Relaxation relaxation = new Relaxation(plan, rollout.length);
             relaxation.run(rounds);
             relaxedMiss = Math.sqrt(relaxation.cost);
             now = relaxation.headings(now);
@@ -474,20 +475,62 @@ final class WindowDescent {
         return kept;
     }
 
+    int deadEnd(WindowPlan plan, double[] headings, int rounds, double most) {
+        if (!play(plan, headings)) {
+            return WindowRollout.NONE;
+        }
+        rollout.linearise(rows.gates);
+        int length = rollout.length;
+        double[] later = new double[length + 1];
+        Relaxation whole = new Relaxation(plan, length);
+        whole.run(rounds);
+        for (int k = 0; k < rows.count; k++) {
+            later[rows.tick[k]] += rows.value[k] > 0.0 ? rows.value[k] * rows.value[k] : 0.0;
+        }
+        double sum = 0.0;
+        int found = WindowRollout.NONE;
+        for (int t = 1; t < length && found < 0; t++) {
+            sum += later[t];
+            if (sum < most * most || later[t] < DEAD_END_SHARE * whole.cost) {
+                continue;
+            }
+            if (!play(plan, headings)) {
+                break;
+            }
+            rollout.linearise(rows.gates);
+            Relaxation opening = new Relaxation(plan, t);
+            opening.run(rounds);
+            if (opening.cost > most * most) {
+                found = t;
+            }
+        }
+        rows.until = Integer.MAX_VALUE;
+        return found;
+    }
+
     private final class Relaxation {
         final WindowPlan plan;
-        final int n = rollout.length;
-        final double[] radius = new double[n];
-        final double[] fromX = Arrays.copyOf(rollout.thrustX, n);
-        final double[] fromZ = Arrays.copyOf(rollout.thrustZ, n);
-        final double[] placeX = new double[n + 1];
-        final double[] placeZ = new double[n + 1];
-        double[] thrustX = fromX.clone();
-        double[] thrustZ = fromZ.clone();
+        final int n;
+        final double[] radius;
+        final double[] fromX;
+        final double[] fromZ;
+        final double[] placeX;
+        final double[] placeZ;
+        double[] thrustX;
+        double[] thrustZ;
         double cost;
 
-        Relaxation(WindowPlan plan) {
+        Relaxation(WindowPlan plan, int ticks) {
             this.plan = plan;
+            n = ticks;
+            rows.until = ticks;
+            radius = new double[n];
+            fromX = Arrays.copyOf(rollout.thrustX, n);
+            fromZ = Arrays.copyOf(rollout.thrustZ, n);
+            placeX = new double[n + 1];
+            placeZ = new double[n + 1];
+            thrustX = fromX.clone();
+            thrustZ = fromZ.clone();
             for (int t = 0; t <= n; t++) {
                 placeX[t] = rollout.states[t].posX;
                 placeZ[t] = rollout.states[t].posZ;

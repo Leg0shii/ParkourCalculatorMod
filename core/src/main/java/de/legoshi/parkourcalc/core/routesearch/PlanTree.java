@@ -23,6 +23,10 @@ final class PlanTree implements PlanReach.Landings {
             this.cells = cells;
             this.bounce = bounce;
         }
+
+        Landing bare() {
+            return new Landing(leg, surface, tick, null, bounce);
+        }
     }
 
     private static final int TICK_SPAN = 1000;
@@ -34,6 +38,7 @@ final class PlanTree implements PlanReach.Landings {
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final int target;
+    private final PlanDeadEnds deadEnds;
     private final int mostPlans;
     private final long mostWork;
     private final BooleanSupplier stopped;
@@ -41,11 +46,13 @@ final class PlanTree implements PlanReach.Landings {
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
     private final List<Landing> path = new ArrayList<Landing>();
     private List<Landing> found;
+    private int refused;
 
-    PlanTree(PlanMap map, PlanCells[][] remaining, int target, int mostPlans, long mostWork, BooleanSupplier stopped) {
+    PlanTree(PlanMap map, PlanCells[][] remaining, int target, PlanDeadEnds deadEnds, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this.map = map;
         this.remaining = remaining;
         this.target = target;
+        this.deadEnds = deadEnds;
         this.mostPlans = mostPlans;
         this.mostWork = mostWork;
         this.stopped = stopped;
@@ -74,7 +81,13 @@ final class PlanTree implements PlanReach.Landings {
 
     private void follow(List<Landing> landings) {
         for (Landing landing : landings) {
+            int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
             path.add(landing);
+            if (deadEnds.covers(path, before, landing.tick)) {
+                refused++;
+                path.remove(path.size() - 1);
+                continue;
+            }
             descend(landing.surface, landing.tick, landing.cells, landing.bounce);
             path.remove(path.size() - 1);
         }
@@ -93,13 +106,16 @@ final class PlanTree implements PlanReach.Landings {
             }
         }
         int before = plans.size();
+        int refusedBefore = refused;
         found = new ArrayList<Landing>();
         List<Landing> landings = found;
         PlanCells now = cells;
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
                 PlanCells end = map.goals[surface] ? reach.within(now, map.goalCells) : null;
-                if (end != null) {
+                if (end != null && deadEnds.covers(path, landed, target)) {
+                    refused++;
+                } else if (end != null) {
                     plans.add(new PlanDraft(map, path, target, end));
                 }
                 break;
@@ -112,7 +128,7 @@ final class PlanTree implements PlanReach.Landings {
             now = useful(surface, t + 1, reach.stay(surface, now));
         }
         follow(landings);
-        if (!cut && plans.size() == before) {
+        if (!cut && plans.size() == before && refused == refusedBefore) {
             for (Iterator<PlanCells> it = known.iterator(); it.hasNext(); ) {
                 if (it.next().inside(cells)) {
                     it.remove();

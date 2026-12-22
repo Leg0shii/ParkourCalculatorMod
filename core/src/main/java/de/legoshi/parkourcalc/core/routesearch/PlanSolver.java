@@ -57,6 +57,10 @@ final class PlanSolver {
         return c.miss < SCREEN;
     }
 
+    int deadEnd(PlanCandidate c) {
+        return c.start == null ? WindowRollout.NONE : descent.deadEnd(c.plan, c.start, RELAX_ROUNDS, SCREEN);
+    }
+
     boolean attempt(PlanCandidate c, int start) {
         double[] headings = headings(c, start);
         if (headings == null) {
