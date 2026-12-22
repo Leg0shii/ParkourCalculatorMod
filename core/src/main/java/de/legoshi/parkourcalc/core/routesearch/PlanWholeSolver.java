@@ -193,8 +193,8 @@ final class PlanWholeSolver {
     private final double[] heldZ = new double[WindowRollout.MAX_TICKS];
     private final double[] leafX = new double[WindowRollout.MAX_TICKS + 1];
     private final double[] leafZ = new double[WindowRollout.MAX_TICKS + 1];
-    private final double[] pathX = new double[WindowRollout.MAX_TICKS + 1];
-    private final double[] pathZ = new double[WindowRollout.MAX_TICKS + 1];
+    final double[] pathX = new double[WindowRollout.MAX_TICKS + 1];
+    final double[] pathZ = new double[WindowRollout.MAX_TICKS + 1];
     private final double[] stopX = new double[WindowRollout.MAX_TICKS];
     private final double[] stopZ = new double[WindowRollout.MAX_TICKS];
     private Hint hint;
@@ -2261,6 +2261,21 @@ final class PlanWholeSolver {
                         rows.normalZ[k] * (1.0 - back), rows.normalZ[k] * back, rows.value[k] + (rows.value[k] > 0.0 ? beyond : 0.0));
             }
         }
+    }
+
+    boolean landAtOnce(int most) {
+        List<List<PlanWholeSides.Choice>> open = new ArrayList<List<PlanWholeSides.Choice>>();
+        for (int i = 0; i < count; i++) {
+            open.add(new ArrayList<PlanWholeSides.Choice>(pool.get(i).sides.made));
+        }
+        pin();
+        follow(LOOKS[0]);
+        boolean landed = descend(most);
+        for (int i = 0; !landed && i < count; i++) {
+            pool.get(i).sides.made.clear();
+            pool.get(i).sides.made.addAll(open.get(i));
+        }
+        return landed;
     }
 
     boolean landLater(List<PlanCandidate> plans, double possible, int most) {

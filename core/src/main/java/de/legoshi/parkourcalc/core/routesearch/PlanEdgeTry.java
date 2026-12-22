@@ -18,6 +18,8 @@ final class PlanEdgeTry {
     private final WindowRollout rollout;
     private final WindowRows rows;
     private PlanEdgeStart start;
+    private PlanEdge.Found widest;
+    private PlanEdgeWalks walked;
     private long solved;
 
     PlanEdgeTry(WindowScene scene, FastPlayer origin, WindowRows.Target target) {
@@ -50,6 +52,7 @@ final class PlanEdgeTry {
         boolean open = search.best != null && search.best.room > 0.0;
         if (open) {
             start = new PlanEdgeStart(edge, search.best);
+            widest = search.best;
         }
         solved += edge.work();
         if (open) {
@@ -58,8 +61,21 @@ final class PlanEdgeTry {
         return search.far || search.best != null || search.nodes >= NODES ? Verdict.UNKNOWN : Verdict.CLOSED;
     }
 
+    PlanEdgeWalks walks(PlanCandidate c) {
+        return walks(c, start.headings(0, new byte[rollout.eased.length]), widest.x, widest.z);
+    }
+
+    PlanEdgeWalks walks(PlanCandidate c, double[] along, double[] x, double[] z) {
+        rows.anyMotion = c.grab != null;
+        solved += walked == null ? 0L : walked.work;
+        PlanEdgeWalks out = new PlanEdgeWalks(scene, rollout, rows, c.plan, c.ticks);
+        walked = out;
+        out.run(along, x, z);
+        return out;
+    }
+
     long work() {
-        return rollout.ticks + solved;
+        return rollout.ticks + solved + (walked == null ? 0L : walked.work);
     }
 
     double[] headings(int turn, byte[] eased) {
