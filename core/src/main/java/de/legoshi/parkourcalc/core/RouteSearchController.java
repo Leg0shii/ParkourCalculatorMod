@@ -24,6 +24,7 @@ import de.legoshi.parkourcalc.core.routesearch.RouteWarmup;
 import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
 import de.legoshi.parkourcalc.core.routesearch.PlanLoose;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteBound;
 import de.legoshi.parkourcalc.core.routesearch.TailSearch;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -167,6 +168,8 @@ public final class RouteSearchController {
     private List<InputRow> laneBest;
     private int laneVersion;
     private volatile int laneBestTicks;
+    private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
+    private volatile RouteBound routeBound;
     private volatile boolean laneStop;
     private volatile RouteSearch racePartner;
     private volatile StagedRoute staged;
@@ -950,6 +953,7 @@ public final class RouteSearchController {
         retries = null;
         stopProbe();
         probing = false;
+        routeBound = null;
         laneStop = false;
         laneBestTicks = 0;
         probeNote = "";
@@ -1370,6 +1374,7 @@ public final class RouteSearchController {
         final FastRoute f = fast;
         if (!frontEnabled || f == null || field == null) return;
         final Object run = new Object();
+        routeBound = null;
         frontRun = run;
         frontRows = null;
         frontSource = "";
@@ -1591,8 +1596,11 @@ public final class RouteSearchController {
                 tailRoute(run, rows, "plan");
             }
         };
+        c.proves = STOP_PROVEN;
         search[0] = new PlanSearch(base, timeline, start, g, c);
         PlanSearch.Result r = search[0].run();
+        if (tailRun == run) routeBound = r.bound;
+        if (offeredTicks > 0) note.append(" bound[").append(r.bound.note(offeredTicks)).append("]");
         note.append(String.format(Locale.ROOT, " plan[%s, first possible %d,%s %.1fM work, %.1fs]", r.note, r.firstPossibleTick, gains,
                 r.work / 1e6, (System.nanoTime() - t0) / 1e9));
         return null;
@@ -2885,6 +2893,11 @@ public final class RouteSearchController {
                     }
                     stage("calm early", tf, rows.size(), offeredQuick ? 0 : rows.size());
                     continue;
+                }
+                RouteBound proven = routeBound;
+                if (STOP_PROVEN && proven != null && calmOwed != ver && proven.shortest(rows.size())) {
+                    stage("shortest for the known moves", System.nanoTime(), rows.size(), rows.size());
+                    break;
                 }
                 boolean settled = true;
                 for (int i = 0; i < doneOn.length(); i++) {
