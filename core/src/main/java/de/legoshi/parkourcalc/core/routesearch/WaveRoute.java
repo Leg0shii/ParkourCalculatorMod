@@ -43,9 +43,12 @@ public final class WaveRoute {
     private static final int TURN = 1;
     private static final int LOCKED = 2;
     private static final long TURN_SEED = 7L;
-    private static final int TURN_TRIES = 6000;
+    private static final int TURN_TRIES = 12000;
+    private static final int TURN_RESTART = 3000;
     private static final int TURN_MOVES = 3;
-    private static final int TURN_CELLS = 2;
+    private static final int[] TURN_STEPS = {1, 1, 2, 3, 5, 8};
+    private static final int TURN_CELLS = 40;
+    private static final double TURN_DRIFT = 2.0e-3;
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
@@ -954,20 +957,44 @@ public final class WaveRoute {
     }
 
     private List<InputRow> settledTurns(int[] keys, float[] yaws, float startYaw) {
+        double[] wanted = path(build(keys, yaws, startYaw, LOCKED));
         Random random = new Random(TURN_SEED);
+        int[] cells = new int[yaws.length];
+        int depth = 0;
         for (int i = 0; i < TURN_TRIES && !cancelled; i++) {
-            float[] tried = yaws.clone();
-            int moved = 1 + random.nextInt(TURN_MOVES);
-            for (int k = 0; k < moved; k++) {
-                int at = random.nextInt(tried.length);
-                tried[at] = (float) (tried[at] + (random.nextInt(2 * TURN_CELLS + 1) - TURN_CELLS) * FacingTurn.CELL);
+            if (i % TURN_RESTART == 0) {
+                cells = new int[yaws.length];
+                depth = 0;
             }
-            List<InputRow> rows = build(keys, tried, startYaw, TURN);
+            int[] tried = cells.clone();
+            for (int k = random.nextInt(TURN_MOVES) + 1; k > 0 && i % TURN_RESTART != 0; k--) {
+                int at = random.nextInt(Math.min(depth + 1, tried.length));
+                int step = TURN_STEPS[random.nextInt(TURN_STEPS.length)];
+                tried[at] = Math.max(-TURN_CELLS, Math.min(TURN_CELLS, tried[at] + (random.nextBoolean() ? step : -step)));
+            }
+            float[] moved = yaws.clone();
+            for (int k = 0; k < moved.length; k++) {
+                moved[k] = tried[k] == 0 ? yaws[k] : (float) (yaws[k] + tried[k] * FacingTurn.CELL);
+            }
+            List<InputRow> rows = build(keys, moved, startYaw, TURN);
             if (lands(rows)) {
                 return rows;
             }
+            int reached = follows(path(rows), wanted);
+            if (reached >= depth) {
+                depth = reached;
+                cells = tried;
+            }
         }
         return null;
+    }
+
+    private static int follows(double[] path, double[] wanted) {
+        int i = 0;
+        while (i < path.length && Math.abs(path[i] - wanted[i]) < TURN_DRIFT) {
+            i++;
+        }
+        return i / 3;
     }
 
     public boolean lands(List<InputRow> rows) {
