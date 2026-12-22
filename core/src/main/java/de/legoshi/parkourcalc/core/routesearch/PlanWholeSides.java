@@ -80,7 +80,7 @@ final class PlanWholeSides {
         now[SOUTH] = rects[at + 3] - p.posZ;
         double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
         boolean stuck = false;
-        if (TURNS && atFeet && (t > 1 || from == 0)) {
+        if (TURNS && atFeet && (t > 1 || from == 0) && rows.xFirst()) {
             double before = rows.before(t).posZ;
             double north = before - rects[at + 2];
             double south = rects[at + 3] - before;
