@@ -53,6 +53,7 @@ final class RouteOrderLabel {
     List<List<Turn>> sides;
     double[] jumps;
     String why = "";
+    int[][] loads = new int[0][];
     double[][] leaps;
     double miss = Double.POSITIVE_INFINITY;
     double[] ahead;

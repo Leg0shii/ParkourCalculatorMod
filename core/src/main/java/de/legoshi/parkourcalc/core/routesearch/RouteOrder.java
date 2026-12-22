@@ -369,9 +369,13 @@ final class RouteOrder {
                 for (int t = at.tick; stands && at.surface >= 0 && at.bounce <= 0.0 && t <= to.leaves(); t++) {
                     stands = Math.abs(real[t][1] - map.surfaces[at.surface].height) < PlanReach.SAME;
                 }
+                for (int t = to.leaves() + 1; stands && !loose && t < to.tick; t++) {
+                    stands = real[t][3] == 0.0;
+                }
                 if (stands && !to.ends && due + 1 < real.length) {
                     double rise = real[due + 1][1] - real[due][1];
-                    stands = to.bounce > 0.0 == (map.surfaces[to.surface].bouncy && rise > SAME_REAL && Math.abs(rise - map.effects.jump) > SAME_REAL);
+                    boolean goesOn = due + 2 < real.length && Math.abs(real[due + 2][1] - real[due + 1][1] - PlanReach.falling(rise)) < SAME_REAL;
+                    stands = to.bounce > 0.0 == (goesOn && rise > SAME_REAL && Math.abs(rise - map.effects.jump) > SAME_REAL);
                 }
                 if (stands && !to.ends) {
                     boolean over = false;
@@ -420,7 +424,7 @@ final class RouteOrder {
                 config.note.accept("TRACE listed " + list + " odd " + leaving.odd);
                 StringBuilder rows = new StringBuilder("TRACE real");
                 for (int t = Math.max(0, at.tick - 60); t < real.length && t < at.tick + 40; t++) {
-                    rows.append(String.format(Locale.ROOT, "%n    R %d %.6f %.4f %.6f %s", t, real[t][0], real[t][1], real[t][2], real[t][3] > 0.0 ? "g" : ""));
+                    rows.append(String.format(Locale.ROOT, "%n    R %d %.6f %.9f %.6f %s", t, real[t][0], real[t][1], real[t][2], real[t][3] > 0.0 ? "g" : ""));
                 }
                 for (RouteOrderLabel to : leaving.out) {
                     if (to.tick < real.length && !to.ends && real[to.tick][3] > 0.0 && Math.abs(real[to.tick][1] - map.surfaces[to.surface].height) < PlanReach.SAME) {
@@ -428,6 +432,11 @@ final class RouteOrder {
                         for (double[] r : map.surfaces[to.surface].rects) {
                             rows.append(' ').append(Arrays.toString(r));
                         }
+                    }
+                }
+                for (double[] b : map.blocks) {
+                    if (System.getProperty("pkc.order.look") != null && b[0] < 4804.1 && b[1] > 4803.3 && b[2] < 8460.7 && b[3] > 8459.9 && b[5] > 21.5 && b[4] < 25) {
+                        rows.append("\n    BLOCK ").append(Arrays.toString(b));
                     }
                 }
                 config.note.accept(rows.toString());
@@ -1064,7 +1073,7 @@ final class RouteOrder {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            if (odd("roof", leg.floor == PlanHop.ROOF) || odd("corner", leg.floor <= PlanHop.LEG && leg.floor != PlanVault.LEG)) {
+            if (odd("corner", leg.floor <= PlanHop.LEG && leg.floor != PlanVault.LEG)) {
                 return;
             }
             int at = from.tick + run + tick;

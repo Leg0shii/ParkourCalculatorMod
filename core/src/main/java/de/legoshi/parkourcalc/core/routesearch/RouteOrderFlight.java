@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 final class RouteOrderFlight {
 
@@ -61,6 +62,7 @@ final class RouteOrderFlight {
     private static final int ROUNDED = 5;
     private static final double ROUNDED_FROM = 25.0;
     private static final int CORNERS = 8;
+    private static final double LIGHT = 1.0e-3;
     private static final double TURNS_FROM = 1.0;
     private static final int EARLIER = 1;
     private static final double FAR = 0.5;
@@ -259,6 +261,7 @@ final class RouteOrderFlight {
             double caught = climb == null ? 0.0 : PlanReach.height(climb.height, map);
             double vy = at.surface < 0 ? map.origin.motionY : leg.exit == WindowContact.Exit.JUMP ? map.effects.jump : at.bounce > 0.0 ? at.bounce : PlanReach.RESTING;
             boolean bumped = false;
+            int ducks = -1;
             for (; k < end; k++) {
                 sneaks[k] = false;
                 bars[k] = false;
@@ -278,8 +281,9 @@ final class RouteOrderFlight {
                     move = k == loose ? PlanReach.falling(PlanReach.CLIMB) : PlanReach.CLIMB;
                     next = (k == touch ? caught : y[k]) + move;
                 } else if (leg.bumped() && !bumped && next > leg.roof) {
-                    stands.set(k, scene.under(leg.roof));
-                    next = leg.roof;
+                    ducks = leg.floor == PlanHop.ROOF ? k + 1 : -1;
+                    stands.set(k, ducks > 0 ? null : scene.under(leg.roof));
+                    next = ducks > 0 ? y[k] : leg.roof;
                     move = 0.0;
                     bumped = true;
                 }
@@ -307,6 +311,7 @@ final class RouteOrderFlight {
                 if ((leg.exit == WindowContact.Exit.STEP || leg.floor == PlanVault.LEG) && first) {
                     low[k] = Math.max(y[k], next);
                 }
+                high[k] = ducks == k + 1 ? y[k] + map.effects.jump : high[k];
                 vy = PlanReach.falling(move);
             }
             for (RouteOrderLabel.Bump bump : to.bumps) {
@@ -327,7 +332,23 @@ final class RouteOrderFlight {
             if (to.bounce > 0.0) {
                 stands.set(end, scene.middles(to.surface));
             }
+            if (ducks > 0 && ducks < end) {
+                stands.set(ducks, stands.get(ducks) == null ? scene.under(leg.roof) : both(stands.get(ducks), scene.under(leg.roof)));
+            }
         }
+    }
+
+    private static List<double[]> both(List<double[]> a, List<double[]> b) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] p : a) {
+            for (double[] q : b) {
+                double[] r = {Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.min(p[3], q[3])};
+                if (r[0] < r[1] && r[2] < r[3]) {
+                    out.add(r);
+                }
+            }
+        }
+        return out;
     }
 
     static int on(PlanReach.Climb climb, int tick) {
@@ -591,6 +612,7 @@ final class RouteOrderFlight {
         label.miss = label.miss > most || !firms ? label.miss : firm(label.miss, wishX, wishZ, most);
         label.leaps = leaps();
         label.sides = label.ends && anchor.before == null && label.miss <= Math.min(most, NEARBY) ? every() : null;
+        label.loads = label.sides == null ? label.loads : loads();
         if (label.miss > most) {
             return false;
         }
@@ -864,6 +886,45 @@ final class RouteOrderFlight {
         }
         best.why = best.miss > CERTAIN && best.miss < CLOSE ? prices() + lacking : "";
         coarse();
+        return best;
+    }
+
+    private int[][] loads() {
+        List<int[]> all = new ArrayList<int[]>();
+        double heaviest = 0.0;
+        for (int t = 1; t < n; t++) {
+            for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+                if (walls[side][t] != null && relax.price(t, side) > 0.0) {
+                    all.add(new int[]{t + offset, side});
+                    heaviest = Math.max(heaviest, relax.price(t, side));
+                }
+            }
+        }
+        double least = LIGHT * heaviest;
+        all.removeIf(row -> relax.price(row[0] - offset, row[1]) < least);
+        all.sort((a, b) -> Double.compare(relax.price(b[0] - offset, b[1]), relax.price(a[0] - offset, a[1])));
+        return all.subList(0, Math.min(CORNERS, all.size())).toArray(new int[0][]);
+    }
+
+    RouteOrderLabel cornered(RouteOrderLabel from, List<double[]> goal, BooleanSupplier stopped) {
+        RouteOrderLabel best = from;
+        for (int round = 0; round < TURNS && best.miss > SURELY && best.sides != null; round++) {
+            RouteOrderLabel next = null;
+            for (RouteOrderLabel other : RouteOrderCorners.moved(best)) {
+                if (stopped.getAsBoolean()) {
+                    return best;
+                }
+                RouteOrderLabel now = whole(other, goal);
+                next = next == null || now.miss < next.miss ? now : next;
+                if (now.miss <= SURELY) {
+                    return now;
+                }
+            }
+            if (next == null || next.miss >= STRAIGHTER * best.miss) {
+                return best;
+            }
+            best = next;
+        }
         return best;
     }
 

@@ -22,6 +22,7 @@ final class RouteOrderTune {
     private static final int STARTS = 3;
     private static final int MOST_TRIED = 1200;
     private static final int NEAR = 1;
+    private static final int CORNERED = 12;
     private static final double WORTH = 0.9;
 
     private final ConcurrentLinkedQueue<RouteOrderFlight> flights = new ConcurrentLinkedQueue<RouteOrderFlight>();
@@ -135,6 +136,8 @@ final class RouteOrderTune {
             Plan next = null;
             List<Plan> starts = solved(moved(best, true));
             note.accept("FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
+            starts = cornered(starts);
+            note.accept("CORNERED " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")));
             for (int i = 0; i < Math.min(STARTS, starts.size()) && (next == null || next.miss() > most) && goes(); i++) {
                 next = settled(starts.get(i));
             }
@@ -144,6 +147,17 @@ final class RouteOrderTune {
             best = next;
         }
         return best.end;
+    }
+
+    private List<Plan> cornered(List<Plan> all) {
+        return all.subList(0, Math.min(CORNERED, all.size())).parallelStream().map(plan -> {
+            RouteOrderFlight used = flights.poll();
+            RouteOrderFlight flight = used == null ? fresh.get() : used;
+            Plan out = new Plan(plan.runs, plan.legs);
+            out.end = flight.cornered(plan.end, goal, () -> !goes());
+            flights.add(flight);
+            return out;
+        }).sorted(Comparator.comparingDouble(Plan::miss)).collect(Collectors.toList());
     }
 
     private List<Plan> moved(Plan best, boolean fewer) {

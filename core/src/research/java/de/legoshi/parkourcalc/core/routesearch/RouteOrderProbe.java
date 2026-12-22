@@ -86,12 +86,69 @@ public final class RouteOrderProbe {
                 }
             }
         }
+        String other = System.getProperty("pkc.order.other", "");
+        if (!other.isEmpty()) {
+            alike(map, goal, start, lane, places(world, timeline, start, read(other)));
+            return;
+        }
         PlanSearch.Given best = Boolean.getBoolean("pkc.order.trace") ? lane.better(start, lane.known) : lane.within(start, Integer.getInteger("pkc.order.lane"));
         for (RouteOrderLabel end : lane.search.ends) {
             System.out.println(String.format(Locale.ROOT, "ORDER %d%s |%s", end.tick, lane.search.ticks(end), lane.search.order(end)));
         }
         System.out.println(String.format(Locale.ROOT, "LANE best %d in %.1f s, %d orders, made %d tried %d cut %d landed %d kept %d solves %d rounds %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, (System.nanoTime() - t0) / 1.0e9,
                 lane.search.ends.size(), lane.search.made, lane.search.tried, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.rounds(), lane.search.tuned, lane.search.skipped));
+    }
+
+    private static double[][] places(FastWorld world, FastWorld[] timeline, FastPlayer start, PlanSearch.Given real) {
+        FastPlayer[] states = play(world, timeline, start, real.keys, real.yaws);
+        double[][] out = new double[states.length][];
+        for (int t = 0; t < states.length; t++) {
+            out[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
+        }
+        return out;
+    }
+
+    private static void alike(RouteChainMap map, RouteGoal goal, FastPlayer start, RouteOrderLane lane, double[][] other) {
+        de.legoshi.parkourcalc.core.sim.AABB region = PlanArea.closed(goal.region(), start);
+        List<double[]> rects = java.util.Collections.singletonList(new double[]{region.min.x, region.max.x, region.min.z, region.max.z});
+        lane.config.target = Math.max(other.length, lane.known.length) + 4;
+        RouteOrder search = new RouteOrder(map, region, lane.config);
+        RouteOrderLabel first = search.trace(lane.known).settled();
+        RouteOrderLabel second = search.trace(other).settled();
+        List<RouteOrderLabel> a = first.chain();
+        List<RouteOrderLabel> b = second.chain();
+        System.out.println("ALIKE" + search.ticks(first));
+        System.out.println("ALIKE" + search.ticks(second));
+        for (int part = 0; part < 3; part++) {
+            RouteOrderLabel at = b.get(0).before;
+            for (int i = 0; i < b.size(); i++) {
+                RouteOrderLabel to = b.get(i);
+                RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
+                next.turns = part == 1 ? to.turns : a.get(i).turns;
+                next.jumps = part == 2 ? to.jumps : a.get(i).jumps;
+                next.node = to.node;
+                next.left = to.left;
+                at = next;
+            }
+            RouteOrderFlight flight = new RouteOrderFlight(search.scene, lane.config.target);
+            RouteOrderLabel end = flight.whole(at, rects);
+            System.out.println("CROSS " + part + " miss " + Math.sqrt(end.miss) + " " + flight.broken() + (part == 0 ? flight.prices() + flight.against(other) : ""));
+        }
+        for (int i = 0; i < b.size(); i++) {
+            for (RouteOrderLabel.Turn t : b.get(i).turns) {
+                String mine = "";
+                boolean same = false;
+                for (RouteOrderLabel.Turn u : a.get(i).turns) {
+                    if (u.tick == t.tick && Arrays.equals(u.block, t.block) && u.side / 4 == t.side / 4) {
+                        same |= u.side == t.side;
+                        mine += u.side + " ";
+                    }
+                }
+                if (!same) {
+                    System.out.println(String.format(Locale.ROOT, "SIDE hop %d leaves %d tick %d %s side %d instead of %s", i, b.get(i).leaves(), b.get(i).leaves() + t.tick, Arrays.toString(t.block), t.side, mine.isEmpty() ? "none" : mine));
+                }
+            }
+        }
     }
 
     private static void write(PlanSearch.Given way) {

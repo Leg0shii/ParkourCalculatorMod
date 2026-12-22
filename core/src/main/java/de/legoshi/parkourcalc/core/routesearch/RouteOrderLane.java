@@ -53,6 +53,9 @@ final class RouteOrderLane {
             return null;
         }
         search.ends.add(end);
+        RouteOrderFlight flight = new RouteOrderFlight(search.scene, search.longest);
+        RouteOrderLabel same = flight.whole(end.settled(), rects);
+        note.accept("AGAIN " + Math.sqrt(same.miss) + " " + flight.broken() + " prices" + flight.prices() + " lacking" + flight.lacking + " against " + flight.against(real));
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
             land(crew, start, rects, real.length - 1);
