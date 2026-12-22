@@ -14,10 +14,12 @@ final class PlanSpread {
 
     private static final double AGAIN = 2.0;
 
-    private PlanSpread() {
-    }
+    private static final int FREE = Integer.getInteger("pkc.x.free", 64);
 
-    static double[] turns(final List<PlanDraft> drafts, List<Integer> before) {
+    private final Map<List<Integer>, Integer> starts = new HashMap<List<Integer>, Integer>();
+    private final Map<List<Integer>, Integer> chains = new HashMap<List<Integer>, Integer>();
+
+    synchronized double[] turns(final List<PlanDraft> drafts, List<Integer> before) {
         List<Integer> roomy = new ArrayList<Integer>();
         for (int i = 0; i < drafts.size(); i++) {
             roomy.add(i);
@@ -34,9 +36,14 @@ final class PlanSpread {
         double[] out = new double[drafts.size()];
         for (int i : roomy) {
             List<Integer> whole = PlanOrders.after(before, drafts.get(i).path);
-            out[i] = Math.log(sameOrder.merge(whole, 1, Integer::sum)) / Math.log(2.0) + AGAIN * (whole.size() - new HashSet<Integer>(whole).size());
+            int crowd = Math.max(sameOrder.merge(whole, 1, Integer::sum), chains.merge(whole, 1, Integer::sum) / FREE);
+            out[i] = Math.log(crowd) / Math.log(2.0) + AGAIN * (whole.size() - new HashSet<Integer>(whole).size());
         }
         return out;
+    }
+
+    synchronized double turn(List<Integer> reached) {
+        return Math.log(starts.merge(reached, 1, Integer::sum)) / Math.log(2.0);
     }
 
     static List<Integer> alike(List<PlanTree.Landing> path) {

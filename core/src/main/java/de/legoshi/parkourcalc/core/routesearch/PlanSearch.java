@@ -112,6 +112,7 @@ public final class PlanSearch {
         final List<Integer> order;
         PlanOpening opening;
         PlanKicks.Kick kick;
+        double turn;
         int pools;
         private final Map<List<Integer>, int[]> kicks = new HashMap<List<Integer>, int[]>();
         final Set<List<Object>> grabs = ConcurrentHashMap.<List<Object>>newKeySet();
@@ -132,6 +133,7 @@ public final class PlanSearch {
                 known = new Root(start, keys, yaws, map, new PlanOrders.Guide(contacts, 0), order);
                 known.deadEnds = deadEnds;
                 known.kick = kick;
+                known.turn = turn;
                 known.pools = pools;
                 byOrder.put(contacts, known);
             }
@@ -210,6 +212,7 @@ public final class PlanSearch {
     private static final double POOL_DIVE = 20.0;
     private static final int MOST_ORDER_RANK = 8;
     private static final double MOST_SPARE = 0.95;
+    private static final int LEAST_SPARE = Integer.getInteger("pkc.x.ls", 20);
     private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
     private static final int MOST_KICKS = 3;
@@ -265,6 +268,7 @@ public final class PlanSearch {
     private PlanMap map;
     private Root first;
     private final PlanKicks firstKicks = new PlanKicks();
+    private final PlanSpread chains = new PlanSpread();
     private final AtomicInteger grabs = new AtomicInteger();
     private final Map<List<Object>, Integer> touches = new ConcurrentHashMap<List<Object>, Integer>();
     private PlanForward forward;
@@ -397,7 +401,7 @@ public final class PlanSearch {
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
         least = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
         if (config.spare >= 0) {
-            limit = Math.min(limit, firstPossibleTick + Math.min(config.spare, (int) (MOST_SPARE * firstPossibleTick)) + 1);
+            limit = Math.min(limit, firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
             least = Math.max(firstPossibleTick, limit - 1);
         }
         result.bound.opens(firstPossibleTick);
@@ -670,7 +674,7 @@ public final class PlanSearch {
             List<PlanDraft> fresh = tree.plans.subList(Math.min(level.listed, tree.plans.size()), tree.plans.size());
             level.listed = tree.plans.size();
             level.left = fresh.size();
-            double[] turn = config.spread > 0.0 ? PlanSpread.turns(fresh, root.order) : null;
+            double[] turn = config.spread > 0.0 ? chains.turns(fresh, root.order) : null;
             for (int i = 0; i < fresh.size(); i++) {
                 tally(level, fresh.get(i), PlanTally.LISTED, 0.0);
                 add(later(screening(level, round, fresh.get(i)), turn, i));
@@ -751,7 +755,7 @@ public final class PlanSearch {
             at.left++;
             order.add(at);
         }
-        double[] turn = config.spread > 0.0 ? PlanSpread.turns(tree.grabs, level.root.order) : null;
+        double[] turn = config.spread > 0.0 ? chains.turns(tree.grabs, level.root.order) : null;
         for (int i = 0; i < order.size(); i++) {
             tally(order.get(i), tree.grabs.get(i), PlanTally.LISTED, 0.0);
             add(later(screening(order.get(i), round, tree.grabs.get(i)), turn, i));
@@ -950,6 +954,7 @@ public final class PlanSearch {
         Root next = new Root(player, joined(root.keys, touch.keys), joined(root.yaws, touch.yaws), map.holding(player, touch.ladder),
                 next(root, candidate), PlanOrders.after(root.order, candidate.path));
         roots.incrementAndGet();
+        next.turn = config.spread > 0.0 ? Double.parseDouble(System.getProperty("pkc.x.rt", "1")) * chains.turn(next.order) : 0.0;
         PlanLadder wall = map.ladders[touch.ladder];
         next.kick = wall.wet() ? firstKicks.add(map, wall, player, next.offset) : null;
         next.pools = root.pools + (wall.wet() && (root.map.held == null || root.map.ladders[root.map.held.ladder].pool != wall.pool) ? 1 : 0);

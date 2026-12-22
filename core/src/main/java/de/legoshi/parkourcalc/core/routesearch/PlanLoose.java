@@ -14,7 +14,7 @@ public final class PlanLoose {
         public long firstWork = 3_000_000L;
         public int workGrowth = 3;
         public long landWork = 500_000L;
-        public long listWork = 100_000L;
+        public long listWork = Long.getLong("pkc.x.lw", 100_000L);
         public int threads = 1;
         public boolean squeeze = true;
         public int[] spares = {24, 34, 18, 12};
@@ -24,7 +24,7 @@ public final class PlanLoose {
         public double spread = 1.0;
         public double tried = 0.15;
         public int repeats = 0;
-        public int alike = 6;
+        public int alike = Integer.getInteger("pkc.x.alike", 6);
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -125,7 +125,7 @@ public final class PlanLoose {
         c.dive = config.dive;
         c.spread = config.spread;
         c.mostRepeats = config.repeats;
-        c.coarse = true;
+        c.coarse = !Boolean.getBoolean("pkc.x.fine");
         c.mostAlike = config.alike;
         final int before = limit;
         c.cancelled = () -> config.cancelled.getAsBoolean() || limit < before;
