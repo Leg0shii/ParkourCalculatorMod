@@ -225,6 +225,11 @@ final class WindowRows {
         if (!end && flown != null && flown.climbedTo && flown.endsAtGrab && t >= flown.ladder.since) {
             region = Collections.singletonList(flown.ladder.cell);
         }
+        boolean backOn = t == 1 && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
+                && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
+        if (backOn) {
+            region = plan.contact(rollout.standsOn[0]).rects;
+        }
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
         sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
@@ -234,7 +239,7 @@ final class WindowRows {
                 obstacle(flown.ladder.cell, false);
             }
         }
-        double regionInset = margin + (end ? 0.0 : EDGE);
+        double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
         if (!allowed(support, region, regionInset, nearX, nearZ) && !alongSide(support, region, regionInset, p, end)
@@ -242,7 +247,7 @@ final class WindowRows {
             add(t, 1, 0, UNREACHABLE);
             return;
         }
-        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped);
+        addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
     }
 
     private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {
