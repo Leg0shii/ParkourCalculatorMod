@@ -69,4 +69,10 @@ public class ExactCaseAboveTest {
         assertTrue(bound + " against " + (best + down), bound <= best + down);
         assertTrue("bound " + bound, bound > down + 10);
     }
+
+    @Test
+    public void nothingIsUnknownUnderTheBottomOfTheOldWorld() {
+        assertEquals(Double.NEGATIVE_INFINITY, ExactWorlds.known(floor()), 0.0);
+        assertEquals(3.0, ExactWorlds.known(new FastWorld(0, 3, 0, 1, 9, 1)), 0.0);
+    }
 }
