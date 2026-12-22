@@ -180,7 +180,7 @@ public final class RouteSearchController {
     private boolean hopListen = !"false".equals(System.getProperty("pkc.route.hopListen"));
     private boolean hopCarry = !"false".equals(System.getProperty("pkc.route.hopCarry"));
     private boolean improveLane = !"false".equals(System.getProperty("pkc.route.improveLane"));
-    private boolean windowLane = Boolean.getBoolean("pkc.route.window");
+    private boolean windowLane = !"false".equals(System.getProperty("pkc.route.window"));
     private boolean windowPlain = !"false".equals(System.getProperty("pkc.route.windowPlain"));
     private boolean improveSqueeze = !"false".equals(System.getProperty("pkc.route.improveSqueeze"));
     private boolean waveLate = !"false".equals(System.getProperty("pkc.route.waveLate"));
@@ -201,7 +201,7 @@ public final class RouteSearchController {
     private boolean retryFront = !"false".equals(System.getProperty("pkc.route.retryFront"));
     private int calmFirstCap = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private volatile List<InputRow> hopLater;
-    private boolean tails = Boolean.getBoolean("pkc.route.tails");
+    private boolean tails = !"false".equals(System.getProperty("pkc.route.tails"));
     private boolean tailCarry = !"false".equals(System.getProperty("pkc.route.tailCarry"));
     private volatile Object tailRun;
     private volatile boolean tailWarm;
