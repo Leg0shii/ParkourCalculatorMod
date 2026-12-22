@@ -173,7 +173,7 @@ public final class RouteChainSeams {
     private final AtomicLong wholed = new AtomicLong();
     private volatile int wholeFrom = Integer.MAX_VALUE;
     private int barren;
-    private final RouteJointRows whole;
+    private final RouteChainPool whole;
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -183,7 +183,7 @@ public final class RouteChainSeams {
         this.reach = WaveRoute.reach(goal);
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
-        this.whole = new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean());
+        this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
     private static final class Route {

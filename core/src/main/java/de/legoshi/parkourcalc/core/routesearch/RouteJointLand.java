@@ -112,8 +112,15 @@ final class RouteJointLand {
         if (idle[t]) {
             keys[t] = 0;
         }
+        if (s.lifts) {
+            keys[t] |= FastMovement.JUMP;
+        }
         double last = t == 0 ? plan.script.start.yaw : yaws[t - 1];
         yaws[t] = (float) (last + Math.IEEEremainder(degrees - last, 360.0));
+    }
+
+    private static double cut(double v) {
+        return Math.abs(v) < MovementRules.SPEED_CUT_1_8 ? 0.0 : v;
     }
 
     private double follow() {
@@ -134,6 +141,8 @@ final class RouteJointLand {
             RouteJointScript.Step s = plan.steps[t];
             nowMoveX[t] = mx;
             nowMoveZ[t] = mz;
+            vx += s.driftX;
+            vz += s.driftZ;
             if (size >= 0.0) {
                 int f = 5 * t;
                 double v = -size * feed[f] - feed[f + 1] * (x - oldX[t]) - feed[f + 2] * (mx - oldMoveX[t])
@@ -232,8 +241,9 @@ final class RouteJointLand {
         c.from = t;
         c.startX = state[0];
         c.startZ = state[1];
-        c.moveX = Math.abs(state[2]) < MovementRules.SPEED_CUT_1_8 ? 0.0 : state[2];
-        c.moveZ = Math.abs(state[3]) < MovementRules.SPEED_CUT_1_8 ? 0.0 : state[3];
+        RouteJointScript.Step s = plan.steps[t];
+        c.moveX = t == 0 && s.driftX != 0.0 ? state[2] : cut(state[2] + s.driftX);
+        c.moveZ = t == 0 && s.driftZ != 0.0 ? state[3] : cut(state[3] + s.driftZ);
         plan.carries();
         double best = cost();
         for (int i = 0; i < AHEAD_PASSES && best > CLEAN; i++) {
@@ -371,8 +381,8 @@ final class RouteJointLand {
     private double go(int t, double[] state) {
         RouteJointScript.Step s = plan.steps[t];
         write(t);
-        double vx = Math.abs(state[2]) < MovementRules.SPEED_CUT_1_8 ? 0.0 : state[2];
-        double vz = Math.abs(state[3]) < MovementRules.SPEED_CUT_1_8 ? 0.0 : state[3];
+        double vx = cut(state[2] + s.driftX);
+        double vz = cut(state[3] + s.driftZ);
         float yaw = yaws[t];
         if (s.jump && s.radius > 0.2) {
             float f = yaw * 0.017453292F;

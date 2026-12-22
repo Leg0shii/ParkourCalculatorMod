@@ -40,6 +40,80 @@ public final class RouteJointProbe {
         }
     }
 
+    private static final boolean detail = Boolean.getBoolean("pkc.joint.detail");
+
+    public static String lacks(RouteJointRows rows, String name, int[] keys, float[] yaws) {
+        RouteJointPool pool = rows.pool;
+        int legs = pool.legs();
+        int nodes = pool.nodes();
+        pool.looking = true;
+        RouteJointPool.Row row = pool.row(keys, yaws, true);
+        pool.looking = false;
+        StringBuilder out = new StringBuilder("LACKS " + name);
+        if (row == null) {
+            return out.append(" refused").toString();
+        }
+        int missing = 0;
+        for (RouteJointPool.Leg leg : row.legs) {
+            if (leg.id < legs) {
+                continue;
+            }
+            missing++;
+            boolean here = leg.from.id >= nodes || leg.to.id >= nodes;
+            out.append(here ? " | new place " : " | ").append(shape(leg)).append(String.format(Locale.ROOT, " y%.2f>%.2f", leg.from.height, leg.to.height));
+            if (!here) {
+                out.append(" known:");
+                for (RouteJointPool.Leg other : leg.from.out) {
+                    if (other.to == leg.to && other.id < legs) {
+                        out.append(' ').append(shape(other));
+                    }
+                }
+            }
+        }
+        if (missing > 0) {
+            return out.toString();
+        }
+        out.append(" nothing, row ").append(row).append(pool.forbids(row));
+        pool.thin(false);
+        RouteJointPool.Row next = pool.next(9999);
+        out.append(" next ").append(next == null ? "none" : next.ticks() + " " + next);
+        pool.over = () -> false;
+        for (int kind = 0; kind < 2; kind++) {
+            pool.exact = kind == 1;
+            for (int a = 0; a <= row.counts.length; a++) {
+                for (int b = a - 1; b < row.counts.length; b++) {
+                    if (b + 1 < row.legs.length && !pool.holds(row, a, b)) {
+                        out.append(kind == 1 ? " exact" : " wide").append(" window ").append(a).append("..").append(b).append(String.format(Locale.ROOT, " refused %.2e", pool.lastCost));
+                        if (detail) {
+                            RouteJointScript own = new RouteJointScript(pool.world, pool.worlds, pool.start, keys, yaws);
+                            out.append('\n').append(pool.lastPlan.where(8)).append('\n').append(pool.lastPlan.inside(30)).append("\nreal path");
+                            for (int t = 0; t < own.path.length; t++) {
+                                out.append(String.format(Locale.ROOT, "%n%d %.4f %.4f %s", t, own.path[t][0], own.path[t][1], t < own.steps.length ? String.format(Locale.ROOT, "y %.3f>%.3f ground %b jump %b wall %b %b ladder %b climb %b sneak %b", own.steps[t].from, own.steps[t].to, own.steps[t].grounded, own.steps[t].jump, own.steps[t].stopX, own.steps[t].stopZ, own.steps[t].ladder, own.steps[t].climbs, own.steps[t].sneaks) : ""));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out.toString();
+    }
+
+    private static String shape(RouteJointPool.Leg leg) {
+        StringBuilder out = new StringBuilder();
+        String last = "";
+        int run = 0;
+        for (RouteJointScript.Step s : leg.steps) {
+            String now = (s.grounded ? s.jump ? "J" : "G" : s.sneaks ? "S" : s.climbs ? "C" : s.ladder ? "L" : "a") + (s.stopX ? "x" : "") + (s.stopZ ? "z" : "") + (s.bumps ? "^" : "") + (s.slips ? "e" : "") + (s.bounces ? "o" : "");
+            if (!now.equals(last) && run > 0) {
+                out.append(last).append(run).append(' ');
+                run = 0;
+            }
+            last = now;
+            run++;
+        }
+        return "[" + out.append(last).append(run) + "]";
+    }
+
     public static void truth(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, List<Boolean> arrives) {
         RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, () -> false);
         RouteJointPool pool = rows.pool;
@@ -55,7 +129,7 @@ public final class RouteJointProbe {
         java.util.Set<String> shown = new java.util.HashSet<String>();
         for (int v = 0; v < hopeless.length; v++) {
             RouteJointPool.hopeless = hopeless[v];
-            RouteJointPool.doubtDepth = same[v];
+            RouteJointPool.doubtMost = same[v];
             pool.exact = true;
             long t0 = System.nanoTime();
             int asked = 0;
@@ -122,12 +196,12 @@ public final class RouteJointProbe {
             thinking += System.nanoTime() - t0;
             if (row == null) {
                 System.out.println("NONE under " + best + " legs " + pool.legs() + " ms " + (System.nanoTime() - began) / 1000000);
-                if (Integer.getInteger("pkc.joint.fresh", 2) >= 0 && lastRow != null && pool.fresh(lastRow, Integer.getInteger("pkc.joint.fresh", 2))) {
+                if (Integer.getInteger("pkc.joint.fresh", 2) >= 0 && lastRow != null && pool.fresh(lastRow, Integer.getInteger("pkc.joint.fresh", 2), Long.MAX_VALUE)) {
                     System.out.println("FRESH legs " + pool.legs() + " nodes " + pool.nodes() + " tried " + pool.freshTried + " kept " + pool.freshKept + " ms " + (System.nanoTime() - began) / 1000000);
                     continue;
                 }
                 System.out.println("FRESH none tried " + pool.freshTried);
-                if (pool.vary()) {
+                if (pool.vary(1 << 20, true)) {
                     System.out.println("VARY legs " + pool.legs());
                     continue;
                 }
