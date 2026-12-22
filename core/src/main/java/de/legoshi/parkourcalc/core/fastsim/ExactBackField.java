@@ -290,8 +290,8 @@ final class ExactBackField implements ExactLookAhead {
         Pull p = pulls[kind][n];
         ProofMap.Pad q = pads[to];
         double[] place = rects[to];
-        double[] less = q.plain() ? p.earlyLess : p.placeLess;
-        int m = q.plain() ? n - 1 : n;
+        int m = early(q, n);
+        double[] less = m < n ? p.earlyLess : p.placeLess;
         for (int d = 0; d < SIDES; d++) {
             double most = Math.max(DX[d] * from.x0, DX[d] * from.x1) + Math.max(DZ[d] * from.z0, DZ[d] * from.z1);
             int row = d * COUNT;
@@ -371,6 +371,10 @@ final class ExactBackField implements ExactLookAhead {
         return out;
     }
 
+    private static int early(ProofMap.Pad to, int n) {
+        return n > 1 && to.plain() ? n - 1 : n;
+    }
+
     private static final class Push {
         final int[] at = new int[COUNT];
         final double[] share = new double[COUNT];
@@ -410,8 +414,7 @@ final class ExactBackField implements ExactLookAhead {
 
     private Most after(Most from, int kind, int n, int to) {
         ProofMap.Pad q = pads[to];
-        boolean plain = q.plain();
-        Push p = pushes[kind][2 * n + (plain ? 1 : 0)];
+        Push p = pushes[kind][2 * n + n - early(q, n)];
         double[] rows = from.rows;
         for (int d = 0; d < SIDES; d++) {
             int row = d * COUNT;
@@ -575,7 +578,7 @@ final class ExactBackField implements ExactLookAhead {
 
     boolean lands(Look look, int kind, int n, int to, double[] then) {
         double[] place = rects[to];
-        int m = pads[to].plain() ? n - 1 : n;
+        int m = early(pads[to], n);
         double lead = m == 0 ? 0.0 : flat[kind][m];
         double push = m == 0 ? ROOM : pushFlat[kind][m] + ROOM;
         for (int d = 0; d < SIDES; d++) if (!look.reaches(d, lead, place[d] - push)) return false;
