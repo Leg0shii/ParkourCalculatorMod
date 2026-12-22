@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,10 +14,12 @@ final class PlanSpread {
 
     private static final double AGAIN = 2.0;
 
-    private PlanSpread() {
-    }
+    private static final int FREE = 64;
 
-    static double[] turns(final List<PlanDraft> drafts) {
+    private final Map<List<Integer>, Integer> starts = new HashMap<List<Integer>, Integer>();
+    private final Map<List<Integer>, Integer> chains = new HashMap<List<Integer>, Integer>();
+
+    synchronized double[] turns(final List<PlanDraft> drafts, List<Integer> before) {
         List<Integer> roomy = new ArrayList<Integer>();
         for (int i = 0; i < drafts.size(); i++) {
             roomy.add(i);
@@ -32,8 +35,20 @@ final class PlanSpread {
         Map<List<Integer>, Integer> sameOrder = new HashMap<List<Integer>, Integer>();
         double[] out = new double[drafts.size()];
         for (int i : roomy) {
-            out[i] = Math.log(sameOrder.merge(order(drafts.get(i)), 1, Integer::sum)) / Math.log(2.0) + AGAIN * repeats(drafts.get(i));
+            List<Integer> whole = PlanOrders.after(before, drafts.get(i).path);
+            int crowd = Math.max(sameOrder.merge(whole, 1, Integer::sum), chains.merge(whole, 1, Integer::sum) / FREE);
+            out[i] = Math.log(crowd) / Math.log(2.0) + AGAIN * (whole.size() - new HashSet<Integer>(whole).size());
         }
+        return out;
+    }
+
+    synchronized double turn(List<Integer> reached) {
+        return Math.log(starts.merge(reached, 1, Integer::sum)) / Math.log(2.0);
+    }
+
+    static List<Integer> alike(List<PlanTree.Landing> path) {
+        List<Integer> out = PlanOrders.after(Collections.<Integer>emptyList(), path);
+        out.add(path.get(path.size() - 1).tick);
         return out;
     }
 
@@ -44,11 +59,6 @@ final class PlanSpread {
             out += landing.surface >= 0 && !known.add(landing.surface) ? 1 : 0;
         }
         return out;
-    }
-
-    private static int repeats(PlanDraft draft) {
-        PlanReach.Climb held = draft.climbs[0];
-        return repeats(draft.path) + (held != null && draft.grab != null && held.ladder == draft.grab.ladder ? 1 : 0);
     }
 
     private static int landed(PlanDraft draft) {
