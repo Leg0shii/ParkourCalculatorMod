@@ -71,15 +71,31 @@ public final class RouteEarlierBench {
 
     private static void swaps(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] segment, int row, int best, String steps, long budget, Path known) throws Exception {
         if (!Files.exists(known)) {
+            int lead = 40;
+            segment[1] = String.valueOf(row - lead);
             RouteBenchSuite.Problem p = RouteBenchSuite.problem(tas, base, overrides, segment, 1);
+            FastSimulator sim = p.newSim();
+            sim.restoreCheckpoint(p.start);
+            for (int i = 0; i < lead; i++) {
+                if (p.patches != null) {
+                    sim.setBlockPatches(p.patches.at(p.startRow + i));
+                }
+                sim.applyInput(p.reference.get(i));
+                sim.tick();
+            }
+            FastPlayer from = sim.player().copy();
+            from.speed = 0;
+            from.slowness = 0;
+            from.jumpBoost = 0;
+            FastWorld[] worlds = p.timeline != null ? Arrays.copyOfRange(p.timeline, lead, p.timeline.length) : null;
             long began = System.nanoTime();
             PlanSearch.Config c = new PlanSearch.Config();
-            c.maxTicks = best;
+            c.maxTicks = best + 3;
             c.maxWork = 1_000_000_000L;
             boolean[] there = {false};
             c.cancelled = () -> there[0] || System.nanoTime() - began > 40_000_000_000L;
-            c.onRoute = (keys, yaws) -> there[0] = true;
-            PlanSearch.Result hit = new PlanSearch(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start(p), p.goal, c).run();
+            c.onRoute = (keys, yaws) -> there[0] = keys.length <= best;
+            PlanSearch.Result hit = new PlanSearch(worlds != null ? worlds[0] : p.world, worlds, from, p.goal, c).run();
             if (!hit.found) {
                 System.out.println("SWAP " + segment[0] + " no route of " + best);
                 return;
@@ -109,6 +125,12 @@ public final class RouteEarlierBench {
                 yaws[i] = sim.player().yaw;
                 sim.tick();
             }
+            FastPlayer here = sim.player();
+            double[] was = tas.debug.get(row - 1).pos;
+            double off = Math.max(Math.abs(here.posX - was[0]), Math.max(Math.abs(here.posY - was[1]), Math.abs(here.posZ - was[2])));
+            if (off > 1.0e-9) {
+                System.out.println("OFF " + segment[0] + " " + off + " after " + back);
+            }
             for (int i = 0; i < route.size(); i++) {
                 String[] f = route.get(i).split(" ");
                 keys[back + i] = Integer.parseInt(f[0]);
@@ -117,6 +139,7 @@ public final class RouteEarlierBench {
             long began = System.nanoTime();
             StringBuilder said = new StringBuilder();
             RouteEarlier.Config c = new RouteEarlier.Config();
+            c.threads = Integer.getInteger("pkc.probe.threads", 2);
             c.cancelled = () -> System.nanoTime() - began > budget;
             c.onOffer = o -> said.append(String.format(Locale.ROOT, " %+d from -%d at %.1f", -o.sooner, o.rowsBack, (System.nanoTime() - began) / 1.0e9));
             FastWorld[] worlds = p.timeline != null ? p.timeline : new FastWorld[]{p.world};
@@ -124,10 +147,8 @@ public final class RouteEarlierBench {
             RouteEarlier.Offer offer = search.search();
             String lands = "";
             if (offer != null) {
-                int[] k = Arrays.copyOf(keys, back - offer.rowsBack + offer.keys.length);
-                float[] y = Arrays.copyOf(yaws, k.length);
-                System.arraycopy(offer.keys, 0, k, back - offer.rowsBack, offer.keys.length);
-                System.arraycopy(offer.yaws, 0, y, back - offer.rowsBack, offer.yaws.length);
+                int[] k = search.keys(offer);
+                float[] y = search.yaws(offer);
                 List<InputRow> rows = new WaveRoute(worlds[0], p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(k, y);
                 lands = rows != null && p.replays(rows) ? " ok" : " NO REPLAY";
                 if (rows != null) {
