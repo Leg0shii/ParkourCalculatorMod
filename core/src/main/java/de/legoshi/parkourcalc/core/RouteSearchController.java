@@ -18,6 +18,7 @@ import de.legoshi.parkourcalc.core.routesearch.RouteFewTurns;
 import de.legoshi.parkourcalc.core.routesearch.RouteLander;
 import de.legoshi.parkourcalc.core.routesearch.RouteMemory;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
+import de.legoshi.parkourcalc.core.routesearch.RowsPlan;
 import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
@@ -160,6 +161,8 @@ public final class RouteSearchController {
     private static final long IMPROVE_AFTER_WAVE_NANOS = 25_000_000_000L;
     private static final long TRIM_STAGE_NANOS = 10_000_000_000L;
     private static final long TRIM_STALL_NANOS = 4_000_000_000L;
+    private static final long TRIM_PLAN_NANOS = Long.getLong("pkc.route.trimPlanMs", 15_000L) * 1_000_000L;
+    private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
     private static final double TRIM_REACH = 0.1;
     private static final double TRIM_HEIGHT = 1.0e-6;
     private static final int RETRY_ROWS = 20;
@@ -259,6 +262,7 @@ public final class RouteSearchController {
     private volatile WaveRoute splicing;
     private volatile WaveRoute windowing;
     private volatile WaveRoute swapping;
+    volatile boolean rowsPlan = !"false".equals(System.getProperty("pkc.route.rowsPlan"));
     volatile boolean swapLane = !"false".equals(System.getProperty("pkc.route.swapLane"));
     private List<InputRow> plainBest;
     private int plainVersion;
@@ -4175,6 +4179,8 @@ public final class RouteSearchController {
         try {
             field = mc.runOnServerThread(() -> DistanceField.build(worldGrid(), from, g.region(), FIELD_MARGIN, FIELD_BELOW,
                     new DistanceField.Costs()));
+            if (rowsPlan && !portfolioStopped && planTrim(template, human, f)) return;
+            if (feed.best() != null) best = feed.best();
             long deadline = System.nanoTime() + TRIM_NANOS;
             long left = deadline - System.nanoTime();
             if (!portfolioStopped && left > 0) {
@@ -4216,6 +4222,46 @@ public final class RouteSearchController {
         } finally {
             if (feed.ticks() > 0) feed.finish();
         }
+    }
+
+    private boolean planTrim(final InputRow template, final List<InputRow> old, FastRoute f) throws InterruptedException {
+        final long until = System.nanoTime() + TRIM_PLAN_NANOS;
+        FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        final WaveRoute swaps = waveOn(template);
+        final int swapThreads = Math.max(1, workerCount() / SWAP_SHARE);
+        RowsPlan.Config c = new RowsPlan.Config();
+        c.threads = Math.max(1, workerCount() - swapThreads);
+        c.shortest = () -> feed.ticks();
+        c.cancelled = () -> portfolioStopped || System.nanoTime() > until;
+        c.onRoute = rows -> feed.found(rows, "plan");
+        RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal, waveOn(template), c);
+        swapping = swaps;
+        Thread beside = new Thread(() -> {
+            SimTrace.enter("shorten swap");
+            swaps.swapLane(() -> {
+                List<InputRow> best = feed.best();
+                return best == null ? old : best;
+            }, rows -> feed.found(rows, "swap"), swapThreads);
+        }, "pkc-route-shorten-swap");
+        beside.setDaemon(true);
+        long began = System.nanoTime();
+        SimTrace.enter("shorten plan");
+        beside.start();
+        try {
+            plan.run(old);
+            long planOver = System.nanoTime();
+            while (!plan.shortest() && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
+                    && System.nanoTime() - planOver < TRIM_SWAP_NANOS) {
+                beside.join(20L);
+            }
+        } finally {
+            swaps.cancel();
+            beside.join();
+            swapping = null;
+            SimTrace.enter(null);
+        }
+        stage("shorten plan [" + plan.note() + "] swap [" + swaps.swapNote() + "]", began, old.size(), bound(old.size()));
+        return plan.shortest();
     }
 
     private WaveRoute waveOn(InputRow template) {
