@@ -8,7 +8,7 @@ public final class RouteAhead {
 
     public static final boolean ON = Boolean.getBoolean("pkc.route.ahead");
     private static final int THREADS = Integer.getInteger("pkc.route.aheadThreads", 2);
-    private static final long WORK = Long.getLong("pkc.route.aheadWork", 20_000_000L);
+    static final long WORK = Long.getLong("pkc.route.aheadWork", 20_000_000L);
     private static final long PRESS_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
     static final long WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
     private static final long ROOMY_HEAP = 3_000_000_000L;
@@ -70,10 +70,18 @@ public final class RouteAhead {
     }
 
     public synchronized boolean prepare(RouteMemory.Request request) {
-        return prepare(request, () -> true);
+        return prepare(request, () -> true, 0L);
     }
 
     public synchronized boolean prepare(RouteMemory.Request request, BooleanSupplier wanted) {
+        return prepare(request, wanted, 0L);
+    }
+
+    public synchronized boolean fruitless() {
+        return pressing == null && ahead != null && ahead.search != null && !ahead.search.running() && memory.best(ahead) == null;
+    }
+
+    public synchronized boolean prepare(RouteMemory.Request request, BooleanSupplier wanted, long work) {
         if (pressing != null || !wanted.getAsBoolean()) {
             return false;
         }
@@ -82,7 +90,7 @@ public final class RouteAhead {
             pause();
         }
         ahead = place;
-        place.search.run(THREADS, Thread.MIN_PRIORITY, WORK, null);
+        place.search.run(THREADS, Thread.MIN_PRIORITY, work > 0L ? work : WORK, null);
         if (CALM && calm == null) {
             calm = new RouteAheadCalm(memory, place, THREADS);
             calm.start();

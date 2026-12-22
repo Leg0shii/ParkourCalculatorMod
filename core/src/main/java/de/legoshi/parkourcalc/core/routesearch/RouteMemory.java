@@ -141,6 +141,16 @@ public final class RouteMemory {
         return new ArrayList<Route>(place.routes);
     }
 
+    public synchronized boolean startsAt(double x, double y, double z) {
+        for (Place place : places) {
+            FastPlayer p = place.request.start;
+            if (!place.routes.isEmpty() && p.posX == x && p.posY == y && p.posZ == z) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     synchronized Route best(Place place) {
         return place.routes.isEmpty() ? null : place.routes.get(0);
     }
