@@ -62,7 +62,6 @@ final class WindowRollout {
     boolean ignoreInertia;
     boolean capped;
     long ticks;
-    int slides;
     final byte[] eased = new byte[MAX_TICKS + 1];
     private final double[] pushX = new double[MAX_TICKS];
     private final double[] pushZ = new double[MAX_TICKS];
@@ -187,7 +186,7 @@ final class WindowRollout {
             airborne = t + 1;
         } else if (hanging > 0 || hanging == 0 && t - airborne >= contact.ladder.entry) {
             hanging = WindowScene.holds(p) && !contact.grabsBare() ? -1 : hanging + 1;
-            if (hanging > slides && contact.ladder.sneaksAt(hanging - 1)) {
+            if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
                 keys[t] |= contact.ladder.key;
             }
         }

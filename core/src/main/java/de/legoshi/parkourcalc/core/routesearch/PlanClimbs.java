@@ -19,12 +19,16 @@ final class PlanClimbs {
 
     static final class Node {
         final int id;
+        final int ladder;
+        final int height;
         private final Map<Node, long[]> next = new LinkedHashMap<Node, long[]>();
         private final Map<Integer, long[]> drops = new LinkedHashMap<Integer, long[]>();
         private final List<Node> before = new ArrayList<Node>();
 
-        private Node(int id) {
+        private Node(int id, PlanReach.Climb climb) {
             this.id = id;
+            this.ladder = climb.ladder;
+            this.height = climb.height;
         }
     }
 
@@ -55,7 +59,7 @@ final class PlanClimbs {
 
     synchronized Node node(PlanReach.Climb climb) {
         return nodes.computeIfAbsent(Arrays.asList(climb.ladder, climb.height), k -> {
-            Node made = new Node(all.size());
+            Node made = new Node(all.size(), climb);
             all.add(made);
             return made;
         });

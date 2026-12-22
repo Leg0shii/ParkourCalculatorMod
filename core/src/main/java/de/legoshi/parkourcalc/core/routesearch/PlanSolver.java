@@ -18,9 +18,6 @@ final class PlanSolver {
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
-    private static final double SLIDES_ABOVE = 5.0e-3;
-    private static final double SLIDES_BELOW = 0.4;
-    private static final double SLIDES_GAIN = 0.8;
     static final double SCREEN = 0.15;
     private static final double AGAIN = 0.25;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
@@ -59,6 +56,8 @@ final class PlanSolver {
     private final WindowDescent.Replay replay;
     private final WindowThrift catches = new WindowThrift();
     private final WindowThrift landings = new WindowThrift();
+    private final PlanOdds pressed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
         this.rollout = new WindowRollout(origin, scene);
@@ -90,7 +89,6 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
-        rollout.slides = c.slides;
         descent.hurried = false;
         Arrays.fill(rollout.eased, (byte) 0);
         descent.repeats = c::repeats;
@@ -110,20 +108,20 @@ final class PlanSolver {
             if (c.miss > UNSURE && c.miss < AGAIN) {
                 chaseAgain(c);
             }
-            if (c.miss > SLIDES_ABOVE && c.miss < SLIDES_BELOW && c.grab != null && !c.ladder.wet() && c.grab.presses != 0) {
-                slide(c);
-            }
             return c.miss < SCREEN;
         }
         if (!OLD) {
             c.miss = FAILED;
             climb(c, steered(c));
-            double[] first = pressing(c);
-            if (c.miss > UNSURE) {
-                climb(c, first);
+            if (c.miss > UNSURE && pressed.worth(c.miss)) {
+                double before = c.miss;
+                climb(c, pressing(c));
+                pressed.tell(before, saved(before, c.miss));
             }
-            if (HELD_ENDS ? c.miss == FAILED : c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED)) {
-                climb(c, follow(c, first, FAST_WIDTH, FAST_TURNS));
+            if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss)) {
+                double before = c.miss;
+                climb(c, follow(c, pressing(c), FAST_WIDTH, FAST_TURNS));
+                beamed.tell(before, saved(before, c.miss));
             }
             return c.miss < SCREEN;
         }
@@ -137,27 +135,8 @@ final class PlanSolver {
         return c.miss < SCREEN;
     }
 
-    private void slide(PlanCandidate c) {
-        int most = c.grab.touch - c.grab.enter - 1;
-        double hanging = c.miss;
-        slide(c, most);
-        for (int slides = 1; slides < most && c.miss < SLIDES_GAIN * hanging && !(c.slides < most && c.miss < SLIDES_ABOVE); slides++) {
-            slide(c, slides);
-        }
-        rollout.slides = c.slides;
-    }
-
-    private void slide(PlanCandidate c, int slides) {
-        rollout.slides = slides;
-        if (slides < 1 || !descent.play(c.plan, WindowSearch.CIRCLE) || rollout.length != c.ticks) {
-            return;
-        }
-        double[] start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
-        if (start != null && (descent.relaxedMiss < c.miss || descent.relaxedMiss < SLIDES_ABOVE && slides < c.slides)) {
-            c.start = start;
-            c.miss = descent.relaxedMiss;
-            c.slides = slides;
-        }
+    private static boolean saved(double before, double after) {
+        return after < before && (after < UNSURE || before >= SCREEN && after < SCREEN);
     }
 
     private void climb(PlanCandidate c, double[] headings) {
