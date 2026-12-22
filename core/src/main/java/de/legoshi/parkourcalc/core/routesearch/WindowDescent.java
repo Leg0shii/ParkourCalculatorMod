@@ -93,6 +93,8 @@ final class WindowDescent {
     boolean intoWalls = !"false".equals(System.getProperty("pkc.route.intoWalls"));
     boolean hurried;
     WindowThrift thrift;
+    private static final boolean EVERYWHERE = Boolean.getBoolean("pkc.route.keepAll");
+    boolean keeps;
     private final double[][] meant = new double[WindowRollout.MAX_TICKS + 1][2];
     DoublePredicate repeats = miss -> false;
     int longest = WindowRollout.MAX_TICKS;
@@ -776,7 +778,7 @@ final class WindowDescent {
                 return kept;
             }
             boolean follows = trail != null && outer == 0;
-            boolean strays = STRAYS > 0.0 && outer > 0 && strays();
+            boolean strays = (keeps || EVERYWHERE) && outer > 0 && strays();
             longer += strays && longer < STRAY_ROUNDS ? 1 : 0;
             rollout.ignoreInertia = follows;
             quick.take(rollout);

@@ -74,6 +74,7 @@ final class PlanSolver {
     private final PlanOdds[] looked = new PlanOdds[LOOKS.length];
     private static final boolean BY_TRAIL = !"false".equals(System.getProperty("pkc.route.byTrail"));
     private static final int TRAIL_ROUNDS = 1;
+    private static final boolean KEEPS = !"false".equals(System.getProperty("pkc.route.keeps"));
     private static final int[] TRAIL_LOOKS = {1, 3};
     private final PlanOdds trailed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
@@ -316,7 +317,10 @@ final class PlanSolver {
         }
         double[][] trail = c.trail;
         for (int round = 0; round < TRAIL_ROUNDS; round++) {
-            if (descent.relaxQuickly(c.plan, headings, trail) == null || descent.relaxedMiss >= Math.min(c.miss, HOPELESS)) {
+            descent.keeps = KEEPS;
+            double[] relaxed = descent.relaxQuickly(c.plan, headings, trail);
+            descent.keeps = false;
+            if (relaxed == null || descent.relaxedMiss >= Math.min(c.miss, HOPELESS)) {
                 return;
             }
             double[][] placed = new double[c.ticks + 1][];
