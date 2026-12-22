@@ -6,6 +6,7 @@ final class ProofNode {
     static final int SLOW = 2;
     static final int LOW = 64;
     private static final int FLAGS = CONTACT | SLOW;
+    static final int SHAPE = FLAGS | LOW;
 
     final int tick;
     final double y;
