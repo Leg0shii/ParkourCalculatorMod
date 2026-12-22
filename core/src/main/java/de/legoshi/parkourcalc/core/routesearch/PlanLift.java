@@ -25,7 +25,7 @@ final class PlanLift {
     private static final int PROBES = 4;
     private static final int ROUNDS = 2;
     private static final int CORNERS = 4;
-    private static final int MOST_PERCHES = 400;
+    private static final int MOST_PERCHES = 80;
 
     final int floor;
     final int onto;
