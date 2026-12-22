@@ -10,6 +10,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -141,6 +142,7 @@ final class ProofSearch {
     ProofTrail trail;
     ProofTiles tiles;
     boolean through;
+    BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
     ProofLiquids liquids;
     boolean unsupported;
@@ -367,7 +369,7 @@ final class ProofSearch {
             futures.add(pool.submit(() -> {
                 Made made = new Made();
                 for (int i = next.getAndIncrement(); i < now.size(); i = next.getAndIncrement()) {
-                    if (System.nanoTime() > deadline) break;
+                    if (over()) break;
                     boolean before = own.unsupported;
                     own.unsupported = false;
                     expand(now.get(i), own, made, hit);
@@ -396,6 +398,17 @@ final class ProofSearch {
         return all;
     }
 
+    private boolean over() {
+        return System.nanoTime() > deadline || stop != null && stop.getAsBoolean();
+    }
+
+    private static Thread worker(Runnable work) {
+        Thread thread = new Thread(work, "pkc-route-exact");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.MIN_PRIORITY);
+        return thread;
+    }
+
     private List<ProofRules> workers() {
         List<ProofRules> workers = new ArrayList<ProofRules>();
         for (int i = 0; i < threads; i++) {
@@ -420,7 +433,7 @@ final class ProofSearch {
             result.goal = first;
         }
         List<ProofRules> workers = workers();
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = Executors.newFixedThreadPool(threads, ProofSearch::worker);
         try {
             for (int tick = 0; tick < horizon && (through || result.goalTick < 0) && !layer.isEmpty(); tick++) {
                 result.perLayer.add(layer.size());
@@ -440,7 +453,7 @@ final class ProofSearch {
                     result.goalTick = tick + 1;
                     result.goal = hit[0];
                 }
-                if ((through || result.goalTick < 0) && System.nanoTime() > deadline) {
+                if ((through || result.goalTick < 0) && over()) {
                     result.stopped = true;
                     break;
                 }

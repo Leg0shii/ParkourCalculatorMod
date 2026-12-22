@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 final class ExactRun {
@@ -34,6 +35,7 @@ final class ExactRun {
     boolean prune = !"false".equals(System.getProperty("pkc.proof.prune"));
     ProofSearch.Watch watch;
     Consumer<String> say;
+    BooleanSupplier stopped;
     ProofSearch.Result last;
     ProofTrail trail;
 
@@ -74,6 +76,7 @@ final class ExactRun {
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
+            search.stop = stopped;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = i + 1 < turns;
