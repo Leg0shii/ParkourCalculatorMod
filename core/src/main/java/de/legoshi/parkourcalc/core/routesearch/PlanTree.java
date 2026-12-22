@@ -97,6 +97,7 @@ final class PlanTree implements PlanReach.Landings {
     PlanKept kept;
     int lastSpring = PlanMap.NONE;
     Predicate<PlanReach.Climb> only;
+    boolean rare;
     int lastCatch = Integer.MAX_VALUE;
     private long asked;
 
@@ -212,6 +213,8 @@ final class PlanTree implements PlanReach.Landings {
             return;
         }
         long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN + (guide == null && kept == null ? 0L : path.size() * GUIDE_SPAN);
+        boolean plain = rare && !PlanMovesRare.uses(map, path);
+        key = plain ? ~key : key;
         List<PlanCells> never = barren == null ? null : barren.computeIfAbsent(key + target - 2L * landed, k -> new CopyOnWriteArrayList<PlanCells>());
         if (never != null && covers(never, cells)) {
             return;
@@ -239,6 +242,7 @@ final class PlanTree implements PlanReach.Landings {
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
                 PlanCells end = map.goals[surface] && (kept == null || kept.ends(path)) && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
+                end = plain ? null : end;
                 if (end != null && deadEnds.covers(path, landed, target)) {
                     refused++;
                 } else if (end != null) {
@@ -378,6 +382,9 @@ final class PlanTree implements PlanReach.Landings {
         boolean again = trunks != null && shutAt == path.size() && shutLeg != null && shutLeg.leave == leg.leave && shutLeg.exit == leg.exit && Double.compare(shutLeg.roof, leg.roof) == 0 && shutLeg.grab.ladder == climb.ladder && shutLeg.grab.enter == climb.enter;
         if (again && climb.touch - climb.enter >= 2) {
             refused++;
+            return false;
+        }
+        if (rare && !PlanMovesRare.uses(map, climb) && !PlanMovesRare.uses(map, leg) && !PlanMovesRare.uses(map, path)) {
             return false;
         }
         touched++;

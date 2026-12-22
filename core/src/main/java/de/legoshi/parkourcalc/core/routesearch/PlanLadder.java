@@ -30,6 +30,7 @@ final class PlanLadder {
     final int pool;
     double bottom;
     double top;
+    int usual = Integer.MIN_VALUE;
     private double from;
     private double to;
     private double first;
@@ -50,8 +51,9 @@ final class PlanLadder {
         this.pool = pool;
     }
 
-    static List<PlanLadder> collect(FastWorld world, int[] low, int[] high) {
+    static List<PlanLadder> collect(FastWorld world, int[] low, int[] high, boolean rare) {
         List<PlanLadder> out = new ArrayList<PlanLadder>();
+        List<PlanLadder> corners = new ArrayList<PlanLadder>();
         for (int x = low[0]; x <= high[0]; x++) {
             for (int z = low[2]; z <= high[2]; z++) {
                 int from = Integer.MAX_VALUE;
@@ -61,18 +63,21 @@ final class PlanLadder {
                         from = Math.min(from, y);
                     } else if (from < y) {
                         for (int[] side : SIDES) {
-                            faces(world, x, z, from, y - 1, side[0], side[1], out);
-                            PlanMovesCorners.faces(world, x, z, from, y - 1, side[0], side[1], out);
+                            faces(world, x, z, from, y - 1, side[0], side[1], rare, out);
+                            if (rare) {
+                                PlanMovesCorners.faces(world, x, z, from, y - 1, side[0], side[1], corners);
+                            }
                         }
                         from = Integer.MAX_VALUE;
                     }
                 }
             }
         }
+        out.addAll(corners);
         return out;
     }
 
-    private static void faces(FastWorld world, int x, int z, int from, int to, int nx, int nz, List<PlanLadder> out) {
+    private static void faces(FastWorld world, int x, int z, int from, int to, int nx, int nz, boolean rare, List<PlanLadder> out) {
         double wall = Double.NaN;
         double plate = Double.NaN;
         int first = from;
@@ -88,7 +93,8 @@ final class PlanLadder {
                 continue;
             }
             if (!Double.isNaN(wall)) {
-                PlanLadder face = new PlanLadder(x, z, BESIDE ? Math.max(from, PlanMovesRare.lowest(first)) : first, Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
+                PlanLadder face = new PlanLadder(x, z, BESIDE ? Math.max(from, PlanMovesRare.lowest(first, rare)) : first, Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
+                face.usual = BESIDE ? Math.max(from, PlanMovesRare.lowest(first, false)) : first;
                 face.bottom = BESIDE ? first : -Double.MAX_VALUE;
                 face.top = y;
                 out.add(face);

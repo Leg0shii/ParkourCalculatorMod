@@ -2,7 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 final class PlanMovesRoofs {
 
-    private static final boolean ON = PlanMovesRare.on("roofs");
+    private static final boolean ON = "true".equals(System.getProperty("pkc.plan.roofs"));
     private static final int LONGEST = 8;
 
     private PlanMovesRoofs() {
@@ -10,7 +10,7 @@ final class PlanMovesRoofs {
 
     static void wait(PlanReach reach, PlanReach.Leg leg, PlanReach.Climb held, int face, PlanCells cells, int tick, double y, int limit) {
         PlanMap map = reach.map;
-        if (!ON || leg.bumped()) {
+        if (!ON || !map.rare || leg.bumped()) {
             return;
         }
         for (double feet : map.ceilingsBetween(y + 2.0 * PlanReach.SAME, y + PlanReach.CLIMB)) {

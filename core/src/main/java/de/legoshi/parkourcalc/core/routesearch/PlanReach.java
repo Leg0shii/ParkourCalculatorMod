@@ -1257,7 +1257,7 @@ final class PlanReach {
 
     boolean nears(Climb held, int face, int tick) {
         boolean start = map.held != null && held.touch == 0 && held.ladder == map.held.ladder && held.height == map.held.height;
-        return PlanMovesRare.ON && !start || map.ladders[face].inReach(map.origin, tick);
+        return map.rare && !start || map.ladders[face].inReach(map.origin, tick);
     }
 
     void drop(Leg leg, PlanCells cells, int tick, double height, int limit) {

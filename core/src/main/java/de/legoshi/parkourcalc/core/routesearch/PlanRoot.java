@@ -26,6 +26,8 @@ final class PlanRoot {
     final PlanMapped ways;
     boolean wades;
     boolean springs;
+    boolean rare;
+    boolean strange;
     PlanDeadEnds deadEnds = new PlanDeadEnds();
     PlanTimings timings = new PlanTimings();
     Map<Object, PlanAlive> alive = new HashMap<Object, PlanAlive>();
@@ -88,6 +90,8 @@ final class PlanRoot {
             known.turn = turn;
             known.wades = wades;
             known.springs = springs;
+            known.rare = rare;
+            known.strange = strange;
             known.alive = offset == 0 ? alive : known.alive;
             known.pools = pools;
             byOrder.put(contacts, known);
