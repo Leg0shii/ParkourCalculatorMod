@@ -114,7 +114,7 @@ final class PlanSolver {
         if (!OLD && c.held == null) {
             c.start = descent.relaxOnce(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
-            if (c.start != null && c.miss >= SCREEN && descent.slipped) {
+            if (c.start != null && c.miss >= SCREEN) {
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
             }
             if (c.miss > UNSURE && c.miss < SCREEN) {
