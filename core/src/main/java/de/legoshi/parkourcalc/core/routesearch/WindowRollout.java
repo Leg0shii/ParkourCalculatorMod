@@ -13,6 +13,7 @@ final class WindowRollout {
 
     static final int MAX_TICKS = 140;
     static final int NONE = -1;
+    private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
     static final byte SIDEWAYS = 1;
@@ -59,7 +60,6 @@ final class WindowRollout {
     boolean ignoreInertia;
     boolean capped;
     long ticks;
-    int slides;
     final byte[] eased = new byte[MAX_TICKS + 1];
 
     private FastPlayer origin;
@@ -181,7 +181,7 @@ final class WindowRollout {
             airborne = t + 1;
         } else if (hanging > 0 || hanging == 0 && t - airborne >= contact.ladder.entry) {
             hanging = WindowScene.holds(p) && !contact.grabsBare() ? -1 : hanging + 1;
-            if (hanging > slides && contact.ladder.sneaksAt(hanging - 1)) {
+            if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
                 keys[t] |= contact.ladder.key;
             }
         }
@@ -319,8 +319,8 @@ final class WindowRollout {
             boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
             boolean stopsX = hitX || slides && Math.abs(dx) >= SLIDE;
             boolean stopsZ = hitZ || slides && Math.abs(dz) >= SLIDE;
-            thrustX[i] = dx - keepX * a.motionX;
-            thrustZ[i] = dz - keepZ * a.motionZ;
+            thrustX[i] = hitX ? pushed(i, true) : dx - keepX * a.motionX;
+            thrustZ[i] = hitZ ? pushed(i, false) : dz - keepZ * a.motionZ;
             chain.freeX[i] = stopsX ? 0.0 : 1.0;
             chain.freeZ[i] = stopsZ ? 0.0 : 1.0;
             chain.carryX[i] = stopsX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
@@ -366,8 +366,8 @@ final class WindowRollout {
                 if (i == j) {
                     moveX = 1.0;
                     moveZ = 1.0;
-                    thrustX[j] = dx - keepX * a.motionX;
-                    thrustZ[j] = dz - keepZ * a.motionZ;
+                    thrustX[j] = hitX ? pushed(j, true) : dx - keepX * a.motionX;
+                    thrustZ[j] = hitZ ? pushed(j, false) : dz - keepZ * a.motionZ;
                 } else {
                     moveX = passes(gates, i, true, a.motionX, keepX) * vx;
                     moveZ = passes(gates, i, false, a.motionZ, keepZ) * vz;
@@ -403,8 +403,18 @@ final class WindowRollout {
         out[1] = stopsZ || i == 0 ? 0.0 : (ignoreInertia ? 1.0 : passes(NO_GATES, i, false, a.motionZ, keepZ)) * dragged(i - 1, false);
         out[2] = stopsX ? 0.0 : 1.0;
         out[3] = stopsZ ? 0.0 : 1.0;
-        out[4] = dx - keepX * a.motionX;
-        out[5] = dz - keepZ * a.motionZ;
+        out[4] = stopsX ? pushed(i, true) : dx - keepX * a.motionX;
+        out[5] = stopsZ ? pushed(i, false) : dz - keepZ * a.motionZ;
+    }
+
+    private double pushed(int tick, boolean alongX) {
+        FastPlayer a = states[tick];
+        if (a.onGround || (keys[tick] & (FastMovement.W | FastMovement.A)) == 0) {
+            return 0.0;
+        }
+        double heading = Math.toRadians(yaws[tick] - turn(keys[tick]));
+        double push = a.jumpMovementFactor * ((keys[tick] & FastMovement.SNEAK) != 0 ? SNEAKING : 1.0) * ((keys[tick] & FastMovement.A) == 0 ? 0.98 : 1.0);
+        return push * (alongX ? -Math.sin(heading) : Math.cos(heading));
     }
 
     void places(PlanRelax from) {

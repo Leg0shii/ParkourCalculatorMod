@@ -12,12 +12,6 @@ final class PlanTicks {
         return new long[WORDS];
     }
 
-    static long[] of(int tick) {
-        long[] out = none();
-        set(out, tick);
-        return out;
-    }
-
     static void set(long[] bits, int tick) {
         if (tick >= 0 && tick < MOST) {
             bits[tick >> 6] |= 1L << tick;
@@ -28,15 +22,33 @@ final class PlanTicks {
         return tick >= 0 && tick < MOST && (bits[tick >> 6] >> tick & 1L) != 0L;
     }
 
-    static int next(long[] bits, int from) {
-        for (int t = from; t < MOST; t++) {
-            long word = bits[t >> 6] >>> t;
-            if (word != 0L) {
-                return t + Long.numberOfTrailingZeros(word);
+    static void age(long[] bits, boolean fresh) {
+        for (int i = WORDS - 1; i > 0; i--) {
+            bits[i] = bits[i] << 1 | bits[i - 1] >>> 63;
+        }
+        bits[0] = (bits[0] | (fresh ? 1L : 0L)) << 1;
+    }
+
+    static boolean meet(long[] a, long[] b) {
+        return (a[0] & b[0]) != 0L || (a[1] & b[1]) != 0L || (a[2] & b[2]) != 0L;
+    }
+
+    static int first(long[] bits) {
+        for (int i = 0; i < WORDS; i++) {
+            if (bits[i] != 0L) {
+                return 64 * i + Long.numberOfTrailingZeros(bits[i]);
             }
-            t |= 63;
         }
         return -1;
+    }
+
+    static int join(long[] to, long[] from) {
+        int fresh = 0;
+        for (int i = 0; i < WORDS; i++) {
+            fresh += Long.bitCount(from[i] & ~to[i]);
+            to[i] |= from[i];
+        }
+        return fresh;
     }
 
     static void addLater(long[] to, long[] bits, int ticks) {
@@ -49,18 +61,5 @@ final class PlanTicks {
             }
             to[i] |= v;
         }
-    }
-
-    static long[] news(long[] bits, long[] known) {
-        long[] out = null;
-        for (int i = 0; i < WORDS; i++) {
-            long fresh = bits[i] & ~known[i];
-            if (fresh != 0L) {
-                out = out == null ? none() : out;
-                out[i] = fresh;
-                known[i] |= fresh;
-            }
-        }
-        return out;
     }
 }
