@@ -74,7 +74,7 @@ public final class PlanCalm {
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
     private static final double TIGHT_PRICE = 1.0e6;
-    private static final double WATCH = 4.0;
+    private static final double WATCH = Double.parseDouble(System.getProperty("pkc.route.watchWorth", "15"));
     private static final double CLOSE = 1.0e-3;
     private static final double KEPT = 1.0e-5;
     private static final double HOPELESS = 1.0e-2;
@@ -608,7 +608,7 @@ public final class PlanCalm {
             turned[t] = d;
             before = yaw[t];
         }
-        return out + crowd(turned, n) + (Double.isNaN(config.after) ? 0.0 : softCost(wrap(config.after - before)));
+        return out + crowd(turned, n) + EvenTurn.cost(turned, n) + (Double.isNaN(config.after) ? 0.0 : softCost(wrap(config.after - before)));
     }
 
     private double watch(double[] yaw) {
@@ -1349,11 +1349,11 @@ public final class PlanCalm {
         int at = 0;
         double out = WATCH * TurnSmooth.watch(from, yaws);
         for (float yaw : yaws) {
-            double d = Math.abs(wrap(yaw - before));
-            out += d + steep(d);
+            double d = wrap(yaw - before);
+            out += wholeTurn(d);
             turned[at++] = d;
             before = yaw;
         }
-        return out + crowd(turned, at);
+        return out + crowd(turned, at) + EvenTurn.cost(turned, at);
     }
 }
