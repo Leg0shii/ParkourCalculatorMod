@@ -79,6 +79,8 @@ final class RouteChainMap {
     private static final double TILE = 30.0;
     private static final double WALKING = 0.3;
     private static final double INSIDE = 0.05;
+    private static final int FURTHER = 20;
+    private static final double ALONG = 0.5;
     private static final double FASTEST = 0.6;
     private static final double RISING = 0.4;
     private static final double FALLING = 0.08;
@@ -416,9 +418,9 @@ final class RouteChainMap {
         final Node node;
         final int tick;
 
-        final int hops;
+        final double hops;
 
-        private Reached(Node node, int tick, int hops) {
+        private Reached(Node node, int tick, double hops) {
             this.node = node;
             this.tick = tick;
             this.hops = hops;
@@ -455,18 +457,30 @@ final class RouteChainMap {
         }
         PlanForward forward = new PlanForward(map.window(player, goal, stands, holds), ticks, stopped);
         Set<Node> known = new HashSet<Node>();
-        for (int tick = 0; tick <= ticks && !stopped.getAsBoolean(); tick++) {
+        int enough = ticks;
+        for (int tick = 0; tick <= enough && !stopped.getAsBoolean(); tick++) {
             PlanCells[] cells = forward.reached(tick);
             for (int s = 0; s < cells.length; s++) {
                 for (Node node : cells[s] == null ? new ArrayList<Node>() : this.stands.get(s)) {
                     if (node.left < Double.POSITIVE_INFINITY && !known.contains(node) && meets(cells[s], node.cells)) {
                         known.add(node);
+                        enough = node.part != from.part && node.stands() && node.bare < from.bare ? Math.min(enough, tick + FURTHER) : enough;
                         out.add(new Reached(node, tick, parts(from, node, there)));
                     }
                 }
             }
         }
         return nearer(from, out);
+    }
+
+    boolean exit(Node node) {
+        Hop best = null;
+        for (Hop hop : node.hops.values()) {
+            if (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left) {
+                best = hop;
+            }
+        }
+        return best == null || best.to.part != node.part || !best.to.stands();
     }
 
     double[] toward(Node from, FastPlayer p) {
@@ -477,15 +491,15 @@ final class RouteChainMap {
             }
         }
         if (best == null) {
-            return new double[]{0.0, 0.0};
+            return new double[]{0.0, 0.0, 0.0};
         }
         double[] at = best.to.cells == null ? new double[]{best.to.x, best.to.z} : map.nearest(best.to.cells, null, p.posX, p.posZ);
         double away = Math.max(1.0e-9, Math.hypot(at[0] - p.posX, at[1] - p.posZ));
-        return new double[]{(at[0] - p.posX) / away, (at[1] - p.posZ) / away};
+        return new double[]{(at[0] - p.posX) / away, (at[1] - p.posZ) / away, away};
     }
 
-    private int parts(Node from, Node to, double[] there) {
-        int parts = 0;
+    private double parts(Node from, Node to, double[] there) {
+        double parts = 0.0;
         for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
             Node before = null;
             for (Hop hop : at.back.values()) {
@@ -497,7 +511,7 @@ final class RouteChainMap {
             if (before == null) {
                 break;
             }
-            parts += at.stands() && (!before.stands() || before.part != at.part) ? 1 : 0;
+            parts += !at.stands() ? 0.0 : before.stands() && before.part == at.part ? ALONG : 1.0;
             at = before;
         }
         return parts;

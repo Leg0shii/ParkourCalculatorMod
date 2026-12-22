@@ -31,7 +31,7 @@ public final class RouteChain {
         public double greed = 3.0;
         public double again = 12.0;
         public double crowd = 3.0;
-        public double step = 10.0;
+        public double step = 30.0;
         public double lengthy = 2.0;
         public int handy = 45;
         public double slice = 0.2;
@@ -61,13 +61,13 @@ public final class RouteChain {
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
     private static final int[] NEAR_LOOKS = {60};
-    private static final int MOST_LOOKS = 4;
+    private static final int MOST_LOOKS = 3;
     private static final int CLOSED = 6;
     private static final double SPEED = 0.2;
     private static final double HIGHER = 0.01;
+    private static final double RUN = 0.28;
     private static final double NEARER = 0.05;
     private static final int AHEAD = 45;
-    private static final int FLAT = 24;
     private static final double FAR = 1000.0;
     private static final double BLAME = 25.0;
 
@@ -79,6 +79,7 @@ public final class RouteChain {
         final float[] yaws;
         final RouteChainMap.Node node;
         double crowd;
+        double rest;
         int tries;
         final Set<RouteChainMap.Node> tried = new HashSet<RouteChainMap.Node>();
         boolean looking;
@@ -112,9 +113,9 @@ public final class RouteChain {
         boolean blamed;
         volatile boolean fresh;
         final boolean looks;
-        final int hops;
+        final double hops;
 
-        Leg(Stop from, RouteChainMap.Node to, int least, int hops) {
+        Leg(Stop from, RouteChainMap.Node to, int least, double hops) {
             this.hops = hops;
             this.from = from;
             this.to = to;
@@ -406,7 +407,7 @@ public final class RouteChain {
 
     private double value(Stop from, RouteChainMap.Reached at) {
         boolean last = at.node.bare == 0.0;
-        if (at.node == from.node || !last && (!at.node.stands() || at.node.part == from.node.part && at.tick < FLAT)) {
+        if (at.node == from.node || !last && (!at.node.stands() || at.node.part == from.node.part && !map.exit(at.node))) {
             return Double.POSITIVE_INFINITY;
         }
         if (!last && passed(from, at)) {
@@ -415,8 +416,8 @@ public final class RouteChain {
         return config.greed * (at.tick + at.node.left) + BLAME * failures(from.node, at.node) + hard(at.tick, at.hops);
     }
 
-    private double hard(int ticks, int hops) {
-        return config.step * Math.max(0, hops - 1) + config.lengthy * Math.max(0, ticks - config.handy);
+    private double hard(int ticks, double hops) {
+        return config.step * Math.max(0.0, hops - 1.0) + config.lengthy * Math.max(0, ticks - config.handy);
     }
 
     private boolean passed(Stop from, RouteChainMap.Reached at) {
@@ -446,7 +447,7 @@ public final class RouteChain {
         all.sort((a, b) -> Double.compare(value(stop, a), value(stop, b)));
         StringBuilder out = new StringBuilder(String.format(" left %.0f [%.2f %.2f v %.3f %.3f %.3f]:", stop.node.left, stop.player.posX, stop.player.posZ, stop.player.motionX, stop.player.motionY, stop.player.motionZ));
         for (int i = 0; i < Math.min(5, all.size()); i++) {
-            out.append(String.format(" %d*%s+%d+%.0f", all.get(i).hops, map.name(all.get(i).node), all.get(i).tick, all.get(i).node.left));
+            out.append(String.format(" %.1f*%s+%d+%.0f", all.get(i).hops, map.name(all.get(i).node), all.get(i).tick, all.get(i).node.left));
         }
         return out.toString();
     }
@@ -496,7 +497,13 @@ public final class RouteChain {
             RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
             Stop stop = new Stop(leg.from, p, keys, yaws, at == null ? leg.to : at);
             double[] way = map.toward(leg.to, p);
+            stop.rest = stop.tick + (way[2] - WindowRows.AHEAD * (way[0] * p.motionX + way[1] * p.motionZ)) / RUN;
+            int nearer = 0;
             for (Stop other : stop.node.stops) {
+                nearer += other.rest <= stop.rest ? 1 : 0;
+                if (nearer >= config.behind && leg.to.left > 0.0) {
+                    return null;
+                }
                 if (other.tick <= stop.tick && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - NEARER && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
                         && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
                     return null;
