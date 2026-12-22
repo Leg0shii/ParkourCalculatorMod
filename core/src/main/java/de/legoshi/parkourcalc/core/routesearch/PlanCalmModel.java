@@ -21,6 +21,15 @@ final class PlanCalmModel {
     static final int[] SETS = {W | R, W | A | R, W | D | R, A, D, S, S | A, S | D, 0};
     static final double[] SIDE = {0, -45, 45, -90, 90, 180, -135, 135, 0};
     static final int STILL = 8;
+    private static final double[] SIDE_SIN = new double[SIDE.length];
+    private static final double[] SIDE_COS = new double[SIDE.length];
+
+    static {
+        for (int i = 0; i < SIDE.length; i++) {
+            SIDE_SIN[i] = Math.sin(Math.toRadians(SIDE[i]));
+            SIDE_COS[i] = Math.cos(Math.toRadians(SIDE[i]));
+        }
+    }
 
     private static final double INPUT = 0.98F;
     private static final double SNEAK = 0.3;
@@ -192,13 +201,14 @@ final class PlanCalmModel {
     private void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
         boolean fast = ground[t] ? sprintsAfter(t, set) : sprintBefore;
         double size = set == STILL ? 0.0 : pace[t] * (fast ? FAST : 1.0) * length(set, sneaks[t]);
-        double rad = Math.toRadians(yaw + SIDE[set]);
-        out[0] = -Math.sin(rad) * size;
-        out[1] = Math.cos(rad) * size;
+        double rad = Math.toRadians(yaw);
+        double sin = Math.sin(rad);
+        double cos = Math.cos(rad);
+        out[0] = -(sin * SIDE_COS[set] + cos * SIDE_SIN[set]) * size;
+        out[1] = (cos * SIDE_COS[set] - sin * SIDE_SIN[set]) * size;
         if (jumps[t] && sprintsAfter(t, set)) {
-            double own = Math.toRadians(yaw);
-            out[0] -= Math.sin(own) * BOOST;
-            out[1] += Math.cos(own) * BOOST;
+            out[0] -= sin * BOOST;
+            out[1] += cos * BOOST;
         }
     }
 

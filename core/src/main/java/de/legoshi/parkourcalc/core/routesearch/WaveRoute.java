@@ -613,6 +613,9 @@ public final class WaveRoute {
 
     public volatile int quickCap = QUICK_CAP;
     public volatile long quickNanos = QUICK_NANOS;
+    private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
+    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 2000L) * 1_000_000L;
+    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 1200L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile String guideNote = "";
@@ -685,17 +688,38 @@ public final class WaveRoute {
             keySteps.add(idleKeys);
             yawSteps.add(yaws);
         }
-        WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
-        note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
-                smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
-        if (smooth.reached && (smooth.idle > 0 || smooth.after < smooth.before)) {
-            nowKeys = smooth.keys;
-            nowYaws = smooth.yaws;
-            nowWatch = TurnSmooth.watch(origin.yaw, nowYaws);
-            keySteps.add(nowKeys);
-            yawSteps.add(nowYaws);
+        boolean planned = false;
+        if (PLAN_CALM) {
+            PlanCalm.Config config = new PlanCalm.Config();
+            config.threads = Math.max(1, threads);
+            config.nanos = quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? PLAN_CALM_QUICK_NANOS / 2 : PLAN_CALM_QUICK_NANOS) : PLAN_CALM_NANOS;
+            config.cancelled = () -> cancelled;
+            long began = System.nanoTime();
+            PlanCalm.Result plan = planCalm(idleKeys, yaws, config);
+            planned = plan.found && PlanCalm.rate(origin.yaw, plan.yaws) < PlanCalm.rate(origin.yaw, yaws);
+            note.append(String.format(Locale.ROOT, "plan found=%b better=%b watch=%.2f %s in %.1fs | ", plan.found, planned,
+                    TurnSmooth.watch(origin.yaw, plan.yaws), plan.note, (System.nanoTime() - began) / 1e9));
+            if (planned) {
+                nowKeys = plan.keys;
+                nowYaws = plan.yaws;
+                nowWatch = TurnSmooth.watch(origin.yaw, nowYaws);
+                keySteps.add(nowKeys);
+                yawSteps.add(nowYaws);
+            }
         }
-        if (!cancelled) {
+        if (!planned) {
+            WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
+            note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
+                    smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
+            if (smooth.reached && (smooth.idle > 0 || smooth.after < smooth.before)) {
+                nowKeys = smooth.keys;
+                nowYaws = smooth.yaws;
+                nowWatch = TurnSmooth.watch(origin.yaw, nowYaws);
+                keySteps.add(nowKeys);
+                yawSteps.add(nowYaws);
+            }
+        }
+        if (!cancelled && !planned) {
             TurnTrack.Config config = new TurnTrack.Config();
             config.threads = Math.max(1, threads);
             config.worlds = worlds;

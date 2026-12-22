@@ -80,12 +80,37 @@ final class PlanCalmBench {
         if (Boolean.getBoolean("pkc.calm.dump")) {
             dump(p, start, world, keys, yaws);
         }
+        if (Boolean.getBoolean("pkc.calm.whole")) {
+            for (int round = 0; round < 2; round++) {
+                boolean quick = round == 0;
+                WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)
+                        .threads(Integer.getInteger("pkc.calm.threads", 4));
+                long began = System.nanoTime();
+                List<InputRow> rows = wave.calm(wave.rows(keys, yaws), quick);
+                double took = (System.nanoTime() - began) / 1e9;
+                float[] after = yaws;
+                if (rows != null) {
+                    after = new float[rows.size()];
+                    double yaw = start.yaw;
+                    for (int i = 0; i < after.length; i++) {
+                        Float set = rows.get(i).getYaw();
+                        yaw = set == null ? yaw : rows.get(i).isYawLocked() ? set : yaw + set;
+                        after[i] = (float) yaw;
+                    }
+                }
+                System.out.printf(Locale.ROOT, "%s %d ticks: %s %b valid %b in %.1f s | sum %.0f to %.0f, most %.0f to %.0f, watch %.1f to %.1f | rate %.0f | %s%n",
+                        path, keys.length, quick ? "quick" : "full", rows != null, rows != null && rows.size() == keys.length && p.replays(rows), took,
+                        sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
+                        TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), wave.calmNote);
+            }
+            return;
+        }
         PlanCalm.Config c = new PlanCalm.Config();
         c.nanos = Long.getLong("pkc.calm.ms", 5000L) * 1_000_000L;
         c.runs = Integer.getInteger("pkc.calm.runs", c.runs);
         c.rounds = Integer.getInteger("pkc.calm.rounds", c.rounds);
         c.threads = Integer.getInteger("pkc.calm.threads", 4);
-        c.trace = Boolean.getBoolean("pkc.calm.trace");
+        c.seed = Long.getLong("pkc.calm.seed", 0L);
         long began = System.nanoTime();
         WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
         PlanCalm.Result r = wave.planCalm(keys, yaws, c);
