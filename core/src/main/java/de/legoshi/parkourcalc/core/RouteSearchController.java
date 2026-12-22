@@ -1040,7 +1040,6 @@ public final class RouteSearchController {
             fail("The Route End needs X or Z constraints, or rows before it that land there");
             return;
         }
-        if (spanCap < Integer.MAX_VALUE) resetOffers(spanCap + 1);
         RouteProbe from = mc.runOnServerThread(() -> {
             simulator.restoreCheckpoint(cp);
             return RouteProbe.read(simulator);
@@ -1119,6 +1118,13 @@ public final class RouteSearchController {
         field = DistanceField.build(worldGrid(), startPos, region, FIELD_MARGIN, FIELD_BELOW, new DistanceField.Costs());
         SimTrace.enter(was);
         finishBegin(e, cp, fieldStart, null);
+    }
+
+    private String oldRowsStay() {
+        int best = feed.ticks();
+        return best > 0 && best < Integer.MAX_VALUE
+                ? String.format(Locale.ROOT, "The shortest new route has %d ticks, your %d ticks stay", best, spanRows)
+                : String.format(Locale.ROOT, "No route of %d ticks or less found, your rows stay", spanRows);
     }
 
     private String spanRefusal(int first, int last) {
@@ -4621,7 +4627,7 @@ public final class RouteSearchController {
         }
         if (st == RouteSearch.Status.CANCELLED && !(deadlineHit && !userStopped)) {
             fail(tasSignature() != rowsSignature || startIndex() != endAt
-                    ? "Stopped: the TAS changed" : "Stopped");
+                    ? "Stopped: the TAS changed" : spanCap < Integer.MAX_VALUE && !userStopped ? oldRowsStay() : "Stopped");
             return;
         }
         if (retries != null) {
@@ -4630,7 +4636,7 @@ public final class RouteSearchController {
             return;
         }
         if (spanCap < Integer.MAX_VALUE) {
-            fail(String.format(Locale.ROOT, "No route of %d ticks or less found, your rows stay", spanRows));
+            fail(oldRowsStay());
             return;
         }
         fail(startsInAir
@@ -4660,7 +4666,7 @@ public final class RouteSearchController {
             return;
         }
         if (found.size() > spanCap) {
-            fail(String.format(Locale.ROOT, "The new route has %d ticks, your %d ticks stay", found.size(), spanRows));
+            fail(oldRowsStay());
             return;
         }
         List<InputRow> copies = new ArrayList<InputRow>(found.size());
