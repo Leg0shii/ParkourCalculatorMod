@@ -20,8 +20,7 @@ final class PlanLift {
     static final double HAIR = 1.0e-9;
     private static final double SAME = 1.0e-6;
     private static final double NEAR = 0.35;
-    private static final boolean FLOORS_FIRST = !"false".equals(System.getProperty("pkc.plan.floorPerches"));
-    private static final double LEAST_GAIN = FLOORS_FIRST ? 0.02 : 0.05;
+    private static final double LEAST_GAIN = 0.01;
     private static final double FIRST_REACH = 0.8;
     private static final double AIR_REACH = 0.4;
     private static final int PROBES = 4;
@@ -164,12 +163,10 @@ final class PlanLift {
 
     private static final class Side {
         final double[] rect;
-        final int round;
         final BitSet floors = new BitSet();
 
-        Side(double[] rect, int round) {
+        Side(double[] rect) {
             this.rect = rect;
-            this.round = round;
         }
     }
 
@@ -181,13 +178,13 @@ final class PlanLift {
             this.height = height;
         }
 
-        void add(double[] rect, int floor, int round) {
-            byRect.computeIfAbsent(Arrays.asList(rect[0], rect[1], rect[2], rect[3]), k -> new Side(rect, round)).floors.set(floor);
+        void add(double[] rect, int floor) {
+            byRect.computeIfAbsent(Arrays.asList(rect[0], rect[1], rect[2], rect[3]), k -> new Side(rect)).floors.set(floor);
         }
 
         void addAll(Sides others) {
             for (Side side : others.byRect.values()) {
-                byRect.computeIfAbsent(Arrays.asList(side.rect[0], side.rect[1], side.rect[2], side.rect[3]), k -> new Side(side.rect, side.round)).floors.or(side.floors);
+                byRect.computeIfAbsent(Arrays.asList(side.rect[0], side.rect[1], side.rect[2], side.rect[3]), k -> new Side(side.rect)).floors.or(side.floors);
             }
         }
 
@@ -199,25 +196,25 @@ final class PlanLift {
             return out;
         }
 
-        void perches(List<List<PlanSurface>> byRound) {
+        List<PlanSurface> perches() {
             List<Side> left = new ArrayList<Side>(byRect.values());
+            List<PlanSurface> out = new ArrayList<PlanSurface>();
             while (!left.isEmpty()) {
                 Side first = left.remove(0);
                 List<double[]> rects = new ArrayList<double[]>();
                 rects.add(first.rect);
                 BitSet floors = (BitSet) first.floors.clone();
-                int round = first.round;
                 for (int i = 0; i < left.size(); i++) {
                     if (floors.intersects(left.get(i).floors)) {
                         Side other = left.remove(i);
                         rects.add(other.rect);
                         floors.or(other.floors);
-                        round = Math.min(round, other.round);
                         i = -1;
                     }
                 }
-                byRound.get(FLOORS_FIRST ? round : 0).add(PlanSurface.perch(height, floors, rects));
+                out.add(PlanSurface.perch(height, floors, rects));
             }
+            return out;
         }
     }
 
@@ -242,7 +239,7 @@ final class PlanLift {
                         vy = PlanReach.settled(vy);
                         double nextY = y + vy;
                         if (vy < 0.0 && y != from.getKey()) {
-                            rest(surfaces, blocks, columns, corners, from.getValue(), reach, y, nextY, round, found);
+                            rest(surfaces, blocks, columns, corners, from.getValue(), reach, y, nextY, found);
                         }
                         y = nextY;
                         reach += AIR_REACH;
@@ -257,19 +254,12 @@ final class PlanLift {
                 }
             }
         }
-        List<List<PlanSurface>> byRound = new ArrayList<List<PlanSurface>>();
-        for (int round = 0; round < ROUNDS; round++) {
-            byRound.add(new ArrayList<PlanSurface>());
-        }
-        for (Sides sides : found.values()) {
-            sides.perches(byRound);
-        }
         List<PlanSurface> out = new ArrayList<PlanSurface>();
-        for (List<PlanSurface> round : byRound) {
-            round.sort(Comparator.comparingDouble(s -> detour(s.rects, start, goal)));
-            out.addAll(round);
+        for (Sides sides : found.values()) {
+            out.addAll(sides.perches());
         }
-        return out.subList(0, Math.min(out.size(), MOST_PERCHES));
+        out.sort(Comparator.comparingDouble(s -> detour(s.rects, start, goal)));
+        return out.subList(0, Math.min(out.size(), Math.max(MOST_PERCHES, 2 * surfaces.size())));
     }
 
     private static List<Corner> above(List<Corner> corners, List<double[]> from, double reach, double y) {
@@ -290,7 +280,7 @@ final class PlanLift {
         return best;
     }
 
-    private static void rest(List<PlanSurface> surfaces, double[][] blocks, Map<Long, List<double[]>> columns, List<Corner> corners, List<double[]> from, double reach, double y, double nextY, int round, Map<Long, Sides> found) {
+    private static void rest(List<PlanSurface> surfaces, double[][] blocks, Map<Long, List<double[]>> columns, List<Corner> corners, List<double[]> from, double reach, double y, double nextY, Map<Long, Sides> found) {
         Sides sides = new Sides(y);
         List<Corner> close = null;
         for (int i = 0; i < surfaces.size(); i++) {
@@ -300,13 +290,13 @@ final class PlanLift {
             }
             for (double[] b : blocks) {
                 if (b[5] > floor.height + SAME && b[5] <= y - LEAST_GAIN && b[4] < floor.height + WindowScene.BODY && near(floor.rects, b, NEAR) && near(from, b, reach)) {
-                    sides.add(new double[]{b[0], b[1], b[2], b[3]}, i, round);
+                    sides.add(new double[]{b[0], b[1], b[2], b[3]}, i);
                 }
             }
             close = close == null ? above(corners, from, reach, y) : close;
             for (Corner c : close) {
                 if (near(floor.rects, c.before, 0.0) && c.opens(columns, y)) {
-                    sides.add(c.past, i, round);
+                    sides.add(c.past, i);
                 }
             }
         }
