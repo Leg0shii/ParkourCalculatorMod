@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -25,11 +26,13 @@ final class PlanMap implements Cloneable {
     private static final double ROUNDING = 1.0e-12;
     private static final double START_REACH = 0.75;
     private static final double START_SPILL = 1.0;
+    private static final double START_AREA = 0.05;
     private static final double KICKED_SPEED = 0.26;
 
     FastPlayer origin;
     PlanReach.Climb held;
     final PlanSurface[] surfaces;
+    final PlanLift[] lifts;
     final PlanLadder[] ladders;
     final PlanPool[] pools;
     final long[][] columns;
@@ -67,12 +70,19 @@ final class PlanMap implements Cloneable {
                 WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE};
         int[] high = {WindowScene.floor(Math.max(x1, origin.posX)) + SIDE, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE};
-        surfaces = PlanSurface.collect(world, low, high).toArray(new PlanSurface[0]);
+        List<PlanSurface> stands = PlanSurface.collect(world, low, high);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
         blocks = blocks(world, low, high);
+        stands.addAll(PlanLift.perches(stands, blocks));
+        if (origin.onGround && under(stands, origin) < 0) {
+            double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
+            stands.add(PlanSurface.perch(origin.posY, NONE, Collections.singletonList(here)));
+        }
+        surfaces = stands.toArray(new PlanSurface[0]);
+        lifts = PlanLift.collect(surfaces);
         bottoms = heights(4);
         tops = heights(5);
         ceilings = bottoms.clone();
@@ -118,7 +128,8 @@ final class PlanMap implements Cloneable {
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
         }
         lowest = deepest;
-        start = origin.onGround ? under(origin) : NONE;
+        int ground = origin.onGround ? under(stands, origin) : NONE;
+        start = origin.onGround && ground < 0 ? surfaces.length - 1 : ground;
         int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
         held = ladder < 0 ? null : grip(origin, ladder);
     }
@@ -204,14 +215,14 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
-    private int under(FastPlayer p) {
+    private static int under(List<PlanSurface> surfaces, FastPlayer p) {
         int found = NONE;
         double best = START_REACH;
-        for (int i = 0; i < surfaces.length; i++) {
-            if (Math.abs(surfaces[i].height - p.posY) > SAME) {
+        for (int i = 0; i < surfaces.size(); i++) {
+            if (surfaces.get(i).perch || Math.abs(surfaces.get(i).height - p.posY) > SAME) {
                 continue;
             }
-            for (double[] rect : surfaces[i].rects) {
+            for (double[] rect : surfaces.get(i).rects) {
                 double d = WindowScene.distance(rect, p.posX, p.posZ);
                 if (d < best) {
                     best = d;
@@ -262,16 +273,26 @@ final class PlanMap implements Cloneable {
         int n = 0;
         for (int s = 0; s < surfaces.length; s++) {
             double top = surfaces[s].height;
-            if (top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
+            if (!surfaces[s].perch && top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
                 out[n++] = s;
             }
         }
         return Arrays.copyOf(out, n);
     }
 
+    PlanLift[] liftsBetween(double from, double to) {
+        List<PlanLift> out = new ArrayList<PlanLift>();
+        for (PlanLift lift : lifts) {
+            if (lift.fits(surfaces, from, to)) {
+                out.add(lift);
+            }
+        }
+        return out.toArray(new PlanLift[0]);
+    }
+
     boolean topBetween(double above, double upTo) {
         for (PlanSurface s : surfaces) {
-            if (s.height > above && s.height <= upTo) {
+            if (!s.perch && s.height > above && s.height <= upTo) {
                 return true;
             }
         }
