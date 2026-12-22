@@ -89,6 +89,7 @@ final class ExactLearn {
     private static final int MOST_ROWS = 24;
     private static final int MOST_LINES = 8;
     private static final boolean GROUPS = !"false".equals(System.getProperty("pkc.learn.kinds"));
+    private static final boolean WHOLE = Boolean.getBoolean("pkc.learn.whole");
     private static final boolean PLACES = !"false".equals(System.getProperty("pkc.learn.places"));
     private static final int MOST_ARRIVING = 12;
     private static final int MOST_PLACED = 300;
@@ -131,8 +132,12 @@ final class ExactLearn {
             return step.push + " " + step.stop[0] + " " + step.stop[1] + " " + step.keep[0] + " " + step.keep[1] + " " + step.clamp + " " + step.slow + " " + step.crept + " " + (speed != null);
         }
 
+        boolean joins() {
+            return GROUPS && speed == null && !step.unknown && !step.web;
+        }
+
         String group() {
-            if (!GROUPS || speed != null || step.unknown || step.web) return kind();
+            if (!joins()) return kind();
             return step.stop[0] + " " + step.stop[1] + " " + step.keep[0] + " " + step.keep[1] + " " + step.clamp + " " + step.slow;
         }
 
@@ -324,6 +329,8 @@ final class ExactLearn {
         final int gait;
         final List<ProofNode> tiles = new ArrayList<ProofNode>();
         volatile Edge[] edges;
+        private Edge[] first;
+        private Edge[] joined;
         int visits;
         volatile double[][] rows;
         final List<double[]> lines = new CopyOnWriteArrayList<double[]>();
@@ -348,6 +355,18 @@ final class ExactLearn {
 
         static String key(int tick, double y, double vy, boolean ground, int gait) {
             return tick + " " + Double.doubleToLongBits(y) + " " + Double.doubleToLongBits(vy + 0.0) + " " + ground + " " + gait;
+        }
+
+        synchronized Edge[] whole() {
+            if (joined != null) return joined;
+            Edge[] out = new Edge[first.length];
+            for (int i = 0; i < out.length; i++) {
+                List<Edge> leaves = new ArrayList<Edge>();
+                for (Edge e : edges) if (e.under(first[i])) leaves.add(e);
+                out[i] = leaves.isEmpty() || leaves.size() == 1 && leaves.get(0) == first[i] ? first[i] : first[i].joined(leaves);
+            }
+            joined = out;
+            return out;
         }
 
         double[] against(double[] state) {
@@ -560,6 +579,33 @@ final class ExactLearn {
                 e.cuts.add(row);
             }
             return e;
+        }
+
+        boolean under(Edge root) {
+            for (Edge e = this; e != null; e = e.parent) if (e == root) return true;
+            return false;
+        }
+
+        Edge joined(List<Edge> leaves) {
+            Edge out = heir(to, all);
+            out.closed = true;
+            List<ExactLearnHull.Body> bodies = new ArrayList<ExactLearnHull.Body>();
+            Set<double[]> rows = Collections.newSetFromMap(new IdentityHashMap<double[], Boolean>());
+            for (Edge e : leaves) {
+                if (e.closed) continue;
+                out.closed = false;
+                bodies.add(new ExactLearnHull.Body(e.all.box, e.all.place, e.cuts, SAME));
+                rows.addAll(e.cuts);
+            }
+            if (out.closed) return out;
+            for (double[] row : rows) {
+                double most = -FAR;
+                for (ExactLearnHull.Body b : bodies) most = Math.max(most, b.furthest(row));
+                if (most == -FAR) continue;
+                double[] wide = {row[0], row[1], row[2], row[3], -most - SAME};
+                if (least(wide) + LINE < 0.0 && -least(new double[] {-wide[0], -wide[1], -wide[2], -wide[3], -wide[4]}) > LINE) out.cut(wide);
+            }
+            return out;
         }
 
         void parts(Set<Bunch> cut, boolean[] cases, Bunch b, List<Edge> into) {
@@ -1033,7 +1079,7 @@ final class ExactLearn {
                     if (to == null) return;
                     Move m = new Move(n, box, tile, bare, step, null, speed, seeks ? INNER : INSIDE);
                     m.mode = mode;
-                    String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + walked(next.gait) + " " + m.group();
+                    String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (m.joins() ? "" : walked(next.gait)) + " " + m.group();
                     targets.put(key, to);
                     kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
                 });
@@ -1050,14 +1096,15 @@ final class ExactLearn {
             }
         }
         out.sort((a, b) -> Integer.compare(a.rank(), b.rank()));
-        s.edges = out.toArray(new Edge[0]);
+        s.first = out.toArray(new Edge[0]);
+        s.edges = s.first;
     }
 
     private Edge[] before(Spot s) {
         for (ExactLearn l = older; l != null; l = l.older) {
             if (l.width != width || l.seeks != seeks || l.unsure || l.failed > 0 && l.judge == null) continue;
             Spot had = l.spots.get(s.key());
-            if (had != null && had.edges != null) return had.edges;
+            if (had != null && had.edges != null) return WHOLE && had.first != null ? had.whole() : had.edges;
         }
         if (s.slowed) {
             Spot any = spots.get(s.where());
