@@ -921,7 +921,7 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 PlanMap deep = drawn(false, true);
-                if (deep == null) {
+                if (deep == null || deep.springsFrom == deep.surfaces.length) {
                     return;
                 }
                 PlanForward bounces = new PlanForward(deep, limit - 1, PlanSearch.this::abandoned, crew);
