@@ -9,6 +9,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -35,7 +36,7 @@ public class ExactLaneTest {
         start.motionY = -0.0784000015258789;
     }
 
-    private static List<InputRow> walk(int ticks, int waits) {
+    private List<InputRow> walk(int ticks, int waits) {
         List<InputRow> rows = new ArrayList<InputRow>();
         for (int i = 0; i < ticks + waits; i++) {
             InputRow row = new InputRow();
@@ -46,6 +47,8 @@ public class ExactLaneTest {
             }
             row.setYaw(45.0F);
             row.setYawLocked(true);
+            row.setSpeedAmplifier(start.speed);
+            row.setSlownessAmplifier(start.slowness);
             rows.add(row);
         }
         return rows;
@@ -85,6 +88,46 @@ public class ExactLaneTest {
     }
 
     @Test
+    public void aWayThatStaysOpenComesBackAsAShorterRoute() {
+        int least = shortest().size();
+        AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(walk(least, 2));
+        ExactLane.Config config = new ExactLane.Config();
+        config.nanos = 20_000_000_000L;
+        config.firstNanos = config.nanos;
+        ExactLane judge = lane(goal, best.get(), new ExactLane.Config());
+        judge.run();
+        config.door = (keys, yaws) -> {
+            List<InputRow> rows = rows(keys, yaws);
+            if (!judge.arrives(rows) || rows.size() >= best.get().size()) return false;
+            best.set(rows);
+            return true;
+        };
+        ExactLane lane = new ExactLane(world, null, start, goal, best::get, config);
+        lane.run();
+        assertTrue(lane.note(), lane.note().contains("found"));
+        assertEquals(lane.note(), least, best.get().size());
+        assertEquals(lane.note(), ExactVerdict.State.SETTLED, lane.verdict().state);
+    }
+
+    private static List<InputRow> rows(int[] keys, float[] yaws) {
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < keys.length; i++) {
+            InputRow row = new InputRow();
+            row.setKeyActive(InputRow.Key.W, (keys[i] & FastMovement.W) != 0);
+            row.setKeyActive(InputRow.Key.S, (keys[i] & FastMovement.S) != 0);
+            row.setKeyActive(InputRow.Key.A, (keys[i] & FastMovement.A) != 0);
+            row.setKeyActive(InputRow.Key.D, (keys[i] & FastMovement.D) != 0);
+            row.setKeyActive(InputRow.Key.JUMP, (keys[i] & FastMovement.JUMP) != 0);
+            row.setKeyActive(InputRow.Key.SNEAK, (keys[i] & FastMovement.SNEAK) != 0);
+            row.setKeyActive(InputRow.Key.SPRINT, (keys[i] & FastMovement.SPRINT) != 0);
+            row.setYaw(yaws[i]);
+            row.setYawLocked(true);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    @Test
     public void saysWhichGoalsItDoesNotCover() {
         ExactLane.Config config = new ExactLane.Config();
         ExactLane open = lane(new AABB(new Vec3dCore(0.2, 1.0, 2.0), new Vec3dCore(0.8, 1.0, Double.POSITIVE_INFINITY)), walk(9, 0), config);
@@ -94,10 +137,29 @@ public class ExactLaneTest {
         ExactLane steps = lane(new AABB(new Vec3dCore(0.2, 1.0, 2.0), new Vec3dCore(0.8, 1.5, 3.0)), walk(9, 0), config);
         steps.run();
         assertEquals(steps.note(), ExactVerdict.State.NOT_COVERED, steps.verdict().state);
-        start.speed = 1;
-        ExactLane effects = lane(goal, walk(9, 0), config);
-        effects.run();
-        assertEquals(effects.note(), ExactVerdict.State.NOT_COVERED, effects.verdict().state);
+    }
+
+    private ExactLane changing() {
+        List<InputRow> rows = shortest();
+        rows.get(1).setSpeedAmplifier(1);
+        ExactLane lane = lane(goal, rows, new ExactLane.Config());
+        lane.run();
+        return lane;
+    }
+
+    @Test
+    public void settlesAWalkUnderSpeedAndUnderSlowness() {
+        int plain = shortest().size();
+        assertEquals(ExactVerdict.State.NOT_COVERED, changing().verdict().state);
+        for (int level : new int[] {2, -3}) {
+            start.speed = Math.max(level, 0);
+            start.slowness = Math.max(-level, 0);
+            List<InputRow> rows = shortest();
+            assertTrue(rows.size() + " " + plain, level > 0 ? rows.size() < plain : rows.size() > plain);
+            ExactLane lane = lane(goal, rows, new ExactLane.Config());
+            lane.run();
+            assertEquals(lane.note(), ExactVerdict.State.SETTLED, lane.verdict().state);
+        }
     }
 
     @Test

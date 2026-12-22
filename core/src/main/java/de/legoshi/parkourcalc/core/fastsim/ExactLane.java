@@ -276,7 +276,13 @@ public final class ExactLane implements Runnable {
 
     private int ticks() {
         List<InputRow> rows = route.get();
-        return rows == null ? 0 : rows.size();
+        if (rows == null) return 0;
+        for (InputRow row : rows) {
+            if (row.getSpeedAmplifier() != start.speed || row.getSlownessAmplifier() != start.slowness || row.getJumpBoostAmplifier() != start.jumpBoost) {
+                throw new IllegalStateException("movement effects change on the way");
+            }
+        }
+        return rows.size();
     }
 
     List<FastPlayer> replay(List<InputRow> rows) {
@@ -346,7 +352,6 @@ public final class ExactLane implements Runnable {
 
     private String notCovered() {
         if (world.rules() != MovementRules.V1_8_9) return "only the 1.8.9 rules";
-        if (start.speed != 0 || start.slowness != 0 || start.jumpBoost != 0) return "movement effects";
         for (double side : new double[] {goal.min.x, goal.max.x, goal.min.z, goal.max.z}) {
             if (Double.isInfinite(side) || Double.isNaN(side)) return "the goal has no end on one side";
         }
