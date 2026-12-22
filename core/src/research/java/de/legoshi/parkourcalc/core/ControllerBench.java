@@ -167,6 +167,7 @@ public final class ControllerBench {
                 last == 0 ? "FAILED " + c.failure() : valid ? "replay ok" : "REPLAY FAILED",
                 c.retryTick() > 0 ? " | from retry tick " + c.retryTick() : ""));
         System.out.println("  routes: " + (last == 0 ? "-" : trail.toString()));
+        if (last > 0) System.out.println("  turns: " + turns(rig.inputs.getRows(), c.insertedAt(), last));
         System.out.println(String.format(Locale.ROOT, "  press blocks the client %.0f ms, longest poll %.0f ms, found at %.2f s, inserted at %.2f s | world reads %dk state strings, %dk snapshot cells | start %s",
                 pressNanos / 1e6, pollMax / 1e6, c.firstFoundSeconds(), c.firstInsertSeconds(),
                 rig.access.blockReads.get() / 1000, rig.access.snapshotCells.get() / 1000, rig.parity));
@@ -174,6 +175,31 @@ public final class ControllerBench {
         System.out.println("  path to " + (first == null ? "the end" : "the first route") + ": " + f.path());
         System.out.println(table(f, end));
         if (Boolean.getBoolean("pkc.ctl.log")) System.out.println("  " + c.runLine());
+    }
+
+    private static String turns(List<InputRow> rows, int from, int count) {
+        double sum = 0.0;
+        double largest = 0.0;
+        int hard = 0;
+        Double facing = null;
+        for (int i = 0; i < from + count; i++) {
+            InputRow row = rows.get(i);
+            double turn;
+            if (row.getYaw() == null) {
+                turn = 0.0;
+            } else if (row.isYawLocked()) {
+                turn = facing == null ? 0.0 : Math.IEEEremainder(row.getYaw() - facing, 360.0);
+                facing = (double) row.getYaw();
+            } else {
+                turn = row.getYaw();
+                if (facing != null) facing += turn;
+            }
+            if (i < from) continue;
+            sum += Math.abs(turn);
+            largest = Math.max(largest, Math.abs(turn));
+            if (Math.abs(turn) > 20.0) hard++;
+        }
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d", largest, sum, hard);
     }
 
     private static void stacks() {

@@ -7,9 +7,11 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -32,6 +34,11 @@ public final class RouteLander {
     private static final double MODEL_START = Double.parseDouble(System.getProperty("pkc.route.modelStart", "0.05"));
     private static final double LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.landLateShare", "0.1"));
     private static final long LATE_POLL_MILLIS = 20L;
+    private static final double STAGE_CLOSE = Double.parseDouble(System.getProperty("pkc.route.stageClose", "0.1"));
+    private static final double STAGE_FAR = Double.parseDouble(System.getProperty("pkc.route.stageFar", "0.3"));
+    private static final double STAGE_LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageLateShare", "0.35"));
+    private static final double REPEAT_GAIN = 0.5;
+    private static final double STAGE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageShare", "1"));
 
     private final WaveRoute route;
     private final ScheduledThreadPoolExecutor pool;
@@ -50,14 +57,18 @@ public final class RouteLander {
     private final List<Attempt> pending = new ArrayList<Attempt>();
     private final List<ModelLander> models = new ArrayList<ModelLander>();
     private final FastPlayer start;
+    private final boolean grounded;
     private final AtomicInteger running = new AtomicInteger();
     private final AtomicLong lateNanos = new AtomicLong();
+    private final AtomicLong slowNanos = new AtomicLong();
+    private final Map<Long, Double> failed = new HashMap<Long, Double>();
     private long firstOffer;
     private int sequence;
     private int repairs;
 
     public RouteLander(WaveRoute route, int threads) {
         this.route = route;
+        this.grounded = route.landsOnGround();
         this.repairTicksBefore = route.repairTicks.get();
         int n = Math.max(1, threads);
         this.pool = new ScheduledThreadPoolExecutor(n);
@@ -137,6 +148,20 @@ public final class RouteLander {
         }
     }
 
+    public boolean promising() {
+        synchronized (pending) {
+            if (running.get() > 0) {
+                return true;
+            }
+            for (Attempt a : pending) {
+                if (!a.late && !a.slow) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     public void close() {
         closed = true;
         pool.getQueue().clear();
@@ -191,14 +216,18 @@ public final class RouteLander {
             }
             raw = start == null || RAW_EVERY > 0 && repairs % RAW_EVERY == RAW_EVERY - 1;
             attempt = pick(raw);
+            while (attempt != null && attempt.repeats()) {
+                attempt.late = true;
+                attempt = pick(raw);
+            }
+            if (attempt == null) {
+                submit(LATE_POLL_MILLIS);
+                return;
+            }
             if (attempt.modeled) {
                 repairs++;
             } else {
                 raw = false;
-            }
-            if (attempt.late && lateNanos.get() > LATE_SHARE * (System.nanoTime() - firstOffer)) {
-                submit(LATE_POLL_MILLIS);
-                return;
             }
             pending.remove(attempt);
             running.incrementAndGet();
@@ -212,15 +241,21 @@ public final class RouteLander {
             }
         } finally {
             running.decrementAndGet();
-            if (attempt.late) {
-                lateNanos.addAndGet(System.nanoTime() - from);
+            if (attempt.late || attempt.slow) {
+                (attempt.late ? lateNanos : slowNanos).addAndGet(System.nanoTime() - from);
             }
         }
     }
 
     private Attempt pick(boolean raw) {
         Attempt best = null;
+        long passed = System.nanoTime() - firstOffer;
+        boolean noLate = lateNanos.get() > (grounded ? LATE_SHARE : STAGE_LATE_SHARE) * passed;
+        boolean noSlow = slowNanos.get() > STAGE_SHARE * passed;
         for (Attempt a : pending) {
+            if (a.late ? noLate : a.slow && noSlow) {
+                continue;
+            }
             if (best == null || a.before(best, raw)) {
                 best = a;
             }
@@ -247,9 +282,12 @@ public final class RouteLander {
         private final boolean retime;
         private boolean modeled;
         private boolean late;
+        private boolean slow;
         private boolean startedRaw;
         private int round;
         private double value;
+        private double rest;
+        private long contacts;
         private int[] keys;
         private float[] yaws;
         private String modelNote = "";
@@ -271,6 +309,10 @@ public final class RouteLander {
                 return;
             }
             modeled = true;
+            if (!grounded) {
+                late = rest > STAGE_FAR;
+                slow = rest > STAGE_CLOSE;
+            }
             again();
         }
 
@@ -291,6 +333,10 @@ public final class RouteLander {
                 }
                 if (!Double.isNaN(model.restError())) {
                     value = Math.min(value, model.restError());
+                    rest = model.restError();
+                }
+                if (!modeled) {
+                    contacts = model.contacts();
                 }
                 modelNote = model.note();
                 modelTicks.addAndGet(model.ticks() - before);
@@ -309,6 +355,18 @@ public final class RouteLander {
                 return true;
             }
             return false;
+        }
+
+        private boolean repeats() {
+            if (grounded || !modeled || late || contacts == 0L) {
+                return false;
+            }
+            Double before = failed.get(contacts);
+            if (before == null || rest < REPEAT_GAIN * before) {
+                failed.put(contacts, rest);
+                return false;
+            }
+            return true;
         }
 
         private void again() {
@@ -338,7 +396,7 @@ public final class RouteLander {
                 route.played(miss.rows, keys, yaws);
             }
             long cap = Long.MAX_VALUE;
-            if (start != null && !retime && round < LAST_ROUND) {
+            if (start != null && grounded && !retime && round < LAST_ROUND) {
                 cap = REPLAYS_PER_TICK * keys.length;
                 for (int i = 0; i < round; i++) {
                     cap *= ROUND_GROWTH;
@@ -399,6 +457,9 @@ public final class RouteLander {
             }
             if (late != other.late) {
                 return !late;
+            }
+            if (slow != other.slow) {
+                return !slow;
             }
             if (retime != other.retime) {
                 return !retime;

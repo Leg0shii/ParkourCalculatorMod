@@ -66,6 +66,7 @@ public final class RouteSearchController {
     private static final long STAGED_BESIDE_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedBesideSims", "30")) * 1e6);
     private static final long STAGED_BESIDE_DELAY_NANOS = Long.getLong("pkc.route.stagedBesideDelayMs", 2000L) * 1_000_000L;
     private static final int STAGED_RETRY_ROWS = Integer.getInteger("pkc.route.stagedRetryRows", 4);
+    private static final int STAGED_RETRY_LEAD = Integer.getInteger("pkc.route.stagedRetryLead", 4);
     private static final long STAGED_RETRY_QUICK_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedRetryQuickSims", "3")) * 1e6);
     private static final long STAGED_RETRY_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedRetrySims", "15")) * 1e6);
     private static final int STAGED_SHARE = Math.max(1, Integer.getInteger("pkc.route.stagedShare", 2));
@@ -94,7 +95,8 @@ public final class RouteSearchController {
     private static final long TAIL_QUIET_PER_STATE = Long.getLong("pkc.route.tailQuiet", 2_000L);
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 0);
-    private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 60_000_000L);
+    private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
+    private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 8_000_000L);
     private static final String PLAN_TASK = "plan";
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
@@ -1553,6 +1555,7 @@ public final class RouteSearchController {
         final PlanSearch[] search = new PlanSearch[1];
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxWork = PLAN_WORK;
+        c.crewWork = PLAN_CREW_WORK;
         c.threads = PLAN_THREADS > 0 ? PLAN_THREADS : workerCount() >= 16 ? 4 : workerCount() >= 8 ? 2 : 1;
         c.cancelled = () -> {
             int best = offeredTicks;
@@ -1936,7 +1939,7 @@ public final class RouteSearchController {
                              Thread lane) throws InterruptedException {
         if (!fastModel || retryRow >= 0 || retryRange().isEmpty()) return;
         StringBuilder log = new StringBuilder();
-        List<Integer> order = retryOrder();
+        List<Integer> order = clearlyEarlierFirst(retryOrder());
         long quick = Math.min(STAGED_RETRY_QUICK_SIMS, STAGED_RETRY_SIMS);
         boolean done = stagedRetryPass(main, order, quick, g, patches, share, log);
         stagedRetryNote = ", earlier rows:" + (log.length() == 0 ? " none staged" : log.toString());
@@ -1944,6 +1947,13 @@ public final class RouteSearchController {
         if (done || staged != main || stagedRows != null || STAGED_RETRY_SIMS <= quick) return;
         stagedRetryPass(main, order, STAGED_RETRY_SIMS, g, patches, share, log);
         stagedRetryNote = ", earlier rows:" + (log.length() == 0 ? " none staged" : log.toString());
+    }
+
+    private List<Integer> clearlyEarlierFirst(List<Integer> rows) {
+        List<Integer> order = new ArrayList<Integer>(rows.size());
+        for (int row : rows) if (endAt - row >= STAGED_RETRY_LEAD) order.add(row);
+        for (int row : rows) if (endAt - row < STAGED_RETRY_LEAD) order.add(row);
+        return order;
     }
 
     private boolean stagedRetryPass(StagedRoute main, List<Integer> order, long cap, final ConstraintGoal g,

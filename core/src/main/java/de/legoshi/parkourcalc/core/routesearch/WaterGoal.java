@@ -50,6 +50,25 @@ public final class WaterGoal implements RouteGoal {
         return false;
     }
 
+    public double floatLead(double py, double vy) {
+        double lead = 0.0;
+        double share = 1.0;
+        for (int t = 0; t < FLOAT_TICKS; t++) {
+            if (py < bottom - BELOW || py >= top - ABOVE) return Double.NaN;
+            double rise = vy + SWIM_UP;
+            if (rise >= 0.0) return lead;
+            lead += share;
+            share *= DRAG;
+            py += rise;
+            vy = rise * DRAG - SINK;
+        }
+        return Double.NaN;
+    }
+
+    public AABB entry() {
+        return new AABB(new Vec3dCore(x - SIDE, bottom - BELOW, z - SIDE), new Vec3dCore(x + 1.0 + SIDE, top - ABOVE, z + 1.0 + SIDE));
+    }
+
     public boolean inside(double px, double py, double pz) {
         return px >= x - SIDE && px < x + 1.0 + SIDE && pz >= z - SIDE && pz < z + 1.0 + SIDE
                 && py >= bottom - BELOW && py < top - ABOVE;

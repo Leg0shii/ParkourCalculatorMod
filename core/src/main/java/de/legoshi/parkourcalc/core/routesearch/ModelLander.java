@@ -5,6 +5,8 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.StandPatch;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
 import java.util.IdentityHashMap;
@@ -19,6 +21,9 @@ public final class ModelLander {
     private static final int SOLVE_STEPS = 120;
     private static final int CUTS = 9;
     private static final int SHORTEST_WINDOW = 3;
+    private static final int CUT_ROWS = Integer.getInteger("pkc.route.modelCuts", 12);
+    private static final int CUT_HALVINGS = 24;
+    private static final double CUT_MARGIN = 1.0e-5;
     private static final double EDGE = 5.0e-5;
     private static final double LEVEL = 1.0e-6;
     private static final double TRUST = 0.35;
@@ -30,6 +35,11 @@ public final class ModelLander {
     private static final double RESTING_FALL = -0.0784000015258789;
     private static final double SUPPORT_REACH = 0.6;
     private static final float STRAFE_TURN = 45f;
+    private static final double COLUMN_INSET = 0.05;
+    private static final int CATCH_TICKS = 14;
+    private static final int[] CATCH_SNEAKS = {CATCH_TICKS, 2, 0};
+    private static final float CATCH_TURN = 45f;
+    private static final double CATCH_LEAD = 4.0;
     private static final int MOVE = FastMovement.W | FastMovement.A | FastMovement.S | FastMovement.D;
 
     private final FastWorld world;
@@ -40,9 +50,24 @@ public final class ModelLander {
     private final double z0;
     private final double z1;
     private final double height;
+    private final WaveSearch.Goal goal;
+    private final ColumnGoal column;
+    private final WaterGoal water;
 
     private final FastPlayer player = new FastPlayer();
     private final FastPlayer probe = new FastPlayer();
+    private final FastPlayer catcher = new FastPlayer();
+    private int[] tailKeys;
+    private float[] tailYaws;
+    private int tailFrom;
+    private final FastPlayer[] lost = new FastPlayer[MAX + 1];
+    private int rolledTo;
+    private int cuts;
+    private final int[] cutTick = new int[CUT_ROWS];
+    private final boolean[] cutOnX = new boolean[CUT_ROWS];
+    private final double[] cutSign = new double[CUT_ROWS];
+    private final double[] cutBound = new double[CUT_ROWS];
+    private boolean[] walls;
     private final FastPlayer[] at = new FastPlayer[MAX + 1];
     private long ticks;
     private int startTick;
@@ -63,6 +88,7 @@ public final class ModelLander {
     private int[] bestKeys;
     private float[] bestYaws;
     private String note = "";
+    private long contacts;
 
     private final Map<FastWorld, StandPatch> stands = new IdentityHashMap<FastWorld, StandPatch>();
 
@@ -81,6 +107,8 @@ public final class ModelLander {
     private final double[] pathZ = new double[MAX + 1];
     private final double[] modelX = new double[MAX + 1];
     private final double[] modelZ = new double[MAX + 1];
+    private final double[] modelVx = new double[MAX + 1];
+    private final double[] modelVz = new double[MAX + 1];
     private final boolean[] stoppedX = new boolean[MAX + 1];
     private final boolean[] stoppedZ = new boolean[MAX + 1];
     private final double[][] slope = new double[ROWS][MAX];
@@ -91,9 +119,31 @@ public final class ModelLander {
     private final boolean[] rowOnX = new boolean[ROWS];
     private final double[] rowSign = new double[ROWS];
     private final double[] rowBound = new double[ROWS];
+    private final double[] rowLead = new double[ROWS];
     private int rows;
 
     public ModelLander(FastWorld world, FastWorld[] timeline, double x0, double x1, double z0, double z1, double height) {
+        this(world, timeline, x0, x1, z0, z1, height, null, null, null);
+    }
+
+    public ModelLander(FastWorld world, FastWorld[] timeline, ColumnGoal column, WaveSearch.Goal goal) {
+        this(world, timeline, column.x() + COLUMN_INSET, column.x() + 1.0 - COLUMN_INSET, column.z() + COLUMN_INSET,
+                column.z() + 1.0 - COLUMN_INSET, column.bottom(), goal, column, null);
+    }
+
+    public ModelLander(FastWorld world, FastWorld[] timeline, WaterGoal water, WaveSearch.Goal goal) {
+        this(world, timeline, water.entry(), goal, water);
+    }
+
+    private ModelLander(FastWorld world, FastWorld[] timeline, AABB entry, WaveSearch.Goal goal, WaterGoal water) {
+        this(world, timeline, entry.min.x, entry.max.x, entry.min.z, entry.max.z, entry.max.y, goal, null, water);
+    }
+
+    private ModelLander(FastWorld world, FastWorld[] timeline, double x0, double x1, double z0, double z1, double height,
+                        WaveSearch.Goal goal, ColumnGoal column, WaterGoal water) {
+        this.goal = goal;
+        this.column = column;
+        this.water = water;
         this.world = world;
         this.timeline = timeline;
         this.movement = new Movement189(world);
@@ -116,6 +166,7 @@ public final class ModelLander {
         landedKeys = null;
         landedYaws = null;
         restError = Double.NaN;
+        contacts = 0L;
         missBefore = Double.POSITIVE_INFINITY;
         missAfter = Double.POSITIVE_INFINITY;
         bestKeys = null;
@@ -133,6 +184,7 @@ public final class ModelLander {
         yaws[count - 1] = planYaws[count - 2];
         at[0].copyFrom(start);
         earliestCrossing = 0;
+        cuts = 0;
         patch = null;
         if (rollToClosestCrossing(keys, yaws)) {
             return landedWith(keys, yaws, "lands as it is");
@@ -143,6 +195,7 @@ public final class ModelLander {
         }
         missBefore = crossingMiss;
         missAfter = crossingMiss;
+        contacts = contactsUpTo(crossing);
         int goalTick = crossing;
         int open = windowStart(true);
         int[] strafed = keys.clone();
@@ -237,10 +290,27 @@ public final class ModelLander {
         return note;
     }
 
+    public long contacts() {
+        return contacts;
+    }
+
+    private long contactsUpTo(int last) {
+        long hash = last;
+        for (int i = 0; i <= last; i++) {
+            FastPlayer p = at[i];
+            hash = hash * 31L + (p.onGround ? 1 : 0) + (p.collidedHorizontally ? 2 : 0) + 4 * p.medium;
+        }
+        return hash;
+    }
+
     private boolean landedWith(int[] keys, float[] yaws, String how) {
         landed = true;
         landedKeys = Arrays.copyOf(keys, landedAt);
         landedYaws = Arrays.copyOf(yaws, landedAt);
+        for (int i = 0; tailKeys != null && i < tailKeys.length; i++) {
+            landedKeys[tailFrom + i] = tailKeys[i];
+            landedYaws[tailFrom + i] = tailYaws[i];
+        }
         restError = 0.0;
         missAfter = 0.0;
         note = how;
@@ -264,8 +334,9 @@ public final class ModelLander {
             }
         }
         if (closest >= 0) {
-            earliestCrossing = closest;
-            roll(closest, keys, yaws);
+            int from = water == null ? closest : closest - 1;
+            earliestCrossing = from;
+            roll(from, keys, yaws);
         }
         return false;
     }
@@ -296,6 +367,7 @@ public final class ModelLander {
     private boolean solveWindow(int first, int goalTick, int[] keys, float[] yaws) {
         rows = 0;
         supportRows(first, goalTick, keys);
+        cutRows(first, goalTick);
         int supports = rows;
         if (!goalRows(goalTick)) {
             restError = Double.POSITIVE_INFINITY;
@@ -305,7 +377,7 @@ public final class ModelLander {
         double closest = crossingMiss;
         bestKeys = keys;
         bestYaws = yaws.clone();
-        int to = goalTick + 1;
+        int to = goal == null ? goalTick + 1 : goalTick;
         int lost = 0;
         for (int round = 0; round < ROUNDS; round++) {
             linearize(first, to);
@@ -324,7 +396,25 @@ public final class ModelLander {
                 if (roll(first, keys, trial)) {
                     return landedWith(keys, trial, "landed in round " + round);
                 }
-                kept = crossing == goalTick;
+                kept = crossing == goalTick || goal != null && crossing > first;
+            }
+            if (kept && crossing != goalTick) {
+                goalTick = crossing;
+                to = goalTick;
+                rows = 0;
+                supportRows(first, goalTick, keys);
+                cutRows(first, goalTick);
+                supports = rows;
+                goalRows(goalTick);
+                closest = Double.POSITIVE_INFINITY;
+            }
+            if (!kept && cut(first, goalTick, keys, yaws, trial)) {
+                rows = 0;
+                supportRows(first, goalTick, keys);
+                cutRows(first, goalTick);
+                supports = rows;
+                goalRows(goalTick);
+                continue;
             }
             if (!kept) {
                 if (++lost > 4) {
@@ -345,9 +435,90 @@ public final class ModelLander {
             }
         }
         missAfter = closest;
-        note = String.format(Locale.ROOT, "window %d rest %.4f miss %.4f to %.4f%s", goalTick - first, restError, missBefore,
-                closest, lost > 4 ? " schedule lost" : "");
+        note = String.format(Locale.ROOT, "window %d rest %.4f miss %.4f to %.4f cuts %d%s", goalTick - first, restError, missBefore,
+                closest, cuts, lost > 4 ? " schedule lost" : "");
         return false;
+    }
+
+    private void cutRows(int first, int goalTick) {
+        for (int c = 0; c < cuts; c++) {
+            if (cutTick[c] > first && cutTick[c] <= goalTick) {
+                bound(cutTick[c], cutOnX[c], cutSign[c], cutBound[c]);
+            }
+        }
+    }
+
+    private boolean cut(int first, int goalTick, int[] keys, float[] yaws, float[] trial) {
+        if (cuts == CUT_ROWS) {
+            return false;
+        }
+        int last = Math.min(rolledTo, goalTick);
+        for (int i = first; i <= last; i++) {
+            if (lost[i] == null) {
+                lost[i] = new FastPlayer();
+            }
+            lost[i].copyFrom(at[i]);
+        }
+        roll(first, keys, yaws);
+        last = Math.min(rolledTo, last);
+        for (int i = first; i < last; i++) {
+            if (!sameContact(at[i + 1], lost[i + 1])) {
+                return cutAt(i, keys[i], yaws[i], trial[i]);
+            }
+        }
+        return false;
+    }
+
+    private boolean cutAt(int tick, int keys, float yaw, float trialYaw) {
+        double turned = Math.toRadians(trialYaw - yaw);
+        double c = Math.cos(turned) - 1.0;
+        double s = Math.sin(turned);
+        double pushX = c * thrustX[tick] - s * thrustZ[tick];
+        double pushZ = s * thrustX[tick] + c * thrustZ[tick];
+        boolean onX = breaks(tick, keys, yaw, 1.0, 0.0, pushX, pushZ);
+        boolean onZ = !onX && breaks(tick, keys, yaw, 0.0, 1.0, pushX, pushZ);
+        if (!onX && !onZ) {
+            return false;
+        }
+        double low = 0.0;
+        double high = 1.0;
+        for (int k = 0; k < CUT_HALVINGS; k++) {
+            double mid = 0.5 * (low + high);
+            if (breaks(tick, keys, yaw, onX ? mid : 0.0, onX ? 0.0 : mid, pushX, pushZ)) {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        breaks(tick, keys, yaw, onX ? low : 0.0, onX ? 0.0 : low, pushX, pushZ);
+        FastPlayer from = at[tick];
+        FastPlayer to = lost[tick];
+        double moves = onX ? to.posX - from.posX + to.motionX - from.motionX + pushX : to.posZ - from.posZ + to.motionZ - from.motionZ + pushZ;
+        double sign = moves >= 0.0 ? 1.0 : -1.0;
+        cutTick[cuts] = tick + 1;
+        cutOnX[cuts] = onX;
+        cutSign[cuts] = sign;
+        cutBound[cuts++] = sign * (onX ? probe.posX : probe.posZ) - CUT_MARGIN;
+        return true;
+    }
+
+    private boolean breaks(int tick, int keys, float yaw, double shareX, double shareZ, double pushX, double pushZ) {
+        FastPlayer from = at[tick];
+        FastPlayer to = lost[tick];
+        probe.copyFrom(from);
+        movement.world(worldAt(tick));
+        movement.setPosition(probe, from.posX + shareX * (to.posX - from.posX), from.posY, from.posZ + shareZ * (to.posZ - from.posZ));
+        probe.motionX += shareX * (to.motionX - from.motionX + pushX);
+        probe.motionZ += shareZ * (to.motionZ - from.motionZ + pushZ);
+        probe.yaw = yaw;
+        movement.tick(probe, keys);
+        ticks++;
+        return !sameContact(at[tick + 1], probe);
+    }
+
+    private static boolean sameContact(FastPlayer a, FastPlayer b) {
+        return a.onGround == b.onGround && a.collidedHorizontally == b.collidedHorizontally && a.medium == b.medium
+                && Math.abs(a.posY - b.posY) < LEVEL;
     }
 
     private void supportRows(int first, int goalTick, int[] keys) {
@@ -372,6 +543,22 @@ public final class ModelLander {
 
     private boolean goalRows(int goalTick) {
         FastPlayer cross = at[goalTick];
+        if (column != null) {
+            sides(goalTick, 0.0, null);
+            sides(goalTick, CATCH_LEAD, walls());
+            return true;
+        }
+        if (water != null) {
+            double lead = water.floatLead(cross.posY, cross.motionY);
+            if (Double.isNaN(lead)) {
+                return false;
+            }
+            sides(goalTick, 0.0, null);
+            if (lead > 0.0) {
+                sides(goalTick, lead, null);
+            }
+            return true;
+        }
         FastWorld w = worldAt(goalTick);
         if (!stands.containsKey(w)) {
             stands.put(w, StandPatch.of(w, null, x0, x1, z0, z1, height));
@@ -399,6 +586,39 @@ public final class ModelLander {
         return true;
     }
 
+    private void sides(int tick, double lead, boolean[] closed) {
+        int from = rows;
+        if (closed == null || !closed[0]) bound(tick, true, 1.0, x1 - EDGE);
+        if (closed == null || !closed[1]) bound(tick, true, -1.0, -(x0 + EDGE));
+        if (closed == null || !closed[2]) bound(tick, false, 1.0, z1 - EDGE);
+        if (closed == null || !closed[3]) bound(tick, false, -1.0, -(z0 + EDGE));
+        for (int r = from; r < rows; r++) {
+            rowLead[r] = lead;
+        }
+    }
+
+    private boolean[] walls() {
+        if (walls == null) {
+            walls = new boolean[4];
+            float[] toward = {-90f, 90f, 0f, 180f};
+            for (int side = 0; side < 4; side++) {
+                catcher.copyFrom(at[0]);
+                movement.world(worldAt(0));
+                movement.setPosition(catcher, column.x() + 0.5, column.bottom() + 0.5, column.z() + 0.5);
+                catcher.motionX = 0.0;
+                catcher.motionY = 0.0;
+                catcher.motionZ = 0.0;
+                for (int k = 0; k < 2 * CATCH_TICKS && !walls[side] && inColumn(catcher); k++) {
+                    catcher.yaw = toward[side];
+                    movement.tick(catcher, FastMovement.W | FastMovement.SNEAK);
+                    ticks++;
+                    walls[side] = catcher.collidedHorizontally;
+                }
+            }
+        }
+        return walls;
+    }
+
     private boolean hitsX(int tick) {
         return at[tick + 1].collidedHorizontally && at[tick + 1].motionX == 0.0;
     }
@@ -414,6 +634,7 @@ public final class ModelLander {
         rowTick[rows] = tick;
         rowOnX[rows] = onX;
         rowSign[rows] = sign;
+        rowLead[rows] = 0.0;
         rowBound[rows++] = limit;
     }
 
@@ -424,18 +645,56 @@ public final class ModelLander {
     private boolean roll(int from, int[] keys, float[] yaws) {
         crossing = -1;
         landedAt = -1;
+        tailKeys = null;
         crossingMiss = Double.POSITIVE_INFINITY;
         FastPlayer q = player;
         q.copyFrom(at[from]);
+        rolledTo = from;
         for (int i = from; i < count; i++) {
             double fromX = q.posX;
             double fromY = q.posY;
             double fromZ = q.posZ;
+            if (column != null && i >= earliestCrossing && inColumn(q)) {
+                crossing = i;
+                if (caught(q, i)) {
+                    crossingMiss = 0.0;
+                    return true;
+                }
+                crossingMiss = Math.max(LEVEL, driftMiss(q));
+                return false;
+            }
             q.yaw = yaws[i];
             movement.world(worldAt(i));
             movement.tick(q, keys[i]);
             ticks++;
             at[i + 1].copyFrom(q);
+            rolledTo = i + 1;
+            if (goal != null) {
+                if (goal.reached(q)) {
+                    crossing = i;
+                    landedAt = i + 1;
+                    crossingMiss = 0.0;
+                    return true;
+                }
+                if (i < earliestCrossing) {
+                    continue;
+                }
+                if (water != null) {
+                    boolean floats = q.motionY < 0.0 && !q.onGround && !Double.isNaN(water.floatLead(q.posY, q.motionY));
+                    double miss = floats ? Math.max(LEVEL, floatMiss(q)) : Double.POSITIVE_INFINITY;
+                    if (miss < crossingMiss) {
+                        crossing = i + 1;
+                        crossingMiss = miss;
+                    } else if (crossing >= 0 && !floats) {
+                        return false;
+                    }
+                } else if (fromY >= height && q.posY < height && q.motionY < 0.0 && !q.onGround) {
+                    crossing = i;
+                    crossingMiss = Math.max(LEVEL, driftMiss(at[i]));
+                    return false;
+                }
+                continue;
+            }
             boolean level = q.onGround && Math.abs(q.posY - height) < LEVEL;
             if (level && flat(q.posX, q.posZ, x0, x1, z0, z1) == 0.0) {
                 crossing = i;
@@ -458,6 +717,64 @@ public final class ModelLander {
             }
         }
         return false;
+    }
+
+    private double floatMiss(FastPlayer q) {
+        double lead = water.floatLead(q.posY, q.motionY);
+        double now = flat(q.posX, q.posZ, x0, x1, z0, z1);
+        return Double.isNaN(lead) ? now : Math.max(now, flat(q.posX + lead * q.motionX, q.posZ + lead * q.motionZ, x0, x1, z0, z1));
+    }
+
+    private double driftMiss(FastPlayer q) {
+        boolean[] closed = walls();
+        double x = q.posX + CATCH_LEAD * q.motionX;
+        double z = q.posZ + CATCH_LEAD * q.motionZ;
+        double dx = !closed[1] && x < x0 ? x0 - x : !closed[0] && x > x1 ? x - x1 : 0.0;
+        double dz = !closed[3] && z < z0 ? z0 - z : !closed[2] && z > z1 ? z - z1 : 0.0;
+        return Math.max(flat(q.posX, q.posZ, x0, x1, z0, z1), Math.sqrt(dx * dx + dz * dz));
+    }
+
+    private boolean inColumn(FastPlayer q) {
+        return q.posY >= column.bottom() && q.posY < column.top() && Math.floor(q.posX) == column.x() && Math.floor(q.posZ) == column.z();
+    }
+
+    private boolean caught(FastPlayer from, int tick) {
+        int best = CATCH_TICKS + 1;
+        int bestSneak = 0;
+        float bestYaw = 0f;
+        for (int side = 0; side < 8; side++) {
+            float yaw = side * CATCH_TURN;
+            for (int sneak : CATCH_SNEAKS) {
+                catcher.copyFrom(from);
+                for (int k = 0; k < best - 1; k++) {
+                    catcher.yaw = yaw;
+                    movement.world(worldAt(tick + k));
+                    movement.tick(catcher, k < sneak ? FastMovement.W | FastMovement.SNEAK : FastMovement.W);
+                    ticks++;
+                    if (goal.reached(catcher)) {
+                        best = k + 1;
+                        bestSneak = sneak;
+                        bestYaw = yaw;
+                        break;
+                    }
+                    if (!inColumn(catcher)) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (best > CATCH_TICKS) {
+            return false;
+        }
+        tailFrom = tick;
+        tailKeys = new int[best];
+        tailYaws = new float[best];
+        for (int k = 0; k < best; k++) {
+            tailKeys[k] = k < bestSneak ? FastMovement.W | FastMovement.SNEAK : FastMovement.W;
+            tailYaws[k] = bestYaw;
+        }
+        landedAt = tick + best;
+        return true;
     }
 
     private double offPatch(double x, double z) {
@@ -534,6 +851,8 @@ public final class ModelLander {
         double vz = at[from].motionZ;
         modelX[from] = px;
         modelZ[from] = pz;
+        modelVx[from] = vx;
+        modelVz[from] = vz;
         for (int i = from; i < to; i++) {
             double c = Math.cos(turn[i]);
             double s = Math.sin(turn[i]);
@@ -549,6 +868,8 @@ public final class ModelLander {
             vz = wallZ[i] ? 0.0 : uz * friction[i];
             modelX[i + 1] = px;
             modelZ[i + 1] = pz;
+            modelVx[i + 1] = vx;
+            modelVz[i + 1] = vz;
         }
     }
 
@@ -562,7 +883,8 @@ public final class ModelLander {
             double value = 0.0;
             for (int r = 0; r < rows; r++) {
                 int t = rowTick[r];
-                double p = rowOnX[r] ? modelX[t] : modelZ[t];
+                double lead = rowLead[r];
+                double p = rowOnX[r] ? modelX[t] + lead * modelVx[t] : modelZ[t] + lead * modelVz[t];
                 double over = rowSign[r] * p - rowBound[r];
                 if (over <= -ACTIVE) {
                     continue;
@@ -573,7 +895,7 @@ public final class ModelLander {
                 excess[active] = push;
                 double[] g = slope[active++];
                 Arrays.fill(g, from, to, 0.0);
-                double reach = 1.0;
+                double reach = 1.0 + (t > from ? lead * friction[t - 1] : 0.0);
                 boolean[] wall = rowOnX[r] ? wallX : wallZ;
                 boolean[] held = rowOnX[r] ? heldX : heldZ;
                 boolean[] stopped = rowOnX[r] ? stoppedX : stoppedZ;

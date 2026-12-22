@@ -29,6 +29,7 @@ public final class PlanSearch {
     public static final class Config {
         public long maxWork = 60_000_000L;
         public int threads = 1;
+        public long crewWork = Long.MAX_VALUE;
         public int maxTicks = 72;
         public int extraTicks = 24;
         public int mostPlans = 3000;
@@ -257,12 +258,12 @@ public final class PlanSearch {
         }
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < config.threads; i++) {
-            Thread t = new Thread(this::work, "pkc-route-plan-" + i);
+            Thread t = new Thread(() -> work(false), "pkc-route-plan-" + i);
             t.setDaemon(true);
             t.start();
             crew.add(t);
         }
-        work();
+        work(true);
         boolean interrupted = false;
         for (Thread t : crew) {
             while (t.isAlive()) {
@@ -299,8 +300,11 @@ public final class PlanSearch {
         notifyAll();
     }
 
-    private synchronized Task take() {
+    private synchronized Task take(boolean lead) {
         while (true) {
+            if (!lead && work.get() >= config.crewWork) {
+                return null;
+            }
             if (failure != null || stopped()) {
                 queue.clear();
                 notifyAll();
@@ -335,12 +339,12 @@ public final class PlanSearch {
         notifyAll();
     }
 
-    private void work() {
+    private void work(boolean lead) {
         final int[] current = {Integer.MAX_VALUE};
         Replay replay = new Replay();
         PlanSolver solver = new PlanSolver(scene, origin, new WindowRows.Target(target()), replay,
                 () -> current[0] >= limit || stopped());
-        for (Task task = take(); task != null; task = take()) {
+        for (Task task = take(lead); task != null; task = take(lead)) {
             current[0] = task.level.target;
             replay.start(task.level);
             solver.startAt(task.level.root.start, task.level.root.offset);
