@@ -146,6 +146,7 @@ final class PlanSolver {
         double[] relaxed = descent.relax(c.plan, headings, RELAX_ROUNDS);
         if (relaxed != null && descent.relaxedMiss < c.miss) {
             c.miss = descent.relaxedMiss;
+            c.pull = descent.quick == null ? null : descent.quick.pull();
             c.played = headings;
             c.start = descent.play(c.plan, relaxed) && rollout.length == c.ticks ? relaxed : headings;
         }
@@ -332,6 +333,20 @@ final class PlanSolver {
                 best = further ? played(c.ticks) : best;
                 step *= further ? 2.0 : 0.3;
             }
+        } finally {
+            rows.ahead = null;
+        }
+    }
+
+    boolean pull(PlanCandidate c, int[] keys, float[] yaws, Pushed pushed, double step) {
+        prepare(c);
+        double[] from = new double[WindowRollout.MAX_TICKS];
+        for (int t = 0; t < keys.length; t++) {
+            from[t] = yaws[t] - WindowRollout.turn(keys[t]);
+        }
+        Arrays.fill(from, keys.length, from.length, from[keys.length - 1]);
+        try {
+            return gains(c, from, pushed, step);
         } finally {
             rows.ahead = null;
         }

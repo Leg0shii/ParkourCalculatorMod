@@ -172,6 +172,17 @@ final class PlanRelax {
         }
     }
 
+    double[] pull() {
+        double x = 0.0;
+        double z = 0.0;
+        for (int t = 1; t <= n; t++) {
+            int k = SIDES * t;
+            x += weight[k + 1] - weight[k];
+            z += weight[k + 3] - weight[k + 2];
+        }
+        return new double[]{x, z};
+    }
+
     void hurry(boolean on) {
         stages = on ? SHORT : FINE;
     }
