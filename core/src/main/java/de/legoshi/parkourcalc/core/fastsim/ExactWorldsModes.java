@@ -21,9 +21,9 @@ final class ExactWorldsModes {
         FastWorld used(FastWorld world);
     }
 
-    static final int SHIFT = 3;
+    static final int SHIFT = 7;
     static final int GAIT = (1 << SHIFT) - 1;
-    private static final int LARGEST = 1 << 28;
+    private static final int LARGEST = 1 << 30 - SHIFT;
     private static final double ARM = 5.1;
     private static final double EYE_LOW = 1.5;
     private static final double EYE_HIGH = 1.63;
@@ -43,6 +43,7 @@ final class ExactWorldsModes {
     private int horizon;
     private int[] last;
     private double[][] zones;
+    private final Map<Integer, FastWorld[]> seen = new ConcurrentHashMap<Integer, FastWorld[]>();
     private final Map<Integer, double[]> ways = new ConcurrentHashMap<Integer, double[]>();
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
 
@@ -84,6 +85,21 @@ final class ExactWorldsModes {
             if (!known) out.add(world);
         }
         return out.toArray(new FastWorld[0]);
+    }
+
+    FastWorld[] every(int tick) {
+        return seen.computeIfAbsent(tick, t -> {
+            List<FastWorld> out = new ArrayList<FastWorld>();
+            int shapes = 1;
+            for (int i = 0; i < presses.length; i++) shapes *= 3;
+            for (int shape = 0; shape < shapes; shape++) {
+                FastWorld world = lines.computeIfAbsent(shape, this::build)[Math.min(t, plain.length - 1)];
+                boolean known = false;
+                for (FastWorld w : out) known |= w == world;
+                if (!known) out.add(world);
+            }
+            return out.toArray(new FastWorld[0]);
+        });
     }
 
     private FastWorld[] build(int shape) {

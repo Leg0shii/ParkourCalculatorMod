@@ -13,6 +13,7 @@ final class ProofRules {
     }
 
     Wanted wanted;
+    boolean branches = Boolean.getBoolean("pkc.proof.branches");
     boolean unsupported;
     ProofLiquids liquids;
     final ExactWater water;
@@ -113,6 +114,10 @@ final class ProofRules {
 
     FastWorld[] worldsAt(ProofNode node) {
         return modes == null ? new FastWorld[] {worldAt(node.tick)} : modes.worlds(node);
+    }
+
+    FastWorld[] worldsBefore(int tick) {
+        return modes == null ? new FastWorld[] {worldAt(Math.max(0, tick - 1))} : modes.every(Math.max(0, tick - 1));
     }
 
     FastWorld worldAt(int tick) {

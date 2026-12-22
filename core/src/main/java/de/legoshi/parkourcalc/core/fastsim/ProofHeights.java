@@ -22,6 +22,7 @@ final class ProofHeights {
     private boolean medium;
     private boolean ladder;
     private boolean liquid;
+    private boolean slime;
     private boolean web;
     private final double leap;
     private final ExactBlocksGame game;
@@ -48,6 +49,7 @@ final class ProofHeights {
                     if (kind.has(MEDIUM)) medium = true;
                     if (game.grips(kind)) ladder = true;
                     if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
+                    if (kind.has(BlockKind.SLIME)) slime = true;
                     if (kind.has(BlockKind.WEB)) web = true;
                     for (int i = 0; i < kind.boxCount; i++) {
                         boxes.add(ProofRuleLines.box(kind, i, x, y, z));
@@ -129,6 +131,76 @@ final class ProofHeights {
             least = cut;
         }
         out.add(part(from, high, least, Double.POSITIVE_INFINITY));
+        return out;
+    }
+
+    boolean ladder() {
+        return ladder;
+    }
+
+    boolean web() {
+        return web;
+    }
+
+    boolean liquid() {
+        return liquid;
+    }
+
+    double[] bends() {
+        TreeSet<Double> found = new TreeSet<Double>();
+        found.add(-game.speedCut);
+        found.add(game.speedCut);
+        if (ladder) found.add(-0.15D);
+        if (slime) found.add(-0.1D);
+        return sorted(found);
+    }
+
+    boolean slime() {
+        return slime;
+    }
+
+    double[] cuts(double low, double high, boolean ground, double speed) {
+        TreeSet<Double> found = new TreeSet<Double>();
+        levels(found, 0.0, low, high, ground);
+        levels(found, STEP, low, high, ground);
+        if (ground) {
+            levels(found, leap, low, high, true);
+            add(found, tops, -1.0, low, high);
+            add(found, bottoms, HEIGHT - 1.0, low, high);
+        }
+        if (ladder && speed < -0.15D) levels(found, -0.15D, low, high, ground);
+        if (web) {
+            levels(found, STEP * ExactBlocks.WEB_FALL, low, high, ground);
+            levels(found, leap * ExactBlocks.WEB_FALL, low, high, ground);
+            levels(found, -0.15D * ExactBlocks.WEB_FALL, low, high, ground);
+        }
+        return sorted(found);
+    }
+
+    double[] cuts(double low, double high) {
+        TreeSet<Double> found = new TreeSet<Double>();
+        levels(found, 0.0, low, high, false);
+        return sorted(found);
+    }
+
+    private void levels(TreeSet<Double> found, double move, double low, double high, boolean ground) {
+        add(found, tops, move, low, high);
+        add(found, bottoms, move + HEIGHT, low, high);
+        if (!ladder && !slime && !medium && !ground) return;
+        whole(found, move, low, high);
+        whole(found, move - BELOW, low, high);
+        if (liquid) whole(found, move + HEIGHT, low, high);
+        if (!medium) return;
+        for (double inset : FEET) {
+            whole(found, move + inset, low, high);
+            whole(found, move + HEIGHT - inset, low, high);
+        }
+    }
+
+    private static double[] sorted(TreeSet<Double> found) {
+        double[] out = new double[found.size()];
+        int n = 0;
+        for (double v : found) out[n++] = v;
         return out;
     }
 

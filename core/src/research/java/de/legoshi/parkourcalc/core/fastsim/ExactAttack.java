@@ -162,6 +162,7 @@ public final class ExactAttack {
         };
         ExactReport report = run.run((long) (each * 1e9));
         nodes.addAndGet(report.nodes);
+        report.unseen = "";
         if (count) count(report.stopped ? "stopped by time" : !report.certain() ? "unsupported" : report.open != null ? "open at " + (report.open.ticks() == last ? "the same length" : "fewer ticks") : "refused");
         if (!report.certain()) return null;
         String where = "tick " + lost[0] + " of " + last + " pass " + lost[1] + " of " + run.passes.size() + why[0];

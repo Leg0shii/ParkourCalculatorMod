@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +26,7 @@ final class ProofRuleStep {
     private static final double SINE = 1.00006;
     private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
     private static final double BOOST = 0.2F;
+    private static final int BRANCH = 4;
     private static final double AIR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
     private static final double WALK_AIR = 0.02F;
     private static final double SNEAK_BACK = 0.0501;
@@ -72,6 +74,17 @@ final class ProofRuleStep {
     private double turns;
     private double byV;
     private double keepV;
+    private int branch;
+
+    private static final class Branch {
+        final ProofSet set;
+        final int gait;
+
+        Branch(ProofSet set, int gait) {
+            this.set = set;
+            this.gait = gait;
+        }
+    }
 
     private static final class Part {
         final ProofSet set;
@@ -289,11 +302,13 @@ final class ProofRuleStep {
         ProofSet carried = medium.flows() ? set.push(ExactWater.FLOW * SINE) : set;
         double vy = node.vy + medium.flow[1];
         if (Math.abs(vy) < 0.005D) vy = 0.0D;
-        ProofSet slow = carried.stopSlow(0.005D);
         double sneakPush = ExactWater.THRUST * SNEAK_INPUT;
         own = vy != 0.0D;
-        go(slow, ExactWater.THRUST, sneakPush, vy, false);
-        go(slow, ExactWater.THRUST, sneakPush, vy + ExactWater.SWIM, false);
+        for (Branch part : stopped(carried)) {
+            branch = part.gait;
+            go(part.set, ExactWater.THRUST, sneakPush, vy, false);
+            go(part.set, ExactWater.THRUST, sneakPush, vy + ExactWater.SWIM, false);
+        }
     }
 
     private void dry(ProofSet set) {
@@ -308,17 +323,42 @@ final class ProofRuleStep {
         }
         friction = (double) keep;
         double vy = game.cut(node.vy);
-        ProofSet slow = set.stopSlow(game.speedCut);
         double push = node.ground ? walk : node.slow() ? WALK_AIR : AIR;
         double sneakPush = (node.ground ? stroll : push) * SNEAK_INPUT;
-        own = vy != 0.0D;
-        go(slow, push, sneakPush, vy, ladder);
-        if (node.ground) {
-            own = false;
-            double straight = BOOST + 0.98 * push;
-            double side = Math.sqrt(BOOST * BOOST + push * push + 2 * BOOST * push * Math.sqrt(0.5));
-            go(slow, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
+        for (Branch part : stopped(set)) {
+            branch = part.gait;
+            own = vy != 0.0D;
+            go(part.set, push, sneakPush, vy, ladder);
+            if (node.ground) {
+                own = false;
+                double straight = BOOST + 0.98 * push;
+                double side = Math.sqrt(BOOST * BOOST + push * push + 2 * BOOST * push * Math.sqrt(0.5));
+                go(part.set, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
+            }
         }
+    }
+
+    private List<Branch> stopped(ProofSet set) {
+        if (!rules.branches || set instanceof ProofBox) return Collections.singletonList(new Branch(set.stopSlow(game.speedCut), 0));
+        List<Branch> parts = Collections.singletonList(new Branch(set, 0));
+        for (int axis = 0; axis < 2; axis++) {
+            List<Branch> next = new ArrayList<Branch>();
+            for (Branch part : parts) {
+                double low = -part.set.support(0, 0, axis == 0 ? -1 : 0, axis == 0 ? 0 : -1);
+                double high = part.set.support(0, 0, axis == 0 ? 1 : 0, axis == 0 ? 0 : 1);
+                for (int side = -1; side <= 1; side++) {
+                    double least = side > 0 ? game.speedCut : side < 0 ? Double.NEGATIVE_INFINITY : -game.speedCut;
+                    double most = side < 0 ? -game.speedCut : side > 0 ? Double.POSITIVE_INFINITY : game.speedCut;
+                    if (high < least || low > most) continue;
+                    ProofSet own = part.set.cutSpeed(axis, least, most);
+                    if (own != null) next.add(new Branch(own, part.gait + BRANCH * (side + 1) * (axis == 0 ? 1 : 3)));
+                }
+            }
+            parts = next;
+        }
+        List<Branch> out = new ArrayList<Branch>();
+        for (Branch part : parts) out.add(new Branch(part.set.stopSlow(game.speedCut), part.gait));
+        return out;
     }
 
     private int cell(int axis) {
@@ -683,7 +723,7 @@ final class ProofRuleStep {
         if (hop != null) next = hop.cut(next);
         if (next == null) return;
         if (node.set.isPaired() && !next.isPaired()) next = next.paired();
-        int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower && !ground ? ProofNode.SLOW : 0);
+        int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower && !ground ? ProofNode.SLOW : 0) | branch;
         int bodies = game.lowSneak ? bodies(x, z, low) : TALL;
         ProofTiles.Partition partition = rules.tiles.of(low, after, ground);
         double[] spanX = span(0, x, next);
@@ -693,8 +733,9 @@ final class ProofRuleStep {
             if (game.lowSneak && beyond(x, z, t, low)) continue;
             ProofSet part = next;
             if (tiles.size() > 1) {
-                if (x.free()) part = part.cutPlace(0, t.x0 - SLACK, t.x1 + SLACK);
-                if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
+                if (x.free() && z.free()) part = part.cutPlaces(t.x0 - SLACK, t.x1 + SLACK, t.z0 - SLACK, t.z1 + SLACK);
+                else if (x.free()) part = part.cutPlace(0, t.x0 - SLACK, t.x1 + SLACK);
+                else if (z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
                 if (part == null) continue;
             }
             for (int body = TALL; body <= SHORT; body++) {
