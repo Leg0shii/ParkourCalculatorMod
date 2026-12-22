@@ -157,9 +157,13 @@ final class ExactChainSolver {
     }
 
     void between(int what, int tick, int axis, double low, double high) {
+        between(what, tick, axis, low, high, 1.0, 1.0);
+    }
+
+    void between(int what, int tick, int axis, double low, double high, double looseLow, double looseHigh) {
         int index = 2 * tick + axis;
-        row(what, index, 1.0, high, 1.0);
-        row(what, index, -1.0, -low, 1.0);
+        row(what, index, 1.0, high, looseHigh);
+        row(what, index, -1.0, -low, looseLow);
     }
 
     void drift(int tick, int axis, double low, double high) {
