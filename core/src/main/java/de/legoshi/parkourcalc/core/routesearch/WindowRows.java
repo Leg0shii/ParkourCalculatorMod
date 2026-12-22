@@ -32,6 +32,7 @@ final class WindowRows {
     private static final double GATE_SPEED = 0.00525;
     static final double REST_SPEED = 0.0049;
     private static final boolean LOST_JUMPS = !"false".equals(System.getProperty("pkc.plan.lostJumps"));
+    private static final boolean KNOCKS = !"false".equals(System.getProperty("pkc.route.knocks"));
     private static final double STEP = 0.6;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
@@ -314,7 +315,8 @@ final class WindowRows {
             add(t, 1, 0, UNREACHABLE);
             return;
         }
-        if (lost && obstacleCount == 0) {
+        boolean knocked = !end && knocked(plan, t);
+        if ((lost || knocked) && obstacleCount == 0) {
             gatherObstacles(p, t, false);
             if (rollout.realWalls) {
                 keepAbove();
@@ -432,6 +434,10 @@ final class WindowRows {
         return rollout.hops[t] != null && rollout.hops[t].roof != null;
     }
 
+    private boolean knocked(WindowPlan plan, int t) {
+        return KNOCKS && rollout.realWalls && rollout.bumpsUnder[t] >= 0 && plan.contact(rollout.bumpsUnder[t]).ceiling == null;
+    }
+
     private void keepAbove() {
         own();
         own();
@@ -456,6 +462,9 @@ final class WindowRows {
             }
             if (losesJump(t - 1)) {
                 high = Math.max(high, rollout.states[t - 1].posY + Movement189.jumpMotion(rollout.states[t - 1].jumpBoost));
+            }
+            if (KNOCKS && rollout.realWalls && rollout.bumpsUnder[t] >= 0) {
+                high = Math.max(high, p.posY + (p.onGround ? Movement189.jumpMotion(p.jumpBoost) : p.motionY));
             }
         }
         high += WindowScene.BODY - 1.0e-6;

@@ -144,6 +144,10 @@ final class PlanOrderTree implements PlanReach.Landings {
         this.reach = new PlanReach(map, this, true);
     }
 
+    PlanEarlier.Late late() {
+        return alive.late;
+    }
+
     long work() {
         return reach.work();
     }
@@ -290,7 +294,7 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return alive.aim.ladders() && climbs.arrives(climb, alive.remaining, target);
+        return alive.expects(climb);
     }
 
     @Override

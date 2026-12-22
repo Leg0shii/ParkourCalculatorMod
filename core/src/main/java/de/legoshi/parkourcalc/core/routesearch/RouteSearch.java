@@ -73,6 +73,7 @@ public final class RouteSearch {
 
     private final Simulator sim;
     private final RouteGoal goal;
+    private final AABB region;
     private final RouteSearchConfig config;
     private final List<RouteAction> actions;
     private final List<Set<Key>> randomCombos;
@@ -136,6 +137,7 @@ public final class RouteSearch {
                        RouteGoal goal, RouteSearchConfig config, Patches patches) {
         this.sim = sim;
         this.goal = goal;
+        this.region = goal.region();
         this.config = config;
         this.actions = config.actions();
         this.holds = config.holdActions();
@@ -1369,17 +1371,8 @@ public final class RouteSearch {
                     counts[part] = count;
                 }
             });
-        final int[] bucketStart = new int[parts + 1];
-        int run = 0;
-        for (int b = 0; b < parts; b++) {
-            bucketStart[b] = run;
-            for (int c = 0; c < parts; c++) {
-                int n = counts[c][b];
-                counts[c][b] = run;
-                run += n;
-            }
-        }
-        bucketStart[parts] = run;
+        final int[] bucketStart = bucketStarts(counts);
+        int run = bucketStart[parts];
         final int[] byBucket = new int[run];
         eachPart(parts, total, new Part() {
                 @Override
@@ -1458,33 +1451,63 @@ public final class RouteSearch {
                 }
             });
         lap(5);
-        int groups = 0;
-        for (int b = 0; b < parts; b++) groups += bucketGroups[b];
-        int[] starts = new int[groups + 1];
-        int[] headOf = new int[groups];
-        double[] headScore = new double[groups];
-        long[] headSeq = new long[groups];
-        int[] order = new int[groups];
-        int g = 0;
+        return gather(score, seq, members, bucketStarts, bucketHeads, bucketGroups);
+    }
+
+    private static int[] bucketStarts(int[][] counts) {
+        int parts = counts.length;
+        int[] bucketStart = new int[parts + 1];
+        int run = 0;
         for (int b = 0; b < parts; b++) {
-            for (int j = 0; j < bucketGroups[b]; j++, g++) {
-                int h = bucketHeads[b][j];
-                starts[g] = bucketStarts[b][j];
-                headOf[g] = h;
-                headScore[g] = score[h];
-                headSeq[g] = seq[h];
-                order[g] = g;
+            bucketStart[b] = run;
+            for (int c = 0; c < parts; c++) {
+                int n = counts[c][b];
+                counts[c][b] = run;
+                run += n;
             }
         }
-        starts[groups] = run;
-        sortByScore(order, 0, groups, headScore, headSeq);
+        bucketStart[parts] = run;
+        return bucketStart;
+    }
+
+    private static Grouped gather(double[] score, long[] seq, int[] members, int[][] bucketStarts, int[][] bucketHeads,
+                                  int[] bucketGroups) {
+        int groups = 0;
+        for (int count : bucketGroups) {
+            groups += count;
+        }
         Grouped out = new Grouped();
         out.members = members;
-        out.starts = starts;
-        out.order = order;
-        out.heads = headOf;
+        out.starts = new int[groups + 1];
+        out.order = new int[groups];
+        out.heads = new int[groups];
         out.groups = groups;
+        double[] headScore = new double[groups];
+        long[] headSeq = new long[groups];
+        int g = 0;
+        for (int b = 0; b < bucketGroups.length; b++) {
+            int n = bucketGroups[b];
+            if (n > 0) {
+                headsOf(out, g, n, bucketStarts[b], bucketHeads[b], score, seq, headScore, headSeq);
+            }
+            g += n;
+        }
+        out.starts[groups] = members.length;
+        sortByScore(out.order, 0, groups, headScore, headSeq);
         return out;
+    }
+
+    private static void headsOf(Grouped out, int first, int count, int[] starts, int[] heads, double[] score, long[] seq,
+                                double[] headScore, long[] headSeq) {
+        for (int j = 0; j < count; j++) {
+            int g = first + j;
+            int h = heads[j];
+            out.starts[g] = starts[j];
+            out.heads[g] = h;
+            headScore[g] = score[h];
+            headSeq[g] = seq[h];
+            out.order[g] = g;
+        }
     }
 
     private void pickUnsorted(final double[] score, final long[] seq, final long[] spread, byte[] medium, final long[] refs,
@@ -1717,37 +1740,52 @@ public final class RouteSearch {
         int lo = from;
         int hi = to;
         while (hi - lo > 16) {
-            int pivot = a[(lo + hi) >>> 1];
-            int i = lo;
-            int j = hi - 1;
-            while (i <= j) {
-                while (ahead(score, seq, a[i], pivot)) i++;
-                while (ahead(score, seq, pivot, a[j])) j--;
-                if (i <= j) {
-                    int t = a[i];
-                    a[i] = a[j];
-                    a[j] = t;
-                    i++;
-                    j--;
-                }
-            }
-            if (j + 1 - lo < hi - i) {
-                sortByScore(a, lo, j + 1, score, seq);
+            long cut = partition(a, lo, hi, score, seq);
+            int i = (int) (cut >>> 32);
+            int end = (int) cut;
+            if (end - lo < hi - i) {
+                sortByScore(a, lo, end, score, seq);
                 lo = i;
             } else {
                 sortByScore(a, i, hi, score, seq);
-                hi = j + 1;
+                hi = end;
             }
         }
         for (int k = lo + 1; k < hi; k++) {
-            int v = a[k];
-            int m = k - 1;
-            while (m >= lo && ahead(score, seq, v, a[m])) {
-                a[m + 1] = a[m];
-                m--;
-            }
-            a[m + 1] = v;
+            insert(a, lo, k, score, seq);
         }
+    }
+
+    private static long partition(int[] a, int lo, int hi, double[] score, long[] seq) {
+        int pivot = a[(lo + hi) >>> 1];
+        int i = lo;
+        int j = hi - 1;
+        while (i <= j) {
+            while (ahead(score, seq, a[i], pivot)) {
+                i++;
+            }
+            while (ahead(score, seq, pivot, a[j])) {
+                j--;
+            }
+            if (i <= j) {
+                int t = a[i];
+                a[i] = a[j];
+                a[j] = t;
+                i++;
+                j--;
+            }
+        }
+        return (long) i << 32 | j + 1;
+    }
+
+    private static void insert(int[] a, int lo, int k, double[] score, long[] seq) {
+        int v = a[k];
+        int m = k - 1;
+        while (m >= lo && ahead(score, seq, v, a[m])) {
+            a[m + 1] = a[m];
+            m--;
+        }
+        a[m + 1] = v;
     }
 
     private static final int PICK_PARTS = 64;
@@ -2243,12 +2281,14 @@ public final class RouteSearch {
         private List<BlockPatch> patchesAt(int row) {
             int at = row - startRow;
             if (at < 0) return patches.at(row);
+            List<BlockPatch> known = at < patchRows.length ? patchRows[at] : null;
+            return known != null ? known : loadPatches(row, at);
+        }
+
+        private List<BlockPatch> loadPatches(int row, int at) {
             if (at >= patchRows.length) patchRows = Arrays.copyOf(patchRows, Math.max(at + 1, patchRows.length * 2));
-            List<BlockPatch> known = patchRows[at];
-            if (known == null) {
-                known = patches.at(row);
-                patchRows[at] = known;
-            }
+            List<BlockPatch> known = patches.at(row);
+            patchRows[at] = known;
             return known;
         }
 
@@ -2499,7 +2539,7 @@ public final class RouteSearch {
             if (!config.goalFunnel || fast == null) return;
             RouteProbe p = n.probe;
             if (p.onGround || p.medium != Medium.NONE) return;
-            AABB box = goal.region();
+            AABB box = region;
             double gy = box.min.y;
             if (Double.isInfinite(gy) || Double.isInfinite(box.min.x) || Double.isInfinite(box.max.x)
                     || Double.isInfinite(box.min.z) || Double.isInfinite(box.max.z)) return;
@@ -2592,7 +2632,7 @@ public final class RouteSearch {
             yaws[0] = (float) wrapDegrees(first - p.yaw);
             sim.restoreCheckpoint(cp);
             funnelRolls.increment();
-            double floor = goal.region().min.y - 1.5;
+            double floor = region.min.y - 1.5;
             int done = 0;
             boolean hit = false;
             for (int t = 0; t < m + 2 && depth + t < config.maxTicks; t++) {
@@ -2623,30 +2663,22 @@ public final class RouteSearch {
                 FastPlayer from = ((FastSimulator.State) cp).player;
                 armed = from.onGround && from.jumpTicks <= 1;
             }
-            for (int i = 0; i < actions.size(); i++) {
+            for (int i = 0; i < singleMasks.length; i++) {
                 RouteAction a = actions.get(i);
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
                 boolean plain = !a.facesGoal() && a.turn() == 0f;
                 if (coarse && !plain) continue;
                 if (wanted != 0L && (plain || singleStill[i] >= 0 || !refines(i, wanted, delta))) continue;
-                if (prune) {
-                    int same = singleStill[i];
-                    if (same < 0 && singleTwin[i] >= 0 && singleIdle[singleTwin[i]]
-                            && (wanted == 0L || refines(singleTwin[i], wanted, delta))) same = singleTwin[i];
-                    if (same >= 0) {
-                        if (CHECK_TWINS) {
-                            sim.restoreCheckpoint(cp);
-                            step(a.keys(), singleMasks[i], delta, row);
-                            TWIN_CHECKS.incrementAndGet();
-                            if (!sameChild(singleSeen[same], fast.player(), singleStill[i] < 0)) TWIN_MISMATCHES.incrementAndGet();
-                        }
-                        out.count += singleCounted[same];
-                        singleCounted[i] = singleCounted[same];
-                        singleIdle[i] = singleIdle[same];
-                        if (CHECK_TWINS) singleSeen[i] = singleSeen[same];
-                        continue;
+                int same = prune ? singleSame(i, delta) : -1;
+                if (same >= 0) {
+                    if (CHECK_TWINS) {
+                        checkSingle(cp, a, i, same, delta, row);
                     }
+                    out.count += singleCounted[same];
+                    singleCounted[i] = singleCounted[same];
+                    singleIdle[i] = singleIdle[same];
+                    continue;
                 }
                 int before = out.count;
                 sim.restoreCheckpoint(cp);
@@ -2655,35 +2687,41 @@ public final class RouteSearch {
                     singleIdle[i] = !armed && (fast.player().medium & WET) == 0;
                     if (CHECK_TWINS) singleSeen[i] = fast.player().copy();
                 }
-                double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
-                if (lean && !fast.player().onGround) {
-                    offerAirborne(a, delta, turnCost);
-                } else if (lean && !mayReach(fast.player())) {
-                    offerCurrent(a, delta, turnCost, 1);
-                } else {
-                    RouteProbe p = RouteProbe.read(sim);
-                    offer(n, a, delta, null, turnCost, p, 1, 0);
-                }
+                offerSingle(n, a, delta, n.turnCost + Math.abs(delta) * config.turnCostPerDegree);
                 singleCounted[i] = out.count - before;
             }
         }
 
-        private void offerAirborne(RouteAction action, float delta, double turnCost) {
-            FastPlayer q = fast.player();
-            if (q.posY < floorY) return;
-            int flags = (q.sprinting ? 2 : 0) | (q.sneaking ? 4 : 0) | (fast.getCurrentTickMedium().ordinal() << 3);
-            cellAt(q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, flags);
-            if (visited.contains(kx, ky, kz, kvx, kvy, kvz, kflags, khash)) return;
-            if (!cheapest(1, turnCost)) {
-                out.skip();
-                return;
+        private int singleSame(int i, float delta) {
+            int same = singleStill[i];
+            int twin = singleTwin[i];
+            if (same < 0 && twin >= 0 && singleIdle[twin] && (wanted == 0L || refines(twin, wanted, delta))) {
+                return twin;
             }
-            keepCurrent(action, delta, turnCost, 1);
+            return same;
+        }
+
+        private void checkSingle(Checkpoint cp, RouteAction a, int i, int same, float delta, int row) {
+            sim.restoreCheckpoint(cp);
+            step(a.keys(), singleMasks[i], delta, row);
+            TWIN_CHECKS.incrementAndGet();
+            if (!sameChild(singleSeen[same], fast.player(), singleStill[i] < 0)) {
+                TWIN_MISMATCHES.incrementAndGet();
+            }
+            singleSeen[i] = singleSeen[same];
+        }
+
+        private void offerSingle(Node n, RouteAction a, float delta, double turnCost) {
+            if (lean && !mayReach(fast.player())) {
+                offerCurrent(a, delta, turnCost, 1);
+            } else {
+                offer(n, a, delta, null, turnCost, RouteProbe.read(sim), 1, 0);
+            }
         }
 
         private boolean mayReach(FastPlayer q) {
             if (!q.onGround) return false;
-            AABB box = goal.region();
+            AABB box = region;
             return q.posX >= box.min.x - REACH_SLACK && q.posX <= box.max.x + REACH_SLACK
                     && q.posZ >= box.min.z - REACH_SLACK && q.posZ <= box.max.z + REACH_SLACK;
         }
@@ -2698,15 +2736,10 @@ public final class RouteSearch {
                 out.skip();
                 return;
             }
-            keepCurrent(action, delta, turnCost, hold);
-        }
-
-        private void keepCurrent(RouteAction action, float delta, double turnCost, int hold) {
             if (!bare || hold > lazyHold) {
                 keep(action, delta, null, turnCost, RouteProbe.read(sim), hold, 0);
                 return;
             }
-            FastPlayer q = fast.player();
             Medium medium = fast.getCurrentTickMedium();
             double score = estimate(q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, q.onGround, medium, null) + turnCost;
             if (score == Double.POSITIVE_INFINITY) {
@@ -2720,87 +2753,114 @@ public final class RouteSearch {
                     phased ? (int) phaseKey(q.posY, q.motionY, medium.ordinal(), q.onGround) : 0);
         }
 
+        private RouteProbe heldProbe;
+        private int heldGoal;
+        private boolean heldDead;
+        private boolean heldIdle;
+        private int heldRan;
+
         private void holds(Node n, Checkpoint cp) {
             if (!risingHolds) {
                 holdsEach(n, cp);
                 return;
             }
-            int[] counts = config.holdTicks;
-            for (int i = 0; i < holds.size(); i++) {
+            for (int i = 0; i < holdMasks.length; i++) {
                 RouteAction a = holds.get(i);
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
-                double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
-                if (prune) {
-                    int same = holdStill[i];
-                    if (same < 0 && holdTwin[i] >= 0 && holdIdle[holdTwin[i]]) same = holdTwin[i];
-                    if (same >= 0) {
-                        if (CHECK_TWINS) {
-                            sim.restoreCheckpoint(cp);
-                            for (int t = 0; t < holdRan[same]; t++) {
-                                step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
-                                TWIN_CHECKS.incrementAndGet();
-                                if (!sameChild(holdSeen[same][t], fast.player(), holdStill[i] < 0)) TWIN_MISMATCHES.incrementAndGet();
-                            }
-                            holdSeen[i] = holdSeen[same];
-                        }
-                        out.count += holdCounted[same];
-                        holdCounted[i] = holdCounted[same];
-                        holdIdle[i] = holdIdle[same];
-                        holdRan[i] = holdRan[same];
-                        continue;
+                int same = prune ? holdStill[i] : -1;
+                if (prune && same < 0 && holdTwin[i] >= 0 && holdIdle[holdTwin[i]]) {
+                    same = holdTwin[i];
+                }
+                if (same >= 0) {
+                    if (CHECK_TWINS) {
+                        checkHold(cp, a, i, same, delta);
                     }
+                    out.count += holdCounted[same];
+                    holdCounted[i] = holdCounted[same];
+                    holdIdle[i] = holdIdle[same];
+                    holdRan[i] = holdRan[same];
+                    continue;
                 }
                 int before = out.count;
-                boolean idle = true;
-                int ran = 0;
                 if (CHECK_TWINS) holdSeen[i] = new FastPlayer[maxHold + 1];
                 sim.restoreCheckpoint(cp);
-                RouteProbe p = null;
-                int done = 0;
-                int goalAt = 0;
-                boolean dead = false;
-                for (int count : counts) {
-                    if (depth + count > config.maxTicks) continue;
-                    if (dead) {
-                        if (goalAt > 0) out.goal(Proposal.goal(a, delta, null, turnCost, p, goalAt, 0));
-                        continue;
+                hold(n, a, i, delta, n.turnCost + Math.abs(delta) * config.turnCostPerDegree);
+                holdCounted[i] = out.count - before;
+                holdIdle[i] = heldIdle;
+                holdRan[i] = heldRan;
+            }
+            heldProbe = null;
+        }
+
+        private void checkHold(Checkpoint cp, RouteAction a, int i, int same, float delta) {
+            sim.restoreCheckpoint(cp);
+            for (int t = 0; t < holdRan[same]; t++) {
+                step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
+                TWIN_CHECKS.incrementAndGet();
+                if (!sameChild(holdSeen[same][t], fast.player(), holdStill[i] < 0)) {
+                    TWIN_MISMATCHES.incrementAndGet();
+                }
+            }
+            holdSeen[i] = holdSeen[same];
+        }
+
+        private void hold(Node n, RouteAction a, int i, float delta, double turnCost) {
+            heldProbe = null;
+            heldGoal = 0;
+            heldDead = false;
+            heldIdle = true;
+            heldRan = 0;
+            int done = 0;
+            for (int count : config.holdTicks) {
+                if (depth + count > config.maxTicks) {
+                    continue;
+                }
+                if (heldDead) {
+                    if (heldGoal > 0) {
+                        out.goal(Proposal.goal(a, delta, null, turnCost, heldProbe, heldGoal, 0));
                     }
-                    for (int t = done; t < count; t++) {
-                        boolean grounded = prune && fast.player().onGround;
-                        step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
-                        if (prune && (grounded || (fast.player().medium & WET) != 0)) idle = false;
-                        if (CHECK_TWINS && prune) holdSeen[i][ran] = fast.player().copy();
-                        ran++;
-                        if (lean && !mayReach(fast.player())) {
-                            p = null;
-                            if (fast.player().posY < floorY) {
-                                dead = true;
-                                break;
-                            }
-                            continue;
-                        }
-                        p = RouteProbe.read(sim);
-                        if (goal.reached(p)) {
-                            goalAt = t + 1;
-                            out.goal(Proposal.goal(a, delta, null, turnCost, p, goalAt, 0));
-                            dead = true;
-                            break;
-                        }
-                        if (p.position.y < floorY) {
-                            dead = true;
-                            break;
-                        }
+                    continue;
+                }
+                for (int t = done; t < count && !heldDead; t++) {
+                    boolean grounded = prune && fast.player().onGround;
+                    step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
+                    if (prune && (grounded || (fast.player().medium & WET) != 0)) {
+                        heldIdle = false;
                     }
-                    done = count;
-                    if (!dead && p == null) {
-                        offerCurrent(a, delta, turnCost, count);
-                    } else if (!dead) {
-                        offer(n, a, delta, null, turnCost, p, count, 0);
+                    if (CHECK_TWINS && prune) {
+                        holdSeen[i][heldRan] = fast.player().copy();
+                    }
+                    heldRan++;
+                    if (!lean || mayReach(fast.player())) {
+                        probeHold(a, delta, turnCost, t);
+                    } else {
+                        heldProbe = null;
+                        if (fast.player().posY < floorY) {
+                            heldDead = true;
+                        }
                     }
                 }
-                holdCounted[i] = out.count - before;
-                holdIdle[i] = idle;
-                holdRan[i] = ran;
+                done = count;
+                if (heldDead) {
+                    continue;
+                }
+                if (heldProbe == null) {
+                    offerCurrent(a, delta, turnCost, count);
+                } else {
+                    place(a, delta, null, turnCost, heldProbe, count, 0);
+                }
+            }
+        }
+
+        private void probeHold(RouteAction a, float delta, double turnCost, int t) {
+            RouteProbe p = RouteProbe.read(sim);
+            heldProbe = p;
+            if (goal.reached(p)) {
+                heldGoal = t + 1;
+                out.goal(Proposal.goal(a, delta, null, turnCost, p, heldGoal, 0));
+                heldDead = true;
+            } else if (p.position.y < floorY) {
+                heldDead = true;
             }
         }
 
@@ -2950,36 +3010,50 @@ public final class RouteSearch {
             }
         }
 
+        private int crept;
+
         private void creepAndClimb(Node n, Checkpoint cp, Set<Key> creep, float delta) {
-            RouteAction action = new RouteAction(creep, delta);
-            double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
             sim.restoreCheckpoint(cp);
-            RouteProbe p = null;
+            RouteProbe p = creepToWall(creep, mask(creep), delta);
+            if (p == null) {
+                return;
+            }
+            climbFrom(n, new RouteAction(creep, delta), delta, n.turnCost + Math.abs(delta) * config.turnCostPerDegree, p, crept);
+        }
+
+        private RouteProbe creepToWall(Set<Key> creep, int keyMask, float delta) {
             int count = 0;
-            boolean contact = false;
             while (count < config.ladderApproachTicks && depth + count < config.maxTicks) {
-                step(creep, count == 0 ? delta : 0f, startRow + depth + count);
+                step(creep, keyMask, count == 0 ? delta : 0f, startRow + depth + count);
                 count++;
                 if (fast != null && !fast.player().collidedHorizontally) {
-                    if (fast.getCurrentTickMedium() != Medium.LADDER) break;
+                    if (fast.getCurrentTickMedium() != Medium.LADDER) {
+                        return null;
+                    }
                     continue;
                 }
-                p = RouteProbe.read(sim);
-                if (p.medium != Medium.LADDER) break;
+                RouteProbe p = RouteProbe.read(sim);
+                if (p.medium != Medium.LADDER) {
+                    return null;
+                }
                 if (p.wallCollision) {
-                    contact = true;
-                    break;
+                    crept = count;
+                    return p;
                 }
             }
-            if (!contact) return;
+            return null;
+        }
+
+        private void climbFrom(Node n, RouteAction action, float delta, double turnCost, RouteProbe p, int count) {
             Checkpoint atWall = sim.saveCheckpoint();
             Set<Key> climb = RouteAction.combo(Key.W);
+            int climbMask = mask(climb);
             for (int extra : config.ladderClimbTicks) {
                 if (depth + count + extra > config.maxTicks) continue;
                 sim.restoreCheckpoint(atWall);
                 RouteProbe q = p;
                 for (int t = 0; t < extra; t++) {
-                    step(climb, 0f, startRow + depth + count + t);
+                    step(climb, climbMask, 0f, startRow + depth + count + t);
                     if (t == extra - 1) q = RouteProbe.read(sim);
                 }
                 if (goal.reached(q)) {
@@ -3023,54 +3097,77 @@ public final class RouteSearch {
         }
 
         private void step(Set<Key> keys, int keyMask, float yawDelta, int row) {
+            if (fast == null) {
+                stepPlain(keys, yawDelta, row);
+                return;
+            }
             List<BlockPatch> rowPatches = patchesAt(row);
-            if (rowPatches != patched || !SAME_PATCHES || fast == null) {
+            if (rowPatches != patched || !SAME_PATCHES) {
                 sim.setBlockPatches(rowPatches);
                 patched = rowPatches;
             }
-            if (fast != null) {
-                fast.applyKeys(keyMask, yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
-                        scratch.getSlownessAmplifier());
-            } else {
-                for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
-                scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
-                sim.applyInput(scratch);
-            }
+            fast.applyKeys(keyMask, yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
+                    scratch.getSlownessAmplifier());
             if (config.nearMisses <= 0 || expanding == null) {
-                sim.tick();
+                fast.tick();
                 ticks++;
                 return;
             }
             int done = Math.max(0, row - startRow - depth);
             if (trailCount > done) trailCount = done;
             if (trailCount == trailKeys.length) {
-                trailKeys = Arrays.copyOf(trailKeys, trailCount * 2);
-                trailYaws = Arrays.copyOf(trailYaws, trailCount * 2);
+                growTrail();
             }
             trailKeys[trailCount] = keys;
             trailYaws[trailCount++] = yawDelta;
-            AABB box = goal.region();
-            if (fast != null) {
-                FastPlayer q = fast.player();
-                double x0 = q.posX;
-                double y0 = q.posY;
-                double z0 = q.posZ;
+            FastPlayer q = fast.player();
+            double x0 = q.posX;
+            double y0 = q.posY;
+            double z0 = q.posZ;
+            fast.tick();
+            ticks++;
+            if (y0 >= region.min.y && q.posY < region.min.y + 1.0e-7 && q.motionY <= 0.0) {
+                nearMiss(region, x0, y0, z0, q.posX, q.posY, q.posZ, row);
+            }
+        }
+
+        private void growTrail() {
+            trailKeys = Arrays.copyOf(trailKeys, trailCount * 2);
+            trailYaws = Arrays.copyOf(trailYaws, trailCount * 2);
+        }
+
+        private void stepPlain(Set<Key> keys, float yawDelta, int row) {
+            List<BlockPatch> rowPatches = patchesAt(row);
+            sim.setBlockPatches(rowPatches);
+            patched = rowPatches;
+            for (Key k : Key.ALL) {
+                scratch.setKeyActive(k, keys.contains(k));
+            }
+            scratch.setYaw(yawDelta == 0f ? null : Float.valueOf(yawDelta));
+            sim.applyInput(scratch);
+            if (config.nearMisses <= 0 || expanding == null) {
                 sim.tick();
                 ticks++;
-                if (y0 >= box.min.y && q.posY < box.min.y + 1.0e-7 && q.motionY <= 0.0) {
-                    nearMiss(box, x0, y0, z0, q.posX, q.posY, q.posZ, row);
-                }
                 return;
             }
+            int done = Math.max(0, row - startRow - depth);
+            if (trailCount > done) {
+                trailCount = done;
+            }
+            if (trailCount == trailKeys.length) {
+                growTrail();
+            }
+            trailKeys[trailCount] = keys;
+            trailYaws[trailCount++] = yawDelta;
             Vec3dCore from = sim.getCurrentPosition();
             sim.tick();
             ticks++;
-            if (from.y < box.min.y) {
+            if (from.y < region.min.y) {
                 return;
             }
             Vec3dCore to = sim.getCurrentPosition();
-            if (to.y < box.min.y + 1.0e-7 && sim.getCurrentVelocity().y <= 0.0) {
-                nearMiss(box, from.x, from.y, from.z, to.x, to.y, to.z, row);
+            if (to.y < region.min.y + 1.0e-7 && sim.getCurrentVelocity().y <= 0.0) {
+                nearMiss(region, from.x, from.y, from.z, to.x, to.y, to.z, row);
             }
         }
 
@@ -3124,6 +3221,11 @@ public final class RouteSearch {
                 return;
             }
             if (p.position.y < floorY) return;
+            place(action, delta, yaws, turnCost, p, hold, climbAfter);
+        }
+
+        private void place(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p, int hold,
+                           int climbAfter) {
             cellAt(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.y, p.velocity.z,
                     (p.onGround ? 1 : 0) | (p.sprinting ? 2 : 0) | (p.sneaking ? 4 : 0) | (p.medium.ordinal() << 3));
             if (visited.contains(kx, ky, kz, kvx, kvy, kvz, kflags, khash)) return;
@@ -3218,7 +3320,7 @@ public final class RouteSearch {
     }
 
     private float faceGoalDelta(RouteProbe p) {
-        AABB r = goal.region();
+        AABB r = region;
         double dx = clamp(p.position.x, r.min.x, r.max.x) - p.position.x;
         double dz = clamp(p.position.z, r.min.z, r.max.z) - p.position.z;
         double[] waypoint = config.field != null && config.useField ? config.field.waypoint(p) : null;
@@ -3261,7 +3363,7 @@ public final class RouteSearch {
             long l0 = System.nanoTime();
             double land = field.landing(px, py, pz, vx, vy, vz,
                     config.landingThrust, config.landingTicks, config.landingTickCost, config.landingSteerCost,
-                    config.landingExtraLayers, config.landingGoalArea ? goal.region() : null);
+                    config.landingExtraLayers, config.landingGoalArea ? region : null);
             landingNanos.add(System.nanoTime() - l0);
             landingCalls.increment();
             if (Double.isInfinite(land)) {
@@ -3319,7 +3421,7 @@ public final class RouteSearch {
             double dz = w == null ? 0.0 : w[1] - p.position.z;
             double len = Math.sqrt(dx * dx + dz * dz);
             if (len < 1.0e-6) {
-                AABB r = goal.region();
+                AABB r = region;
                 dx = (r.min.x + r.max.x) * 0.5 - p.position.x;
                 dz = (r.min.z + r.max.z) * 0.5 - p.position.z;
                 len = Math.sqrt(dx * dx + dz * dz);
@@ -3333,7 +3435,7 @@ public final class RouteSearch {
         }
         return field.takeoff(p.position.x, p.position.y, p.position.z, ux, uz, hx, hz, config.takeoffTicks, config.takeoffSlack,
                 config.landingThrust, config.landingTicks, config.landingTickCost, config.takeoffSteerCost,
-                config.landingExtraLayers, config.landingGoalArea ? goal.region() : null);
+                config.landingExtraLayers, config.landingGoalArea ? region : null);
     }
 
     private void auditLanding(RouteProbe from, RouteProbe to) {
@@ -3355,7 +3457,7 @@ public final class RouteSearch {
     }
 
     private double lowerBound(double px, double py, double pz) {
-        AABB r = goal.region();
+        AABB r = region;
         double gx = gap(px, r.min.x, r.max.x);
         double gz = gap(pz, r.min.z, r.max.z);
         double horizontal = Math.sqrt(gx * gx + gz * gz);
