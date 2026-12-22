@@ -97,6 +97,7 @@ final class WindowContact implements Cloneable {
     Exit exit = Exit.END;
     FastWorld plane;
     FastWorld planeInReal;
+    FastWorld planeOverReal;
     FastWorld open;
     Ceiling ceiling;
     Ladder ladder;
@@ -104,9 +105,12 @@ final class WindowContact implements Cloneable {
     boolean endsAtGrab;
     boolean climbedTo;
     int release;
+    int slack = -1;
     boolean[] jumps = new boolean[0];
     boolean[] kicks = new boolean[0];
     PlanLadder kicked;
+    FastWorld drained;
+    FastWorld flooded;
     double bumpHeight = Double.NaN;
     double bumpMotion;
 

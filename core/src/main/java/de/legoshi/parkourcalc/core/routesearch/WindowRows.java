@@ -71,6 +71,7 @@ final class WindowRows {
     final double[] normalZ = new double[CAPACITY];
     final double[] lead = new double[CAPACITY];
     double[] ahead;
+    final WindowSides sides = new WindowSides();
     double reached;
 
     private final WindowScene scene;
@@ -82,6 +83,7 @@ final class WindowRows {
     private final Nearby[] nearby = new Nearby[WindowRollout.MAX_TICKS + 1];
     private final double[] xs = new double[2 * OBSTACLES + CANDIDATES + 8];
     private final double[] zs = new double[2 * OBSTACLES + CANDIDATES + 8];
+    private List<double[]> footing;
     private double sunk;
     private double nearX;
     private double nearZ;
@@ -184,12 +186,12 @@ final class WindowRows {
         boolean stepped = rollout.stepsTo[t - 1] >= 0;
         boolean stands = !end && (rollout.standsOn[t] >= 0 || rollout.landsLowOn[t] >= 0);
         boolean bumps = !end && rollout.bumpsUnder[t] >= 0;
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped) {
-            return;
-        }
         int climb = end ? WindowRollout.NONE : rollout.climbsTo[t];
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing) {
+            return;
+        }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
         if (climbing && !end && t <= flown.kicks.length && flown.kicks[t - 1] && !rollout.states[t].collidedHorizontally) {
             FastPlayer p = rollout.states[t];
@@ -259,6 +261,8 @@ final class WindowRows {
             add(t, 1, 0, UNREACHABLE);
             return;
         }
+        footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
+        obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
     }
 
@@ -295,7 +299,10 @@ final class WindowRows {
         }
         if (end) {
             double left = ladder.normalX != 0 ? ladder.normalX * (ladder.wall - p.posX) : ladder.normalZ * (ladder.wall - p.posZ);
-            add(t, -ladder.normalX, -ladder.normalZ, left + HAIR);
+            boolean pressed = rollout.realWalls && p.collidedHorizontally && Math.abs(left) < 1.0e-9;
+            if (!pressed) {
+                add(t, -ladder.normalX, -ladder.normalZ, left + HAIR);
+            }
             if (t > 1) {
                 FastPlayer before = rollout.states[t - 1];
                 double past = ladder.normalX != 0 ? ladder.normalX * (before.posX - ladder.wall) : ladder.normalZ * (before.posZ - ladder.wall);
@@ -518,6 +525,28 @@ final class WindowRows {
         return n;
     }
 
+    private boolean heldBeside(int t, int obstacle, boolean north) {
+        double low = obstacles[obstacle * 4 + 2];
+        double high = obstacles[obstacle * 4 + 3];
+        if (t == 0) {
+            return rollout.states[0].posZ > low && rollout.states[0].posZ < high;
+        }
+        if (footing == null) {
+            return false;
+        }
+        FastPlayer p = rollout.states[t];
+        boolean held = false;
+        for (double[] r : footing) {
+            if (p.posX > r[0] - HALF_BODY && p.posX < r[1] + HALF_BODY && p.posZ > r[2] - HALF_BODY && p.posZ < r[3] + HALF_BODY) {
+                if (north ? r[2] + EDGE + 2.0 * margin < low : r[3] - EDGE - 2.0 * margin > high) {
+                    return false;
+                }
+                held = true;
+            }
+        }
+        return held;
+    }
+
     private void addBox(int t, FastPlayer p, List<double[]> support, List<double[]> region, double regionEdge, boolean stepped) {
         double[] box = {-FAR, FAR, -FAR, FAR};
         narrow(box, support, EDGE);
@@ -532,8 +561,8 @@ final class WindowRows {
                 box[1] = Math.min(box[1], obstacles[i * 4]);
             } else if (most == east) {
                 box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
-            } else if (t == 1 && atFeet[i] && west < 0.0 && east < 0.0 && rollout.states[0].posZ > obstacles[i * 4 + 2] && rollout.states[0].posZ < obstacles[i * 4 + 3]) {
-                if (rollout.states[0].posX <= obstacles[i * 4]) {
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && !stepped && heldBeside(t - 1, i, most == north)) {
+                if (rollout.states[t - 1].posX <= 0.5 * (obstacles[i * 4] + obstacles[i * 4 + 1])) {
                     box[1] = Math.min(box[1], obstacles[i * 4]);
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
@@ -553,6 +582,9 @@ final class WindowRows {
                     }
                 }
             }
+        }
+        if (sides.recording && support == null) {
+            sides.record(obstacles, obstacleCount, box, p);
         }
         boolean stuckX = p.collidedHorizontally && p.motionX == 0.0 && (box[0] > p.posX || box[1] < p.posX);
         boolean stuckZ = p.collidedHorizontally && p.motionZ == 0.0 && (box[2] > p.posZ || box[3] < p.posZ);

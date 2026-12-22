@@ -209,14 +209,15 @@ final class WindowScene {
             FastWorld[] shared = planes.computeIfAbsent(Arrays.<Object>asList(c.kind, height), k -> planes(c));
             c.plane = shared[0];
             c.planeInReal = shared[1];
-            c.open = shared[2];
+            c.planeOverReal = shared[2];
+            c.open = shared[3];
         }
         return c;
     }
 
     private FastWorld[] planes(WindowContact c) {
         FastWorld plane = plane(c);
-        return new FastWorld[]{plane, merged(real, plane, c.cell),
+        return new FastWorld[]{plane, merged(real, plane, c.cell), carried(plane, c),
                 c.slippery() ? slipperyAir(c.kind.slipperiness, floor(c.height + 1.0e-9) - 1) : empty};
     }
 
@@ -332,6 +333,28 @@ final class WindowScene {
     synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean[] presses) {
         WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry, presses);
         out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
+        return out;
+    }
+
+    synchronized FastWorld drained(PlanPool pool) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(pool, false), k -> poured(pool, 0, BlockKind.EMPTY));
+    }
+
+    synchronized FastWorld flooded(PlanPool pool) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(pool, true), k -> poured(pool, LADDER_SPREAD, real.at(pool.west, pool.low, pool.north)));
+    }
+
+    private FastWorld poured(PlanPool pool, int spread, BlockKind kind) {
+        FastWorld out = real.copy();
+        for (int y = pool.low; y <= pool.high; y++) {
+            for (int x = pool.west - spread; x <= pool.east + spread; x++) {
+                for (int z = pool.north - spread; z <= pool.south + spread; z++) {
+                    if (out.at(x, y, z).boxCount == 0) {
+                        out.set(x, y, z, kind);
+                    }
+                }
+            }
+        }
         return out;
     }
 
@@ -476,6 +499,23 @@ final class WindowScene {
 
     private FastWorld slipperyAir(float slipperiness, int cell) {
         return layer(new BlockKind("minecraft:air", 1, 0, slipperiness, new double[0]), cell);
+    }
+
+    private FastWorld carried(FastWorld plane, WindowContact c) {
+        FastWorld out = real.copy();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                BlockKind there = out.at(x, c.cell, z);
+                boolean lower = true;
+                for (int q = 0; q < there.boxCount; q++) {
+                    lower &= c.cell + there.boxes[q * 6 + 4] <= c.height + SAME_HEIGHT;
+                }
+                if (lower) {
+                    out.set(x, c.cell, z, plane.at(x, c.cell, z));
+                }
+            }
+        }
+        return out;
     }
 
     private FastWorld merged(FastWorld base, FastWorld layer, int cell) {
