@@ -39,6 +39,8 @@ final class PlanWholeSolver {
     private static final double MARGIN = 2.0e-5;
     static final double PRESSING = MARGIN + 5.0e-9;
     private static final double STILL = 0.005;
+    private static final double[] INSIDE = {3.0e-3, 1.0e-3, 3.0e-4};
+    private static final double ROOMY = 0.3;
     private static final double CLAMPED = 0.15F - 5.0e-10;
     private static final double INSET = 1.0e-4;
     private static final double DRAG = 0.91F;
@@ -152,6 +154,8 @@ final class PlanWholeSolver {
     private final double[] stopX = new double[WindowRollout.MAX_TICKS];
     private final double[] stopZ = new double[WindowRollout.MAX_TICKS];
     private Hint hint;
+    private final double[] pinX = new double[WindowRollout.MAX_TICKS];
+    private final double[] pinZ = new double[WindowRollout.MAX_TICKS];
     private final double[] bestZ = new double[WindowRollout.MAX_TICKS];
     private int count;
     private int ticks;
@@ -209,7 +213,7 @@ final class PlanWholeSolver {
 
     private static void toward(Piece piece) {
         double[][] trail = piece.plan.trail;
-        PlanReach.Climb held = piece.plan.held;
+        PlanReach.Climb held = piece.plan.held != null && piece.plan.ladder.wet() ? null : piece.plan.held;
         for (int t = 0; t < piece.plan.ticks; t++) {
             double[] to = trail[Math.min(piece.plan.ticks, t + AHEAD)];
             double x = to[0] - trail[t][0];
@@ -251,13 +255,13 @@ final class PlanWholeSolver {
 
     private FastPlayer touching(FastPlayer end, PlanLadder wall) {
         FastPlayer p = end.copy();
-        double[] side = wall.tangent();
+        double[] side = wall.wet() ? wall.wholeAt(p.posY) : wall.tangent();
         p.posX = wall.normalX != 0 ? p.posX : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posX));
-        p.posZ = wall.normalZ != 0 ? p.posZ : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posZ));
+        p.posZ = wall.normalZ != 0 || wall.wet() ? p.posZ : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posZ));
         movement.setPosition(p, wall.normalX != 0 ? wall.wall : p.posX, p.posY, wall.normalZ != 0 ? wall.wall : p.posZ);
         p.motionX = wall.normalX != 0 ? 0.0 : p.motionX;
         p.motionZ = wall.normalZ != 0 ? 0.0 : p.motionZ;
-        p.motionY = PlanReach.CLIMB;
+        p.motionY = wall.wet() ? PlanPool.KICK : PlanReach.CLIMB;
         p.collidedHorizontally = true;
         return p;
     }
@@ -280,10 +284,14 @@ final class PlanWholeSolver {
                 r.link(j, link);
                 r.ignoreInertia = false;
                 boolean joint = i > 0 && j == 0;
-                chain.keepX[t] = joint && wall.normalX != 0 ? 0.0 : 1.0;
-                chain.keepZ[t] = joint && wall.normalZ != 0 ? 0.0 : 1.0;
-                chain.carryX[t] = joint ? wall.normalX != 0 ? 0.0 : link[2] * carried(a.motionX) : link[0];
-                chain.carryZ[t] = joint ? wall.normalZ != 0 ? 0.0 : link[3] * carried(a.motionZ) : link[1];
+                PlanLadder pressed = joint ? wall : r.snaps(j) ? piece.plan.plan.contact(0).kicked : null;
+                pinX[t] = pressed != null && pressed.wet() && pressed.normalX != 0 ? pressed.wall : Double.NaN;
+                pinZ[t] = pressed != null && pressed.wet() && pressed.normalZ != 0 ? pressed.wall : Double.NaN;
+                double drag = joint && wall.wet() ? PlanPool.DRAG : DRAG;
+                chain.keepX[t] = pressed != null && pressed.normalX != 0 ? 0.0 : 1.0;
+                chain.keepZ[t] = pressed != null && pressed.normalZ != 0 ? 0.0 : 1.0;
+                chain.carryX[t] = chain.keepX[t] == 0.0 ? 0.0 : joint ? link[2] * carried(a.motionX, drag) : link[0];
+                chain.carryZ[t] = chain.keepZ[t] == 0.0 ? 0.0 : joint ? link[3] * carried(a.motionZ, drag) : link[1];
                 chain.pushX[t] = link[2];
                 chain.pushZ[t] = link[3];
                 chain.nearX[t] = link[4];
@@ -299,7 +307,7 @@ final class PlanWholeSolver {
                     chain.pushZ[t] = 0.0;
                 }
                 chain.slides[t] = ladder;
-                if (planned && piece.plan.held != null && j < piece.plan.held.release) {
+                if (planned && piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release) {
                     climbing(piece, j, t, link);
                 }
                 if (t == 0) {
@@ -379,8 +387,8 @@ final class PlanWholeSolver {
             if ((alongX || alongZ) && chain.radius[t] > BOOSTED) {
                 chain.radius[t] -= BOOST;
             }
-            chain.freeX[t + 1] = alongX ? edge(0, t) : chain.keepX[t] == 0.0 ? walls(t).posX : chain.freeX[t] + x;
-            chain.freeZ[t + 1] = alongZ ? edge(1, t) : chain.keepZ[t] == 0.0 ? walls(t).posZ : chain.freeZ[t] + z;
+            chain.freeX[t + 1] = alongX ? edge(0, t) : chain.keepX[t] == 0.0 ? Double.isNaN(pinX[t]) ? walls(t).posX : pinX[t] : chain.freeX[t] + x;
+            chain.freeZ[t + 1] = alongZ ? edge(1, t) : chain.keepZ[t] == 0.0 ? Double.isNaN(pinZ[t]) ? walls(t).posZ : pinZ[t] : chain.freeZ[t] + z;
         }
     }
 
@@ -445,8 +453,8 @@ final class PlanWholeSolver {
         return out;
     }
 
-    private static double carried(double motion) {
-        return Math.abs(motion) < STILL ? 0.0 : DRAG;
+    private static double carried(double motion, double drag) {
+        return Math.abs(motion) < STILL ? 0.0 : drag;
     }
 
     private double collect() {
@@ -456,6 +464,9 @@ final class PlanWholeSolver {
             piece.sides.forget();
             piece.rows.collect(piece.plan.plan);
             keepOnRungs(piece);
+            if (i + 1 < count) {
+                goesOn(piece, pool.get(i + 1));
+            }
             sum += piece.rows.cost();
         }
         for (int t = 1; walled && t <= ticks; t++) {
@@ -467,8 +478,32 @@ final class PlanWholeSolver {
         return sum;
     }
 
+    private static void goesOn(Piece piece, Piece next) {
+        PlanLadder wall = next.plan.ladder;
+        if (!wall.wet()) {
+            return;
+        }
+        int t = piece.plan.ticks;
+        FastPlayer p = piece.rollout.states[t];
+        double[] pool = wall.column();
+        boolean alongX = wall.normalX == 0;
+        double at = alongX ? p.posX : p.posZ;
+        double low = pool[alongX ? 0 : 2];
+        double high = pool[alongX ? 1 : 3];
+        boolean across = wall.wall > pool[alongX ? 2 : 0] && wall.wall < pool[alongX ? 3 : 1];
+        if (next.plan.held.release > 0) {
+            piece.rows.add(t, alongX ? -1 : 0, alongX ? 0 : -1, low - at);
+            piece.rows.add(t, alongX ? 1 : 0, alongX ? 0 : 1, at - high);
+        } else if (across && wall.floods(p.posY)) {
+            double[] to = next.plan.trail[Math.min(next.plan.ticks, AHEAD)];
+            int side = low + high > 2.0 * (alongX ? to[0] : to[1]) ? 1 : -1;
+            piece.rows.add(t, alongX ? side : 0, alongX ? 0 : side, side > 0 ? at - low : high - at);
+        }
+        piece.rows.lids(wall, t, next.rollout.states[1].posY);
+    }
+
     private static void keepOnRungs(Piece piece) {
-        if (piece.plan.held == null) {
+        if (piece.plan.held == null || piece.plan.ladder.wet()) {
             return;
         }
         PlanLadder ladder = piece.plan.ladder;
@@ -538,6 +573,22 @@ final class PlanWholeSolver {
 
     double relax() {
         return relax(Math.sqrt(FAILED));
+    }
+
+    double inside(List<PlanCandidate> plans) {
+        for (double margin : INSIDE) {
+            margins(margin);
+            try {
+                if (begin(plans) && relax() < ROOMY * margin) {
+                    return margin;
+                }
+            } finally {
+                margins(MARGIN);
+            }
+        }
+        begin(plans);
+        relax();
+        return 0.0;
     }
 
     static final class Hint {
@@ -1494,7 +1545,7 @@ final class PlanWholeSolver {
     }
 
     private double both(Piece piece, int j, int t) {
-        boolean climbs = piece.plan.held != null && j < piece.plan.held.release;
+        boolean climbs = piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release;
         if (!climbs) {
             return Math.toDegrees(Math.atan2(-heldX[t], heldZ[t]));
         }

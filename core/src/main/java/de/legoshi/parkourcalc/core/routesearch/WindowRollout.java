@@ -82,6 +82,9 @@ final class WindowRollout {
     private final double[] moveX = new double[MAX_TICKS];
     private final double[] moveZ = new double[MAX_TICKS];
     private final boolean[] pushed = new boolean[MAX_TICKS];
+    private final double[] snappedX = new double[MAX_TICKS];
+    private final double[] snappedZ = new double[MAX_TICKS];
+    private final FastPlayer snapped = new FastPlayer();
 
     private FastPlayer origin;
     private final WindowScene scene;
@@ -170,6 +173,10 @@ final class WindowRollout {
         t = mark.t;
         hanging = mark.hanging;
         airborne = mark.airborne;
+    }
+
+    boolean snaps(int tick) {
+        return whole != null && tick > 0 && unpressed[tick - 1];
     }
 
     private boolean over(WindowPlan plan) {
@@ -291,6 +298,15 @@ final class WindowRollout {
 
     private boolean advance(WindowPlan plan, double heading) {
         FastPlayer p = player;
+        boolean snaps = snaps(t);
+        if (snaps) {
+            PlanLadder wall = plan.contact(at).kicked;
+            movement.setPosition(p, wall.normalX != 0 ? wall.wall : p.posX, p.posY, wall.normalZ != 0 ? wall.wall : p.posZ);
+            p.motionX = wall.normalX != 0 ? 0.0 : p.motionX;
+            p.motionZ = wall.normalZ != 0 ? 0.0 : p.motionZ;
+            snappedX[t] = p.posX;
+            snappedZ[t] = p.posZ;
+        }
         int last = plan.size() - 1;
         WindowContact contact = plan.contact(at);
         boolean leaves = ground && left == 1 && at != last;
@@ -350,7 +366,7 @@ final class WindowRollout {
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
-        if (stop != null || unpressed[t]) {
+        if (stop != null || unpressed[t] || snaps) {
             track.refuse(t);
         } else {
             track.record(t, states[t], p, keys[t], world, room(plan, contact, world));
@@ -546,7 +562,7 @@ final class WindowRollout {
             return realWalls ? scene.real : scene.empty;
         }
         boolean apart = whole != null && whole.covers(contact);
-        if (apart && t < contact.release) {
+        if (apart && (t < contact.release || contact.endsAtGrab)) {
             return whole.at(contact, t);
         }
         boolean climbed = contact.climbedTo && !apart;
@@ -646,7 +662,14 @@ final class WindowRollout {
     }
 
     void link(int i, double[] out) {
-        FastPlayer a = states[i];
+        if (snaps(i)) {
+            snapped.copyFrom(states[i]);
+            snapped.motionX = snappedX[i] == snapped.posX ? snapped.motionX : 0.0;
+            snapped.motionZ = snappedZ[i] == snapped.posZ ? snapped.motionZ : 0.0;
+            snapped.posX = snappedX[i];
+            snapped.posZ = snappedZ[i];
+        }
+        FastPlayer a = snaps(i) ? snapped : states[i];
         FastPlayer b = states[i + 1];
         double keepX = Math.abs(a.motionX) < INERTIA ? 0.0 : 1.0;
         double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
@@ -684,7 +707,7 @@ final class WindowRollout {
     private double dragged(int i, boolean alongX) {
         FastPlayer a = states[i];
         FastPlayer b = states[i + 1];
-        double moved = alongX ? b.posX - a.posX : b.posZ - a.posZ;
+        double moved = snaps(i) ? alongX ? b.posX - snappedX[i] : b.posZ - snappedZ[i] : alongX ? b.posX - a.posX : b.posZ - a.posZ;
         double motion = alongX ? b.motionX : b.motionZ;
         boolean hit = hitsWalls(i) && b.collidedHorizontally && motion == 0.0;
         return !hit && Math.abs(moved) > 1.0e-4 ? motion / moved : a.onGround ? GROUND_DRAG : AIR_DRAG;
