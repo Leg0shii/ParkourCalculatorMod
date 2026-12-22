@@ -125,6 +125,7 @@ public final class ControllerBench {
         rig.across = null;
     }
 
+    private static final int TAIL = Integer.getInteger("pkc.ctl.tail", 0);
     private static final int SHORTEN = Integer.getInteger("pkc.ctl.shorten", 0);
 
     private static boolean alive(String name) {
@@ -224,6 +225,7 @@ public final class ControllerBench {
         for (Map.Entry<Integer, List<InputRow>> e : kept.entrySet()) {
             Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
         }
+        if (TAIL > 0 && last > 0) System.out.println("  " + rig.afterwards(c.insertedAt(), last));
         System.out.println("  routes: " + (last == 0 ? "-" : trail.toString()));
         if (last > 0) System.out.println("  turns: " + turns(rig.inputs.getRows(), c.insertedAt(), last));
         System.out.println(String.format(Locale.ROOT, "  press blocks the client %.0f ms, longest poll %.0f ms, found at %.2f s, inserted at %.2f s | world reads %dk state strings, %dk snapshot cells | start %s",
@@ -463,6 +465,28 @@ public final class ControllerBench {
         final List<InputRow> before = new ArrayList<InputRow>();
         String[] goal;
         int[] across;
+        double[] tail;
+
+        double[] ground(int from) {
+            checkpoint(from - 1);
+            model.restoreCheckpoint(checkpoints.get(from - 1));
+            double[] out = new double[inputs.size() - from + 1];
+            for (int i = from - 1; i < inputs.size(); i++) {
+                model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(i));
+                model.applyInput(inputs.get(i));
+                model.tick();
+                out[i - from + 1] = model.player().posY + (model.player().onGround ? 1000.0 : 0.0);
+            }
+            return out;
+        }
+
+        String afterwards(int at, int ticks) {
+            forget(at);
+            double[] now = ground(at + ticks + 1);
+            int same = 0;
+            while (same < now.length && Math.abs(now[same] - tail[same]) < 1.0e-6) same++;
+            return same == now.length ? "all " + same + " rows after End hold" : "rows after End hold for " + same + " of " + now.length;
+        }
 
         Rig(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads) {
             int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]) + (SHORTEN > 0 ? SHORTEN + 1 : 0);
@@ -490,6 +514,8 @@ public final class ControllerBench {
             String cfg = System.getProperty("pkc.suite.cfg", "");
             if (!cfg.isEmpty()) controller.setTuning(c -> tune(c, cfg));
             for (InputRow row : inputs.getRows()) before.add(row.copy());
+            for (int i = end; i < Math.min(end + TAIL, tas.rows.size()); i++) inputs.getRows().add(RouteBenchSuite.row(tas.rows.get(i)));
+            if (TAIL > 0) tail = ground(end);
             goal = f;
             if (SHORTEN == 0) end();
         }

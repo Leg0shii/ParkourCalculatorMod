@@ -379,6 +379,7 @@ public final class RouteSearchController {
     private final RouteJoin join = new RouteJoin();
     private boolean joinWanted;
     private boolean freesMiddle;
+    private RowsBack rowsBack;
     private boolean earlier = Boolean.getBoolean("pkc.route.earlier");
     private boolean earlierWanted;
     private boolean earlierOpen;
@@ -699,6 +700,7 @@ public final class RouteSearchController {
         if (!canShorten()) return;
         leaveSpan();
         freesMiddle = false;
+        rowsBack = null;
         ahead.pause();
         warmupCancel.set(true);
         mode = Mode.SHORTEN;
@@ -902,6 +904,7 @@ public final class RouteSearchController {
         inputData.removeRows(drop);
         solverState.onRowsRemoved(drop);
         keepLater(trimFirst + m, newYaw, pitchSum);
+        steerBack(fresh, trimFirst);
         shiftOverrides(trimFirst, last, m);
         liveTicks = m;
         trimBest = m;
@@ -976,10 +979,12 @@ public final class RouteSearchController {
         spanRows = Math.max(0, last - first + 1);
         spanCap = Integer.MAX_VALUE;
         press();
+        if (phase == Phase.RUNNING) rememberAfter(first, last + 1, searchPatches);
     }
 
     private void leaveSpan() {
         spanFirst = -1;
+        rowsBack = null;
         spanRows = 0;
         spanCap = Integer.MAX_VALUE;
     }
@@ -1179,6 +1184,11 @@ public final class RouteSearchController {
     }
 
     private void keepLater(int next, float newYaw, double pitchSum) {
+        RowsBack back = rowsBack;
+        if (back != null) {
+            back.restore(inputData.getRows(), next);
+            trimEndYaw = back.endYaw;
+        }
         if (next < inputData.size()) {
             InputRow after = inputData.get(next);
             double yawShift = (double) trimEndYaw - newYaw;
@@ -1194,9 +1204,41 @@ public final class RouteSearchController {
         trimEndYaw = newYaw;
     }
 
+    private void steerBack(List<InputRow> rows, int first) {
+        RowsBack back = rowsBack;
+        if (back == null) return;
+        long began = System.nanoTime();
+        back.bend(inputData.getRows(), first, rows, ticks -> arrival(rows.subList(0, ticks), searchStart, searchPatches, first), goal);
+        stage(back.note(), began, rows.size(), rows.size());
+    }
+
+    private void rememberAfter(int first, int next, RouteSearch.Patches patches) {
+        rowsBack = null;
+        if (!RowsBack.ON || !fastModel || next >= inputData.size()) return;
+        Checkpoint end = checkpointAt.apply(next);
+        rowsBack = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches);
+    }
+
+    private FastRoute.Start arrival(List<InputRow> rows, Checkpoint cp, RouteSearch.Patches p, int first) {
+        return mc.runOnServerThread(() -> {
+            try {
+                simulator.restoreCheckpoint(cp);
+                for (int i = 0; i < rows.size(); i++) {
+                    simulator.setBlockPatches(p.at(first + i));
+                    simulator.applyInput(rows.get(i));
+                    simulator.tick();
+                }
+                return FastRoute.Start.read(simulator, simulator.saveCheckpoint());
+            } finally {
+                simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
+            }
+        });
+    }
+
     private void keepAfterSpan(int e, List<InputRow> rows, double pitchSum) {
         if (spanFirst < 0) return;
         keepLater(e + rows.size(), played(rows, searchStart, searchPatches, e).yaw, pitchSum);
+        steerBack(rows, e);
         shiftOverrides(e, e + spanCurrent - 1, rows.size());
         spanCurrent = rows.size();
     }
@@ -2681,6 +2723,7 @@ public final class RouteSearchController {
     public void shortenSpan(int first, int last) {
         shorten(first, last);
         freesMiddle = phase == Phase.RUNNING;
+        if (freesMiddle) rememberAfter(first, last + 1, searchPatches);
     }
 
     private void lookEarlier() {
