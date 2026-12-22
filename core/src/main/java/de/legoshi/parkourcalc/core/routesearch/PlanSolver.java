@@ -796,9 +796,11 @@ final class PlanSolver {
         if (!floorWalls.worth(c)) {
             return false;
         }
+        c.alongWalls = true;
+        prepare(c);
         boolean landed = false;
-        for (PlanPress.Start start : floorWalls.starts(c, c.finer ? Math.max(c.miss, LOOSE) : Math.min(c.miss, SCREEN))) {
-            landed = againstWall(c, start);
+        for (PlanMovesFloorWalls.Start start : floorWalls.starts(c)) {
+            landed = atTheEdge(c, start);
             if (landed) {
                 break;
             }
@@ -808,31 +810,29 @@ final class PlanSolver {
         return landed;
     }
 
-    private boolean againstWall(PlanCandidate c, PlanPress.Start start) {
-        prepare(c);
-        if (press.solve(c, start, SOLVE_ROUNDS) && replay.gained()) {
-            return true;
-        }
-        return start.miss < PlanEdgeTry.NEAR && c.held == null && atTheEdge(c, start);
-    }
-
-    private boolean atTheEdge(PlanCandidate c, PlanPress.Start start) {
+    private boolean atTheEdge(PlanCandidate c, PlanMovesFloorWalls.Start start) {
         edge.against(start.side);
         try {
-            if (edge.ask(c, start.headings, null, null) != PlanEdgeTry.Verdict.OPEN) {
+            if (edge.ask(c, start.headings, start.x, start.z) != PlanEdgeTry.Verdict.OPEN) {
                 return false;
             }
+            prepare(c);
+            descent.against(start.side);
+            return fromTheEdge(c);
         } finally {
             edge.against(null);
+            descent.against(null);
         }
-        prepare(c);
+    }
+
+    private boolean fromTheEdge(PlanCandidate c) {
         for (int turn = 0; turn < PlanEdgeTry.TURNS; turn++) {
             double[] headings = edge.headings(turn, rollout.eased);
-            if (press.solve(c, new PlanPress.Start(headings, 0.0, start.side), SOLVE_ROUNDS) && replay.gained()) {
+            if (descent.solve(c.plan, headings, SOLVE_ROUNDS) && replay.gained()) {
                 return true;
             }
         }
-        return false;
+        return walks(c, edge.walks(c));
     }
 
     private boolean intoWalls(PlanCandidate c) {
@@ -844,7 +844,7 @@ final class PlanSolver {
         double[] free = c.finer || c.held != null ? c.start : descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
         if (free != null) {
             for (PlanPress.Start start : press.starts(c, free, c.finer ? Math.max(c.miss, LOOSE) : Math.min(c.miss, SCREEN))) {
-                landed = againstWall(c, start);
+                landed = press.solve(c, start, SOLVE_ROUNDS) && replay.gained();
                 if (landed) {
                     break;
                 }
@@ -859,16 +859,10 @@ final class PlanSolver {
         c.closed = verdict == PlanEdgeTry.Verdict.CLOSED;
         c.tight = edge.tight;
         if (verdict != PlanEdgeTry.Verdict.OPEN) {
-            return c.closed && WALLS_WHEN_CLOSED && alongFloorWalls(c);
+            return (c.closed || c.tight) && WALLS_WHEN_CLOSED && alongFloorWalls(c);
         }
         prepare(c);
-        for (int turn = 0; turn < PlanEdgeTry.TURNS; turn++) {
-            double[] headings = edge.headings(turn, rollout.eased);
-            if (descent.solve(c.plan, headings, SOLVE_ROUNDS) && replay.gained()) {
-                return true;
-            }
-        }
-        return walks(c, edge.walks(c));
+        return fromTheEdge(c);
     }
 
     boolean alongEdge(PlanCandidate c, double[] along, double[] x, double[] z) {

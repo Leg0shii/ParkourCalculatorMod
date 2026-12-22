@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 final class PlanMovesFloorWalls {
@@ -14,8 +13,20 @@ final class PlanMovesFloorWalls {
     private static final int LONGEST = 3;
     private static final int PLACES = 3;
     private static final double[] SLANTS = {30.0, -30.0};
-    private static final int MOST = 4;
-    private static final double CLOSE = PlanEdgeTry.NEAR;
+
+    static final class Start {
+        final double[] headings;
+        final WindowSides.Side side;
+        final double[] x;
+        final double[] z;
+
+        private Start(double[] headings, WindowSides.Side side, double[] x, double[] z) {
+            this.headings = headings;
+            this.side = side;
+            this.x = x;
+            this.z = z;
+        }
+    }
 
     private final WindowDescent descent;
     private final WindowRollout rollout;
@@ -28,78 +39,74 @@ final class PlanMovesFloorWalls {
     }
 
     boolean worth(PlanCandidate c) {
-        return ON && !c.walls && c.side == null && c.start != null && c.held == null && odds.worth(c.miss);
+        return ON && !c.alongWalls && !c.walls && c.side == null && c.start != null && c.held == null && c.grab == null && odds.worth(c.miss);
     }
 
     void tell(double miss, boolean landed) {
         odds.tell(miss, landed);
     }
 
-    List<PlanPress.Start> starts(PlanCandidate c, double below) {
+    List<Start> starts(PlanCandidate c) {
         double[] free = c.start;
+        descent.against(null);
         if (!descent.play(c.plan, free) || rollout.length != c.ticks) {
             return Collections.emptyList();
         }
         boolean[] ground = new boolean[c.ticks + 1];
+        double[] x = new double[c.ticks + 1];
+        double[] z = new double[c.ticks + 1];
         for (int t = 0; t <= c.ticks; t++) {
             ground[t] = rollout.states[t].onGround;
+            x[t] = rollout.states[t].posX;
+            z[t] = rollout.states[t].posZ;
         }
-        List<PlanPress.Start> out = new ArrayList<PlanPress.Start>();
-        try {
-            for (int first = 0; first < c.ticks; first++) {
-                if (!ground[first] || first > 0 && ground[first - 1]) {
-                    continue;
-                }
-                int leave = first;
-                while (leave < c.ticks && ground[leave + 1]) {
-                    leave++;
-                }
-                for (int[] side : SIDES) {
-                    for (double slant : SLANTS) {
-                        press(c, free, side, slant, first, leave, below, out);
-                    }
-                }
-            }
-        } finally {
-            descent.against(null);
-        }
-        out.sort(Comparator.comparingDouble(s -> s.miss));
-        return out.size() > MOST ? out.subList(0, MOST) : out;
-    }
-
-    private void press(PlanCandidate c, double[] free, int[] side, double slant, int first, int leave, double below, List<PlanPress.Start> out) {
-        double into = Math.toDegrees(Math.atan2(-side[0], side[1])) + slant;
-        int places = 0;
-        for (int from = first; from < leave && places < PLACES; from++) {
-            double[] headings = free.clone();
-            int last = Math.min(leave, from + LONGEST);
-            for (int t = from; t < last; t++) {
-                headings[t] = into;
-            }
-            int hit = hit(c, headings, side, from, last);
-            if (hit < 0) {
+        List<Start> out = new ArrayList<Start>();
+        for (int first = 0; first < c.ticks; first++) {
+            if (!ground[first] || first > 0 && ground[first - 1]) {
                 continue;
             }
-            places++;
-            FastPlayer p = rollout.states[hit];
-            descent.against(side[0] != 0 ? new WindowSides.Side(side[0] > 0 ? 0 : 1, p.posX) : new WindowSides.Side(side[1] > 0 ? 2 : 3, p.posZ));
-            for (int until = hit; until <= last; until++) {
-                System.arraycopy(free, until, headings, until, free.length - until);
-                if (descent.play(c.plan, headings) && rollout.length == c.ticks) {
-                    double[] start = descent.relaxQuickly(c.plan, headings, null);
-                    if (start != null && descent.relaxedMiss < Math.max(below, CLOSE)) {
-                        out.add(new PlanPress.Start(start, descent.relaxedMiss, rollout.stop));
-                    }
-                }
-                if (until < last) {
-                    headings[until] = into;
-                }
+            int leave = first;
+            while (leave < c.ticks && ground[leave + 1]) {
+                leave++;
             }
+            for (int[] side : SIDES) {
+                touch(c, free, side, first, leave, x, z, out);
+            }
+        }
+        return out;
+    }
+
+    private void touch(PlanCandidate c, double[] free, int[] side, int first, int leave, double[] x, double[] z, List<Start> out) {
+        int before = -1;
+        int places = 0;
+        for (int from = first; from < leave && places < PLACES; from++) {
+            double[] headings = null;
+            int hit = -1;
+            for (int s = 0; s < SLANTS.length && hit < 0; s++) {
+                double into = Math.toDegrees(Math.atan2(-side[0], side[1])) + SLANTS[s];
+                headings = free.clone();
+                int last = Math.min(leave, from + LONGEST);
+                for (int t = from; t < last; t++) {
+                    headings[t] = into;
+                }
+                hit = hit(c, headings, side, from, last);
+            }
+            if (hit < 0 || hit == before) {
+                continue;
+            }
+            before = hit;
+            places++;
+            boolean alongX = side[0] != 0;
+            double wall = alongX ? rollout.states[hit].posX : rollout.states[hit].posZ;
+            System.arraycopy(free, hit, headings, hit, free.length - hit);
+            double[] alongWallX = x.clone();
+            double[] alongWallZ = z.clone();
+            (alongX ? alongWallX : alongWallZ)[hit] = wall;
+            out.add(new Start(headings, new WindowSides.Side(alongX ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3, wall), alongWallX, alongWallZ));
         }
     }
 
     private int hit(PlanCandidate c, double[] headings, int[] side, int from, int last) {
-        descent.against(null);
         rollout.realWalls = true;
         descent.play(c.plan, headings);
         rollout.realWalls = false;
