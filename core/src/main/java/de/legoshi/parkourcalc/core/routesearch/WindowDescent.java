@@ -24,6 +24,8 @@ final class WindowDescent {
     private static final double WALL_REACH = 0.4;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
+    private static final int LEAN_OUTER = 2;
+    private static final double RELAX_AGAIN = 0.01;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
@@ -472,7 +474,98 @@ final class WindowDescent {
         headings[turned] = before;
     }
 
+    PlanRelax quick;
+
+    double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
+        double[] first = relaxOnce(plan, headings, trail);
+        double miss = relaxedMiss;
+        if (first == null || miss <= RELAX_AGAIN) {
+            return first;
+        }
+        quick.hurry(true);
+        double[] second = relaxOnce(plan, headings, trail);
+        quick.hurry(false);
+        if (second != null && relaxedMiss < miss) {
+            return second;
+        }
+        relaxedMiss = miss;
+        return first;
+    }
+
+    private double[] relaxOnce(WindowPlan plan, double[] headings, double[][] trail) {
+        double[] kept = null;
+        double[] now = headings;
+        for (int outer = 0; outer < RELAX_OUTER; outer++) {
+            if (!play(plan, now)) {
+                return kept;
+            }
+            boolean follows = trail != null && outer == 0;
+            rollout.ignoreInertia = follows;
+            quick.take(rollout);
+            rollout.ignoreInertia = false;
+            if (follows) {
+                quick.along(trail, rollout);
+            }
+            if (quick.sameChain() && outer > 0) {
+                break;
+            }
+            Arrays.fill(quick.weight, 0.0);
+            double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
+            rows.until = Integer.MAX_VALUE;
+            relaxedMiss = Math.sqrt(cost);
+            now = quick.headings(headings);
+            kept = now;
+            for (int j = 0; j < rollout.length; j++) {
+                shares[j] = Math.min(1.0, Math.hypot(quick.thrustX[j], quick.thrustZ[j]) / Math.max(1.0e-9, quick.radius[j]));
+            }
+            if (cost > RELAX_FAR) {
+                break;
+            }
+        }
+        return kept;
+    }
+
+    double[] lean(WindowPlan plan, double[] headings, double x, double z) {
+        double[] now = headings;
+        for (int outer = 0; outer < LEAN_OUTER; outer++) {
+            if (!play(plan, now)) {
+                return null;
+            }
+            quick.take(rollout);
+            Arrays.fill(quick.weight, 0.0);
+            quick.lean(plan, rows, rollout, x, z);
+            now = quick.headings(headings);
+        }
+        return now;
+    }
+
+    private int deadEndQuickly(WindowPlan plan, double[] headings, double most, int before) {
+        int last = Math.min(rollout.length - 1, before - 1);
+        if (relaxedMiss <= most || last < 1 || !play(plan, headings)) {
+            return WindowRollout.NONE;
+        }
+        quick.take(rollout);
+        int open = 0;
+        int dead = last + 1;
+        while (dead - open > 1) {
+            int t = dead > last ? last : (open + dead) >>> 1;
+            Arrays.fill(quick.weight, 0.0);
+            rollout.places(quick);
+            boolean refused = quick.settle(plan, rows, rollout, t, most * most) > most * most;
+            if (!refused && t == last) {
+                break;
+            }
+            open = refused ? open : t;
+            dead = refused ? t : dead;
+        }
+        rows.until = Integer.MAX_VALUE;
+        return dead > last ? WindowRollout.NONE : dead;
+    }
+
     double[] relax(WindowPlan plan, double[] headings, int rounds) {
+        if (quick != null) {
+            return relaxQuickly(plan, headings, null);
+        }
         double[] kept = null;
         double[] now = headings.clone();
         for (int outer = 0; outer < RELAX_OUTER; outer++) {
@@ -498,6 +591,9 @@ final class WindowDescent {
     }
 
     int deadEnd(WindowPlan plan, double[] headings, int rounds, double most, int before) {
+        if (quick != null) {
+            return deadEndQuickly(plan, headings, most, before);
+        }
         double[] later = relaxedCost;
         double whole = relaxedMiss * relaxedMiss;
         double sum = 0.0;
