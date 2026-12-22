@@ -698,6 +698,19 @@ public class RouteBenchSuite {
         c.airNodes = !"false".equals(System.getProperty("pkc.hop.air"));
         c.traceFrom = Integer.getInteger("pkc.hop.traceFrom", 0);
         c.sideRuns = !"false".equals(System.getProperty("pkc.hop.side"));
+        c.twoYaw = !"false".equals(System.getProperty("pkc.hop.twoYaw"));
+        c.reachPrune = !"false".equals(System.getProperty("pkc.hop.reachPrune"));
+        c.airAim = !"false".equals(System.getProperty("pkc.hop.airAim"));
+        c.familyHits = Integer.getInteger("pkc.hop.familyHits", c.familyHits);
+        c.airSlack = Double.parseDouble(System.getProperty("pkc.hop.airSlack", String.valueOf(c.airSlack)));
+        c.leadLegs = !"false".equals(System.getProperty("pkc.hop.leadLegs"));
+        c.entries = !"false".equals(System.getProperty("pkc.hop.entries"));
+        c.sneakCatch = !"false".equals(System.getProperty("pkc.hop.sneakCatch"));
+        c.plateClimb = !"false".equals(System.getProperty("pkc.hop.plate"));
+        if ("false".equals(System.getProperty("pkc.hop.slides"))) c.climbSlides = new float[]{0f};
+        c.valueSlack = Double.parseDouble(System.getProperty("pkc.hop.valueSlack", String.valueOf(c.valueSlack)));
+        c.entryOffset = Double.parseDouble(System.getProperty("pkc.hop.entryOffset", String.valueOf(c.entryOffset)));
+        c.reachSlack = Double.parseDouble(System.getProperty("pkc.hop.reachSlack", String.valueOf(c.reachSlack)));
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
         FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
         if (System.getProperty("pkc.suite.rows") != null) {
