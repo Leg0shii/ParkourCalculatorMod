@@ -16,6 +16,8 @@ final class ExactLandSneakCheck {
         long exact = 0;
         long unknown = 0;
         long wrong = 0;
+        long whole = 0;
+        long lost = 0;
         for (int round = 0; round < rounds; round++) {
             Random random = new Random(round);
             FastWorld world = round % 3 == 0 ? ProofWalks.ladderArena(random, 0, 0) : round % 3 == 1 ? ProofWalks.thinArena(random, 0, 0) : ProofWalks.arena(random, 0, 0);
@@ -47,12 +49,15 @@ final class ExactLandSneakCheck {
                         set.join(ProofSet.point(a.posX + spread * random.nextDouble(), a.posZ, a.motionX * 0.9, a.motionZ));
                     }
                     final ProofNode from = new ProofNode(0, a.posY, a.motionY, a.onGround, rules.cellX(a), rules.cellZ(a), ProofNode.gait(a), ExactLandSet.of(set), null);
-                    final int[] seen = new int[3];
+                    final int[] seen = new int[4];
                     final String[] last = {""};
                     rules.step(from, next -> {
-                        if (next.set == null || next.y != q.posY || next.vy != q.motionY || next.ground != q.onGround || !next.carries(q)) return;
+                        if (next.set == null || Math.abs(next.y - q.posY) > 1.0e-9 || Math.abs(next.vy - q.motionY) > 1.0e-9 || next.ground != q.onGround || !next.carries(q)) return;
                         if (!next.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-6)) return;
-                        if (next.set instanceof ExactLandSet) return;
+                        if (next.set instanceof ExactLandSet) {
+                            seen[3]++;
+                            return;
+                        }
                         ExactLandStep step = ExactLandWay.step(rules, from, next);
                         if (step.unknown) {
                             seen[1]++;
@@ -67,11 +72,16 @@ final class ExactLandSneakCheck {
                     else if (seen[2] > 0) {
                         wrong++;
                         if (wrong < 8) System.out.println("FAULT " + round + " " + last[0] + " from " + a.describe() + " to " + q.describe());
+                    } else if (seen[3] > 0) {
+                        whole++;
+                    } else {
+                        lost++;
+                        if (lost < 4) System.out.println("LOST " + round + " from " + a.describe() + " to " + q.describe());
                     }
                 }
             }
         }
-        System.out.println("SNEAKS " + sneaks + " held back " + held + " with rows " + exact + " unknown " + unknown + " wrong " + wrong);
+        System.out.println("SNEAKS " + sneaks + " held back " + held + " with rows " + exact + " unknown " + unknown + " wrong " + wrong + " as whole step " + whole + " lost " + lost);
     }
 
     private static String fault(ExactLandStep step, FastPlayer a, FastPlayer b) {

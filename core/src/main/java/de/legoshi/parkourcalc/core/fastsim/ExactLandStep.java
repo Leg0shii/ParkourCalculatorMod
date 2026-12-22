@@ -7,7 +7,7 @@ final class ExactLandStep {
     private static final double STRAIGHT = 0.98;
     private static final double SNEAK = 0.294;
     private static final double SNEAK_ASIDE = 0.294 * Math.sqrt(2.0);
-    private static final double[] PARTS = {0.0, SNEAK / 1.3, SNEAK, SNEAK_ASIDE / 1.3, SNEAK_ASIDE, STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
+    private static final double[] PARTS = {0.0, SNEAK / 1.3, SNEAK, SNEAK_ASIDE / 1.3, SNEAK_ASIDE, Math.sqrt(0.5) / 1.3, Math.sqrt(0.5), STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
     private static final double[] NONE = new double[0];
 
     final double[] place = {-FAR, FAR, -FAR, FAR};
