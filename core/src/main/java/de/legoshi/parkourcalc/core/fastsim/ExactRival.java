@@ -114,7 +114,7 @@ final class ExactRival {
         for (int i = 0; i < links.size(); i++) {
             double[] r = rows.get(i);
             StringBuilder key = new StringBuilder();
-            key.append(links.get(i)[0]).append(' ').append(links.get(i)[1]).append(' ').append(moves.get(i)[0]).append(' ').append(moves.get(i)[1]).append(' ').append(softs.get(i)).append(' ').append(Math.round(1.0e8 * lifts.get(i)[2])).append(' ').append(lifts.get(i)[3]);
+            key.append(links.get(i)[0]).append(' ').append(links.get(i)[1]).append(' ').append(moves.get(i)[0]).append(' ').append(moves.get(i)[1]).append(' ').append(moves.get(i)[2]).append(' ').append(softs.get(i)).append(' ').append(Math.round(1.0e8 * lifts.get(i)[2])).append(' ').append(lifts.get(i)[3]);
             for (int a = 0; a < 2; a++) for (int k = 0; k < 4; k++) key.append(' ').append(r[a * ExactRivalField.ROW + k]);
             List<Integer> list = alike.get(key.toString());
             if (list == null) alike.put(key.toString(), list = new ArrayList<Integer>());
@@ -221,13 +221,19 @@ final class ExactRival {
             soft[i] = softs.get(i);
             System.arraycopy(lifts.get(i), 0, lift, i * ExactRivalField.LIFT, ExactRivalField.LIFT);
         }
-        return made(box, tick, end, from, to, row, push, clamp, soft, lift);
+        byte[] strength = new byte[m];
+        for (int i = 0; i < m; i++) strength[i] = (byte) moves.get(i)[2];
+        return made(box, tick, end, from, to, row, push, clamp, soft, lift, strength);
     }
 
-    static ExactRivalField made(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] row, double[] push, double[] clamp, boolean[] soft, double[] lift) {
+    static ExactRivalField made(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] row, double[] push, double[] clamp, boolean[] soft, double[] lift, byte[] strength) {
         int[] origin = new int[tick.length];
         for (int n = 0; n < origin.length; n++) origin[n] = n;
-        return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, ExactRivalField.More.of(from.length), lift);
+        ExactRivalField.More more = ExactRivalField.More.of(from.length);
+        more.jump = strength.clone();
+        more.whole = push.clone();
+        for (int e = 0; e < strength.length; e++) if (strength[e] == ExactRivalCut.SMALL) more.whole[e] = push[e] / ExactRivalCut.LESS;
+        return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, more, lift);
     }
 
     private void expand(Spot from, List<Spot> next) {
@@ -341,7 +347,7 @@ final class ExactRival {
         for (int limited = rungs / 2; limited < (rungs > 0 ? 2 : 1); limited++) {
             links.add(new int[] {from.id, to});
             rows.add(row.clone());
-            moves.add(step == null ? new double[] {crawl(from.entry.node), limited > 0 ? RUNG : Double.POSITIVE_INFINITY} : new double[] {step.push, step.clamp});
+            moves.add(step == null ? new double[] {crawl(from.entry.node), limited > 0 ? RUNG : Double.POSITIVE_INFINITY, 0} : new double[] {step.push, step.clamp, step.crept ? 0 : strength(node)});
             softs.add(step == null || step.crept);
             lifts.add(lift.clone());
         }
@@ -397,6 +403,10 @@ final class ExactRival {
 
     private double drag(ProofNode n) {
         return n.ground ? slip(n) : 0.91F;
+    }
+
+    private static int strength(ProofNode n) {
+        return n.crouching ? ExactRivalCut.SMALL : n.sprung ? ExactRivalCut.JUMP : 0;
     }
 
     private double crawl(ProofNode n) {
