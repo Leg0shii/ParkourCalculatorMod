@@ -7,7 +7,7 @@ final class PlanHop {
 
     static final int LEG = -3;
     static final int TICKS = 2;
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.route.cornerHops"));
+    private static final boolean ON = "true".equals(System.getProperty("pkc.route.cornerHops"));
     private static final double REACH = 0.7;
     private static final double SAME = 1.0e-6;
     private static final int MOST = 200;
