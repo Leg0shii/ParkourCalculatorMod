@@ -354,6 +354,11 @@ public final class RouteSearchController {
     private volatile String aheadNote = "";
     private long aheadSince;
     private boolean aheadAsked;
+    private static final long AHEAD_ROW_WORK = Long.getLong("pkc.route.aheadRowWork", 5_000_000L);
+    private static final String KNOWN = "front ahead";
+    private volatile boolean aheadReady;
+    private ConstraintGoal aheadGoal;
+    private List<Integer> aheadRows;
     private java.util.function.BooleanSupplier busy = () -> false;
     private volatile RouteCrew crew = new RouteCrew();
     private volatile RouteFeed feed = new RouteFeed(null, null, null, 1, 0, 0L);
@@ -1186,6 +1191,7 @@ public final class RouteSearchController {
         RetryProbe p = probe;
         if (p == null || feed.ticks() > 0) return false;
         long at = p.foundAt;
+        if (at != 0L && p.source.endsWith(KNOWN)) return true;
         if (at != 0L && p.source.startsWith("retry") && frontCheapLeft > 0) return false;
         return at != 0L && System.nanoTime() - at > PROBE_GRACE_NANOS;
     }
@@ -1750,7 +1756,7 @@ public final class RouteSearchController {
         planRun = run;
         PlanSearch.Result r;
         try {
-            if (RouteAhead.ON && retryRow < 0) {
+            if (RouteAhead.ON) {
                 RouteMemory.Request request = new RouteMemory.Request(base, timeline, start, g);
                 aheadRequest = request;
                 r = ahead.press(request, c.threads, () -> !planWanted(run), () -> Math.max(0, feed.ticks() - leadTicks(run)), landing);
@@ -1948,7 +1954,7 @@ public final class RouteSearchController {
         long cap = roomy ? RETRY_FRONT_SIMS : RETRY_SMALL_SIMS;
         int tried = 0;
         String hit = "none";
-        List<Integer> order = retryOrder();
+        List<Integer> order = knownRowsFirst(retryOrder());
         for (final int row : order) {
             RetryProbe live = probe;
             if (frontRun != run || portfolioStopped || frontRows != null || sims >= cap || (live != null && live.foundRows != null)) break;
@@ -1970,7 +1976,13 @@ public final class RouteSearchController {
                 start.jumpBoost = rowTemplate.getJumpBoostAmplifier();
             }
             List<InputRow> tailed = null;
-            if (tails && RETRY_TAIL_SIMS > 0L) {
+            boolean remembered = false;
+            if (RouteAhead.ON) {
+                RouteMemory.Route known = ahead.memory().recall(new RouteMemory.Request(base, timeline, planStart(f, rowTemplate), g));
+                tailed = known == null ? null : build.rows(known.keys, known.yaws);
+                remembered = tailed != null;
+            }
+            if (tailed == null && tails && RETRY_TAIL_SIMS > 0L) {
                 TailSearch search = tailSearch(f, RETRY_TAIL_WIDTH, row, rowTemplate, g, patches,
                         () -> frontRun == run && !portfolioStopped, null);
                 try {
@@ -1997,7 +2009,7 @@ public final class RouteSearchController {
             retryHop = null;
             sims += r == null ? 0L : r.sims;
             List<InputRow> rows = r == null ? tailed : r.found ? build.rows(r.keys, r.yaws) : null;
-            String how = r == null ? "front tails" : "front hop";
+            String how = remembered ? KNOWN : r == null ? "front tails" : "front hop";
             if (rows != null && !build.lands(rows)) rows = null;
             if (rows == null && roomy && frontRun == run && !portfolioStopped && frontRows == null) {
                 RouteSearchConfig bc = baseConfig();
@@ -2050,6 +2062,17 @@ public final class RouteSearchController {
         note.append(String.format(Locale.ROOT, " retry[%s, %d rows, %.2fM sims, %.1fs]", hit, tried, sims / 1e6,
                 (System.nanoTime() - t0) / 1e9));
         return null;
+    }
+
+    private List<Integer> knownRowsFirst(List<Integer> rows) {
+        if (!RouteAhead.ON) return rows;
+        List<Integer> order = new ArrayList<Integer>(rows.size());
+        for (int row : rows) {
+            RetryRow at = retryStart(row);
+            if (at != null && ahead.memory().startsAt(at.start.position.x, at.start.position.y, at.start.position.z)) order.add(row);
+        }
+        for (int row : rows) if (!order.contains(row)) order.add(row);
+        return order;
     }
 
     private void hopRoute(Object run, List<InputRow> rows, long sims) {
@@ -3731,6 +3754,7 @@ public final class RouteSearchController {
             if (!isRunning()) ahead.pause();
             return;
         }
+        if (ready && aheadAsked) lookAheadEarlier(signature);
         if (!ready || aheadAsked || now - aheadSince < AHEAD_WAIT_NANOS) return;
         final int e = endIndex();
         final Checkpoint cp = checkpointAt.apply(e);
@@ -3739,12 +3763,32 @@ public final class RouteSearchController {
             return;
         }
         aheadAsked = true;
+        aheadRows = null;
         ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
-        final ConstraintGoal g = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPosition(cp).y));
+        aheadGoal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPosition(cp).y));
         final FastRoute.Start from = mc.runOnServerThread(() -> FastRoute.Start.read(simulator, cp));
-        if (!FastRoute.inReach(from.position, g.region())) return;
+        if (!FastRoute.inReach(from.position, aheadGoal.region())) return;
+        prepareAhead(e, from, inputData.get(Math.max(0, e - 1)).copy(), signature, 0L);
+    }
+
+    private void lookAheadEarlier(long signature) {
+        if (!aheadReady || !ahead.fruitless()) return;
+        if (aheadRows == null) {
+            int was = endAt;
+            endAt = endIndex();
+            readRetryRows();
+            endAt = was;
+            aheadRows = retryOrder();
+        }
+        if (aheadRows.isEmpty()) return;
+        RetryRow at = retryStart(aheadRows.remove(0));
+        if (at != null && !at.air) prepareAhead(at.row, at.start, at.template, signature, AHEAD_ROW_WORK);
+    }
+
+    private void prepareAhead(final int e, final FastRoute.Start from, final InputRow template, final long signature, final long work) {
+        final ConstraintGoal g = aheadGoal;
         final RouteSearch.Patches p = frozenPatches();
-        final InputRow template = inputData.get(Math.max(0, e - 1)).copy();
+        aheadReady = false;
         Thread t = new Thread(() -> {
             try {
                 FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, from, g.region(), p, e, MAX_TICKS));
@@ -3752,7 +3796,7 @@ public final class RouteSearchController {
                 FastWorld[] timeline = f.timeline(p, e, MAX_TICKS);
                 RouteMemory.Request request = new RouteMemory.Request(timeline != null ? timeline[0] : f.world, timeline,
                         planStart(f, template), g);
-                ahead.prepare(request, () -> aheadSignature == signature);
+                aheadReady = ahead.prepare(request, () -> aheadSignature == signature, work);
             } catch (RuntimeException failed) {
                 aheadNote = "ahead failed: " + failed;
             }

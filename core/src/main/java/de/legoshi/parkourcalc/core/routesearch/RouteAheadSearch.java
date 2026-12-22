@@ -173,6 +173,7 @@ final class RouteAheadSearch {
         synchronized (this) {
             crewUntil = worked + CREW_WORK;
             to = listener;
+            until = to == null ? Math.max(until, RouteAhead.WORK) : until;
         }
         if (to != null) {
             to.found(keys, yaws);
