@@ -1042,6 +1042,41 @@ public final class WaveRoute {
         windowNote = result.note;
         windowSims = result.sims;
         windowWork = result.work;
+        List<InputRow> cut = best.isEmpty() ? null : best.get(best.size() - 1);
+        List<InputRow> swapped = contactSwap ? swapContacts(cut == null ? rows : cut, onBest) : null;
+        return swapped == null ? cut : swapped;
+    }
+
+    public volatile boolean contactSwap = !"false".equals(System.getProperty("pkc.route.contactSwap"));
+    public volatile long swapWorkCap = Long.getLong("pkc.route.swapWork", 20_000_000L);
+    public volatile int swapThreads = Integer.getInteger("pkc.route.swapThreads", 1);
+    public volatile BooleanSupplier swapStale = () -> false;
+
+    public List<InputRow> swapContacts(List<InputRow> rows, Consumer<List<InputRow>> onBest) {
+        if (cancelled || rows == null || rows.isEmpty() || !goal.needsGround()) {
+            return null;
+        }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        List<List<InputRow>> best = new ArrayList<List<InputRow>>();
+        ContactSwap.Config config = new ContactSwap.Config();
+        config.maxWork = swapWorkCap;
+        config.threads = swapThreads;
+        config.cancelled = () -> cancelled || swapStale.getAsBoolean();
+        config.onRoute = (k, y) -> {
+            List<InputRow> built = rows(k, y);
+            if (built != null) {
+                best.add(built);
+                if (onBest != null) {
+                    onBest.accept(built);
+                }
+            }
+        };
+        ContactSwap.Result result = new ContactSwap(world, worlds, origin(), goal, config).improve(keys, yaws);
+        windowNote += String.format(Locale.ROOT, " | contact swap %d to %d, %.1fM work", rows.size(), result.keys.length, result.work / 1.0e6);
+        windowSims += result.sims;
+        windowWork += result.work;
         return best.isEmpty() ? null : best.get(best.size() - 1);
     }
 
