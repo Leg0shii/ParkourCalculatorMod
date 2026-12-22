@@ -88,6 +88,27 @@ public class WaveRouteTest {
     }
 
     @Test
+    public void theSpliceSearchCutsTheWaitOutOfASlowRoute() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> slow = new ArrayList<InputRow>();
+        for (int i = 0; i < 5; i++) {
+            slow.add(new InputRow());
+        }
+        slow.addAll(first);
+        assertTrue(reaches(world, start, goal, slow));
+        WaveRoute route = new WaveRoute(world, start, goal, null, null);
+        List<InputRow> spliced = route.splice(slow, 2, BUDGET);
+        assertNotNull(route.spliceNote, spliced);
+        assertTrue(route.spliceNote, spliced.size() <= first.size());
+        assertTrue(reaches(world, start, goal, spliced));
+        assertTrue(route.lands(spliced));
+    }
+
+    @Test
     public void theGuidedSearchCutsTheWaitOutOfASlowRoute() throws Exception {
         FastWorld world = step();
         Checkpoint start = start(world, 0f);
