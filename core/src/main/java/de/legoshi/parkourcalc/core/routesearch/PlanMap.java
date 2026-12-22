@@ -44,7 +44,7 @@ final class PlanMap implements Cloneable {
     FastPlayer origin;
     final PlanEffects effects;
     PlanReach.Climb held;
-    final PlanTimed timed;
+    PlanTimed timed;
     private final long[][] grips;
     final FastWorld ground;
     private final BitSet[] present;
@@ -313,6 +313,16 @@ final class PlanMap implements Cloneable {
 
     boolean landsAt(int surface, int tick) {
         return present == null || since == ANY_TICK || present[surface] == null || present[surface].get(timed.version(since + tick - 1));
+    }
+
+    PlanMap atAnyTick() {
+        return since(ANY_TICK);
+    }
+
+    PlanMap at(PlanTimed times) {
+        PlanMap out = from(origin, held, start);
+        out.timed = times;
+        return out.since(0);
     }
 
     PlanMap since(int tick) {

@@ -36,18 +36,24 @@ public final class EvenTurns {
     private final FastPlayer spare = new FastPlayer();
     private final Movement189 movement;
     private final EvenTurnsFit fit;
-    private final int[] keys;
-    private final float[] yaws;
+    private int[] keys;
+    private float[] yaws;
     private final double first;
     private final int to;
     private final Random random;
+    private final Guard guard;
     private int[] bestKeys;
     private float[] bestYaws;
     private double bestScore;
     private long tried;
     private long taken;
 
-    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long seed) {
+    public interface Guard {
+        boolean holds(FastPlayer[] states, float[] yaws);
+    }
+
+    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long seed, Guard guard) {
+        this.guard = guard;
         this.worlds = worlds;
         this.keys = keys.clone();
         this.yaws = yaws.clone();
@@ -85,6 +91,10 @@ public final class EvenTurns {
     }
 
     public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop) {
+        return calm(worlds, from, keys, yaws, goal, nanos, threads, stop, null);
+    }
+
+    public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop, Guard guard) {
         long until = System.nanoTime() + nanos;
         Result out = new Result();
         out.keys = keys;
@@ -94,7 +104,7 @@ public final class EvenTurns {
         }
         EvenTurns[] crew = new EvenTurns[Math.max(1, threads)];
         for (int i = 0; i < crew.length; i++) {
-            crew[i] = new EvenTurns(worlds, from, keys, yaws, goal, 7L + i);
+            crew[i] = new EvenTurns(worlds, from, keys, yaws, goal, 7L + i, guard);
         }
         out.before = crew[0].bestScore;
         out.after = out.before;
@@ -258,12 +268,20 @@ public final class EvenTurns {
         if (fit.goal != null ? !fit.goal.reached(spare) : EvenTurnsFit.apart(spare, old[to]) > DRIFT) {
             return false;
         }
+        int[] keptKeys = guard == null ? null : keys.clone();
+        float[] keptYaws = guard == null ? null : yaws.clone();
         for (int t = 0; t < m - a; t++) {
             keys[a + t] = fit.keys[t];
             yaws[a + t] = fit.cast[t];
             now[a + t + 1].copyFrom(fit.trace[t + 1]);
         }
         follow(m);
+        if (guard != null && !guard.holds(now, yaws)) {
+            keys = keptKeys;
+            yaws = keptYaws;
+            follow(a);
+            return false;
+        }
         double score = cost(0, to);
         if (score < bestScore - 1.0e-6) {
             bestScore = score;

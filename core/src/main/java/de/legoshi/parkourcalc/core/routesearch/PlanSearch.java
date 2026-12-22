@@ -67,6 +67,8 @@ public final class PlanSearch {
         End end;
         Harvest harvest;
         PlanForward mapped;
+        PlanMap view;
+        boolean anyTick;
         List<PlanKept.Contact> kept;
         PlanKept.Contact keptCatch;
         List<PlanKept.Contact> shifted;
@@ -459,7 +461,7 @@ public final class PlanSearch {
     }
 
     private String prepare() {
-        timed = PlanTimed.of(worldAt(0), timeline, limit, origin, goal.region());
+        timed = config.view != null ? config.view.timed : PlanTimed.of(worldAt(0), timeline, limit, origin, goal.region());
         if (!goal.needsGround()) {
             return "goal in the air";
         }
@@ -499,7 +501,8 @@ public final class PlanSearch {
 
     private PlanMap drawn(boolean swims, boolean springs) {
         try {
-            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, 0, deeper, springs, new PlanStop(config.cancelled));
+            PlanMap drawn = new PlanMap(worldAt(0), timed, origin, goal.region(), swims, 0, deeper, springs, new PlanStop(config.cancelled));
+            return config.anyTick ? drawn.atAnyTick() : drawn;
         } catch (CancellationException e) {
             return null;
         }
@@ -508,7 +511,7 @@ public final class PlanSearch {
     private String plan(boolean swims) {
         if (config.mapped != null) {
             forward = config.mapped;
-            map = forward.map;
+            map = config.view != null ? config.view : forward.map;
             limit = Math.min(limit, forward.limit + 1);
             firstPossibleTick = forward.firstGoalTick;
             return "";
