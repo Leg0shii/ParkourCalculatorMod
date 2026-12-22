@@ -69,7 +69,8 @@ final class PlanLeaps {
     static final int SHARE = Integer.getInteger("pkc.route.leapShare", 1);
     static final boolean CATCHES = SHARE > 0 && !"false".equals(System.getProperty("pkc.route.leapCatches"));
     static final boolean HELD = CATCHES && !"false".equals(System.getProperty("pkc.route.leapHeld"));
-    static final long AFTER = Long.getLong("pkc.route.leapAfterMillis", 1000L) * 1_000_000L;
+    private static final long AFTER_NANOS = Long.getLong("pkc.route.leapAfterMillis", 1000L) * 1_000_000L;
+    private static final long AFTER_WORK = Long.getLong("pkc.route.leapAfterWork", 200_000L);
     static final int HELD_ROUNDS = 1;
     static final int CLIMB_SHARE = Integer.getInteger("pkc.route.leapClimbShare", 3);
     static final int MOST_CATCHES = 60;
@@ -90,6 +91,10 @@ final class PlanLeaps {
 
     private final Map<List<Object>, Screened> screened = new HashMap<List<Object>, Screened>();
     private final Map<List<Integer>, Way> ways = new HashMap<List<Integer>, Way>();
+
+    static long after(int threads) {
+        return threads > 1 ? AFTER_NANOS : AFTER_WORK;
+    }
 
     private static List<Object> name(int target, PlanDraft draft) {
         List<Object> name = PlanDeadEnds.whole(draft.path);
