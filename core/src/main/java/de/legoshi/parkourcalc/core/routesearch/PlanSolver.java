@@ -102,6 +102,9 @@ final class PlanSolver {
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5, 0.8, 2.0);
     private final PlanOdds pressed = new PlanOdds(0.001, 0.01, 0.05);
     private final PlanOdds seconds = new PlanOdds(0.3, HOPELESS, 1.0);
+    private static final boolean SHADOWS = !"false".equals(System.getProperty("pkc.plan.shadows"));
+    private static final double SHADOWED = 0.003;
+    private final PlanShadow shadow;
     private final PlanPress press;
     private final PlanOdds bumped = new PlanOdds(0.02, 0.05, 0.1);
 
@@ -123,6 +126,7 @@ final class PlanSolver {
         this.trail = new WindowTrail(rollout, descent.math, descent.chain);
         this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
         this.press = new PlanPress(descent);
+        this.shadow = new PlanShadow(rollout);
     }
 
     long sims() {
@@ -602,8 +606,33 @@ final class PlanSolver {
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
         }
+        if (SHADOWS && start == 0 && !c.walls && c.held == null && c.miss < SHADOWED && shadowed(c)) {
+            return true;
+        }
         return edge && !edgeFirst && c.miss < PlanEdgeTry.NEAR && atTheEdge(c)
                 || BUMPS && start == 0 && c.held == null && c.miss > UNSURE && bumps(c);
+    }
+
+    private boolean shadowed(PlanCandidate c) {
+        prepare(c);
+        double[] relaxed = descent.relaxOnce(c.plan, WindowSearch.CIRCLE, c.trail);
+        if (relaxed == null || descent.relaxedMiss > SHADOWED) {
+            relaxed = descent.relaxOnce(c.plan, c.start, null);
+        }
+        if (relaxed == null || descent.relaxedMiss > SHADOWED || !shadow.aims(descent.quick, descent.shares, c.ticks)) {
+            return false;
+        }
+        int traces = shadow.run(c.plan);
+        for (int i = 0; i < Math.min(PlanShadow.TRIES, traces); i++) {
+            double[] headings = shadow.headings(i, rollout.eased);
+            if (descent.solve(c.plan, headings, SOLVE_ROUNDS) && replay.gained()) {
+                return true;
+            }
+            if (!descent.impossible) {
+                c.missed(descent.worst, headings, rollout.eased);
+            }
+        }
+        return false;
     }
 
     private boolean bumps(PlanCandidate c) {
