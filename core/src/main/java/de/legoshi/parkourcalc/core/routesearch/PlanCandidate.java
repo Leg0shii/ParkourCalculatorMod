@@ -22,6 +22,7 @@ final class PlanCandidate {
     PlanDraft draft;
     int slides;
     private static final int PATIENCE = 5;
+    private static final int KICK_PATIENCE = 8;
     private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
     private static final double TOUCHING = 1.0e-6;
@@ -90,6 +91,11 @@ final class PlanCandidate {
                 c.ladder = catching(draft, map, scene, draft.grab.enter - leave - (i > 0 ? 1 : 0));
                 c.ladder.since = c.climbedTo || c.ladder.wet() ? draft.grab.enter : 0;
                 c.ladder.bare = c.climbedTo ? null : c.ladder.bare;
+                PlanPool into = c.climbedTo && c.ladder.wet() ? map.pools[map.ladders[draft.grab.ladder].pool] : null;
+                if (into != null && into != heldPool(map)) {
+                    c.drained = scene.drained(into);
+                    c.flooded = scene.flooded(into);
+                }
             }
             if (c.climbedTo && map.ladders[map.held.ladder].wet() || c.climbedTo && grabs && map.ladders[draft.grab.ladder].wet()) {
                 c.jumps = jumps(draft, map);
@@ -103,8 +109,14 @@ final class PlanCandidate {
         return out;
     }
 
+    private static PlanPool heldPool(PlanMap map) {
+        PlanLadder ladder = map.ladders[map.held.ladder];
+        return ladder.wet() ? map.pools[ladder.pool] : null;
+    }
+
     synchronized boolean hopeless(int round) {
         int patience = nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
+        patience = held != null && ladder.wet() ? Math.min(patience, KICK_PATIENCE) : patience;
         return idle >= patience << Math.max(0, round - CALM_ROUNDS);
     }
 
