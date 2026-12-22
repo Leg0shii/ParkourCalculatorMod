@@ -574,6 +574,7 @@ public class RouteBenchSuite {
 
     static Strategy strategy(String name) {
         if (name.equals("beam")) return (p, budget) -> firstFind(p, budget, false, 0L);
+        if (name.equals("engid")) return (p, budget) -> engineIdentity(p, budget);
         if (name.equals("baseline")) return (p, budget) -> firstFind(p, budget, true, (long) 30e9);
         if (name.equals("longshorten")) return (p, budget) -> firstFind(p, budget, true, budget);
         if (name.equals("window")) return (p, budget) -> withWindows(p, budget, 0L);
@@ -829,6 +830,92 @@ public class RouteBenchSuite {
         r.rows = rows;
         r.valid = p.replays(rows);
         lastRows = rows;
+        return r;
+    }
+
+    static long digestRows(long h, List<InputRow> rows) {
+        for (InputRow row : rows) {
+            int m = 0;
+            for (InputRow.Key k : InputRow.Key.ALL) m = m * 2 + (row.isKeyActive(k) ? 1 : 0);
+            Float yaw = row.getYaw();
+            h = h * 1000003L + m;
+            h = h * 1000003L + (yaw == null ? 77 : Float.floatToIntBits(yaw));
+        }
+        return h;
+    }
+
+    static Result engineIdentity(final Problem p, long budget) throws Exception {
+        Result r = new Result();
+        RouteSearchConfig c = baseConfig(p);
+        if (c.nearMisses <= 0) c.nearMisses = 200;
+        c.nearMissRadius = Double.parseDouble(System.getProperty("pkc.suite.missRadius", "0.5"));
+        RouteSearch s = p.search(p.start, p.startRow, c);
+        int stopDepth = Integer.getInteger("pkc.suite.legDepth", 24);
+        boolean perLayer = Boolean.getBoolean("pkc.suite.layerTrail");
+        com.sun.management.OperatingSystemMXBean os = (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+        long cpu0 = os.getProcessCpuTime();
+        long own0 = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
+        long gc0 = 0L;
+        for (java.lang.management.GarbageCollectorMXBean g : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) gc0 += g.getCollectionTime();
+        com.sun.management.ThreadMXBean tm = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long bytes0 = tm.getThreadAllocatedBytes(Thread.currentThread().getId());
+        long t0 = System.nanoTime();
+        long end = t0 + budget;
+        int seen = -1;
+        long all = 7L;
+        RouteSearch.Status st = RouteSearch.Status.RUNNING;
+        while (st == RouteSearch.Status.RUNNING && System.nanoTime() < end) {
+            st = s.step(1L);
+            if (s.depth() != seen) {
+                seen = s.depth();
+                long h = 17L;
+                List<RouteProbe> probes = s.layerProbes();
+                for (RouteProbe q : probes) {
+                    h = h * 1000003L + Double.doubleToLongBits(q.position.x);
+                    h = h * 1000003L + Double.doubleToLongBits(q.position.y);
+                    h = h * 1000003L + Double.doubleToLongBits(q.position.z);
+                    h = h * 1000003L + Double.doubleToLongBits(q.velocity.x);
+                    h = h * 1000003L + Double.doubleToLongBits(q.velocity.y);
+                    h = h * 1000003L + Double.doubleToLongBits(q.velocity.z);
+                    h = h * 1000003L + Float.floatToIntBits(q.yaw);
+                    h = h * 1000003L + (q.onGround ? 1 : 0) + (q.sprinting ? 2 : 0) + (q.sneaking ? 4 : 0) + (q.wallCollision ? 8 : 0) + q.medium.ordinal() * 16;
+                }
+                all = all * 1000003L + h + probes.size();
+                if (perLayer) System.out.println("IDLAYER " + seen + " size " + probes.size() + " hash " + Long.toHexString(h) + " score " + s.layerBestScore());
+                if (seen >= stopDepth) break;
+            }
+        }
+        double wall = (System.nanoTime() - t0) / 1e9;
+        double cpu = (os.getProcessCpuTime() - cpu0) / 1e9;
+        double own = (java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - own0) / 1e9;
+        long gc1 = 0L;
+        for (java.lang.management.GarbageCollectorMXBean g : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) gc1 += g.getCollectionTime();
+        s.cancel();
+        s.run(1_000_000L);
+        long mh = 5L;
+        List<RouteSearch.NearMiss> misses = new ArrayList<RouteSearch.NearMiss>(s.nearMisses());
+        for (RouteSearch.NearMiss m : misses) {
+            mh = mh * 1000003L + m.ticks;
+            mh = mh * 1000003L + Double.doubleToLongBits(m.distance);
+            mh = digestRows(mh, m.rows);
+        }
+        long rh = 0L;
+        if (st == RouteSearch.Status.FOUND) {
+            r.rows = s.rows();
+            r.found = true;
+            r.ticks = r.rows.size();
+            r.valid = p.replays(r.rows);
+            rh = digestRows(3L, r.rows);
+        }
+        r.total = wall;
+        r.first = wall;
+        r.best = wall;
+        r.note = String.format(Locale.ROOT, "ID status %s depth %d layers %s misses %d/%s rows %s expanded %d sims %d perNode %.1f cpu %.2f wall %.2f profile %s",
+                st, s.depth(), Long.toHexString(all), misses.size(), Long.toHexString(mh), Long.toHexString(rh), s.expanded(), s.simTicks(),
+                s.simTicks() / (double) Math.max(1L, s.expanded()), cpu, wall, s.profile());
+        r.note += String.format(Locale.ROOT, " ownCpu %.2f gcMs %d allocMB %d", own, gc1 - gc0,
+                (tm.getThreadAllocatedBytes(Thread.currentThread().getId()) - bytes0) >> 20);
+        if (RouteSearch.TWIN_CHECKS.get() > 0) r.note += " twinChecks " + RouteSearch.TWIN_CHECKS.get() + " twinMismatches " + RouteSearch.TWIN_MISMATCHES.get();
         return r;
     }
 

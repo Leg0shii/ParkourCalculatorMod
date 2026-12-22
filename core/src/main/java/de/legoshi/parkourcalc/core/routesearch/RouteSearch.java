@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -75,6 +76,9 @@ public final class RouteSearch {
     private final List<RouteAction> actions;
     private final List<Set<Key>> randomCombos;
     private final int maxHold;
+    private final int lazyHold;
+    private final java.util.ArrayDeque<List<Node>> held = new java.util.ArrayDeque<List<Node>>();
+    private boolean lazyProbes;
     private final List<Expander> expanders = new ArrayList<Expander>();
     private ExecutorService pool;
     private final InputRow template;
@@ -92,7 +96,7 @@ public final class RouteSearch {
     private double layerBestScore = Double.NaN;
 
     private List<Node> layer = new ArrayList<Node>();
-    private Shards next = new Shards();
+    private Shards next = new Shards(64);
     private final Map<Integer, Shards> later = new HashMap<Integer, Shards>();
     private final List<RouteAction> holds;
     private List<Node> lastCandidates = Collections.emptyList();
@@ -127,6 +131,9 @@ public final class RouteSearch {
         this.randomCombos = config.keyCombos();
         int longest = Math.max(1, config.randomHoldMax);
         for (int h : config.holdTicks) longest = Math.max(longest, h);
+        int plain = 1;
+        for (int h : config.holdTicks) plain = Math.max(plain, h);
+        this.lazyHold = plain;
         int climb = 0;
         for (int c : config.ladderClimbTicks) climb = Math.max(climb, c);
         int entryHold = 0;
@@ -140,6 +147,8 @@ public final class RouteSearch {
         if (config.reference != null && !config.reference.isEmpty()) {
             traceReference(start, config.reference);
         }
+        this.lazyProbes = LAZY_STATES && !CHECK_TWINS && config.phaseShare <= 0.0 && referenceProbes.isEmpty()
+                && (int) Math.round(config.beamWidth * config.noveltyShare) <= 0;
         if (goal.reached(probe)) {
             found = root;
             status = Status.FOUND;
@@ -153,6 +162,7 @@ public final class RouteSearch {
                 byDepth.add(new ArrayList<Entry>(Collections.singletonList(first)));
             } else {
                 layer.add(root);
+                held.addLast(layer);
                 visited.add(cellOf(probe));
             }
         }
@@ -213,7 +223,7 @@ public final class RouteSearch {
         int count = 0;
         double best = Double.POSITIVE_INFINITY;
         for (Node n : lastCandidates) {
-            if (n.probe.medium != medium) continue;
+            if (n.medium != medium) continue;
             count++;
             best = Math.min(best, n.score);
         }
@@ -314,7 +324,7 @@ public final class RouteSearch {
             expanded++;
             ordinals[i] = expanded;
             simTicks += out[i].ticks;
-            n.checkpoint = null;
+            if (!LAZY_STATES) n.checkpoint = null;
             for (Proposal p : out[i].goals) {
                 int length = chainLength(n) + p.hold;
                 if (goalHit == null || length < chainLength(goalHit)
@@ -324,7 +334,7 @@ public final class RouteSearch {
             }
         }
         for (int at = depth + 2; at <= depth + maxHold; at++) {
-            if (!later.containsKey(at)) later.put(at, new Shards());
+            if (!later.containsKey(at)) later.put(at, new Shards(64));
         }
         final Shards[] byHold = new Shards[maxHold + 1];
         byHold[1] = next;
@@ -341,11 +351,11 @@ public final class RouteSearch {
                         Node n = nodes.get(base + i);
                         for (Proposal p : out[i].shards[shard]) {
                             CellMap bucket = (p.hold <= maxHold ? byHold[p.hold] : later.get(depth + p.hold)).maps[shard];
-                            Node prev = bucket.get(p.cell);
-                            if (prev != null && prev.turnCost <= p.turnCost) continue;
+                            int slot = bucket.find(p.cell);
+                            if (slot >= 0 && bucket.costs[slot] <= p.turnCost) continue;
                             Node child = p.node(n, ordinals[i]);
-                            if (prev != null) prev.checkpoint = null;
-                            bucket.put(p.cell, child);
+                            if (slot >= 0) bucket.vals[slot].checkpoint = null;
+                            bucket.set(slot, p.cell, child);
                         }
                     }
                     return null;
@@ -587,15 +597,16 @@ public final class RouteSearch {
                     public Void call() {
                         CellMap into = next.maps[shard];
                         CellMap from = due.maps[shard];
-                        for (int k = 0; k < from.keys.length; k++) {
-                            Cell key = from.keys[k];
-                            if (key == null) continue;
-                            Node prev = into.get(key);
+                        for (int k = 0; k < from.vals.length; k++) {
                             Node n = from.vals[k];
+                            if (n == null) continue;
+                            Cell key = n.cell;
+                            int slot = into.find(key);
+                            Node prev = slot < 0 ? null : into.vals[slot];
                             if (prev == null || n.turnCost < prev.turnCost
                                     || (n.turnCost == prev.turnCost && n.seq < prev.seq)) {
                                 if (prev != null) prev.checkpoint = null;
-                                into.put(key, n);
+                                into.set(slot, key, n);
                             } else {
                                 n.checkpoint = null;
                             }
@@ -613,7 +624,7 @@ public final class RouteSearch {
             return;
         }
         if ((next.isEmpty() && laterEmpty()) || depth >= config.maxTicks) {
-            next = new Shards();
+            next = new Shards(64);
             if (goalHit != null) {
                 found = goalHit;
                 status = Status.FOUND;
@@ -624,7 +635,21 @@ public final class RouteSearch {
         }
         long s0 = System.nanoTime();
         Node[] sorted = next.values();
-        next = new Shards();
+        int roomy = 64;
+        while (roomy < sorted.length / SHARDS * 3) roomy <<= 1;
+        next = new Shards(roomy);
+        int novelSlots = (int) Math.round(config.beamWidth * config.noveltyShare);
+        boolean unsorted = PICK_UNSORTED && novelSlots <= 0 && config.phaseShare <= 0.0 && referenceProbes.isEmpty()
+                && sorted.length > 0;
+        if (unsorted) {
+            long s1 = System.nanoTime();
+            sortNanos += s1 - s0;
+            lastCandidates = Arrays.asList(sorted);
+            List<Node> chosen = new ArrayList<Node>();
+            pickUnsorted(sorted, chosen);
+            finishLayer(lastCandidates, chosen, s1);
+            return;
+        }
         if (pool != null) {
             Arrays.parallelSort(sorted, BY_SCORE);
         } else {
@@ -635,7 +660,6 @@ public final class RouteSearch {
         List<Node> candidates = Arrays.asList(sorted);
         lastCandidates = candidates;
         List<Node> chosen = new ArrayList<Node>();
-        int novelSlots = (int) Math.round(config.beamWidth * config.noveltyShare);
         Set<Long> novelTaken = new HashSet<Long>();
         for (Node n : candidates) {
             if (chosen.size() >= novelSlots) break;
@@ -661,6 +685,11 @@ public final class RouteSearch {
         }
         roundRobin(near, chosen);
         roundRobin(far, chosen);
+        finishLayer(candidates, chosen, s1);
+    }
+
+    private void finishLayer(List<Node> candidates, List<Node> chosen, long s1) {
+        if (LAZY_STATES) restoreStates(chosen);
         double cutoff = Double.NaN;
         Set<Long> areas = new HashSet<Long>();
         for (Node n : chosen) {
@@ -684,6 +713,189 @@ public final class RouteSearch {
         layerBestScore = chosen.isEmpty() ? Double.NaN : chosen.get(0).score;
         sampleReference(candidates, chosen, cutoff);
         pickNanos += System.nanoTime() - s1;
+    }
+
+    private static boolean before(Node a, Node b) {
+        return a.score < b.score || (a.score == b.score && a.seq < b.seq);
+    }
+
+    private static void smallestFirst(Node[] a, int lo, int hi, int k) {
+        int from = lo;
+        int to = hi - 1;
+        int want = lo + k;
+        while (from < to) {
+            Node pivot = a[(from + to) >>> 1];
+            int i = from;
+            int j = to;
+            while (i <= j) {
+                while (before(a[i], pivot)) i++;
+                while (before(pivot, a[j])) j--;
+                if (i <= j) {
+                    Node t = a[i];
+                    a[i] = a[j];
+                    a[j] = t;
+                    i++;
+                    j--;
+                }
+            }
+            if (want <= j) {
+                to = j;
+            } else if (want > i) {
+                from = i;
+            } else {
+                return;
+            }
+        }
+    }
+
+    private void pickUnsorted(Node[] all, List<Node> chosen) {
+        Node best = all[0];
+        int ladders = 0;
+        for (Node n : all) {
+            if (before(n, best)) best = n;
+            if (n.ladder) ladders++;
+        }
+        if (config.climbShare > 0.0 && ladders > 0) {
+            Node[] climbers = new Node[ladders];
+            int c = 0;
+            for (Node n : all) {
+                if (n.ladder) climbers[c++] = n;
+            }
+            Arrays.sort(climbers, BY_SCORE);
+            climbQuota(climbers, chosen);
+        }
+        long g0 = System.nanoTime();
+        int size = 1024;
+        while (size < all.length * 2) size <<= 1;
+        long[] keys = new long[size];
+        int[] slots = new int[size];
+        int mask = size - 1;
+        int[] groupOf = new int[all.length];
+        int[] counts = new int[256];
+        Node[] heads = new Node[256];
+        int groups = 0;
+        for (int i = 0; i < all.length; i++) {
+            Node n = all[i];
+            if (n.chosen) {
+                groupOf[i] = -1;
+                continue;
+            }
+            long key = n.spread;
+            int at = (int) (key ^ (key >>> 29)) & mask;
+            while (slots[at] != 0 && keys[at] != key) at = (at + 1) & mask;
+            int g;
+            if (slots[at] == 0) {
+                if (groups == counts.length) {
+                    counts = Arrays.copyOf(counts, groups * 2);
+                    heads = Arrays.copyOf(heads, groups * 2);
+                }
+                g = groups++;
+                keys[at] = key;
+                slots[at] = groups;
+                heads[g] = n;
+            } else {
+                g = slots[at] - 1;
+                if (before(n, heads[g])) heads[g] = n;
+            }
+            counts[g]++;
+            groupOf[i] = g;
+        }
+        int[] starts = new int[groups + 1];
+        for (int g = 0; g < groups; g++) starts[g + 1] = starts[g] + counts[g];
+        Node[] members = new Node[starts[groups]];
+        int[] fill = Arrays.copyOf(starts, groups);
+        for (int i = 0; i < all.length; i++) {
+            if (groupOf[i] >= 0) members[fill[groupOf[i]]++] = all[i];
+        }
+        final Node[] headOf = heads;
+        Integer[] order = new Integer[groups];
+        for (int g = 0; g < groups; g++) order[g] = g;
+        Arrays.sort(order, new Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                return BY_SCORE.compare(headOf[a], headOf[b]);
+            }
+        });
+        int near = 0;
+        while (near < groups && heads[order[near]].score <= best.score + config.groupMargin) near++;
+        groupNanos += System.nanoTime() - g0;
+        pickRounds(members, starts, order, 0, near, chosen);
+        pickRounds(members, starts, order, near, groups, chosen);
+    }
+
+    private void pickRounds(Node[] members, int[] starts, Integer[] order, int from, int to, List<Node> chosen) {
+        int need = config.beamWidth - chosen.size();
+        if (need <= 0 || from >= to) return;
+        int cap = config.beamWidth;
+        int lo = 0;
+        int hi = cap;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            long taken = 0;
+            for (int k = from; k < to; k++) {
+                int g = order[k];
+                taken += Math.min(Math.min(starts[g + 1] - starts[g], cap), mid);
+            }
+            if (taken <= need) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        int rounds = lo;
+        int left = need;
+        for (int k = from; k < to; k++) {
+            int g = order[k];
+            int count = starts[g + 1] - starts[g];
+            int take = Math.min(Math.min(count, cap), rounds);
+            if (take > 0 && take < count) smallestFirst(members, starts[g], starts[g + 1], take);
+            for (int i = 0; i < take; i++) chosen.add(members[starts[g] + i]);
+            left -= take;
+        }
+        for (int k = from; k < to && left > 0; k++) {
+            int g = order[k];
+            int count = starts[g + 1] - starts[g];
+            if (Math.min(count, cap) <= rounds) continue;
+            Node next = members[starts[g] + rounds];
+            for (int i = starts[g] + rounds + 1; i < starts[g + 1]; i++) {
+                if (before(members[i], next)) next = members[i];
+            }
+            chosen.add(next);
+            left--;
+        }
+    }
+
+    private void restoreStates(List<Node> chosen) {
+        Expander e = expanders.get(0);
+        for (Node n : chosen) {
+            if (!n.lazy || n.checkpoint != null) continue;
+            e.sim.restoreCheckpoint(n.parent.checkpoint);
+            int row = startRow + depth - n.hold;
+            for (int t = 0; t < n.hold; t++) e.step(n.action.keys(), t == 0 ? n.yawDelta : 0f, row + t);
+            n.checkpoint = e.sim.saveCheckpoint();
+            if (n.probe == null) n.probe = RouteProbe.read(e.sim);
+            simTicks += n.hold;
+            if (CHECK_TWINS) {
+                RouteProbe q = RouteProbe.read(e.sim);
+                RouteProbe p = n.probe;
+                TWIN_CHECKS.incrementAndGet();
+                if (Double.doubleToLongBits(q.position.x) != Double.doubleToLongBits(p.position.x)
+                        || Double.doubleToLongBits(q.position.y) != Double.doubleToLongBits(p.position.y)
+                        || Double.doubleToLongBits(q.position.z) != Double.doubleToLongBits(p.position.z)
+                        || Double.doubleToLongBits(q.velocity.x) != Double.doubleToLongBits(p.velocity.x)
+                        || Double.doubleToLongBits(q.velocity.y) != Double.doubleToLongBits(p.velocity.y)
+                        || Double.doubleToLongBits(q.velocity.z) != Double.doubleToLongBits(p.velocity.z)
+                        || Float.floatToIntBits(q.yaw) != Float.floatToIntBits(p.yaw) || q.onGround != p.onGround
+                        || q.sprinting != p.sprinting || q.sneaking != p.sneaking || q.wallCollision != p.wallCollision
+                        || q.medium != p.medium) {
+                    TWIN_MISMATCHES.incrementAndGet();
+                }
+            }
+        }
+        held.addLast(chosen);
+        while (held.size() > lazyHold) {
+            for (Node n : held.removeFirst()) n.checkpoint = null;
+        }
     }
 
     private List<List<Node>> spreadGroups(Node[] sorted) {
@@ -901,6 +1113,41 @@ public final class RouteSearch {
         }
     }
 
+    private static final boolean PRUNE_TWINS = !Boolean.getBoolean("pkc.route.noPrune");
+    private static final boolean LAZY_STATES = !Boolean.getBoolean("pkc.route.eagerStates");
+    private static final boolean PICK_UNSORTED = !Boolean.getBoolean("pkc.route.sortedPick");
+    private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
+    private static final int WET = Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA;
+    public static final java.util.concurrent.atomic.AtomicLong TWIN_CHECKS = new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicLong TWIN_MISMATCHES = new java.util.concurrent.atomic.AtomicLong();
+
+    private static boolean sameChild(FastPlayer a, FastPlayer b, boolean facing) {
+        return Double.doubleToLongBits(a.posX) == Double.doubleToLongBits(b.posX)
+                && Double.doubleToLongBits(a.posY) == Double.doubleToLongBits(b.posY)
+                && Double.doubleToLongBits(a.posZ) == Double.doubleToLongBits(b.posZ)
+                && Double.doubleToLongBits(a.minX) == Double.doubleToLongBits(b.minX)
+                && Double.doubleToLongBits(a.minY) == Double.doubleToLongBits(b.minY)
+                && Double.doubleToLongBits(a.minZ) == Double.doubleToLongBits(b.minZ)
+                && Double.doubleToLongBits(a.maxX) == Double.doubleToLongBits(b.maxX)
+                && Double.doubleToLongBits(a.maxY) == Double.doubleToLongBits(b.maxY)
+                && Double.doubleToLongBits(a.maxZ) == Double.doubleToLongBits(b.maxZ)
+                && Double.doubleToLongBits(a.motionX) == Double.doubleToLongBits(b.motionX)
+                && Double.doubleToLongBits(a.motionY) == Double.doubleToLongBits(b.motionY)
+                && Double.doubleToLongBits(a.motionZ) == Double.doubleToLongBits(b.motionZ)
+                && (!facing || Float.floatToIntBits(a.yaw) == Float.floatToIntBits(b.yaw))
+                && a.onGround == b.onGround && a.collidedHorizontally == b.collidedHorizontally
+                && a.collidedVertically == b.collidedVertically && a.inWater == b.inWater && a.inWeb == b.inWeb
+                && a.sprinting == b.sprinting && a.sneaking == b.sneaking
+                && Float.floatToIntBits(a.jumpMovementFactor) == Float.floatToIntBits(b.jumpMovementFactor)
+                && Float.floatToIntBits(a.fallDistance) == Float.floatToIntBits(b.fallDistance)
+                && a.prevSneak == b.prevSneak
+                && Float.floatToIntBits(a.prevMoveForward) == Float.floatToIntBits(b.prevMoveForward)
+                && a.sprintToggleTimer == b.sprintToggleTimer && a.sprintingTicksLeft == b.sprintingTicksLeft
+                && Float.floatToIntBits(a.moveForward) == Float.floatToIntBits(b.moveForward)
+                && Float.floatToIntBits(a.moveStrafe) == Float.floatToIntBits(b.moveStrafe)
+                && a.medium == b.medium;
+    }
+
     private final class Expander {
         final Simulator sim;
         final FastSimulator fast;
@@ -916,8 +1163,23 @@ public final class RouteSearch {
         private int[] ownHolds = new int[1024];
         private double[] ownCosts = new double[1024];
         private int[] ownSlots = new int[1024];
+        private int[] ownTags = new int[1024];
         private int ownCount;
         private float facedDelta;
+        private final boolean prune;
+        private final int[] singleMasks;
+        private final int[] singleStill;
+        private final int[] singleTwin;
+        private final int[] singleCounted;
+        private final boolean[] singleIdle;
+        private final int[] holdMasks;
+        private final int[] holdStill;
+        private final int[] holdTwin;
+        private final int[] holdCounted;
+        private final boolean[] holdIdle;
+        private final FastPlayer[] singleSeen;
+        private final FastPlayer[][] holdSeen;
+        private final int[] holdRan;
 
         Expander(Simulator sim) {
             this.sim = sim;
@@ -928,10 +1190,67 @@ public final class RouteSearch {
                 if (config.holdTicks[k] <= config.holdTicks[k - 1]) rising = false;
             }
             this.risingHolds = rising;
+            this.prune = fast != null && fast.model() instanceof Movement189 && PRUNE_TWINS;
+            this.singleMasks = masksOf(actions);
+            this.singleStill = stillOf(actions, singleMasks);
+            this.singleTwin = twinOf(actions, singleMasks);
+            this.singleCounted = new int[actions.size()];
+            this.singleIdle = new boolean[actions.size()];
+            this.holdMasks = masksOf(holds);
+            this.holdStill = stillOf(holds, holdMasks);
+            this.holdTwin = twinOf(holds, holdMasks);
+            this.holdCounted = new int[holds.size()];
+            this.holdIdle = new boolean[holds.size()];
+            this.singleSeen = new FastPlayer[CHECK_TWINS ? actions.size() : 0];
+            this.holdSeen = new FastPlayer[CHECK_TWINS ? holds.size() : 0][maxHold + 1];
+            this.holdRan = new int[holds.size()];
             if (template != null) {
                 scratch.copyEffectsFrom(template);
                 scratch.setHotbarSlot(template.getHotbarSlot());
             }
+        }
+
+        private int[] masksOf(List<RouteAction> list) {
+            int[] out = new int[list.size()];
+            for (int i = 0; i < out.length; i++) out[i] = mask(list.get(i).keys());
+            return out;
+        }
+
+        private int[] stillOf(List<RouteAction> list, int[] masks) {
+            int moving = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
+            int[] out = new int[list.size()];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = -1;
+                RouteAction a = list.get(i);
+                if ((masks[i] & moving) != 0) continue;
+                if (!a.facesGoal() && a.turn() == 0f) continue;
+                for (int j = 0; j < i; j++) {
+                    RouteAction b = list.get(j);
+                    if (masks[j] == masks[i] && !b.facesGoal() && b.turn() == 0f) {
+                        out[i] = j;
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
+
+        private int[] twinOf(List<RouteAction> list, int[] masks) {
+            int[] out = new int[list.size()];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = -1;
+                if ((masks[i] & FastMovement.JUMP) == 0) continue;
+                RouteAction a = list.get(i);
+                for (int j = 0; j < i; j++) {
+                    RouteAction b = list.get(j);
+                    if (masks[j] == (masks[i] & ~FastMovement.JUMP)
+                            && Float.floatToIntBits(a.turn()) == Float.floatToIntBits(b.turn())) {
+                        out[i] = j;
+                        break;
+                    }
+                }
+            }
+            return out;
         }
 
         private List<BlockPatch> patchesAt(int row) {
@@ -956,10 +1275,11 @@ public final class RouteSearch {
                     ownCells[i] = c;
                     ownHolds[i] = hold;
                     ownCosts[i] = turnCost;
+                    ownTags[i] = c.hash;
                     ownSlots[ownCount++] = i;
                     return true;
                 }
-                if (ownHolds[i] == hold && k.hash == c.hash && k.equals(c)) {
+                if (ownTags[i] == c.hash && ownHolds[i] == hold && k.equals(c)) {
                     if (ownCosts[i] <= turnCost) return false;
                     ownCosts[i] = turnCost;
                     return true;
@@ -978,6 +1298,7 @@ public final class RouteSearch {
             ownHolds = new int[ownCells.length];
             ownCosts = new double[ownCells.length];
             ownSlots = new int[ownCells.length];
+            ownTags = new int[ownCells.length];
             ownCount = 0;
             int mask = ownCells.length - 1;
             for (int o = 0; o < count; o++) {
@@ -985,6 +1306,7 @@ public final class RouteSearch {
                 int i = CellMap.spread(cells[from].hash * 31 + holds[from]) & mask;
                 while (ownCells[i] != null) i = i + 1 & mask;
                 ownCells[i] = cells[from];
+                ownTags[i] = cells[from].hash;
                 ownHolds[i] = holds[from];
                 ownCosts[i] = costs[from];
                 ownSlots[ownCount++] = i;
@@ -1112,18 +1434,47 @@ public final class RouteSearch {
 
         private void single(Node n, Checkpoint cp) {
             int row = startRow + depth;
-            for (RouteAction a : actions) {
+            boolean armed = true;
+            if (prune) {
+                FastPlayer from = ((FastSimulator.State) cp).player;
+                armed = from.onGround && from.jumpTicks <= 1;
+            }
+            for (int i = 0; i < actions.size(); i++) {
+                RouteAction a = actions.get(i);
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
+                if (prune) {
+                    int same = singleStill[i];
+                    if (same < 0 && singleTwin[i] >= 0 && singleIdle[singleTwin[i]]) same = singleTwin[i];
+                    if (same >= 0) {
+                        if (CHECK_TWINS) {
+                            sim.restoreCheckpoint(cp);
+                            step(a.keys(), singleMasks[i], delta, row);
+                            TWIN_CHECKS.incrementAndGet();
+                            if (!sameChild(singleSeen[same], fast.player(), singleStill[i] < 0)) TWIN_MISMATCHES.incrementAndGet();
+                        }
+                        out.count += singleCounted[same];
+                        singleCounted[i] = singleCounted[same];
+                        singleIdle[i] = singleIdle[same];
+                        if (CHECK_TWINS) singleSeen[i] = singleSeen[same];
+                        continue;
+                    }
+                }
+                int before = out.count;
                 sim.restoreCheckpoint(cp);
-                step(a.keys(), delta, row);
+                step(a.keys(), singleMasks[i], delta, row);
+                if (prune) {
+                    singleIdle[i] = !armed && (fast.player().medium & WET) == 0;
+                    if (CHECK_TWINS) singleSeen[i] = fast.player().copy();
+                }
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
                 if (lean && !fast.player().onGround) {
                     offerAirborne(a, delta, turnCost);
-                    continue;
+                } else {
+                    RouteProbe p = RouteProbe.read(sim);
+                    offer(n, a, delta, null, turnCost, p, 1, 0);
                 }
-                RouteProbe p = RouteProbe.read(sim);
-                offer(n, a, delta, null, turnCost, p, 1, 0);
+                singleCounted[i] = out.count - before;
             }
         }
 
@@ -1153,9 +1504,34 @@ public final class RouteSearch {
                 return;
             }
             int[] counts = config.holdTicks;
-            for (RouteAction a : holds) {
+            for (int i = 0; i < holds.size(); i++) {
+                RouteAction a = holds.get(i);
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                if (prune) {
+                    int same = holdStill[i];
+                    if (same < 0 && holdTwin[i] >= 0 && holdIdle[holdTwin[i]]) same = holdTwin[i];
+                    if (same >= 0) {
+                        if (CHECK_TWINS) {
+                            sim.restoreCheckpoint(cp);
+                            for (int t = 0; t < holdRan[same]; t++) {
+                                step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
+                                TWIN_CHECKS.incrementAndGet();
+                                if (!sameChild(holdSeen[same][t], fast.player(), holdStill[i] < 0)) TWIN_MISMATCHES.incrementAndGet();
+                            }
+                            holdSeen[i] = holdSeen[same];
+                        }
+                        out.count += holdCounted[same];
+                        holdCounted[i] = holdCounted[same];
+                        holdIdle[i] = holdIdle[same];
+                        holdRan[i] = holdRan[same];
+                        continue;
+                    }
+                }
+                int before = out.count;
+                boolean idle = true;
+                int ran = 0;
+                if (CHECK_TWINS) holdSeen[i] = new FastPlayer[maxHold + 1];
                 sim.restoreCheckpoint(cp);
                 RouteProbe p = null;
                 int done = 0;
@@ -1168,7 +1544,11 @@ public final class RouteSearch {
                         continue;
                     }
                     for (int t = done; t < count; t++) {
-                        step(a.keys(), t == 0 ? delta : 0f, startRow + depth + t);
+                        boolean grounded = prune && fast.player().onGround;
+                        step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
+                        if (prune && (grounded || (fast.player().medium & WET) != 0)) idle = false;
+                        if (CHECK_TWINS && prune) holdSeen[i][ran] = fast.player().copy();
+                        ran++;
                         if (lean && t < count - 1 && !fast.player().onGround) {
                             if (fast.player().posY < floorY) {
                                 dead = true;
@@ -1191,6 +1571,9 @@ public final class RouteSearch {
                     done = count;
                     if (!dead) offer(n, a, delta, null, turnCost, p, count, 0);
                 }
+                holdCounted[i] = out.count - before;
+                holdIdle[i] = idle;
+                holdRan[i] = ran;
             }
         }
 
@@ -1358,13 +1741,41 @@ public final class RouteSearch {
         }
 
         private Node expanding;
-        private final List<Set<Key>> trailKeys = new ArrayList<Set<Key>>();
-        private final List<Float> trailYaws = new ArrayList<Float>();
+        @SuppressWarnings("unchecked")
+        private Set<Key>[] trailKeys = new Set[64];
+        private float[] trailYaws = new float[64];
+        private int trailCount;
+        private final List<Set<Key>> trailKeyView = new java.util.AbstractList<Set<Key>>() {
+            @Override
+            public Set<Key> get(int i) {
+                return trailKeys[i];
+            }
+
+            @Override
+            public int size() {
+                return trailCount;
+            }
+        };
+        private final List<Float> trailYawView = new java.util.AbstractList<Float>() {
+            @Override
+            public Float get(int i) {
+                return trailYaws[i];
+            }
+
+            @Override
+            public int size() {
+                return trailCount;
+            }
+        };
 
         private void step(Set<Key> keys, float yawDelta, int row) {
+            step(keys, fast != null ? mask(keys) : 0, yawDelta, row);
+        }
+
+        private void step(Set<Key> keys, int keyMask, float yawDelta, int row) {
             sim.setBlockPatches(patchesAt(row));
             if (fast != null) {
-                fast.applyKeys(mask(keys), yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
+                fast.applyKeys(keyMask, yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
                         scratch.getSlownessAmplifier());
             } else {
                 for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
@@ -1377,12 +1788,13 @@ public final class RouteSearch {
                 return;
             }
             int done = Math.max(0, row - startRow - depth);
-            while (trailKeys.size() > done) {
-                trailKeys.remove(trailKeys.size() - 1);
-                trailYaws.remove(trailYaws.size() - 1);
+            if (trailCount > done) trailCount = done;
+            if (trailCount == trailKeys.length) {
+                trailKeys = Arrays.copyOf(trailKeys, trailCount * 2);
+                trailYaws = Arrays.copyOf(trailYaws, trailCount * 2);
             }
-            trailKeys.add(keys);
-            trailYaws.add(yawDelta);
+            trailKeys[trailCount] = keys;
+            trailYaws[trailCount++] = yawDelta;
             AABB box = goal.region();
             if (fast != null) {
                 FastPlayer q = fast.player();
@@ -1413,7 +1825,7 @@ public final class RouteSearch {
             double gx = gap(fell ? x0 : x1, box.min.x, box.max.x);
             double gz = gap(fell ? z0 : z1, box.min.z, box.max.z);
             double d = Math.sqrt(gx * gx + gz * gz);
-            if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, expanding, trailKeys, trailYaws);
+            if (d > 0.0 && d <= config.nearMissRadius) recordNearMiss(row - startRow + 1, d, expanding, trailKeyView, trailYawView);
         }
 
         private int mask(Set<Key> keys) {
@@ -1447,8 +1859,12 @@ public final class RouteSearch {
         private void keep(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p, int hold,
                           int climbAfter, Cell c) {
             double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
-            out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score,
-                    spreadKey(p)));
+            boolean lazy = LAZY_STATES && fast != null && yaws == null && climbAfter == 0 && hold <= lazyHold;
+            Proposal kept = new Proposal(action, delta, yaws, turnCost, p, lazy ? null : sim.saveCheckpoint(), hold, climbAfter,
+                    false, c, score, spreadKey(p));
+            kept.lazy = lazy;
+            kept.slim = lazy && lazyProbes;
+            out.add(kept);
         }
     }
 
@@ -1685,8 +2101,8 @@ public final class RouteSearch {
     private static final class Shards {
         final CellMap[] maps = new CellMap[SHARDS];
 
-        Shards() {
-            for (int i = 0; i < SHARDS; i++) maps[i] = new CellMap();
+        Shards(int capacity) {
+            for (int i = 0; i < SHARDS; i++) maps[i] = new CellMap(capacity);
         }
 
         boolean isEmpty() {
@@ -1711,58 +2127,93 @@ public final class RouteSearch {
     }
 
     private static final class CellMap {
-        Cell[] keys = new Cell[64];
-        Node[] vals = new Node[64];
-        int[] hashes = new int[64];
+        Node[] vals;
+        double[] costs;
+        int[] hashes;
+        int[] cells;
         int size;
 
+        CellMap(int capacity) {
+            vals = new Node[capacity];
+            costs = new double[capacity];
+            hashes = new int[capacity];
+            cells = new int[capacity * 7];
+        }
+
         Node get(Cell c) {
-            int mask = keys.length - 1;
+            int slot = find(c);
+            return slot < 0 ? null : vals[slot];
+        }
+
+        int find(Cell c) {
+            int[] hs = hashes;
+            int[] d = cells;
+            int mask = hs.length - 1;
+            int tag = c.hash | 1;
             int at = spread(c.hash) & mask;
             while (true) {
-                Cell k = keys[at];
-                if (k == null) return null;
-                if (hashes[at] == c.hash && k.equals(c)) return vals[at];
+                int h = hs[at];
+                if (h == 0) return -1 - at;
+                if (h == tag) {
+                    int o = at * 7;
+                    if (d[o] == c.x && d[o + 1] == c.y && d[o + 2] == c.z && d[o + 3] == c.vx && d[o + 4] == c.vy
+                            && d[o + 5] == c.vz && d[o + 6] == c.flags) {
+                        return at;
+                    }
+                }
                 at = (at + 1) & mask;
             }
+        }
+
+        void set(int slot, Cell c, Node n) {
+            if (slot >= 0) {
+                vals[slot] = n;
+                costs[slot] = n.turnCost;
+                return;
+            }
+            int at = -1 - slot;
+            if ((size + 1) * 2 > vals.length) {
+                grow();
+                at = -1 - find(c);
+            }
+            place(at, c, n);
+            size++;
         }
 
         void put(Cell c, Node n) {
-            if ((size + 1) * 2 > keys.length) grow();
-            int mask = keys.length - 1;
-            int at = spread(c.hash) & mask;
-            while (true) {
-                Cell k = keys[at];
-                if (k == null) {
-                    keys[at] = c;
-                    hashes[at] = c.hash;
-                    vals[at] = n;
-                    size++;
-                    return;
-                }
-                if (hashes[at] == c.hash && k.equals(c)) {
-                    vals[at] = n;
-                    return;
-                }
-                at = (at + 1) & mask;
-            }
+            set(find(c), c, n);
+        }
+
+        private void place(int at, Cell c, Node n) {
+            int o = at * 7;
+            int[] d = cells;
+            d[o] = c.x;
+            d[o + 1] = c.y;
+            d[o + 2] = c.z;
+            d[o + 3] = c.vx;
+            d[o + 4] = c.vy;
+            d[o + 5] = c.vz;
+            d[o + 6] = c.flags;
+            hashes[at] = c.hash | 1;
+            vals[at] = n;
+            costs[at] = n.turnCost;
         }
 
         private void grow() {
-            Cell[] oldKeys = keys;
             Node[] oldVals = vals;
-            keys = new Cell[oldKeys.length * 2];
-            vals = new Node[oldKeys.length * 2];
-            hashes = new int[oldKeys.length * 2];
-            int mask = keys.length - 1;
-            for (int i = 0; i < oldKeys.length; i++) {
-                Cell k = oldKeys[i];
-                if (k == null) continue;
+            int capacity = oldVals.length * 2;
+            vals = new Node[capacity];
+            costs = new double[capacity];
+            hashes = new int[capacity];
+            cells = new int[capacity * 7];
+            int mask = capacity - 1;
+            for (int i = 0; i < oldVals.length; i++) {
+                Node n = oldVals[i];
+                if (n == null) continue;
+                Cell k = n.cell;
                 int at = spread(k.hash) & mask;
-                while (keys[at] != null) at = (at + 1) & mask;
-                keys[at] = k;
-                hashes[at] = k.hash;
-                vals[at] = oldVals[i];
+                while (hashes[at] != 0) at = (at + 1) & mask;
+                place(at, k, n);
             }
         }
 
@@ -1773,9 +2224,13 @@ public final class RouteSearch {
 
     private static final class CellSet {
         private int[] data = new int[8 * 1024];
+        private long[] seen = new long[1 << 10];
         private int size;
 
         boolean contains(Cell c) {
+            long[] bits = seen;
+            int bit = CellMap.spread(c.hash | 1) & ((bits.length << 6) - 1);
+            if ((bits[bit >>> 6] & (1L << (bit & 63))) == 0L) return false;
             int[] d = data;
             int mask = (d.length >>> 3) - 1;
             int at = CellMap.spread(c.hash) & mask;
@@ -1795,6 +2250,20 @@ public final class RouteSearch {
             if ((size + 1) * 2 > data.length >>> 3) grow();
             insert(data, c.x, c.y, c.z, c.vx, c.vy, c.vz, c.flags, c.hash);
             size++;
+            if (size * 16 > seen.length << 6) {
+                seen = new long[seen.length * 2];
+                int[] d = data;
+                for (int o = 0; o < d.length; o += 8) {
+                    if (d[o + 7] != 0) mark(d[o + 7]);
+                }
+            } else {
+                mark(c.hash | 1);
+            }
+        }
+
+        private void mark(int odd) {
+            int bit = CellMap.spread(odd) & ((seen.length << 6) - 1);
+            seen[bit >>> 6] |= 1L << (bit & 63);
         }
 
         private static void insert(int[] d, int x, int y, int z, int vx, int vy, int vz, int flags, int hash) {
@@ -1809,7 +2278,7 @@ public final class RouteSearch {
             d[o + 4] = vy;
             d[o + 5] = vz;
             d[o + 6] = flags;
-            d[o + 7] = 1;
+            d[o + 7] = hash | 1;
         }
 
         private void grow() {
@@ -1838,6 +2307,8 @@ public final class RouteSearch {
         final double score;
         final long spread;
         int index;
+        boolean lazy;
+        boolean slim;
 
         Proposal(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe probe, Checkpoint checkpoint,
                  int hold, int climbAfter, boolean goal, Cell cell, double score, long spread) {
@@ -1856,13 +2327,15 @@ public final class RouteSearch {
         }
 
         Node node(Node parent, long ordinal) {
-            Node n = new Node(checkpoint, parent, action, delta, turnCost, probe, ordinal * 4096L + index, hold);
+            Node n = new Node(checkpoint, parent, action, delta, turnCost, slim ? null : probe, ordinal * 4096L + index, hold);
+            n.medium = probe.medium;
             n.yaws = yaws;
             n.climbAfter = climbAfter;
             n.cell = cell;
             n.score = score;
             n.spread = spread;
             n.ladder = probe.medium == Medium.LADDER;
+            n.lazy = lazy;
             return n;
         }
 
@@ -1879,7 +2352,8 @@ public final class RouteSearch {
         final RouteAction action;
         final float yawDelta;
         final double turnCost;
-        final RouteProbe probe;
+        RouteProbe probe;
+        Medium medium;
         final long seq;
         final int hold;
         int climbAfter;
@@ -1888,6 +2362,7 @@ public final class RouteSearch {
         long spread;
         boolean ladder;
         boolean chosen;
+        boolean lazy;
 
         Node(Checkpoint checkpoint, Node parent, RouteAction action, float yawDelta, double turnCost,
              RouteProbe probe, long seq, int hold) {
@@ -1897,6 +2372,7 @@ public final class RouteSearch {
             this.yawDelta = yawDelta;
             this.turnCost = turnCost;
             this.probe = probe;
+            this.medium = probe == null ? null : probe.medium;
             this.seq = seq;
             this.hold = hold;
         }

@@ -29,6 +29,10 @@ public final class FastSimulator implements Simulator {
         return player;
     }
 
+    public FastMovement model() {
+        return model;
+    }
+
     public void setPatchHandler(Consumer<List<BlockPatch>> handler) {
         patchHandler = handler;
     }
