@@ -177,7 +177,6 @@ final class PlanWholeSolver {
     boolean stops;
     boolean dives;
     boolean stopsTwice;
-    boolean onlyByWall;
     boolean slows;
     private boolean closing = CLOSES;
     private boolean closed;
@@ -741,7 +740,6 @@ final class PlanWholeSolver {
     private double relaxed(double most) {
         double best = FAILED;
         proven = false;
-        onlyByWall = false;
         nodes = 0;
         least = FAILED;
         kept.clear();
@@ -1011,7 +1009,6 @@ final class PlanWholeSolver {
         reach.back(chain, 1, SLACK);
         if (!stops) {
             proven = !stoppable(untilX, untilZ);
-            onlyByWall = !proven;
             return FAILED;
         }
         List<Node> tries = stops(untilX, untilZ);

@@ -20,7 +20,6 @@ final class PlanCorners {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.corners"));
 
-    private static final boolean WALLS_LATER = !"false".equals(System.getProperty("pkc.route.wallsLater"));
     private static final double POSSIBLE = 1.0e-3;
     private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "0.3"));
@@ -139,10 +138,6 @@ final class PlanCorners {
             }
         }
 
-        private boolean waits() {
-            return solver.proven || WALLS_LATER && solver.onlyByWall;
-        }
-
         private boolean refusesStem(PlanCandidate plan, int landings) {
             int leave = plan.path.get(landings).leg.leave;
             List<Object> stem = stem(plan.path, landings);
@@ -151,7 +146,7 @@ final class PlanCorners {
             }
             stemsAsked.incrementAndGet();
             solver.dives = DIVES;
-            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && waits();
+            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && solver.proven;
             solver.dives = false;
             if (out) {
                 refusedStems.merge(stem, leave, Math::min);
