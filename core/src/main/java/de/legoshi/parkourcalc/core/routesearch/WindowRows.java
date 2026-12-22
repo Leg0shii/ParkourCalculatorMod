@@ -208,6 +208,7 @@ final class WindowRows {
     private void collectTick(WindowPlan plan, int t) {
         boolean end = t == rollout.length;
         boolean stepped = rollout.stepsTo[t - 1] >= 0;
+        collectHop(t, end);
         boolean stands = !end && (rollout.standsOn[t] >= 0 || rollout.landsLowOn[t] >= 0);
         boolean bumps = !end && rollout.bumpsUnder[t] >= 0;
         int climb = end ? WindowRollout.NONE : rollout.climbsTo[t];
@@ -307,7 +308,7 @@ final class WindowRows {
             own();
             obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
         }
-        addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
+        addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped || rollout.hops[t - 1] != null);
     }
 
     private boolean bounced(WindowPlan plan, int t) {
@@ -390,10 +391,24 @@ final class WindowRows {
         }
     }
 
+    private void collectHop(int t, boolean end) {
+        FastPlayer p = rollout.states[t];
+        PlanHop next = end ? null : rollout.hops[t];
+        if (next != null) {
+            add(t, 0, -1, next.low - p.posZ + HAIR);
+            add(t, 0, 1, p.posZ - next.high + HAIR);
+        }
+        PlanHop hop = rollout.hops[t - 1];
+        if (hop != null) {
+            add(t, -hop.sideX, 0, hop.sideX * (hop.face - p.posX) + HAIR);
+            add(t, 0, -hop.sideZ, hop.sideZ * (hop.edge - p.posZ) + HAIR);
+        }
+    }
+
     private boolean losesJump(int t) {
         FastPlayer p = rollout.states[t];
         FastPlayer next = rollout.states[t + 1];
-        return LOST_JUMPS && p.onGround && !next.onGround && next.collidedVertically && next.posY == p.posY && (rollout.keys[t] & FastMovement.JUMP) != 0;
+        return LOST_JUMPS && rollout.hops[t] == null && p.onGround && !next.onGround && next.collidedVertically && next.posY == p.posY && (rollout.keys[t] & FastMovement.JUMP) != 0;
     }
 
     private void keepAbove() {

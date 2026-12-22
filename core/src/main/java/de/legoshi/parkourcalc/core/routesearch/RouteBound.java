@@ -56,6 +56,12 @@ public final class RouteBound {
         return out.toString();
     }
 
+    static int leastByWater(FastWorld world, FastPlayer origin, AABB goal) {
+        int[] low = {edge(origin.posX, goal.min.x, -1), edge(origin.posY, goal.min.y, -1), edge(origin.posZ, goal.min.z, -1)};
+        int[] high = {edge(origin.posX, goal.max.x, 1), edge(origin.posY, goal.max.y, 1), edge(origin.posZ, goal.max.z, 1)};
+        return leastByWater(world, low, high, origin, goal);
+    }
+
     private static int leastByWater(FastWorld world, int[] low, int[] high, FastPlayer origin, AABB goal) {
         double least = Integer.MAX_VALUE;
         for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
