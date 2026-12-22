@@ -185,6 +185,11 @@ final class PlanAlive implements PlanReach.Landings {
     }
 
     @Override
+    public boolean bindsTouchToLeave() {
+        return true;
+    }
+
+    @Override
     public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
         if (map.held != null && from < 0 && leg.climb == null) {
             return true;
