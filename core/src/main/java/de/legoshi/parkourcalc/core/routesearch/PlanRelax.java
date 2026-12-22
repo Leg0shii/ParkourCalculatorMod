@@ -148,10 +148,14 @@ final class PlanRelax {
         double z = 0.0;
         for (int t = 1; t <= n; t++) {
             int k = SIDES * t;
-            x += weight[k + 1] - weight[k];
-            z += weight[k + 3] - weight[k + 2];
+            x += force(k + 1, placeX[t]) - force(k, -placeX[t]);
+            z += force(k + 3, placeZ[t]) - force(k + 2, -placeZ[t]);
         }
         return new double[]{x, z};
+    }
+
+    private double force(int side, double at) {
+        return share[side] > 0.0 ? 2.0 * share[side] * Math.max(0.0, at - bound[side]) : 0.0;
     }
 
     void afresh() {

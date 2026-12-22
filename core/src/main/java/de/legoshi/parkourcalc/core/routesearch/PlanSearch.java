@@ -32,6 +32,8 @@ public final class PlanSearch {
 
     private static final int MOST_PULLS = Integer.getInteger("pkc.route.pulls", 6);
     private static final double NO_PULL = 1.0e-7;
+    private static final int PULLS_AT_ONCE = Integer.getInteger("pkc.route.pullsAtOnce", 3);
+    private static final int PULL_GROWTH = Integer.getInteger("pkc.route.pullGrowth", 1);
     private static final double FAR_PULL = 1.0;
     private static final double LEAST_PULL = 1.0e-9;
     private static final String NO_WAY = "no way in the map";
@@ -195,7 +197,7 @@ public final class PlanSearch {
         final List<PlanCandidate> passed = new ArrayList<PlanCandidate>();
         final Set<List<Integer>> orders = new HashSet<List<Integer>>();
         BitSet[] leaves;
-        PlanCandidate nearest;
+        final List<PlanCandidate> nearest = new ArrayList<PlanCandidate>();
 
         Level(Root root, int target, int extra, int lane) {
             this.root = root;
@@ -830,11 +832,15 @@ public final class PlanSearch {
                         }
                         level.passed.add(candidate);
                     }
-                    if (candidate != null && candidate.pull != null && (level.nearest == null || candidate.miss < level.nearest.miss)) {
-                        level.nearest = candidate;
+                    if (candidate != null && candidate.pull != null && candidate.miss < FAR_PULL) {
+                        level.nearest.add(candidate);
                     }
                     if (--level.left == 0) {
-                        pull(level);
+                        level.nearest.sort(Comparator.comparingDouble(c -> c.miss));
+                        for (int i = 0; i < Math.min(PULLS_AT_ONCE, level.nearest.size()); i++) {
+                            pull(level, level.nearest.get(i));
+                        }
+                        level.nearest.clear();
                         level.passed.sort(Comparator.comparingDouble(c -> c.miss));
                         level.kicks = spread(level);
                         attempts(level, round);
@@ -1022,17 +1028,20 @@ public final class PlanSearch {
         return next.kick != null && !next.kick.behind;
     }
 
-    private void pull(Level level) {
+    private void pull(Level level, final PlanCandidate nearest) {
         final Root root = level.root;
-        final PlanCandidate nearest = level.nearest;
-        if (root.by == null || nearest == null || root.pulls >= MOST_PULLS || nearest.miss < NO_PULL || nearest.miss > FAR_PULL) {
+        if (root.by == null || root.pulls >= MOST_PULLS || nearest.miss < NO_PULL) {
             return;
         }
         final double[] ahead = root.by.grab == null ? null : tangent(map.ladders[root.touch.ladder], nearest.pull);
         if (ahead == null) {
             return;
         }
-        final double step = 2.0 * nearest.miss * nearest.miss / Math.abs(ahead[0] * nearest.pull[0] + ahead[1] * nearest.pull[1]);
+        double least = 2.0 * nearest.miss * nearest.miss / Math.abs(ahead[0] * nearest.pull[0] + ahead[1] * nearest.pull[1]);
+        if (least > FAR_PULL) {
+            return;
+        }
+        final double step = Math.min(FAR_PULL, least * (1 << PULL_GROWTH * root.pulls));
         Level from = new Level(root.under.root, level.target, level.extra, BY_LADDER);
         add(new Task(Stage.SOLVE, from, 0) {
             @Override
