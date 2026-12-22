@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.ButtonRay;
+import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.FastParityRun;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -147,14 +149,13 @@ public final class ControllerBench {
         meter.start();
         long t0 = System.nanoTime();
         if (rig.across != null) {
-            int[] both = c.bothRoutes();
-            System.out.println("  both routes: " + (both == null ? "none" : both[0] + " to " + both[1]) + ", by hand " + rig.across[0] + " to " + rig.across[1]);
-            if (both == null) c.shorten(rig.across[0], rig.across[1]);
-            else c.shortenBothRoutes();
+            c.shorten(rig.across[0], rig.across[1]);
         } else if (SHORTEN > 0) {
             int from = rig.before.size() - SHORTEN - 1;
             if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, rig.before.size() - 2);
             else c.shortenSpan(from, rig.before.size() - 2);
+        } else if (Boolean.getBoolean("pkc.ctl.span")) {
+            c.searchSpan(c.endIndex(), c.endIndex() - 1);
         } else {
             c.search();
         }
@@ -232,6 +233,7 @@ public final class ControllerBench {
             Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
         }
         if (TAIL > 0 && last > 0) System.out.println("  " + rig.afterwards(c.insertedAt(), last));
+        if (c.pressedAt() >= 0) System.out.println("  " + rig.click(c.pressedAt()));
         System.out.println("  routes: " + (last == 0 ? "-" : trail.toString()));
         if (last > 0) System.out.println("  turns: " + turns(rig.inputs.getRows(), c.insertedAt(), last));
         System.out.println(String.format(Locale.ROOT, "  press blocks the client %.0f ms, longest poll %.0f ms, found at %.2f s, inserted at %.2f s | world reads %dk state strings, %dk snapshot cells | start %s",
@@ -526,6 +528,7 @@ public final class ControllerBench {
             access = new WorldAccess(base, world, model);
             controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, t -> { });
             controller.setFastThreads(threads);
+            if (Boolean.getBoolean("pkc.ctl.press")) controller.setPressesButtons(() -> true, row -> 10f);
             String opening = System.getProperty("pkc.ctl.from");
             if (opening != null) {
                 try {
@@ -644,6 +647,27 @@ public final class ControllerBench {
             if (file == null || file.rows == null || file.rows.size() != inputs.getRows().size()) return false;
             SaveIO.applyRowsTo(file, inputs);
             return lands(at, ticks) && model.player().posX == x && model.player().posZ == z;
+        }
+
+        String click(int row) {
+            forget(controller.insertedAt());
+            model.restoreCheckpoint(checkpoint(row - 1));
+            model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(row - 1));
+            model.applyInput(inputs.get(row - 1));
+            float before = model.player().yaw;
+            model.tick();
+            FastPlayer at = model.player().copy();
+            model.applyInput(inputs.get(row));
+            float now = model.player().yaw;
+            float pitch = inputs.get(row).getPitch();
+            StringBuilder out = new StringBuilder("click at tick " + (row + 1) + " pitch " + pitch + " key " + inputs.get(row).isKeyActive(InputRow.Key.RIGHT_CLICK));
+            for (PressedBlocks b : PressedBlocks.find(access.shown, new int[]{(int) at.posX - 8, (int) at.posY - 8, (int) at.posZ - 8}, new int[]{(int) at.posX + 8, (int) at.posY + 8, (int) at.posZ + 8})) {
+                out.append(" button ").append(java.util.Arrays.toString(b.button)).append(" hit ").append(ButtonRay.hits(access.shown, at, before, pitch, b.button)).append('/').append(ButtonRay.hits(access.shown, at, now, pitch, b.button));
+            }
+            for (BlockOverride o : inputs.getBlockOverrides().all()) {
+                if (o.startTick == row + 1) out.append("\n    override ").append(o.startTick).append("..").append(o.endTick).append(' ').append(o.x).append(' ').append(o.y).append(' ').append(o.z).append(' ').append(o.block);
+            }
+            return out.toString();
         }
 
         boolean lands(int at, int ticks) {
