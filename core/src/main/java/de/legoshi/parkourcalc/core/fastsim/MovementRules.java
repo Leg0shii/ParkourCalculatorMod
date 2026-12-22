@@ -53,9 +53,11 @@ public final class MovementRules {
     public final boolean carriedPosition;
     public final boolean refusesFluids;
     public final double sneakHeight;
+    public final boolean longAxisFirst;
 
     private MovementRules(String version, double speedCut, double sneakProbe, boolean lowSneak, boolean foldedYaw,
                           boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge, boolean facedFlow) {
+        longAxisFirst = false;
         this.version = version;
         this.speedCut = speedCut;
         this.sneakProbe = sneakProbe;
@@ -75,6 +77,7 @@ public final class MovementRules {
     }
 
     private MovementRules() {
+        longAxisFirst = true;
         this.version = "26.3";
         this.speedCut = SPEED_CUT_1_12;
         this.sneakProbe = STEP_HEIGHT;
