@@ -17,8 +17,6 @@ final class PlanForward implements PlanReach.Landings {
     private static final double BOUNCES = 1000.0;
     private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.route.fallsTogether"));
     private static final int FALLS_PER_THREAD = 4;
-    private static final double FASTEST = 0.5;
-    private static final double CLIMBING = 0.12;
 
     final PlanMap map;
     volatile int firstGoalTick = PlanMap.NONE;
@@ -172,21 +170,6 @@ final class PlanForward implements PlanReach.Landings {
 
     synchronized boolean meets(PlanCells a, PlanCells b) {
         return reach.within(a, b) != null;
-    }
-
-    synchronized int leastByLadder(double[] goal, double lowest) {
-        int least = map.ladders.length == 0 ? Integer.MAX_VALUE : next;
-        for (Drops at : open) {
-            int tick = arrived.first(at.node);
-            if (tick >= 0) {
-                double[] from = map.ladders[at.node.ladder].column();
-                double x = Math.max(0.0, Math.max(goal[0] - from[1], from[0] - goal[1]));
-                double z = Math.max(0.0, Math.max(goal[2] - from[3], from[2] - goal[3]));
-                double rise = lowest - PlanPool.level(at.node.height);
-                least = Math.min(least, tick + (int) Math.max(Math.hypot(x, z) / FASTEST, rise / CLIMBING));
-            }
-        }
-        return least;
     }
 
     private void together() {
