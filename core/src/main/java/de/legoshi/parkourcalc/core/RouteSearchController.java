@@ -2989,6 +2989,13 @@ public final class RouteSearchController {
         }
     }
 
+    private int carryBound(int bound) {
+        if (!(improveLane && spliceLane)) return laneBestTicks > 0 ? laneBestTicks : bound;
+        synchronized (laneLock) {
+            return plainBest != null && laneBestTicks > 0 ? plainBest.size() : bound;
+        }
+    }
+
     private Thread startCarry(final RouteSearch s, final int bound) {
         Thread carry = new Thread(() -> {
             SimTrace.enter("p0 carry");
@@ -2996,7 +3003,7 @@ public final class RouteSearchController {
             try {
                 long end = tk + PORTFOLIO_SLICE_NANOS;
                 while (!portfolioStopped && !carryStop && s.status() == RouteSearch.Status.RUNNING
-                        && s.depth() < (laneBestTicks > 0 ? laneBestTicks : bound) && System.nanoTime() < end) {
+                        && s.depth() < carryBound(bound) && System.nanoTime() < end) {
                     s.run(LANDER_SLICE_NANOS);
                     RouteLander l = lander;
                     if (l != null) l.offer(shorterMisses(s.nearMisses()));
