@@ -115,6 +115,7 @@ public final class PlanCalm {
     private int tried;
     private int corners;
     private int crossed;
+    private boolean crosses;
     private boolean quick;
     private double[] quicks = QUICKS[0];
     private AtomicIntegerArray fate;
@@ -201,6 +202,7 @@ public final class PlanCalm {
             Thread.currentThread().interrupt();
         }
     }
+
     private static final long SETTLE_NANOS = 1_000_000_000L;
 
     private boolean spent() {
@@ -252,6 +254,7 @@ public final class PlanCalm {
                 continue;
             }
             quick = seed < config.threads;
+            crosses = seed % 2 == 0;
             patience = 1.0 + Math.min(MOST_PATIENCE, seed / PATIENCE);
             Random random = new Random(31L * (config.seed + seed) + 5L);
             boolean faced = FACED && config.nanos >= FACE_NANOS && seed % 4 != 3 && flicks(seed, lead.get());
@@ -686,7 +689,7 @@ public final class PlanCalm {
             double done = (double) round / rounds;
             double heat = warmth * Math.pow(0.02, done);
             double price = PRICE * Math.pow(lastPrice / PRICE, done);
-            if (random.nextDouble() < PlanCalmCorner.SHARE) {
+            if (crosses && random.nextDouble() < PlanCalmCorner.SHARE) {
                 Draft over = across(now, now.worth(price) - heat * Math.log(1.0 - random.nextDouble()), price, random);
                 if (over != null) {
                     crossed++;

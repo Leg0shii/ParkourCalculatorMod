@@ -215,6 +215,12 @@ final class PlanCalmBench {
                         path, keys.length, quick ? "quick" : "full", rows != null, rows != null && rows.size() == keys.length && p.replays(rows), took,
                         sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
                         TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), wave.calmNote);
+                if (wave.calmerLength != null) {
+                    List<InputRow> longer = wave.calmerLength.rows;
+                    double[] turns = wave.turns(longer);
+                    System.out.printf(Locale.ROOT, "LONGER %s %d ticks to %d: valid %b, largest %.0f, sum %.0f, watch %.1f | %s%n", p.label, keys.length, longer.size(),
+                            p.replays(longer), turns[2], turns[1], turns[0], wave.calmerLength.note);
+                }
                 if (rows != null && !quick) {
                     int[] held = new int[after.length];
                     wave.played(rows, held, after);

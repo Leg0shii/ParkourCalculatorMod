@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
+import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -90,6 +91,7 @@ final class RouteFeed {
     private boolean overdue;
     private Thread worker;
     private Candidate pending;
+    private CalmerLength.Result longer;
 
     RouteFeed(IntFunction<WaveRoute> calmers, Rate rate, Stage stage, int threads, int ceiling, long began) {
         this.calmers = calmers;
@@ -152,6 +154,7 @@ final class RouteFeed {
         calmest = rows;
         source = from;
         level = RAW;
+        longer = null;
         shownRate = Double.NaN;
         gainedAt = System.nanoTime();
         gains.add(new Gain(rows.size(), from, gainedAt));
@@ -391,16 +394,35 @@ final class RouteFeed {
         return RAW;
     }
 
+    private static List<List<InputRow>> sized(WaveRoute w, List<InputRow> rows) {
+        List<List<InputRow>> out = new ArrayList<List<InputRow>>();
+        for (List<InputRow> c : w.calmChoices) if (c != null && c.size() == rows.size()) out.add(c);
+        return out;
+    }
+
+    private boolean offered(WaveRoute w, List<InputRow> rows, String from) {
+        synchronized (this) {
+            if (best != rows) return false;
+        }
+        return offer(sized(w, rows), rows, from);
+    }
+
+    synchronized CalmerLength.Result longer() {
+        return longer;
+    }
+
     private void calm(WaveRoute w, List<InputRow> rows, String from, int next) {
         long t = System.nanoTime();
         String how = next == FIRST ? "first calm" : next == QUICK ? "quick calm" : "calm";
         List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
+        final boolean[] early = new boolean[1];
         String told;
         try {
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
             if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
+            w.onCalmed = () -> early[0] = offered(w, rows, from);
             w.calm(rows, next < FULL);
-            for (List<InputRow> c : w.calmChoices) if (c != null && c.size() == rows.size()) choices.add(c);
+            choices.addAll(sized(w, rows));
             if (choices.isEmpty() && next > FIRST) {
                 List<InputRow> tidy = w.tidy(rows);
                 if (tidy != null && tidy.size() == rows.size()) choices.add(tidy);
@@ -415,7 +437,8 @@ final class RouteFeed {
             boolean taken = false;
             if (current) {
                 note = told;
-                taken = offer(choices, rows, from);
+                taken = offer(choices, rows, from) || early[0];
+                longer = w.calmerLength == null ? longer : w.calmerLength;
                 if (!cut || overdue) {
                     level = next;
                     gains.get(gains.size() - 1).calm[next] = System.nanoTime();
