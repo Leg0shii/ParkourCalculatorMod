@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -44,9 +45,18 @@ final class RouteTailWindows {
     private static final double PLACE = 0.05;
     private static final double PACE = 0.02;
     private static final int MOST_KINDS = 400;
+    private static final int MOST_TESTS = 8;
     private static final int LONGEST_HOP = 20;
     private static final long HOP_WORK = Long.getLong("pkc.tail.hopWork", 60_000L);
     private static final int CLIMB = 6;
+    private static final int LEAST_CATCH = 3;
+    private static final int LONGEST_CATCH = 40;
+    private static final int LATER = 2;
+    private static final int CATCH_SHARE = 8;
+    private static final double CLIMBED = 0.1176;
+    private static final double MOST_HIGHER = 10.0;
+    private static final double CATCH_GAIN = 0.9;
+    private static final double FASTEST = 0.36;
     private static final double OVERLAP = 0.9;
     private static final double ALIKE = 0.75;
     private static final double SECOND = 1.0e9;
@@ -122,7 +132,7 @@ final class RouteTailWindows {
     private boolean behind(Window w) {
         for (Window other : windows) {
             if (other != w && w.arrived && other.arrived && other.from.tick == w.from.tick && other.to == w.to && other.rank() > 0.0
-                    && (other.keys.length < w.keys.length || other.keys.length == w.keys.length && other.seconds > w.seconds)) {
+                    && (other.lead > w.lead || other.lead == w.lead && other.seconds > w.seconds)) {
                 return true;
             }
         }
@@ -136,17 +146,18 @@ final class RouteTailWindows {
         List<Mark> fresh = new ArrayList<Mark>();
         int known = 0;
         int climbing = 0;
+        FastPlayer before = null;
         for (int t = 0; t <= ticks; t++) {
             FastPlayer p = played[t];
             boolean lands = t == 0 ? p.onGround : t == ticks || p.onGround && !played[t - 1].onGround && p.motionY < PlanReach.BOUNCE && !p.inWater && (p.medium & ~Movement189.MEDIUM_LADDER) == 0;
-            climbing = climbs(p) ? climbing + 1 : 0;
+            climbing = climbs(p, worlds.apply(t)) ? climbing + 1 : 0;
             boolean holds = !lands && climbing % CLIMB == 1;
             if (!lands && !holds) {
                 continue;
             }
             Mark mark = null;
             for (int k = known; k < old.size() && mark == null; k++) {
-                if (old.get(k).last == (t == ticks) && old.get(k).holds == holds && (t == ticks || places.same(old.get(k).at, p))) {
+                if (old.get(k).last == (t == ticks) && old.get(k).holds == holds && old.get(k).catches == (holds && climbing == 1) && (t == ticks || places.same(old.get(k).at, p))) {
                     mark = old.get(k);
                     known = k + 1;
                 }
@@ -155,10 +166,13 @@ final class RouteTailWindows {
                 mark = new Mark();
                 mark.last = t == ticks;
                 mark.holds = holds;
+                mark.catches = holds && climbing == 1;
                 mark.goal = t == 0 || holds ? null : t == ticks ? goal : landings.at(played, t);
             }
             mark.at = p;
             mark.tick = t;
+            mark.again = !holds && !mark.last && before != null && places.same(before, p);
+            before = holds ? null : p;
             fresh.add(mark);
         }
         route = now;
@@ -166,7 +180,7 @@ final class RouteTailWindows {
         marks = fresh;
         List<Window> kept = new ArrayList<Window>();
         for (Window w : windows) {
-            if (fresh.contains(w.to) && w.allowed() > 0 && (w.arrived ? w.from.tick < w.to.tick && w.from.tick > w.keys.length : fresh.contains(w.from) && same(w.at, w.from.at) && w.from.tick == w.keys.length)) {
+            if (fresh.contains(w.to) && w.allowed() > 0 && (w.arrived ? w.from.tick < w.to.tick && w.lead > 0.0 : fresh.contains(w.from) && same(w.at, w.from.at) && w.from.tick == w.keys.length)) {
                 kept.add(w);
             } else {
                 w.search = null;
@@ -176,13 +190,17 @@ final class RouteTailWindows {
             Mark a = fresh.get(i);
             for (int j = i + 1; j < fresh.size() && fresh.get(j).tick - a.tick <= LONGEST; j++) {
                 Mark b = fresh.get(j);
-                if (!b.holds && b.tick - a.tick >= LEAST_SPAN && !asked(kept, a, b)) {
+                if (b.ends() && !home(a, b) && b.tick - a.tick >= (b.catches ? LEAST_CATCH : LEAST_SPAN) && b.tick - a.tick <= (b.catches ? LONGEST_CATCH : LONGEST) && !asked(kept, a, b)) {
                     kept.add(new Window(a, b, a.at, Arrays.copyOf(now.keys, a.tick), Arrays.copyOf(now.yaws, a.tick), false));
                 }
             }
         }
         windows.clear();
         windows.addAll(kept);
+    }
+
+    private boolean home(Mark from, Mark to) {
+        return !from.holds && !to.holds && !to.last && places.same(from.at, to.at);
     }
 
     private static boolean asked(List<Window> windows, Mark from, Mark to) {
@@ -236,7 +254,7 @@ final class RouteTailWindows {
         int climbing = 0;
         for (int i = 1; i < way.keys.length; i++) {
             FastPlayer p = walked[i];
-            climbing = climbs(p) ? climbing + 1 : 0;
+            climbing = climbs(p, worlds.apply(by.keys.length + i)) ? climbing + 1 : 0;
             if (climbing % CLIMB == 1) {
                 Mark inside = new Mark();
                 inside.at = p;
@@ -247,8 +265,8 @@ final class RouteTailWindows {
         }
     }
 
-    private static boolean climbs(FastPlayer p) {
-        return (p.medium & Movement189.MEDIUM_LADDER) != 0 && !p.onGround;
+    private static boolean climbs(FastPlayer p, FastWorld world) {
+        return !p.onGround && world.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);
     }
 
     private void ahead(Mark from, Mark reached, FastPlayer at, int[] keys, float[] yaws) {
@@ -256,8 +274,8 @@ final class RouteTailWindows {
         int landings = 0;
         for (int j = next; next > 0 && j < marks.size() && landings < ARRIVALS_AHEAD; j++) {
             Mark to = marks.get(j);
-            landings += to.holds ? 0 : 1;
-            if (!to.holds && to.tick - keys.length <= LONGEST) {
+            landings += to.holds || to.again ? 0 : 1;
+            if (to.ends() && !home(from, to) && to.tick - keys.length >= LEAST_CATCH && to.tick - keys.length <= (to.catches ? LONGEST_CATCH : LONGEST)) {
                 windows.add(new Window(from, to, at, keys, yaws, true));
             }
         }
@@ -302,8 +320,14 @@ final class RouteTailWindows {
         private int tick;
         private boolean last;
         private boolean holds;
+        private boolean catches;
+        private boolean again;
         private final List<Long> known = new ArrayList<Long>();
         private final Map<Integer, Integer> times = new HashMap<Integer, Integer>();
+
+        private boolean ends() {
+            return catches || !holds && !again;
+        }
 
         private boolean fresh(FastPlayer p, int ticks) {
             long kind = kind(p).hashCode() * 1000L + ticks;
@@ -331,6 +355,7 @@ final class RouteTailWindows {
         private final int[] keys;
         private final float[] yaws;
         private final boolean arrived;
+        private final double lead;
         private final List<PlanSearch.Given> found = new ArrayList<PlanSearch.Given>();
         private final Set<List<Long>> kinds = new HashSet<List<Long>>();
         private int tested;
@@ -339,6 +364,7 @@ final class RouteTailWindows {
         private double seconds;
         private long budget = FIRST_WORK;
         private PlanSearch search;
+        private final List<PlanSearch> grabs = new ArrayList<PlanSearch>();
 
         Window(Mark from, Mark to, FastPlayer at, int[] keys, float[] yaws, boolean arrived) {
             this.from = from;
@@ -347,7 +373,8 @@ final class RouteTailWindows {
             this.keys = keys;
             this.yaws = yaws;
             this.arrived = arrived;
-            this.least = (int) Math.ceil(RouteBound.least(at, to.goal.region()));
+            this.lead = arrived ? from.tick - keys.length + (from.holds ? Math.min(MOST_HIGHER, (at.posY - from.at.posY) / CLIMBED) : 0.0) : 0.0;
+            this.least = to.catches ? (int) Math.ceil(Math.hypot(to.at.posX - at.posX, to.at.posZ - at.posZ) / FASTEST) : (int) Math.ceil(RouteBound.least(at, to.goal.region()));
         }
 
         int allowed() {
@@ -415,7 +442,7 @@ final class RouteTailWindows {
 
         private List<PlanSearch.Given> goingOn(List<PlanSearch.Given> ways) {
             int index = marks.indexOf(to) + 1;
-            while (index > 0 && index < marks.size() && marks.get(index).holds) {
+            while (index > 0 && index < marks.size() && (marks.get(index).holds || marks.get(index).again)) {
                 index++;
             }
             if (index <= 0 || index >= marks.size() || marks.get(index).tick - to.tick > LONGEST_HOP) {
@@ -425,7 +452,7 @@ final class RouteTailWindows {
             AtomicInteger taken = new AtomicInteger();
             List<PlanSearch.Given> out = Collections.synchronizedList(new ArrayList<PlanSearch.Given>());
             PlanLoose.together(threads, () -> {
-                for (int i = taken.getAndIncrement(); i < ways.size() && !stopped.getAsBoolean(); i = taken.getAndIncrement()) {
+                for (int i = taken.getAndIncrement(); i < Math.min(MOST_TESTS, ways.size()) && out.size() < MOST_ARRIVALS && !stopped.getAsBoolean(); i = taken.getAndIncrement()) {
                     PlanSearch.Given way = ways.get(i);
                     int tick = keys.length + way.keys.length;
                     int most = next.tick - tick - 1;
@@ -443,13 +470,86 @@ final class RouteTailWindows {
                     }
                 }
             });
-            tested += ways.size();
+            tested += Math.min(taken.get(), ways.size());
             passed += out.size();
             return out;
         }
 
+        private void openCatches() {
+            FastWorld[] ahead = later.apply(keys.length);
+            FastWorld[] around = ahead == null ? new FastWorld[]{worlds.apply(keys.length)} : ahead;
+            int x = (int) Math.floor(to.at.posX);
+            int y = (int) Math.floor(to.at.posY);
+            int z = (int) Math.floor(to.at.posZ);
+            for (int up = 0; up <= 1; up++) {
+                if (around[0].at(x, y + up, z).has(BlockKind.LADDER)) {
+                    for (double high : RouteTailCatch.HEIGHTS) {
+                        grabs.add(new RouteTailCatch(around, x, y + up, z, high).search(at, allowed() + 1 + LATER, stopped, this::caught));
+                    }
+                }
+            }
+        }
+
+        private void caught(FastPlayer p, int[] k, float[] y) {
+            if (sooner(p, k.length) <= 0.0) {
+                return;
+            }
+            List<Long> kind = new ArrayList<Long>(kind(p));
+            kind.add((long) k.length);
+            synchronized (found) {
+                if (kinds.size() < MOST_KINDS && kinds.add(kind)) {
+                    found.add(new PlanSearch.Given(k, y, p));
+                }
+            }
+        }
+
+        private double sooner(FastPlayer p, int ticks) {
+            return to.tick - keys.length - ticks + Math.min(MOST_HIGHER, (p.posY - to.at.posY) / CLIMBED) - CATCH_GAIN;
+        }
+
+        private void sliceCatches() {
+            if (grabs.isEmpty() && budget == FIRST_WORK) {
+                openCatches();
+            }
+            AtomicInteger taken = new AtomicInteger();
+            PlanLoose.together(Math.min(threads, Math.max(1, grabs.size())), () -> {
+                for (int i = taken.getAndIncrement(); i < grabs.size(); i = taken.getAndIncrement()) {
+                    grabs.get(i).slice(budget / CATCH_SHARE);
+                }
+            });
+            grabs.removeIf(PlanSearch::idle);
+            work += budget / CATCH_SHARE * 2;
+            budget = (long) (budget * GROWTH);
+            if (grabs.isEmpty()) {
+                least = Integer.MAX_VALUE / 2;
+            }
+            List<PlanSearch.Given> ways;
+            synchronized (found) {
+                ways = new ArrayList<PlanSearch.Given>(found);
+                found.clear();
+            }
+            ways.sort((a, b) -> Double.compare(sooner(b.from, b.keys.length), sooner(a.from, a.keys.length)));
+            int kept = 0;
+            for (PlanSearch.Given way : ways) {
+                if (kept < MOST_ARRIVALS && windows.contains(this) && to.fresh(way.from, keys.length + way.keys.length)) {
+                    kept++;
+                    int[] k = Arrays.copyOf(keys, keys.length + way.keys.length);
+                    float[] y = Arrays.copyOf(yaws, k.length);
+                    System.arraycopy(way.keys, 0, k, keys.length, way.keys.length);
+                    System.arraycopy(way.yaws, 0, y, keys.length, way.keys.length);
+                    say(String.format(Locale.ROOT, "%d to ladder %d%s in %d of %d, %.2f higher", from.tick, to.tick, arrived ? " after a gain" : "", way.keys.length, to.tick - keys.length, way.from.posY - to.at.posY));
+                    ahead(to, to, way.from, k, y);
+                }
+            }
+        }
+
         void slice() {
             long t0 = System.nanoTime();
+            if (to.catches) {
+                sliceCatches();
+                seconds += (System.nanoTime() - t0) / SECOND;
+                return;
+            }
             if (search == null) {
                 search = open();
                 crowd(this);
@@ -467,18 +567,19 @@ final class RouteTailWindows {
                 least = Integer.MAX_VALUE / 2;
                 search = null;
             }
-            seconds += (System.nanoTime() - t0) / SECOND;
             List<PlanSearch.Given> ways;
             synchronized (found) {
                 ways = new ArrayList<PlanSearch.Given>(found);
                 found.clear();
             }
+            ways.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
             if (AIMED && !to.last && !ways.isEmpty()) {
                 List<PlanSearch.Given> on = goingOn(ways);
                 if (!on.isEmpty()) {
                     ways = on;
                 }
             }
+            seconds += (System.nanoTime() - t0) / SECOND;
             ways.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
             for (PlanSearch.Given way : ways.subList(0, Math.min(MOST_ARRIVALS, ways.size()))) {
                 if (windows.contains(this)) {
