@@ -14,6 +14,7 @@ public final class RouteAhead {
     private static final long ROOMY_HEAP = 3_000_000_000L;
     private static final int MOST_SEARCHES = Integer.getInteger("pkc.route.aheadKept", Runtime.getRuntime().maxMemory() >= ROOMY_HEAP ? 3 : 1);
     private static final boolean REPAIR = !"false".equals(System.getProperty("pkc.route.aheadRepair"));
+    private static final boolean CALM = !"false".equals(System.getProperty("pkc.route.aheadCalm"));
     private static final long POLL_MILLIS = 20L;
 
     public interface Found {
@@ -55,6 +56,7 @@ public final class RouteAhead {
 
     private final RouteMemory memory;
     private RouteMemory.Place ahead;
+    private RouteAheadCalm calm;
     private boolean pressed;
 
     public RouteAhead(RouteMemory memory) {
@@ -75,10 +77,18 @@ public final class RouteAhead {
         }
         ahead = place;
         place.search.run(THREADS, Thread.MIN_PRIORITY, WORK, null);
+        if (CALM && calm == null) {
+            calm = new RouteAheadCalm(memory, place);
+            calm.start();
+        }
         return true;
     }
 
     public synchronized void pause() {
+        if (calm != null) {
+            calm.stop();
+            calm = null;
+        }
         if (ahead != null && !pressed && ahead.search != null) {
             ahead.search.pause();
         }
@@ -119,6 +129,7 @@ public final class RouteAhead {
     }
 
     public synchronized void close() {
+        pause();
         memory.clear();
         ahead = null;
     }

@@ -85,6 +85,7 @@ public final class RouteMemory {
         final Request request;
         final List<Route> routes = new ArrayList<Route>();
         RouteAheadSearch search;
+        volatile int calmed;
 
         Place(Request request) {
             this.request = request;
@@ -118,6 +119,10 @@ public final class RouteMemory {
         if (ticks > 0) {
             place(request).keep(new Route(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks)));
         }
+    }
+
+    synchronized Route best(Place place) {
+        return place.routes.isEmpty() ? null : place.routes.get(0);
     }
 
     public synchronized Route recall(Request request) {
