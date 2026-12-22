@@ -356,7 +356,7 @@ final class WindowRows {
         if (region == null && rollout.hops[t - 1] != null) {
             region = rollout.hops[t - 1].roof;
         }
-        boolean backOn = t == 1 && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
+        boolean backOn = t == 1 && !stepped && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
                 && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
         if (backOn) {
             region = plan.contact(rollout.standsOn[0]).rects;
