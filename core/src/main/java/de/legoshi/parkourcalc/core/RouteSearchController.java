@@ -3280,13 +3280,17 @@ public final class RouteSearchController {
     }
 
     private long tasSignature() {
+        return tasSignature(goalRow());
+    }
+
+    private long tasSignature(int goalAt) {
         long h = inputData.rowSignatureHash();
         BlockOverrides overrides = inputData.getBlockOverrides();
         h = h * 31 + (overrides == null ? 0 : overrides.modCount());
         Vec3dCore at = simulator.getStartPosition();
         Vec3dCore speed = simulator.getStartVelocity();
         h = h * 31 + java.util.Arrays.hashCode(new double[] {at.x, at.y, at.z, speed.x, speed.y, speed.z, simulator.getStartYaw()});
-        TickConstraints tc = solverState.tickConstraintsOrNull(goalRow());
+        TickConstraints tc = solverState.tickConstraintsOrNull(goalAt);
         if (tc == null) return h;
         for (Constraint c : tc.getConstraints()) {
             if (!ConstraintGoal.counts(c)) continue;
@@ -3726,12 +3730,7 @@ public final class RouteSearchController {
 
     private long aheadSignature() {
         int e = endIndex();
-        AABB r = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints()).region();
-        BlockOverrides overrides = inputData.getBlockOverrides();
-        return 1L + java.util.Arrays.hashCode(new long[] {inputData.rowSignatureHash(), e, Double.doubleToLongBits(r.min.x),
-                Double.doubleToLongBits(r.min.y), Double.doubleToLongBits(r.min.z), Double.doubleToLongBits(r.max.x),
-                Double.doubleToLongBits(r.max.y), Double.doubleToLongBits(r.max.z),
-                overrides == null ? 0 : overrides.all().size()}) & Long.MAX_VALUE;
+        return 1L + (31L * tasSignature(e) + e & Long.MAX_VALUE - 1L);
     }
 
     private static FastPlayer planStart(FastRoute f, InputRow template) {
