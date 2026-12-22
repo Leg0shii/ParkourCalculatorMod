@@ -1078,7 +1078,7 @@ final class ExactLearn {
         }
 
         private int how(double most) {
-            Bunch b = part[index / 2];
+            Bunch b = path[index / 2].all;
             int axis = 4 + 2 * (index % 2);
             return (int) Math.ceil((Math.min(most, Math.max(-b.box[axis], b.box[axis + 1])) + b.step.push) / PULLS);
         }
