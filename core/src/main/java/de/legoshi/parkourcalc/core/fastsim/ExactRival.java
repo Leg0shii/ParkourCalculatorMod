@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 final class ExactRival {
 
     private static final double LOOSE = 1.0e-6;
+    private static final double SUNK = 0.0785;
     private static final double ROUNDING = 1.0e-12;
     private static final double SLOW = 0.005;
     private static final double SNEAK = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001 * 1.00006;
