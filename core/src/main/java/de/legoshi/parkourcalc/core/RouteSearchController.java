@@ -2846,7 +2846,11 @@ public final class RouteSearchController {
         double share = heapShare.getAsDouble();
         WaveRoute swaps = swapping;
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
-        if (share > HEAP_CHAIN_SHARE && share != shareAtStart) chainTooBig = true;
+        if (share > HEAP_CHAIN_SHARE && share != shareAtStart && !chainTooBig && chainLanes.get() > 0) {
+            chainTooBig = true;
+            shareAtStart = share;
+        }
+        if (chainTooBig && share == shareAtStart) return;
         if (share > HEAP_STOP_SHARE && !userStopped) {
             cancel();
             heapStopped = true;
