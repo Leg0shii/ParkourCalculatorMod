@@ -151,6 +151,7 @@ public final class RouteSearchController {
     private static final long HEAP_POLL_NANOS = 500_000_000L;
     private static final double HEAP_EXACT_SHARE = 0.7;
     private static final long EXACT_QUIET_NANOS = 300_000_000L;
+    private static final long EXACT_CALM_NANOS = Long.getLong("pkc.route.exactCalmMs", 1_000_000L) * 1_000_000L;
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
@@ -671,6 +672,7 @@ public final class RouteSearchController {
         };
         c.stopped = () -> feed != own || !EXACT_AFTER && !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
+        c.quiet = () -> own.best() != null && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);

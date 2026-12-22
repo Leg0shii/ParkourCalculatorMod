@@ -46,6 +46,7 @@ public final class ExactLane implements Runnable {
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
+        public BooleanSupplier quiet = () -> false;
         public BooleanSupplier memoryFull = () -> false;
         public Runnable changed = () -> { };
         public Door door;
@@ -391,7 +392,7 @@ public final class ExactLane implements Runnable {
 
     private ExactRun run(ExactCase problem, BooleanSupplier stop, ExactDuel end) {
         ExactRun run = new ExactRun(problem);
-        run.threads = config.searching.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
+        run.threads = config.searching.getAsBoolean() && !config.quiet.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
         run.stopped = stop;
         run.watch = new Load();
         run.decide = end;
