@@ -17,6 +17,12 @@ public final class BlockKind {
     public static final int FENCE_LIKE = 1 << 8;
     public static final int AIR = 1 << 9;
     public static final int ICE = 1 << 10;
+    public static final int HATCH = 1 << 11;
+    public static final int BED = 1 << 12;
+    public static final int FULL_SIDE = 1 << 13;
+
+    private static final int OPEN_META = 4;
+    private static final double[] CUBE = {0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D};
 
     public static final BlockKind EMPTY = new BlockKind("minecraft:air", 0, AIR, 0.6F, new double[0]);
 
@@ -28,7 +34,12 @@ public final class BlockKind {
             "portal", "end_portal", "unpowered_repeater", "powered_repeater", "vine", "waterlily", "nether_wart",
             "cocoa", "tripwire_hook", "tripwire", "flower_pot", "carrots", "potatoes", "skull",
             "unpowered_comparator", "powered_comparator", "carpet", "double_plant", "melon_stem",
-            "pumpkin_stem", "web"));
+            "pumpkin_stem", "web", "end_rod", "chorus_plant", "chorus_flower", "beetroots", "structure_void",
+            "end_gateway"));
+
+    private static final Set<String> NO_SIDE = new HashSet<String>(Arrays.asList(
+            "leaves", "leaves2", "beacon", "cauldron", "glass", "glowstone", "ice", "frosted_ice", "sea_lantern",
+            "stained_glass", "piston", "sticky_piston", "piston_head", "trapdoor", "iron_trapdoor"));
 
     public final String id;
     public final int meta;
@@ -58,6 +69,12 @@ public final class BlockKind {
         if (name.equals("lava") || name.equals("flowing_lava")) flags |= LAVA;
         if (name.equals("ice")) flags |= ICE;
         if (name.endsWith("fence") || name.endsWith("fence_gate") || name.equals("cobblestone_wall")) flags |= FENCE_LIKE;
+        if (name.endsWith("trapdoor") && (meta & OPEN_META) != 0) flags |= HATCH;
+        if (name.equals("bed")) flags |= BED;
+        if ((Arrays.equals(boxes, CUBE) || name.equals("soul_sand")) && !NO_SIDE.contains(name)
+                && !name.endsWith("shulker_box")) {
+            flags |= FULL_SIDE;
+        }
         if (!NOT_SOLID.contains(name)) {
             flags |= SOLID;
             flags |= BLOCKS_MOVEMENT;
@@ -69,6 +86,10 @@ public final class BlockKind {
 
     public boolean has(int flag) {
         return (flags & flag) != 0;
+    }
+
+    public boolean climbsFrom(BlockKind below) {
+        return has(HATCH) && below.id.endsWith("ladder") && below.meta == (meta & 3) + 2;
     }
 
     public int liquidLevel() {

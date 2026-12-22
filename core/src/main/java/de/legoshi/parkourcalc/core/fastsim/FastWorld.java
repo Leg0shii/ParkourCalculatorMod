@@ -27,6 +27,7 @@ public final class FastWorld {
 
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
     public static final int NEAR_BOXED = 1 << 6;
+    public static final int NEAR_HATCH = 1 << 3;
 
     public FastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         this.x0 = minX;
@@ -137,7 +138,8 @@ public final class FastWorld {
         } else {
             tall[word] &= ~(1L << dy);
         }
-        int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0);
+        int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0)
+                | (kind.has(BlockKind.HATCH) ? NEAR_HATCH : 0);
         if (marks != 0) {
             int qx = dx >> 1, qy = dy >> 2, qz = dz >> 1;
             chunkFlags[(qy * fz + qz) * fx + qx] |= (byte) marks;
