@@ -1977,14 +1977,15 @@ public final class RouteSearchController {
         final java.util.concurrent.atomic.AtomicIntegerArray doneOn = new java.util.concurrent.atomic.AtomicIntegerArray(
                 new int[] {-1, -1, -1, compressRuns ? -1 : Integer.MAX_VALUE, ownSplice ? -1 : Integer.MAX_VALUE});
         final java.util.concurrent.atomic.AtomicInteger waveOn = new java.util.concurrent.atomic.AtomicInteger(-1);
+        final boolean wavePlain = improving && !membersFirst && !"false".equals(System.getProperty("pkc.route.wavePlain"));
         Thread waveLane = new Thread(() -> {
             try {
                 while (!laneStop && !portfolioStopped) {
                     List<InputRow> rows;
                     int ver;
                     synchronized (laneLock) {
-                        rows = laneBest;
-                        ver = laneVersion;
+                        rows = wavePlain ? plainBest : laneBest;
+                        ver = wavePlain ? plainVersion : laneVersion;
                     }
                     if (ver == doneOn.get(0)) {
                         Thread.sleep(LANE_POLL_MILLIS);
@@ -2249,6 +2250,8 @@ public final class RouteSearchController {
                 }
                 if (plainVer != plainSeen) {
                     plainSeen = plainVer;
+                    WaveRoute pw = wave;
+                    if (wavePlain && pw != null && waveOn.get() < plainVer) pw.cancel();
                     WaveRoute sp = splicing;
                     if (sp != null && improving && (improvingBasin || !improveGained || plainLeads)) {
                         sp.cancel();
@@ -2258,7 +2261,7 @@ public final class RouteSearchController {
                 }
                 if (ver != published) {
                     WaveRoute w = wave;
-                    if (w != null && waveOn.get() < ver && !(lateWave && "improve".equals(laneSource))) w.cancel();
+                    if (w != null && !wavePlain && waveOn.get() < ver) w.cancel();
                     stage("new best", System.nanoTime(), 0, rows.size());
                     offerSource = laneSource;
                     if (rawFirst && calmFirstCap > 0) {
@@ -2290,7 +2293,7 @@ public final class RouteSearchController {
                 boolean settled = true;
                 for (int i = 0; i < doneOn.length(); i++) {
                     int d = doneOn.get(i);
-                    if (d != Integer.MAX_VALUE && d != (i >= 2 ? plainVer : ver)) settled = false;
+                    if (d != Integer.MAX_VALUE && d != (i >= 2 || (i == 0 && wavePlain) ? plainVer : ver)) settled = false;
                 }
                 if (carry != null && carry.isAlive()) settled = false;
                 if (hopKept && frontHop != null) settled = false;
