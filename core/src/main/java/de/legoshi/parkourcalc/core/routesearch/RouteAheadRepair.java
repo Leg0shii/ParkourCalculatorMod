@@ -14,9 +14,13 @@ final class RouteAheadRepair {
     private static final double FAR = 3.0;
     private static final double SPEED_WEIGHT = 4.0;
     private static final int MOST_TRIES = 24;
+    private static final double BESIDE = 0.1;
+    private static final double SMALL = 1.0e-4;
+    private static final int MOST_SHIFTED = 2;
     private static final int PER_ROUTE = 4;
     private static final int MOST_ENDS = 4;
-    private static final long MOST_NANOS = 150_000_000L;
+    private static final long BEND_NANOS = 150_000_000L;
+    private static final long MOST_NANOS = 250_000_000L;
     private static final double SPARE = 1.0e6;
 
     private static final class Rest {
@@ -32,6 +36,10 @@ final class RouteAheadRepair {
             this.apart = apart;
         }
 
+        RouteAheadTrail trail() {
+            return new RouteAheadTrail(states, route.keys, route.yaws).from(from);
+        }
+
         int ticks() {
             return route.keys.length - from;
         }
@@ -39,7 +47,7 @@ final class RouteAheadRepair {
 
     private final RouteMemory.Request request;
     private final List<Rest> rests = new ArrayList<Rest>();
-    private int tries;
+    private RouteMemory.Route best;
 
     RouteAheadRepair(RouteMemory.Request request) {
         this.request = request;
@@ -68,31 +76,72 @@ final class RouteAheadRepair {
     }
 
     RouteMemory.Route best() {
-        AABB r = request.goal.region();
-        ModelLander lander = new ModelLander(request.world, request.timeline, finite(r.min.x, -SPARE), finite(r.max.x, SPARE),
-                finite(r.min.z, -SPARE), finite(r.max.z, SPARE), r.min.y);
-        RouteMemory.Route best = null;
-        long until = System.nanoTime() + MOST_NANOS;
-        rests.sort(Comparator.comparingDouble(t -> t.apart));
+        long now = System.nanoTime();
+        rests.sort(Comparator.comparingDouble(t -> t.apart < BESIDE ? t.ticks() * SMALL : t.apart));
+        bend(now + BEND_NANOS);
+        for (int i = 0; best == null && i < Math.min(MOST_SHIFTED, rests.size()); i++) {
+            shift(rests.get(i).trail(), now + BEND_NANOS);
+        }
+        follow(now + MOST_NANOS);
+        return best;
+    }
+
+    private boolean hopes(Rest rest, long until) {
+        return System.nanoTime() < until && (best == null || rest.apart <= BESIDE && rest.ticks() < best.keys.length);
+    }
+
+    private void bend(long until) {
         for (Rest rest : rests) {
-            if (tries >= MOST_TRIES || System.nanoTime() > until || best != null && rest.ticks() >= best.keys.length) {
-                continue;
+            if (hopes(rest, until)) {
+                bend(rest.trail());
             }
-            tries++;
-            RouteAheadFollow follow = new RouteAheadFollow(request);
-            List<RouteAheadFollow.Step> ends = follow.follow(rest.states, rest.route.keys, rest.route.yaws, rest.from);
-            int[] keys = Arrays.copyOfRange(rest.route.keys, rest.from, rest.route.keys.length);
-            RouteMemory.Route before = best;
-            for (RouteAheadFollow.Step end : ends) {
-                best = better(best, keys, yaws(end, keys.length));
-            }
-            for (int i = 0; best == before && i < Math.min(MOST_ENDS, ends.size()); i++) {
-                if (lander.land(request.start.copy(), keys, yaws(ends.get(i), keys.length))) {
-                    best = better(best, lander.landedKeys(), lander.landedYaws());
+        }
+    }
+
+    private void bend(RouteAheadTrail trail) {
+        float[] yaws = new RouteAheadBend(request, trail).bend();
+        if (yaws != null) {
+            keep(trail.keys, yaws);
+        }
+    }
+
+    private void shift(RouteAheadTrail trail, long until) {
+        for (int more = trail.ticks() - 1; more >= 0; more--) {
+            for (int less = trail.ticks() - 1; trail.waits(more) && less > 0; less--) {
+                if (best == null && System.nanoTime() < until && trail.runs(less) && less != more && less != more - 1) {
+                    bend(less > more ? trail.shorter(less).longer(more) : trail.longer(more).shorter(less));
                 }
             }
         }
-        return best;
+        for (int more = trail.ticks() - 1; more >= 0; more--) {
+            if (best == null && System.nanoTime() < until && trail.waits(more)) {
+                bend(trail.longer(more));
+            }
+        }
+    }
+
+    private void follow(long until) {
+        AABB r = request.goal.region();
+        ModelLander lander = new ModelLander(request.world, request.timeline, finite(r.min.x, -SPARE), finite(r.max.x, SPARE),
+                finite(r.min.z, -SPARE), finite(r.max.z, SPARE), r.min.y);
+        int tries = 0;
+        for (Rest rest : rests) {
+            if (tries == MOST_TRIES || !hopes(rest, until)) {
+                continue;
+            }
+            tries++;
+            int[] keys = rest.trail().keys;
+            List<RouteAheadFollow.Step> ends = new RouteAheadFollow(request).follow(rest.states, rest.route.keys, rest.route.yaws, rest.from);
+            RouteMemory.Route before = best;
+            for (RouteAheadFollow.Step end : ends) {
+                keep(keys, yaws(end, keys.length));
+            }
+            for (int i = 0; best == before && i < Math.min(MOST_ENDS, ends.size()) && System.nanoTime() < until; i++) {
+                if (lander.land(request.start.copy(), keys, yaws(ends.get(i), keys.length))) {
+                    keep(lander.landedKeys(), lander.landedYaws());
+                }
+            }
+        }
     }
 
     private static float[] yaws(RouteAheadFollow.Step end, int ticks) {
@@ -103,9 +152,11 @@ final class RouteAheadRepair {
         return out;
     }
 
-    private RouteMemory.Route better(RouteMemory.Route best, int[] keys, float[] yaws) {
+    private void keep(int[] keys, float[] yaws) {
         int ticks = request.landing(keys, yaws, 0);
-        return ticks <= 0 || best != null && ticks >= best.keys.length ? best : new RouteMemory.Route(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks));
+        if (ticks > 0 && (best == null || ticks < best.keys.length)) {
+            best = new RouteMemory.Route(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks));
+        }
     }
 
     private static double finite(double v, double other) {
