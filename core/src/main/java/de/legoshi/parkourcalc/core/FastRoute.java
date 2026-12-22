@@ -41,7 +41,7 @@ final class FastRoute {
 
     private FastRoute(FastWorld world) {
         this.world = world;
-        this.sim = new FastSimulator(new Movement189(world));
+        this.sim = new FastSimulator(Movement189.on(world));
     }
 
     static FastRoute build(MinecraftAccess mc, Simulator real, Checkpoint cp, AABB goal, RouteSearch.Patches patches,
@@ -173,7 +173,7 @@ final class FastRoute {
         List<Simulator> out = new ArrayList<Simulator>();
         for (int i = 0; i < count; i++) {
             FastWorld w = overlays.isEmpty() ? world : world.copy();
-            FastSimulator worker = new FastSimulator(new Movement189(w));
+            FastSimulator worker = new FastSimulator(Movement189.on(w));
             worker.setPatchHandler(applier(w));
             out.add(worker);
         }

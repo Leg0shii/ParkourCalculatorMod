@@ -476,7 +476,7 @@ public final class WaveRoute {
         final FastPlayer origin = origin();
         FastPlayer[] states = new FastPlayer[n + 1];
         FastPlayer p = origin.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         states[0] = p.copy();
         for (int i = 0; i < n; i++) {
             p.yaw = yaws[i];
@@ -616,14 +616,15 @@ public final class WaveRoute {
     public volatile int quickCap = QUICK_CAP;
     public volatile long quickNanos = QUICK_NANOS;
     private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
-    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 2000L) * 1_000_000L;
+    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1500L) * 1_000_000L;
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 2);
     private static final long SEEDS_APART = 1000L;
-    private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "5.0"));
+    private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "2.0"));
     private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 6000L) * 1_000_000L;
     private static final double SETTLED = 0.97;
-    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 1200L) * 1_000_000L;
+    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
+    private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 8000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile String guideNote = "";
@@ -633,9 +634,9 @@ public final class WaveRoute {
         return calm(rows, false);
     }
 
-    private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, StringBuilder note) {
+    private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, int workers, StringBuilder note) {
         PlanCalm.Config config = new PlanCalm.Config();
-        config.threads = Math.max(1, threads);
+        config.threads = Math.max(1, workers);
         config.nanos = nanos;
         config.seed = SEEDS_APART * start;
         config.warmth = warm ? PlanCalm.WARM : config.warmth;
@@ -646,6 +647,32 @@ public final class WaveRoute {
         note.append(String.format(Locale.ROOT, " | plan found=%b rate=%.0f to %.0f %s in %.1fs | ", plan.found, PlanCalm.rate(from, yaws),
                 PlanCalm.rate(from, plan.yaws), plan.note, (System.nanoTime() - began) / 1e9));
         return plan.found ? plan : null;
+    }
+
+    private PlanCalm.Result settled(PlanCalm.Result first, long nanos, int rounds, int seed, StringBuilder note) {
+        PlanCalm.Result best = first;
+        for (int round = 0; best != null && !cancelled && round < rounds; round++) {
+            PlanCalm.Result calmer = plannedCalm(best.keys, best.yaws, nanos, true, seed, threads, note);
+            boolean settled = calmer == null || calmer.cost > SETTLED * best.cost;
+            best = calmer != null && calmer.cost < best.cost ? calmer : best;
+            if (settled) {
+                break;
+            }
+        }
+        return best;
+    }
+
+    private PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result plan, StringBuilder note) {
+        RouteSiblings.Config config = new RouteSiblings.Config();
+        config.threads = Math.max(1, threads);
+        config.nanos = SIBLING_NANOS;
+        config.cancelled = () -> cancelled;
+        RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
+        long began = System.nanoTime();
+        PlanCalm.Result best = siblings.calmest(keys, yaws, plan);
+        note.append(String.format(Locale.ROOT, " | siblings rate %.0f to %.0f in %.1fs: %s", plan == null ? -1.0 : plan.cost, best == null ? -1.0 : best.cost,
+                (System.nanoTime() - began) / 1e9, siblings.note()));
+        return best;
     }
 
     public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
@@ -670,7 +697,7 @@ public final class WaveRoute {
     }
 
     public void played(List<InputRow> rows, int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         for (int i = 0; i < rows.size(); i++) {
@@ -698,7 +725,7 @@ public final class WaveRoute {
     }
 
     public double[] path(List<InputRow> rows) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         double[] path = new double[3 * rows.size()];
@@ -769,19 +796,21 @@ public final class WaveRoute {
         note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
         boolean tracks = false;
         if (PLAN_CALM && !cancelled) {
-            for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled && !tracks; from++) {
-                PlanCalm.Result next = plannedCalm(idleKeys, yaws, planNanos, false, from, note);
-                for (int round = 0; next != null && !cancelled && round < (quick ? 1 : ROUNDS); round++) {
-                    PlanCalm.Result calmer = plannedCalm(next.keys, next.yaws, planNanos / 2, true, from, note);
-                    boolean settled = calmer == null || calmer.cost > SETTLED * next.cost;
-                    next = calmer != null && calmer.cost < next.cost ? calmer : next;
-                    if (settled) {
+            boolean sought = quick || SIBLING_NANOS <= 0L;
+            for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
+                PlanCalm.Result next = plannedCalm(idleKeys, yaws, planNanos, false, from, threads, note);
+                next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
+                plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
+                if (!sought && !cancelled) {
+                    sought = true;
+                    PlanCalm.Result calmer = calmest(idleKeys, yaws, plan, note);
+                    if (calmer != plan) {
+                        plan = settled(calmer, planNanos / 2, ROUNDS, 0, note);
                         break;
                     }
                 }
-                plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
-                tracks = !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
             }
+            tracks = !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
         }
         if (!cancelled && (plan == null || tracks)) {
             TurnTrack.Config config = new TurnTrack.Config();
@@ -880,7 +909,7 @@ public final class WaveRoute {
     }
 
     private double[][] trace(List<InputRow> rows) {
-        Movement189 tracer = new Movement189(world);
+        Movement189 tracer = Movement189.on(world);
         FastSimulator sim = new FastSimulator(tracer);
         sim.restoreCheckpoint(start);
         double[][] out = new double[rows.size() + 1][];
@@ -896,7 +925,7 @@ public final class WaveRoute {
 
     private double[][] trace(FastPlayer origin, int[] keys, float[] yaws) {
         FastPlayer p = origin.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         double[][] out = new double[keys.length + 1][];
         out[0] = new double[]{p.posX, p.posY, p.posZ};
         for (int i = 0; i < keys.length; i++) {
@@ -920,7 +949,7 @@ public final class WaveRoute {
     }
 
     public boolean lands(List<InputRow> rows) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         int tick = 0;
@@ -968,15 +997,9 @@ public final class WaveRoute {
     }
 
     private double[] box(FastPlayer origin) {
-        AABB r = goal.region();
-        double x0 = finite(r.min.x, origin.posX);
-        double x1 = finite(r.max.x, origin.posX);
-        double z0 = finite(r.min.z, origin.posZ);
-        double z1 = finite(r.max.z, origin.posZ);
-        double low = finite(r.min.y, origin.posY);
-        double high = finite(r.max.y, origin.posY);
-        double y = origin.posY < low ? low : (origin.posY > high ? high : origin.posY);
-        return new double[]{x0, x1, z0, z1, y};
+        AABB r = PlanArea.closed(goal.region(), origin);
+        double y = Math.max(r.min.y, Math.min(r.max.y, origin.posY));
+        return new double[]{r.min.x, r.max.x, r.min.z, r.max.z, y};
     }
 
     private static double finite(double v, double fallback) {
@@ -1491,7 +1514,7 @@ public final class WaveRoute {
             if (a > n - 4) {
                 a = n - 4;
             }
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             FastSimulator sim = new FastSimulator(movement);
             sim.restoreCheckpoint(start);
             for (int i = 0; i < a; i++) {
@@ -1514,7 +1537,7 @@ public final class WaveRoute {
             if (threads > 1) {
                 List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
                 for (int i = 0; i < threads; i++) {
-                    Movement189 own = new Movement189(worldAt(a));
+                    Movement189 own = Movement189.on(worldAt(a));
                     FastSimulator worker = new FastSimulator(own);
                     follow(worker, own, byList);
                     workers.add(worker);
@@ -1609,7 +1632,7 @@ public final class WaveRoute {
         int[] keys = new int[n];
         float[] yaws = new float[n];
         played(rows, keys, yaws);
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer[] ref = new FastPlayer[n + 1];
         FastPlayer walk = origin();
         for (int i = 0; i < n; i++) {
@@ -1768,7 +1791,7 @@ public final class WaveRoute {
                 }
             };
         }
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         for (int i = 0; i < a; i++) {
@@ -1791,7 +1814,7 @@ public final class WaveRoute {
         if (threads > 1) {
             List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
             for (int i = 0; i < threads; i++) {
-                Movement189 own = new Movement189(worldAt(a));
+                Movement189 own = Movement189.on(worldAt(a));
                 FastSimulator worker = new FastSimulator(own);
                 follow(worker, own, byList);
                 workers.add(worker);
@@ -1834,7 +1857,7 @@ public final class WaveRoute {
             }
             int[] keys = new int[n];
             float[] yaws = new float[n];
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             FastSimulator sim = new FastSimulator(movement);
             sim.restoreCheckpoint(start);
             FastPlayer from = null;

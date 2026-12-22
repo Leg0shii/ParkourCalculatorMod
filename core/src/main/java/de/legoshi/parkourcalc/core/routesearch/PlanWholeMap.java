@@ -73,7 +73,7 @@ final class PlanWholeMap {
     }
 
     PlanTree toGoal(PlanMap from, PlanWholeTrunks trunks, int ticks, int mostPlans, long mostWork) {
-        PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_GOAL, from, forward.remainingWithoutLadders(ticks), ticks, forward.climbs, null, stopped);
+        PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_GOAL, from, forward.remainingWithoutLadders(ticks), ticks, forward.climbs, null, false, stopped);
         PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> true, mostPlans, mostWork, stopped);
         out.alive = alive;
         if (from.held != null) {
@@ -84,7 +84,7 @@ final class PlanWholeMap {
     }
 
     PlanTree toLadder(PlanMap from, PlanWholeTrunks trunks, int ticks, Set<List<Object>> known, Predicate<PlanReach.Climb> refused, int mostPlans, long mostWork) {
-        PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_LADDER, from, forward.remaining(ticks), ticks, forward.climbs, null, stopped);
+        PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_LADDER, from, forward.remaining(ticks), ticks, forward.climbs, null, false, stopped);
         alive.refused = refused;
         PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), known, refused, mostPlans, mostWork, stopped);
         out.alive = alive;

@@ -623,7 +623,9 @@ public class RouteBenchSuite {
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
         if (name.equals("loose")) return (p, budget) -> loose(p, budget);
+        if (name.equals("ahead")) return (p, budget) -> AheadBench.run(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
+        if (name.equals("oracle")) return (p, budget) -> oracle(p);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
         if (name.equals("graftrows")) return (p, budget) -> graftRows(p, budget);
@@ -655,6 +657,9 @@ public class RouteBenchSuite {
         c.repeats = Integer.getInteger("pkc.loose.repeats", c.repeats);
         c.ways = !"false".equals(System.getProperty("pkc.loose.ways"));
         c.squeeze = !Boolean.getBoolean("pkc.loose.firstOnly");
+        if (System.getProperty("pkc.loose.descents") != null) {
+            c.descents = java.util.Arrays.stream(System.getProperty("pkc.loose.descents").split(",")).mapToDouble(Double::parseDouble).toArray();
+        }
         if (System.getProperty("pkc.loose.spares") != null) {
             c.spares = java.util.Arrays.stream(System.getProperty("pkc.loose.spares").split(",")).mapToInt(Integer::parseInt).toArray();
         }
@@ -666,7 +671,9 @@ public class RouteBenchSuite {
             res.best = at;
             steps.append(String.format(Locale.ROOT, " [%d at %.2f s]", keys.length, at));
         };
-        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Result hit = new de.legoshi.parkourcalc.core.routesearch.PlanLoose(w0, p.timeline, start, p.goal, c).run();
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose search = new de.legoshi.parkourcalc.core.routesearch.PlanLoose(w0, p.timeline, start, p.goal, c);
+        search.shorterThan(Integer.getInteger("pkc.loose.below", Integer.MAX_VALUE));
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Result hit = search.run();
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + " " + hit.note;
         if (hit.found()) {
@@ -674,6 +681,23 @@ public class RouteBenchSuite {
             res.found = res.rows != null;
             res.ticks = hit.keys.length;
             res.valid = res.found && p.replays(res.rows);
+        }
+        return res;
+    }
+
+    static Result oracle(final Problem p) throws Exception {
+        Result res = new Result();
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes routes = new de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes(
+                p.label, p.timeline != null ? p.timeline : new FastWorld[]{p.world}, start, p.goal);
+        routes.check("human", p.reference);
+        for (String path : System.getProperty("pkc.oracle.rows", "").split(",")) {
+            if (!path.isEmpty()) {
+                routes.check(path.substring(path.lastIndexOf('/', path.lastIndexOf('/') - 1) + 1), de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.read(path));
+            }
         }
         return res;
     }

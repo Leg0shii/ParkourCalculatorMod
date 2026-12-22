@@ -208,7 +208,7 @@ public final class WindowSolver {
     }
 
     private FastPlayer replayWindow(FastPlayer start, int from, WindowRollout rollout) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = start.copy();
         for (int i = 0; i < rollout.length; i++) {
             p.yaw = rollout.yaws[i];
@@ -235,7 +235,7 @@ public final class WindowSolver {
     }
 
     private boolean replay(FastPlayer start, int[] keys, float[] yaws, int from, WindowRollout rollout) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = start.copy();
         for (int i = 0; i < rollout.length; i++) {
             p.yaw = rollout.yaws[i];
@@ -257,7 +257,7 @@ public final class WindowSolver {
     }
 
     private FastPlayer[] play(int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         FastPlayer[] out = new FastPlayer[keys.length + 1];
         out[0] = p.copy();

@@ -65,6 +65,7 @@ final class PlanTree implements PlanReach.Landings {
     private final long mostWork;
     private final BooleanSupplier stopped;
     static final boolean HAD = !"false".equals(System.getProperty("pkc.plan.hadGrabs"));
+    private static final int SLACK_GRABS = Integer.getInteger("pkc.route.slackGrabs", 64);
     private final PlanReach reach;
     private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
@@ -80,6 +81,7 @@ final class PlanTree implements PlanReach.Landings {
     private int shutAt;
     PlanEarlier.Late late;
     PlanCatches catches;
+    PlanKept kept;
     private long asked;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
@@ -140,6 +142,9 @@ final class PlanTree implements PlanReach.Landings {
         for (Landing landing : landings) {
             int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
             shutLeg = null;
+            if (kept != null && !kept.lands(path.size(), landing)) {
+                continue;
+            }
             path.add(landing);
             if (mostRepeats < path.size() && PlanSpread.repeats(path) > mostRepeats) {
                 cut = true;
@@ -172,7 +177,7 @@ final class PlanTree implements PlanReach.Landings {
             cut = true;
             return;
         }
-        long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN + (guide == null ? 0L : path.size() * GUIDE_SPAN);
+        long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN + (guide == null && kept == null ? 0L : path.size() * GUIDE_SPAN);
         List<PlanCells> never = barren == null ? null : barren.computeIfAbsent(key + target - 2L * landed, k -> new CopyOnWriteArrayList<PlanCells>());
         if (never != null && covers(never, cells)) {
             return;
@@ -196,7 +201,7 @@ final class PlanTree implements PlanReach.Landings {
         PlanCells now = cells;
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
-                PlanCells end = map.goals[surface] && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
+                PlanCells end = map.goals[surface] && (kept == null || kept.over(path.size())) && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
                 if (end != null && deadEnds.covers(path, landed, target)) {
                     refused++;
                 } else if (end != null) {
@@ -213,14 +218,14 @@ final class PlanTree implements PlanReach.Landings {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            if ((alive == null || alive.leaves(surface, t)) && (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t))) {
+            if ((alive == null || alive.leaves(surface, t)) && (kept == null || kept.leaves(path.size(), t)) && (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t))) {
                 if (coarse && Arrays.binarySearch(WAITS, t - landed) < 0) {
                     cut = true;
                 } else {
                     reach.leave(surface, t, now, target);
                 }
             }
-            now = useful(surface, t + 1, reach.stay(surface, now));
+            now = map.landsAt(surface, t + 1) ? useful(surface, t + 1, reach.stay(surface, now)) : null;
         }
         follow(landings);
         if (!cut && plans.size() == before && refused == refusedBefore) {
@@ -245,6 +250,8 @@ final class PlanTree implements PlanReach.Landings {
     private List<Long> way(long key) {
         List<Long> way = new ArrayList<Long>();
         way.add(key);
+        PlanReach.Climb climb = grabs.size() < SLACK_GRABS && !path.isEmpty() ? path.get(0).leg.climb : null;
+        way.add(climb == null ? 0L : climb.slack);
         int last = PlanMap.NONE;
         for (Landing landing : path) {
             if (landing.surface != last) {
@@ -257,7 +264,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return (guide == null || guide.next(path.size()) == contact) && wants.contact(contact, tick);
+        return (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path.size(), contact, tick)) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
     }
 
     @Override
@@ -267,7 +274,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (alive == null || alive.aim.ladders()) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+        return (alive == null || alive.aim.ladders()) && (kept == null || kept.over(path.size())) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
                 && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb)
                 && (late == null || !late.test(climb)) && arrives(climb);
     }
