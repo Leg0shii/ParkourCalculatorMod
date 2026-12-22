@@ -19,25 +19,19 @@ final class ExactRivalJoin {
     private final int[][] kind;
     final double[][] cell;
 
-    ExactRivalJoin(List<String> names) {
-        int n = names.size();
+    ExactRivalJoin(List<ExactRivalPlace> places) {
+        int n = places.size();
         kind = new int[LEVELS][n];
         cell = new double[n][];
-        List<Map<String, Integer>> seen = new ArrayList<Map<String, Integer>>();
-        for (int l = 0; l < LEVELS; l++) seen.add(new HashMap<String, Integer>());
-        for (int i = 0; i < n; i++) {
-            String name = names.get(i);
-            int bar = name.indexOf('|');
-            if (bar < 0) continue;
-            String[] w = name.substring(0, bar).trim().split("\\s+");
-            int at = Arrays.asList(w).indexOf("cell");
-            String floor = name.substring(name.indexOf("cell"), bar);
-            cell[i] = new double[] {Double.parseDouble(w[at + 2].split("\\.\\.")[0]), Double.parseDouble(w[at + 4].split("\\.\\.")[0])};
-            String[] key = {name.substring(0, bar), w[at - 2] + w[at - 1] + floor, w[at - 1] + floor};
-            for (int l = 0; l < LEVELS; l++) {
-                Map<String, Integer> ids = seen.get(l);
-                Integer id = ids.get(key[l]);
-                if (id == null) ids.put(key[l], id = ids.size());
+        for (int l = 0; l < LEVELS; l++) {
+            Map<String, Integer> ids = new HashMap<String, Integer>();
+            for (int i = 0; i < n; i++) {
+                ExactRivalPlace p = places.get(i);
+                if (p.goal) continue;
+                cell[i] = new double[] {p.tile[0], p.tile[2]};
+                String key = p.key(l);
+                Integer id = ids.get(key);
+                if (id == null) ids.put(key, id = ids.size());
                 kind[l][i] = id;
             }
         }

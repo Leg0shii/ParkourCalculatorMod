@@ -1,9 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 final class ExactRival {
@@ -37,13 +35,11 @@ final class ExactRival {
     private final List<double[]> moves = new ArrayList<double[]>();
     private final List<Boolean> softs = new ArrayList<Boolean>();
     private final List<double[]> lifts = new ArrayList<double[]>();
-    final List<String> names = new ArrayList<String>();
+    final List<ExactRivalPlace> places = new ArrayList<ExactRivalPlace>();
     private final double originX;
     private final double originZ;
     private ProofRules rules;
-    boolean unsupported;
-    private boolean odd;
-    boolean refused;
+    boolean unsure;
 
     ExactRival(ExactCase problem) {
         this.problem = problem;
@@ -76,47 +72,24 @@ final class ExactRival {
                 -s.supportSpeed(-1, 0), s.supportSpeed(1, 0), -s.supportSpeed(0, -1), s.supportSpeed(0, 1)};
     }
 
-    private int node(double[] box, int tick, boolean end, String name) {
+    private int node(double[] box, ExactRivalPlace place) {
         boxes.add(box);
-        ticks.add(tick);
-        ends.add(end);
-        names.add(name);
+        ticks.add(place.tick);
+        ends.add(place.goal);
+        places.add(place);
         return boxes.size() - 1;
     }
 
-    ExactRivalField build(int threads, long nanos) throws Exception {
+    ExactRivalField graph(List<List<ProofSearch.Entry>> layers) {
         rules = problem.rules();
         rules.liquids = problem.liquids;
         rules.horizon = problem.horizon;
-        final ExactRivalField[] out = new ExactRivalField[1];
-        ExactRun run = new ExactRun(problem);
-        run.threads = threads;
-        run.say = new Consumer<String>() {
-            @Override
-            public void accept(String line) {
-                System.out.println(line);
-            }
-        };
-        run.decide = new ExactRun.Decide() {
-            @Override
-            public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long left) {
-                out[0] = graph(open);
-                return UNKNOWN;
-            }
-        };
-        ExactReport report = run.run(nanos);
-        unsupported = odd | report.unsupported | report.leftRegion;
-        refused = report.refused == problem.horizon;
-        return out[0];
-    }
-
-    private ExactRivalField graph(List<List<ProofSearch.Entry>> layers) {
         List<List<Spot>> spots = new ArrayList<List<Spot>>();
         for (List<ProofSearch.Entry> layer : layers) {
             List<Spot> own = new ArrayList<Spot>();
             for (ProofSearch.Entry e : layer) {
                 if (!e.alive) continue;
-                own.add(new Spot(e, node(box(e.node.set), e.node.tick, false, ProofSearch.describe(e, rules))));
+                own.add(new Spot(e, node(box(e.node.set), new ExactRivalPlace(e.node, e.low, e.high, rules.tile(e.node), false))));
             }
             spots.add(own);
         }
@@ -242,7 +215,7 @@ final class ExactRival {
         return made(box, tick, end, from, to, row, push, clamp, soft, lift);
     }
 
-    private static ExactRivalField made(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] row, double[] push, double[] clamp, boolean[] soft, double[] lift) {
+    static ExactRivalField made(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] row, double[] push, double[] clamp, boolean[] soft, double[] lift) {
         int[] origin = new int[tick.length];
         for (int n = 0; n < origin.length; n++) origin[n] = n;
         return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, null, null, lift);
@@ -279,10 +252,10 @@ final class ExactRival {
                 double[] lift = {low, high, fixed ? node.y : node.y - at, fixed ? 1 : 0};
                 if (problem.goal.possible(node, a, b)) finish(from, node, lift);
                 double[] own = null;
-                int gait = node.ground ? node.gait & ~ProofNode.SLOW : node.gait;
+                int flags = ExactRivalPlace.flags(node);
                 for (Spot s : next) {
                     ProofNode o = s.entry.node;
-                    if (o.gait != gait || o.vy != node.vy || o.ground != node.ground || s.entry.low > b + LOOSE || s.entry.high < a - LOOSE) continue;
+                    if (ExactRivalPlace.flags(o) != flags || o.vy != node.vy || o.ground != node.ground || s.entry.low > b + LOOSE || s.entry.high < a - LOOSE) continue;
                     if (own == null) own = bounds(ExactLandSet.inner(node.set));
                     if (touch(own, s.bound)) link(from, s.id, node, lift);
                 }
@@ -298,14 +271,18 @@ final class ExactRival {
         own[2] = Math.max(own[2], g.minZ - originZ);
         own[3] = Math.min(own[3], g.maxZ - originZ);
         if (own[0] > own[1] || own[2] > own[3]) return;
-        link(from, node(own, node.tick, true, "GOAL " + Arrays.toString(own)), node, lift);
+        link(from, node(own, new ExactRivalPlace(node, lift[0], lift[1], rules.tile(node), true)), node, lift);
     }
 
     private void link(Spot from, int to, ProofNode node, double[] lift) {
         double[] own = boxes.get(from.id);
         double[] row = new double[2 * ExactRivalField.ROW];
         ExactLandStep step = ExactLandSet.step(node.set);
-        odd |= step != null && step.unknown;
+        if (step == null || step.unknown) {
+            ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
+            unsure |= step != null && sneak.unknown;
+            step = sneak.unknown ? null : sneak;
+        }
         for (int a = 0; a < 2; a++) {
             int r = a * ExactRivalField.ROW;
             double origin = a == 0 ? originX : originZ;
@@ -349,63 +326,5 @@ final class ExactRival {
     private double crawl(ProofNode n) {
         double keep = slip(n);
         return 0.10000000149011612D * (0.16277136F / (keep * keep * keep)) * SNEAK * 1.0001 + 1.0e-6;
-    }
-
-
-    private static final class Stored implements java.io.Serializable {
-        private static final long serialVersionUID = 1L;
-        Object[] parts;
-        ArrayList<String> names;
-        boolean unsupported;
-    }
-
-    private static void write(String file, ExactRivalField f, ExactRival rival) throws Exception {
-        Stored s = new Stored();
-        s.parts = new Object[] {f.box, f.tick, f.end, f.from, f.to, f.rows, f.push, f.clamp, f.soft, f.lift};
-        s.names = new ArrayList<String>(rival.names);
-        s.unsupported = rival.unsupported;
-        try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(new java.io.FileOutputStream(file))) {
-            out.writeObject(s);
-        }
-    }
-
-    static ExactRivalField read(String file, List<String> names, boolean[] unsupported) throws Exception {
-        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.FileInputStream(file))) {
-            Stored s = (Stored) in.readObject();
-            names.addAll(s.names);
-            unsupported[0] = s.unsupported;
-            Object[] p = s.parts;
-            return made((double[]) p[0], (int[]) p[1], (boolean[]) p[2], (int[]) p[3], (int[]) p[4], (double[]) p[5], (double[]) p[6], (double[]) p[7], (boolean[]) p[8], (double[]) p[9]);
-        }
-    }
-
-    public static void main(String[] args) throws Exception {
-        String file = args[0];
-        List<String> names = new ArrayList<String>();
-        boolean[] open = new boolean[1];
-        if (!new java.io.File(file).exists()) {
-            int horizon = Integer.parseInt(file.substring(file.lastIndexOf('-') + 1));
-            ExactRival rival = new ExactRival(ProofMain.problem(ProofMain.load(), horizon));
-            ExactRivalField f = rival.build(2, 150000000000L);
-            if (f == null) {
-                System.out.println("NO GRAPH refused " + rival.refused + " unsupported " + rival.unsupported);
-                return;
-            }
-            write(file, f, rival);
-            String route = System.getProperty("pkc.rival.route");
-            if (route != null) {
-                StringBuilder b = new StringBuilder();
-                for (FastPlayer p : ProofMain.route(ProofMain.load(), route)) {
-                    b.append(p.posX - rival.originX).append(' ').append(p.posZ - rival.originZ).append(' ').append(p.motionX).append(' ').append(p.motionZ).append(' ').append(p.posY).append(' ').append(p.motionY).append(' ').append(p.onGround ? 1 : 0).append('\n');
-                }
-                java.nio.file.Files.write(java.nio.file.Paths.get(file + ".truth"), b.toString().getBytes("UTF-8"));
-            }
-        }
-        ExactRivalField f = read(file, names, open);
-        say("GRAPH nodes %d edges %d open nodes %d edges %d unsupported %s", f.nodes, f.edges, f.openNodes(), f.openEdges(), open[0]);
-    }
-
-    static void say(String format, Object... values) {
-        System.out.println(String.format(Locale.ROOT, format, values));
     }
 }
