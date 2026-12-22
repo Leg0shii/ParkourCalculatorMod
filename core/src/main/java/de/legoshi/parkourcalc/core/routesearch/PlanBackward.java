@@ -14,6 +14,7 @@ final class PlanBackward {
         final double[] to;
         final double[] distance;
         final int[][] landsOn;
+        final PlanLift[][] lifts;
         final Flight[][] bumps;
         int earliest = Integer.MAX_VALUE;
         PlanCells[] now;
@@ -24,6 +25,7 @@ final class PlanBackward {
             to = new double[ticks];
             distance = new double[ticks];
             landsOn = new int[ticks][];
+            lifts = new PlanLift[ticks][];
             bumps = new Flight[ticks][];
             now = new PlanCells[ticks + 1];
             later = new PlanCells[ticks + 1];
@@ -153,15 +155,16 @@ final class PlanBackward {
             return spare(possible.copy());
         }
         double distance = groundSpeed + PlanReach.push(s.slipperiness);
-        PlanCells out = before(later[surface], distance);
+        PlanCells out = s.perch ? null : before(later[surface], distance);
         for (int other = 0; other < later.length; other++) {
             double up = map.surfaces[other].height - s.height;
-            if (other != surface && up > -PlanReach.SAME && up <= PlanReach.STEP) {
+            if (other != surface && !s.perch && !map.surfaces[other].perch && up > -PlanReach.SAME && up <= PlanReach.STEP) {
                 out = joined(out, before(reach.within(later[other], map.support[other]), distance));
             }
         }
         out = joined(out, flight(surface, true).now[0]);
-        out = joined(out, reach.without(flight(surface, false).now[0], map.solid[surface]));
+        PlanCells walked = flight(surface, false).now[0];
+        out = joined(out, s.perch ? walked : reach.without(walked, map.solid[surface]));
         return reach.within(out, possible);
     }
 
@@ -186,6 +189,9 @@ final class PlanBackward {
             double top = map.surfaces[s].height;
             PlanCells on = before(reach.within(later[s], map.free(top, top + WindowScene.BODY)), f.distance[i]);
             out = joined(out, reach.within(reach.within(on, map.support[s]), map.free(top, y + WindowScene.BODY)));
+        }
+        for (PlanLift lift : f.lifts[i]) {
+            out = joined(out, PlanLift.backward(reach, lift, later[lift.onto], y, f.distance[i]));
         }
         for (Flight fall : f.bumps[i]) {
             double feet = fall.from[0];
@@ -247,6 +253,7 @@ final class PlanBackward {
             out.to[i] = step[1];
             out.distance[i] = step[2];
             out.landsOn[i] = step[3] > 0.0 ? new int[0] : map.landings(step[0], step[1], leaves && i == 0);
+            out.lifts[i] = step[3] > 0.0 || leaves && i == 0 ? new PlanLift[0] : map.liftsBetween(step[0], step[1]);
             double[] feet = step[3] > 0.0 ? map.ceilingsBetween(step[0], step[1]) : new double[0];
             out.bumps[i] = new Flight[feet.length];
             for (int k = 0; k < feet.length; k++) {
