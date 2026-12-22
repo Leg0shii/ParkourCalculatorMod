@@ -100,7 +100,7 @@ final class ExactLand {
         now = new Choice(way.rests, new int[radius.length], new double[radius.length], new double[radius.length]);
         for (int t = 0; t < radius.length; t++) {
             ExactLandStep step = way.steps.get(t);
-            radius[t] = step.crept ? 0.045 : step.push / 1.00006;
+            radius[t] = step.unknown ? 0.045 : step.push / 1.00006;
         }
         places = new double[radius.length][];
         for (int t = 0; t < radius.length; t++) {
@@ -132,10 +132,10 @@ final class ExactLand {
                 cone.stop[axis][g] = last != null && !last.free(axis);
                 if (cone.stop[axis][g]) cone.wall[axis][g] = last.stop[axis];
                 int slides = way.slides[axis][t];
-                double by = slides * step.clamp;
-                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * last.clamp;
+                double by = slides * way.limit(axis, t);
+                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * way.limit(axis, t - 1);
                 if (slides != 0) {
-                    cone.row(g + 1, axis, true, -slides, -step.clamp);
+                    cone.row(g + 1, axis, true, -slides, -way.limit(axis, t));
                     if (g > 0 && !cone.stop[axis][g] && cone.slide[axis][g] == 0.0) {
                         box(cone, g, axis, moved(step.next, by), null);
                         if (step.free(axis)) box(cone, g, axis, moved(step.after, by), g + 1 < n ? moved(places[t + 1], by) : null);
@@ -281,7 +281,7 @@ final class ExactLand {
 
     private double kept(ExactLandStep last, int axis, int t) {
         if (last == null || !last.free(axis) || now.rests[axis][t] == ExactLandWay.RESTS) return 0.0;
-        return last.crept ? 0.546 : last.keep[axis];
+        return last.unknown ? 0.546 : last.keep[axis];
     }
 
     private static double[] moved(double[] rows, double by) {
@@ -327,7 +327,9 @@ final class ExactLand {
             if (!step.free(axis) && (Math.abs(at - step.stop[axis]) > SAME || (axis == 0 ? q.motionX : q.motionZ) != 0.0)) return false;
             if (at < step.after[2 * axis] - SAME || at > step.after[2 * axis + 1] + SAME) return false;
         }
-        return rules.inTile(node, q);
+        if (!step.unknown && (node.gait & ProofNode.CONTACT) != (ProofNode.gait(q) & ProofNode.CONTACT)) return false;
+        ProofTiles.Tile tile = rules.tile(node);
+        return rules.inTile(node, q) || q.posX >= tile.x0 - SAME && q.posX <= tile.x1 + SAME && q.posZ >= tile.z0 - SAME && q.posZ <= tile.z1 + SAME;
     }
 
     private List<Move> tries(Move from, int t) {
