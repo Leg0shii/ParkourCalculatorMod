@@ -1,14 +1,18 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -204,6 +208,39 @@ public final class RouteEarlier {
         float[] out = Arrays.copyOf(yaws, olderRows - offer.rowsBack + offer.yaws.length);
         System.arraycopy(offer.yaws, 0, out, olderRows - offer.rowsBack, offer.yaws.length);
         return out;
+    }
+
+    public int skipped(Offer offer) {
+        Set<List<Integer>> before = places(keys, yaws, olderRows - offer.rowsBack);
+        before.removeAll(places(keys(offer), yaws(offer), olderRows - offer.rowsBack));
+        return before.size();
+    }
+
+    private Set<List<Integer>> places(int[] k, float[] y, int from) {
+        Movement189 movement = new Movement189(worlds[0]);
+        FastPlayer p = past.copy();
+        Set<List<Integer>> out = new LinkedHashSet<List<Integer>>();
+        boolean stood = true;
+        for (int i = 0; i < k.length; i++) {
+            tick(movement, p, i, k[i], y[i]);
+            boolean stands = p.onGround || WindowScene.holds(p);
+            if (i >= from && stands && !stood) {
+                out.add(Arrays.asList((int) Math.floor(p.posX), (int) Math.floor(p.posY - (p.onGround ? 0.01 : 0.0)), (int) Math.floor(p.posZ)));
+            }
+            stood = stands;
+        }
+        return out;
+    }
+
+    public WaveRoute changed(Offer offer, InputRow template) {
+        int first = olderRows - offer.rowsBack;
+        Movement189 movement = new Movement189(worlds[0]);
+        FastPlayer p = past.copy();
+        for (int i = 0; i < first; i++) {
+            tick(movement, p, i, keys[i], yaws[i]);
+        }
+        FastWorld[] later = Arrays.copyOfRange(worlds, Math.min(first, worlds.length - 1), worlds.length);
+        return new WaveRoute(later[0], new FastSimulator.State(p), goal, null, template).timeline(later.length > 1 ? later : null);
     }
 
     private Thread started(Runnable work) {

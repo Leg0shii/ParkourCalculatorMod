@@ -133,6 +133,17 @@ public class RouteEarlierTest {
     }
 
     @Test
+    public void anOfferNamesHowManyOldLandingsItLeavesOut() {
+        idle(6);
+        route(goal);
+        RouteEarlier search = earlier(6);
+        RouteEarlier.Offer offer = search.search();
+        assertNotNull(offer);
+        assertEquals(0, search.skipped(new RouteEarlier.Offer(6, 0, keys, yaws)));
+        assertTrue(search.skipped(new RouteEarlier.Offer(6, 0, new int[keys.length], new float[keys.length])) > 0);
+    }
+
+    @Test
     public void aClumsyStretchGivesOffersThatLandExactly() {
         idle(6);
         route(goal);

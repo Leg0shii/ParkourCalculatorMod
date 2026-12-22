@@ -57,6 +57,7 @@ public class RouteEarlierPressTest {
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 2.0));
         goal = new ConstraintGoal(box, 2.0);
         press = new RouteEarlierPress(mc, game, this::checkpointAt);
+        press.calms = false;
     }
 
     @After
@@ -225,6 +226,33 @@ public class RouteEarlierPressTest {
         assertEquals(allowed, late.size(), 1);
         assertFalse(press.note().startsWith("arrives"));
         assertEquals(-1, press.startRow());
+    }
+
+    @Test
+    public void theOfferedRowsAreNoRougherThanTheFoundOnes() {
+        press.calms = true;
+        int ticks = idleThenRoute(8);
+        start(8, ticks);
+        await();
+        RouteEarlier.Offer best = offers.get(offers.size() - 1);
+        assertEquals(best.keys.length, press.rows().size());
+        List<InputRow> raw = new ArrayList<InputRow>(rows.subList(0, press.startRow()));
+        raw.addAll(rowsOf(best.keys, best.yaws));
+        List<InputRow> calm = new ArrayList<InputRow>(rows.subList(0, press.startRow()));
+        calm.addAll(press.rows());
+        assertTrue(goal.reached(probe(after(calm))));
+        assertTrue(turned(calm) <= turned(raw) + 1.0e-3);
+    }
+
+    private double turned(List<InputRow> played) {
+        double sum = 0.0;
+        float before = after(played.subList(0, 0)).yaw;
+        for (int i = 1; i <= played.size(); i++) {
+            float yaw = after(played.subList(0, i)).yaw;
+            sum += Math.abs(yaw - before);
+            before = yaw;
+        }
+        return sum;
     }
 
     @Test
