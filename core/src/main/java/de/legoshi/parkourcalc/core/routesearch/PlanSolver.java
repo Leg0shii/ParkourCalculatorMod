@@ -243,38 +243,13 @@ final class PlanSolver {
         return c.miss < SCREEN;
     }
 
-    boolean screenAlong(PlanCandidate c, double[][] way) {
-        prepare(c);
-        if (!descent.play(c.plan, WindowSearch.CIRCLE) || rollout.length != c.ticks) {
-            return false;
-        }
-        descent.quick.toGoal = true;
-        double[] start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, way);
-        if (start == null || descent.relaxedMiss >= c.miss) {
-            return false;
-        }
-        c.start = start;
-        c.miss = descent.relaxedMiss;
-        c.trail = way;
-        c.walls = false;
-        c.rough = false;
-        return c.miss < UNSURE;
-    }
-
-    double[][] places() {
-        double[][] out = new double[rollout.length + 1][];
-        for (int t = 0; t <= rollout.length; t++) {
-            out[t] = PlanKin.place(rollout.states[t]);
-        }
-        return out;
-    }
-
     private void guided(PlanCandidate c) {
         if (c.guided == null || c.miss <= UNSURE) {
             return;
         }
         climb(c, c.steer);
-        double[] start = c.miss <= UNSURE || !descent.play(c.plan, WindowSearch.CIRCLE) ? null : descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.guided);
+        boolean plays = c.miss > UNSURE && descent.play(c.plan, WindowSearch.CIRCLE) && rollout.length < c.guided.length;
+        double[] start = plays ? descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.guided) : null;
         if (start != null && descent.relaxedMiss < c.miss) {
             c.start = start;
             c.miss = descent.relaxedMiss;

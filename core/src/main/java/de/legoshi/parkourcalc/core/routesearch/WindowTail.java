@@ -18,7 +18,7 @@ final class WindowTail {
     private static final double CLOSEST = 1.0e-4;
     private static final double FAR = 1.0e6;
     private static final int REPAIRS = Integer.getInteger("pkc.route.tailRepairs", 8);
-    private static final long REPAIR_REPLAYS = 400L;
+    private static final long REPAIR_REPLAYS = Long.getLong("pkc.route.tailReplays", 5000L);
     private static final long REPAIR_NANOS = 2_000_000_000L;
 
     private final FastWorld world;
