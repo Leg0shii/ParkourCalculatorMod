@@ -216,7 +216,8 @@ final class WindowRows {
         boolean climbing = climb >= 0 || climbBefore >= 0;
         boolean lost = !end && !stepped && losesJump(t - 1);
         List<double[]> foreign = end || rollout.gripsOn[t] < 0 ? null : plan.contact(rollout.gripsOn[t]).foreign;
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null) {
+        List<double[]> webs = end || rollout.states[t].onGround ? Collections.<double[]>emptyList() : PlanWebs.around(scene.at(offset + t), rollout.states[t]);
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -304,6 +305,10 @@ final class WindowRows {
             for (double[] rect : foreign) {
                 obstacle(rect, false);
             }
+        }
+        for (double[] rect : webs) {
+            own();
+            obstacle(rect, false);
         }
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;

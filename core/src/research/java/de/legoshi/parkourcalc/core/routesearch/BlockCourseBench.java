@@ -71,7 +71,10 @@ public final class BlockCourseBench {
             PlanSearch.Result r = new PlanSearch(c.world, c.timeline, c.start.copy(), c.goal, config).run();
             ticks = r.found ? r.ticks : 0;
             if (TRACE) {
-                System.out.println(c.name + " " + r.note);
+                for (String block : c.world.dump(-1, -2, -5, 23, 9, 5)) {
+                    System.out.println(c.name + " block " + (block.contains("air") ? "" : block));
+                }
+                System.out.println(c.name + " goal " + java.util.Arrays.toString(c.target) + " " + r.note);
                 trace(c, r.found ? r.keys : new int[0], r.yaws);
             }
             String broken = r.found && !lands(c, r.keys, r.yaws) ? " DOES NOT REPLAY" : "";
