@@ -680,7 +680,7 @@ final class RouteChainMap {
         return high > 0 && high + STEPS >= hop.ticks;
     }
 
-    private List<Hop> between(Node a, Node b) {
+    List<Hop> between(Node a, Node b) {
         double[] back = distances(b, false);
         List<Hop> out = new ArrayList<Hop>();
         for (Node at = a; at != b && back[at.id] < Double.POSITIVE_INFINITY; at = out.get(out.size() - 1).to) {

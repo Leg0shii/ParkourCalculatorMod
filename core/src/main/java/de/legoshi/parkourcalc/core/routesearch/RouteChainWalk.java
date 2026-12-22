@@ -41,6 +41,8 @@ final class RouteChainWalk {
     private final int threads;
     private final BooleanSupplier stopped;
     private final Joins joins;
+    private final int wide;
+    private final double patience;
     private final FastPlayer[] states;
     private final int[] keys;
     private final float[] yaws;
@@ -50,9 +52,11 @@ final class RouteChainWalk {
     private PlanSearch.Given rest;
     private long work;
     private int gained;
+    private int reached;
+    private int stuck;
     private final StringBuilder note = new StringBuilder();
 
-    RouteChainWalk(IntFunction<FastWorld> worlds, IntFunction<FastWorld[]> later, RouteGoal goal, IntFunction<RouteGoal> landing, Places places, int threads, BooleanSupplier stopped, Joins joins,
+    RouteChainWalk(IntFunction<FastWorld> worlds, IntFunction<FastWorld[]> later, RouteGoal goal, IntFunction<RouteGoal> landing, Places places, int threads, BooleanSupplier stopped, Joins joins, int wide, double patience,
                    FastPlayer[] states, int[] keys, float[] yaws) {
         this.worlds = worlds;
         this.later = later;
@@ -62,6 +66,8 @@ final class RouteChainWalk {
         this.threads = threads;
         this.stopped = stopped;
         this.joins = joins;
+        this.wide = wide;
+        this.patience = patience;
         this.states = states;
         this.keys = keys;
         this.yaws = yaws;
@@ -80,25 +86,36 @@ final class RouteChainWalk {
         marks.add(keys.length);
     }
 
-    PlanSearch.Given run() {
-        FastPlayer at = states[0].copy();
-        rest = part(0, marks.get(0), null);
-        int passed = 0;
-        for (int i = 0; i < marks.size(); ) {
+    PlanSearch.Given run(int from) {
+        int i = 0;
+        while (i + 1 < marks.size() && marks.get(i) < from) {
+            i++;
+        }
+        int passed = i == 0 ? 0 : marks.get(i - 1);
+        FastPlayer at = states[passed].copy();
+        walkedKeys = Arrays.copyOf(keys, passed);
+        walkedYaws = Arrays.copyOf(yaws, passed);
+        rest = part(passed, marks.get(i), null);
+        reached = i;
+        while (i < marks.size()) {
             int j = Math.min(i + LOOK, marks.size()) - 1;
+            while (j + 1 < marks.size() && marks.get(j + 1) - walkedKeys.length <= wide) {
+                j++;
+            }
             while (j > i && marks.get(j) - walkedKeys.length > LONGEST) {
                 j--;
             }
             PlanSearch.Given way = j == i && rest != null ? null : search(at, passed, j);
             if (way == null && rest != null) {
                 way = rest;
-                j = i;
+                j = reached;
             } else if (way == null && j > i) {
                 j = i;
                 way = search(at, passed, j);
             }
             if (way == null) {
                 note.append(" stuck");
+                stuck = marks.get(i) + 1;
                 return null;
             }
             int begins = walkedKeys.length;
@@ -115,6 +132,7 @@ final class RouteChainWalk {
                 there = j > i && p.onGround && !grounded && p.motionY < PlanReach.BOUNCE && places.same(p, states[marks.get(i)]);
             }
             boolean whole = used == way.keys.length;
+            reached = j;
             rest = whole ? null : new PlanSearch.Given(Arrays.copyOfRange(way.keys, used, way.keys.length), Arrays.copyOfRange(way.yaws, used, way.keys.length));
             walkedKeys = Arrays.copyOf(walkedKeys, begins + used);
             walkedYaws = Arrays.copyOf(walkedYaws, begins + used);
@@ -123,6 +141,10 @@ final class RouteChainWalk {
             at = p;
             passed = marks.get(whole ? j : i);
             i = whole ? j + 1 : i + 1;
+            if (rest == null && i < marks.size() && exact(at, states[passed])) {
+                rest = part(passed, marks.get(i), null);
+                reached = i;
+            }
             note.append(' ').append(walkedKeys.length).append('/').append(passed);
             if (walkedKeys.length < passed - gained && passed < keys.length && joins.back(at, walkedKeys, walkedYaws, passed)) {
                 gained = passed - walkedKeys.length;
@@ -132,11 +154,21 @@ final class RouteChainWalk {
         return new PlanSearch.Given(walkedKeys, walkedYaws);
     }
 
+    private static boolean exact(FastPlayer a, FastPlayer b) {
+        return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionY == b.motionY && a.motionZ == b.motionZ && a.onGround == b.onGround;
+    }
+
     private PlanSearch.Given part(int from, int to, FastPlayer start) {
         return new PlanSearch.Given(Arrays.copyOfRange(keys, from, to), Arrays.copyOfRange(yaws, from, to), start);
     }
 
     private PlanSearch.Given search(FastPlayer at, int passed, int j) {
+        boolean open = marks.get(j) - walkedKeys.length <= OWN_ORDERS;
+        PlanSearch.Given way = search(at, passed, j, open);
+        return way == null && open ? search(at, passed, j, false) : way;
+    }
+
+    private PlanSearch.Given search(FastPlayer at, int passed, int j, boolean open) {
         int to = marks.get(j);
         int begins = walkedKeys.length;
         PlanSearch.Config c = new PlanSearch.Config();
@@ -151,21 +183,25 @@ final class RouteChainWalk {
             c.given.add(rest);
         }
         c.given.add(part(passed, to, states[passed]));
-        c.ownOrders = to - begins <= OWN_ORDERS;
+        c.ownOrders = open;
         c.whole = c.ownOrders;
         c.waterBeside = c.ownOrders;
         long began = System.nanoTime();
-        double most = rest == null ? MOST : MOST_WITH_REST;
+        double most = patience * (rest == null ? MOST : MOST_WITH_REST);
         double[] last = {Double.NaN};
         c.cancelled = () -> {
             double since = (System.nanoTime() - began) / SECOND;
-            return stopped.getAsBoolean() || (Double.isNaN(last[0]) ? since > most : since > last[0] * (1.0 + QUIET_SHARE) + QUIET);
+            return stopped.getAsBoolean() || (Double.isNaN(last[0]) ? since > most : since > last[0] + patience * (QUIET_SHARE * last[0] + QUIET));
         };
         c.onRoute = (k, y) -> last[0] = (System.nanoTime() - began) / SECOND;
         PlanSearch.Result hit = new PlanSearch(worlds.apply(begins), later.apply(begins), at.copy(), to == keys.length ? goal : landing.apply(to), c).run();
         work += hit.work;
-        note.append(String.format(Locale.ROOT, " (%d to %d%s in %.1f s of %.1f)", hit.keys == null ? 0 : hit.keys.length, to - begins, rest == null ? "" : " rest " + rest.keys.length, last[0], (System.nanoTime() - began) / SECOND));
+        note.append(String.format(Locale.ROOT, " (%d to %d%s%s in %.1f s of %.1f)", hit.keys == null ? 0 : hit.keys.length, to - begins, open ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, last[0], (System.nanoTime() - began) / SECOND));
         return hit.keys == null ? null : new PlanSearch.Given(hit.keys, hit.yaws);
+    }
+
+    int stuck() {
+        return stuck;
     }
 
     long work() {
