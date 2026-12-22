@@ -81,8 +81,6 @@ public final class RouteChainSeams {
     private static final boolean WHOLE = !"false".equals(System.getProperty("pkc.route.chainWhole"));
     private static final int THREADS_PER_WHOLE = 5;
     private static final double RESPINE = Double.parseDouble(System.getProperty("pkc.beam.respine", "0.98"));
-    private static final int MOST_ROUNDS = Integer.getInteger("pkc.beam.rounds", 5);
-    private static final double MORE_PATIENCE = 2.5;
     private static final int MOST_WAITING = 24;
     private static final long WHOLE_NANOS = 6_000_000_000L;
     private static final double RUN = 0.36;
@@ -168,7 +166,6 @@ public final class RouteChainSeams {
     private RouteChainBeam beam;
     private Route spine;
     private Route offered;
-    private int rounds;
     private final Set<List<Object>> searchedBefore = new HashSet<List<Object>>();
     private final AtomicLong beamed = new AtomicLong();
     private final AtomicLong sliced = new AtomicLong();
@@ -536,15 +533,7 @@ public final class RouteChainSeams {
             if (!WALKS || best == null || best.ticks() < config.leastWalk || config.cancelled.getAsBoolean()) {
                 return null;
             }
-            boolean over = beam != null && (beam.finished() || best.ticks() <= RESPINE * spine.ticks());
-            if (over && spine == best) {
-                if (rounds >= MOST_ROUNDS) {
-                    return null;
-                }
-                rounds++;
-            } else if (over) {
-                rounds = 0;
-            }
+            boolean over = beam != null && best.ticks() < spine.ticks() && (best.ticks() <= RESPINE * spine.ticks() || beam.tired());
             if (beam == null || over) {
                 if (beam != null) {
                     note(beam.note());
@@ -574,7 +563,7 @@ public final class RouteChainSeams {
     private RouteChainBeam beamOver(Route route) {
         PlanMap known = map();
         return new RouteChainBeam(this::worldAt, this::later, goal, t -> top(route, t), (a, b) -> Math.abs(a.posY - b.posY) < SAME_HEIGHT && known.surfaceUnder(a) == known.surfaceUnder(b),
-                config.cancelled, (at, keys, yaws, onto, spare) -> joining(route, at, keys, yaws, onto, route.ticks() + spare), offers, searchedBefore, Math.pow(MORE_PATIENCE, rounds), route.states, route.keys, route.yaws);
+                config.cancelled, (at, keys, yaws, onto, spare) -> joining(route, at, keys, yaws, onto, route.ticks() + spare), offers, searchedBefore, route.states, route.keys, route.yaws);
     }
 
     private final RouteChainBeam.Offers offers = new RouteChainBeam.Offers() {
