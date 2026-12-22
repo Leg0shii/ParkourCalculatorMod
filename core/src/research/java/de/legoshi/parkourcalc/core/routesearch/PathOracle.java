@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastParityRun;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -7,6 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import java.io.PrintWriter;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,9 +27,30 @@ public final class PathOracle {
         for (int y = WindowScene.floor(p.posY) + 2; y >= WindowScene.floor(p.posY) - 2; y--) {
             for (int z = WindowScene.floor(p.posZ) - 1; z <= WindowScene.floor(p.posZ) + 1; z++) {
                 for (int x = WindowScene.floor(p.posX) - 1; x <= WindowScene.floor(p.posX) + 1; x++) {
-                    de.legoshi.parkourcalc.core.fastsim.BlockKind k = path.world.at(x, y, z);
+                    BlockKind k = path.world.at(x, y, z);
                     if (k.boxCount > 0) {
-                        log.println("   block " + x + " " + y + " " + z + " " + k.id.replace("minecraft:", "") + ":" + k.meta + " " + java.util.Arrays.toString(k.boxes));
+                        log.println("   block " + x + " " + y + " " + z + " " + k.id.replace("minecraft:", "") + ":" + k.meta + " " + Arrays.toString(k.boxes));
+                    }
+                }
+            }
+        }
+    }
+
+    private static void swap(FastWorld world, String names, int share) {
+        if (names.isEmpty()) {
+            return;
+        }
+        String[] name = names.split(",");
+        double[] whole = {0, 0, 0, 1, 1, 1};
+        for (int x = world.minX(); x <= world.maxX(); x++) {
+            for (int y = world.minY(); y <= world.maxY(); y++) {
+                for (int z = world.minZ(); z <= world.maxZ(); z++) {
+                    Random random = new Random((x * 73856093L ^ y * 19349663L ^ z * 83492791L) * 31L);
+                    random.nextInt();
+                    if (Arrays.equals(world.at(x, y, z).boxes, whole) && random.nextInt(100) < share) {
+                        String kind = name[random.nextInt(name.length)];
+                        world.set(x, y, z, BlockKind.of("minecraft:" + kind, 0, kind.contains("ice") ? 0.98F : kind.equals("slime") ? 0.8F : 0.6F,
+                                kind.equals("soul_sand") ? new double[]{0, 0, 0, 1, 0.875, 1} : whole));
                     }
                 }
             }
@@ -38,6 +61,7 @@ public final class PathOracle {
         FastWorld world = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
         String overrides = System.getProperty("pkc.probe.overrides");
         FastParityRun.applyOverrides(world, FastParityRun.loadOverrides(overrides), Integer.getInteger("pkc.oracle.tick", 1));
+        swap(world, System.getProperty("pkc.oracle.swap", ""), Integer.getInteger("pkc.oracle.share", 30));
         final int count = Integer.getInteger("pkc.oracle.paths", 200);
         final long seed = Long.getLong("pkc.oracle.seed", 1L);
         final int one = Integer.getInteger("pkc.oracle.one", -1);
