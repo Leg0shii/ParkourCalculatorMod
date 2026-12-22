@@ -128,8 +128,12 @@ public class RouteChainBeamTest {
     }
 
     private RouteChainBeam beam(List<PlanSearch.Given> offered, Set<List<Integer>> refused) {
+        return beam(offered, refused, (at, k, y, onto, spare) -> null);
+    }
+
+    private RouteChainBeam beam(List<PlanSearch.Given> offered, Set<List<Integer>> refused, RouteChainBeam.Joins joins) {
         return new RouteChainBeam(t -> world, t -> null, new Top(PLATFORMS - 1), t -> new Top(block(states[t])), (a, b) -> a.posY == b.posY && block(a) == block(b),
-                this::late, (at, k, y, onto, spare) -> null, (k, y) -> {
+                this::late, joins, (k, y) -> {
                     lands(new PlanSearch.Given(k, y));
                     if (refused.contains(stops(k))) {
                         return false;
@@ -278,5 +282,20 @@ public class RouteChainBeamTest {
         FastPlayer beside = states[landed].copy();
         beside.posX += 0.25;
         assertTrue(beam.meet(beside, Arrays.copyOf(keys, landed), Arrays.copyOf(yaws, landed)));
+    }
+
+    @Test
+    public void aSectionOverTwoBlocksIsJoinedAtBoth() {
+        Set<Integer> onto = new HashSet<Integer>();
+        RouteChainBeam beam = beam(new ArrayList<PlanSearch.Given>(), new HashSet<List<Integer>>(), (at, k, y, to, spare) -> {
+            assertEquals(block(states[to]), block(at));
+            onto.add(to);
+            return null;
+        });
+        while (onto.size() < 2 && !late()) {
+            onto.clear();
+            assertTrue(beam.note(), beam.slice());
+        }
+        assertEquals(2, onto.size());
     }
 }
