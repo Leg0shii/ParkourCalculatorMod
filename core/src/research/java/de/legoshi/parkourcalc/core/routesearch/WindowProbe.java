@@ -58,6 +58,21 @@ public final class WindowProbe {
             way.append(String.format(Locale.ROOT, " %d:(%.1f %.2f %.1f)%s", tick, at[tick].posX, at[tick].posY, at[tick].posZ, at[tick].motionY > 0.0 ? "^" : ""));
         }
         System.out.println(way);
+        String state = System.getProperty("pkc.window.state");
+        if (state != null) {
+            String[] v = state.split(",");
+            FastPlayer p = at[Integer.parseInt(v[0])];
+            double byX = Double.parseDouble(v[1]) - p.posX;
+            double byZ = Double.parseDouble(v[2]) - p.posZ;
+            p.posX += byX;
+            p.minX += byX;
+            p.maxX += byX;
+            p.posZ += byZ;
+            p.minZ += byZ;
+            p.maxZ += byZ;
+            p.motionX = Double.parseDouble(v[3]);
+            p.motionZ = Double.parseDouble(v[4]);
+        }
         String[] sets = System.getProperty("pkc.window.set", "spare=12/24").split(";");
         for (int[] window : windows(contacts)) {
             if (Boolean.getBoolean("pkc.window.rows")) {

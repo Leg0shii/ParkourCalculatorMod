@@ -89,6 +89,7 @@ final class RouteChainMap {
 
     final PlanMap map;
     final Node start;
+    private final PlanForward.Fallen fallen;
     final List<Node> nodes = new ArrayList<Node>();
     private final List<List<Node>> stands = new ArrayList<List<Node>>();
     private final Map<Long, Node> grips = new HashMap<Long, Node>();
@@ -99,6 +100,7 @@ final class RouteChainMap {
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
         this.goal = places.get(places.size() - 1);
         this.map = new PlanMap(world, origin, around(origin, places), false);
+        this.fallen = new PlanForward.Fallen(map, LONGEST);
         this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
         for (int i = 0; i < map.surfaces.length; i++) {
             stands.add(new ArrayList<Node>());
@@ -455,7 +457,9 @@ final class RouteChainMap {
         if (under >= 0) {
             stands[under] = true;
         }
-        PlanForward forward = new PlanForward(map.window(player, goal, stands, holds), ticks, stopped);
+        PlanMap window = map.window(player, goal, stands, holds);
+        window.lowest = map.lowest;
+        PlanForward forward = new PlanForward(window, ticks, stopped, 1, fallen, stands, holds);
         Set<Node> known = new HashSet<Node>();
         int enough = ticks;
         for (int tick = 0; tick <= enough && !stopped.getAsBoolean(); tick++) {

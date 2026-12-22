@@ -36,6 +36,14 @@ public final class RouteChain {
         public int handy = 45;
         public double slice = 0.5;
         public double done = 4.0;
+        public double beside = 40.0;
+        public long patience = 5_000_000L;
+        public int fronts = 2;
+        public long stretch = 1_000_000L;
+        public double deeper = 4.0;
+        public double stalled = 1.5;
+        public double shared = 3.0;
+        public double frontier = 8.0;
         public int behind = 5;
         public int longer = 8;
         public double alike = 0.7;
@@ -107,9 +115,11 @@ public final class RouteChain {
         int least;
         int landed = Integer.MAX_VALUE;
         long work;
+        long booked;
         long nanos;
         boolean opened;
         boolean busy;
+        boolean front;
         boolean done;
         boolean blamed;
         volatile boolean fresh;
@@ -128,6 +138,10 @@ public final class RouteChain {
         double rank() {
             double ticks = landed < Integer.MAX_VALUE ? landed + config.again : config.greed * least + BLAME * failures(from.node, to) + hard(least, hops);
             return from.tick + ticks + config.greed * to.left + from.crowd + (landed < Integer.MAX_VALUE ? config.done : 1.0) * config.again * Math.max((double) work / config.windowWork, nanos / 1.0e9 / config.slice);
+        }
+
+        double effort() {
+            return RouteChain.this.effort(from, to, least) + config.deeper * (work / config.stretch) - Math.min(0.5, (double) (work % config.stretch) / config.stretch);
         }
 
         boolean hopeless() {
@@ -226,6 +240,9 @@ public final class RouteChain {
     private final StringBuilder note = new StringBuilder();
     private final List<Leg> legs = new ArrayList<Leg>();
     private final List<Stop> stops = new ArrayList<Stop>();
+    private double furthest = Double.POSITIVE_INFINITY;
+    private long moved;
+    private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
     private final long began = System.nanoTime();
     private RouteChainMap map;
@@ -355,7 +372,54 @@ public final class RouteChain {
         return null;
     }
 
+    private Leg front() {
+        double least = Double.POSITIVE_INFINITY;
+        for (Stop stop : stops) {
+            least = Math.min(least, stop.node.left);
+        }
+        if (least < furthest) {
+            furthest = least;
+            moved = chaining.get();
+        }
+        if (chaining.get() - moved < config.stalled * config.threads * 1.0e9) {
+            return null;
+        }
+        double most = least + config.frontier;
+        Leg best = null;
+        int running = 0;
+        for (Leg leg : legs) {
+            running += leg.busy && leg.front ? 1 : 0;
+            if (leg.busy || leg.done || leg.landed < Integer.MAX_VALUE || leg.work > config.patience || leg.from.node.left > most || leg.hopeless()) {
+                continue;
+            }
+            if (best == null || leg.effort() < best.effort()) {
+                best = leg;
+            }
+        }
+        if (running >= (config.threads + 1) / config.fronts) {
+            return null;
+        }
+        Stop from = null;
+        double effort = best == null ? Double.POSITIVE_INFINITY : best.effort();
+        for (Stop stop : stops) {
+            if (stop.node.left <= most && usable(stop)) {
+                double value = effort(stop);
+                if (value < effort) {
+                    effort = value;
+                    from = stop;
+                }
+            }
+        }
+        Leg leg = from == null ? null : from(from);
+        return leg == null ? best : leg;
+    }
+
     private Leg next() {
+        Leg first = result.found() ? null : front();
+        if (first != null) {
+            first.front = true;
+            return first;
+        }
         Leg open = null;
         for (Leg leg : legs) {
             if (!leg.busy && !leg.done && !leg.hopeless() && (open == null || leg.rank() < open.rank())) {
@@ -363,37 +427,70 @@ public final class RouteChain {
             }
         }
         while (true) {
-            Stop best = null;
-            for (Stop stop : stops) {
-                if ((!stop.looking || stop.ahead != null) && stop.tries < MOST_TRIES && !late(stop) && stop.tick + stop.node.bare < limit && rank(stop) < (best == null ? Double.POSITIVE_INFINITY : rank(best))) {
-                    best = stop;
-                }
-            }
+            Stop best = best();
             if (best == null || open != null && open.rank() <= rank(best)) {
                 return open;
             }
-            if (best.ahead == null) {
-                best.looking = true;
-                return new Leg(best, null, 0, 0);
-            }
-            if (ahead(best) == Double.POSITIVE_INFINITY && best.looks < MOST_LOOKS) {
-                best.ahead = null;
-                return new Leg(best, null, 0, 0);
-            }
-            Leg leg = leg(best);
-            best.tries++;
+            Leg leg = from(best);
             if (leg != null) {
-                legs.add(leg);
                 return leg;
             }
         }
+    }
+
+    private double effort(Stop from, RouteChainMap.Node to, int least) {
+        return from.tick + least + to.left + config.shared * (worked.getOrDefault(key(from.node, to), 0L) / config.stretch);
+    }
+
+    private double effort(Stop stop) {
+        if (stop.ahead == null) {
+            return stop.tick + stop.node.left;
+        }
+        double least = Double.POSITIVE_INFINITY;
+        for (RouteChainMap.Reached at : stop.ahead) {
+            if (!stop.tried.contains(at.node) && value(stop, at) < Double.POSITIVE_INFINITY) {
+                least = Math.min(least, effort(stop, at.node, at.tick));
+            }
+        }
+        return least;
+    }
+
+    private boolean usable(Stop stop) {
+        return (!stop.looking || stop.ahead != null) && stop.tries < MOST_TRIES && !late(stop) && stop.tick + stop.node.bare < limit;
+    }
+
+    private Stop best() {
+        Stop best = null;
+        for (Stop stop : stops) {
+            if (usable(stop) && rank(stop) < (best == null ? Double.POSITIVE_INFINITY : rank(best))) {
+                best = stop;
+            }
+        }
+        return best;
+    }
+
+    private Leg from(Stop stop) {
+        if (stop.ahead == null) {
+            stop.looking = true;
+            return new Leg(stop, null, 0, 0);
+        }
+        if (ahead(stop) == Double.POSITIVE_INFINITY && stop.looks < MOST_LOOKS) {
+            stop.ahead = null;
+            return new Leg(stop, null, 0, 0);
+        }
+        Leg leg = leg(stop);
+        stop.tries++;
+        if (leg != null) {
+            legs.add(leg);
+        }
+        return leg;
     }
 
     private Leg leg(Stop from) {
         RouteChainMap.Reached best = null;
         double least = Double.POSITIVE_INFINITY;
         for (RouteChainMap.Reached at : from.ahead) {
-            double value = from.tried.contains(at.node) ? Double.POSITIVE_INFINITY : value(from, at);
+            double value = from.tried.contains(at.node) ? Double.POSITIVE_INFINITY : value(from, at) + config.beside * beside(from, at.node);
             if (value < least) {
                 least = value;
                 best = at;
@@ -417,6 +514,14 @@ public final class RouteChain {
         return config.greed * (at.tick + at.node.left) + BLAME * failures(from.node, at.node) + hard(at.tick, at.hops);
     }
 
+    private int beside(Stop from, RouteChainMap.Node to) {
+        int out = 0;
+        for (Leg leg : legs) {
+            out += leg.to == to && leg.from != from && leg.from.node.part == from.node.part && leg.landed == Integer.MAX_VALUE ? 1 : 0;
+        }
+        return out;
+    }
+
     private double hard(int ticks, double hops) {
         return config.step * Math.max(0.0, hops - 1.0) + config.lengthy * Math.max(0, ticks - config.handy);
     }
@@ -437,7 +542,7 @@ public final class RouteChain {
     private double ahead(Stop from) {
         double least = Double.POSITIVE_INFINITY;
         for (RouteChainMap.Reached at : from.ahead) {
-            least = from.tried.contains(at.node) ? least : Math.min(least, value(from, at));
+            least = from.tried.contains(at.node) ? least : Math.min(least, value(from, at) + config.beside * beside(from, at.node));
         }
         return least;
     }
@@ -548,11 +653,21 @@ public final class RouteChain {
     private synchronized void done(Leg leg) {
         busy--;
         leg.busy = false;
+        leg.front = false;
+        if (leg.looks && leg.from.ahead == null) {
+            leg.from.ahead = new ArrayList<RouteChainMap.Reached>();
+        }
         if (leg.looks) {
             note(String.format(Locale.ROOT, "%s at %d sees %d in %.1f s%s", map.name(leg.from.node), leg.from.tick, leg.from.ahead.size(), leg.nanos / 1.0e9, dbg(leg.from)));
             learn(leg.from);
             notifyAll();
             return;
+        }
+        if (leg.landed == Integer.MAX_VALUE) {
+            worked.merge(key(leg.from.node, leg.to), leg.work - leg.booked, Long::sum);
+            leg.booked = leg.work;
+        } else {
+            worked.remove(key(leg.from.node, leg.to));
         }
         if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 2 * config.windowWork) && !over()) {
             leg.blamed = true;
