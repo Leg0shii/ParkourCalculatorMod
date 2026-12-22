@@ -117,7 +117,7 @@ public final class ExactWindowTable {
         ExactCase c = problem(p, path, w, goal, w.ticks() - 1);
         ExactRun run = new ExactRun(c);
         ExactReport r = run.run((long) (seconds * 1e9));
-        String what = r.refused >= w.ticks() - 1 ? r.certain() ? "refused" : "refused, unseen " + r.unseen
+        String what = r.refused >= w.ticks() - 1 ? r.certain() ? "refused" : "refused, unseen " + r.problem.unseen()
                 : r.unsupported ? "unsupported" : r.leftRegion ? "left region" : r.stopped ? "time" : "open";
         String own = "-";
         if (r.refused >= w.ticks() - 1) {

@@ -229,7 +229,7 @@ final class ExactRun {
             }
             boolean end = i + 1 >= passes.size();
             boolean soon = !late && !end && passes.get(i + 1).parted && trail.size() <= SOON_MOST;
-            if (EARLY && decide != null && i > 0 && trail.size() <= THIN_MOST) {
+            if (EARLY && decide != null && i > 0 && !pass.box && trail.size() <= THIN_MOST) {
                 long left = deadline - System.nanoTime();
                 long share = late || end ? (long) (THIN_LATE * left) : Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, THIN_SHARE * report.seconds)));
                 if (decided(report, r, share, true) != Decide.UNKNOWN) break;
@@ -244,11 +244,11 @@ final class ExactRun {
                     continue;
                 }
             }
-            if (decide != null && end) {
+            if (decide != null && end && !pass.box) {
                 decided(report, r, deadline - System.nanoTime(), false);
                 break;
             }
-            if (EARLY && decide != null && (soon || late && trail.size() <= DECIDED_MOST)) {
+            if (EARLY && decide != null && !pass.box && (soon || late && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
                 if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3, false) != Decide.UNKNOWN) break;
             }

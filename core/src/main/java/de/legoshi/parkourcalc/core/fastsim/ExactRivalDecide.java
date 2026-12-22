@@ -66,7 +66,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
                 rival.entries.get(at).alive = false;
                 gone++;
             }
-            int cut = ExactTrim.trim(tree.thin, rival.entries, problem.start.posX, problem.start.posZ);
+            int cut = !probing ? 0 : ExactTrim.trim(tree.thin, rival.entries, problem.start.posX, problem.start.posZ);
             thinned = gone > 0 || cut > 0;
             tell("RIVAL thinned %d of %d places, %d made smaller", gone, rival.entries.size(), cut);
         }
