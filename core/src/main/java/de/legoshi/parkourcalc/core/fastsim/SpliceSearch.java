@@ -60,6 +60,10 @@ public final class SpliceSearch {
         public int deepStride = 0;
         public int[] order;
         public int target = 0;
+        public long maxSims = 0L;
+        public long[] spent;
+        public int maxGains = 0;
+        public boolean remember = true;
         public java.util.function.BiConsumer<int[], float[]> onBest;
         public BooleanSupplier cancelled;
     }
@@ -72,6 +76,8 @@ public final class SpliceSearch {
         public long landTicks;
         public long nanos;
         public long cpuNanos;
+        public int skipped;
+        public int wasted;
         public final List<String> passes = new ArrayList<String>();
 
         public String trail() {
@@ -213,7 +219,10 @@ public final class SpliceSearch {
         try {
             int step = 0;
             int deepMisses = 0;
-            for (int pass = 0; pass < config.passes && !stopped() && keys.length > config.target; pass++) {
+            int gains = 0;
+            final HashSet<Integer> failed = new HashSet<Integer>();
+            for (int pass = 0; pass < config.passes && !stopped() && keys.length > config.target
+                    && (config.maxSims <= 0L || sims.get() + landTicks.get() < config.maxSims); pass++) {
                 int level = order[step];
                 beam = level == 3 ? config.quickBeam : config.beam;
                 stride = Math.max(1, level == 3 ? config.quickStride
@@ -249,6 +258,17 @@ public final class SpliceSearch {
                 }
                 final AtomicInteger cursor = new AtomicInteger();
                 final Found[] found = new Found[windows.size()];
+                final boolean[] ran = new boolean[windows.size()];
+                final int levelKey = level << 16;
+                int known = 0;
+                if (config.remember) {
+                    for (int w = windows.size() - 1; w >= 0; w--) {
+                        if (failed.contains(levelKey | windows.get(w))) {
+                            windows.remove(w);
+                            known++;
+                        }
+                    }
+                }
                 List<Future<?>> running = new ArrayList<Future<?>>();
                 for (int t = 0; t < Math.max(1, config.threads); t++) {
                     running.add(pool.submit(new Runnable() {
@@ -263,6 +283,7 @@ public final class SpliceSearch {
                                     break;
                                 }
                                 found[w] = window(movement, work, ref, passKeys, passYaws, windows.get(w));
+                                ran[w] = !stopped();
                             }
                             cpu.addAndGet(bean.getCurrentThreadCpuTime() - c0);
                         }
@@ -277,11 +298,29 @@ public final class SpliceSearch {
                         best = f;
                     }
                 }
+                result.skipped += known;
                 result.passes.add(String.format(Locale.ROOT,
-                        "%s pass %d level %d: %d to %d%s, wall %.2fs, cpu %.2fs, beam sims %d, lander ticks %d, joins %d, landings %d",
+                        "%s pass %d level %d: %d to %d%s, wall %.2fs, cpu %.2fs, beam sims %d, lander ticks %d, joins %d, landings %d, known %d",
                         name, pass + 1, level, n, best == null ? n : best.keys.length, best == null ? "" : " (window " + best.from + ", " + best.how + ")",
                         (System.nanoTime() - passBegan) / 1e9, (cpu.get() - cpuBefore) / 1e9, sims.get() - simsBefore,
-                        landTicks.get() - landBefore, joins.get() - joinsBefore, landings.get() - landingsBefore));
+                        landTicks.get() - landBefore, joins.get() - joinsBefore, landings.get() - landingsBefore, known));
+                for (int w = 0; w < windows.size(); w++) {
+                    if (ran[w] && found[w] == null) {
+                        failed.add(levelKey | windows.get(w));
+                    }
+                }
+                if (best != null) {
+                    java.util.Iterator<Integer> it = failed.iterator();
+                    while (it.hasNext()) {
+                        int key = it.next();
+                        int lv = key >>> 16;
+                        int reach = (lv == 0 || lv == 3 ? config.depth : config.deepDepth)
+                                + Math.max((lv >= 2 && lv != 3 ? config.leadAhead : config.ahead) + 1, 4) + 1;
+                        if ((key & 0xFFFF) + reach > best.from) {
+                            it.remove();
+                        }
+                    }
+                }
                 if (best == null) {
                     if (deep) {
                         deepMisses++;
@@ -297,8 +336,15 @@ public final class SpliceSearch {
                 keys = best.keys;
                 yaws = best.yaws;
                 result.improved = true;
+                if (config.spent != null) {
+                    config.spent[0] = sims.get() + landTicks.get();
+                }
                 if (config.onBest != null) {
                     config.onBest.accept(keys, yaws);
+                }
+                gains++;
+                if (config.maxGains > 0 && gains >= config.maxGains) {
+                    break;
                 }
             }
         } finally {

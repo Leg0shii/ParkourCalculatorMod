@@ -610,6 +610,7 @@ public class RouteBenchSuite {
         if (name.equals("diffrows")) return (p, budget) -> diffRows(p, budget);
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
+        if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
 
@@ -1077,6 +1078,9 @@ public class RouteBenchSuite {
         final boolean useSqueeze = !Boolean.getBoolean("pkc.improve.noSqueeze");
         final long squeezeNanos = (long) (Double.parseDouble(System.getProperty("pkc.improve.squeezeSec", "6")) * 1e9);
         w.improveTarget = Boolean.getBoolean("pkc.improve.toHuman") ? p.target : 0;
+        w.improveSimCap = (long) (Double.parseDouble(System.getProperty("pkc.improve.simCap", "0")) * 1e6);
+        w.rerouteWidth = Integer.getInteger("pkc.improve.reroute", 100);
+        w.improveTrail = Boolean.getBoolean("pkc.improve.trail");
         Thread watch = new Thread(() -> {
             try {
                 while (!over.get()) {
@@ -1118,7 +1122,32 @@ public class RouteBenchSuite {
             boolean calm = calmed != null && w.lands(calmed) && p.replays(calmed);
             res.note = "calm " + (calmed == null ? "none" : calmed.size() + "t lands=" + calm) + " ";
         }
-        res.note += "BESTS" + marks + " | " + w.improveNote + " valid=" + res.valid;
+        res.note += "BESTS" + marks + String.format(Locale.ROOT, " END %.1fcpu/%.1fMsims", (cpuNanos() - c0) / 1e9, w.improveSims / 1e6)
+                + " | " + w.improveNote + " valid=" + res.valid;
+        return res;
+    }
+
+    static Result rerouteRows(final Problem p, long budget) throws Exception {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(rowsPath(p));
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        long t0 = System.nanoTime();
+        long c0 = cpuNanos();
+        StringBuilder note = new StringBuilder();
+        List<InputRow> lead = rows;
+        for (String wd : System.getProperty("pkc.reroute.widths", "100").split(",")) {
+            List<InputRow> out = w.reroute(lead, p.threads, Integer.parseInt(wd.trim()), Integer.getInteger("pkc.reroute.stride", 2),
+                    (long) (Double.parseDouble(System.getProperty("pkc.reroute.cap", "40")) * 1e6), t0 + budget * 8);
+            note.append(w.rerouteNote).append(String.format(Locale.ROOT, " cpu %.1fs | ", (cpuNanos() - c0) / 1e9));
+            if (out != null) lead = out;
+        }
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.found = true;
+        res.rows = lead;
+        res.ticks = lead.size();
+        res.valid = p.replays(lead) && w.lands(lead);
+        res.note = note + " valid=" + res.valid;
         return res;
     }
 

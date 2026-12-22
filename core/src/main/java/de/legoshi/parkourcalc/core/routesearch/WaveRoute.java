@@ -935,6 +935,10 @@ public final class WaveRoute {
     public volatile String improveNote = "";
     public volatile long improveSims;
     public volatile int improveTarget;
+    public volatile long improveSimCap;
+    public volatile int rerouteWidth = 100;
+    public volatile int rerouteStride = 2;
+    public volatile boolean improveTrail;
 
     public List<InputRow> improve(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
         return improve(rows, threads, budgetNanos, null, null);
@@ -954,7 +958,7 @@ public final class WaveRoute {
         best.add(rows);
         long laneEnd = squeeze == null ? end : began + budgetNanos / 2L;
         List<InputRow> direct = lane(rows, threads, laneEnd, began, note, "A", best, onBest);
-        if (squeeze != null && !cancelled && System.nanoTime() < end && best.get(0).size() > improveTarget) {
+        if (squeeze != null && !spent(end) && best.get(0).size() > improveTarget) {
             long t = System.nanoTime();
             List<InputRow> squeezed = squeeze.run(rows, Math.max(1L, (end - t) / 2L));
             note.append(String.format(Locale.ROOT, " | B squeeze %d to %d at %.1fs", rows.size(),
@@ -987,40 +991,90 @@ public final class WaveRoute {
         }
     }
 
+    private boolean spent(long end) {
+        return cancelled || System.nanoTime() >= end || improveSimCap > 0L && improveSims >= improveSimCap;
+    }
+
     private List<InputRow> lane(List<InputRow> rows, int threads, long end, long began, StringBuilder note, String name,
                                 List<List<InputRow>> best, Consumer<List<InputRow>> onBest) throws Exception {
         List<InputRow> lead = rows;
-        for (int round = 0; round < 6 && !cancelled && System.nanoTime() < end && lead.size() > improveTarget; round++) {
-            List<InputRow> timed = retime(lead, Math.max(1L, end - System.nanoTime()), new Consumer<RetimeSearch.Config>() {
+        for (int turn = 0; turn < 8 && !spent(end) && lead.size() > improveTarget; turn++) {
+            lead = tighten(lead, threads, end, began, note, name, best, onBest, MAIN_ORDER, 0);
+            if (spent(end) || lead.size() <= improveTarget) {
+                break;
+            }
+            if (rerouteWidth > 0) {
+                long room = improveSimCap > 0L ? improveSimCap - improveSims : Long.MAX_VALUE;
+                List<InputRow> turned = reroute(lead, threads, rerouteWidth, rerouteStride, room, end);
+                improveSims += rerouteSims;
+                note.append(String.format(Locale.ROOT, " | %s %s at %.1fs", name, rerouteNote, (System.nanoTime() - began) / 1e9));
+                if (turned != null && turned.size() < lead.size()) {
+                    lead = turned;
+                    offer(lead, best, onBest);
+                    continue;
+                }
+            }
+            if (spent(end) || !improveTail) {
+                break;
+            }
+            int before = lead.size();
+            lead = tighten(lead, threads, end, began, note, name + " tail", best, onBest, TAIL_ORDER, 1);
+            if (lead.size() >= before) {
+                break;
+            }
+        }
+        return lead;
+    }
+
+    private static final int[] MAIN_ORDER = {3, 1, 1};
+    private static final int[] TAIL_ORDER = {2, 0};
+    public volatile boolean improveTail = true;
+
+    private List<InputRow> tighten(List<InputRow> rows, int threads, long end, long began, StringBuilder note, String name,
+                                   final List<List<InputRow>> best, final Consumer<List<InputRow>> onBest, final int[] order,
+                                   final int gains) throws Exception {
+        List<InputRow> lead = rows;
+        for (int round = 0; round < 6 && !spent(end) && lead.size() > improveTarget; round++) {
+            List<InputRow> timed = gains > 0 ? null : retime(lead, Math.max(1L, end - System.nanoTime()), new Consumer<RetimeSearch.Config>() {
                 @Override
                 public void accept(RetimeSearch.Config c) {
-                    c.tryNanos = 2_000_000_000L;
+                    c.tryNanos = 600_000_000_000L;
                 }
             });
-            improveSims += retimeSims;
-            note.append(String.format(Locale.ROOT, " | %s retime %s at %.1fs", name, retimeBrief, (System.nanoTime() - began) / 1e9));
             boolean gained = timed != null && timed.size() < lead.size();
+            if (gains == 0) {
+                improveSims += retimeSims;
+                note.append(String.format(Locale.ROOT, " | %s retime %s at %.1fs", name, retimeBrief, (System.nanoTime() - began) / 1e9));
+            }
             if (gained) {
                 lead = timed;
                 offer(lead, best, onBest);
             }
-            if (round > 0 && !gained || cancelled || System.nanoTime() >= end) {
+            if (round > 0 && !gained || spent(end)) {
                 break;
             }
             final int goalTicks = improveTarget;
+            final long room = improveSimCap > 0L ? Math.max(1L, improveSimCap - improveSims) : 0L;
+            final long simsBefore = improveSims;
+            final long[] during = new long[1];
             List<InputRow> cut = splice(lead, threads, end - System.nanoTime(), new Consumer<SpliceSearch.Config>() {
                 @Override
                 public void accept(SpliceSearch.Config c) {
-                    c.order = new int[]{3, 1, 0, 1, 2};
-                    c.tryNanos = 3_000_000_000L;
+                    c.order = order;
+                    c.levels = 4;
+                    c.maxGains = gains;
+                    c.tryNanos = 600_000_000_000L;
                     c.tryReplays = 1200L;
                     c.fieldShare = 0.34;
                     c.deepStride = 4;
                     c.chains = 1;
                     c.target = goalTicks;
+                    c.maxSims = room;
+                    c.spent = during;
                     c.onBest = new java.util.function.BiConsumer<int[], float[]>() {
                         @Override
                         public void accept(int[] k, float[] y) {
+                            improveSims = simsBefore + during[0];
                             List<InputRow> built = rows(k, y);
                             if (built != null) {
                                 offer(built, best, onBest);
@@ -1029,8 +1083,9 @@ public final class WaveRoute {
                     };
                 }
             });
-            improveSims += spliceSims;
-            note.append(String.format(Locale.ROOT, " | %s splice %s at %.1fs", name, spliceBrief, (System.nanoTime() - began) / 1e9));
+            improveSims = simsBefore + spliceSims;
+            note.append(String.format(Locale.ROOT, " | %s splice %s at %.1fs", name, improveTrail ? spliceNote : spliceBrief,
+                    (System.nanoTime() - began) / 1e9));
             if (cut == null || cut.size() >= lead.size()) {
                 break;
             }
@@ -1038,5 +1093,117 @@ public final class WaveRoute {
             offer(lead, best, onBest);
         }
         return lead;
+    }
+
+    public volatile String rerouteNote = "";
+    public volatile long rerouteSims;
+
+    public List<InputRow> reroute(List<InputRow> rows, int threads, int width, int stride, long simCap, long endNanos) {
+        rerouteNote = "";
+        rerouteSims = 0L;
+        if (cancelled || rows == null || rows.size() <= 3 || field == null) {
+            return null;
+        }
+        List<InputRow> lead = rows;
+        StringBuilder note = new StringBuilder();
+        long used = 0L;
+        int searches = 0;
+        int a = rows.size() - 4;
+        final java.util.IdentityHashMap<Object, FastWorld> byList = new java.util.IdentityHashMap<Object, FastWorld>();
+        RouteSearch.Patches patches = null;
+        if (worlds != null) {
+            final java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>> lists =
+                    new java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>>();
+            for (FastWorld w : worlds) {
+                if (!lists.containsKey(w)) {
+                    List<de.legoshi.parkourcalc.core.sim.BlockPatch> marker = new ArrayList<de.legoshi.parkourcalc.core.sim.BlockPatch>(1);
+                    lists.put(w, marker);
+                    byList.put(marker, w);
+                }
+            }
+            patches = new RouteSearch.Patches() {
+                @Override
+                public List<de.legoshi.parkourcalc.core.sim.BlockPatch> at(int row) {
+                    return lists.get(worldAt(Math.max(0, row)));
+                }
+            };
+        }
+        while (a >= 0 && !cancelled && used < simCap && System.nanoTime() < endNanos && lead.size() > improveTarget) {
+            int n = lead.size();
+            if (a > n - 4) {
+                a = n - 4;
+            }
+            Movement189 movement = new Movement189(world);
+            FastSimulator sim = new FastSimulator(movement);
+            sim.restoreCheckpoint(start);
+            for (int i = 0; i < a; i++) {
+                sim.applyInput(lead.get(i));
+                movement.world(worldAt(i));
+                sim.tick();
+            }
+            movement.world(worldAt(a));
+            Checkpoint from = sim.saveCheckpoint();
+            follow(sim, movement, byList);
+            RouteSearchConfig c = new RouteSearchConfig();
+            c.maxTicks = n - a - 1;
+            c.beamWidth = width;
+            c.holdTicks = new int[]{4, 8};
+            c.groupMargin = 15;
+            c.field = field;
+            c.landingValue = true;
+            c.goalFunnel = true;
+            RouteSearch s = new RouteSearch(sim, from, a, template, goal, c, patches);
+            if (threads > 1) {
+                List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
+                for (int i = 0; i < threads; i++) {
+                    Movement189 own = new Movement189(worldAt(a));
+                    FastSimulator worker = new FastSimulator(own);
+                    follow(worker, own, byList);
+                    workers.add(worker);
+                }
+                s.setWorkers(workers);
+            }
+            RouteSearch.Status st = RouteSearch.Status.RUNNING;
+            while (st == RouteSearch.Status.RUNNING && !cancelled && System.nanoTime() < endNanos) {
+                st = s.run(50_000_000L);
+            }
+            if (st == RouteSearch.Status.RUNNING) {
+                s.cancel();
+                s.run(1_000_000L);
+            }
+            used += s.simTicks();
+            searches++;
+            if (st == RouteSearch.Status.FOUND) {
+                List<InputRow> tail = s.rows();
+                if (a + tail.size() < n) {
+                    List<InputRow> joined = new ArrayList<InputRow>(lead.subList(0, a));
+                    joined.addAll(tail);
+                    if (lands(joined)) {
+                        note.append(String.format(Locale.ROOT, " %d>%d@%d/%.1fM", n, joined.size(), a, used / 1e6));
+                        lead = joined;
+                    }
+                }
+            }
+            a -= stride;
+        }
+        rerouteSims = used;
+        rerouteNote = String.format(Locale.ROOT, "reroute w%d %d to %d, %d searches, %.1fM sims:%s", width, rows.size(),
+                lead.size(), searches, used / 1e6, note);
+        return lead.size() < rows.size() ? lead : null;
+    }
+
+    private static void follow(FastSimulator sim, final Movement189 movement, final java.util.IdentityHashMap<Object, FastWorld> byList) {
+        if (byList.isEmpty()) {
+            return;
+        }
+        sim.setPatchHandler(new Consumer<List<de.legoshi.parkourcalc.core.sim.BlockPatch>>() {
+            @Override
+            public void accept(List<de.legoshi.parkourcalc.core.sim.BlockPatch> list) {
+                FastWorld w = byList.get(list);
+                if (w != null) {
+                    movement.world(w);
+                }
+            }
+        });
     }
 }
