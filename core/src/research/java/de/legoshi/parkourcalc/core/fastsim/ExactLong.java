@@ -465,8 +465,9 @@ final class ExactLong {
                 step(w, book, pen, rules, b, from, gait, t, from.low, from.low, from.low, null, keep);
                 continue;
             }
-            ProofHeights heights = new ProofHeights(all[t], pen, from.low, from.high, vy);
-            for (double[] part : heights.parts(from.low, from.high, vy)) {
+            ProofHeights heights = new ProofHeights(all[t], pen, from.low, from.high, vy, vy, from.key.ground, rules.effects);
+            ExactHeights.Pulls pulls = heights.liquid() ? ExactHeights.pulls(ExactWater.TALL, rules.water, all[t], pen, tile) : null;
+            for (double[] part : heights.parts(from.low, from.high, vy, pulls)) {
                 if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
                 step(w, book, pen, rules, b, from, gait, t, part[0], part[1], part[2], heights, keep);
             }
@@ -484,11 +485,14 @@ final class ExactLong {
                 if (node.set == null || node.set.empty()) return;
                 double y0 = node.y;
                 double y1 = node.y;
-                if (heights != null && !heights.fixed(node.y)) {
-                    y0 = low + (node.y - at) - ROUNDING;
-                    y1 = high + (node.y - at) + ROUNDING;
+                boolean moved = false;
+                if (heights != null) {
+                    boolean fixed = heights.fixed(node.y, node.byV);
+                    double[] range = ProofHeights.moved(new double[] {low, high, at}, node.y, fixed, node.ground, ROUNDING);
+                    y0 = range[0];
+                    y1 = range[1];
+                    moved = !fixed && y0 != y1;
                 }
-                boolean moved = y0 != y1;
                 child(w, book, b, node, y0, y1, moved && low == from.low ? EDGE + ROUNDING : 0.0, moved && high == from.high ? EDGE + ROUNDING : 0.0, last[time], keep);
             }
         });
