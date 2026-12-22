@@ -240,6 +240,7 @@ final class PlanCalmBench {
                         after[i] = (float) yaw;
                     }
                 }
+                System.out.printf(Locale.ROOT, "TURNS %s %s:%s%n", path, quick ? "quick" : "full", turnLine(start.yaw, after));
                 System.out.printf(Locale.ROOT, "%s %d ticks: %s %b valid %b in %.1f s | sum %.0f to %.0f, most %.0f to %.0f, watch %.1f to %.1f | rate %.0f | %s%n",
                         path, keys.length, quick ? "quick" : "full", rows != null, rows != null && rows.size() == keys.length && p.replays(rows), took,
                         sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
@@ -281,6 +282,16 @@ final class PlanCalmBench {
             }
             save(Paths.get(System.getProperty("pkc.calm.save", path + ".calm")), r.keys, r.yaws);
         }
+    }
+
+    private static String turnLine(float from, float[] yaws) {
+        StringBuilder out = new StringBuilder();
+        float before = from;
+        for (float yaw : yaws) {
+            out.append(String.format(Locale.ROOT, " %.1f", Math.IEEEremainder(yaw - before, 360.0)));
+            before = yaw;
+        }
+        return out.toString();
     }
 
     private static void unround(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, int[] keys, float[] yaws) {
