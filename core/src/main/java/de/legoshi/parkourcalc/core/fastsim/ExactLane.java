@@ -33,6 +33,7 @@ public final class ExactLane implements Runnable {
         public long hungerNanos = Long.getLong("pkc.route.exactHungerMs", 4_000L) * 1_000_000L;
         public int most = Integer.getInteger("pkc.route.exactMost", 120);
         public int longest = Integer.MAX_VALUE;
+        public boolean climbs = true;
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
@@ -158,11 +159,11 @@ public final class ExactLane implements Runnable {
                 continue;
             }
             if (late()) return ExactVerdict.State.SPENT;
-            boolean glance = horizon == best - 1 && best <= GLANCE_MOST && glanced > horizon;
+            boolean glance = horizon == best - 1 && glances(best);
             if (glance) glanced = horizon;
             boolean last = horizon >= cut;
             asked = horizon;
-            put(horizon, glance ? config.firstNanos : last ? config.nanos : (long) (1.0e9 * Math.max(LEAST_SECONDS, PATIENCE * lastSeconds)), glance);
+            put(horizon, glance ? config.climbs ? config.firstNanos : config.nanos : last ? config.nanos : (long) (1.0e9 * Math.max(LEAST_SECONDS, PATIENCE * lastSeconds)), glance);
         }
     }
 
@@ -176,15 +177,24 @@ public final class ExactLane implements Runnable {
 
     private int first() {
         if (config.door == null || refused >= HUNGER_MOST || System.nanoTime() - began < config.hungerNanos) return 0;
-        if (ceiling == NONE) return next(config.most + 1);
+        if (ceiling == NONE) return climb(config.most + 1);
         tried = Math.max(tried, ceiling) + 1;
         return tried <= Math.min(ceiling + REACH, config.most) ? tried : 0;
     }
 
+    private boolean glances(int best) {
+        return best <= (config.climbs ? GLANCE_MOST : config.most) && glanced > best - 1;
+    }
+
     int next(int best) {
+        if (config.climbs) return climb(best);
+        return glances(best) && best - 1 > refused && (best - 1 < ceiling || best - 1 < hunted) ? best - 1 : 0;
+    }
+
+    private int climb(int best) {
         int top = highest(best);
         if (top <= refused) return config.door != null && best - 1 > ceiling && best - 1 < hunted && best <= config.most ? best - 1 : 0;
-        if (top == best - 1 && best <= GLANCE_MOST && glanced > top) return top;
+        if (top == best - 1 && glances(best)) return top;
         int limit = Math.min(top, cut - 1);
         if (limit <= refused) return top - refused <= STEP ? top : refused + 1;
         int from = Math.max(refused, hopeless);

@@ -99,8 +99,14 @@ public class ExactLaneTest {
     }
 
     private void hunts(int least, List<InputRow> first) {
+        hunts(least, first, true);
+        hunts(least, first, false);
+    }
+
+    private void hunts(int least, List<InputRow> first, boolean climbs) {
         AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(first);
         ExactLane.Config config = new ExactLane.Config();
+        config.climbs = climbs;
         config.nanos = 20_000_000_000L;
         config.firstNanos = config.nanos;
         config.hungerNanos = 0L;
@@ -232,5 +238,13 @@ public class ExactLaneTest {
     public void looksAtOneTickLessFirst() {
         assertEquals(29, lane(goal, walk(1, 0), new ExactLane.Config()).next(30));
         assertTrue(lane(goal, walk(1, 0), new ExactLane.Config()).next(200) < 20);
+    }
+
+    @Test
+    public void withoutClimbingItOnlyAsksForOneTickLess() {
+        ExactLane.Config config = new ExactLane.Config();
+        config.climbs = false;
+        assertEquals(29, lane(goal, walk(1, 0), config).next(30));
+        assertEquals(66, lane(goal, walk(1, 0), config).next(67));
     }
 }

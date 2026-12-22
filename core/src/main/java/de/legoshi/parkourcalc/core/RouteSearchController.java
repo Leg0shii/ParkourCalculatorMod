@@ -614,8 +614,8 @@ public final class RouteSearchController {
         c.alone = Math.max(c.threads, total / 2);
         c.memory = exactMemory;
         if (!EXACT_AFTER) {
-            c.firstNanos = Math.max(c.firstNanos, EXACT_WAIT_NANOS);
             c.longest = EXACT_LONGEST;
+            c.climbs = false;
         }
         c.searching = () -> {
             Thread w = worker;
