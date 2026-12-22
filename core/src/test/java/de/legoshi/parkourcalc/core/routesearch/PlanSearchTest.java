@@ -229,6 +229,40 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void jumpsHigherWithJumpBoost() {
+        assertFalse(search(on(3, 0, 3.0)).run().found);
+        from.jumpBoost = 2;
+        world.set(3, 2, 0, STONE);
+        PlanSearch.Result r = search(on(3, 0, 3.0)).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 3, 0, 3.0);
+    }
+
+    @Test
+    public void landsOnABlockThatAppearsLater() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        FastWorld later = world.copy();
+        later.set(5, 0, 0, STONE);
+        FastWorld[] timeline = new FastWorld[config.maxTicks + 2];
+        for (int t = 0; t < timeline.length; t++) {
+            timeline[t] = t < 24 ? world : later;
+        }
+        PlanSearch.Result r = new PlanSearch(world, timeline, from, on(5, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(25, r.ticks);
+        FastPlayer p = new FastPlayer();
+        p.copyFrom(from);
+        for (int i = 0; i < r.ticks; i++) {
+            p.yaw = r.yaws[i];
+            new Movement189(timeline[i]).tick(p, r.keys[i]);
+        }
+        assertTrue(p.onGround);
+        assertEquals(1.0, p.posY, 1.0e-9);
+    }
+
+    @Test
     public void saysWhatItDoesNotCover() {
         PlanSearch.Result r = search(on(20, 0, 25.0)).run();
         assertFalse(r.covered);
