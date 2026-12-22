@@ -674,7 +674,7 @@ final class ProofRuleStep {
                 if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
                 if (part == null) continue;
             }
-            ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, gait, part, t);
+            ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(gait, node.tick + 1), part, t);
             made.byV = byV;
             made.keepV = keepV;
             out.accept(made);

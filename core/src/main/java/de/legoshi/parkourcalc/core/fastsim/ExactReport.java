@@ -7,12 +7,13 @@ final class ExactReport {
     boolean unsupported;
     boolean leftRegion;
     boolean stopped;
+    String unseen = "";
     long nodes;
     long made;
     int passes;
     double seconds;
 
     boolean certain() {
-        return !unsupported && !leftRegion;
+        return !unsupported && !leftRegion && unseen.isEmpty();
     }
 }
