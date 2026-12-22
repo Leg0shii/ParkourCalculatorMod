@@ -56,8 +56,8 @@ public final class PlanCalm {
     private static final double CLOSE = 1.0e-3;
     private static final int LAND_TURNS = 6;
     static final double WARM = 12.0;
-    static final int COLD = Integer.getInteger("k.cold", 4);
-    static final int QUICK_ROUNDS = Integer.getInteger("k.first", 150);
+    private static final int COLD = 1;
+    private static final int QUICK_ROUNDS = 100;
     private static final double MIX = 0.3;
     private static final double FLIP = 0.1;
     private static final double RUN = 0.15;
@@ -406,8 +406,9 @@ public final class PlanCalm {
         }
         Draft least = now;
         for (int round = 0; round < rounds && !spent(); round++) {
-            double heat = warmth * Math.pow(0.02, (double) round / rounds);
-            double price = PRICE * Math.pow(lastPrice / PRICE, (double) round / rounds);
+            double done = (double) round / rounds;
+            double heat = warmth * Math.pow(0.02, done);
+            double price = PRICE * Math.pow(lastPrice / PRICE, done);
             Draft next = now.copy();
             drafts++;
             boolean mixed = random.nextDouble() < MIX && mix(next, random);
