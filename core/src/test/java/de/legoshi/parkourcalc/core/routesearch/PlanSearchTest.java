@@ -293,6 +293,32 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void isHeldHardlyAboveTheFloorByASlabItSlipsPast() {
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 3; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        world.set(0, 1, 0, SLAB);
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(from, 1.75, 1.5 - 0.0784000015258789, 1.0);
+        from.motionX = -0.2;
+        from.motionY = -0.15523200451660202;
+        from.motionZ = 0.13;
+        from.onGround = false;
+        FastPlayer end = new FastPlayer();
+        end.copyFrom(from);
+        for (int t = 0; t < 3; t++) {
+            movement.tick(end, 0);
+        }
+        assertTrue(end.onGround);
+        assertEquals(1.0358, end.posY, 1.0e-4);
+        PlanSearch.Result r = new PlanSearch(world, null, from, at(end), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(3, r.ticks);
+    }
+
+    @Test
     public void jumpsOutOfATrapdoorThatClosedOnThePlayer() {
         world.set(0, 0, 0, STONE);
         world.set(0, 2, 0, TRAPDOOR);
