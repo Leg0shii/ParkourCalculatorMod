@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -901,6 +902,39 @@ public final class RouteSearch {
         }
     }
 
+    private static final boolean PRUNE_TWINS = !Boolean.getBoolean("pkc.route.noPrune");
+    private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
+    private static final int WET = Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA;
+    public static final java.util.concurrent.atomic.AtomicLong TWIN_CHECKS = new java.util.concurrent.atomic.AtomicLong();
+    public static final java.util.concurrent.atomic.AtomicLong TWIN_MISMATCHES = new java.util.concurrent.atomic.AtomicLong();
+
+    private static boolean sameChild(FastPlayer a, FastPlayer b, boolean facing) {
+        return Double.doubleToLongBits(a.posX) == Double.doubleToLongBits(b.posX)
+                && Double.doubleToLongBits(a.posY) == Double.doubleToLongBits(b.posY)
+                && Double.doubleToLongBits(a.posZ) == Double.doubleToLongBits(b.posZ)
+                && Double.doubleToLongBits(a.minX) == Double.doubleToLongBits(b.minX)
+                && Double.doubleToLongBits(a.minY) == Double.doubleToLongBits(b.minY)
+                && Double.doubleToLongBits(a.minZ) == Double.doubleToLongBits(b.minZ)
+                && Double.doubleToLongBits(a.maxX) == Double.doubleToLongBits(b.maxX)
+                && Double.doubleToLongBits(a.maxY) == Double.doubleToLongBits(b.maxY)
+                && Double.doubleToLongBits(a.maxZ) == Double.doubleToLongBits(b.maxZ)
+                && Double.doubleToLongBits(a.motionX) == Double.doubleToLongBits(b.motionX)
+                && Double.doubleToLongBits(a.motionY) == Double.doubleToLongBits(b.motionY)
+                && Double.doubleToLongBits(a.motionZ) == Double.doubleToLongBits(b.motionZ)
+                && (!facing || Float.floatToIntBits(a.yaw) == Float.floatToIntBits(b.yaw))
+                && a.onGround == b.onGround && a.collidedHorizontally == b.collidedHorizontally
+                && a.collidedVertically == b.collidedVertically && a.inWater == b.inWater && a.inWeb == b.inWeb
+                && a.sprinting == b.sprinting && a.sneaking == b.sneaking
+                && Float.floatToIntBits(a.jumpMovementFactor) == Float.floatToIntBits(b.jumpMovementFactor)
+                && Float.floatToIntBits(a.fallDistance) == Float.floatToIntBits(b.fallDistance)
+                && a.prevSneak == b.prevSneak
+                && Float.floatToIntBits(a.prevMoveForward) == Float.floatToIntBits(b.prevMoveForward)
+                && a.sprintToggleTimer == b.sprintToggleTimer && a.sprintingTicksLeft == b.sprintingTicksLeft
+                && Float.floatToIntBits(a.moveForward) == Float.floatToIntBits(b.moveForward)
+                && Float.floatToIntBits(a.moveStrafe) == Float.floatToIntBits(b.moveStrafe)
+                && a.medium == b.medium;
+    }
+
     private final class Expander {
         final Simulator sim;
         final FastSimulator fast;
@@ -918,6 +952,20 @@ public final class RouteSearch {
         private int[] ownSlots = new int[1024];
         private int ownCount;
         private float facedDelta;
+        private final boolean prune;
+        private final int[] singleMasks;
+        private final int[] singleStill;
+        private final int[] singleTwin;
+        private final int[] singleCounted;
+        private final boolean[] singleIdle;
+        private final int[] holdMasks;
+        private final int[] holdStill;
+        private final int[] holdTwin;
+        private final int[] holdCounted;
+        private final boolean[] holdIdle;
+        private final FastPlayer[] singleSeen;
+        private final FastPlayer[][] holdSeen;
+        private final int[] holdRan;
 
         Expander(Simulator sim) {
             this.sim = sim;
@@ -928,10 +976,67 @@ public final class RouteSearch {
                 if (config.holdTicks[k] <= config.holdTicks[k - 1]) rising = false;
             }
             this.risingHolds = rising;
+            this.prune = fast != null && PRUNE_TWINS;
+            this.singleMasks = masksOf(actions);
+            this.singleStill = stillOf(actions, singleMasks);
+            this.singleTwin = twinOf(actions, singleMasks);
+            this.singleCounted = new int[actions.size()];
+            this.singleIdle = new boolean[actions.size()];
+            this.holdMasks = masksOf(holds);
+            this.holdStill = stillOf(holds, holdMasks);
+            this.holdTwin = twinOf(holds, holdMasks);
+            this.holdCounted = new int[holds.size()];
+            this.holdIdle = new boolean[holds.size()];
+            this.singleSeen = new FastPlayer[CHECK_TWINS ? actions.size() : 0];
+            this.holdSeen = new FastPlayer[CHECK_TWINS ? holds.size() : 0][maxHold + 1];
+            this.holdRan = new int[holds.size()];
             if (template != null) {
                 scratch.copyEffectsFrom(template);
                 scratch.setHotbarSlot(template.getHotbarSlot());
             }
+        }
+
+        private int[] masksOf(List<RouteAction> list) {
+            int[] out = new int[list.size()];
+            for (int i = 0; i < out.length; i++) out[i] = mask(list.get(i).keys());
+            return out;
+        }
+
+        private int[] stillOf(List<RouteAction> list, int[] masks) {
+            int moving = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
+            int[] out = new int[list.size()];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = -1;
+                RouteAction a = list.get(i);
+                if ((masks[i] & moving) != 0) continue;
+                if (!a.facesGoal() && a.turn() == 0f) continue;
+                for (int j = 0; j < i; j++) {
+                    RouteAction b = list.get(j);
+                    if (masks[j] == masks[i] && !b.facesGoal() && b.turn() == 0f) {
+                        out[i] = j;
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
+
+        private int[] twinOf(List<RouteAction> list, int[] masks) {
+            int[] out = new int[list.size()];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = -1;
+                if ((masks[i] & FastMovement.JUMP) == 0) continue;
+                RouteAction a = list.get(i);
+                for (int j = 0; j < i; j++) {
+                    RouteAction b = list.get(j);
+                    if (masks[j] == (masks[i] & ~FastMovement.JUMP)
+                            && Float.floatToIntBits(a.turn()) == Float.floatToIntBits(b.turn())) {
+                        out[i] = j;
+                        break;
+                    }
+                }
+            }
+            return out;
         }
 
         private List<BlockPatch> patchesAt(int row) {
@@ -1112,18 +1217,47 @@ public final class RouteSearch {
 
         private void single(Node n, Checkpoint cp) {
             int row = startRow + depth;
-            for (RouteAction a : actions) {
+            boolean armed = true;
+            if (prune) {
+                FastPlayer from = ((FastSimulator.State) cp).player;
+                armed = from.onGround && from.jumpTicks <= 1;
+            }
+            for (int i = 0; i < actions.size(); i++) {
+                RouteAction a = actions.get(i);
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
+                if (prune) {
+                    int same = singleStill[i];
+                    if (same < 0 && singleTwin[i] >= 0 && singleIdle[singleTwin[i]]) same = singleTwin[i];
+                    if (same >= 0) {
+                        if (CHECK_TWINS) {
+                            sim.restoreCheckpoint(cp);
+                            step(a.keys(), singleMasks[i], delta, row);
+                            TWIN_CHECKS.incrementAndGet();
+                            if (!sameChild(singleSeen[same], fast.player(), singleStill[i] < 0)) TWIN_MISMATCHES.incrementAndGet();
+                        }
+                        out.count += singleCounted[same];
+                        singleCounted[i] = singleCounted[same];
+                        singleIdle[i] = singleIdle[same];
+                        if (CHECK_TWINS) singleSeen[i] = singleSeen[same];
+                        continue;
+                    }
+                }
+                int before = out.count;
                 sim.restoreCheckpoint(cp);
-                step(a.keys(), delta, row);
+                step(a.keys(), singleMasks[i], delta, row);
+                if (prune) {
+                    singleIdle[i] = !armed && (fast.player().medium & WET) == 0;
+                    if (CHECK_TWINS) singleSeen[i] = fast.player().copy();
+                }
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
                 if (lean && !fast.player().onGround) {
                     offerAirborne(a, delta, turnCost);
-                    continue;
+                } else {
+                    RouteProbe p = RouteProbe.read(sim);
+                    offer(n, a, delta, null, turnCost, p, 1, 0);
                 }
-                RouteProbe p = RouteProbe.read(sim);
-                offer(n, a, delta, null, turnCost, p, 1, 0);
+                singleCounted[i] = out.count - before;
             }
         }
 
@@ -1153,9 +1287,34 @@ public final class RouteSearch {
                 return;
             }
             int[] counts = config.holdTicks;
-            for (RouteAction a : holds) {
+            for (int i = 0; i < holds.size(); i++) {
+                RouteAction a = holds.get(i);
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
+                if (prune) {
+                    int same = holdStill[i];
+                    if (same < 0 && holdTwin[i] >= 0 && holdIdle[holdTwin[i]]) same = holdTwin[i];
+                    if (same >= 0) {
+                        if (CHECK_TWINS) {
+                            sim.restoreCheckpoint(cp);
+                            for (int t = 0; t < holdRan[same]; t++) {
+                                step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
+                                TWIN_CHECKS.incrementAndGet();
+                                if (!sameChild(holdSeen[same][t], fast.player(), holdStill[i] < 0)) TWIN_MISMATCHES.incrementAndGet();
+                            }
+                            holdSeen[i] = holdSeen[same];
+                        }
+                        out.count += holdCounted[same];
+                        holdCounted[i] = holdCounted[same];
+                        holdIdle[i] = holdIdle[same];
+                        holdRan[i] = holdRan[same];
+                        continue;
+                    }
+                }
+                int before = out.count;
+                boolean idle = true;
+                int ran = 0;
+                if (CHECK_TWINS) holdSeen[i] = new FastPlayer[maxHold + 1];
                 sim.restoreCheckpoint(cp);
                 RouteProbe p = null;
                 int done = 0;
@@ -1168,7 +1327,11 @@ public final class RouteSearch {
                         continue;
                     }
                     for (int t = done; t < count; t++) {
-                        step(a.keys(), t == 0 ? delta : 0f, startRow + depth + t);
+                        boolean grounded = prune && fast.player().onGround;
+                        step(a.keys(), holdMasks[i], t == 0 ? delta : 0f, startRow + depth + t);
+                        if (prune && (grounded || (fast.player().medium & WET) != 0)) idle = false;
+                        if (CHECK_TWINS && prune) holdSeen[i][ran] = fast.player().copy();
+                        ran++;
                         if (lean && t < count - 1 && !fast.player().onGround) {
                             if (fast.player().posY < floorY) {
                                 dead = true;
@@ -1191,6 +1354,9 @@ public final class RouteSearch {
                     done = count;
                     if (!dead) offer(n, a, delta, null, turnCost, p, count, 0);
                 }
+                holdCounted[i] = out.count - before;
+                holdIdle[i] = idle;
+                holdRan[i] = ran;
             }
         }
 
@@ -1362,9 +1528,13 @@ public final class RouteSearch {
         private final List<Float> trailYaws = new ArrayList<Float>();
 
         private void step(Set<Key> keys, float yawDelta, int row) {
+            step(keys, fast != null ? mask(keys) : 0, yawDelta, row);
+        }
+
+        private void step(Set<Key> keys, int keyMask, float yawDelta, int row) {
             sim.setBlockPatches(patchesAt(row));
             if (fast != null) {
-                fast.applyKeys(mask(keys), yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
+                fast.applyKeys(keyMask, yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
                         scratch.getSlownessAmplifier());
             } else {
                 for (Key k : Key.ALL) scratch.setKeyActive(k, keys.contains(k));
