@@ -68,12 +68,13 @@ public final class RouteSearchController {
     private static final long IMPROVE_NANOS = Long.getLong("pkc.route.improveMs", 16000L) * 1_000_000L;
     private static final long BASIN_NANOS = Long.getLong("pkc.route.basinMs", 5000L) * 1_000_000L;
     private static final int BASIN_EXTRAS = Integer.getInteger("pkc.route.basinExtras", 2);
+    private static final long LATE_NANOS = Long.getLong("pkc.route.lateMs", 3000L) * 1_000_000L;
     private static final long CALM_QUIET_NANOS = Long.getLong("pkc.route.calmQuietMs", 400L) * 1_000_000L;
     private static final long QUICK_CALM_NANOS = Long.getLong("pkc.route.quickCalmMs", 6000L) * 1_000_000L;
     private static final long RETRY_HOP_SIMS = Long.getLong("pkc.route.retryHopSims", 300_000L);
     private static final long RETRY_BEAM_SIMS = Long.getLong("pkc.route.retryBeamSims", 600_000L);
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
-    private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 1_500_000L);
+    private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
     private static final long RETRY_SMALL_ROW_NANOS = Long.getLong("pkc.route.retrySmallRowMs", 250L) * 1_000_000L;
     private static final int RETRY_BEAM_WIDTH = Integer.getInteger("pkc.route.retryBeamWidth", 100);
     private static final int NEAR_MISSES = 200;
@@ -167,6 +168,7 @@ public final class RouteSearchController {
     private volatile String seedSource = "probe";
     private volatile List<InputRow> firstRaw;
     private volatile boolean improvingBasin;
+    private volatile long plainSince;
     private volatile List<InputRow> firstCalmOwed;
     private volatile boolean improveGained;
     private final List<List<InputRow>> basins = new ArrayList<List<InputRow>>();
@@ -1915,6 +1917,7 @@ public final class RouteSearchController {
             if (!"splice".equals(source) && !"improve".equals(source) && (plainBest == null || rows.size() < plainBest.size())) {
                 plainBest = rows;
                 plainVersion++;
+                plainSince = System.nanoTime();
             }
             if (laneBest != null && rows.size() >= laneBest.size()) return false;
             laneBest = rows;
@@ -1943,6 +1946,7 @@ public final class RouteSearchController {
             laneVersion = 0;
             plainBest = first;
             plainVersion = 0;
+            plainSince = System.nanoTime();
             basins.clear();
             basinsSeen.clear();
             basinsSeen.add(first);
@@ -1990,7 +1994,7 @@ public final class RouteSearchController {
                         Thread.sleep(LANE_POLL_MILLIS);
                         continue;
                     }
-                    if (lateWave && !cheapDone(doneOn)) {
+                    if (lateWave && !cheapDone(doneOn) && System.nanoTime() - plainSince < LATE_NANOS) {
                         if (System.nanoTime() > capEnd) break;
                         Thread.sleep(LANE_POLL_MILLIS);
                         continue;
@@ -2067,7 +2071,7 @@ public final class RouteSearchController {
                         Thread.sleep(LANE_POLL_MILLIS);
                         continue;
                     }
-                    if (lateShorten && !cheapDone(doneOn)) {
+                    if (lateShorten && !cheapDone(doneOn) && System.nanoTime() - plainSince < LATE_NANOS) {
                         if (System.nanoTime() > capEnd) break;
                         Thread.sleep(LANE_POLL_MILLIS);
                         continue;
@@ -2236,19 +2240,25 @@ public final class RouteSearchController {
                 List<InputRow> rows;
                 int ver;
                 int plainVer;
+                boolean plainLeads;
                 synchronized (laneLock) {
                     rows = laneBest;
                     ver = laneVersion;
                     plainVer = plainVersion;
+                    plainLeads = laneBest == plainBest;
                 }
                 if (plainVer != plainSeen) {
                     plainSeen = plainVer;
                     WaveRoute sp = splicing;
-                    if (sp != null && improving && (improvingBasin || !improveGained)) sp.cancel();
+                    if (sp != null && improving && (improvingBasin || !improveGained || plainLeads)) {
+                        sp.cancel();
+                        RouteCompressor rc = compressor;
+                        if (rc != null && !compressRuns) rc.cancel();
+                    }
                 }
                 if (ver != published) {
                     WaveRoute w = wave;
-                    if (w != null && waveOn.get() < ver) w.cancel();
+                    if (w != null && waveOn.get() < ver && !(lateWave && "improve".equals(laneSource))) w.cancel();
                     stage("new best", System.nanoTime(), 0, rows.size());
                     offerSource = laneSource;
                     if (rawFirst && calmFirstCap > 0) {
