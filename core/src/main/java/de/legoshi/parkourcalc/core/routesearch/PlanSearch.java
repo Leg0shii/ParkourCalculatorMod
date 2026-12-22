@@ -32,6 +32,8 @@ import java.util.function.Predicate;
 
 public final class PlanSearch {
 
+    private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
+    private static final double EXTRA_SHARE = Double.parseDouble(System.getProperty("pkc.plan.extraShare", "1.0"));
     private static final int MOST_PULLS = Integer.getInteger("pkc.route.pulls", 6);
     private static final double NO_PULL = 1.0e-7;
     private static final int PULLS_AT_ONCE = Integer.getInteger("pkc.route.pullsAtOnce", 3);
@@ -806,7 +808,7 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 search.landing(target, () -> target >= limit || abandoned());
-                if (lengths.get() < limit && target < least + config.extraTicks) {
+                if (lengths.get() < limit && target < least + extra()) {
                     add(whole(search, lengths));
                 } else if (SLOW_LOOKS) {
                     slowed();
@@ -901,7 +903,7 @@ public final class PlanSearch {
     }
 
     private void wade(int target) {
-        if (target < limit && target <= least + config.extraTicks) {
+        if (target < limit && target <= least + extra()) {
             add(listing(new Level(wading, target, 0, BY_LADDER, AIMS_WET ? PlanAlive.Aim.TO_LADDER : PlanAlive.Aim.ALL), 0));
         }
     }
@@ -949,7 +951,7 @@ public final class PlanSearch {
         }
         Root root = new Root(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
         root.alive = first.alive;
-        for (int target = Math.max(1, firstPossibleTick); target < limit && target <= firstPossibleTick + config.extraTicks; target++) {
+        for (int target = Math.max(1, firstPossibleTick); target < limit && target <= firstPossibleTick + extra(); target++) {
             add(listing(new Level(root, target, 0, lane(order)), 0));
         }
     }
@@ -1022,7 +1024,7 @@ public final class PlanSearch {
                 } else {
                     plan(target, IN_TURN && goalFrom < target ? TO_GOAL : level.lane, PlanAlive.Aim.ALL, 0L);
                 }
-                if (target + 1 < limit && target < least + config.extraTicks) {
+                if (target + 1 < limit && target < least + extra()) {
                     Task next = ahead(target + 1);
                     next.lag = waits(first);
                     add(next);
@@ -1055,7 +1057,7 @@ public final class PlanSearch {
     }
 
     private void plan(int target, int lane, PlanAlive.Aim aim, long listed) {
-        if (target < limit && target <= least + config.extraTicks) {
+        if (target < limit && target <= least + extra()) {
             Level level = new Level(first, target, 0, lane, aim);
             level.before = listed;
             synchronized (levels) {
@@ -1223,7 +1225,7 @@ public final class PlanSearch {
                 continue;
             }
             if (running == 0) {
-                result.bound.tried(Math.min(limit, firstPossibleTick + config.extraTicks + 1));
+                result.bound.tried(Math.min(limit, firstPossibleTick + extra() + 1));
                 notifyAll();
                 return null;
             }
@@ -1464,7 +1466,7 @@ public final class PlanSearch {
                     everything(level, tree.late);
                 }
                 if (round == 0 && !level.all && root != first && root != wading && (root.guide == null || root.guide.depth > 0)) {
-                    open(root, level.target + 1, level.extra + (tree.plans.isEmpty() && !tree.grabs.isEmpty() ? 1 : 0));
+                    open(root, level.target + 1, level.extra + (tree.plans.isEmpty() && !tree.grabs.isEmpty() && !(LEADERS && root.lead != PlanLeads.NONE && !root.lead.late) ? 1 : 0));
                 }
             }
         };
@@ -1535,7 +1537,7 @@ public final class PlanSearch {
         if (from >= limit) {
             return;
         }
-        int last = firstPossibleTick + config.extraTicks;
+        int last = firstPossibleTick + extra();
         for (int target = from; target < limit && target <= last && !abandoned(); target++) {
             int ticks = target - root.offset;
             if (root.possible(last, ticks, root.remaining(ticks), work)) {
@@ -1626,6 +1628,10 @@ public final class PlanSearch {
         }
         work.addAndGet(tree.work());
         return tree;
+    }
+
+    private int extra() {
+        return Math.max(config.extraTicks, (int) (EXTRA_SHARE * firstPossibleTick));
     }
 
     private void climbing(Level level, int round, PlanTree tree) {
