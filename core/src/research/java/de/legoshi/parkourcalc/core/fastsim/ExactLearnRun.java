@@ -102,6 +102,20 @@ final class ExactLearnRun implements ExactLearn.Judge {
         System.out.println("BROKEN " + what + " at tick " + t + " refuses a real state by " + least + ", reasons " + reasons.size());
     }
 
+    @Override
+    public void closed(ExactLearn.Edge edge) {
+        double[] s = truth.get(edge);
+        if (s == null) return;
+        broken++;
+        System.out.println("BROKEN closed a step the real way takes at tick " + edgeTick(s));
+    }
+
+    private int edgeTick(double[] s) {
+        int tick = -1;
+        for (ExactLearn.Spot p : learn.spots.values()) if (p != null && p.edges != null) for (ExactLearn.Edge e : p.edges) if (truth.get(e) == s) tick = p.tick;
+        return tick;
+    }
+
     void dump(int from, int to) {
         List<ExactLearn.Spot> all = new ArrayList<ExactLearn.Spot>();
         for (ExactLearn.Spot p : learn.spots.values()) if (p != null && p.tick >= from && p.tick <= to) all.add(p);
