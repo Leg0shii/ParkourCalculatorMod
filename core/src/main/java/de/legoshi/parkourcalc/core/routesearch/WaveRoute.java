@@ -1121,6 +1121,13 @@ public final class WaveRoute {
         return swap != null && swapSeen == rows && swap.resting();
     }
 
+    public void swapThreads(int threads) {
+        ContactSwap swap = swapLane;
+        if (swap != null) {
+            swap.threads(threads);
+        }
+    }
+
     public String swapNote() {
         ContactSwap swap = swapLane;
         return swap == null ? "" : String.format(Locale.ROOT, "contact swap %.1fM work, %.1fM sims", swap.worked() / 1.0e6, swap.simmed() / 1.0e6);
