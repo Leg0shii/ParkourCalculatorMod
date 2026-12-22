@@ -80,6 +80,7 @@ public final class RouteChainSeams {
     private static final double[] WALK_PATIENCE = {1.0, 1.0, 1.5, 2.5};
     private static final boolean WHOLE = !"false".equals(System.getProperty("pkc.route.chainWhole"));
     private static final int THREADS_PER_WHOLE = 5;
+    private static final double RESPINE = Double.parseDouble(System.getProperty("pkc.beam.respine", "0.98"));
     private static final int MOST_ROUNDS = Integer.getInteger("pkc.beam.rounds", 5);
     private static final double MORE_PATIENCE = 2.5;
     private static final int MOST_WAITING = 24;
@@ -535,7 +536,7 @@ public final class RouteChainSeams {
             if (!WALKS || best == null || best.ticks() < config.leastWalk || config.cancelled.getAsBoolean()) {
                 return null;
             }
-            boolean over = beam != null && beam.finished();
+            boolean over = beam != null && (beam.finished() || best.ticks() <= RESPINE * spine.ticks());
             if (over && spine == best) {
                 if (rounds >= MOST_ROUNDS) {
                     return null;
@@ -548,9 +549,13 @@ public final class RouteChainSeams {
                 if (beam != null) {
                     note(beam.note());
                 }
+                RouteChainBeam before = beam;
                 spine = best;
                 offered = best;
                 beam = beamOver(best);
+                if (before != null) {
+                    before.handOver(beam);
+                }
                 for (Stand stand : stands) {
                     beam.meet(stand.player, stand.keys, stand.yaws);
                 }
