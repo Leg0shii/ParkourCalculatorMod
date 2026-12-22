@@ -206,10 +206,39 @@ final class ExactLand {
         }
     }
 
+    private void slide(Choice c, FastPlayer p, int from) {
+        boolean better = true;
+        while (better && c.room < 0.0) {
+            better = false;
+            for (int t = from; t < radius.length && c.room < 0.0; t++) {
+                if (way.steps.get(t).clamp >= ExactLandStep.FAR) continue;
+                for (int axis = 0; axis < 2; axis++) {
+                    if (!way.steps.get(t).free(axis)) continue;
+                    int was = way.slides[axis][t];
+                    for (int side = -1; side <= 1; side++) {
+                        if (side == was) continue;
+                        double before = c.room;
+                        way.slides[axis][t] = side;
+                        solve(c, p, from);
+                        if (c.room > before + 1.0e-7) {
+                            was = side;
+                            better = true;
+                        } else {
+                            way.slides[axis][t] = was;
+                            c.room = before;
+                        }
+                    }
+                }
+            }
+        }
+        solve(c, p, from);
+    }
+
     double settled(FastPlayer p, int from) {
         java.util.PriorityQueue<Choice> open = new java.util.PriorityQueue<Choice>((a, b) -> Double.compare(b.room, a.room));
         Choice first = now.copy();
         solve(first, p, from);
+        slide(first, p, from);
         open.add(first);
         Choice best = first;
         for (choices = 0; choices < MOST_CHOICES && !open.isEmpty(); choices++) {
@@ -263,6 +292,18 @@ final class ExactLand {
         }
         if (low > -1.0e8) cone.row(state, axis, false, -1.0, -low);
         if (high < 1.0e8) cone.row(state, axis, false, 1.0, high);
+    }
+
+    String why() {
+        StringBuilder out = new StringBuilder();
+        for (int r = 0; r < last.rows; r++) {
+            if (last.weight[r] < 0.02) continue;
+            int g = last.tick[r];
+            int axis = last.axis[r];
+            out.append(String.format(Locale.ROOT, " [%d %s %s %s %.4f x%.3f]", g, axis == 0 ? "x" : "z", last.onMove[r] ? "move" : "place", last.sign[r] > 0 ? "<" : ">", last.sign[r] * last.limit[r], last.weight[r]));
+        }
+        for (int t = 0; t < radius.length; t++) for (int axis = 0; axis < 2; axis++) if (way.slides[axis][t] != 0) out.append(" slide ").append(t).append(axis == 0 ? "x" : "z").append(way.slides[axis][t]);
+        return out.toString();
     }
 
     double[] plan(int g) {
