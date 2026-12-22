@@ -30,6 +30,7 @@ final class RouteChainLane {
     private static final double CROWDED = 0.5;
     private static final double RUN = 0.36;
     private static final double CLEARLY_LONG = 45.0;
+    private static final double STRAIGHT_LONG = Double.parseDouble(System.getProperty("pkc.route.chainStraight", "80"));
 
     private final FastWorld base;
     private final FastWorld[] timeline;
@@ -149,6 +150,6 @@ final class RouteChainLane {
         AABB region = goal.region();
         double x = Math.max(0.0, Math.max(region.min.x - start.posX, start.posX - region.max.x));
         double z = Math.max(0.0, Math.max(region.min.z - start.posZ, start.posZ - region.max.z));
-        return Math.hypot(x, z) / RUN >= CLEARLY_LONG;
+        return Math.hypot(x, z) / RUN >= STRAIGHT_LONG;
     }
 }
