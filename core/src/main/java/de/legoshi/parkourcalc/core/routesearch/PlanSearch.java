@@ -516,6 +516,7 @@ public final class PlanSearch {
     private WindowScene scene;
     private static final int REFUSED_RANK = Integer.getInteger("pkc.route.cornerRank", 12);
     private static final boolean LISTS_STEMS = !"false".equals(System.getProperty("pkc.route.stemList"));
+    private static final int SHORT_STAY = Integer.getInteger("pkc.plan.shortStay", 2);
     private static final int STEMMED_RANK = Integer.getInteger("pkc.route.stemRank", 30);
     private static final boolean STEMS_BY_LADDERS = "true".equals(System.getProperty("pkc.route.stemLadders"));
     private PlanCorners corners;
@@ -1895,7 +1896,7 @@ public final class PlanSearch {
                     return;
                 }
                 PlanTimings.Order timings = level.root.timings.of(draft, level.target);
-                if (PlanTimings.RANK > 0 && !level.again && !level.leaps() && timings.far()) {
+                if (PlanTimings.RANK > 0 && !level.again && !level.leaps() && (timings.far() || lingers(level.root, draft))) {
                     synchronized (level) {
                         level.far.add(draft);
                         if (--level.left == 0) {
@@ -1982,6 +1983,10 @@ public final class PlanSearch {
                 }
             }
         }.along(draft);
+    }
+
+    private static boolean lingers(Root root, PlanDraft draft) {
+        return SHORT_STAY > 0 && draft.grab == null && root.offset == 0 && draft.lingers(SHORT_STAY);
     }
 
     private boolean comesLate(Root root, PlanReach.Climb grab) {
