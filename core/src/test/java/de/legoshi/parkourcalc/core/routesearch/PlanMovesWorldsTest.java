@@ -28,7 +28,7 @@ public class PlanMovesWorldsTest {
     @Parameterized.Parameters(name = "{0}")
     public static Object[] names() {
         return new Object[]{"step-over-a-lower-block", "step-from-beyond-the-edge", "step-in-the-first-tick", "narrow-floors", "step-after-a-fall", "start-without-fall-speed",
-                "walk-onto-another-grip", "sneak-onto-slime"};
+                "walk-onto-another-grip", "sneak-onto-slime", "wall-while-landing"};
     }
 
     @Parameterized.Parameter
