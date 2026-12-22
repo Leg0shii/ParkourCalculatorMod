@@ -144,6 +144,7 @@ final class PlanReach {
 
     static final double BOUNCE = 0.1;
     private static final long PHASES = 64L;
+    private static final boolean LONG_CATCHES = !"false".equals(System.getProperty("pkc.route.longCatches"));
     static final double DEPTH = 0.1;
     private static final double GRAVITY = 0.08;
     private static final double VERTICAL_DRAG = 0.9800000190734863;
@@ -167,7 +168,7 @@ final class PlanReach {
     private static final double SWUM = 0.5;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
-    private static final int EARLY_RELEASES = 3;
+    private static final int EARLY_RELEASES = LONG_CATCHES ? 8 : 3;
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.plan.turns"));
     private static final int TURN_STEP = 2;
     static final double CLIMB = falling(0.2);

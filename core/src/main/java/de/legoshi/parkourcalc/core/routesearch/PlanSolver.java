@@ -140,10 +140,14 @@ final class PlanSolver {
     }
 
     private void climb(PlanCandidate c, double[] headings) {
-        if (headings != null && descent.play(c.plan, headings) && rollout.length == c.ticks
-                && descent.relax(c.plan, headings, RELAX_ROUNDS) != null && descent.relaxedMiss < c.miss) {
-            c.start = headings;
+        if (headings == null || !descent.play(c.plan, headings) || rollout.length != c.ticks) {
+            return;
+        }
+        double[] relaxed = descent.relax(c.plan, headings, RELAX_ROUNDS);
+        if (relaxed != null && descent.relaxedMiss < c.miss) {
             c.miss = descent.relaxedMiss;
+            c.played = headings;
+            c.start = descent.play(c.plan, relaxed) && rollout.length == c.ticks ? relaxed : headings;
         }
     }
 
@@ -299,7 +303,7 @@ final class PlanSolver {
     }
 
     int deadEnd(PlanCandidate c) {
-        return c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.start, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
+        return c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.played == null ? c.start : c.played, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
     }
 
     boolean attempt(PlanCandidate c, int start) {

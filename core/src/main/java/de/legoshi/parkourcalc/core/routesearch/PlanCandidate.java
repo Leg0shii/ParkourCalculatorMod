@@ -20,6 +20,7 @@ final class PlanCandidate {
     final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
+    double[] played;
     PlanDraft draft;
     private static final int PATIENCE = 5;
     private static final int KICK_PATIENCE = 8;
