@@ -36,6 +36,7 @@ final class WindowScene {
     final FastWorld real;
     final FastWorld empty;
     private final Timeline timeline;
+    final WindowShuts shuts;
     private final PlanTimed timed;
     private final Map<List<Object>, FastWorld[]> planes = new HashMap<List<Object>, FastWorld[]>();
     private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
@@ -68,6 +69,7 @@ final class WindowScene {
         maxZ = floor(z1) + MARGIN;
         empty = blank();
         real = blank();
+        shuts = WindowShuts.of(timeline, new int[]{minX, minY, minZ}, new int[]{maxX, maxY, maxZ});
         FastWorld world = timed == null ? at(0) : timed.loose;
         for (int y = minY; y <= maxY; y++) {
             for (int z = minZ; z <= maxZ; z++) {
