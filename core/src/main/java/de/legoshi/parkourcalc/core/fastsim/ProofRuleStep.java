@@ -24,6 +24,7 @@ final class ProofRuleStep {
     private static final double INNER = 1.0e-8;
     private static final double FASTEST = 0.6F * 0.91F * (0.6F * 0.91F) * (0.6F * 0.91F);
     private static final double SINE = 1.00006;
+    private static final double SLIP = 1.0002;
     private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
     private static final double BOOST = 0.2F;
     private static final int LEAP = ProofNode.LEAP;
@@ -345,7 +346,7 @@ final class ProofRuleStep {
                     strolls = false;
                     for (int i = 0; i < rules.sectors; i++) {
                         branch = part.gait + LEAP * (i + 2);
-                        leap(part.set, new ExactSector(Math.min(straight, side) / SINE - 1.0e-9, Math.max(straight, side) * SINE + 1.0e-9, i, rules.sectors), ladder);
+                        leap(part.set, new ExactSector(Math.min(straight, side) / SLIP, Math.max(straight, side) * SINE + 1.0e-9, i, rules.sectors), ladder);
                     }
                     continue;
                 }
