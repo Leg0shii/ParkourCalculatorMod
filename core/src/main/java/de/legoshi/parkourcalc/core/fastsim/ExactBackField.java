@@ -61,6 +61,7 @@ final class ExactBackField implements ExactLookAhead {
     private static final int LEAST = Math.min(CHAIN, 48);
     private static final int PROBES = 63;
     private static final int SPAN = 4096;
+    private static final boolean YIELDS = !"false".equals(System.getProperty("pkc.back.yields"));
     private static final boolean AGAIN = !"false".equals(System.getProperty("pkc.back.again"));
     private static final boolean STEADY = Boolean.getBoolean("pkc.back.steady");
     private final AtomicInteger questions = new AtomicInteger();
@@ -1091,8 +1092,12 @@ final class ExactBackField implements ExactLookAhead {
         Chain chain = new Chain(allowed, null);
         boolean refused = !linked(asked, chain);
         int spent = allowed - chain.left;
-        if (chain.left < 0) allowance = Math.max(LEAST, allowance - allowance / 16);
-        else if (refused && 2 * spent > allowance) allowance = Math.min(CHAIN, 2 * Math.max(spent, allowance));
+        if (chain.left < 0) {
+            allowance = Math.max(LEAST, allowance - allowance / 16);
+            if (YIELDS) memory(arrivedNodes, asked).keep(most(asked.look));
+        } else if (refused && 2 * spent > allowance) {
+            allowance = Math.min(CHAIN, 2 * Math.max(spent, allowance));
+        }
         return refused;
     }
 
