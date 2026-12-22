@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.RowsReturn;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -47,6 +48,7 @@ final class RouteChainBeam {
     private static final boolean REAL_LEAD = !"false".equals(System.getProperty("pkc.beam.realLead"));
     private static final double FIRST_LOOK = Double.parseDouble(System.getProperty("pkc.beam.firstLook", "0.5"));
     private static final double AGAIN = Double.parseDouble(System.getProperty("pkc.beam.again", "6"));
+    private static final double WAITS = Double.parseDouble(System.getProperty("pkc.beam.waits", "5"));
     private static final double RUN = 0.36;
     private static final double VISIT = Double.parseDouble(System.getProperty("pkc.beam.visit", "1.5"));
     private static final int MOST_VISITS = Integer.getInteger("pkc.beam.visits", 24);
@@ -55,6 +57,7 @@ final class RouteChainBeam {
     private static final double[] PATIENCE = {1.0, 1.0, 1.5, 2.5};
     private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
     private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
+    private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
     private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
     private static final int MOST_LATE = MEETS ? 1 : Integer.MIN_VALUE;
     private static final double BEHIND = 4.0;
@@ -519,7 +522,7 @@ final class RouteChainBeam {
         int away = rest == null || rest == a.rest && j > reached ? (int) Math.ceil(a.behind) : 0;
         c.expected = old ? c.maxTicks : away + (rest == null || j <= reached ? to - a.passed : rest.keys.length + to - marks.get(reached));
         if (!own) {
-            c.leastTicks = Math.max(1, c.expected - DEEPEST);
+            c.leastTicks = Math.max(1, c.expected - (old ? OLD_DEEPEST : DEEPEST));
         }
         if (c.leastTicks > WindowRollout.MAX_TICKS) {
             return ways;
@@ -528,13 +531,15 @@ final class RouteChainBeam {
         c.whole = own;
         c.waterBeside = own;
         final long began = System.nanoTime();
+        final long beganCpu = RowsReturn.cpu();
         final double[] last = {Double.NaN};
         c.cancelled = () -> {
             double since = (System.nanoTime() - began) / SECOND;
-            return stopped.getAsBoolean() || (Double.isNaN(last[0]) ? since > longest : since > last[0] + QUIET_SHARE * last[0] + QUIET);
+            double limit = Double.isNaN(last[0]) ? longest : last[0] + QUIET_SHARE * last[0] + QUIET;
+            return stopped.getAsBoolean() || since > limit && (since > WAITS * limit || (RowsReturn.cpu() - beganCpu) / SECOND > limit);
         };
         c.onRoute = (k, y) -> {
-            last[0] = (System.nanoTime() - began) / SECOND;
+            last[0] = (WAITS > 1.0 ? RowsReturn.cpu() - beganCpu : System.nanoTime() - began) / SECOND;
             ways.add(0, new PlanSearch.Given(k, y));
         };
         PlanSearch.Result hit = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c).run();

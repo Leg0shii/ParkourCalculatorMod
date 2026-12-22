@@ -203,7 +203,7 @@ public final class RowsReturn {
         return out;
     }
 
-    static long cpu() {
+    public static long cpu() {
         return THREADS.getCurrentThreadCpuTime();
     }
 
