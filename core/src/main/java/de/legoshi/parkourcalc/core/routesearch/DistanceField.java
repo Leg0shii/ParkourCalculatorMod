@@ -508,9 +508,9 @@ public final class DistanceField {
             long key = anchorKey(anchor);
             flown |= s % STATES != GROUNDED;
             if (withTops && flown && anchor == null && s % STATES == GROUNDED && dist[s] > 0f) {
-                int below = s / STATES - layer;
-                if (below >= 0 && narrow.containsKey(below)) {
-                    out.add(new int[]{ANCHOR_TOP, below % sx + x0, (below / sx) % sz + z0, below / layer + y0, below / layer + y0 + 1});
+                int top = narrowSupport(s / STATES);
+                if (top >= 0) {
+                    out.add(new int[]{ANCHOR_TOP, top % sx + x0, (top / sx) % sz + z0, top / layer + y0, top / layer + y0 + 1});
                 }
                 flown = false;
             }
@@ -531,6 +531,25 @@ public final class DistanceField {
             out.add(new int[]{anchor[0], x + x0, z + z0, low + y0, high + y0 + 1});
         }
         return out;
+    }
+
+    private int narrowSupport(int cell) {
+        int x = cell % sx;
+        int y = cell / (sx * sz);
+        int z = (cell / sx) % sz;
+        if (y == 0 || kindAt(x, y, z) == Kind.STEP || inWater(x, y, z)) return -1;
+        int below = index(x, y - 1, z);
+        if (hasTop(x, y - 1, z)) return narrow.containsKey(below) ? below : -1;
+        int found = -1;
+        for (int i = 0; i < SIDES.length; i++) {
+            int[] d = SIDES[i];
+            if (!inside(x + d[0], y - 1, z + d[1]) || !hasTop(x + d[0], y - 1, z + d[1]) || kindAt(x + d[0], y, z + d[1]) == Kind.SOLID
+                    || (edgeAt(x + d[0], y - 1, z + d[1]) & SIDE_EDGE[i]) == 0) continue;
+            int side = index(x + d[0], y - 1, z + d[1]);
+            if (!narrow.containsKey(side)) return -1;
+            if (found < 0) found = side;
+        }
+        return found;
     }
 
     public List<int[]> anchorsBeside(RouteProbe p) {

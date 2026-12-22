@@ -151,7 +151,7 @@ public final class StagedRoute {
             return plan.id == exactPlan ? exact : field;
         }
         DistanceField built = setup.field(plan.at, target(plan.targets.get(plan.index), plan.loose).region());
-        DistanceField tops = plan.id == exactPlan ? built.exactTops() : null;
+        DistanceField tops = plan.id == exactPlan && plan.targets.get(plan.index)[0] != DistanceField.ANCHOR_TOP ? built.exactTops() : null;
         return tops == null ? built : tops;
     }
 

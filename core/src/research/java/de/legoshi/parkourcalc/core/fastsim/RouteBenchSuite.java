@@ -1676,6 +1676,13 @@ public class RouteBenchSuite {
         } else {
             for (String one : given.split(";")) {
                 String[] a = one.split(",");
+                if (a[0].equals("t")) {
+                    double[] t = new double[8];
+                    for (int k = 0; k < 6; k++) t[k] = Double.parseDouble(a[k + 1]);
+                    grounds.add(t);
+                    columns.add(new int[4]);
+                    continue;
+                }
                 if (a[0].equals("w")) {
                     grounds.add(new double[]{Double.parseDouble(a[1]), Double.parseDouble(a[2]), Double.parseDouble(a[3]),
                             Double.parseDouble(a[4]), Double.parseDouble(a[5]), Double.parseDouble(a[6]), 0.0});
@@ -1705,7 +1712,7 @@ public class RouteBenchSuite {
         for (int i = 0; i <= columns.size(); i++) {
             de.legoshi.parkourcalc.core.routesearch.RouteGoal goal = p.goal;
             DistanceField field = p.field;
-            if (i < columns.size() && grounds.get(i) != null && grounds.get(i).length == 7) {
+            if (i < columns.size() && grounds.get(i) != null && grounds.get(i).length >= 7) {
                 final double[] g = grounds.get(i);
                 final de.legoshi.parkourcalc.core.sim.AABB box = new de.legoshi.parkourcalc.core.sim.AABB(
                         new Vec3dCore(g[0], g[4], g[2]), new Vec3dCore(g[1], g[5], g[3]));
@@ -1713,7 +1720,12 @@ public class RouteBenchSuite {
                     @Override
                     public boolean reached(RouteProbe probe) {
                         Vec3dCore q = probe.position;
-                        return !probe.onGround && q.x >= g[0] && q.x <= g[1] && q.z >= g[2] && q.z <= g[3] && q.y >= g[4] && q.y <= g[5];
+                        return probe.onGround == needsGround() && q.x >= g[0] && q.x <= g[1] && q.z >= g[2] && q.z <= g[3] && q.y >= g[4] && q.y <= g[5];
+                    }
+
+                    @Override
+                    public boolean needsGround() {
+                        return g.length == 8;
                     }
 
                     @Override
