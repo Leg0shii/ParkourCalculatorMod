@@ -114,6 +114,7 @@ final class PlanSolver {
     private final PlanOdds heldPressed;
     private final PlanOdds pressed;
     private final PlanOdds seconds;
+    private final PlanOdds passed = new PlanOdds();
     private final PlanPress press;
     private final PlanOdds bumped;
 
@@ -232,6 +233,7 @@ final class PlanSolver {
         if (!OLD) {
             holding(c);
             guided(c);
+            passing(c);
             return c.miss < SCREEN;
         }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);
@@ -374,6 +376,7 @@ final class PlanSolver {
         }
     }
 
+
     private void alongWalls(PlanCandidate c) {
         double before = c.miss;
         rollout.realWalls = true;
@@ -439,6 +442,19 @@ final class PlanSolver {
             }
         }
         return false;
+    }
+
+    private void passing(PlanCandidate c) {
+        WindowContact first = c.plan.contact(0);
+        if (c.miss < FAILED || first.endsAtGrab || !passed.worth(c.miss)) {
+            return;
+        }
+        first.passes = true;
+        rollout.forget();
+        holding(c);
+        first.passes = c.miss < FAILED;
+        rollout.forget();
+        passed.tell(FAILED, c.miss < SCREEN);
     }
 
     private void holding(PlanCandidate c) {
@@ -714,7 +730,7 @@ final class PlanSolver {
         if (start == (c.miss < TOO_FAST && !c.finer ? 4 : 1) && intoWalls(c)) {
             return true;
         }
-        boolean edge = EDGES && start == 0 && !c.walls && c.side == null && c.miss < PlanEdgeTry.NEAR;
+        boolean edge = !c.brushes() && EDGES && start == 0 && !c.walls && c.side == null && c.miss < PlanEdgeTry.NEAR;
         boolean edgeFirst = edge && c.miss >= EDGE_FIRST && c.start != null;
         if (edgeFirst) {
             if (atTheEdge(c)) {

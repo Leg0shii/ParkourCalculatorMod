@@ -37,6 +37,30 @@ public class PlanTrialTest {
     }
 
     @Test
+    public void fallsFromTheAirAreHeld() {
+        PlanTrial trial = trial(RouteBound.CLOSE);
+        fallFrom(3.6);
+        assertEquals("", trial.refused(40));
+        assertTrue(trial.checked >= 4);
+    }
+
+    @Test
+    public void fallsThroughALadderCellAreHeld() {
+        PlanTrial trial = trial(RouteBound.CLOSE);
+        world.set(1, 3, 0, BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1}));
+        fallFrom(4.2);
+        assertEquals("", trial.refused(40));
+        assertTrue(trial.checked >= 8);
+    }
+
+    private void fallFrom(double height) {
+        new Movement189(world).setPosition(from, 0.5, height, 0.5);
+        from.motionX = 0.2;
+        from.motionY = -0.3;
+        from.onGround = false;
+    }
+
+    @Test
     public void nothingToTryWhenNoPathCanArriveInTime() {
         PlanTrial trial = trial(RouteBound.CLOSE);
         assertEquals("", trial.refused(5));

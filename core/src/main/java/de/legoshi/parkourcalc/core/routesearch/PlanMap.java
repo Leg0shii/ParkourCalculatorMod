@@ -199,6 +199,9 @@ final class PlanMap implements Cloneable {
         for (PlanLadder ladder : ladders) {
             deepest = Math.min(deepest, ladder.low);
         }
+        for (PlanLadder ladder : ladders) {
+            deepest = Math.min(deepest, ladder.low);
+        }
         lowest = deepest;
         for (PlanLadder ladder : ladders) {
             deepest = Math.min(deepest, ladder.low);
