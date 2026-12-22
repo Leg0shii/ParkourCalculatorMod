@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -142,7 +143,7 @@ public class PlanCalmTest {
         int[] pressed = new int[120];
         float[] yaws = new float[120];
         FastPlayer p = from.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer[] seen = new FastPlayer[121];
         int n = 0;
         while ((p.posX < until || !p.onGround) && n < pressed.length) {
@@ -179,6 +180,14 @@ public class PlanCalmTest {
         floor(0, 9, STONE);
         floor(3, 5, SOUL_SAND);
         assertCalmsRun(8.0, RUN, p -> false);
+    }
+
+    @Test
+    public void calmsOnTheRulesOfALaterVersion() {
+        world.play(MovementRules.V1_12_2);
+        floor(0, 9, STONE);
+        floor(3, 5, SOUL_SAND);
+        assertCalmsRun(8.0, RUN, p -> p.posX > 6.0 && p.posX < 6.4);
     }
 
     @Test
