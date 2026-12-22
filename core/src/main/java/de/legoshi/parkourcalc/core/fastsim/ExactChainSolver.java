@@ -13,6 +13,7 @@ final class ExactChainSolver {
     static final int DRIFT = 6;
     static final int CREEP = 7;
     static final int END = 8;
+    private static final int RING = 9;
     private static final int KINDS = 8;
     private static final int ROUNDS = 60;
     private static final double SURE = 1.0e-9;
@@ -59,6 +60,10 @@ final class ExactChainSolver {
     private static final int CONE = 16;
     private double[] cone;
     private double[] diskPull;
+    private double[] ringX;
+    private double[] ringZ;
+    private double[] ring;
+    private double[] ringBend;
     private double[] f;
     private double[] vec;
     private boolean[] drifts;
@@ -74,6 +79,16 @@ final class ExactChainSolver {
     double[] best;
     private double[] cutBend;
     private double[] cutPull;
+    private double[] proof = new double[0];
+    private int oldRows;
+    private byte[] oldKind = new byte[0];
+    private int[] oldAt;
+    private double[] oldSign;
+    private double[] oldShare;
+    private double[] oldEnd;
+    private int[] oldTick;
+    private int[] next;
+    private int[] head = new int[0];
 
     ExactChainSolver(int most) {
         room(most);
@@ -100,6 +115,10 @@ final class ExactChainSolver {
         thrustSecond = new double[2 * most];
         cone = new double[CONE * most];
         diskPull = new double[2 * most];
+        ringX = new double[most];
+        ringZ = new double[most];
+        ring = new double[most];
+        ringBend = new double[most];
         f = new double[FACTOR * most];
         vec = new double[VECTOR * most];
         drifts = new boolean[2 * most];
@@ -138,6 +157,7 @@ final class ExactChainSolver {
         Arrays.fill(drifts, 0, 2 * length, false);
         Arrays.fill(creeps, 0, 2 * length, false);
         Arrays.fill(crept, 0, 2 * length, false);
+        Arrays.fill(ring, 0, length, Double.NaN);
         for (int i = 0; i < 2 * length; i++) {
             carry[i] = 1.0;
             keep[i] = 1.0;
@@ -184,6 +204,13 @@ final class ExactChainSolver {
         if (!creeps[index]) return;
         row(CREEP, index, 1.0, high, 0.0);
         row(CREEP, index, -1.0, -low, 0.0);
+    }
+
+    void ring(int tick, double angle, double least) {
+        ringX[tick] = StrictMath.cos(angle);
+        ringZ[tick] = StrictMath.sin(angle);
+        ring[tick] = least;
+        row(RING, tick, -1.0, -least, 0.0);
     }
 
     void end(double[] weight, int from, double most) {
@@ -247,8 +274,12 @@ final class ExactChainSolver {
     }
 
     private double over(int r) {
-        double v = kind[r] == END ? endValue(at[r], value[PLACE], value[SPEED]) : value[kind[r]][at[r]];
+        double v = kind[r] == END ? endValue(at[r], value[PLACE], value[SPEED]) : kind[r] == RING ? along(at[r], thrust) : value[kind[r]][at[r]];
         return sign[r] * v - limit[r];
+    }
+
+    private double along(int t, double[] by) {
+        return ringX[t] * by[2 * t] + ringZ[t] * by[2 * t + 1];
     }
 
     private double worst() {
@@ -258,7 +289,11 @@ final class ExactChainSolver {
     }
 
     double solve() {
-        Arrays.fill(thrust, 0, 2 * ticks, 0.0);
+        for (int t = 0; t < ticks; t++) {
+            double out = Double.isNaN(ring[t]) ? 0.0 : 0.5 * (ring[t] + push[t]);
+            thrust[2 * t] = out * ringX[t];
+            thrust[2 * t + 1] = out * ringZ[t];
+        }
         lower = Double.NEGATIVE_INFINITY;
         upper = Double.POSITIVE_INFINITY;
         follow();
@@ -296,6 +331,7 @@ final class ExactChainSolver {
                 w = rest;
                 rest = trialRest;
                 trialRest = w;
+                proof = hold(proof, share);
             }
             if (upper <= 0.0 || lower > SURE && lower >= GOOD * upper || upper - lower <= CLOSE) break;
             weigh();
@@ -468,12 +504,89 @@ final class ExactChainSolver {
     }
 
     private double step(double[][] by, int r) {
+        if (kind[r] == RING) return along(at[r], by == first ? thrustFirst : thrustSecond);
         return kind[r] == END ? endValue(at[r], by[PLACE], by[SPEED]) : by[kind[r]][at[r]];
+    }
+
+    private double[] hold(double[] into, double[] from) {
+        double[] out = into.length < rows ? new double[from.length] : into;
+        System.arraycopy(from, 0, out, 0, rows);
+        return out;
+    }
+
+    void recall() {
+        if (oldKind.length < rows) {
+            oldKind = new byte[kind.length];
+            oldAt = new int[kind.length];
+            oldSign = new double[kind.length];
+            oldShare = new double[kind.length];
+            next = new int[kind.length];
+        }
+        System.arraycopy(kind, 0, oldKind, 0, rows);
+        System.arraycopy(at, 0, oldAt, 0, rows);
+        System.arraycopy(sign, 0, oldSign, 0, rows);
+        System.arraycopy(proof, 0, oldShare, 0, rows);
+        oldRows = rows;
+        oldEnd = Arrays.copyOf(endRow, 4 * ends);
+        oldTick = Arrays.copyOf(endTick, ends);
+    }
+
+    private int key(int what, int index, double side) {
+        return 2 * (what * (2 * ticks + 2) + index) + (side > 0.0 ? 1 : 0);
+    }
+
+    boolean again(double least) {
+        int keys = 2 * (RING + 1) * (2 * ticks + 2);
+        if (head.length < keys) head = new int[2 * keys];
+        Arrays.fill(head, 0, keys, -1);
+        for (int r = oldRows - 1; r >= 0; r--) {
+            if (oldKind[r] == END) continue;
+            int k = key(oldKind[r], oldAt[r], oldSign[r]);
+            next[r] = head[k];
+            head[k] = r;
+        }
+        double sum = 0.0;
+        for (int r = 0; r < rows; r++) {
+            share[r] = 0.0;
+            if (kind[r] == END) {
+                int i = 4 * at[r];
+                for (int o = 0; o < oldRows; o++) {
+                    if (oldKind[o] != END || oldTick[oldAt[o]] != endTick[at[r]]) continue;
+                    int j = 4 * oldAt[o];
+                    if (endRow[i] != oldEnd[j] || endRow[i + 1] != oldEnd[j + 1] || endRow[i + 2] != oldEnd[j + 2] || endRow[i + 3] != oldEnd[j + 3]) continue;
+                    share[r] = oldShare[o];
+                    break;
+                }
+            } else {
+                int k = key(kind[r], at[r], sign[r]);
+                if (head[k] >= 0) {
+                    share[r] = oldShare[head[k]];
+                    head[k] = next[head[k]];
+                }
+            }
+            sum += give[r] * share[r];
+        }
+        if (!(sum > 0.0)) return false;
+        double sure = bound(share);
+        if (!(sure > least)) return false;
+        lower = sure;
+        double[] w = weights;
+        weights = trialWeights;
+        trialWeights = w;
+        w = rest;
+        rest = trialRest;
+        trialRest = w;
+        proof = hold(proof, share);
+        return true;
     }
 
     private void weigh() {
         for (int k = 0; k < KINDS; k++) Arrays.fill(bend[k], 0, 2 * ticks + 2, 0.0);
-        for (int r = 0; r < rows; r++) if (kind[r] != END) bend[kind[r]][at[r]] += share[r] / slack[r];
+        Arrays.fill(ringBend, 0, ticks, 0.0);
+        for (int r = 0; r < rows; r++) {
+            if (kind[r] == RING) ringBend[at[r]] += share[r] / slack[r];
+            else if (kind[r] != END) bend[kind[r]][at[r]] += share[r] / slack[r];
+        }
     }
 
     private void pullLoose() {
@@ -486,7 +599,12 @@ final class ExactChainSolver {
         for (int r = 0; r < rows; r++) {
             double p = aim[r] / slack[r];
             have += give[r] * p;
-            if (kind[r] != END) pull[kind[r]][at[r]] += sign[r] * p;
+            if (kind[r] == RING) {
+                diskPull[2 * at[r]] += sign[r] * p * ringX[at[r]];
+                diskPull[2 * at[r] + 1] += sign[r] * p * ringZ[at[r]];
+            } else if (kind[r] != END) {
+                pull[kind[r]][at[r]] += sign[r] * p;
+            }
         }
         run(first, thrustFirst, 0);
         for (int r = 0; r < rows; r++) if (give[r] > 0.0) have += give[r] * share[r] / slack[r] * sign[r] * step(first, r);
@@ -685,6 +803,13 @@ final class ExactChainSolver {
             double hxz = 2.0 * base * c1 * c2;
             double hzz = base * (1.0 + 2.0 * c2 * c2);
             double det = base * base * (1.0 + 2.0 * (c1 * c1 + c2 * c2));
+            if (ringBend[t] > 0.0) {
+                double w = ringBend[t];
+                det += w * (ringX[t] * ringX[t] * hzz - 2.0 * ringX[t] * ringZ[t] * hxz + ringZ[t] * ringZ[t] * hxx);
+                hxx += w * ringX[t] * ringX[t];
+                hxz += w * ringX[t] * ringZ[t];
+                hzz += w * ringZ[t] * ringZ[t];
+            }
             double ixx = hzz / det;
             double ixz = -hxz / det;
             double izz = hxx / det;
@@ -957,7 +1082,7 @@ final class ExactChainSolver {
                     fz += pz;
                 }
             }
-            flat -= push[t] * Math.sqrt(fx * fx + fz * fz);
+            flat -= reach(t, fx, fz);
             flat += least(fx, i, DRIFT, drifts) + least(fz, i + 1, DRIFT, drifts);
             flat += cost[t];
             px = nx + pull[PLACE][i] + cutPull[4 * t];
@@ -967,6 +1092,15 @@ final class ExactChainSolver {
             store(t, px, pz, vx, vz, flat);
         }
         return flat + px * startX + pz * startZ + vx * startVx + vz * startVz;
+    }
+
+    private double reach(int t, double fx, double fz) {
+        double size = Math.sqrt(fx * fx + fz * fz);
+        if (Double.isNaN(ring[t])) return push[t] * size;
+        double along = -(ringX[t] * fx + ringZ[t] * fz);
+        if (push[t] * along >= ring[t] * size) return push[t] * size;
+        double across = Math.abs(ringZ[t] * fx - ringX[t] * fz);
+        return ring[t] * along + across * Math.sqrt(Math.max(0.0, (push[t] - ring[t]) * (push[t] + ring[t])));
     }
 
     private double least(double by, int index, int what, boolean[] open) {

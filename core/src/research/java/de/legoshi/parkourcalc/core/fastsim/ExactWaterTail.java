@@ -30,7 +30,7 @@ public final class ExactWaterTail {
             ExactReport r = run.run((long) (each * 1e9));
             System.out.println(String.format(Locale.ROOT, "TAIL left %d from %d y %.4f wet %s: %s passes %d nodes %d widest %d seconds %.2f setup %.2f%s", left, from, start.posY, start.inWater,
                     r.refused >= 0 ? "REFUSED " + r.refused : r.stopped ? "TIME in layer " + run.last.reachedLayers : r.open != null ? "OPEN at " + r.open.ticks() : "nothing",
-                    r.passes, r.nodes, run.last.perLayer.stream().mapToInt(v -> v).max().orElse(0), r.seconds, c.seconds, r.unsupported ? " unsupported" : ""));
+                    r.passes, r.nodes, run.last.perLayer.stream().mapToInt(v -> v).max().orElse(0), r.seconds, c.seconds, (r.unsupported ? " unsupported" : "") + (r.stopped ? " layers " + run.last.perLayer : "")));
         }
     }
 }
