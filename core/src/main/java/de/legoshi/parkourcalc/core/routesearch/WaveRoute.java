@@ -50,6 +50,8 @@ public final class WaveRoute {
     private static final int[] TURN_STEPS = {1, 1, 2, 3, 5, 8, 20, 60, 150};
     private static final int TURN_CELLS = 300;
     private static final double TURN_DRIFT = 1.0e-3;
+    private static final int LONG_TURNS = 72;
+    private static final long LONG_TURN_WORK = 3_000_000L;
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
@@ -991,7 +993,15 @@ public final class WaveRoute {
                 return rows;
             }
         }
-        return lands(build(keys, yaws, startYaw, LOCKED)) ? settledTurns(keys, yaws, startYaw) : null;
+        if (!lands(build(keys, yaws, startYaw, LOCKED))) {
+            return null;
+        }
+        if (keys.length < LONG_TURNS) {
+            return settledTurns(keys, yaws, startYaw);
+        }
+        float[] settled = new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle();
+        List<InputRow> rows = settled == null ? null : build(keys, settled, startYaw, TURN);
+        return rows != null && lands(rows) ? rows : null;
     }
 
     private List<InputRow> settledTurns(int[] keys, float[] yaws, float startYaw) {

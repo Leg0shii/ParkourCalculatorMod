@@ -39,6 +39,9 @@ final class ChainBench {
             res.first = res.found ? res.first : at;
             res.found = true;
             res.best = at;
+            long t1 = System.nanoTime();
+            boolean turns = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(keys, yaws) != null;
+            steps.append(String.format(Locale.ROOT, " turns %b in %.2f s", turns, (System.nanoTime() - t1) / 1e9));
             steps.append(String.format(Locale.ROOT, " [%d at %.1f s, cpu %.1f s]", keys.length, at, cpu() - cpuBefore));
             if (System.getProperty("pkc.chain.out") != null) {
                 SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out").replace("{label}", p.label) + "." + keys.length), keys, yaws);
@@ -70,6 +73,26 @@ final class ChainBench {
                     Thread.yield();
                 }
             };
+        }
+        if (System.getProperty("pkc.chain.turns") != null) {
+            for (String file : System.getProperty("pkc.chain.turns").split(",")) {
+                try {
+                    java.util.List<String> text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(file), java.nio.charset.StandardCharsets.UTF_8);
+                    int[] keys = new int[text.size()];
+                    float[] yaws = new float[text.size()];
+                    for (int i = 0; i < keys.length; i++) {
+                        int gap = text.get(i).indexOf(' ');
+                        keys[i] = SwapBench.keys(text.get(i).substring(0, gap));
+                        yaws[i] = Float.parseFloat(text.get(i).substring(gap + 1));
+                    }
+                    long t1 = System.nanoTime();
+                    boolean turns = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(keys, yaws) != null;
+                    System.out.println("TURNS " + file + " " + turns + String.format(Locale.ROOT, " %.2f s", (System.nanoTime() - t1) / 1e9));
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+            return res;
         }
         RouteChain chain = new RouteChain(w0, p.timeline, start, p.goal, c);
         if (System.getProperty("pkc.chain.given") != null) {
