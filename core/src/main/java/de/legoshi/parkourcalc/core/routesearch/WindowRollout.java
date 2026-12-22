@@ -265,7 +265,7 @@ final class WindowRollout {
             return hanging == 0 ? scene.empty : contact.ladder.bare;
         }
         if (contact.climbedTo && contact.endsAtGrab) {
-            return scene.real;
+            return contact.flooded == null ? scene.real : t < contact.ladder.since ? contact.drained : contact.flooded;
         }
         if (contact.ladder != null) {
             if (hanging == 0) {

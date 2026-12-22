@@ -335,6 +335,28 @@ final class WindowScene {
         return out;
     }
 
+    synchronized FastWorld drained(PlanPool pool) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(pool, false), k -> poured(pool, 0, BlockKind.EMPTY));
+    }
+
+    synchronized FastWorld flooded(PlanPool pool) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(pool, true), k -> poured(pool, LADDER_SPREAD, real.at(pool.west, pool.low, pool.north)));
+    }
+
+    private FastWorld poured(PlanPool pool, int spread, BlockKind kind) {
+        FastWorld out = real.copy();
+        for (int y = pool.low; y <= pool.high; y++) {
+            for (int x = pool.west - spread; x <= pool.east + spread; x++) {
+                for (int z = pool.north - spread; z <= pool.south + spread; z++) {
+                    if (out.at(x, y, z).boxCount == 0) {
+                        out.set(x, y, z, kind);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     private FastWorld bareRungs(PlanLadder l) {
         FastWorld out = empty.copy();
         for (int y = l.low; y <= l.high; y++) {
