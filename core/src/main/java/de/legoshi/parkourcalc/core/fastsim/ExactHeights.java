@@ -312,12 +312,20 @@ final class ExactHeights {
 
     private static double[] union(double[] a, double[] b) {
         if (a == null || b == null) return null;
-        double[] out = Arrays.copyOf(a, a.length + b.length);
-        int n = a.length;
-        for (double speed : b) if (Arrays.binarySearch(a, speed) < 0) out[n++] = speed;
-        if (n == a.length) return a;
-        Arrays.sort(out, 0, n);
-        return Arrays.copyOf(out, n);
+        if (a == b || b.length == 0) return a;
+        double[] out = new double[a.length + b.length];
+        int n = 0;
+        int i = 0;
+        int k = 0;
+        while (i < a.length && k < b.length) {
+            int order = Double.compare(a[i], b[k]);
+            out[n++] = order <= 0 ? a[i] : b[k];
+            if (order <= 0) i++;
+            if (order >= 0) k++;
+        }
+        while (i < a.length) out[n++] = a[i++];
+        while (k < b.length) out[n++] = b[k++];
+        return n == a.length ? a : n == b.length ? b : Arrays.copyOf(out, n);
     }
 
     private ExactHeights kept() {

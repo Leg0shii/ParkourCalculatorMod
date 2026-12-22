@@ -57,7 +57,7 @@ final class ExactLandWay {
         return out;
     }
 
-    private static boolean plain(ProofRules rules, ProofNode from, ProofNode next) {
+    static boolean plain(ProofRules rules, ProofNode from, ProofNode next) {
         double[] low = new double[2];
         double[] high = new double[2];
         for (int axis = 0; axis < 2; axis++) {

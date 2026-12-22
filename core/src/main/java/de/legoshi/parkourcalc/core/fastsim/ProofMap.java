@@ -554,7 +554,8 @@ final class ProofMap {
             p.trips = false;
             if (p.touch()) continue;
             if (p.near.length > 0) p.foot = p.low - STEP - EDGE;
-            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= past) p.foot = begin.posY;
+            else if (beside(around, p)) p.foot = p.low - STEP - EDGE;
+            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= walked[1]) p.foot = begin.posY;
         }
         around.bound();
         boolean more = true;
@@ -580,6 +581,13 @@ final class ProofMap {
                 break;
             }
         }
+    }
+
+    private boolean beside(ExactPads around, Pad p) {
+        for (Pad q : around.around(p, past + walked[1], p.low - STEP - EDGE, p.low)) {
+            if (!q.touch() && q.low < p.low - EDGE && q.low >= p.low - STEP - EDGE && gap(p, q.x0, q.x1, q.z0, q.z1) <= past + walked[1]) return true;
+        }
+        return false;
     }
 
     private static boolean above(Pad q, double low, double high) {
@@ -1236,8 +1244,13 @@ final class ProofMap {
         Window window = window(low, high, slow, vy, ground);
         double[] leads = ground ? groundLeads : airLeads;
         double[] pushes = ground ? groundPushes : airPushes;
-        Entry entry = bodies != null && !wet && pools > 0 && ticks < LONGEST - 2 && bodies.dry(x0, x1, z0, z1, low, high)
-                ? new Entry(window, new double[] {x1, -x0, z1, -z0}, new double[] {right, left, forth, back}, ticks) : null;
+        Entry entry = null;
+        if (bodies != null && !wet && pools > 0 && ticks < LONGEST - 2) {
+            double[] place = {x1, -x0, z1, -z0};
+            double[] speed = {right, left, forth, back};
+            if (bodies.soaked(useful, place, speed, low, high, slow, vy, ground, ticks)) return true;
+            entry = new Entry(window, place, speed, ticks);
+        }
         for (int i = 0; i < useful.length; i++) {
             Pad p = useful[i];
             if (p.toGoal > ticks) break;

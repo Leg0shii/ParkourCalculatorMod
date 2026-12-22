@@ -357,7 +357,7 @@ final class ProofRuleStep {
         }
     }
 
-    private static final boolean APART = !"false".equals(System.getProperty("pkc.proof.apart"));
+    private static final boolean APART = Boolean.getBoolean("pkc.proof.apart");
 
     private List<Branch> stopped(ProofSet set) {
         if (!rules.branches || set instanceof ProofBox) return Collections.singletonList(new Branch(set.stopSlow(game.speedCut), 0));
