@@ -60,12 +60,11 @@ final class ExactLandHunt {
                 if (out != null) landed.add(out);
                 return out != null;
             };
-            if (known != null) learn.trace(known);
+            if (known != null) System.out.println("HUNT known route followed to tick " + learn.follow(known));
             int end = learn.run(Math.min(left, learnNanos));
-            if (known != null) learn.trace(known);
             System.out.println(learn.state());
-            System.out.println("HUNT learn " + (end == ExactLearn.FREE ? "way" : end == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + learn.failed + " last not landed " + (learn.failed > 0));
-            return end == ExactLearn.FREE ? ExactRun.Decide.FOUND : end == ExactLearn.DEAD && learn.failed == 0 && ExactLearn.KNIFE == 0.0 ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;
+            System.out.println("HUNT learn " + (end == ExactLearn.FREE ? "way" : end == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + learn.failed + " broken " + learn.broken + (learn.unsure ? " unsure" : ""));
+            return end == ExactLearn.FREE ? ExactRun.Decide.FOUND : learn.refused(end) && ExactLandSet.KNIFE == 0.0 ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;
         };
         ExactReport report = run.run(nanos);
         System.out.println(String.format(Locale.ROOT, "HUNT horizon %d refused %d stopped %s unsupported %s left region %s landed %s setup %.1f s sets %.1f s", c.horizon, report.refused, report.stopped, report.unsupported, report.leftRegion,
