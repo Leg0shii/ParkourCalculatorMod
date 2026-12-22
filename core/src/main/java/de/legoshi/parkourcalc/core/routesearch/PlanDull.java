@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 final class PlanDull {
 
@@ -28,6 +29,18 @@ final class PlanDull {
     synchronized int later(PlanMap map, PlanDraft draft) {
         int[] counts = seen.get(kind(map, draft));
         return counts == null ? 0 : lag(counts[0] / (FAIR * (1 + counts[1])));
+    }
+
+    synchronized int listing(PlanMap map) {
+        Integer x = map.held == null ? null : map.ladders[map.held.ladder].x;
+        Integer z = map.held == null ? null : map.ladders[map.held.ladder].z;
+        int least = MOST + 1;
+        for (Map.Entry<List<Object>, int[]> e : seen.entrySet()) {
+            if (Objects.equals(e.getKey().get(0), x) && Objects.equals(e.getKey().get(1), z)) {
+                least = Math.min(least, lag(e.getValue()[0] / (FAIR * (1 + e.getValue()[1]))));
+            }
+        }
+        return least > MOST ? 0 : least;
     }
 
     static int again(int touches) {

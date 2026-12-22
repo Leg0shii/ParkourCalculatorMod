@@ -256,6 +256,7 @@ public final class PlanSearch {
     private static final int MOST_KICKS = 3;
     private static final boolean WAYS = !"false".equals(System.getProperty("pkc.route.ways"));
     private static final int MOST_FURTHER = 60;
+    private static final boolean LISTS_LAG = !"false".equals(System.getProperty("pkc.route.listsLag"));
     private static final int SAME_AGAIN = 1;
     private static final int MOST_AGAIN = 24;
     private static final int KICK_SPAN = 3;
@@ -635,6 +636,7 @@ public final class PlanSearch {
 
     private synchronized void add(Task task) {
         task.order = orders++;
+        task.lag += LISTS_LAG && task.stage == Stage.LIST ? dull.listing(task.level.root.map) : 0;
         task.dive += config.dive * task.level.root.offset + POOL_DIVE * task.level.root.pools;
         lanes.get(task.level.root.ways.beside ? BESIDE : SHARED ? task.level.lane : TO_GOAL).add(task);
         notifyAll();
