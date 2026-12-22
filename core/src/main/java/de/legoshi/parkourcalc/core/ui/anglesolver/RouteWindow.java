@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImGui;
 import imgui.ImGuiIO;
+import imgui.ImVec2;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
@@ -212,7 +213,8 @@ public final class RouteWindow implements RenderInterface {
         Phase phase = host.phase();
         String clock = String.format(Locale.ROOT, "%.1fs", host.elapsedSeconds());
         String warning = host.warning();
-        int rows = warning == null ? 4 : 6;
+        float width = ImGui.getContentRegionAvailX() - 4f * pad;
+        int rows = Math.max(4, 2 + (running() ? 1 : lines(host.message(), width)) + (warning == null ? 0 : lines(warning, width)));
         if (running()) {
             AngleSolverWindow.beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), rows, pad);
             AngleSolverWindow.drawPanelHeader(runningHeader(), ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
@@ -236,6 +238,12 @@ public final class RouteWindow implements RenderInterface {
             ThemeManager.popTextColor();
         }
         AngleSolverWindow.endResultChild();
+    }
+
+    private static int lines(String text, float width) {
+        ImVec2 size = new ImVec2();
+        ImGui.calcTextSize(size, text, false, width);
+        return Math.round(size.y / ImGui.getTextLineHeight());
     }
 
     private String runningHeader() {
