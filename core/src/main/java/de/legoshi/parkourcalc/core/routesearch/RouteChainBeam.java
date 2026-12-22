@@ -110,7 +110,7 @@ final class RouteChainBeam {
     private static final double WISHED = Double.parseDouble(System.getProperty("pkc.beam.wished", "12"));
     private static final int WISH_SPAN = Integer.getInteger("pkc.beam.wishSpan", 20);
     private static final boolean END_JOINS = !"false".equals(System.getProperty("pkc.beam.endJoins"));
-    private static final int LOOSE_ENDS = Integer.getInteger("pkc.beam.looseEnds", 2);
+    private static final int LOOSE_ENDS = Integer.getInteger("pkc.beam.looseEnds", 0);
     private static final int LOOSE_SPAN = Integer.getInteger("pkc.beam.looseSpan", 95);
     private static final double COVERED = Double.parseDouble(System.getProperty("pkc.beam.covered", "5"));
     private static final int LOOSE_LEAST = 20;
