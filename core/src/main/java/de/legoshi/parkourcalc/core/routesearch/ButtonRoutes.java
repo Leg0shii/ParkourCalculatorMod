@@ -86,6 +86,7 @@ public final class ButtonRoutes {
         final PlanSearch search;
         final double rank;
         final List<Place> places = new ArrayList<Place>();
+        long spent;
 
         Step(PlanSearch search, double rank) {
             this.rank = rank;
@@ -107,6 +108,7 @@ public final class ButtonRoutes {
     private static final int PLACES = 3;
     private static final int LONGER = 1;
     private static final double STEP_LATER = 2.0;
+    private static final double AHEAD = 0.4;
     private static final double PLACE_LATER = 6.0;
     private static final double SOON = 0.05;
     private static final double APART = 1.0e-3;
@@ -118,14 +120,17 @@ public final class ButtonRoutes {
     private final WaveSearch.Goal reach;
     private final Config config;
     private final PriorityQueue<Task> open = new PriorityQueue<Task>((x, y) -> Double.compare(x.rank, y.rank));
+    private final PriorityQueue<Task> steps = new PriorityQueue<Task>((x, y) -> Double.compare(x.rank, y.rank));
     private final StringBuilder note = new StringBuilder();
     private final long began = System.nanoTime();
     private final Place base;
     private int busy;
+    private int stepping;
     private int plans;
     private int landings;
     private int missed;
     private long work;
+    private long stepWork;
     private ButtonAim.Pressed best;
     private Throwable failure;
 
@@ -165,7 +170,7 @@ public final class ButtonRoutes {
             for (int[] hatch : press.hatches) {
                 Step step = onto(press, hatch, rank - 1.5);
                 if (step != null) {
-                    open.add(new Task(base, step, null, press, 1, 0, step.rank, 1));
+                    steps.add(new Task(base, step, null, press, 1, 0, step.rank, 1));
                 }
             }
         }
@@ -223,9 +228,12 @@ public final class ButtonRoutes {
     }
 
     private Task stepped(Task t) {
+        t.step.search.shorterThan(limit());
         PlanSearch.Result r = t.step.search.slice(STEP_WORK);
         synchronized (this) {
-            work += STEP_WORK;
+            work += r.work - t.step.spent;
+            stepWork += r.work - t.step.spent;
+            t.step.spent = r.work;
         }
         if (r.found) {
             reached(t, r.keys, r.yaws);
@@ -304,11 +312,18 @@ public final class ButtonRoutes {
         return limit() - at.keys.length;
     }
 
+    private boolean stepsNow() {
+        Task step = steps.peek();
+        Task other = open.peek();
+        return step != null && (other == null || other.rank > step.step.rank + AHEAD && (config.threads > 1 ? stepping == 0 : stepWork <= work - stepWork));
+    }
+
     private synchronized Task next() {
         while (failure == null && !config.cancelled.getAsBoolean()) {
-            Task t = open.poll();
+            Task t = stepsNow() ? steps.poll() : open.poll();
             if (t != null && t.click < left(t.at) && (best == null || t.round < 2 || t.click + 1 < left(t.at))) {
                 busy++;
+                stepping += t.step == null ? 0 : 1;
                 return t;
             }
             if (t != null) {
@@ -339,8 +354,9 @@ public final class ButtonRoutes {
             }
             synchronized (this) {
                 busy--;
+                stepping -= t.step == null ? 0 : 1;
                 if (more != null) {
-                    open.add(more);
+                    (more.step != null ? steps : open).add(more);
                 }
                 notifyAll();
             }
