@@ -148,7 +148,7 @@ public class RouteTailWindowsTest {
     @Test
     public void theTurnWaitsUntilTheRouteStandsStill() {
         AtomicInteger opened = new AtomicInteger();
-        RouteTailTurn turn = new RouteTailTurn(route -> {
+        RouteTailTurn turn = new RouteTailTurn(2, route -> {
             opened.incrementAndGet();
             return windows(new ArrayList<PlanSearch.Given>(), route);
         });

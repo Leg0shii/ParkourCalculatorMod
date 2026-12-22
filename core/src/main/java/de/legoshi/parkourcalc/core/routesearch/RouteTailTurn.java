@@ -11,6 +11,7 @@ final class RouteTailTurn {
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.tailShare", "0.7"));
     private static final long WAIT_MILLIS = 20L;
 
+    private final int threads;
     private final Function<PlanSearch.Given, RouteTailWindows> opening;
     private RouteTailWindows windows;
     private int ticks = Integer.MAX_VALUE;
@@ -19,8 +20,10 @@ final class RouteTailTurn {
     private long began;
     private long gained;
     private long spent;
+    private int waiting;
 
-    RouteTailTurn(Function<PlanSearch.Given, RouteTailWindows> opening) {
+    RouteTailTurn(int threads, Function<PlanSearch.Given, RouteTailWindows> opening) {
+        this.threads = threads;
         this.opening = opening;
     }
 
@@ -45,13 +48,16 @@ final class RouteTailTurn {
     }
 
     synchronized boolean waits() {
-        if (!busy) {
+        if (!busy || waiting >= threads - 1) {
             return false;
         }
+        waiting++;
         try {
             wait(WAIT_MILLIS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            waiting--;
         }
         return true;
     }
