@@ -61,6 +61,10 @@ final class PlanSolver {
     private final WindowThrift catches = new WindowThrift();
     private final WindowThrift landings = new WindowThrift();
     private final PlanOdds[] looked = new PlanOdds[LOOKS.length];
+    private static final boolean BY_TRAIL = !"false".equals(System.getProperty("pkc.route.byTrail"));
+    private static final int TRAIL_ROUNDS = 1;
+    private static final int[] TRAIL_LOOKS = {1, 3};
+    private final PlanOdds trailed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
 
@@ -212,7 +216,7 @@ final class PlanSolver {
             if (!nearly && (settled || !looked[i].worth(before))) {
                 continue;
             }
-            double[] headings = looking(c, LOOKS[i], i == 0 ? c.held.release : c.ticks);
+            double[] headings = looking(c, c.trail, LOOKS[i], i == 0 ? c.held.release : c.ticks);
             double[] relaxed = headings == null ? null : descent.relaxRoughly(c.plan, headings);
             if (relaxed != null && descent.relaxedMiss < before) {
                 c.miss = descent.relaxedMiss;
@@ -230,11 +234,40 @@ final class PlanSolver {
                 return;
             }
         }
+        if (BY_TRAIL && c.miss >= SCREEN && trailed.worth(c.miss)) {
+            double before = c.miss;
+            alongTrail(c);
+            trailed.tell(before, saved(before, c.miss));
+        }
         if (c.miss < first && (c.miss < FINISHED || c.miss >= SCREEN && c.miss < ALMOST)) {
             climb(c, c.played);
         }
         if (c.start != null && !(descent.play(c.plan, c.start) && rollout.length == c.ticks)) {
             c.start = c.played;
+        }
+    }
+
+    private void alongTrail(PlanCandidate c) {
+        double[] headings = steered(c);
+        if (headings == null || !descent.play(c.plan, headings) || rollout.length != c.ticks) {
+            return;
+        }
+        double[][] trail = c.trail;
+        for (int round = 0; round < TRAIL_ROUNDS; round++) {
+            if (descent.relaxQuickly(c.plan, headings, trail) == null || descent.relaxedMiss >= Math.min(c.miss, HOPELESS)) {
+                return;
+            }
+            double[][] placed = new double[c.ticks + 1][];
+            for (int t = 0; t <= c.ticks; t++) {
+                placed[t] = new double[]{descent.quick.placeX[t], descent.quick.placeZ[t]};
+            }
+            trail = placed;
+            for (int look : TRAIL_LOOKS) {
+                climb(c, looking(c, trail, look, c.ticks));
+            }
+            if (c.miss < SCREEN) {
+                return;
+            }
         }
     }
 
@@ -277,7 +310,7 @@ final class PlanSolver {
         return out;
     }
 
-    private double[] looking(PlanCandidate c, int look, int firstEnd) {
+    private double[] looking(PlanCandidate c, double[][] trail, int look, int firstEnd) {
         double[] out = new double[WindowRollout.MAX_TICKS];
         boolean alongZ = c.ladder.normalX != 0;
         double[] side = c.ladder.tangent();
@@ -287,7 +320,7 @@ final class PlanSolver {
             boolean holds = t < c.held.release;
             int ahead = Math.min(look, (holds ? firstEnd : c.ticks) - t);
             double coast = coast(p.onGround ? GROUND_DRAG : PlanReach.DRAG, ahead);
-            double[] at = c.trail[t + ahead];
+            double[] at = trail[t + ahead];
             double dx = at[0] - p.posX - coast * p.motionX;
             double dz = at[1] - p.posZ - coast * p.motionZ;
             if (holds) {
