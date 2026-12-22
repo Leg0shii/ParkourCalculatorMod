@@ -57,6 +57,7 @@ final class RouteSiblings {
     private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 5000L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
     private static final double GAIN = 0.97;
+    private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
     private static final int MOST_WAITING = 512;
     private static final int[][] CATCHES = {{0, 0, 0}, {1, 0, 0}, {0, 1, 2}, {1, 1, 2}};
@@ -92,6 +93,7 @@ final class RouteSiblings {
     private int again;
     private final StringBuilder note = new StringBuilder();
     private final StringBuilder stretched = new StringBuilder();
+    private final RouteTouches touches;
 
     RouteSiblings(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Solver solver, Config config) {
         this.world = world;
@@ -101,10 +103,11 @@ final class RouteSiblings {
         this.solver = solver;
         this.config = config;
         this.end = System.nanoTime() + config.nanos;
+        touches = new RouteTouches(new RouteLanding(world, worlds, origin, goal, this::over));
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", note.toString() + stretched);
+        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", note.toString() + stretched + touches.note());
     }
 
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
@@ -120,6 +123,7 @@ final class RouteSiblings {
         if (known != null) {
             own.calm = known;
             looked.add(own);
+            touches.add(known);
         }
         boolean stretched = keys.length >= LONG && STRETCH_NANOS > 0L;
         quietNanos = stretched ? Math.max(QUIET_NANOS, STRETCH_NANOS) : QUIET_NANOS;
@@ -334,7 +338,7 @@ final class RouteSiblings {
             stretches(own);
         }
         while (!over()) {
-            Route route = next();
+            Route route = touches.idle() ? next() : touched();
             if (route == null) {
                 if (!pause()) {
                     return;
@@ -343,7 +347,7 @@ final class RouteSiblings {
             }
             PlanCalm.Config look = new PlanCalm.Config();
             look.nanos = Math.max(LOOK_NANOS, LOOK_NANOS * route.keys.length * route.keys.length / LOOK_SQUARE);
-            look.cancelled = route.calm == null ? this::over : () -> over() || !waiting.isEmpty();
+            look.cancelled = route.calm == null ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
             boolean fresh = route.calm == null;
             if (!fresh) {
                 look.nanos *= AGAIN;
@@ -360,6 +364,10 @@ final class RouteSiblings {
                 synchronized (this) {
                     broken++;
                 }
+            }
+            PlanCalm.Result lead = best;
+            if (calm.found && (lead == null || calm.cost < NEAR * lead.cost)) {
+                touches.add(calm);
             }
             synchronized (this) {
                 calmed += fresh ? 1 : 0;
@@ -380,6 +388,16 @@ final class RouteSiblings {
                 }
             }
         }
+    }
+
+    private Route touched() {
+        PlanCalm.Result free = touches.next();
+        if (free == null) {
+            return null;
+        }
+        Route route = new Route(free.keys, free.yaws);
+        play(route);
+        return route;
     }
 
     private void play(Route route) {

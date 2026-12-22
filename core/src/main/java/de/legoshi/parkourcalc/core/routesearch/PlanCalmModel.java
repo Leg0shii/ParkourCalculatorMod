@@ -87,6 +87,7 @@ final class PlanCalmModel {
     private final FastWorld world;
     final double inertia;
     private final FastWorld[] worlds;
+    private final boolean[][] freed;
 
     final int n;
     String gap = "";
@@ -148,6 +149,11 @@ final class PlanCalmModel {
     }
 
     PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal) {
+        this(world, worlds, trace, keys, yaws, goal, null);
+    }
+
+    PlanCalmModel(FastWorld world, FastWorld[] worlds, FastPlayer[] trace, int[] keys, float[] yaws, double[] goal, boolean[][] freed) {
+        this.freed = freed;
         this.world = world;
         this.worlds = worlds;
         this.trace = trace;
@@ -234,6 +240,9 @@ final class PlanCalmModel {
             float turn = yaws[t] * (float) Math.PI / 180.0F * 10430.378F;
             thrust(t, table(turn), table(turn + 16384.0F), setOf(keys[t]), t == 0 ? sprintsAtStart : trace[t].jumpMovementFactor > 0.021F, v);
             for (int i = 0; i < 2; i++) {
+                if (freed != null && freed[i][t]) {
+                    continue;
+                }
                 double from = motion(a, i);
                 double move = (Math.abs(from) < inertia ? 0.0 : from) + v[i];
                 if (rung[t] && Math.abs(move) > RUNG_SPEED) {
