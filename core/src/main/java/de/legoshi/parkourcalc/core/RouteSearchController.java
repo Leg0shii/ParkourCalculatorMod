@@ -209,6 +209,7 @@ public final class RouteSearchController {
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
+    private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 15_000L) * 1_000_000L;
     private final ExactMemory exactMemory = new ExactMemory();
     private volatile ExactLane exact;
     private volatile ExactVerdict exactVerdict;
@@ -613,6 +614,10 @@ public final class RouteSearchController {
         };
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
+        c.door = (keys, yaws) -> {
+            List<InputRow> rows = waveOn(template).rows(keys, yaws);
+            return rows != null && feed == own && !portfolioStopped && submit(rows, "exact");
+        };
         final ExactLane lane = new ExactLane(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal.region(), () -> {
             List<InputRow> best = own.best();
             return best == null ? first : best;
@@ -3850,6 +3855,8 @@ public final class RouteSearchController {
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
+        ExactLane asking = exact;
+        if (EXACT_STOPS && asking != null && asking.near(feed.ticks()) && quiet < EXACT_WAIT_NANOS) return false;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;

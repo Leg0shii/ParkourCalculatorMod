@@ -13,10 +13,15 @@ import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public final class ExactLane implements Runnable {
 
     public static final boolean ON = Boolean.getBoolean("pkc.route.exact");
+
+    public interface Door {
+        boolean found(int[] keys, float[] yaws);
+    }
 
     public static final class Config {
         public int threads = 1;
@@ -30,6 +35,7 @@ public final class ExactLane implements Runnable {
         public BooleanSupplier improving = () -> false;
         public BooleanSupplier memoryFull = () -> false;
         public Runnable changed = () -> { };
+        public Door door;
         public ExactMemory memory = new ExactMemory();
     }
 
@@ -67,6 +73,7 @@ public final class ExactLane implements Runnable {
     private double lastSeconds;
     private double height;
     private int above = NONE;
+    private volatile int asked;
     private boolean lookedUp;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
@@ -80,6 +87,11 @@ public final class ExactLane implements Runnable {
 
     public ExactVerdict verdict() {
         return verdict;
+    }
+
+    public boolean near(int best) {
+        int at = asked;
+        return at > 0 && best - 1 - at <= STEP;
     }
 
     public void cancel() {
@@ -140,6 +152,7 @@ public final class ExactLane implements Runnable {
             boolean glance = horizon == best - 1 && best <= GLANCE_MOST && glanced > horizon;
             if (glance) glanced = horizon;
             boolean last = horizon >= cut;
+            asked = horizon;
             put(horizon, glance ? config.firstNanos : last ? config.nanos : (long) (1.0e9 * Math.max(LEAST_SECONDS, PATIENCE * lastSeconds)), glance);
         }
     }
@@ -184,9 +197,16 @@ public final class ExactLane implements Runnable {
         run.threads = config.searching.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
         run.stopped = stop;
         run.watch = new Load();
+        ExactLandDecide end = glance || config.door == null ? null : new ExactLandDecide(problem, stop, nanos);
+        run.decide = end;
+        if (end != null) run.passes = run.passes.stream().filter(pass -> !pass.paired).collect(Collectors.toList());
         long left = nanos - (System.nanoTime() - since);
         ExactReport report = run.run(Math.max(1L, left));
         double seconds = (System.nanoTime() - since) / 1.0e9;
+        if (end != null && !end.found.isEmpty()) {
+            note("%d found%s %.2fs %d", horizon, open(end.found) ? "" : " but not taken", seconds, report.nodes);
+            if (overtaken(horizon)) return;
+        }
         if (report.refused >= horizon) {
             refuse(horizon, problem.region);
             lastSeconds = seconds;
@@ -197,11 +217,12 @@ public final class ExactLane implements Runnable {
             return;
         }
         if (report.open != null && report.certain()) refuse(report.open.ticks() - 1, problem.region);
-        String state = full ? "too big" : report.stopped ? "cut" : report.open == null ? "not covered" : "open";
+        boolean stopped = report.stopped || stop.getAsBoolean();
+        String state = full ? "too big" : stopped ? "cut" : report.open == null ? "not covered" : "open";
         note("%d %s%s %.2fs %d", horizon, state, report.open == null ? "" : " at " + report.open.ticks(), seconds, report.nodes);
         say(ExactVerdict.State.ASKING, "");
-        if (glance && report.stopped) return;
-        if (!report.stopped) ceiling = Math.min(ceiling, horizon);
+        if (glance && stopped) return;
+        if (!stopped) ceiling = Math.min(ceiling, horizon);
         else unfinished(horizon);
     }
 
@@ -213,6 +234,16 @@ public final class ExactLane implements Runnable {
 
     private ProofSearch.Goal target() {
         return new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE);
+    }
+
+    private boolean open(List<ExactLand.Move> moves) {
+        int[] keys = new int[moves.size()];
+        float[] yaws = new float[keys.length];
+        for (int t = 0; t < keys.length; t++) {
+            keys[t] = moves.get(t).keys;
+            yaws[t] = moves.get(t).yaw;
+        }
+        return config.door.found(keys, yaws);
     }
 
     private boolean tooBig() {
