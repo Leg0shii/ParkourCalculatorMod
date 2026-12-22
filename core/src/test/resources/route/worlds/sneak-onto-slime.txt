@@ -1,0 +1,119 @@
+WITNESS sneak-onto-slime
+WORLD 4093 56 -6 4106 72 7
+TIME 0
+BLOCK 4095 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4095 62 -2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 62 1 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4096 69 3 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 62 3 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 69 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 69 0 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4097 69 1 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 62 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 62 2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 62 -3 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4099 69 -4 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 62 -2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 62 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 69 3 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 62 -3 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 62 4 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 69 -1 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4101 69 2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 62 2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 69 -4 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 69 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4102 69 -1 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 -3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 -2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 -1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 2 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 3 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4103 59 4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+START posX=4097.182128481294 posY=61.166109260938214 posZ=-3.1580103095270515 minX=4096.882128469373 minY=61.166109260938214 minZ=-3.4580103214479805 maxX=4097.482128493215 maxY=62.9661092132545 maxZ=-2.8580102976061226 motionX=0.09470015993481078 motionY=0.08307781780646721 motionZ=0.0634870085930607 yaw=360.0 onGround=false collidedHorizontally=false collidedVertically=false inWater=false inWeb=false sprinting=true sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.025999999 fallDistance=0.0 prevSneak=false prevMoveForward=1.0 sprintToggleTimer=0 sprintingTicksLeft=596 speed=0 slowness=0 jumpBoost=0 moveForward=1.0 moveStrafe=0.0 medium=0 turnCost=0.0 turnRate=0.0
+KEYS 69 330.62616
+KEYS 69 332.35162
+KEYS 69 335.1529
+KEYS 69 340.4458
+KEYS 69 353.42792
+KEYS 69 353.4284
+KEYS 69 353.42813
+KEYS 101 353.43655
+KEYS 101 353.43866
+KEYS 65 308.4342
+GOAL 4098.7 4100.3 -2.3 -0.7 60.0
+END
