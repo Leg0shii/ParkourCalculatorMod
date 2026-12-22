@@ -325,7 +325,9 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap holding(FastPlayer player, int ladder) {
-        return from(player, grip(player, ladder), NONE);
+        FastPlayer hanging = player.onGround ? player.copy() : player;
+        hanging.onGround = false;
+        return from(hanging, grip(hanging, ladder), NONE);
     }
 
     PlanMap standing(FastPlayer player, int surface) {
