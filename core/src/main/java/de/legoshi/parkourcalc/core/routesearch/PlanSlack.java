@@ -18,7 +18,7 @@ final class PlanSlack {
         }
         PlanCells later = pressed(reach, pressed(reach, cells, y, middle, face), middle, top, face);
         if (later != null) {
-            reach.fly(leg.on(held.slackAt(tick)), later, tick + TICKS, top, PlanReach.CLIMB, 0.0, limit);
+            reach.drop(leg.on(held.slackAt(tick)), later, tick + TICKS, top, limit);
         }
     }
 
