@@ -92,7 +92,7 @@ final class RouteChainMap {
     private final ForkJoinPool crew;
     final PlanMap map;
     final Node start;
-    private final PlanForward.Fallen fallen;
+    final PlanForward.Fallen fallen;
     final List<Node> nodes = new ArrayList<Node>();
     private final List<List<Node>> stands = new ArrayList<List<Node>>();
     private final Map<Long, Node> grips = new HashMap<Long, Node>();
