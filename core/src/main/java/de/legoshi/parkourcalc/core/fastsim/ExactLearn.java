@@ -99,6 +99,7 @@ final class ExactLearn {
         final double[] place;
         final double[] after;
         final double[] speed;
+        ExactLandStep webbed;
         int mode;
 
         Move(ProofNode from, double[] box, ProofTiles.Tile tile, ProofNode to, ExactLandStep step, double[] goal, double[] speed) {
@@ -944,6 +945,7 @@ final class ExactLearn {
                     ProofNode bare = new ProofNode(next.tick, next.y, next.vy, next.ground, next.cellX, next.cellZ, next.gait, plain, next.tile);
                     ExactLandStep step = ExactLandSet.step(next.set);
                     double[] speed = null;
+                    ExactLandStep webbed = step != null && step.web ? step : null;
                     if (step == null || step.unknown) {
                         step = ExactLandWay.step(rules, from, bare);
                         if (step.unknown) {
@@ -956,6 +958,7 @@ final class ExactLearn {
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(n, box, tile, bare, step, goal, speed);
                         m.mode = mode;
+                        m.webbed = webbed;
                         kinds.computeIfAbsent("goal " + m.kind(), k -> new ArrayList<Move>()).add(m);
                     }
                     if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
@@ -963,6 +966,7 @@ final class ExactLearn {
                     if (to == null) return;
                     Move m = new Move(n, box, tile, bare, step, null, speed);
                     m.mode = mode;
+                    m.webbed = webbed;
                     String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + walked(next.gait) + " " + m.kind();
                     targets.put(key, to);
                     kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
@@ -2375,7 +2379,7 @@ final class ExactLearn {
             Move m = part[t].fitting(place(t, 0), place(t, 1), aim(t, 0), aim(t, 1));
             way.nodes.add(m.from);
             if (way.modes != null) way.modes[t] = m.mode;
-            way.steps.add(m.step);
+            way.steps.add(m.webbed == null ? m.step : m.webbed);
             if (t + 1 == length) way.nodes.add(m.to);
         }
         way.free();
