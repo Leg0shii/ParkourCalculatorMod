@@ -34,7 +34,6 @@ public final class PlanSearch {
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
         public int maxTicks = 72;
-        int leastTicks = 1;
         boolean eager;
         boolean slices;
         End end;
