@@ -154,7 +154,7 @@ final class PlanCatchChains {
 
     void ask(PlanCandidate way, int target) {
         synchronized (asked) {
-            most = Math.max(most, Math.min(target + AHEAD, WindowRollout.MAX_TICKS));
+            most = Math.max(most, Math.min(target + AHEAD, whole.last()));
             asked.add(way);
         }
     }

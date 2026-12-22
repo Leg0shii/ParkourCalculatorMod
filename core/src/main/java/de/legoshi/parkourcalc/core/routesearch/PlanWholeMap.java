@@ -63,6 +63,10 @@ final class PlanWholeMap {
         return out;
     }
 
+    int last() {
+        return Math.min(forward.last(), WindowRollout.MAX_TICKS);
+    }
+
     void upTo(int ticks) {
         if (ticks > horizon) {
             horizon = ticks;
