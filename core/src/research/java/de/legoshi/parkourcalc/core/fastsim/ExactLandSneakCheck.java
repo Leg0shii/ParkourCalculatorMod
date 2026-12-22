@@ -81,8 +81,10 @@ final class ExactLandSneakCheck {
                 }
             }
         }
-        System.out.println("SNEAKS " + sneaks + " held back " + held + " with rows " + exact + " unknown " + unknown + " wrong " + wrong + " as whole step " + whole + " lost " + lost);
+        System.out.println("SNEAKS " + sneaks + " held back " + held + " with rows " + exact + " unknown " + unknown + " wrong " + wrong + " as whole step " + whole + " lost " + lost + " sides " + java.util.Arrays.toString(count));
     }
+
+    private static final int[] count = new int[4];
 
     private static String fault(ExactLandStep step, FastPlayer a, FastPlayer b) {
         double push = 0.0;
@@ -102,6 +104,10 @@ final class ExactLandSneakCheck {
             if (c < Math.min(0.0, w) - 1.0e-7 || c > Math.max(0.0, w) + 1.0e-7) return "move " + axis + " " + c + " of " + w;
             double back = w - c;
             if (Math.abs(c) > 1.0e-7 && Math.abs(back - 0.05 * Math.rint(back / 0.05)) > 1.0e-7) return "pull " + axis + " " + back + " left " + c;
+            int sides = step.backs >> 2 * axis & 3;
+            count[sides]++;
+            if ((sides & 1) == 0 && back < -1.0e-6 || (sides & 2) == 0 && back > 1.0e-6) return "side " + axis + " " + sides + " " + back;
+            if (from + w < step.past[2 * axis] - 1.0e-6 || from + w > step.past[2 * axis + 1] + 1.0e-6) return "line " + axis;
             if (to < step.after[2 * axis] - 1.0e-6 || to > step.after[2 * axis + 1] + 1.0e-6) return "box " + axis;
         }
         double off = 1.0;
