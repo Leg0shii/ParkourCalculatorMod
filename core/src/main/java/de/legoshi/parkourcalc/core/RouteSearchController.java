@@ -1324,7 +1324,8 @@ public final class RouteSearchController {
         final java.util.concurrent.atomic.AtomicInteger cheapLeft = new java.util.concurrent.atomic.AtomicInteger(cheap.size());
         frontCheapLeft = cheap.size();
         final List<java.util.Queue<String>> queues = new ArrayList<java.util.Queue<String>>();
-        String wide = FRONT_WIDE_LANE && lanes >= 2 && lanes < tasks.size() ? widestBeam(tasks) : null;
+        String widest = widestBeam(tasks);
+        String wide = FRONT_WIDE_LANE && lanes >= 2 && lanes < tasks.size() ? widest : null;
         if (wide != null) tasks.remove(wide);
         for (int i = wide == null ? 0 : 1; i < lanes; i++) queues.add(tasks);
         if (wide != null) {
@@ -1339,7 +1340,8 @@ public final class RouteSearchController {
         }
         final java.util.concurrent.atomic.AtomicInteger alive = new java.util.concurrent.atomic.AtomicInteger(queues.size());
         final long t0 = System.nanoTime();
-        frontShare = frontTakesWorkers ? lanes : 0;
+        frontShare = frontTakesWorkers ? lanes
+                : widest == null ? 0 : frontBeamWorkers(Integer.parseInt(widest.split(":")[0])) - 1;
         final RouteLander ownLander = frontLander ? new RouteLander(waveOn(template), workerCount() >= 16 ? 2 : 1) : null;
         frontLand = ownLander;
         frontLandTraced = ownLander;
