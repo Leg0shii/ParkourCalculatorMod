@@ -35,6 +35,8 @@ final class ExactAttackMaker {
         if (kind.equals("water")) return ProofWalks.waterArena(random, x, z);
         if (kind.equals("ladders")) return ProofWalks.ladderArena(random, x, z);
         if (kind.equals("bounce")) return ProofWalks.bounceArena(random, x, z);
+        if (kind.equals("webs")) return ExactBlocksArena.webs(random, x, z);
+        if (kind.equals("later")) return ExactBlocksArena.later(random, x, z).play(MovementRules.V1_12_2);
         if (kind.equals("posts")) return ProofWalks.postArena(random, x, z);
         if (kind.equals("thin")) return ProofWalks.thinArena(random, x, z);
         if (kind.equals("traps")) return traps(x, z);
@@ -99,12 +101,15 @@ final class ExactAttackMaker {
     ExactAttackWitness next() {
         String[] list = kinds.split(",");
         String kind = list[random.nextInt(list.length)];
+        boolean pressed = kind.equals("presses");
         boolean changing = kind.startsWith("changing");
-        String base = changing ? list[random.nextInt(list.length)].replace("changing", "arena") : kind;
+        String base = changing || pressed ? list[random.nextInt(list.length)].replace("changing", "arena").replace("presses", "gaps") : kind;
         int[] offset = OFFSETS[random.nextInt(OFFSETS.length)];
         FastWorld world = world(base, offset[0], offset[1]);
         FastWorld[] times = changing ? ProofWalks.changing(world, random, longest + 8) : new FastWorld[] {world};
         ExactAttackWitness w = new ExactAttackWitness();
+        ExactAttackPress press = pressed ? new ExactAttackPress(random, world) : null;
+        if (pressed) times = press.times(longest + 8);
         w.times = times;
         w.label = kind;
         w.keys = new int[0];
@@ -123,7 +128,7 @@ final class ExactAttackMaker {
             if (from.inWater || from.inWeb || !inside(world, from)) continue;
             w.start = from;
             ExactAttackWitness made = aim(w, model);
-            if (made != null) return made;
+            if (made != null) return press == null || press.near(made) ? made : null;
         }
         return null;
     }

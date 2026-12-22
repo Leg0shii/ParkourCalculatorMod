@@ -7,6 +7,7 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
 
     private static final double ARM = 5.1;
     private static final double BESIDE = 1.31;
+    private static final double TALL = 1.8;
     private static final int AROUND = 16;
 
     private final PressedBlocks blocks;
@@ -49,14 +50,19 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
         List<PressedBlocks> out = new ArrayList<PressedBlocks>();
         List<PressedBlocks> found = PressedBlocks.find(first, low, high);
         if (found.isEmpty()) return out;
-        double far = new ExactCase(timeline, world, start, goal, horizon, false).reach.farthest(horizon, Math.hypot(start.motionX, start.motionZ));
+        ExactCase plain = new ExactCase(timeline, world, start, goal, horizon, false);
+        double far = plain.reach.farthest(horizon, Math.hypot(start.motionX, start.motionZ));
         for (PressedBlocks press : found) {
-            if (gap(start, press.button) - ARM > far) continue;
+            if (gap(start, press.button) - ARM > far || !level(plain, press.button, ARM + TALL)) continue;
             boolean met = false;
-            for (int[] at : press.hatches) met |= gap(start, at) + gap(goal, at) - 2 * BESIDE <= far;
+            for (int[] at : press.hatches) met |= gap(start, at) + gap(goal, at) - 2 * BESIDE <= far && level(plain, at, TALL + 1.0);
             if (met || press.staysOpen()) out.add(press);
         }
         return out;
+    }
+
+    private static boolean level(ExactCase plain, int[] at, double room) {
+        return at[1] + 1 + room >= plain.region[1] && at[1] - room <= plain.region[4];
     }
 
     private static double gap(FastPlayer p, int[] at) {

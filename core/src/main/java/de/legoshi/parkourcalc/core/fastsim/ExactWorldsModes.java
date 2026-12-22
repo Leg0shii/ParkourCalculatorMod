@@ -19,7 +19,7 @@ final class ExactWorldsModes {
     }
 
     static final int SHIFT = 3;
-    private static final int GAIT = (1 << SHIFT) - 1;
+    static final int GAIT = (1 << SHIFT) - 1;
     private static final int LARGEST = 1 << 28;
     private static final double ARM = 5.1;
     private static final double EYE_LOW = 1.5;
@@ -33,7 +33,7 @@ final class ExactWorldsModes {
     private final boolean[] stays;
     private final int base;
     private final int never;
-    volatile boolean loose = true;
+    volatile int width;
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
 
     ExactWorldsModes(FastWorld[] timeline, FastWorld world, List<Press> presses, int horizon) {
@@ -42,6 +42,7 @@ final class ExactWorldsModes {
         for (int t = 0; t < plain.length; t++) plain[t] = ExactWorlds.at(timeline, world, t);
         never = horizon + 1;
         base = OPEN + never + 1;
+        width = never + 1;
         double size = 1.0;
         for (int i = 0; i < this.presses.length; i++) size *= base;
         stays = new boolean[this.presses.length];
@@ -124,28 +125,36 @@ final class ExactWorldsModes {
         return mode + (digit - digit(mode, i)) * unit;
     }
 
+    private int soonest(int digit) {
+        return (digit - OPEN) * width;
+    }
+
+    private int latest(int digit) {
+        return soonest(digit) + width - 1;
+    }
+
     int closed(int mode, int tick) {
         if (mode == 0) return 0;
         int out = mode;
         for (int i = 0; i < presses.length; i++) {
             int digit = digit(out, i);
-            if (digit >= OPEN && digit - OPEN <= tick) out = with(out, i, stays[i] ? USED : UNTOUCHED);
+            if (digit >= OPEN && latest(digit) <= tick) out = with(out, i, stays[i] ? USED : UNTOUCHED);
         }
         return out;
     }
 
     int[] from(ProofNode node) {
-        boolean coarse = loose;
         List<Integer> out = new ArrayList<Integer>();
         out.add(mode(node));
-        for (int i = 0; coarse && i < presses.length; i++) {
-            if (digit(mode(node), i) < OPEN || node.tick < presses[i].ticks()) continue;
+        for (int i = 0; i < presses.length; i++) {
+            int digit = digit(mode(node), i);
+            if (digit < OPEN || node.tick < Math.max(presses[i].ticks(), soonest(digit))) continue;
             for (int k = out.size() - 1; k >= 0; k--) out.add(with(out.get(k), i, stays[i] ? USED : UNTOUCHED));
         }
         int kept = out.size();
         for (int i = 0; i < presses.length; i++) {
             if (!reaches(node, presses[i].button())) continue;
-            int digit = OPEN + (coarse ? never : Math.min(never, node.tick + presses[i].ticks()));
+            int digit = OPEN + Math.min(never, node.tick + presses[i].ticks()) / width;
             for (int k = 0; k < kept; k++) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
         }
         int[] all = new int[out.size()];

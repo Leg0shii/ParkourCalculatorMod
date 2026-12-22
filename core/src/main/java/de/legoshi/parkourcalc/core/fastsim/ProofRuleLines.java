@@ -15,7 +15,7 @@ final class ProofRuleLines {
     private static final double CONTACT = 8.0e-12;
     static final double INSET = 0.001D;
     private static final double LAVA_INSET = 0.10000000149011612D;
-    private static final int CENTRE = BlockKind.LADDER | BlockKind.SLIME;
+    private static final int CENTRE = BlockKind.LADDER | BlockKind.SLIME | BlockKind.BED | BlockKind.HATCH;
 
     final double[] at;
     static final double LOW_FACE = 0;
@@ -114,7 +114,7 @@ final class ProofRuleLines {
                             boxLines(lines, axis, worlds, kind, fixed, x, y, z);
                             int n = axis == 0 ? x : z;
                             for (BlockKind before : kinds(worlds, axis == 0 ? x - 1 : x, y, axis == 0 ? z : z - 1)) {
-                                if (centre(before) != centre(kind) || before.slipperiness != kind.slipperiness) {
+                                if (centre(before) != centre(kind) || (before.flags & kind.flags & BlockKind.HATCH) != 0 || before.slipperiness != kind.slipperiness) {
                                     lines.put((double) n, new double[] {n, WHOLE});
                                 }
                             }

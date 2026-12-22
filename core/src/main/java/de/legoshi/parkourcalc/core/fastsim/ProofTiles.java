@@ -227,7 +227,7 @@ final class ProofTiles {
                 int across = axis == 0 ? z : x;
                 for (BlockKind before : ProofRuleLines.kinds(worlds, axis == 0 ? x - 1 : x, y, axis == 0 ? z : z - 1)) {
                     double[] origin = {n, ProofRuleLines.WHOLE};
-                    if ((before.flags & centre) != (kind.flags & centre)) here.add(new Item(axis, KIND, n, origin, across, across + 1, y, y + 1));
+                    if ((before.flags & centre) != (kind.flags & centre) || (before.flags & kind.flags & centre & BlockKind.HATCH) != 0) here.add(new Item(axis, KIND, n, origin, across, across + 1, y, y + 1));
                     if (before.slipperiness != kind.slipperiness) here.add(new Item(axis, SLIP, n, origin, across, across + 1, y, y + 1));
                 }
                 if (kind.has(BlockKind.WATER | BlockKind.WEB | BlockKind.SOUL_SAND)) touch(here, axis, n, across, y, 0.0D);

@@ -13,9 +13,11 @@ final class ProofRuleStep {
     private static final double HALF = ProofRuleLines.HALF;
     private static final double HEIGHT = 1.8F;
     private static final double LOW = 1.65F;
+    private static final double FALL = 0.081D;
+    private static final double EITHER = 2.0e-5;
     private static final int TALL = 1;
     private static final int SHORT = 2;
-    private static final boolean CROUCH_ALWAYS = Boolean.getBoolean("pkc.proof.crouch");
+    static final boolean CROUCH_ALWAYS = Boolean.getBoolean("pkc.proof.crouch");
     private static final double STEP = 0.6F;
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
@@ -682,12 +684,13 @@ final class ProofRuleStep {
         if (next == null) return;
         if (node.set.isPaired() && !next.isPaired()) next = next.paired();
         int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower && !ground ? ProofNode.SLOW : 0);
-        int bodies = game.lowSneak ? bodies(x.rep, z.rep, low) : TALL;
+        int bodies = game.lowSneak ? bodies(x, z, low) : TALL;
         ProofTiles.Partition partition = rules.tiles.of(low, after, ground);
         double[] spanX = span(0, x, next);
         double[] spanZ = span(1, z, next);
         List<ProofTiles.Tile> tiles = partition.touching(spanX[0], spanX[1], spanZ[0], spanZ[1]);
         for (ProofTiles.Tile t : tiles) {
+            if (game.lowSneak && beyond(x, z, t, low)) continue;
             ProofSet part = next;
             if (tiles.size() > 1) {
                 if (x.free()) part = part.cutPlace(0, t.x0 - SLACK, t.x1 + SLACK);
@@ -704,16 +707,29 @@ final class ProofRuleStep {
         }
     }
 
-    private int bodies(double x, double z, double low) {
-        if (crouching) return ceiling || crouched ? SHORT : TALL;
+    private int bodies(Part x, Part z, double low) {
+        if (crouching) return crouched ? SHORT : ceiling ? TALL | SHORT : TALL;
         if (!crouched) return TALL;
-        int out = TALL;
+        int out = x.free() && z.free() ? TALL : TALL | SHORT;
         for (double[] b : boxes) {
-            if (!over(b, x, z) || b[4] <= low + ProofRuleLines.SAME || b[1] >= low + HEIGHT + ProofRuleLines.SAME) continue;
+            if (!over(b, x.rep, z.rep) || b[4] <= low + ProofRuleLines.SAME || b[1] >= low + HEIGHT + ProofRuleLines.SAME) continue;
             if (b[1] < low + HEIGHT - ProofRuleLines.SAME) return SHORT;
             out = TALL | SHORT;
         }
         return out;
+    }
+
+    private boolean beyond(Part x, Part z, ProofTiles.Tile t, double low) {
+        double atX = beside(x, t.x0, t.x1);
+        double atZ = beside(z, t.z0, t.z1);
+        if (atX == x.rep && atZ == z.rep) return false;
+        for (double[] b : boxes) if (b[4] > low + ProofRuleLines.SAME && b[1] < low + LOW - ProofRuleLines.SAME && over(b, atX, atZ) && !over(b, x.rep, z.rep)) return true;
+        return false;
+    }
+
+    private static double beside(Part part, double low, double high) {
+        if (part.free() || part.rep >= low && part.rep <= high) return part.rep;
+        return part.rep < low ? part.stop + EITHER / 2 : part.stop - EITHER / 2;
     }
 
     private boolean ceiling(ProofSet moved, double vy) {
@@ -726,11 +742,11 @@ final class ProofRuleStep {
             high[axis] = Math.max(placeHigh[axis], high(moved, axis)) + wide;
         }
         double up = Math.max(Math.max(vy, STEP), rules.effects.leap);
-        return rules.tiles.ceiling(low[0], high[0], low[1], high[1], feet + Math.min(0.0D, vy) + LOW - SLACK, feet + HEIGHT + 2.0D * up + SLACK);
+        return rules.tiles.ceiling(low[0], high[0], low[1], high[1], feet + 2.0D * Math.min(0.0D, vy) - FALL + LOW, feet + HEIGHT + 2.0D * up + SLACK);
     }
 
     private double[] span(int axis, Part part, ProofSet next) {
-        if (!part.free()) return new double[] {part.rep, part.rep};
+        if (!part.free()) return game.lowSneak ? new double[] {part.stop - EITHER, part.stop + EITHER} : new double[] {part.rep, part.rep};
         double low = Math.max(lines[axis].low(part.cell), -next.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 0));
         double high = Math.min(lines[axis].high(part.cell), next.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 0));
         return high - low < INNER ? new double[] {part.rep, part.rep} : new double[] {low, high};

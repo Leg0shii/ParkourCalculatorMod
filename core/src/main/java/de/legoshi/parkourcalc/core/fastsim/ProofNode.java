@@ -29,7 +29,7 @@ final class ProofNode {
     }
 
     boolean carries(FastPlayer p) {
-        return (gait & ~gait(p)) == 0 && (gait & LOW) == (gait(p) & LOW);
+        return (gait & ExactWorldsModes.GAIT & ~gait(p)) == 0 && (ProofRuleStep.CROUCH_ALWAYS ? (gait & LOW) == (gait(p) & LOW) : (gait & LOW) <= (gait(p) & LOW));
     }
 
     boolean contact() {

@@ -50,6 +50,12 @@ public final class ExactWorldsPress {
         run.trail = trail;
         long before = System.nanoTime();
         run.say = System.out::println;
+        final long began = System.nanoTime();
+        if (Boolean.getBoolean("pkc.press.layers")) run.watch = (tick, entries) -> {
+            java.util.Map<Integer, Integer> modes = new java.util.TreeMap<Integer, Integer>();
+            for (ProofSearch.Entry e : entries) modes.merge(ExactWorldsModes.mode(e.node), 1, Integer::sum);
+            say("LAYER %d nodes %d modes %s seconds %.1f", tick, entries.size(), modes, (System.nanoTime() - began) / 1e9);
+        };
         ExactReport report = run.run((long) (seconds * 1e9));
         String verdict = report.refused >= problem.horizon ? "REFUSED" : report.stopped ? "STOPPED" : report.open == null ? "UNSUPPORTED" : "OPEN at " + report.open.ticks();
         say("%s horizon %d %s passes %d nodes %d worlds %d seconds %.2f", name, problem.horizon, verdict, report.passes, report.nodes, problem.worlds.size(), (System.nanoTime() - before) / 1e9);

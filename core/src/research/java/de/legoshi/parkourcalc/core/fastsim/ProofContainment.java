@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -256,6 +257,9 @@ public final class ProofContainment {
         ProofNode found = null;
         int seen = 0;
         for (ProofNode n : out) {
+            if (n.crouched() == p.lowBox && holds(rules, n, p) && random.nextInt(++seen) == 0) found = n;
+        }
+        for (ProofNode n : found != null ? Collections.<ProofNode>emptyList() : out) {
             if (holds(rules, n, p) && random.nextInt(++seen) == 0) found = n;
         }
         return found;
@@ -309,6 +313,11 @@ public final class ProofContainment {
             }
         }
         int listed = 0;
+        List<ProofNode> exact = step(rules, pointNode(rules, before, tick));
+        for (ProofNode n : exact) {
+            if (n.set.contains(after.posX, after.posZ, after.motionX, after.motionZ, 1e-3)) System.out.println("    exact y " + n.y + " vy " + n.vy + " ground " + n.ground + " gait " + n.gait + " of " + ProofNode.gait(after) + " in tile " + rules.inTile(n, after) + " miss " + miss(n, after) + " tile " + rules.tile(n).x0 + ".." + rules.tile(n).x1 + " " + rules.tile(n).z0 + ".." + rules.tile(n).z1
+                    + " at " + rules.linesX.inside(rules.cellX(after), after.posX, after.posX) + " " + rules.linesZ.inside(rules.cellZ(after), after.posZ, after.posZ));
+        }
         for (ProofNode n : out) {
             if (listed++ > 14) break;
             System.out.println("    out y " + n.y + " vy " + n.vy + " ground " + n.ground + " cell " + n.cellX + " " + n.cellZ + " x " + -n.set.support(-1, 0, 0) + ".." + n.set.support(1, 0, 0)
