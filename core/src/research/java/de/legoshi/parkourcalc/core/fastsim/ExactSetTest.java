@@ -49,12 +49,18 @@ public class ExactSetTest {
             for (int step = 0; step < length; step++) {
                 double radius = random.nextInt(8) == 0 ? 0.13 : 0.026;
                 double keep = random.nextInt(8) == 0 ? 0.6F * 0.91F : 0.91F;
-                set = set.push(radius).advance(Double.NaN, Double.NaN, keep, keep);
+                boolean leap = random.nextInt(6) == 0;
+                double weakest = 0.25 + 0.1 * random.nextDouble();
+                double strongest = weakest + 0.05 * random.nextDouble();
+                int count = 1 + random.nextInt(12);
+                int which = random.nextInt(count);
+                set = (leap ? set.push(new ExactSector(weakest, strongest, which, count)) : set.push(radius)).advance(Double.NaN, Double.NaN, keep, keep);
                 List<double[]> next = new ArrayList<>();
                 for (double[] s : cloud) {
-                    double turn = random.nextDouble() * 2 * Math.PI;
-                    double vx = s[2] + radius * Math.cos(turn);
-                    double vz = s[3] + radius * Math.sin(turn);
+                    double turn = leap ? (2 * which - 1 + 2 * random.nextDouble()) * Math.PI / count : random.nextDouble() * 2 * Math.PI;
+                    double size = leap ? weakest + (strongest - weakest) * random.nextDouble() : radius;
+                    double vx = s[2] + size * Math.cos(turn);
+                    double vz = s[3] + size * Math.sin(turn);
                     next.add(new double[]{s[0] + vx, s[1] + vz, vx * keep, vz * keep});
                 }
                 if (random.nextInt(4) == 0) {

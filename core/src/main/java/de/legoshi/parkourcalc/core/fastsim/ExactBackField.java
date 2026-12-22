@@ -12,6 +12,9 @@ final class ExactBackField implements ExactLookAhead {
     private static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
     private static final double[] LEADS = {0, 1, 1.5, 2, 3, 4, 5, 6, 8, 11};
     private static final int COUNT = LEADS.length;
+    private static final double[] RUNS = {1, 1.5, 2, 3, 4, 5, 6, 8, 11};
+    private static final int RUN = RUNS.length;
+    private static final double SNEAK = 0.4159;
     private static final double AIR = 0.02601;
     private static final double AIR_KEEP = 0.9101;
     private static final double HANG = 0.1500001;
@@ -32,6 +35,12 @@ final class ExactBackField implements ExactLookAhead {
     final int horizon;
     final double seconds;
     long options;
+    private final Way[][] ways;
+    private final Push[][] pushes = new Push[KINDS][];
+    private final Run[][] runs = new Run[KINDS][];
+    private final double[][] ends;
+    private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
+    private static final int CHAIN = Integer.getInteger("pkc.back.chain", 60);
     private final double fastest;
     private final List<FastWorld> worlds;
     final int[] soils;
@@ -40,11 +49,12 @@ final class ExactBackField implements ExactLookAhead {
     private final double[][] pushFlat = new double[KINDS][];
     private final double[][] pushSteep = new double[KINDS][];
     private final double[][] rects;
-    final double[][][][] needs;
+    final double[][][] needs;
     private final double[][] floors;
     private final double[][][] grips;
-    private final int apart = Integer.getInteger("pkc.back.apart", 4);
     private final Pull[][] pulls = new Pull[KINDS][];
+    private final double[] firsts = new double[KINDS];
+    private final double[] keeps = new double[KINDS];
 
     private static final class Pull {
         final int[] at = new int[COUNT];
@@ -82,26 +92,38 @@ final class ExactBackField implements ExactLookAhead {
         series(GRIP, 0.0, AIR_KEEP);
         for (int kind = 0; kind < KINDS; kind++) {
             pulls[kind] = new Pull[horizon + 1];
-            for (int n = 1; n <= horizon; n++) pulls[kind][n] = pull(kind, n);
+            pushes[kind] = new Push[2 * horizon + 2];
+            runs[kind] = new Run[horizon + 1];
+            for (int n = 1; n <= horizon; n++) {
+                pulls[kind][n] = pull(kind, n);
+                runs[kind][n] = new Run(kind, n, firsts[kind], keeps[kind]);
+                pushes[kind][2 * n] = push(kind, n, n);
+                pushes[kind][2 * n + 1] = push(kind, n, n - 1);
+            }
         }
         rects = new double[pads.length][];
-        needs = new double[pads.length][horizon + 1][][];
+        needs = new double[pads.length][horizon + 1][];
         floors = new double[pads.length][];
+        ends = new double[pads.length][SIDES];
         soils = new int[pads.length];
         grips = new double[pads.length][][];
         double past = map.past();
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
             rects[i] = rect(p);
+            for (int d = 0; d < SIDES; d++) ends[i][d] = Math.max(DX[d] * p.x0, DX[d] * p.x1) + Math.max(DZ[d] * p.z0, DZ[d] * p.z1);
             floors[i] = p.touch() ? rects[i].clone() : widened(rects[i], past);
             if (p.ladder) grips[i] = grips(p, past);
             if (!p.touch() && !p.goal) soils[i] = soil(p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past, p.foot, p.high);
         }
+        ways = ways();
         fill();
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 
     private void series(int kind, double first, double keep) {
+        firsts[kind] = first;
+        keeps[kind] = keep;
         double[] a = flat[kind] = new double[horizon + 1];
         double[] b = steep[kind] = new double[horizon + 1];
         double[] pa = pushFlat[kind] = new double[horizon + 1];
@@ -205,7 +227,7 @@ final class ExactBackField implements ExactLookAhead {
         return out;
     }
 
-    private void fill() {
+    private Way[][] ways() {
         Way[][] ways = new Way[pads.length][];
         long[] masks = new long[2];
         for (int i = 0; i < pads.length; i++) {
@@ -218,9 +240,12 @@ final class ExactBackField implements ExactLookAhead {
             }
             ways[i] = own.toArray(new Way[0]);
         }
-        double[] free = new double[SIDES * COUNT];
-        Arrays.fill(free, NONE);
-        double[][] nothing = {free};
+        return ways;
+    }
+
+    private void fill() {
+        double[] nothing = new double[SIDES * COUNT];
+        Arrays.fill(nothing, NONE);
         double[] made = new double[SIDES * COUNT];
         for (int k = 0; k <= horizon; k++) {
             for (int i = 0; i < pads.length; i++) {
@@ -243,16 +268,11 @@ final class ExactBackField implements ExactLookAhead {
                         int bit = Math.min(LAST_BIT, n);
                         boolean walk = (w.walk >>> bit & 1L) != 0;
                         if (!walk && (w.jump >>> bit & 1L) == 0) continue;
-                        double[][] thens = needs[w.to][k - n];
-                        if (thens == null) continue;
-                        double[][] seen = needs[i][k - 1] != null && n < k ? needs[w.to][k - n - 1] : null;
-                        if (thens == seen) continue;
-                        for (double[] then : thens) {
-                            if (seen != null && among(then, seen)) continue;
-                            for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
-                                options++;
-                                if (made(i, pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, grip, made)) join(i, k, made);
-                            }
+                        double[] then = needs[w.to][k - n];
+                        if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1]) continue;
+                        for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
+                            options++;
+                            if (made(i, pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, grip, made)) join(i, k, made);
                         }
                     }
                 }
@@ -260,62 +280,19 @@ final class ExactBackField implements ExactLookAhead {
         }
     }
 
-    private static boolean among(double[] one, double[][] all) {
-        for (double[] a : all) if (a == one) return true;
-        return false;
-    }
-
-    private static boolean covers(double[] weak, double[] strong) {
-        for (int r = 0; r < weak.length; r++) if (weak[r] > strong[r] + 1.0e-9) return false;
-        return true;
-    }
-
     private void join(int i, int k, double[] made) {
-        double[][] old = needs[i][k];
+        double[] old = needs[i][k];
         if (old == null) {
-            needs[i][k] = new double[][]{made.clone()};
+            needs[i][k] = made.clone();
             return;
         }
-        int kept = 0;
-        for (double[] a : old) if (covers(a, made)) return;
-        double[][] all = new double[old.length + 1][];
-        for (double[] a : old) if (!covers(made, a)) all[kept++] = a;
-        all[kept++] = made.clone();
-        while (kept > apart) {
-            int one = 0;
-            int two = 1;
-            double least = Double.POSITIVE_INFINITY;
-            for (int a = 0; a < kept; a++) {
-                for (int b = a + 1; b < kept; b++) {
-                    double loss = loss(all[a], all[b], least);
-                    if (loss >= least) continue;
-                    least = loss;
-                    one = a;
-                    two = b;
-                }
-            }
-            double[] both = all[one].clone();
-            for (int r = 0; r < both.length; r++) both[r] = Math.min(both[r], all[two][r]);
-            all[one] = both;
-            all[two] = all[--kept];
-            for (int a = kept - 1; a >= 0; a--) {
-                if (all[a] == both || !covers(both, all[a])) continue;
-                all[a] = all[--kept];
-            }
+        boolean own = old != needs[i][k - 1];
+        for (int r = 0; r < made.length; r++) {
+            if (made[r] >= old[r]) continue;
+            if (!own) needs[i][k] = old = old.clone();
+            own = true;
+            old[r] = made[r];
         }
-        needs[i][k] = Arrays.copyOf(all, kept);
-    }
-
-    private static double loss(double[] a, double[] b, double most) {
-        double up = 0.0;
-        double down = 0.0;
-        for (int r = 0; r < a.length; r++) {
-            double d = a[r] - b[r];
-            if (d > 0) up += d;
-            else down -= d;
-            if (Math.min(up, down) >= most) return most;
-        }
-        return Math.min(up, down);
     }
 
     private boolean made(int i, int kind, int n, int to, double[] then, double[] grip, double[] out) {
@@ -324,8 +301,8 @@ final class ExactBackField implements ExactLookAhead {
         Pull p = pulls[kind][n];
         ProofMap.Pad q = pads[to];
         double[] place = rects[to];
-        double[] less = q.plain() ? p.earlyLess : p.placeLess;
-        int m = q.plain() ? n - 1 : n;
+        int m = early(q, n);
+        double[] less = m < n ? p.earlyLess : p.placeLess;
         for (int d = 0; d < SIDES; d++) {
             double most = Math.max(DX[d] * from.x0, DX[d] * from.x1) + Math.max(DZ[d] * from.z0, DZ[d] * from.z1);
             int row = d * COUNT;
@@ -380,19 +357,89 @@ final class ExactBackField implements ExactLookAhead {
         }
     }
 
+    private static final class Run {
+        final double[] lead = new double[RUN];
+        final double[] crept = new double[RUN];
+        final double[] back = new double[RUN];
+        final double[] more = new double[RUN];
+        final double[] creptMore = new double[RUN];
+
+        Run(int kind, int n, double first, double keep) {
+            boolean ground = kind != FLY && kind != GRIP;
+            double sneak = SNEAK * first;
+            for (int g = 0; g < RUN; g++) {
+                double lead = RUNS[g];
+                double back = 0.0;
+                double more = 0.0;
+                for (int j = n; j > 1; j--) {
+                    lead = Math.max(0.0, lead * AIR_KEEP - 1.0);
+                    back = 1.0 + back * AIR_KEEP;
+                    more += AIR * Math.max(lead, back);
+                }
+                double free = Math.max(0.0, lead * keep - 1.0);
+                double held = ground ? lead * keep : free;
+                this.back[g] = 1.0 + back * keep;
+                this.lead[g] = free;
+                this.crept[g] = held;
+                this.more[g] = more + first * Math.max(free, this.back[g]);
+                this.creptMore[g] = ground ? more + sneak * Math.max(held, this.back[g]) : this.more[g];
+            }
+        }
+    }
+
     private static final class Most {
         final double[] rows = new double[SIDES * COUNT];
         final double[] speeds = new double[SIDES];
+        final double[] runs = new double[4 * RUN];
 
-        double at(int d, double lead) {
-            int row = d * COUNT;
-            double far = rows[row] + lead * speeds[d];
-            if (lead >= LEADS[COUNT - 1]) return Math.min(far, rows[row + COUNT - 1] + (lead - LEADS[COUNT - 1]) * speeds[d]);
-            int c = 0;
-            while (LEADS[c + 1] < lead) c++;
-            double share = (lead - LEADS[c]) / (LEADS[c + 1] - LEADS[c]);
-            return Math.min(far, rows[row + c] + share * (rows[row + c + 1] - rows[row + c]));
+        double run(int e, double lead) {
+            double rest = rows[((2 * e + 4) % SIDES) * COUNT];
+            if (lead <= 0.0) return rest;
+            int row = e * RUN;
+            if (lead <= RUNS[0]) return rest + lead / RUNS[0] * (runs[row] - rest);
+            int at = 0;
+            while (at < RUN - 2 && RUNS[at + 1] < lead) at++;
+            double share = (lead - RUNS[at]) / (RUNS[at + 1] - RUNS[at]);
+            if (share > 1.0) return runs[row + RUN - 1] + (lead - RUNS[RUN - 1]) * speeds[2 * e];
+            return runs[row + at] + share * (runs[row + at + 1] - runs[row + at]);
         }
+
+        double far(int d, double lead) {
+            int at = below(lead);
+            int row = d * COUNT;
+            double share = Math.min(1.0, (lead - LEADS[at]) / (LEADS[at + 1] - LEADS[at]));
+            double over = Math.max(0.0, lead - LEADS[COUNT - 1]);
+            return Math.min(rows[row] + lead * speeds[d], rows[row + at] + share * (rows[row + at + 1] - rows[row + at]) + over * speeds[d]);
+        }
+
+        double after(Run run, int e, int g) {
+            double back = far((2 * e + 4) % SIDES, run.back[g]);
+            return Math.max(Math.max(run(e, run.lead[g]), back) + run.more[g], Math.max(run(e, run.crept[g]), back) + run.creptMore[g]);
+        }
+
+        void sharpen(double[] fastest) {
+            for (int e = 0; e < 4; e++) speeds[2 * e] = Math.max(0.0, Math.min(speeds[2 * e], fastest[e]));
+            for (int d = 1; d < SIDES; d += 2) speeds[d] = Math.min(speeds[d], HALF_ROOT * (speeds[d - 1] + speeds[(d + 1) % SIDES]));
+        }
+
+        void close() {
+            for (int e = 0; e < 4; e++) {
+                double rest = rows[((2 * e + 4) % SIDES) * COUNT];
+                for (int g = 0; g < RUN; g++) runs[e * RUN + g] = Math.min(runs[e * RUN + g], rest + RUNS[g] * speeds[2 * e]);
+            }
+        }
+
+        Most() {
+            Arrays.fill(rows, NONE);
+        }
+
+        boolean covers(Most o) {
+            for (int r = 0; r < rows.length; r++) if (rows[r] < o.rows[r]) return false;
+            for (int d = 0; d < SIDES; d++) if (speeds[d] < o.speeds[d]) return false;
+            for (int g = 0; g < runs.length; g++) if (runs[g] < o.runs[g]) return false;
+            return true;
+        }
+
     }
 
     private static Most most(Look look) {
@@ -401,96 +448,202 @@ final class ExactBackField implements ExactLookAhead {
             for (int c = 0; c < COUNT; c++) out.rows[d * COUNT + c] = look.most(d, LEADS[c]);
             out.speeds[d] = (d & 1) == 0 ? look.speed[d >> 1] : HALF_ROOT * (look.speed[d >> 1] + look.speed[(d >> 1) + 1 & 3]);
         }
+        for (int e = 0; e < 4; e++) {
+            int back = (2 * e + 4) % SIDES;
+            for (int g = 0; g < RUN; g++) out.runs[e * RUN + g] = Math.max(look.place[back], look.set.support(DX[back], DZ[back], -RUNS[g]));
+        }
+        out.close();
         return out;
+    }
+
+    private static int early(ProofMap.Pad to, int n) {
+        return n > 1 && to.plain() ? n - 1 : n;
+    }
+
+    private static final class Push {
+        final int[] at = new int[COUNT];
+        final double[] share = new double[COUNT];
+        final double[] over = new double[COUNT];
+        final double[] lead = new double[COUNT];
+        final double[] more = new double[COUNT];
+        int earlyAt;
+        double earlyShare;
+        double earlyOver;
+        double early;
+        double earlyMore;
+    }
+
+    private Push push(int kind, int n, int m) {
+        Push out = new Push();
+        for (int c = 0; c < COUNT; c++) {
+            double lead = flat[kind][n] + LEADS[c] * steep[kind][n];
+            out.lead[c] = lead;
+            out.at[c] = below(lead);
+            out.share[c] = Math.min(1.0, (lead - LEADS[out.at[c]]) / (LEADS[out.at[c] + 1] - LEADS[out.at[c]]));
+            out.over[c] = Math.max(0.0, lead - LEADS[COUNT - 1]);
+            out.more[c] = pushFlat[kind][n] + LEADS[c] * pushSteep[kind][n];
+        }
+        out.early = m == 0 ? 0.0 : flat[kind][m];
+        out.earlyAt = below(out.early);
+        out.earlyShare = Math.min(1.0, (out.early - LEADS[out.earlyAt]) / (LEADS[out.earlyAt + 1] - LEADS[out.earlyAt]));
+        out.earlyOver = Math.max(0.0, out.early - LEADS[COUNT - 1]);
+        out.earlyMore = m == 0 ? 0.0 : pushFlat[kind][m];
+        return out;
+    }
+
+    private static int below(double lead) {
+        int at = 0;
+        while (at < COUNT - 2 && LEADS[at + 1] < lead) at++;
+        return at;
     }
 
     private Most after(Most from, int kind, int n, int to) {
-        Most out = new Most();
         ProofMap.Pad q = pads[to];
-        int m = q.plain() ? n - 1 : n;
+        Push p = pushes[kind][2 * n + n - early(q, n)];
+        double[] rows = from.rows;
         for (int d = 0; d < SIDES; d++) {
-            double early = m == 0 ? from.rows[d * COUNT] : from.at(d, flat[kind][m]) + pushFlat[kind][m];
-            if (early < rects[to][d] - ROOM) return null;
-            double speed = steep[kind][n] * from.speeds[d] + pushSteep[kind][n];
-            double place = Math.max(DX[d] * q.x0, DX[d] * q.x1) + Math.max(DZ[d] * q.z0, DZ[d] * q.z1) + (q.plain() ? map.past() : ROOM);
-            out.speeds[d] = speed;
+            int row = d * COUNT;
+            double speed = from.speeds[d];
+            double low = rows[row + p.earlyAt];
+            double early = Math.min(rows[row] + p.early * speed, low + p.earlyShare * (rows[row + p.earlyAt + 1] - low) + p.earlyOver * speed);
+            if (early + p.earlyMore < rects[to][d] - ROOM) return null;
+        }
+        Most out = new Most();
+        double past = q.touch() || q.goal ? ROOM : map.past();
+        double keep = n > 1 ? AIR_KEEP : keeps[kind];
+        double[] quick = RUNNING ? quick(from, kind, n, to, q.touch() || q.goal) : null;
+        for (int d = 0; d < SIDES; d++) {
+            int row = d * COUNT;
+            double own = from.speeds[d];
+            out.speeds[d] = steep[kind][n] * own + pushSteep[kind][n];
+        }
+        if (quick != null) {
+            out.sharpen(quick);
+        }
+        for (int d = 0; d < SIDES; d++) {
+            int row = d * COUNT;
+            double own = from.speeds[d];
+            double speed = out.speeds[d];
+            double place = ends[to][d] + (RUNNING ? Math.min(past, ROOM + speed / keep) : past);
             for (int c = 0; c < COUNT; c++) {
-                double g = LEADS[c];
-                out.rows[d * COUNT + c] = Math.min(place + g * speed, from.at(d, flat[kind][n] + g * steep[kind][n]) + pushFlat[kind][n] + g * pushSteep[kind][n]);
+                double low = rows[row + p.at[c]];
+                double far = Math.min(rows[row] + p.lead[c] * own, low + p.share[c] * (rows[row + p.at[c] + 1] - low) + p.over[c] * own);
+                out.rows[row + c] = Math.min(place + LEADS[c] * speed, far + p.more[c]);
             }
+        }
+        if (quick == null) return out;
+        for (int e = 0; e < 4; e++) for (int g = 0; g < RUN; g++) out.runs[e * RUN + g] = from.after(runs[kind][n], e, g);
+        out.close();
+        return out;
+    }
+
+    private double[] quick(Most from, int kind, int n, int to, boolean inside) {
+        double[] out = new double[4];
+        for (int e = 0; e < 4; e++) {
+            double edge = ends[to][2 * e] + ROOM;
+            double before = n > 1 ? steep[kind][n - 1] * from.speeds[2 * e] + pushSteep[kind][n - 1] : from.speeds[2 * e];
+            for (int g = 0; g < RUN; g++) before = Math.min(before, ((n > 1 ? from.after(runs[kind][n - 1], e, g) : from.runs[e * RUN + g]) + edge) / RUNS[g]);
+            out[e] = n > 1 ? AIR_KEEP * (Math.max(0.0, before) + AIR) : keeps[kind] * (Math.max(0.0, before) + firsts[kind]);
+            if (inside) for (int g = 0; g < RUN; g++) out[e] = Math.min(out[e], (from.after(runs[kind][n], e, g) + edge) / RUNS[g]);
         }
         return out;
     }
 
-    private static boolean meets(Most most, double[][] needs) {
-        for (double[] need : needs) {
-            boolean all = true;
-            for (int r = 0; r < need.length && all; r++) all = most.rows[r] >= need[r] - ROOM;
-            if (all) return true;
-        }
-        return false;
+    private static boolean meets(Most most, double[] need) {
+        for (int r = 0; r < need.length; r++) if (most.rows[r] < need[r] - ROOM) return false;
+        return true;
     }
 
     private static Most held(Most from, double[][] grips) {
         Most out = new Most();
         for (int d = 0; d < SIDES; d++) {
             double most = NONE;
-            for (double[] g : grips) most = Math.max(most, Math.max(DX[d] * g[0], DX[d] * g[1]) + Math.max(DZ[d] * g[2], DZ[d] * g[3]));
-            out.speeds[d] = Math.min(from.speeds[d], HANG * (Math.abs(DX[d]) + Math.abs(DZ[d])));
-            for (int c = 0; c < COUNT; c++) out.rows[d * COUNT + c] = Math.min(from.rows[d * COUNT + c], most + LEADS[c] * out.speeds[d]);
+            if (grips == null) most = -NONE;
+            else for (double[] g : grips) most = Math.max(most, Math.max(DX[d] * g[0], DX[d] * g[1]) + Math.max(DZ[d] * g[2], DZ[d] * g[3]));
+            most = Math.min(most, from.rows[d * COUNT]);
+            out.speeds[d] = Math.min(from.speeds[d] + AIR, HANG * (Math.abs(DX[d]) + Math.abs(DZ[d])));
+            for (int c = 0; c < COUNT; c++) out.rows[d * COUNT + c] = Math.min(from.rows[d * COUNT + c] + LEADS[c] * AIR, most + LEADS[c] * out.speeds[d]);
         }
+        for (int e = 0; e < 4; e++) for (int g = 0; g < RUN; g++) out.runs[e * RUN + g] = from.runs[e * RUN + g] + RUNS[g] * AIR;
+        out.close();
         return out;
     }
 
-    private int tries;
+    private final class Chain {
+        final List<Object[]> failed = new ArrayList<Object[]>();
+        final StringBuilder told;
+        int left;
 
-    String way(ProofNode node, int ticksLeft) {
-        Look look = new Look(node.set);
-        int soil = node.ground ? soil(-look.place[4], look.place[0], -look.place[6], look.place[2], node.low, node.high) : 0;
-        long[] masks = new long[2];
-        tries = 0;
-        String found = null;
+        Chain(int tries, StringBuilder told) {
+            left = tries;
+            this.told = told;
+        }
+
+        boolean ends(Most from, int i, int ticks) {
+            if (pads[i].goal || pads[i].pool) return true;
+            if (--left < 0) return true;
+            for (Object[] f : failed) if ((Integer) f[0] == i && (Integer) f[1] >= ticks && ((Most) f[2]).covers(from)) return false;
+            Most slide = pads[i].ladder ? held(from, null) : from;
+            Most climb = pads[i].ladder ? held(from, grips[i]) : null;
+            for (Way w : ways[i]) {
+                for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
+                    int bit = Math.min(LAST_BIT, n);
+                    boolean walk = (w.walk >>> bit & 1L) != 0;
+                    if (!walk && (w.jump >>> bit & 1L) == 0 || needs[w.to][ticks - n] == null) continue;
+                    Most then = pads[i].ladder ? after(walk ? slide : climb, GRIP, n, w.to) : after(from, 2 * soils[i] + (walk ? WALK : JUMP), n, w.to);
+                    if (then == null || !meets(then, needs[w.to][ticks - n])) continue;
+                    if (ends(then, w.to, ticks - n)) {
+                        if (told != null) told.insert(0, name(w.to, n, !walk));
+                        return true;
+                    }
+                }
+            }
+            failed.add(new Object[]{i, ticks, from});
+            return false;
+        }
+    }
+
+    private boolean linked(ProofNode node, Look look, int soil, boolean trips, int ticksLeft, Chain chain) {
         Most first = most(look);
-        boolean trips = map.trips(node, -look.place[4], look.place[0], -look.place[6], look.place[2]);
-        for (int i = 0; i < pads.length && found == null; i++) {
+        long[] masks = new long[2];
+        for (int i = 0; i < pads.length; i++) {
+            if (pads[i].toGoal > ticksLeft) break;
+            if ((pads[i].touch() || pads[i].goal) && ProofMap.holds(pads[i], node, -look.place[4], look.place[0], -look.place[6], look.place[2])) {
+                if (pads[i].goal || pads[i].pool || needs[i][ticksLeft] != null && meets(first, needs[i][ticksLeft]) && chain.ends(first, i, ticksLeft)) return true;
+            }
+            int most = ticksLeft - pads[i].toGoal;
+            if (most < 1) continue;
             map.ways(i, node, trips, masks);
-            for (int n = ticksLeft - pads[i].toGoal; n >= 1 && found == null; n--) {
+            if ((masks[0] | masks[1]) == 0) continue;
+            for (int n = most; n >= 1; n--) {
                 int bit = Math.min(LAST_BIT, n);
                 boolean jump = (masks[1] >>> bit & 1L) != 0;
                 if (!jump && (masks[0] >>> bit & 1L) == 0 || needs[i][ticksLeft - n] == null) continue;
                 Most then = after(first, node.ground ? 2 * soil + (jump ? JUMP : WALK) : FLY, n, i);
-                if (then == null || !meets(then, needs[i][ticksLeft - n])) continue;
-                String rest = rest(then, i, ticksLeft - n);
-                if (rest != null) found = name(i, n, jump) + rest;
+                if (then == null || !meets(then, needs[i][ticksLeft - n]) || !chain.ends(then, i, ticksLeft - n)) continue;
+                if (chain.told != null) chain.told.insert(0, name(i, n, jump));
+                return true;
             }
         }
-        return " tries " + tries + (found == null ? " none" : found);
+        return false;
     }
 
-    private String rest(Most from, int i, int left) {
-        if (pads[i].goal || pads[i].pool) return "";
-        if (++tries > 200000) return null;
-        long[] masks = new long[2];
-        for (int j = 0; j < pads.length; j++) {
-            if (left - pads[j].toGoal < 1) continue;
-            map.ways(pads[i], pads[j], masks);
-            for (int n = left - pads[j].toGoal; n >= 1; n--) {
-                int bit = Math.min(LAST_BIT, n);
-                boolean jump = (masks[1] >>> bit & 1L) != 0;
-                if (!jump && (masks[0] >>> bit & 1L) == 0 || needs[j][left - n] == null) continue;
-                boolean hold = pads[i].ladder && (masks[0] >>> bit & 1L) == 0;
-                Most then = after(hold ? held(from, grips[i]) : from, pads[i].ladder ? FLY : 2 * soils[i] + (jump ? JUMP : WALK), n, j);
-                if (then == null || !meets(then, needs[j][left - n])) continue;
-                String rest = rest(then, j, left - n);
-                if (rest != null) return name(j, n, jump) + rest;
-            }
-        }
-        return null;
+    String way(ProofNode node, int ticksLeft) {
+        Look look = new Look(node.set);
+        int soil = node.ground ? soil(-look.place[4], look.place[0], -look.place[6], look.place[2], node.low, node.high) : 0;
+        boolean trips = map.trips(node, -look.place[4], look.place[0], -look.place[6], look.place[2]);
+        Chain chain = new Chain(100000, new StringBuilder());
+        boolean found = linked(node, look, soil, trips, ticksLeft, chain);
+        return " tries " + (100000 - chain.left) + (found ? chain.told : " none");
     }
 
     private String name(int i, int n, boolean jump) {
         ProofMap.Pad p = pads[i];
         return String.format(java.util.Locale.ROOT, " %s%d>%s[%.2f..%.2f %.3f..%.3f %.2f..%.2f]", jump ? "j" : "w", n, p.goal ? "GOAL" : p.ladder ? "ladder" : p.pool ? "pool" : p.slime ? "slime" : "", p.x0, p.x1, p.low, p.high, p.z0, p.z1);
+    }
+
+    private boolean unlinked(ProofNode node, Look look, int soil, boolean trips, int ticksLeft) {
+        return !linked(node, look, soil, trips, ticksLeft, new Chain(CHAIN, null));
     }
 
     @Override
@@ -509,7 +662,7 @@ final class ExactBackField implements ExactLookAhead {
             if (p.toGoal > ticksLeft) break;
             if (ProofMap.holds(p, node, x0, x1, z0, z1)) {
                 if (p.goal || p.pool) return false;
-                if (p.ladder && needs[i][ticksLeft] != null && meets(look, needs[i][ticksLeft])) return false;
+                if (p.ladder && needs[i][ticksLeft] != null && meets(look, needs[i][ticksLeft])) return CHAIN > 0 && unlinked(node, look, soil, trips, ticksLeft);
             }
             int most = ticksLeft - p.toGoal;
             if (most < 1) continue;
@@ -519,22 +672,12 @@ final class ExactBackField implements ExactLookAhead {
                 int bit = Math.min(LAST_BIT, n);
                 boolean jump = (masks[1] >>> bit & 1L) != 0;
                 if (!jump && (masks[0] >>> bit & 1L) == 0) continue;
-                double[][] then = needs[i][ticksLeft - n];
+                double[] then = needs[i][ticksLeft - n];
                 if (then == null) continue;
-                if (any(look, node.ground ? 2 * soil + (jump ? JUMP : WALK) : FLY, n, i, then)) return false;
+                if (lands(look, node.ground ? 2 * soil + (jump ? JUMP : WALK) : FLY, n, i, then)) return CHAIN > 0 && unlinked(node, look, soil, trips, ticksLeft);
             }
         }
         return true;
-    }
-
-    private boolean any(Look look, int kind, int n, int to, double[][] thens) {
-        for (double[] then : thens) if (lands(look, kind, n, to, then)) return true;
-        return false;
-    }
-
-    private static boolean meets(Look look, double[][] needs) {
-        for (double[] need : needs) if (meets(look, need)) return true;
-        return false;
     }
 
     private static boolean meets(Look look, double[] need) {
@@ -546,7 +689,7 @@ final class ExactBackField implements ExactLookAhead {
 
     boolean lands(Look look, int kind, int n, int to, double[] then) {
         double[] place = rects[to];
-        int m = pads[to].plain() ? n - 1 : n;
+        int m = early(pads[to], n);
         double lead = m == 0 ? 0.0 : flat[kind][m];
         double push = m == 0 ? ROOM : pushFlat[kind][m] + ROOM;
         for (int d = 0; d < SIDES; d++) if (!look.reaches(d, lead, place[d] - push)) return false;

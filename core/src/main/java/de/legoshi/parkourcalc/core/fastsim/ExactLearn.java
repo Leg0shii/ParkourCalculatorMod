@@ -449,6 +449,7 @@ final class ExactLearn {
     private int jump;
     private long jumps;
     private long refined;
+    private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private long eases;
     private long skipped;
     private final List<double[]> picks = new ArrayList<double[]>();
@@ -516,11 +517,16 @@ final class ExactLearn {
     }
 
     boolean refused(int end) {
-        return end == DEAD && failed == 0 && !unsure;
+        return end == DEAD && failed == 0 && !unsure && !SEEKS;
     }
 
     private static int walked(int gait) {
         return gait & ~(flat ? ProofNode.BRANCHES | ProofNode.FLAGS : ProofNode.BRANCHES);
+    }
+
+    private static int shape(int gait) {
+        if (flat) return gait & ProofNode.LOW;
+        return gait & (ProofRuleStep.strolled(gait) ? ProofNode.SHAPE & ~ProofNode.SLOW : ProofNode.SHAPE);
     }
 
     private Spot spot(ProofNode n) {
@@ -532,7 +538,7 @@ final class ExactLearn {
         if (n.tick < layers.size()) {
             for (ProofSearch.Entry e : layers.get(n.tick)) {
                 ProofNode m = e.node;
-                if (!e.alive || m.ground != n.ground || (m.gait & (flat ? ProofNode.LOW : ProofNode.SHAPE) & ~gait) != 0 || (e.shape == null ? m.vy != n.vy || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT : !e.shape.holds(n.y, n.vy, HEIGHT))) continue;
+                if (!e.alive || m.ground != n.ground || (shape(m.gait) & ~gait) != 0 || (e.shape == null ? m.vy != n.vy || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT : !e.shape.holds(n.y, n.vy, HEIGHT))) continue;
                 ProofTiles.Tile o = rules.tile(m);
                 String at = o.x0 + " " + o.x1 + " " + o.z0 + " " + o.z1;
                 ProofNode same = tiles.get(at);
@@ -727,7 +733,7 @@ final class ExactLearn {
             if (rest == RESTS) {
                 solver.carry[i] = 0.0;
                 solver.between(ExactChainSolver.SPEED, t, axis, -SLOW, SLOW);
-            } else if (rest == OPEN && moving[split] == OPEN && b.slow(axis)) {
+            } else if (rest == OPEN && !SEEKS && moving[split] == OPEN && b.slow(axis)) {
                 down = -Math.max(0.0, Math.min(SLOW, most));
                 up = -Math.min(0.0, Math.max(-SLOW, least));
             }
@@ -1078,7 +1084,7 @@ final class ExactLearn {
         }
 
         private int how(double most) {
-            Bunch b = part[index / 2];
+            Bunch b = path[index / 2].all;
             int axis = 4 + 2 * (index % 2);
             return (int) Math.ceil((Math.min(most, Math.max(-b.box[axis], b.box[axis + 1])) + b.step.push) / PULLS);
         }

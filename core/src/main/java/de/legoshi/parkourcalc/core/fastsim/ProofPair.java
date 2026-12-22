@@ -150,6 +150,16 @@ final class ProofPair {
         return out;
     }
 
+    double[] push(double[] g, ExactSector sector) {
+        double[] out = new double[size];
+        for (int i = 0, at = 0; i < picked; i++) {
+            for (int a = 0; a < angles; a++) {
+                for (int j = 0; j < picked; j++, at++) out[at] = g[at] + sector.support(cos[a] * leads[i], sin[a] * leads[j]) + 1.0e-14;
+            }
+        }
+        return out;
+    }
+
     double[] fixSpeed(double[] g, int axis, double low, double high, double value, double pad) {
         double[] out = new double[size];
         double[] best = new double[Math.max(line, picked)];

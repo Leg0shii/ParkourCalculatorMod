@@ -17,6 +17,7 @@ final class ExactRun {
         final double tile;
         final ExactSetShape shape;
         double once;
+        boolean parted;
 
         Pass(boolean box, boolean paired, int sets, double near, double coarse, double tile) {
             this(box, paired, sets, near, coarse, tile, ExactSetShape.USUAL);
@@ -61,13 +62,15 @@ final class ExactRun {
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
+    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "0.5"));
+    private static final int SECTORS = Integer.getInteger("pkc.proof.sectors", 8);
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
-    static final boolean FIELD = Boolean.getBoolean("pkc.proof.field");
+    static final boolean FIELD = !"false".equals(System.getProperty("pkc.proof.field"));
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     ExactRun(ExactCase problem) {
@@ -90,7 +93,10 @@ final class ExactRun {
         for (int i = 0; i < sets.length; i++) {
             boolean box = sets[i].startsWith("b");
             boolean paired = sets[i].startsWith("p");
-            out.add(new Pass(box, paired, Integer.parseInt(box || paired ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i), shape(shapes[Math.min(i, shapes.length - 1)])));
+            boolean parted = sets[i].startsWith("s");
+            Pass pass = new Pass(box, paired, Integer.parseInt(box || paired || parted ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i), shape(shapes[Math.min(i, shapes.length - 1)]));
+            pass.parted = parted || pass.sets > 1;
+            out.add(pass);
         }
         for (int i = 0; i < out.size(); i++) out.get(i).once = number(onces, i);
         return out;
@@ -116,7 +122,7 @@ final class ExactRun {
         report.unseen = problem.unseen();
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
-        if (FIELD && problem.map != null) {
+        if (FIELD && problem.map != null && !problem.map.webbed()) {
             ExactBackField field = new ExactBackField(problem);
             ahead.add(field);
             report.seconds += field.seconds;
@@ -137,7 +143,8 @@ final class ExactRun {
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
             search.stop = stopped;
-            search.branches = pass.sets > 1;
+            search.branches = pass.parted;
+            search.sectors = pass.parted ? SECTORS : 0;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;
@@ -154,8 +161,8 @@ final class ExactRun {
             report.stopped = r.stopped;
             report.unsupported |= search.unsupported;
             report.leftRegion |= search.leftRegion;
-            tell("PASS %s%d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d layers %s", pass.box ? "box " : pass.paired ? "paired " : "sets ", pass.sets, r.goalTick, r.stopped,
-                    r.nodes, r.made, r.joins, r.pruned, r.ahead, r.seconds, tiles.partitions(), r.perLayer);
+            tell("PASS %s%d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d wide %.2f near %.3f kept %d layers %s", pass.box ? "box " : pass.paired ? "paired " : "sets ", pass.sets, r.goalTick, r.stopped,
+                    r.nodes, r.made, r.joins, r.pruned, r.ahead, r.seconds, tiles.partitions(), pass.coarse, pass.near, trail == null ? 0 : trail.size(), r.perLayer);
             if (r.stopped) break;
             report.open = r.goal == null ? null : ExactChain.of(r.goal);
             if (r.goal == null && !search.unsupported) {
@@ -198,7 +205,7 @@ final class ExactRun {
                 decided(report, r, deadline - System.nanoTime());
                 break;
             }
-            boolean late = pass.sets > 1;
+            boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
             if (late && same != pass) again = AGAIN;
             before = trail.size();
@@ -209,10 +216,10 @@ final class ExactRun {
                 r.layers.clear();
                 continue;
             }
-            boolean soon = !late && i + 1 < passes.size() && passes.get(i + 1).sets > 1 && trail.size() <= SOON_MOST;
+            boolean soon = !late && i + 1 < passes.size() && passes.get(i + 1).parted && trail.size() <= SOON_MOST;
             if (EARLY && decide != null && (soon || late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
-                if (decided(report, r, soon ? left / 5 : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
+                if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
             }
             r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
