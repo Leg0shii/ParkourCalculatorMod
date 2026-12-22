@@ -20,9 +20,9 @@ final class PlanPool {
     private static final double STEPS = 10.0;
     private static final double EDGE = 0.499;
     private static final long MIXING = 0x9E3779B97F4A7C15L;
-    private static final double RAISED = 0.6000000238418579;
-    private static final double INSET = 0.4000000059604645 + 0.001;
-    private static final double REACH = WindowScene.HALF_WIDTH - 0.001;
+    static final double RAISED = 0.6000000238418579;
+    static final double INSET = 0.4000000059604645 + 0.001;
+    static final double REACH = WindowScene.HALF_WIDTH - 0.001;
 
     final int west;
     final int east;

@@ -56,6 +56,7 @@ final class WholeBench {
         config.onlyWithLadder = false;
         config.lands = !Boolean.getBoolean("pkc.whole.count");
         config.mostTouches = Integer.getInteger("pkc.whole.touches", 3);
+        config.leastTouches = Integer.getInteger("pkc.whole.fewest", 1);
         FastWorld world = p.timeline != null ? p.timeline[0] : p.world;
         PlanWhole.Result found = new PlanWhole(world, p.timeline, start(p), p.goal, config).run();
         for (String note : found.notes) {

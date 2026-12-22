@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,8 @@ import java.util.function.Predicate;
 
 final class PlanWholeMap {
 
+    private static final int MOST_TICKS = 1000;
+
     final PlanMap map;
     final PlanForward forward;
     PlanWholeTrunks trunks;
@@ -22,6 +25,9 @@ final class PlanWholeMap {
     Function<PlanDraft, PlanCandidate> whole;
     BiFunction<PlanDraft, PlanMap, PlanCandidate> held;
     private final BooleanSupplier stopped;
+    private final Map<Long, Boolean> goesOn = new HashMap<Long, Boolean>();
+    private PlanClimbs.Ends straight;
+    private int horizon;
     private final Map<PlanCells[][], PlanCells[][]> joined = new WeakHashMap<PlanCells[][], PlanCells[][]>();
 
     PlanWholeMap(PlanMap map, PlanForward forward, BooleanSupplier stopped) {
@@ -38,25 +44,68 @@ final class PlanWholeMap {
 
     PlanMap along(int ladder, double height) {
         PlanLadder wall = map.ladders[ladder];
-        double[] along = wall.tangent();
+        double[] along = wall.wet() ? wall.wholeAt(height) : wall.tangent();
         double middle = 0.5 * (along[0] + along[1]);
         FastPlayer p = map.origin.copy();
         new Movement189(null).setPosition(p, wall.normalX != 0 ? wall.wall : middle, height, wall.normalZ != 0 ? wall.wall : middle);
         p.motionX = 0.0;
-        p.motionY = PlanReach.CLIMB;
+        p.motionY = wall.wet() ? PlanPool.KICK : PlanReach.CLIMB;
         p.motionZ = 0.0;
         p.onGround = false;
-        p.medium = Movement189.MEDIUM_LADDER;
+        p.medium = wall.wet() ? Movement189.MEDIUM_WATER : Movement189.MEDIUM_LADDER;
         p.jumpTicks = 0;
         p.collidedHorizontally = true;
         PlanMap out = map.holding(p, ladder);
         out.anywhere = map.strip(ladder, height);
+        if (wall.wet()) {
+            System.arraycopy(map.faces[ladder], 0, out.anywhere.bits, 0, map.size());
+        }
         return out;
+    }
+
+    void upTo(int ticks) {
+        if (ticks > horizon) {
+            horizon = ticks;
+            straight = null;
+            goesOn.clear();
+        }
+    }
+
+    boolean goesOn(int ladder, int height, int ticks, int touches) {
+        long key = ((long) height * MOST_TICKS + ticks) * map.ladders.length * MOST_TICKS + ladder * (long) MOST_TICKS + touches;
+        Boolean known = goesOn.get(key);
+        if (known == null) {
+            known = false;
+            for (int i = ladder; i < map.ladders.length && !known; i++) {
+                known = (i == ladder || map.ladders[i].sameFace(map.ladders[ladder])) && leads(i, height, ticks, touches);
+            }
+            goesOn.put(key, known);
+        }
+        return known;
+    }
+
+    private boolean leads(int ladder, int height, int ticks, int touches) {
+        if (touches == 0) {
+            straight = straight == null ? forward.climbs.fresh(null, forward.remainingWithoutLadders(horizon), horizon) : straight;
+            long[] arrivals = forward.climbs.arrivals(straight, ladder, height);
+            return arrivals != null && PlanTicks.has(arrivals, ticks);
+        }
+        return forward.climbs.leads(ladder, height, ticks, (next, after) -> map.ladders[next.ladder].wet() && goesOn(face(next.ladder), next.height, after, touches - 1));
+    }
+
+    int face(int ladder) {
+        PlanLadder wall = map.ladders[ladder];
+        for (int i = 0; wall.wet() && i < ladder; i++) {
+            if (wall.sameFace(map.ladders[i])) {
+                return i;
+            }
+        }
+        return ladder;
     }
 
     boolean refuses(PlanMap from, PlanReach.Climb grab) {
         PlanLadder to = from.ladders[grab.ladder];
-        return to.wet() || from.held != null && !from.ladders[from.held.ladder].wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(to));
+        return from.held != null && to.wet() != from.ladders[from.held.ladder].wet() || from.held != null && !to.wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(to));
     }
 
     PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, Set<List<Object>> known, int mostPlans, long mostWork) {
