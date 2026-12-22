@@ -113,7 +113,8 @@ final class PlanCorners {
             boolean open = begun && solver.relax(POSSIBLE) < POSSIBLE;
             answers.put(path, !open && (!begun || solver.proven));
             double[] headings = open ? solver.all() : null;
-            boolean landed = open && (solver.land(LANDINGS) || ground.land(plan, headings));
+            boolean walked = open && (solver.landAtOnce(LANDINGS) || ground.walk(plan, headings, solver.pathX, solver.pathZ));
+            boolean landed = walked || open && !plan.closed && (solver.land(LANDINGS) || ground.land(plan, headings));
             nanos.addAndGet(System.nanoTime() - began);
             works.addAndGet(work() - workBefore);
             tell(open, landed);
