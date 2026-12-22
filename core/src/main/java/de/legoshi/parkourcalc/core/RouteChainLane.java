@@ -10,9 +10,11 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 final class RouteChainLane {
 
@@ -22,6 +24,8 @@ final class RouteChainLane {
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
+    private static final long LEND_MILLIS = 100L;
+    private static final boolean LENDS = !"false".equals(System.getProperty("pkc.route.chainLends"));
     private static final double RUN = 0.36;
     private static final double CLEARLY_LONG = 45.0;
 
@@ -32,12 +36,15 @@ final class RouteChainLane {
     private final WaveRoute build;
     private final int threads;
     private final IntSupplier known;
+    private final Supplier<List<InputRow>> best;
     private final BooleanSupplier wanted;
     private final Consumer<List<InputRow>> onRoute;
     private final StringBuffer gains = new StringBuffer();
+    private volatile int shortest = Integer.MAX_VALUE;
+    private volatile int lent;
 
     RouteChainLane(FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, int workers,
-                   IntSupplier known, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
+                   IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
         this.base = base;
         this.timeline = timeline;
         this.start = start;
@@ -45,6 +52,7 @@ final class RouteChainLane {
         this.build = build;
         this.threads = Math.max(1, Math.min(THREADS, workers / 2));
         this.known = known;
+        this.best = best;
         this.wanted = wanted;
         this.onRoute = onRoute;
     }
@@ -78,13 +86,44 @@ final class RouteChainLane {
             boolean lands = rows != null && build.lands(rows);
             gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
             if (lands) {
+                shortest = Math.min(shortest, keys.length);
                 onRoute.accept(rows);
             }
         };
         chain[0] = new RouteChain(base, timeline, start, goal, c);
-        RouteChain.Result r = chain[0].run();
-        return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings,%s %.1fM work, %.1fs]", r.left, r.windows, gains, r.work / 1e6,
+        AtomicBoolean over = new AtomicBoolean();
+        Thread lender = new Thread(() -> lend(chain[0], over), "pkc-route-chain-lend");
+        lender.setDaemon(true);
+        if (LENDS) {
+            lender.start();
+        }
+        RouteChain.Result r;
+        try {
+            r = chain[0].run();
+        } finally {
+            over.set(true);
+        }
+        return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs]", r.left, r.windows, lent, gains, r.work / 1e6,
                 (System.nanoTime() - t0) / 1e9);
+    }
+
+    private void lend(RouteChain chain, AtomicBoolean over) {
+        try {
+            while (!over.get() && wanted.getAsBoolean()) {
+                List<InputRow> rows = best.get();
+                if (rows != null && rows.size() < shortest) {
+                    shortest = rows.size();
+                    int[] keys = new int[rows.size()];
+                    float[] yaws = new float[rows.size()];
+                    build.played(rows, keys, yaws);
+                    chain.shorten(keys, yaws);
+                    lent++;
+                }
+                Thread.sleep(LEND_MILLIS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private boolean enough() {

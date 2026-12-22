@@ -1875,9 +1875,15 @@ public final class RouteSearchController {
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
         WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(),
+        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(), this::laneBest,
                 () -> tailsWanted(run), rows -> tailRoute(run, rows, "chain")).run());
         return null;
+    }
+
+    private List<InputRow> laneBest() {
+        synchronized (laneLock) {
+            return feed.ticks() == 0 ? null : laneBest;
+        }
     }
 
     private void awaitChain() throws InterruptedException {

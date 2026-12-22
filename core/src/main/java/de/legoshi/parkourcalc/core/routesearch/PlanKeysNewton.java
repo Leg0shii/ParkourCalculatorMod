@@ -119,7 +119,7 @@ final class PlanKeysNewton {
         factor = new double[n];
         base = new double[n];
         gains = new double[n];
-        crowds = new double[n + PlanCalm.CROWD_TICKS];
+        crowds = new double[turned + PlanCalm.CROWD_TICKS];
         move = new double[n];
     }
 
@@ -322,7 +322,7 @@ final class PlanKeysNewton {
     }
 
     private void crowd(double[] d, double[] r, double[] w) {
-        int size = n;
+        int size = turned;
         int wide = PlanCalm.CROWD_TICKS;
         double sum = 0.0;
         double price = 0.0;

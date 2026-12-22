@@ -942,7 +942,7 @@ final class PlanCalmModel {
             if (at == null) {
                 continue;
             }
-            if (kind[k] == MOVE && held != null) {
+            if (kind[k] == MOVE && held != null && end(k) < n) {
                 limit[k] += Math.abs(motion(at, axis[k])) >= inertia != held[axis[k]][end(k)] ? step : 0.0;
             }
             if (kind[k] != PLACE) {
