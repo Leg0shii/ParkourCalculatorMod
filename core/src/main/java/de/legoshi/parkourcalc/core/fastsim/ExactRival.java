@@ -231,7 +231,7 @@ final class ExactRival {
         }
         ProofHeights heights = new ProofHeights(rules.worldAt(n.tick), n.set, e.low, e.high, n.vy, n.vy, n.ground, rules.effects);
         ProofTiles.Tile tile = rules.tile(n);
-        for (double[] part : heights.parts(e.low, e.high, n.vy, heights.liquid() ? ExactHeights.pulls(rules.water, rules.worldAt(n.tick), n.set, tile) : null)) {
+        for (double[] part : heights.parts(e.low, e.high, n.vy, heights.liquid() ? ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, rules.water, rules.worldAt(n.tick), n.set, tile) : null)) {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             rules.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.gait, set, n.tile), sink(from, next, part[0], part[1], part[2], heights));
         }

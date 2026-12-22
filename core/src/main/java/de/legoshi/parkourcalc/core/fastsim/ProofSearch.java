@@ -387,7 +387,7 @@ final class ProofSearch {
             ProofTiles.Tile tile = own.tile(n);
             own.wanted = null;
             Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
-            for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile))) {
+            for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
                 if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
                 made.doubled++;
                 own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, heights, moved, made));
@@ -402,7 +402,7 @@ final class ProofSearch {
         }
         ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy, n.vy, n.ground, own.effects);
         ProofTiles.Tile tile = own.tile(n);
-        for (double[] part : heights.parts(from.low, from.high, n.vy, heights.liquid() ? ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile) : null)) {
+        for (double[] part : heights.parts(from.low, from.high, n.vy, heights.liquid() ? ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile) : null)) {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             made.doubled++;
             own.wanted = wanted(n.tick + 1, part[0] - part[2], part[1] - part[2]);
@@ -639,7 +639,7 @@ final class ProofSearch {
             if (own.modes == null) {
                 expand(now.get(index), own, made);
             } else {
-                for (int mode : own.modes.from(now.get(index).node)) {
+                for (int mode : own.modesOf(now.get(index).node)) {
                     own.mode = mode;
                     expand(now.get(index), own, made);
                 }
