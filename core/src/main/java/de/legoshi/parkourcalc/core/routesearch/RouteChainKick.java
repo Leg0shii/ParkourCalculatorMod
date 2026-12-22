@@ -11,10 +11,14 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 
@@ -51,6 +55,8 @@ final class RouteChainKick {
     private static final int DOTS = 16;
     private static final int WIDE = 2;
     private static final int ALIKE = 4;
+    private static final int MOST_ENDS = 24;
+    private static final int LONGER = 24;
     private static final int FEW = 8;
     private static final int STAGES = 4;
     private static final int BOTH = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
@@ -66,9 +72,12 @@ final class RouteChainKick {
     private final int cap;
     private final List<double[]> pools = new ArrayList<double[]>();
     private final List<Spot> kicks = new ArrayList<Spot>();
+    private final List<double[]> posts = new ArrayList<double[]>();
     private final Map<List<Object>, float[]> tables = new HashMap<List<Object>, float[]>();
     private final List<Way> ways = new ArrayList<Way>();
     private final Map<Integer, Spot[]> bands = new HashMap<Integer, Spot[]>();
+    private Spot[][] spots = new Spot[0][];
+    private int lowest;
     private final List<double[]> ladders = new ArrayList<double[]>();
     private final Movement189 movement;
     private final double[] aimed = new double[2];
@@ -114,7 +123,7 @@ final class RouteChainKick {
         int high = (int) Math.floor(Math.min(world.maxY(), Math.max(from.posY, region.max.y) + MARGIN));
         int north = (int) Math.floor(Math.max(world.minZ(), Math.min(from.posZ, region.min.z) - MARGIN));
         int south = (int) Math.floor(Math.min(world.maxZ(), Math.max(from.posZ, region.max.z) + MARGIN));
-        Map<Long, TreeSet<Double>> spots = new HashMap<Long, TreeSet<Double>>();
+        Map<Long, TreeSet<Double>> touched = new HashMap<Long, TreeSet<Double>>();
         for (int x = west; x <= east; x++) {
             for (int z = north; z <= south; z++) {
                 for (int y = low; y <= high; y++) {
@@ -122,7 +131,7 @@ final class RouteChainKick {
                     if (kind.has(BlockKind.WATER)) {
                         pool(x, y, z);
                         if (open(world, x, y, z)) {
-                            kicks(world, x, y, z, spots);
+                            kicks(world, x, y, z, touched);
                         }
                     }
                     if (kind.has(BlockKind.LADDER) && !world.at(x, y - 1, z).has(BlockKind.LADDER)) {
@@ -139,7 +148,7 @@ final class RouteChainKick {
             boolean near = pools.stream().anyMatch(pool -> off(ladder, Math.max(pool[0], Math.min(pool[1], ladder[0])), Math.max(pool[4], Math.min(pool[5], ladder[4]))) < FARTHEST);
             ways.add(near ? new Way(world, ladder) : null);
         }
-        for (Map.Entry<Long, TreeSet<Double>> e : spots.entrySet()) {
+        for (Map.Entry<Long, TreeSet<Double>> e : touched.entrySet()) {
             double wall = (e.getKey() >> 16) / 1000.0;
             boolean alongX = (e.getKey() >> 15 & 1L) == 0L;
             boolean over = (e.getKey() >> 13 & 1L) == 0L;
@@ -155,6 +164,21 @@ final class RouteChainKick {
                 last = at;
             }
             kick(alongX, over, wall, height, first, last);
+        }
+        Map<List<Double>, double[]> same = new LinkedHashMap<List<Double>, double[]>();
+        for (Spot kick : kicks) {
+            double[] at = kick.rect;
+            double[] post = same.computeIfAbsent(Arrays.asList(at[0], at[1], at[4], at[5]), k -> new double[]{at[0], at[1], at[2], NEVER, at[4], at[5]});
+            post[2] = Math.min(post[2], at[2]);
+            post[3] = Math.min(post[3], kick.after(at[2], -KICK));
+        }
+        posts.addAll(same.values());
+        if (!bands.isEmpty()) {
+            lowest = Collections.min(bands.keySet());
+            spots = new Spot[Collections.max(bands.keySet()) - lowest + 1][];
+            for (int i = 0; i < spots.length; i++) {
+                spots[i] = bands.getOrDefault(lowest + i, NONE);
+            }
         }
     }
 
@@ -249,7 +273,7 @@ final class RouteChainKick {
         return out;
     }
 
-    private void kicks(FastWorld world, int x, int y, int z, Map<Long, TreeSet<Double>> spots) {
+    private void kicks(FastWorld world, int x, int y, int z, Map<Long, TreeSet<Double>> touched) {
         FastPlayer p = new FastPlayer();
         movement.world(world);
         for (double dy = GRID / 2 - HEAD_IN; dy < 1.0 - FEET_IN; dy += 2 * GRID) {
@@ -280,7 +304,7 @@ final class RouteChainKick {
                             double wall = alongX ? p.posX : p.posZ;
                             double own = alongX ? z : x;
                             double at = over ? own + (alongX ? dz : dx) : slip < 0 ? own - SIDE_IN : own + 1.0 + SIDE_IN;
-                            spots.computeIfAbsent((Math.round(wall * 1000.0) * 4L + side) << 14 | (over ? 0L : 1L << 13) | band(y + dy), k -> new TreeSet<Double>()).add(at);
+                            touched.computeIfAbsent((Math.round(wall * 1000.0) * 4L + side) << 14 | (over ? 0L : 1L << 13) | band(y + dy), k -> new TreeSet<Double>()).add(at);
                         }
                     }
                 }
@@ -445,7 +469,9 @@ final class RouteChainKick {
                 for (int b = Math.max(0, k - 1); b <= Math.min(SIZE - 1, k + 1); b++) {
                     double there = far[a * SIZE + b];
                     if (there < best) {
-                        best = Math.min(best, there + Math.hypot(west + (double) a / DOTS - x, north + (double) b / DOTS - z));
+                        double dx = west + (double) a / DOTS - x;
+                        double dz = north + (double) b / DOTS - z;
+                        best = Math.min(best, there + Math.sqrt(dx * dx + dz * dz));
                     }
                 }
             }
@@ -509,7 +535,8 @@ final class RouteChainKick {
             }
             boolean bathes = !node.held && wet(x, y, z, reach);
             if (bathes && swims) {
-                for (Spot kick : bands.getOrDefault(band(y), NONE)) {
+                int band = band(y) - lowest;
+                for (Spot kick : band < 0 || band >= spots.length ? NONE : spots[band]) {
                     double miss = off(kick.rect, x, z);
                     boolean over = kick.lift > -NEVER;
                     if (miss <= reach && (over ? y + (vy + SWIM_UP) * MovementRules.WATER_FALL_DRAG - MovementRules.WATER_GRAVITY >= kick.lift : n > 0)) {
@@ -610,6 +637,9 @@ final class RouteChainKick {
             if (down >= 0.0) {
                 continue;
             }
+            if (before < lowest * BAND - JUMP_HIGH) {
+                return NEVER;
+            }
             double best = NEVER;
             double wide = reach + MovementRules.HALF_WIDTH;
             FastWorld world = worlds[0];
@@ -646,14 +676,14 @@ final class RouteChainKick {
 
     private double onward(double x, double y, double z, double spare) {
         double best = NEVER;
-        for (Spot kick : kicks) {
-            if (kick.rect[2] > y + JUMP_HIGH) {
+        for (double[] kick : posts) {
+            if (kick[2] > y + JUMP_HIGH) {
                 continue;
             }
-            double ticks = Math.max(TAKEOFF, Math.max(0.0, off(kick.rect, x, z) - spare) / RUN) + kick.after(kick.rect[2], -KICK);
+            double ticks = Math.max(TAKEOFF, Math.max(0.0, off(kick, x, z) - spare) / RUN) + kick[3];
             if (ticks < best) {
                 best = ticks;
-                aim(kick.rect, x, z);
+                aim(kick, x, z);
             }
         }
         return best;
@@ -685,7 +715,8 @@ final class RouteChainKick {
         first.player.copyFrom(from);
         layer.add(first);
         Node child = new Node();
-        for (int tick = 0; tick < most && !layer.isEmpty() && !stopped.getAsBoolean(); tick++) {
+        int until = most;
+        for (int tick = 0; tick < until && !layer.isEmpty() && !stopped.getAsBoolean(); tick++) {
             movement.world(worlds[Math.min(tick, worlds.length - 1)]);
             Map<Long, Node> next = new HashMap<Long, Node>();
             List<Node> ends = new ArrayList<Node>();
@@ -717,12 +748,19 @@ final class RouteChainKick {
                 }
             }
             if (!ends.isEmpty()) {
+                Set<List<Long>> told = new HashSet<List<Long>>();
                 for (Node end : ends) {
-                    offer(end, tick + 1, landed);
+                    FastPlayer p = end.player;
+                    if (told.size() < MOST_ENDS && told.add(Arrays.asList(Math.round(p.posX * 4.0), Math.round(p.posZ * 4.0), Math.round(p.motionX * 10.0), Math.round(p.motionZ * 10.0)))) {
+                        offer(end, tick + 1, landed);
+                    }
                 }
                 return tick + 1;
             }
             layer = keep(next);
+            if (tick == 0) {
+                until = (int) Math.min(most, Math.ceil(layer.stream().mapToDouble(node -> node.left).min().orElse(0.0)) + LONGER);
+            }
             if (trace != null) {
                 int[] of = new int[STAGES];
                 double least = NEVER;
