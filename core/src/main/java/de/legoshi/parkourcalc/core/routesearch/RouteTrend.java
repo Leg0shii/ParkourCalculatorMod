@@ -35,6 +35,12 @@ public final class RouteTrend {
     private static final double EPS = 0.5;
     private static final double LOOK_SCALE = 100.0;
     private static final double STEEP = 40.0;
+    private static final double AGAINST = 20.0;
+    private static final boolean POINT = Boolean.parseBoolean(System.getProperty("pkc.route.trendPoint", "true"));
+    private static final double OFF = Double.parseDouble(System.getProperty("pkc.route.trendOff", "2"));
+    private static final double TASTE = Double.parseDouble(System.getProperty("pkc.route.trendTaste", "30"));
+    private static final double TRAVEL = Double.parseDouble(System.getProperty("pkc.route.trendTravel", "0.7"));
+    private static final double REVERSE = Double.parseDouble(System.getProperty("pkc.route.trendReverse", "2.5"));
     private static final double CAP = 1.0e7;
     private static final double NEAR = 0.4;
     private static final double LINE_SHRINK = 0.4;
@@ -46,6 +52,8 @@ public final class RouteTrend {
     private static final int MOST = Integer.getInteger("pkc.route.trendWays", 18);
     private static final double SETTLED = 1.0e-7;
     private static final int LAND_TURNS = 10;
+    private static final int MERGES = Integer.getInteger("pkc.route.trendMerges", 3);
+    private static final double MERGE_WORTH = 6.0;
     private static final double GAIN = 1.0e-4;
     private static final double HEAT = Double.parseDouble(System.getProperty("pkc.route.trendHeat", "0.5"));
     private static final int IDLE = Integer.getInteger("pkc.route.trendIdle", 40);
@@ -259,6 +267,7 @@ public final class RouteTrend {
         PlanCalmModel.Path next;
         Result now;
         double[][] place;
+        int[] way;
         int idle;
         double dared = NONE;
 
@@ -280,6 +289,7 @@ public final class RouteTrend {
                 own.set[t] = PlanCalmModel.setOf(own.keys[t]);
             }
             given = own;
+            way = new int[n];
             path = model.new Path();
             next = model.new Path();
         }
@@ -304,6 +314,7 @@ public final class RouteTrend {
                 rekey(random);
             }
             tried.incrementAndGet();
+            way = new int[n];
             Weights[] chain = CHAINS[seed < CHAINS.length ? seed : random.nextInt(CHAINS.length)];
             for (Weights w : chain) {
                 solve(w, STEPS);
@@ -314,6 +325,22 @@ public final class RouteTrend {
             }
             close.incrementAndGet();
             double score = score(origin.yaw, yaw, path.place);
+            for (int round = 0; round < MERGES && score < now.score + MERGE_WORTH; round++) {
+                double[] was = yaw;
+                int[] ways = way;
+                if (!merge(random)) {
+                    break;
+                }
+                solve(chain[chain.length - 1], STEPS);
+                double merged = path.missed < CLOSE ? score(origin.yaw, yaw, path.place) : NONE;
+                if (merged >= score) {
+                    yaw = was;
+                    way = ways;
+                    model.run(yaw, set, path);
+                    continue;
+                }
+                score = merged;
+            }
             double heat = HEAT * Math.max(0.0, (until - System.nanoTime()) / (double) whole);
             if (score < now.score - heat * Math.log(1.0 - random.nextDouble())) {
                 idle = score < now.score - SAME ? 0 : idle;
@@ -327,6 +354,38 @@ public final class RouteTrend {
                 dared = score;
                 land(chain[chain.length - 1]);
             }
+        }
+
+        private boolean merge(Random random) {
+            int[] sign = new int[n];
+            int last = 0;
+            for (int t = 0; t < n; t++) {
+                double d = yaw[t] - (t == 0 ? origin.yaw : yaw[t - 1]);
+                sign[t] = Math.abs(d) > WatchScore.VISIBLE_DEG ? d > 0.0 ? 1 : -1 : last;
+                last = sign[t];
+            }
+            int at = -1;
+            int until = -1;
+            double least = NONE;
+            for (int from = 0; from < n; ) {
+                int to = from + 1;
+                while (to < n && sign[to] == sign[from]) {
+                    to++;
+                }
+                double mass = Math.abs(yaw[to - 1] - (from == 0 ? origin.yaw : yaw[from - 1])) * (0.3 + random.nextDouble());
+                if (sign[from] != 0 && mass < least) {
+                    least = mass;
+                    at = from;
+                    until = to;
+                }
+                from = to;
+            }
+            if (at < 0 || at == 0 && until == n) {
+                return false;
+            }
+            way = sign;
+            Arrays.fill(way, at, until, -sign[at]);
+            return true;
         }
 
         private void land(Weights w) {
@@ -388,6 +447,7 @@ public final class RouteTrend {
                 sum += t >= 2 ? w.jerk * psi(d - 2.0 * d1 + d2, w.norm) : 0.0;
                 double over = Math.max(0.0, Math.abs(d) - FLICK);
                 sum += 0.5 * STEEP * over * over;
+                sum += way[t] * d < 0.0 ? 0.5 * AGAINST * d * d : 0.0;
                 if (band != null) {
                     double off = band.excess(t, u[t]);
                     sum += w.heading * band.weight(t) * off * off / LOOK_SCALE;
@@ -412,6 +472,9 @@ public final class RouteTrend {
                 }
                 if (Math.abs(d) > FLICK) {
                     term(h, g, t, STENCILS[0], d - Math.signum(d) * FLICK, STEEP);
+                }
+                if (way[t] * d < 0.0) {
+                    term(h, g, t, STENCILS[0], d, AGAINST);
                 }
                 if (band != null) {
                     double off = band.excess(t, u[t]);
@@ -497,10 +560,10 @@ public final class RouteTrend {
             int first = random.nextInt(n + size / 2) - size / 2;
             int last = Math.min(n, first + size);
             first = Math.max(0, first);
-            double taste = 6.0 * random.nextDouble();
-            double strict = 0.05 + 0.4 * random.nextDouble();
-            double weak = 40.0 + 160.0 * random.nextDouble();
-            double reverse = 10.0 * random.nextDouble();
+            double taste = TASTE * random.nextDouble();
+            double strict = POINT ? Math.pow(10.0, 1.2 * random.nextDouble() - 0.7) : 0.05 + 0.4 * random.nextDouble();
+            double weak = POINT ? Math.pow(10.0, 1.5 + 1.5 * random.nextDouble()) : 40.0 + 160.0 * random.nextDouble();
+            double reverse = Math.pow(10.0, REVERSE * random.nextDouble());
             HeadingBand band = look(yaw, path);
             double[][] at = new double[n][];
             double[][] price = new double[n][];
@@ -548,7 +611,7 @@ public final class RouteTrend {
                     at[t][slot] = heads - side + SLACK[i];
                     double look = yaw[t] + PlanCalm.wrap(at[t][slot] - yaw[t]);
                     double off = band.excess(t, look);
-                    price[t][slot] = cost + strict * Math.abs(SLACK[i]) + band.weight(t) * off * off / LOOK_SCALE;
+                    price[t][slot] = cost + strict * Math.abs(SLACK[i]) + (POINT ? OFF * Math.abs(off) : band.weight(t) * off * off / LOOK_SCALE);
                     sets[t][slot] = s;
                 }
             }
@@ -582,7 +645,7 @@ public final class RouteTrend {
             int[][][] back = new int[n][][];
             for (int j = 0; j < at[0].length; j++) {
                 turn[0][j] = PlanCalm.wrap(at[0][j] - origin.yaw);
-                worth[0][j] = price[0][j] + 0.2 * Math.abs(turn[0][j]) + STEEP * Math.max(0.0, Math.abs(turn[0][j]) - FLICK);
+                worth[0][j] = price[0][j] + TRAVEL * Math.abs(turn[0][j]) + STEEP * Math.max(0.0, Math.abs(turn[0][j]) - FLICK);
             }
             for (int t = 1; t < n; t++) {
                 int from = at[t - 1].length;
@@ -605,7 +668,7 @@ public final class RouteTrend {
                         }
                         turned[i][j] = d;
                         back[t][i][j] = best;
-                        sum[i][j] = least + price[t][j] + 0.2 * Math.abs(d) + STEEP * Math.max(0.0, Math.abs(d) - FLICK);
+                        sum[i][j] = least + price[t][j] + TRAVEL * Math.abs(d) + STEEP * Math.max(0.0, Math.abs(d) - FLICK);
                     }
                 }
                 worth = sum;
