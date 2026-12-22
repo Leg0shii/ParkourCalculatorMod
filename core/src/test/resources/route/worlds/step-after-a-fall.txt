@@ -1,0 +1,73 @@
+WITNESS step-after-a-fall
+WORLD -7 56 -7 6 72 6
+TIME 0
+BLOCK -5 59 0 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -5 59 1 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -5 59 2 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -5 59 3 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK -5 61 2 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -4 59 -5 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -4 59 -3 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -4 59 -2 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -4 59 -1 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -4 59 0 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -4 59 3 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK -3 59 -5 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -3 59 -3 minecraft:oak_stairs 3 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 1.0 1.0 0.5
+BLOCK -3 59 -1 minecraft:stone_slab 8 0.6 0.0 0.5 0.0 1.0 1.0 1.0
+BLOCK -3 59 1 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -3 59 2 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -3 59 3 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -2 59 -5 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -2 59 -3 minecraft:stone_slab 8 0.6 0.0 0.5 0.0 1.0 1.0 1.0
+BLOCK -2 59 -2 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -2 59 -1 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -2 59 0 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -2 59 1 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK -2 59 3 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK -1 59 -5 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -1 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -1 59 -3 minecraft:oak_fence 0 0.6 0.375 0.0 0.375 0.625 1.5 0.625
+BLOCK -1 59 -1 minecraft:oak_fence 0 0.6 0.375 0.0 0.375 0.625 1.5 0.625
+BLOCK -1 59 0 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -1 59 1 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -1 59 2 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -1 61 -2 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -1 62 -5 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 0 59 -5 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 0 59 -4 minecraft:ladder 5 0.6 0.0 0.0 0.0 0.125 1.0 1.0
+BLOCK 0 59 -3 minecraft:ladder 2 0.6 0.0 0.0 0.875 1.0 1.0 1.0
+BLOCK 0 59 -2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 0 59 -1 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 0 59 0 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 0 59 2 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 1 59 -5 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK 1 59 -1 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK 1 59 1 minecraft:vine 1 0.6
+BLOCK 1 59 2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 1 59 3 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 2 59 -2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 2 59 -1 minecraft:ladder 4 0.6 0.875 0.0 0.0 1.0 1.0 1.0
+BLOCK 2 59 0 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 2 59 1 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK 2 59 2 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK 2 59 3 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 3 59 -5 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK 3 59 -4 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 3 59 -2 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK 3 59 -1 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK 3 59 0 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 3 59 1 minecraft:ladder 4 0.6 0.875 0.0 0.0 1.0 1.0 1.0
+BLOCK 3 59 2 minecraft:oak_fence 0 0.6 0.375 0.0 0.375 0.625 1.5 0.625
+BLOCK 3 59 3 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+START posX=-3.9373329001496478 posY=60.0 posZ=0.07676403969526291 minX=-4.237332912070577 minY=60.0 minZ=-0.22323597222566605 maxX=-3.6373328882287193 maxY=61.799999952316284 maxZ=0.37676405161619186 motionX=0.04130190519853402 motionY=-0.0784000015258789 motionZ=0.04191317054193844 yaw=141.56558 onGround=true collidedHorizontally=false collidedVertically=true inWater=false inWeb=false sprinting=false sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.02 fallDistance=0.0 prevSneak=false prevMoveForward=-1.0 sprintToggleTimer=0 sprintingTicksLeft=0 speed=0 slowness=0 jumpBoost=0 moveForward=-1.0 moveStrafe=0.0 medium=0 turnCost=0.0 turnRate=0.0
+KEYS 73 243.94855
+KEYS 69 329.5821
+KEYS 69 323.13922
+KEYS 69 314.9993
+KEYS 69 315.0065
+KEYS 69 315.0059
+KEYS 69 314.99542
+KEYS 69 315.00027
+GOAL -2.3 -0.7 -0.3 1.3 59.5
+END

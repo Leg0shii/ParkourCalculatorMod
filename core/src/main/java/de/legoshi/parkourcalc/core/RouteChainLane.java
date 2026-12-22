@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.routesearch.RouteChain;
@@ -19,7 +20,9 @@ import java.util.function.Supplier;
 final class RouteChainLane {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chain"));
-    private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 8);
+    private static final boolean FOLLOWS = !"false".equals(System.getProperty("pkc.route.chainFollows"));
+    private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
+    private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 14);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
@@ -31,13 +34,16 @@ final class RouteChainLane {
     private static final double RUN = 0.36;
     private static final double CLEARLY_LONG = 45.0;
     private static final double AT_ONCE = 60.0;
+    private static final double LOOKS_FROM = 25.0;
+    private static final double SURELY_LONG = 80.0;
+    private static final int LOOKERS = 3;
 
     private final FastWorld base;
     private final FastWorld[] timeline;
     private final FastPlayer start;
     private final RouteGoal goal;
     private final WaveRoute build;
-    private final int threads;
+    private final int workers;
     private final IntSupplier known;
     private final Supplier<List<InputRow>> best;
     private final BooleanSupplier wanted;
@@ -50,10 +56,12 @@ final class RouteChainLane {
                    IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
         this.base = base;
         this.timeline = timeline;
-        this.start = start;
+        this.start = start.copy();
+        this.start.follows = FOLLOWS;
+        this.start.facing = start.yaw;
         this.goal = goal;
         this.build = build;
-        this.threads = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / 2));
+        this.workers = workers;
         this.known = known;
         this.best = best;
         this.wanted = wanted;
@@ -62,15 +70,9 @@ final class RouteChainLane {
 
     String run() {
         long t0 = System.nanoTime();
-        if (!clearlyLong() && !waited(t0, WAIT_NANOS)) {
-            return " chain[stopped]";
-        }
-        if (enough()) {
-            return " chain[not needed]";
-        }
         final RouteChain[] chain = new RouteChain[1];
         RouteChain.Config c = new RouteChain.Config();
-        c.threads = threads;
+        c.threads = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / LOOKERS));
         c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
         c.crowded = () -> RouteHeap.shareAfterCollection() > CROWDED;
         c.cancelled = () -> {
@@ -80,16 +82,26 @@ final class RouteChainLane {
             }
             return enough() || best == 0 && System.nanoTime() - t0 > EMPTY_NANOS;
         };
-        c.onRoute = (keys, yaws) -> {
+        c.onRoute = (keys, found) -> {
+            float[] yaws = FOLLOWS ? FacingTurn.followed(start.yaw, found) : found;
             List<InputRow> rows = build.rows(keys, yaws);
             boolean lands = rows != null && build.lands(rows);
-            gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
+            gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : build.replays(keys, yaws) ? " turns failed" : " replay failed", (System.nanoTime() - t0) / 1e9));
             if (lands) {
                 shortest = Math.min(shortest, keys.length);
                 onRoute.accept(rows);
             }
         };
         chain[0] = new RouteChain(base, timeline, start, goal, c);
+        double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
+        boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
+        if (!sure && !waited(t0, WAIT_NANOS)) {
+            return " chain[stopped]";
+        }
+        if (enough()) {
+            return " chain[not needed]";
+        }
+        c.threads = Math.max(1, Math.min(THREADS, sure ? workers : workers / 2));
         AtomicBoolean over = new AtomicBoolean();
         Thread lender = new Thread(() -> lend(chain[0], over), "pkc-route-chain-lend");
         lender.setDaemon(true);
@@ -106,8 +118,11 @@ final class RouteChainLane {
         } finally {
             over.set(true);
         }
-        return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs]", r.left, r.windows, lent, gains, r.work / 1e6,
-                (System.nanoTime() - t0) / 1e9);
+        if (NOTES) {
+            System.out.println(r.note);
+        }
+        return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
+                (System.nanoTime() - t0) / 1e9, r.dry ? ", nothing left to try" : wanted.getAsBoolean() ? "" : ", stopped");
     }
 
     private boolean waited(long from, long nanos) {
@@ -147,9 +162,13 @@ final class RouteChainLane {
     }
 
     private boolean clearlyLong() {
+        return straight() >= AT_ONCE;
+    }
+
+    private double straight() {
         AABB region = goal.region();
         double x = Math.max(0.0, Math.max(region.min.x - start.posX, start.posX - region.max.x));
         double z = Math.max(0.0, Math.max(region.min.z - start.posZ, start.posZ - region.max.z));
-        return Math.hypot(x, z) / RUN >= AT_ONCE;
+        return Math.hypot(x, z) / RUN;
     }
 }

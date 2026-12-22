@@ -26,8 +26,11 @@ final class PlanRoot {
     final PlanMapped ways;
     boolean wades;
     boolean springs;
+    boolean rare;
+    boolean strange;
     PlanDeadEnds deadEnds = new PlanDeadEnds();
     PlanTimings timings = new PlanTimings();
+    PlanNearby nearby = new PlanNearby();
     Map<Object, PlanAlive> alive = new HashMap<Object, PlanAlive>();
     final Map<List<Integer>, PlanRoot> byOrder = new HashMap<List<Integer>, PlanRoot>();
     final PlanOrders.Guide guide;
@@ -78,6 +81,7 @@ final class PlanRoot {
             known = new PlanRoot(start, keys, yaws, ways, map, new PlanOrders.Guide(contacts, 0), order);
             known.deadEnds = deadEnds;
             known.timings = timings;
+            known.nearby = nearby;
             known.twins = twins;
             known.misses = misses;
             known.lead = lead;
@@ -88,6 +92,8 @@ final class PlanRoot {
             known.turn = turn;
             known.wades = wades;
             known.springs = springs;
+            known.rare = rare;
+            known.strange = strange;
             known.alive = offset == 0 ? alive : known.alive;
             known.pools = pools;
             byOrder.put(contacts, known);

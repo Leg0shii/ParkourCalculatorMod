@@ -183,6 +183,28 @@ public class RouteSearchSafetyTest {
     }
 
     @Test
+    public void aFillingHeapStopsTheBeamsBeforeTheLongSearch() throws Exception {
+        Rig rig = new Rig(20);
+        double[] share = {0.5};
+        rig.controller.setHeapShare(() -> share[0]);
+        rig.controller.search();
+        rig.pollUntil(20.0, rig.controller::chainRuns);
+        assertTrue(rig.controller.chainRuns());
+        share[0] = 0.95;
+        rig.pollUntil(5.0, rig.controller::beamsStopped);
+        assertTrue(rig.controller.beamsStopped());
+        rig.poll(1.5);
+        assertTrue(String.valueOf(rig.controller.failure()), rig.controller.isRunning());
+        assertTrue(rig.controller.chainRuns());
+        share[0] = 0.96;
+        rig.pollUntil(20.0, () -> !rig.controller.chainRuns());
+        assertFalse(rig.controller.chainRuns());
+        rig.controller.cancel();
+        rig.poll(10.0);
+        assertFalse(rig.controller.isRunning());
+    }
+
+    @Test
     public void aStoppedWaveSearchDoesNotStartItsNextLayer() throws Exception {
         FastWorld world = new FastWorld(-8, 0, -8, 24, 12, 8);
         Rig.fill(world, -4, 0, -4, 20, 0, 4);

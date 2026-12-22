@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -18,7 +20,14 @@ public final class RowsReturn {
     }
 
     static final double SAME = 1.0e-6;
+    private static final boolean CLEARS = !"false".equals(System.getProperty("pkc.route.chainJoins"));
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     private static final boolean TRACE = Boolean.getBoolean("pkc.return.trace");
+    private static final double CLOSE = 5.0e-6;
+    private static final int CLOSER_STEPS = 3;
+    private static final int CLOSER_TICKS = 24;
+    private static final int CLOSER_REACH = 6;
+    private static final double NEARLY = 2.0e-4;
     private static final int ROWS = 20;
     private static final int TRIES = 30;
     private static final int OUTER = 7;
@@ -54,6 +63,7 @@ public final class RowsReturn {
     private final int[] sign = new int[ROWS];
     private final boolean[] through = new boolean[ROWS];
     private final boolean[] live = new boolean[ROWS];
+    private final double[] drifted = new double[ROWS];
     private final double[] tight = new double[ROWS];
     private final double[] atPlace = new double[ROWS];
     private final double[] atDrift = new double[ROWS];
@@ -90,6 +100,7 @@ public final class RowsReturn {
     private float[] oldYaws;
     private FastPlayer[] old;
     private int broken;
+    private long nanos;
 
     private RowsReturn(int size) {
         this.size = size;
@@ -118,6 +129,10 @@ public final class RowsReturn {
     }
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int least, int most) {
+        return back(timeline, from, oldKeys, oldYaws, oldStates, least, most, Long.MAX_VALUE);
+    }
+
+    static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int least, int most, long nanos) {
         int end = Math.min(Math.min(most, oldKeys.length), Math.min(timeline.length, oldStates.length - 1));
         RowsReturn own = OWN.get();
         if (own == null || own.size < end) {
@@ -129,6 +144,7 @@ public final class RowsReturn {
         own.oldKeys = oldKeys;
         own.oldYaws = oldYaws;
         own.old = oldStates;
+        own.nanos = nanos;
         return own.run(Math.max(1, least), end);
     }
 
@@ -148,7 +164,8 @@ public final class RowsReturn {
         int skip = 1;
         int resets = 0;
         String last = "";
-        for (int k = 0; k < TRIES; k++) {
+        long began = cpu();
+        for (int k = 0; k < TRIES && (k == 0 || cpu() - began < nanos); k++) {
             int m = low > end ? -1 : first(low, end);
             if (m < 0) {
                 if (rows == 4 || resets == RESETS) {
@@ -184,6 +201,10 @@ public final class RowsReturn {
         }
         out.note = "no match" + last;
         return out;
+    }
+
+    public static long cpu() {
+        return THREADS.getCurrentThreadCpuTime();
     }
 
     private void release(int since) {
@@ -631,7 +652,7 @@ public final class RowsReturn {
             gates(sim, 0, m);
             coefficients(m, m);
             wanted(m);
-            if (off < 2.0e-4) {
+            if (off < NEARLY) {
                 if (off > SAME) {
                     fine(m, 0.0, 0.0);
                     if (!replay(m)) {
@@ -957,6 +978,11 @@ public final class RowsReturn {
             double go = a == 0 ? o.posX - old[at].posX : o.posZ - old[at].posZ;
             double left = a == 0 ? q.posX - o.posX : q.posZ - o.posZ;
             if (stopped && (left * go >= 0.0 || flip || at == 0)) {
+                double beside = a == 0 ? q.posZ - o.posZ : q.posX - o.posX;
+                double kept = CLEARS && beside != 0.0 && !flip ? clear(at, a, beside) : -1.0;
+                if (kept >= 0.0 && (1.0 - kept) * Math.abs(beside) < Math.abs(left)) {
+                    return limit(1 - a, broken, beside > 0.0 ? 1 : -1, kept * beside);
+                }
                 return limit(a, broken, go > 0.0 ? 1 : -1, left);
             }
         }
@@ -1019,6 +1045,33 @@ public final class RowsReturn {
         tight[rows] = 2.0 * MARGIN;
         rows++;
         return true;
+    }
+
+    private double clear(int at, int stopped, double beside) {
+        if (!passes(at, stopped, 0.0 - beside)) {
+            return -1.0;
+        }
+        double good = 0.0;
+        double wrong = 1.0;
+        for (int k = 0; k < 16; k++) {
+            double mid = 0.5 * (good + wrong);
+            if (passes(at, stopped, (mid - 1.0) * beside)) {
+                good = mid;
+            } else {
+                wrong = mid;
+            }
+        }
+        return good;
+    }
+
+    private boolean passes(int at, int stopped, double shift) {
+        FastPlayer p = ahead;
+        p.copyFrom(sim[at]);
+        movement.setPosition(p, p.posX + (stopped == 0 ? 0.0 : shift), p.posY, p.posZ + (stopped == 0 ? shift : 0.0));
+        p.yaw = yaws[at];
+        movement.world(timeline[at]);
+        movement.tick(p, keys[at]);
+        return !other(p, old[at + 1]) && (stopped == 0 ? p.motionX : p.motionZ) != 0.0;
     }
 
     private double border(int at, double x0, double z0, double x1, double z1) {
@@ -1104,6 +1157,10 @@ public final class RowsReturn {
                 ticks[count++] = t;
             }
         }
+        Arrays.fill(drifted, 0.0);
+        for (int k = 0; CLEARS && k < CLOSER_STEPS && closer(ticks, Math.min(count, CLOSER_TICKS), miss); k++) {
+            continue;
+        }
         for (int round = 0; round < 3; round++) {
             int used = Math.min(count, round == 0 ? 20 : round == 1 ? 34 : 44);
             int reach = count < 9 ? 5 + round : count < 14 ? 3 + round : round == 0 ? 2 : 3;
@@ -1113,7 +1170,7 @@ public final class RowsReturn {
         }
     }
 
-    private boolean join(int[] ticks, int used, int reach, double[] miss) {
+    private double[][] moves(int[] ticks, int used, int reach) {
         int wide = 2 * reach + 1;
         double[][] move = new double[used * wide][rows];
         for (int i = 0; i < used; i++) {
@@ -1133,10 +1190,79 @@ public final class RowsReturn {
                 }
             }
         }
+        return move;
+    }
+
+    private boolean closer(int[] ticks, int used, double[] miss) {
+        double now = worst(miss, null, null);
+        if (now < CLOSE) {
+            return false;
+        }
+        int wide = 2 * CLOSER_REACH + 1;
+        double[][] move = moves(ticks, used, CLOSER_REACH);
+        double[] room = room();
+        int one = -1;
+        int two = -1;
+        for (int i = 0; i < used; i++) {
+            for (int o = i + 1; o < used; o++) {
+                for (int k = 0; k < wide; k++) {
+                    double[] a = move[i * wide + k];
+                    for (int l = 0; l < wide; l++) {
+                        double[] b = move[o * wide + l];
+                        double off = worst(miss, a, b);
+                        if (off < now && calm(a, b, room)) {
+                            now = off;
+                            one = i * wide + k;
+                            two = o * wide + l;
+                        }
+                    }
+                }
+            }
+        }
+        if (one < 0) {
+            return false;
+        }
+        for (int j = 0; j < rows; j++) {
+            double d = move[one][j] + move[two][j];
+            drifted[j] += d;
+            if (j < 4) {
+                miss[j] -= d;
+            }
+        }
+        apply(ticks, (long) one << 32 | two, wide, CLOSER_REACH);
+        return true;
+    }
+
+    private static double worst(double[] miss, double[] a, double[] b) {
+        double out = 0.0;
+        for (int j = 0; j < 4; j++) {
+            out = Math.max(out, Math.abs(miss[j] - (a == null ? 0.0 : a[j] + b[j])));
+        }
+        return out;
+    }
+
+    private boolean calm(double[] a, double[] b, double[] room) {
+        for (int j = 4; j < rows; j++) {
+            double d = a[j] + b[j];
+            if (sign[j] * d >= room[j] || !through[j] && sign[j] * d <= -0.01) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private double[] room() {
         double[] room = new double[rows];
         for (int j = 4; j < rows; j++) {
-            room[j] = through[j] ? BUDGE : Math.max(BUDGE, 0.5 * sign[j] * (shift[j] - away(j)));
+            room[j] = through[j] ? BUDGE - sign[j] * drifted[j] : Math.max(BUDGE, 0.5 * sign[j] * (shift[j] - away(j))) - sign[j] * drifted[j];
         }
+        return room;
+    }
+
+    private boolean join(int[] ticks, int used, int reach, double[] miss) {
+        int wide = 2 * reach + 1;
+        double[][] move = moves(ticks, used, reach);
+        double[] room = room();
         Arrays.fill(head, -1);
         int n = 0;
         for (int i = 0; i < used; i++) {
@@ -1145,12 +1271,7 @@ public final class RowsReturn {
                     double[] a = move[i * wide + k];
                     for (int l = 0; l < wide && n < MOST; l++) {
                         double[] b = move[o * wide + l];
-                        boolean calm = true;
-                        for (int j = 4; j < rows; j++) {
-                            double d = a[j] + b[j];
-                            calm &= sign[j] * d < room[j] && (through[j] || sign[j] * d > -0.01);
-                        }
-                        if (!calm) {
+                        if (!calm(a, b, room)) {
                             continue;
                         }
                         listX[n] = a[0] + b[0];

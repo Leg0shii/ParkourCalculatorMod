@@ -230,7 +230,7 @@ public final class ControllerBench {
                 last == 0 ? "none" : String.format(Locale.ROOT, "%.2f s %d ticks", firstAt, firstTicks),
                 last == 0 ? "none" : String.format(Locale.ROOT, "%d ticks at %.1f s", last, finalAt), total, stopped ? " (stopped)" : "",
                 (System.currentTimeMillis() - real0) / 1e3,
-                last == 0 ? "FAILED " + c.failure() : valid ? "replay ok" : "REPLAY FAILED",
+                last == 0 ? "FAILED " + c.failure() : valid ? "replay ok" : "REPLAY FAILED " + rig.doubt(c.insertedAt(), last),
                 c.retryTick() > 0 ? " | from retry tick " + c.retryTick() : ""));
         for (Map.Entry<Integer, List<InputRow>> e : kept.entrySet()) {
             Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
@@ -575,6 +575,12 @@ public final class ControllerBench {
         }
 
         Checkpoint checkpoint(int row) {
+            synchronized (model) {
+                return reached(row);
+            }
+        }
+
+        private Checkpoint reached(int row) {
             Integer near = ((TreeMap<Integer, Checkpoint>) checkpoints).floorKey(row);
             if (near == null || near == row) return near == null ? null : checkpoints.get(row);
             model.restoreCheckpoint(checkpoints.get(near));
@@ -677,7 +683,26 @@ public final class ControllerBench {
             return out.toString();
         }
 
+        String doubt(int at, int ticks) {
+            StringBuilder out = new StringBuilder("(goal at row " + (at + ticks) + " " + (state.tickConstraintsOrNull(at + ticks) == null ? "missing" : "there") + ", End row " + controller.endIndex());
+            FastPlayer p = model.player();
+            out.append(String.format(Locale.ROOT, ", ends at %.4f %.4f %.4f %b", p.posX, p.posY, p.posZ, p.onGround));
+            out.append(", again ").append(lands(at, ticks));
+            forget(Math.max(0, at - RETRY_SPAN));
+            out.append(", from older rows ").append(lands(at, ticks)).append(", still running:");
+            for (Thread t : Thread.getAllStackTraces().keySet()) {
+                if (t.getName().startsWith("pkc")) out.append(' ').append(t.getName());
+            }
+            return out + ")";
+        }
+
         boolean lands(int at, int ticks) {
+            synchronized (model) {
+                return replays(at, ticks);
+            }
+        }
+
+        private boolean replays(int at, int ticks) {
             Checkpoint cp = checkpoints.get(at);
             if (cp == null) return false;
             model.restoreCheckpoint(cp);
