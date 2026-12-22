@@ -65,6 +65,7 @@ final class RouteChainLane {
         final RouteChain[] chain = new RouteChain[1];
         RouteChain.Config c = new RouteChain.Config();
         c.threads = threads;
+        c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
         c.cancelled = () -> {
             int best = known.getAsInt();
             if (best > 0) {
