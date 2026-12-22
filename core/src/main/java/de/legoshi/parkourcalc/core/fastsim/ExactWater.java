@@ -141,7 +141,7 @@ final class ExactWater {
     private static void add(List<Piece> out, ProofSet set, Medium medium) {
         for (int i = 0; i < out.size(); i++) {
             Piece p = out.get(i);
-            if (!p.medium.same(medium)) continue;
+            if (set instanceof ExactLandSet || !p.medium.same(medium)) continue;
             ProofSet all = p.set.copy();
             all.join(set);
             out.set(i, new Piece(all, medium));

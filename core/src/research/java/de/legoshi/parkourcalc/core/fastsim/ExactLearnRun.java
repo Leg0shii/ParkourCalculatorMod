@@ -15,6 +15,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
 
     private static final double SLOW = ExactLearn.SLOW;
     private static final double FAR = Double.POSITIVE_INFINITY;
+    private static final double LAST_DIGITS = 1.0e-9;
 
     private final ExactLearn learn;
     int broken;
@@ -41,7 +42,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
             for (ExactLearn.Spot p : here) {
                 if (p.edges == null) learn.expand(p);
                 for (ExactLearn.Edge e : p.edges) {
-                    if (e.to == null ? t + 2 < real.size() : e.to.y != b.posY || e.to.vy != b.motionY || e.to.ground != b.onGround || (e.to.gait & ProofNode.SHAPE & ~ProofNode.gait(b)) != 0) continue;
+                    if (e.to == null ? t + 2 < real.size() : Math.abs(e.to.y - b.posY) > LAST_DIGITS || Math.abs(e.to.vy - b.motionY) > LAST_DIGITS || e.to.ground != b.onGround || (e.to.gait & ProofNode.SHAPE & ~ProofNode.gait(b)) != 0) continue;
                     boolean any = false;
                     for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b);
                     if (!any) continue;

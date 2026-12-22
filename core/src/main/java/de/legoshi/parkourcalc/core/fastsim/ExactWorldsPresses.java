@@ -56,7 +56,7 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
         return near(timeline, world, start, goal, horizon, true).size() > near(timeline, world, start, goal, horizon, false).size();
     }
 
-    private static List<PressedBlocks> near(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean all) {
+    static List<PressedBlocks> near(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean all) {
         FastWorld first = ExactWorlds.at(timeline, world, 0);
         int around = Math.max(AROUND, horizon);
         int[] low = {floor(Math.min(start.posX, goal.minX)) - around, floor(Math.min(start.posY, goal.y)) - around, floor(Math.min(start.posZ, goal.minZ)) - around};

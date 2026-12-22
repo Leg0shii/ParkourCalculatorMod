@@ -250,7 +250,7 @@ final class ProofRuleStep {
         }
         double[] cutsX = ExactBlocks.strips(Math.max(lines[0].low(cell(0)), placeLow[0] - SLACK), Math.min(lines[0].high(cell(0)), placeHigh[0] + SLACK));
         double[] cutsZ = ExactBlocks.strips(Math.max(lines[1].low(cell(1)), placeLow[1] - SLACK), Math.min(lines[1].high(cell(1)), placeHigh[1] + SLACK));
-        ProofSet[] both = new ProofSet[2];
+        List<List<ProofSet>> both = Arrays.<List<ProofSet>>asList(new ArrayList<ProofSet>(1), new ArrayList<ProofSet>(1));
         for (int i = 0; i + 1 < cutsX.length; i++) {
             ProofSet row = cutsX.length > 2 ? set.cutPlace(0, cutsX[i] - SLACK, cutsX[i + 1] + SLACK) : set;
             if (row == null) continue;
@@ -263,15 +263,17 @@ final class ProofRuleStep {
                 boolean small = game.lowSneak ? ExactBlocks.sticks(before, midX, midZ, feet, feet + LOW) : tall;
                 for (int side = 0; side < 2; side++) {
                     if (tall != (side == 1) && small != (side == 1)) continue;
-                    if (both[side] == null) both[side] = part.copy();
-                    else both[side].join(part);
+                    List<ProofSet> parts = both.get(side);
+                    if (parts.isEmpty() || part instanceof ExactLandSet) parts.add(part.copy());
+                    else parts.get(0).join(part);
                 }
             }
         }
         for (int side = 0; side < 2; side++) {
-            if (both[side] == null) continue;
-            range(both[side]);
-            tick(both[side], side == 1);
+            for (ProofSet one : both.get(side)) {
+                range(one);
+                tick(one, side == 1);
+            }
         }
     }
 
