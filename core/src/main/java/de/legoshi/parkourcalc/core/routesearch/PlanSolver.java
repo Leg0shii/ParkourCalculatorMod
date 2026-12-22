@@ -67,6 +67,7 @@ final class PlanSolver {
     private static final double LEAN = 1.0e-3;
     private static final double FAILED = Double.MAX_VALUE;
 
+    private static final double EDGE_FIRST = Double.parseDouble(System.getProperty("pkc.route.edgeFirst", "0.001"));
     private static final boolean EDGES = !"0".equals(System.getProperty("pkc.route.edges"));
 
     private final double goalX;
@@ -514,6 +515,20 @@ final class PlanSolver {
         if (start == (c.miss < TOO_FAST ? 4 : 1) && intoWalls(c)) {
             return true;
         }
+        boolean edge = EDGES && start == 0 && !c.walls && c.miss < PlanEdgeTry.NEAR;
+        boolean edgeFirst = edge && c.miss >= EDGE_FIRST && c.start != null;
+        if (edgeFirst) {
+            if (atTheEdge(c)) {
+                c.paid.run();
+                return true;
+            }
+            if (c.closed) {
+                c.failed();
+                c.missed(c.miss, c.start, new byte[rollout.eased.length]);
+                return false;
+            }
+            prepare(c);
+        }
         rollout.realWalls = c.walls;
         double[] headings = headings(c, start);
         rollout.realWalls = false;
@@ -530,7 +545,7 @@ final class PlanSolver {
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
         }
-        return EDGES && start == 0 && !c.walls && c.miss < PlanEdgeTry.NEAR && atTheEdge(c)
+        return edge && !edgeFirst && c.miss < PlanEdgeTry.NEAR && atTheEdge(c)
                 || BUMPS && start == 0 && c.held == null && c.miss > UNSURE && bumps(c);
     }
 
