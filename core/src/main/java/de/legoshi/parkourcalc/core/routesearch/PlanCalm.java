@@ -303,13 +303,14 @@ public final class PlanCalm {
             hinted = faced || !config.hints.isEmpty() && seed % 4 != 3;
             firm = hinted ? 1 + random.nextInt(2) : firmness(seed);
             double fair = fair(lead.get(), check.total);
-            if (!hinted && (seed < config.threads || seed % 4 != 3)) {
+            boolean fairly = !hinted && (seed < config.threads ? seed % 2 == 1 : lead.get() == null || seed % 4 == 1);
+            if (fairly) {
                 firm = fair < 3.0 * LAST_PRICE ? 0 : fair < 3.0 * TIGHT_PRICE ? 1 : 2;
             }
             quicks = harder(QUICKS[firm], hard);
             boolean stern = hinted || firm == QUICKS.length - 1;
             lastPrice = Math.max(config.worth * check.total, stern ? HARD_PRICE : seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE);
-            if (!hinted) {
+            if (fairly) {
                 lastPrice = Math.max(lastPrice, fair);
             }
             fate.incrementAndGet(firm);
