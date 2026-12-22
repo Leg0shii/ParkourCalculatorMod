@@ -206,6 +206,12 @@ final class PlanCorners {
         return out;
     }
 
+    boolean refusesLastStem(List<PlanTree.Landing> path) {
+        int last = path.size() - 1;
+        Integer least = refusedStems.isEmpty() ? null : refusedStems.get(stem(path, last));
+        return least != null && path.get(last).leg.leave >= least;
+    }
+
     private boolean coveredByStem(List<PlanTree.Landing> path, List<Object> whole, int ticks) {
         for (int i = 1; i < path.size() && !refusedStems.isEmpty(); i++) {
             Integer least = refusedStems.get(stem(path, i));
