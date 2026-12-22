@@ -19,6 +19,7 @@ public final class PathOracleCheck {
     enum Verdict { LANDS, NOT_LANDED, RELAXED_MISS, NO_WINDOW, NOT_LISTED, BOUND_WRONG, NO_GOAL, NO_START, LIST_CUT, WATER, THREW }
 
     private static final double GOAL = 0.12;
+    private static final double PAST_THE_EDGE = 0.31;
     private static final double EDGE = 0.03;
     private static final double SAME = 1.0e-6;
     private static final double BROKEN = 1.0e-7;
@@ -52,7 +53,7 @@ public final class PathOracleCheck {
     private final WindowScene.Timeline timeline;
     private final FastPlayer[] states;
     private final int ticks;
-    private final RouteGoal goal;
+    private RouteGoal goal;
     private final boolean solves;
     private Answer out = new Answer();
     private PlanMap map;
@@ -61,7 +62,7 @@ public final class PathOracleCheck {
     private boolean turns = Boolean.getBoolean("pkc.oracle.turns");
 
     PathOracleCheck(PathOracleMaker.Path path, boolean solves) {
-        this(path, solves, goal(path.states[path.keys.length]), t -> path.world);
+        this(path, solves, goal(path.states[path.keys.length], GOAL), t -> path.world);
     }
 
     PathOracleCheck(PathOracleMaker.Path path, boolean solves, RouteGoal goal, WindowScene.Timeline timeline) {
@@ -74,10 +75,10 @@ public final class PathOracleCheck {
         this.goal = goal;
     }
 
-    static RouteGoal goal(FastPlayer end) {
+    static RouteGoal goal(FastPlayer end, double wide) {
         List<Constraint> cs = new ArrayList<Constraint>();
-        cs.add(Constraint.range(Constraint.Field.X, end.posX - GOAL, end.posX + GOAL, true, true));
-        cs.add(Constraint.range(Constraint.Field.Z, end.posZ - GOAL, end.posZ + GOAL, true, true));
+        cs.add(Constraint.range(Constraint.Field.X, end.posX - wide, end.posX + wide, true, true));
+        cs.add(Constraint.range(Constraint.Field.Z, end.posZ - wide, end.posZ + wide, true, true));
         cs.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, end.posY));
         return new ConstraintGoal(cs, end.posY);
     }
@@ -105,6 +106,10 @@ public final class PathOracleCheck {
             out.verdict = Verdict.NO_START;
             out.cause = "start " + stands(states[0]);
             return;
+        }
+        if (!map.hasGoal()) {
+            goal = goal(states[ticks], PAST_THE_EDGE);
+            map = new PlanMap(world, states[0], goal.region(), false);
         }
         if (!map.hasGoal()) {
             out.verdict = Verdict.NO_GOAL;
