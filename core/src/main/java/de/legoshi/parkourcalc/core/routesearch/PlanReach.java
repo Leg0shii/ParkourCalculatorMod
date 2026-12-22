@@ -203,7 +203,7 @@ final class PlanReach {
     static final int NEVER = -1;
     static final int ALL = -1;
     private static final int MOST_SURGES = 3;
-    private static final double SWUM = 0.5;
+    private static final double SWUM = 2.6;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
     private static final boolean LETS_GO_LATER = !"false".equals(System.getProperty("pkc.plan.letsGoLater"));
@@ -980,9 +980,10 @@ final class PlanReach {
         for (int n = 0; n < kick.ticks && cells != null; n++) {
             double v = settled(vy) + (kick.presses >> n & 1) * PlanPool.LIFT;
             PlanCells before = within(cells, pool.outer);
+            vy = PlanPool.sinking(pool.sinks(y, v) ? v : 0.0);
+            v = pool.sunk(y, v);
             cells = drifted(before, y, y + v);
             y += v;
-            vy = PlanPool.sinking(v);
             if (n == kick.ticks - 1) {
                 cells = within(cells, map.strips[kick.wall]);
                 cells = pool.blocksKick(y, v) ? without(cells, pool.core) : cells;
