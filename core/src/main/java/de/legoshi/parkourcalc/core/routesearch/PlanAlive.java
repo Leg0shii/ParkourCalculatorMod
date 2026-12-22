@@ -30,6 +30,7 @@ final class PlanAlive implements PlanReach.Landings {
     private final Deque<Integer> open = new ArrayDeque<Integer>();
     private int from;
     private int tick;
+    private PlanWants wants;
 
     PlanAlive(PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, BooleanSupplier stopped) {
         this.map = map;
@@ -50,8 +51,17 @@ final class PlanAlive implements PlanReach.Landings {
     }
 
     synchronized PlanCells[][] mask() {
-        mask = mask == null ? made() : mask;
+        if (mask == null) {
+            wants = new PlanWants(map, remaining, target, climbs);
+            mask = made();
+            wants = new PlanWants(map, remaining, mask, target, climbs);
+        }
         return mask;
+    }
+
+    synchronized PlanWants wants() {
+        mask();
+        return wants;
     }
 
     boolean leaves(int surface, int at) {
@@ -143,6 +153,16 @@ final class PlanAlive implements PlanReach.Landings {
         if (known != null) {
             known.add(cells);
         }
+    }
+
+    @Override
+    public boolean wants(int contact, int tick) {
+        return wants.contact(contact, tick);
+    }
+
+    @Override
+    public double lowest(int tick) {
+        return wants.lowest(tick);
     }
 
     @Override
