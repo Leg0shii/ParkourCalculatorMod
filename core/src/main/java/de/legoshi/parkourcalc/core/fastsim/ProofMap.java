@@ -48,6 +48,8 @@ final class ProofMap {
         double swiftest = LARGEST_FALL;
         double[] springs;
         double[] weakest;
+        Map<Pad, Long> only;
+        long beyond;
         double[] near = NOTHING;
         boolean goal;
         boolean pool;
@@ -648,6 +650,13 @@ final class ProofMap {
     private int ticks(Pad from, Pad to, int limit) {
         if (limit <= 1 || !from.slime && to.low - STEP > from.high + effects.apex + EDGE || tooSlow(from, to)) return NEVER;
         if (from.pool) return swims(from, to);
+        if (from.only != null) {
+            if (from.only.getOrDefault(to, from.beyond) == 0) return NEVER;
+            long[] masks = new long[2];
+            ways(from, to, masks);
+            int n = Long.numberOfTrailingZeros(masks[0] | masks[1]);
+            return n < Math.min(limit, 64) ? n : NEVER;
+        }
         double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE - (from.ladder ? 0.0 : overrun);
         double[] reach = from.ladder ? hung : walked;
         if (!from.ladder && !to.touch() && to.low <= from.high + STEP + EDGE && to.high >= from.low - EDGE && gap <= reach[1]) return 1;
@@ -1049,6 +1058,14 @@ final class ProofMap {
             while (more < LONGEST && walked[Math.max(1, more)] < rest) more++;
             out[1] |= lands(b, to) & after & later(Math.min(BITS, b.tick + more));
         }
+        if (from.only == null) return;
+        long kept = from.only.getOrDefault(to, from.beyond);
+        out[0] &= kept;
+        out[1] &= kept;
+    }
+
+    double overrun() {
+        return overrun;
     }
 
     private static long upTo(int n) {

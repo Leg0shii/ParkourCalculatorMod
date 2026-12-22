@@ -104,7 +104,7 @@ final class ExactLong {
         boolean icy;
         boolean freshIcy;
         boolean late;
-        ExactLongTape tape;
+        volatile ExactLongTape tape;
 
         Place(Key key, ProofTiles.Tile tile, double vy, double low, double high) {
             this.key = key;
@@ -130,7 +130,7 @@ final class ExactLong {
         }
     }
 
-    private final class Worker {
+    final class Worker {
         final Map<Integer, ProofRules> rules = new HashMap<Integer, ProofRules>();
         final ExactLongTape.Book book = new ExactLongTape.Book();
         final ExactLongTape.Book rough = new ExactLongTape.Book();
@@ -272,19 +272,17 @@ final class ExactLong {
         return Double.isInfinite(a) ? b - 1.0e-6 : Double.isInfinite(b) ? a + 1.0e-6 : (a + b) / 2;
     }
 
-    private void expand(Worker w, Place from, int now) {
-        double fastest = 0.0;
-        for (int d = 0; d < ExactLongBox.SIDES; d += 2) fastest = Math.max(fastest, from.set[ExactLongBox.SPEED + d]);
+    ExactLongTape tape(Worker w, Place from, int gait, double fastest, int now) {
         ExactLongTape tape = from.tape;
-        if (tape == null || (tape.gait & ~from.gait) != 0 || tape.fastest < fastest) {
+        if (tape == null || (tape.gait & ~gait) != 0 || tape.fastest < fastest) {
             long begin = System.nanoTime();
             double level = SLOWEST;
             while (level < fastest) level *= FASTER;
             ProofTiles.Tile t = from.tile;
             double[] cover = ExactLongBox.around(t.x0 - 2 * SLACK, t.x1 + 2 * SLACK, t.z0 - 2 * SLACK, t.z1 + 2 * SLACK, -level, level, -level, level);
             w.wetNow = w.leftNow = false;
-            record(w, w.book, from, cover, now, true);
-            tape = new ExactLongTape(w.book, from.gait, level);
+            record(w, w.book, from, gait, cover, now, true);
+            tape = new ExactLongTape(w.book, gait, level);
             tape.risky = w.wetNow || w.leftNow;
             from.tape = tape;
             w.tapes++;
@@ -292,9 +290,16 @@ final class ExactLong {
             w.ops += tape.kind.length;
             w.recording += System.nanoTime() - begin;
         }
+        return tape;
+    }
+
+    private void expand(Worker w, Place from, int now) {
+        double fastest = 0.0;
+        for (int d = 0; d < ExactLongBox.SIDES; d += 2) fastest = Math.max(fastest, from.set[ExactLongBox.SPEED + d]);
+        ExactLongTape tape = tape(w, from, from.gait, fastest, now);
         if (tape.risky) {
             w.wetNow = w.leftNow = false;
-            record(w, w.rough, from, from.set, now, false);
+            record(w, w.rough, from, from.gait, from.set, now, false);
             w.left |= w.leftNow;
             if (w.wetNow) {
                 w.wet++;
@@ -392,7 +397,7 @@ final class ExactLong {
         return known.liquids == null || !known.liquids.possible(node, s.low, s.high, left);
     }
 
-    private void record(final Worker w, final ExactLongTape.Book book, final Place from, double[] cover, int now, final boolean keep) {
+    private void record(final Worker w, final ExactLongTape.Book book, final Place from, int gait, double[] cover, int now, final boolean keep) {
         final ProofTiles.Tile tile = from.tile;
         final Block b = block(middle(tile.x0, tile.x1), middle(tile.z0, tile.z1));
         ProofRules rules = w.rules(b);
@@ -404,23 +409,23 @@ final class ExactLong {
         for (int t : b.times) {
             if (last[t] < now) continue;
             if (from.low == from.high) {
-                step(w, book, pen, rules, b, from, t, from.low, from.low, from.low, null, keep);
+                step(w, book, pen, rules, b, from, gait, t, from.low, from.low, from.low, null, keep);
                 continue;
             }
             ProofHeights heights = new ProofHeights(all[t], pen, from.low, from.high, vy);
             for (double[] part : heights.parts(from.low, from.high, vy)) {
                 if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
-                step(w, book, pen, rules, b, from, t, part[0], part[1], part[2], heights, keep);
+                step(w, book, pen, rules, b, from, gait, t, part[0], part[1], part[2], heights, keep);
             }
         }
     }
 
-    private void step(final Worker w, final ExactLongTape.Book book, ExactLongTape.Pen pen, ProofRules rules, final Block b, final Place from, final int time,
+    private void step(final Worker w, final ExactLongTape.Book book, ExactLongTape.Pen pen, ProofRules rules, final Block b, final Place from, int gait, final int time,
                       final double low, final double high, final double at, final ProofHeights heights, final boolean keep) {
         rules.unsupported = false;
         rules.leftRegion = false;
         book.keep = from.key.ground ? slippery(all[time], from) : 1.0;
-        rules.step(new ProofNode(time, at, from.vy, from.key.ground, 0, 0, from.gait, pen, from.tile), new Consumer<ProofNode>() {
+        rules.step(new ProofNode(time, at, from.vy, from.key.ground, 0, 0, gait, pen, from.tile), new Consumer<ProofNode>() {
             @Override
             public void accept(ProofNode node) {
                 if (node.set == null || node.set.empty()) return;
@@ -561,6 +566,41 @@ final class ExactLong {
         Place made = new Place(key, tile, vy, low, high);
         p = places.putIfAbsent(key, made);
         return p == null ? made : p;
+    }
+
+    void standing(double x0, double x1, double z0, double z1, double low, double high, java.util.function.BiConsumer<Place, double[]> out) {
+        stand(x0, x1, z0, z1, new Key(Double.doubleToLongBits(low + 0.0), 0, HOLD, true, 0, 0, 0, 0), low, low, out);
+        if (high <= low + SLACK) return;
+        double flight = flight(LEAP);
+        for (long k = (long) Math.floor((low + flight + TIE) / settings.broad); k <= (long) Math.floor((high + flight - TIE) / settings.broad); k++) {
+            stand(x0, x1, z0, z1, new Key(k, 2, HOLD, true, 0, 0, 0, 0), k * settings.broad - flight - EDGE, (k + 1) * settings.broad - flight + EDGE, out);
+        }
+    }
+
+    private void stand(double x0, double x1, double z0, double z1, Key like, double low, double high, java.util.function.BiConsumer<Place, double[]> out) {
+        double g = settings.grid;
+        for (int a = (int) Math.floor(x0 / g); a <= (int) Math.floor(x1 / g); a++) {
+            for (int c = (int) Math.floor(z0 / g); c <= (int) Math.floor(z1 / g); c++) {
+                Block own = block(a * g + g / 2, c * g + g / 2);
+                ProofTiles.Partition partition = own.tiles.of((low + high) / 2, HOLD, true);
+                double nx0 = Math.max(x0, a * g);
+                double nx1 = Math.min(x1, a * g + g);
+                double nz0 = Math.max(z0, c * g);
+                double nz1 = Math.min(z1, c * g + g);
+                for (ProofTiles.Tile t : partition.touching(nx0, nx1, nz0, nz1)) {
+                    ProofTiles.Tile tile = new ProofTiles.Tile(t.id, Math.max(t.x0, a * g), Math.min(t.x1, a * g + g), Math.max(t.z0, c * g), Math.min(t.z1, c * g + g));
+                    if (tile.x0 >= tile.x1 || tile.z0 >= tile.z1) continue;
+                    Key key = new Key(like.y, like.scale, HOLD, true, own.id, partition.id, t.id, (a & 0x7FFF) << 16 | c & 0x7FFF);
+                    out.accept(place(key, tile, HOLD, low, high), new double[] {Math.max(tile.x0, nx0), Math.min(tile.x1, nx1), Math.max(tile.z0, nz0), Math.min(tile.z1, nz1)});
+                }
+            }
+        }
+    }
+
+    boolean climbs(Place p) {
+        if (p.key.ground || p.vy > CLIMB + SLACK || floor(p.low) != floor(p.high)) return false;
+        for (FastWorld one : all) if (!one.at(floor(middle(p.tile.x0, p.tile.x1)), floor(p.low), floor(middle(p.tile.z0, p.tile.z1))).has(BlockKind.LADDER)) return false;
+        return true;
     }
 
     private void begin(List<Place> layer) {

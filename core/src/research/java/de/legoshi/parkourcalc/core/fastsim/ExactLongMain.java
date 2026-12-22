@@ -30,6 +30,18 @@ public final class ExactLongMain {
         long before = System.nanoTime();
         ExactCase known = new ExactCase(p.timeline, p.world, start, goal, limit, true);
         double map = (System.nanoTime() - before) / 1e9;
+        ProofNode begin = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ));
+        int rounds = Integer.getInteger("pkc.long.hops", 0);
+        for (int round = 0; round < rounds; round++) {
+            long from = System.nanoTime();
+            ExactLongHops hops = new ExactLongHops(run, known.map, Integer.getInteger("pkc.long.flight", 40));
+            int pads = known.map.useful().length;
+            hops.measure(run.settings.threads, System.nanoTime() + 60_000_000_000L);
+            double walked = (System.nanoTime() - from) / 1e9;
+            known.map.limit(limit, begin);
+            say("HOPS round %d pads %d measured %d risky %d longer %d strange %d walked %.1f s then pads %d in %.1f s places %d %s", round, pads, hops.measured.get(), hops.unknown.get(), hops.longer.get(), hops.strange.get(), walked,
+                    known.map.useful().length, (System.nanoTime() - from) / 1e9 - walked, run.places.size(), hops.oddity);
+        }
         ExactBackField field = new ExactBackField(known);
         ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ));
         say("FIELD limit %d pads %d options %d map %.1f s field %.1f s liquids %s start %s", limit, field.pads.length, field.options, map, field.seconds, known.liquids != null,
