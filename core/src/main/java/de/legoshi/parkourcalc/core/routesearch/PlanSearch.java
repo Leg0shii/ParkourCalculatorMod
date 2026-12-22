@@ -358,6 +358,7 @@ public final class PlanSearch {
     private static final double OFF_LADDER_MISS = Double.parseDouble(System.getProperty("pkc.route.offLadderMiss", "0.5"));
     private static final double NEAR_MISS = Double.parseDouble(System.getProperty("pkc.plan.nearMiss", "0.01"));
     private static final int NEAR_STARTS = Integer.getInteger("pkc.plan.nearStarts", 2);
+    private static final long NEAR_WORK = Long.getLong("pkc.plan.nearWork", 20_000L);
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
     private static final double LEAST_SPREAD = Double.parseDouble(System.getProperty("pkc.plan.leastSpread", "0.02"));
@@ -1936,11 +1937,12 @@ public final class PlanSearch {
 
     private boolean attempt(PlanSolver solver, PlanCandidate candidate) {
         int start = candidate.nextStart();
+        long until = solver.work() + NEAR_WORK;
         boolean ok = solver.attempt(candidate, start);
         starts.tell(candidate, start, ok);
         boolean close = candidate.miss < NEAR_MISS && candidate.touches.get() == 0;
         if (start == 0 && candidate.grab != null && (candidate.nearest() < NEAR_CATCH || close)) {
-            for (int more = 0; more < NEAR_STARTS && !ok && (close || starts.pays(candidate, candidate.starts())); more++) {
+            for (int more = 0; more < NEAR_STARTS && !ok && solver.work() < until && (close || starts.pays(candidate, candidate.starts())); more++) {
                 int further = candidate.nextStart();
                 ok = solver.attempt(candidate, further);
                 starts.tell(candidate, further, ok);
