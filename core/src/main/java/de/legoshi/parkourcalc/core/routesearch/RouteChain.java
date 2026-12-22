@@ -44,13 +44,13 @@ public final class RouteChain {
         public double deeper = 95.0;
         public double stalled = 1.5;
         public double shared = 0.5;
-        public double frontier = 8.0;
+        public double frontier = 20.0;
         public int behind = 5;
         public int longer = 8;
         public double alike = 0.7;
         public double lends = 1.0;
         public int sight = 40;
-        public double waste = 40.0;
+        public double waste = 80.0;
         public long further = 60_000L;
         public double room = 0.1;
         public double closer = 0.3;
@@ -349,6 +349,18 @@ public final class RouteChain {
         return timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(tick, timeline.length - 1), timeline.length);
     }
 
+    private double left(Stop stop) {
+        if (stop.node.bounce == 0.0 || stop.ahead == null || stop.lent) {
+            return stop.node.left;
+        }
+        double least = Double.POSITIVE_INFINITY;
+        for (RouteChainMap.Reached at : stop.ahead) {
+            RouteChainMap.Hop hop = stop.node.hops.get(at.node);
+            least = at.node == stop.node ? least : Math.min(least, at.tick + at.node.left + (hop == null ? 0.0 : hop.wasted));
+        }
+        return Math.max(least, stop.node.left);
+    }
+
     private double sooner(Stop stop) {
         double least = stop.node.left;
         if (stop.ahead != null) {
@@ -394,11 +406,16 @@ public final class RouteChain {
         return null;
     }
 
-    private Leg front() {
+    private double least() {
         double least = Double.POSITIVE_INFINITY;
         for (Stop stop : stops) {
-            least = Math.min(least, stop.node.left);
+            least = Math.min(least, left(stop));
         }
+        return least;
+    }
+
+    private Leg front() {
+        double least = least();
         if (least < furthest) {
             furthest = least;
             moved = chaining.get();
@@ -411,7 +428,7 @@ public final class RouteChain {
         int running = 0;
         for (Leg leg : legs) {
             running += leg.busy && leg.front ? 1 : 0;
-            if (leg.busy || leg.done || leg.work > config.patience || (leg.further || leg.landed < Integer.MAX_VALUE ? leg.to.left : leg.from.node.left) > most || leg.hopeless()) {
+            if (leg.busy || leg.done || leg.work > config.patience || (leg.further || leg.landed < Integer.MAX_VALUE ? leg.to.left : left(leg.from)) > most || leg.hopeless()) {
                 continue;
             }
             if (best == null || leg.effort() < best.effort()) {
@@ -424,7 +441,7 @@ public final class RouteChain {
         Stop from = null;
         double effort = best == null ? Double.POSITIVE_INFINITY : best.effort();
         for (Stop stop : stops) {
-            if (stop.node.left <= most && usable(stop)) {
+            if (left(stop) <= most && usable(stop)) {
                 double value = effort(stop);
                 if (value < effort) {
                     effort = value;
@@ -617,6 +634,9 @@ public final class RouteChain {
             stop.rest = stop.tick + (way[2] - WindowRows.AHEAD * (way[0] * p.motionX + way[1] * p.motionZ)) / RUN;
             int nearer = 0;
             for (Stop other : stop.node.stops) {
+                if (other.player.motionY + HIGHER < p.motionY) {
+                    continue;
+                }
                 nearer += other.rest <= stop.rest ? 1 : 0;
                 if (nearer >= config.behind && leg.to.left > 0.0) {
                     return null;
