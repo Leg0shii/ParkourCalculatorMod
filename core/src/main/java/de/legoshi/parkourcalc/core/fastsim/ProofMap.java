@@ -589,6 +589,79 @@ final class ProofMap {
         return Math.sqrt(dx * dx + dz * dz);
     }
 
+    double fastest() {
+        return overrun - AIR_PUSH - 0.001;
+    }
+
+    double overrun() {
+        return overrun;
+    }
+
+    double keep() {
+        return keep;
+    }
+
+    void ways(Pad from, Pad to, long[] out) {
+        out[0] = 0;
+        out[1] = 0;
+        if (!from.slime && to.low - STEP > from.high + effects.apex + EDGE) return;
+        double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE - (from.ladder ? 0.0 : overrun);
+        double[] reach = from.ladder ? hung : walked;
+        int shift = to.plain() ? 1 : 0;
+        int need = shift;
+        while (need < LONGEST && reach[need - shift] < gap) need++;
+        long after = later(Math.max(1, need));
+        if (!from.ladder && !to.ladder && to.low <= from.high + STEP + EDGE && to.high >= from.low - EDGE && gap <= reach[1]) out[0] |= 2L;
+        if (from.ladder) {
+            int first = earliest(HANG, from.low, from.high, to, 0.0);
+            int last = latest(HANG, from.high, to, 0.0);
+            int step = Math.min(steps(HANG, SLIP, from.low, from.high, to), steps(SLIP, SLIP, from.low, from.high, to));
+            if (step < NEVER) {
+                first = Math.min(first, Math.max(step, earliest(HANG, from.low, from.high, to, STEP)));
+                last = Math.max(last, latest(HANG, from.high, to, STEP));
+            }
+            if (first <= last) out[0] |= later(Math.min(BITS, first)) & upTo(last) & after;
+            return;
+        }
+        if (from.slime) {
+            if (to.low > highest) return;
+            int first = bounce(from.high, to);
+            if (first == NEVER) return;
+            if (to.high < from.low) first = Math.max(first, falls(DROP, from.low, to.high));
+            out[1] |= later(Math.min(BITS, first)) & after;
+        }
+        out[0] |= lands(DROP, 0, from.low, from.high, to) & after;
+        out[1] |= lands(jump, 0, from.low, from.high, to) & after;
+        for (Bump b : bumps(from)) {
+            if (b.head.y < to.low - STEP - EDGE) continue;
+            double rest = gap(to, b.head.x0, b.head.x1, b.head.z0, b.head.z1) - overrun - EDGE;
+            int more = 0;
+            while (more < LONGEST && walked[more] < rest) more++;
+            out[1] |= lands(DROP, b.tick, b.head.y, b.head.y, to) & after & later(Math.min(BITS, b.tick + more));
+        }
+    }
+
+    private static long upTo(int n) {
+        return n >= BITS ? -1L : (1L << n + 1) - 1L;
+    }
+
+    void ways(int index, ProofNode node, long[] out) {
+        Window window = window(node.low, node.high, node.vy, node.ground);
+        Pad to = useful[index];
+        out[0] = lands(window.arc, 0, node.low, node.high, to);
+        out[1] = 0;
+        if (node.ground) {
+            out[0] |= lands(DROP, 0, node.low, node.high, to);
+            if (!to.ladder && to.low <= node.high + STEP + EDGE && to.high >= node.low - EDGE) out[0] |= 2L;
+            out[1] = lands(jump, 0, node.low, node.high, to);
+        }
+        for (Bump b : window.bumps) out[node.ground ? 1 : 0] |= lands(DROP, b.tick, b.head.y, b.head.y, to);
+    }
+
+    static boolean holds(Pad p, ProofNode node, double x0, double x1, double z0, double z1) {
+        return inside(p, node.low, node.high, node.ground, x0, x1, z0, z1);
+    }
+
     Pad[] useful() {
         return useful;
     }
