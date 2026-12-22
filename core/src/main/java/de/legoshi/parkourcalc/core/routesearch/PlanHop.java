@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class PlanHop {
@@ -60,12 +61,17 @@ final class PlanHop {
 
     static PlanHop[] collect(PlanMap map, PlanStop stop) {
         List<PlanHop> out = new ArrayList<PlanHop>();
+        double[] tops = Arrays.stream(map.blocks).mapToDouble(b -> b[5]).toArray();
         for (int s = 0; ON && s < map.surfaces.length; s++) {
             stop.check();
             PlanSurface from = map.surfaces[s];
-            for (double[] block : from.perch || from.bouncy ? new double[0][] : map.blocks) {
-                double up = block[5] - from.height;
-                if (up <= map.effects.jump || up > PlanReach.STEP || block[4] > from.height + SAME || !beside(from.rects, block)) {
+            for (int i = from.perch || from.bouncy || out.size() >= MOST ? tops.length : 0; i < tops.length; i++) {
+                double up = tops[i] - from.height;
+                if (up <= map.effects.jump || up > PlanReach.STEP) {
+                    continue;
+                }
+                double[] block = map.blocks[i];
+                if (block[4] > from.height + SAME || !beside(from.rects, block)) {
                     continue;
                 }
                 for (int k = 0; k < 4 && out.size() < MOST; k++) {
