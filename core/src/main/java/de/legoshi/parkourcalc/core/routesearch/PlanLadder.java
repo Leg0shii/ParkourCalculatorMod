@@ -309,7 +309,8 @@ final class PlanLadder {
         double x = p.posX + p.motionX + pushX;
         double z = p.posZ + p.motionZ + pushZ;
         double over = normalX != 0 ? normalX * (x - wall) : normalZ * (z - wall);
-        return over > 0.0 && spans(p.posY + p.motionY) && (normalX != 0 ? WindowScene.floor(z) == this.z : WindowScene.floor(x) == this.x);
+        double before = normalX != 0 ? normalX * (p.posX - wall) : normalZ * (p.posZ - wall);
+        return over > 0.0 && before < SAME && spans(p.posY + p.motionY) && (normalX != 0 ? WindowScene.floor(z) == this.z : WindowScene.floor(x) == this.x);
     }
 
     double[] column() {
