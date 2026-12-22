@@ -413,6 +413,13 @@ public final class RouteTrend {
             return false;
         }
 
+        private void wind(int from) {
+            double turns = from <= 0 || from >= n ? 0.0 : 360.0 * Math.rint((yaw[from - 1] - yaw[from]) / 360.0);
+            for (int t = from; turns != 0.0 && t < n; t++) {
+                yaw[t] += turns;
+            }
+        }
+
         private void window(Random random, Result from) {
             double[] rough = new double[n + 1];
             double was = 0.0;
@@ -516,10 +523,11 @@ public final class RouteTrend {
                     yaw = other.yaw.clone();
                     set = other.set.clone();
                     System.arraycopy(ownSet, open, set, open, shut - open);
-                    double turns = shut < n ? 360.0 * Math.rint((own[shut - 1] - yaw[shut - 1]) / 360.0) : 0.0;
+                    double turns = open == 0 ? 0.0 : 360.0 * Math.rint((own[open] - yaw[open - 1]) / 360.0);
                     for (int t = open; t < shut; t++) {
                         yaw[t] = own[t] - turns;
                     }
+                    wind(shut);
                     model.forget();
                     model.freeze(start);
                     model.run(other.yaw, other.set, path);
@@ -617,7 +625,7 @@ public final class RouteTrend {
 
         private FastPlayer[] rounded(Result out) {
             for (int t = 0; t < n; t++) {
-                out.yaws[t] = (float) (base.yaws[t] + yaw[t] - base.yaw[t]);
+                out.yaws[t] = (float) (base.yaws[t] + PlanCalm.wrap(yaw[t] - base.yaw[t]));
             }
             model.track(out.yaws, set, path, open);
             int[] moved = new int[n];
