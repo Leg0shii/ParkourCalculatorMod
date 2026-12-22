@@ -16,6 +16,7 @@ final class PlanLadder {
     private static final double INSET = 0.03;
     private static final double PIECE = 0.5;
     private static final double DRIFT = 0.25;
+    static final double GLIDE = 0.2;
     private static final int BODY_CELLS = 2;
     private static final boolean BESIDE = !"false".equals(System.getProperty("pkc.plan.beside"));
 
@@ -135,8 +136,8 @@ final class PlanLadder {
         joinBeside(out);
         List<PlanLadder> pieces = new ArrayList<PlanLadder>();
         for (PlanLadder l : out) {
-            double low = l.normalX != 0 ? r[2] : r[0];
-            double high = l.normalX != 0 ? r[3] : r[1];
+            double low = (l.normalX != 0 ? r[2] : r[0]) + GLIDE;
+            double high = (l.normalX != 0 ? r[3] : r[1]) - GLIDE;
             for (double[] part : parts(l.from, l.to, low, high)) {
                 PlanLadder piece = new PlanLadder(l.x, l.z, l.low, l.high, l.normalX, l.normalZ, l.wall, index);
                 piece.bottom = l.bottom;
@@ -204,7 +205,7 @@ final class PlanLadder {
     }
 
     boolean behind(double low, double high) {
-        boolean enters = normalX != 0 ? to <= region[2] + SAME : to <= region[0] + SAME;
+        boolean enters = from + to < (normalX != 0 ? region[2] + region[3] : region[0] + region[1]);
         return enters ? high < (normalX != 0 ? region[2] : region[0]) : low > (normalX != 0 ? region[3] : region[1]);
     }
 

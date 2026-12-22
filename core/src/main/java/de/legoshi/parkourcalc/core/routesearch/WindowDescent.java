@@ -637,8 +637,11 @@ final class WindowDescent {
     }
 
     private int deadEndQuickly(WindowPlan plan, double[] headings, double most, int before) {
-        int last = Math.min(rollout.length - 1, before - 1);
-        if (relaxedMiss <= most || last < 1 || !play(plan, headings)) {
+        if (relaxedMiss <= most || !play(plan, headings)) {
+            return WindowRollout.NONE;
+        }
+        int last = Math.min(rollout.length, before) - 1;
+        if (last < 1) {
             return WindowRollout.NONE;
         }
         quick.take(rollout);
