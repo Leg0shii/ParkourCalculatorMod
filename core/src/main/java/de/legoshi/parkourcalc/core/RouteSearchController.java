@@ -499,17 +499,10 @@ public final class RouteSearchController {
     public int addEnd() {
         if (!canAddEnd()) return endIndex();
         List<InputRow> rows = inputData.getRows();
-        joint = null;
-        if (JOINS && lastIsBlankLanding()) {
-            joint = solverState.tickConstraints(rows.size() - 1).copy().getConstraints();
-            solverState.clearConstraintsInRange(rows.size() - 1, rows.size() - 1);
-            endRowId = rows.get(rows.size() - 1).getId();
-        } else {
-            InputRow end = blankLike(rows.get(rows.size() - 1));
-            rows.add(end);
-            solverState.onRowsInserted(rows.size() - 1, 1, rows.size());
-            endRowId = end.getId();
-        }
+        InputRow end = blankLike(rows.get(rows.size() - 1));
+        rows.add(end);
+        solverState.onRowsInserted(rows.size() - 1, 1, rows.size());
+        endRowId = end.getId();
         phase = Phase.IDLE;
         mode = Mode.ROUTE;
         failure = null;
@@ -517,15 +510,19 @@ public final class RouteSearchController {
         return rows.size() - 1;
     }
 
-    private boolean lastIsBlankLanding() {
-        int last = inputData.size() - 1;
-        InputRow row = inputData.get(last);
+    private int startIndex() {
+        int e = endIndex();
+        return JOINS && e > 1 && isBlankLanding(e - 1) ? e - 1 : e;
+    }
+
+    private boolean isBlankLanding(int index) {
+        InputRow row = inputData.get(index);
         for (InputRow.Key key : InputRow.Key.ALL) {
             if (row.isKeyActive(key)) return false;
         }
         boolean turns = row.isYawLocked() || row.isPitchLocked() || row.getYaw() != null && row.getYaw() != 0f || row.getPitch() != null && row.getPitch() != 0f;
-        TickConstraints at = solverState.tickConstraintsOrNull(last);
-        return last > 0 && !turns && !row.isTeleportEnabled() && at != null && !new ConstraintGoal(at.getConstraints()).isEmpty();
+        TickConstraints at = solverState.tickConstraintsOrNull(index);
+        return !turns && !row.isTeleportEnabled() && at != null && !new ConstraintGoal(at.getConstraints()).isEmpty();
     }
 
     private void keepJoint(int row) {
@@ -694,6 +691,7 @@ public final class RouteSearchController {
         warmupCancel.set(true);
         mode = Mode.SHORTEN;
         insertedAt = -1;
+        joint = null;
         replaced = 0;
         retryRow = -1;
         retries = null;
@@ -1032,13 +1030,14 @@ public final class RouteSearchController {
         spent = true;
         heapStopped = false;
         ensureSimulated.run();
-        int e = endIndex();
+        int e = startIndex();
+        joint = e < endIndex() ? solverState.tickConstraints(e).copy().getConstraints() : null;
         Checkpoint cp = checkpointAt.apply(e);
         if (cp == null) {
             fail("The simulation does not reach the End row yet");
             return;
         }
-        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
+        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(endIndex()).getConstraints());
         RouteProbe from = mc.runOnServerThread(() -> {
             simulator.restoreCheckpoint(cp);
             return RouteProbe.read(simulator);
@@ -1177,7 +1176,7 @@ public final class RouteSearchController {
             fail("Stopped");
             return true;
         }
-        if (tasSignature() != rowsSignature || endIndex() != endAt) {
+        if (tasSignature() != rowsSignature || startIndex() != endAt) {
             fail("Stopped: the TAS changed");
             return true;
         }
@@ -2460,7 +2459,7 @@ public final class RouteSearchController {
     }
 
     private boolean retryEarlier() {
-        if (userStopped || tasSignature() != rowsSignature || endIndex() != endAt) return false;
+        if (userStopped || tasSignature() != rowsSignature || startIndex() != endAt) return false;
         boolean endCapped = retries == null && findDeadline != Long.MAX_VALUE;
         if (retries == null) {
             retries = retryOrder();
@@ -2520,13 +2519,6 @@ public final class RouteSearchController {
         phase = Phase.IDLE;
         failure = null;
         if (e < 0) return;
-        if (joint != null) {
-            solverState.clearConstraintsInRange(e, e);
-            replaced = 0;
-            keepJoint(e);
-            onUserChange.accept(e);
-            return;
-        }
         List<Integer> one = Collections.singletonList(e);
         inputData.removeRows(one);
         solverState.onRowsRemoved(one);
@@ -2682,7 +2674,7 @@ public final class RouteSearchController {
         }
         if (phase == Phase.RUNNING && pollField()) return;
         if (phase != Phase.RUNNING || search == null) return;
-        boolean changed = tasSignature() != rowsSignature || (liveTicks == 0 && endIndex() != endAt);
+        boolean changed = tasSignature() != rowsSignature || (liveTicks == 0 && startIndex() != endAt);
         if (changed) {
             stopPortfolio();
             search.cancel();
@@ -3774,7 +3766,7 @@ public final class RouteSearchController {
         }
         if (ready && aheadAsked) lookAheadEarlier(signature);
         if (!ready || aheadAsked || now - aheadSince < AHEAD_WAIT_NANOS) return;
-        final int e = endIndex();
+        final int e = startIndex();
         final Checkpoint cp = checkpointAt.apply(e);
         if (cp == null) {
             aheadSince = now;
@@ -3782,7 +3774,7 @@ public final class RouteSearchController {
         }
         aheadAsked = true;
         aheadRows = null;
-        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
+        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(endIndex()).getConstraints());
         aheadGoal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPosition(cp).y));
         final FastRoute.Start from = mc.runOnServerThread(() -> FastRoute.Start.read(simulator, cp));
         if (!FastRoute.inReach(from.position, aheadGoal.region())) return;
@@ -3793,7 +3785,7 @@ public final class RouteSearchController {
         if (!aheadReady || !ahead.fruitless()) return;
         if (aheadRows == null) {
             int was = endAt;
-            endAt = endIndex();
+            endAt = startIndex();
             readRetryRows();
             endAt = was;
             aheadRows = retryOrder();
@@ -4458,7 +4450,7 @@ public final class RouteSearchController {
             RetryProbe p = probe;
             stopProbe();
             if (p != null && p.foundRows != null && !userStopped && tasSignature() == rowsSignature
-                    && endIndex() == endAt) {
+                    && startIndex() == endAt) {
                 probeNote = p.note;
                 seedSource = p.source;
                 retryRow = p.foundRow;
@@ -4472,7 +4464,7 @@ public final class RouteSearchController {
         }
         List<InputRow> waved = waveRows;
         if (waved != null && st != RouteSearch.Status.FOUND && workerError == null && fast != null && !portfolioStopped) {
-            String parted = tasSignature() != rowsSignature || endIndex() != endAt
+            String parted = tasSignature() != rowsSignature || startIndex() != endAt
                     ? "Stopped: the TAS changed" : verify(waved);
             if (parted == null) {
                 search = null;
@@ -4508,7 +4500,7 @@ public final class RouteSearchController {
         if (st == RouteSearch.Status.FOUND) {
             List<InputRow> rows = s.rows();
             if (fast != null) {
-                if (tasSignature() != rowsSignature || endIndex() != endAt) {
+                if (tasSignature() != rowsSignature || startIndex() != endAt) {
                     fail("Stopped: the TAS changed");
                     return;
                 }
@@ -4544,7 +4536,7 @@ public final class RouteSearchController {
             return;
         }
         if (st == RouteSearch.Status.CANCELLED && !(deadlineHit && !userStopped)) {
-            fail(tasSignature() != rowsSignature || endIndex() != endAt
+            fail(tasSignature() != rowsSignature || startIndex() != endAt
                     ? "Stopped: the TAS changed" : "Stopped");
             return;
         }
@@ -4594,9 +4586,10 @@ public final class RouteSearchController {
     }
 
     private void dropReplaced() {
-        if (replaced <= 0) return;
-        List<Integer> drop = new ArrayList<Integer>(replaced);
-        for (int i = searchEnd + replaced - 1; i >= searchEnd; i--) drop.add(i);
+        int rows = replaced + (joint == null ? 0 : 1);
+        if (rows <= 0) return;
+        List<Integer> drop = new ArrayList<Integer>(rows);
+        for (int i = searchEnd + rows - 1; i >= searchEnd; i--) drop.add(i);
         inputData.removeRows(drop);
         solverState.onRowsRemoved(drop);
     }

@@ -80,10 +80,10 @@ public class RouteSearchControllerTest {
         assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
         int size = rig.inputs.size();
         int joint = size - 1;
-        assertEquals(joint, rig.controller.addEnd());
-        assertEquals(size, rig.inputs.size());
-        assertFalse(rig.controller.hasGoal());
-        rig.state.setFootprint(joint, 6.0, 7.0, -0.5, 0.5);
+        int end = rig.controller.addEnd();
+        assertEquals(size, end);
+        assertEquals(2, rig.rangeCount(joint));
+        rig.state.setFootprint(end, 6.0, 7.0, -0.5, 0.5);
         rig.controller.search();
         rig.finish();
         assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
@@ -100,27 +100,32 @@ public class RouteSearchControllerTest {
     }
 
     @Test
-    public void leavingTheNextRouteGivesTheLandingRowItsConstraintsBack() {
+    public void aSearchThatFailsLeavesTheLandingRowInPlace() {
         Rig rig = new Rig(3);
         rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
-        assertEquals(2, rig.controller.addEnd());
-        rig.state.setFootprint(2, 6.0, 7.0, -0.5, 0.5);
-        rig.controller.dismiss();
-        assertEquals(3, rig.inputs.size());
-        assertFalse(rig.controller.isActive());
-        assertEquals(1.0, rig.state.footprintOrNull(2)[0], 0.0);
+        assertEquals(3, rig.controller.addEnd());
+        rig.state.setFootprint(3, 1.0, 2.0, -0.5, 0.5);
+        rig.controller.search();
+        assertEquals(3, rig.controller.startTick());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals(5, rig.inputs.size());
         assertEquals(2, rig.rangeCount(2));
+        assertEquals(2, rig.rangeCount(3));
     }
 
     @Test
-    public void aLastRowThatPressesAKeyOrHoldsNoLandingGetsItsOwnEndRow() {
+    public void aRowBeforeTheEndThatPressesAKeyStays() {
         Rig rig = new Rig(3);
-        assertEquals(3, rig.controller.addEnd());
-        rig.controller.dismiss();
         rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
         rig.inputs.get(2).setKeyActive(InputRow.Key.W, true);
-        assertEquals(3, rig.controller.addEnd());
-        assertEquals(2, rig.rangeCount(2));
+        rig.controller.addEnd();
+        rig.state.setFootprint(3, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.search();
+        assertEquals(4, rig.controller.startTick());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
     }
 
     @Test
