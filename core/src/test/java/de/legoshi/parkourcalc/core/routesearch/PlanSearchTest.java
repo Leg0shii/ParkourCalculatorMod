@@ -84,6 +84,26 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void refusesAGoalThatNoRunCanReachInTime() {
+        config.maxTicks = 20;
+        PlanSearch.Result r = search(on(29, 1, 2.0)).run();
+        assertFalse(r.covered);
+        assertEquals("not covered: goal out of reach", r.note);
+    }
+
+    @Test
+    public void provesNothingBeyondTheLongestLength() {
+        FastWorld high = new FastWorld(-20, -10, -20, 70, 90, 20);
+        high.set(0, 69, 0, STONE);
+        high.set(30, 0, 0, STONE);
+        new Movement189(high).setPosition(from, 0.5, 70.0, 0.5);
+        config.proves = true;
+        config.maxWork = 3_000_000L;
+        PlanSearch.Result r = new PlanSearch(high, null, from, on(30, 0, 1.0), config).run();
+        assertFalse(r.found);
+    }
+
+    @Test
     public void landsTwoJumpsAndRepeats() {
         PlanSearch.Result first = search(on(9, 1, 2.0)).run();
         assertTrue(first.note, first.found);
