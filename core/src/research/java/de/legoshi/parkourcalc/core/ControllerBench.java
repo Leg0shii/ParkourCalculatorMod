@@ -153,6 +153,7 @@ public final class ControllerBench {
         } else if (SHORTEN > 0) {
             int from = rig.before.size() - SHORTEN - 1;
             if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, rig.before.size() - 2);
+            else if (c.pressesIn(from, rig.before.size() - 2)) c.improvePress(from, rig.before.size() - 2);
             else c.shortenSpan(from, rig.before.size() - 2);
         } else if (Boolean.getBoolean("pkc.ctl.span")) {
             c.searchSpan(c.endIndex(), c.endIndex() - 1);
