@@ -550,13 +550,19 @@ public final class RouteSearchController {
         return rows.size() - 1;
     }
 
+    int addNextEnd() {
+        if (isRunning()) return -1;
+        endRowId = -1;
+        return addEnd();
+    }
+
     private int startIndex() {
         if (spanFirst >= 0 && phase == Phase.RUNNING) return spanFirst;
         int e = endIndex();
         return JOINS && e > 1 && isBlankLanding(e - 1) ? e - 1 : e;
     }
 
-    private boolean isBlankLanding(int index) {
+    boolean isBlankLanding(int index) {
         InputRow row = inputData.get(index);
         for (InputRow.Key key : InputRow.Key.ALL) {
             if (row.isKeyActive(key)) return false;

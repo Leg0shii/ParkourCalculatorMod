@@ -357,6 +357,7 @@ public final class Application {
             angleSolverTable.setRouteMarks(routeSpan);
             inputOverlay.setRouteSpanMenu(routeSpan);
         }
+        if (RouteSpan.GOAL_AFTER_GOAL && routeSpan != null) constraintKeyController.setGoalRow(routeSpan);
         constraintKeyController.setHeightRow(row -> routeSearch.isEnd(row) || routeSpan != null && routeSpan.end() == row);
         if (routeSpan == null) angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
         routeBench = RouteBench.fromSystemProperty(saveController, inputData, angleSolverState, routeSearch,

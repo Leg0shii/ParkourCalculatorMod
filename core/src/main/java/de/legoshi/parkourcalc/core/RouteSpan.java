@@ -5,19 +5,24 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.ui.ConstraintKeyController;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputOverlay;
 import de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverTable;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 
-final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, InputOverlay.RouteSpanMenu {
+final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, InputOverlay.RouteSpanMenu,
+        ConstraintKeyController.GoalRow {
 
     static final boolean SHOWN = !"false".equals(System.getProperty("pkc.route.ownWindow"));
+    static final boolean GOAL_AFTER_GOAL = "true".equals(System.getProperty("pkc.route.goalAfterGoal"));
     private static final int NONE = -1;
 
     private final InputData inputData;
@@ -31,6 +36,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private boolean improving;
     private int before;
     private boolean[] groundAfter = new boolean[0];
+    private Set<Integer> selectedAtSearch = new HashSet<Integer>();
 
     RouteSpan(InputData inputData, AngleSolverState solverState, RouteSearchController search, BooleanSupplier open,
               IntFunction<Boolean> onGround, Runnable addEnd, Runnable changed) {
@@ -99,6 +105,37 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         changed.run();
     }
 
+    @Override
+    public int rowForMark(Set<Integer> selectedRows) {
+        if (!shown() || search.isRunning() || inputData.size() == 0) return NONE;
+        if (!selectedRows.isEmpty() && !selectedRows.equals(selectedAtSearch)) return NONE;
+        int end = end();
+        if (end >= 0 && !hasRowsBetween()) return end;
+        return end < 0 || end == inputData.size() - 1 ? nextGoal() : NONE;
+    }
+
+    private int nextGoal() {
+        int from = inputData.size() - 1;
+        boolean landing = search.isBlankLanding(from);
+        int end = search.addNextEnd();
+        if (end < 0) return NONE;
+        solverState.setRouteStartTick(landing ? from : end);
+        solverState.setRouteEndTick(end);
+        changed.run();
+        return end;
+    }
+
+    boolean hasRowsBetween() {
+        int start = start();
+        int ticks = end() - start;
+        return ticks > 1 || ticks == 1 && !search.isBlankLanding(start);
+    }
+
+    void searchToGoal(Set<Integer> selectedRows) {
+        selectedAtSearch = new HashSet<Integer>(selectedRows);
+        recalculate();
+    }
+
     private void keepStart() {
         if (searchedFrom == NONE) return;
         RouteSearchController.Phase now = search.phase();
@@ -164,7 +201,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private void begin(boolean improve) {
         improving = improve;
-        before = end() - start();
+        before = hasRowsBetween() ? end() - start() : 0;
         int after = end() + 1;
         groundAfter = new boolean[Math.max(0, inputData.size() + 1 - after)];
         for (int i = 0; i < groundAfter.length; i++) groundAfter[i] = Boolean.TRUE.equals(onGround.apply(after + i));

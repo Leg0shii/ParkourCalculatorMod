@@ -15,6 +15,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -155,6 +156,35 @@ public class RouteSpanTest {
         assertEquals(RouteWindow.Phase.FOUND, span.phase());
         inputs.getRows().add(new InputRow());
         assertEquals(RouteWindow.Phase.IDLE, span.phase());
+    }
+
+    @Test
+    public void theNextMarkGoesOnFromTheEndOfTheLastRoute() {
+        RouteSearchController search = anEndRowToSearch();
+        Set<Integer> endRow = Collections.singleton(2);
+        assertEquals(2, span.rowForMark(Collections.<Integer>emptySet()));
+        span.searchToGoal(endRow);
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        assertEquals(RouteWindow.Phase.FOUND, span.phase());
+        int landing = span.end();
+        List<InputRow> firstRoute = new ArrayList<InputRow>(inputs.getRows().subList(0, landing));
+        assertEquals(-1, span.rowForMark(Collections.singleton(1)));
+        int goal = span.rowForMark(endRow);
+        assertEquals(landing + 1, goal);
+        assertEquals(landing, span.start());
+        assertEquals(goal, span.end());
+        assertEquals(goal, span.rowForMark(Collections.<Integer>emptySet()));
+        state.tickConstraints(goal).getConstraints().add(Constraint.range(Constraint.Field.X, 7.0, 8.0, true, true));
+        span.searchToGoal(Collections.<Integer>emptySet());
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        assertEquals(span.message(), RouteWindow.Phase.FOUND, span.phase());
+        assertEquals(landing, span.start());
+        assertEquals(landing + span.ticksNow(), span.end());
+        assertEquals(inputs.size() - 1, span.end());
+        assertEquals(firstRoute, inputs.getRows().subList(0, landing));
+        assertEquals(1, state.tickConstraints(landing).getConstraints().size());
+        assertTrue(span.message(), span.message().contains("from tick " + (landing + 1) + " to"));
+        assertEquals(inputs.size(), span.rowForMark(Collections.<Integer>emptySet()));
     }
 
     @Test
