@@ -43,7 +43,7 @@ final class PlanHop {
             PlanSurface from = map.surfaces[s];
             for (double[] block : from.perch || from.bouncy ? new double[0][] : map.blocks) {
                 double up = block[5] - from.height;
-                if (up <= PlanReach.JUMP || up > PlanReach.STEP || block[4] > from.height + SAME) {
+                if (up <= map.effects.jump || up > PlanReach.STEP || block[4] > from.height + SAME) {
                     continue;
                 }
                 for (int k = 0; k < 4 && out.size() < MOST; k++) {
@@ -102,7 +102,7 @@ final class PlanHop {
     }
 
     private double push(PlanMap map) {
-        return PlanReach.push(map.surfaces[surface].slipperiness) + PlanReach.SPRINT_JUMP;
+        return map.effects.push(map.surfaces[surface].slipperiness) + PlanReach.SPRINT_JUMP;
     }
 
     void apply(WindowContact from) {

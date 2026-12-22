@@ -86,7 +86,7 @@ final class PlanBackward {
         ordered.clear();
         airSpeed = 0.0;
         for (PlanSurface s : map.surfaces) {
-            airSpeed = Math.max(airSpeed, (speed + PlanReach.push(s.slipperiness) + PlanReach.SPRINT_JUMP) * PlanReach.DRAG * s.slipperiness);
+            airSpeed = Math.max(airSpeed, (speed + map.effects.push(s.slipperiness) + PlanReach.SPRINT_JUMP) * PlanReach.DRAG * s.slipperiness);
         }
         standing = new PlanCells[horizon + 1][map.surfaces.length];
         for (int s = 0; s < map.surfaces.length; s++) {
@@ -163,7 +163,7 @@ final class PlanBackward {
         if (climbing[surface]) {
             return spare(possible.copy());
         }
-        double distance = groundSpeed + PlanReach.push(s.slipperiness);
+        double distance = groundSpeed + map.effects.push(s.slipperiness);
         PlanCells out = s.perch ? null : before(later[surface], distance);
         for (int other = 0; other < later.length; other++) {
             double up = map.surfaces[other].height - s.height;
@@ -222,8 +222,8 @@ final class PlanBackward {
 
     private Flight flight(int surface, boolean jumps) {
         PlanSurface s = map.surfaces[surface];
-        double first = groundSpeed + PlanReach.push(s.slipperiness) + (jumps ? PlanReach.SPRINT_JUMP : 0.0);
-        return flight(Arrays.<Object>asList(s.height, s.slipperiness, jumps), s.height, jumps ? PlanReach.JUMP : PlanReach.RESTING,
+        double first = groundSpeed + map.effects.push(s.slipperiness) + (jumps ? PlanReach.SPRINT_JUMP : 0.0);
+        return flight(Arrays.<Object>asList(s.height, s.slipperiness, jumps), s.height, jumps ? map.effects.jump : PlanReach.RESTING,
                 first, first * PlanReach.DRAG * s.slipperiness, true);
     }
 

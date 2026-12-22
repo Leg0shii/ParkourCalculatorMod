@@ -75,7 +75,7 @@ final class PlanLift {
         return out;
     }
 
-    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks) {
+    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks, double jump) {
         double lowest = Double.MAX_VALUE;
         TreeMap<Double, Boolean> open = new TreeMap<Double, Boolean>();
         for (PlanSurface s : surfaces) {
@@ -87,7 +87,7 @@ final class PlanLift {
         for (int round = 0; round < ROUNDS && !open.isEmpty(); round++) {
             TreeMap<Double, Boolean> next = new TreeMap<Double, Boolean>();
             for (double height : open.keySet()) {
-                for (double motion : new double[]{PlanReach.JUMP, PlanReach.RESTING}) {
+                for (double motion : new double[]{jump, PlanReach.RESTING}) {
                     double y = height;
                     for (double vy = motion; vy > 0.0 || y >= lowest; vy = PlanReach.falling(vy)) {
                         vy = PlanReach.settled(vy);

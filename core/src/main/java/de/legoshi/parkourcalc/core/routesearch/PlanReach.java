@@ -171,7 +171,6 @@ final class PlanReach {
     private static final double GRAVITY = 0.08;
     private static final double VERTICAL_DRAG = 0.9800000190734863;
     static final double RESTING = -GRAVITY * VERTICAL_DRAG;
-    static final double JUMP = 0.42F;
     static final double SPRINT_JUMP = 0.2;
     static final double AIR_PUSH = 0.026;
     static final double DRAG = 0.91;
@@ -222,11 +221,6 @@ final class PlanReach {
 
     long work() {
         return touched / WORDS_PER_TICK;
-    }
-
-    static double push(double slipperiness) {
-        double f = slipperiness * DRAG;
-        return 0.13 * 0.16277136 / (f * f * f);
     }
 
     static double settled(double motion) {
@@ -469,16 +463,16 @@ final class PlanReach {
     }
 
     void bounce(int surface, int tick, PlanCells cells, double motion, int limit) {
-        double push = push(map.surfaces[surface].slipperiness);
+        double push = map.effects.push(map.surfaces[surface].slipperiness);
         double height = map.surfaces[surface].height;
-        fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, JUMP, push + SPRINT_JUMP, limit);
+        fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, map.effects.jump, push + SPRINT_JUMP, limit);
         fly(new Leg(surface, tick, WindowContact.Exit.WALK), cells, tick, height, motion, push, limit);
     }
 
     void leave(int surface, int tick, PlanCells cells, int limit) {
         double height = map.surfaces[surface].height;
-        double push = push(map.surfaces[surface].slipperiness);
-        fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, JUMP, push + SPRINT_JUMP, limit);
+        double push = map.effects.push(map.surfaces[surface].slipperiness);
+        fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, map.effects.jump, push + SPRINT_JUMP, limit);
         PlanCells edge = map.surfaces[surface].perch ? cells : without(cells, map.solid[surface]);
         if (edge != null) {
             fly(new Leg(surface, tick, WindowContact.Exit.WALK), edge, tick, height, RESTING, push, limit);
@@ -528,7 +522,7 @@ final class PlanReach {
             return null;
         }
         double height = map.surfaces[surface].height;
-        double distance = cells.speed + push(map.surfaces[surface].slipperiness);
+        double distance = cells.speed + map.effects.push(map.surfaces[surface].slipperiness);
         double speed = distance * DRAG * map.surfaces[surface].slipperiness;
         PlanCells on = standing(cells, surface);
         PlanCells off = without(cells, map.support[surface]);

@@ -330,7 +330,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     private void settle(int surface, int tick, PlanCells cells, double bounce, boolean shared) {
-        if (tick > limit || stopped.getAsBoolean()) {
+        if (tick > limit || !map.landsAt(surface, tick) || stopped.getAsBoolean()) {
             return;
         }
         if (bounce > 0.0 && tick < limit) {
@@ -344,7 +344,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     private void merge(int surface, int tick, PlanCells cells) {
-        if (cells == null || tick > limit) {
+        if (cells == null || tick > limit || !map.landsAt(surface, tick)) {
             return;
         }
         if (nodes[tick][surface] == null) {
