@@ -347,6 +347,13 @@ final class ProofSearch {
         return false;
     }
 
+    private boolean sunk(ProofNode node, double low, double high, int left) {
+        node.low = low;
+        node.high = high;
+        for (ExactLookAhead a : ahead) if (a.swims() && a.dead(node, left)) return true;
+        return false;
+    }
+
     private ProofSet framed(ProofSet set) {
         boolean in = -set.support(-1, 0, 0) >= frame[0] && set.support(1, 0, 0) <= frame[3] && -set.support(0, -1, 0) >= frame[2] && set.support(0, 1, 0) <= frame[5];
         if (in) return set;
@@ -627,7 +634,12 @@ final class ProofSearch {
             int left = horizon - node.tick;
             ProofNode cut = null;
             boolean wet = false;
-            boolean ahead = map == null || map.alive(node.set, from, to, slow, fast, node.ground, left);
+            if (liquids != null && slow == fast && sunk(node, from, to, left) && !liquids.beside(node.set, from, to, slow, fast, left)) {
+                made.pruned++;
+                made.ahead++;
+                return;
+            }
+            boolean ahead = map == null || (once(node) ? map.near(node.set, from, to, slow, fast, node.ground, left) : map.alive(node.set, from, to, slow, fast, node.ground, left));
             if (ahead) {
                 wet = liquids != null && !(left > EARLY && (trail != null || node.set instanceof ProofBox)) && liquids.possible(node, from, to, slow, fast, left);
                 double[] lines = wet ? null : lines(node, from, to, shape, left);
@@ -722,13 +734,19 @@ final class ProofSearch {
     }
 
     private List<Entry> open(final List<Entry> layer, ExactCrew crew, Result result) {
-        if (!prune || ahead.length == 0 || layer.isEmpty() || !once(layer.get(0).node)) return layer;
+        if (!prune || ahead.length == 0 && map == null || layer.isEmpty() || !once(layer.get(0).node)) return layer;
         final boolean[] shut = new boolean[layer.size()];
         crew.run(layer.size(), CHUNK, 1, () -> shut, (worker, index, into) -> {
             Entry e = layer.get(index);
             int left = horizon - e.node.tick;
-            shut[index] = e.shape == null && dead(e.node, e.low, e.high, left)
-                    && (liquids == null || !liquids.possible(e.node, e.low, e.high, e.node.vy, e.node.vy, left));
+            double slow = e.shape == null ? e.node.vy : e.shape.slowest();
+            double fast = e.shape == null ? e.node.vy : e.shape.fastest();
+            if (map != null && !map.alive(e.node.set, e.low, e.high, slow, fast, e.node.ground, left)) {
+                shut[index] = liquids == null || !liquids.beside(e.node.set, e.low, e.high, slow, fast, left);
+                return;
+            }
+            shut[index] = slow == fast && dead(e.node, e.low, e.high, left)
+                    && (liquids == null || !liquids.possible(e.node, e.low, e.high, slow, fast, left));
         }, new ExactCrew.Join<boolean[]>() {
             @Override
             public void shard(boolean[] into, boolean[] from, int shard) {

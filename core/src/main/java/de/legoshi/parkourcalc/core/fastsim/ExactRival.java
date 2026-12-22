@@ -92,6 +92,7 @@ final class ExactRival {
             List<Spot> own = new ArrayList<Spot>();
             for (ProofSearch.Entry e : layer) {
                 if (!e.alive) continue;
+                unsure |= e.shape != null;
                 own.add(new Spot(e, node(box(e.node.set), new ExactRivalPlace(e.node, e.low, e.high, rules.tile(e.node), false))));
                 entries.add(e);
             }
@@ -101,6 +102,7 @@ final class ExactRival {
             List<Spot> next = t + 1 < spots.size() ? spots.get(t + 1) : new ArrayList<Spot>();
             for (Spot s : spots.get(t)) expand(s, next);
         }
+        unsure |= rules.unsupported || rules.leftRegion;
         return field();
     }
 
