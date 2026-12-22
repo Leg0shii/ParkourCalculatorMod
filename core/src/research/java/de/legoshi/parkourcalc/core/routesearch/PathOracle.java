@@ -22,7 +22,7 @@ public final class PathOracle {
     private PathOracle() {
     }
 
-    private static void blocks(PrintWriter log, PathOracleMaker.Path path, int tick) {
+    static void blocks(PrintWriter log, PathOracleMaker.Path path, int tick) {
         FastPlayer p = path.states[tick];
         for (int y = WindowScene.floor(p.posY) + 2; y >= WindowScene.floor(p.posY) - 2; y--) {
             for (int z = WindowScene.floor(p.posZ) - 1; z <= WindowScene.floor(p.posZ) + 1; z++) {
