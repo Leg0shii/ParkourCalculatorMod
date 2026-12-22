@@ -646,15 +646,15 @@ public class RouteBenchSuite {
         final StringBuilder steps = new StringBuilder();
         de.legoshi.parkourcalc.core.routesearch.PlanLoose.Config c = new de.legoshi.parkourcalc.core.routesearch.PlanLoose.Config();
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
-        c.firstWork = Long.getLong("pkc.loose.first", c.firstWork);
         c.listWork = Long.getLong("pkc.loose.listWork", c.listWork);
         c.dive = Double.parseDouble(System.getProperty("pkc.loose.dive", "" + c.dive));
         c.spread = Double.parseDouble(System.getProperty("pkc.loose.spread", "" + c.spread));
         c.tried = Double.parseDouble(System.getProperty("pkc.loose.tried", "" + c.tried));
         c.repeats = Integer.getInteger("pkc.loose.repeats", c.repeats);
+        c.ways = !"false".equals(System.getProperty("pkc.loose.ways"));
         c.squeeze = !Boolean.getBoolean("pkc.loose.firstOnly");
-        if (System.getProperty("pkc.loose.rooms") != null) {
-            c.rooms = java.util.Arrays.stream(System.getProperty("pkc.loose.rooms").split(",")).mapToDouble(Double::parseDouble).toArray();
+        if (System.getProperty("pkc.loose.spares") != null) {
+            c.spares = java.util.Arrays.stream(System.getProperty("pkc.loose.spares").split(",")).mapToInt(Integer::parseInt).toArray();
         }
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (keys, yaws) -> {
