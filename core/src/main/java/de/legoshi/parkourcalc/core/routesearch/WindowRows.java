@@ -27,6 +27,7 @@ final class WindowRows {
     private static final double EDGE = 1.0e-8;
     private static final double PRESSED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
+    private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.plan.aside"));
     private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
@@ -979,7 +980,7 @@ final class WindowRows {
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
                 }
-            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && rollout.climbsTo[0] < 0 && tooEarly(t - 1, i, most == north) > Math.min(-west, -east)) {
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && rollout.climbsTo[0] < 0 && tooEarly(t - 1, i, most == north) > Math.min(-west, -east) && (!ASIDE || leavesRoom(i, west > east))) {
                 if (west > east) {
                     box[1] = Math.min(box[1], obstacles[i * 4]);
                 } else {
@@ -1021,6 +1022,10 @@ final class WindowRows {
         if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
             add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
+    }
+
+    private boolean leavesRoom(int i, boolean west) {
+        return west ? obstacles[i * 4] - box[0] > 2.0 * margin + HAIR : box[1] - obstacles[i * 4 + 1] > 2.0 * margin + HAIR;
     }
 
     private double tooEarly(int before, int i, boolean stopsNorth) {
