@@ -9,7 +9,10 @@ public final class RouteAhead {
     public static final boolean ON = Boolean.getBoolean("pkc.route.ahead");
     private static final int THREADS = Integer.getInteger("pkc.route.aheadThreads", 2);
     private static final long WORK = Long.getLong("pkc.route.aheadWork", 20_000_000L);
-    private static final int MOST_SEARCHES = Integer.getInteger("pkc.route.aheadKept", 3);
+    private static final long PRESS_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
+    static final long WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
+    private static final long ROOMY_HEAP = 3_000_000_000L;
+    private static final int MOST_SEARCHES = Integer.getInteger("pkc.route.aheadKept", Runtime.getRuntime().maxMemory() >= ROOMY_HEAP ? 3 : 1);
     private static final boolean REPAIR = !"false".equals(System.getProperty("pkc.route.aheadRepair"));
     private static final long POLL_MILLIS = 20L;
 
@@ -95,7 +98,7 @@ public final class RouteAhead {
         try {
             Offer offer = new Offer(request, search, onRoute);
             offer.route(memory.recall(request));
-            search.run(threads, Thread.NORM_PRIORITY, Long.MAX_VALUE, (keys, yaws) -> offer.route(new RouteMemory.Route(keys, yaws)));
+            search.run(threads, Thread.NORM_PRIORITY, PRESS_WORK, (keys, yaws) -> offer.route(new RouteMemory.Route(keys, yaws)));
             if (REPAIR && !search.finished() && !offer.any()) {
                 offer.route(memory.repair(request));
             }
