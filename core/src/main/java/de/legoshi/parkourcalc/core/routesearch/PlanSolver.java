@@ -304,7 +304,6 @@ final class PlanSolver {
             }
             looked[i].tell(before, saved(before, c.miss));
         }
-        repeat(c, repeated);
         if (CIRCLES && c.grab == null && c.miss > UNSURE && circled.worth(c.miss)) {
             double before = c.miss;
             if (descent.play(c.plan, WindowSearch.CIRCLE) && rollout.length == c.ticks) {
@@ -320,6 +319,7 @@ final class PlanSolver {
                 return;
             }
         }
+        repeat(c, repeated);
         if (BY_TRAIL && c.miss >= SCREEN && trailed.worth(c.miss)) {
             double before = c.miss;
             alongTrail(c);
@@ -335,7 +335,7 @@ final class PlanSolver {
 
 
     private void repeat(PlanCandidate c, PlanOdds odds) {
-        if (!REPEATS || c.start == null || c.miss <= UNSURE || !odds.worth(c.miss)) {
+        if (!REPEATS || c.start == null || c.miss < SCREEN || !odds.worth(c.miss)) {
             return;
         }
         double before = c.miss;
