@@ -15,6 +15,16 @@ public final class LandRepair {
     private static final double SHAKE_FLOOR = 1.0e-3;
     private static final int SHAKE_STALL = 40;
     private static final int SHAKE_RESTARTS = 6;
+    private static final int RETIME_JUMPS = Integer.getInteger("pkc.route.landRetimeJumps", 2);
+    private static final ThreadLocal<Boolean> RETIME = new ThreadLocal<Boolean>();
+
+    public static void retime(boolean on) {
+        if (on) {
+            RETIME.set(Boolean.TRUE);
+        } else {
+            RETIME.remove();
+        }
+    }
 
     public static final class Config {
         public double x0;
@@ -81,8 +91,85 @@ public final class LandRepair {
             return result;
         }
         LandRepair repair = new LandRepair(world, worlds, start, keys, yaws, goal, config);
+        if (RETIME.get() != null) {
+            repair.retimed(result, start);
+            return result;
+        }
         repair.run(result);
         return result;
+    }
+
+    private void retimed(Result result, FastPlayer start) {
+        long end = System.nanoTime() + config.budgetNanos;
+        double miss = settle(0);
+        result.missBefore = miss;
+        result.missAfter = miss;
+        result.keys = keys.clone();
+        result.yaws = yaws.clone();
+        long replaysAll = 0L;
+        long ticksAll = ticksRun;
+        int jumps = 0;
+        for (int i = count - 1; i >= 1 && jumps < RETIME_JUMPS && !stopped(end); i--) {
+            if ((keys[i] & FastMovement.JUMP) == 0 || before[i] == null || !before[i].onGround) {
+                continue;
+            }
+            jumps++;
+            for (int kind = 0; kind < 2 && !stopped(end); kind++) {
+                int[] k;
+                float[] y;
+                if (kind == 0) {
+                    k = new int[count + 1];
+                    y = new float[count + 1];
+                    System.arraycopy(keys, 0, k, 0, i);
+                    System.arraycopy(yaws, 0, y, 0, i);
+                    k[i] = keys[i] & ~FastMovement.JUMP;
+                    y[i] = yaws[i];
+                    System.arraycopy(keys, i, k, i + 1, count - i);
+                    System.arraycopy(yaws, i, y, i + 1, count - i);
+                } else {
+                    if (count < 3 || (keys[i - 1] & FastMovement.JUMP) != 0 || before[i - 1] == null || !before[i - 1].onGround) {
+                        continue;
+                    }
+                    k = new int[count - 1];
+                    y = new float[count - 1];
+                    System.arraycopy(keys, 0, k, 0, i - 1);
+                    System.arraycopy(yaws, 0, y, 0, i - 1);
+                    System.arraycopy(keys, i, k, i - 1, count - i);
+                    System.arraycopy(yaws, i, y, i - 1, count - i);
+                }
+                Config c = new Config();
+                c.x0 = config.x0;
+                c.x1 = config.x1;
+                c.z0 = config.z0;
+                c.z1 = config.z1;
+                c.height = config.height;
+                c.hold = config.hold;
+                c.passes = config.passes;
+                c.maxReplays = config.maxReplays;
+                c.cancelled = config.cancelled;
+                c.budgetNanos = Math.max(1L, end - System.nanoTime());
+                Result r = new Result();
+                new LandRepair(world, worlds, start, k, y, goal, c).run(r);
+                replaysAll += r.replays;
+                ticksAll += r.ticksRun;
+                if (r.landed) {
+                    result.landed = true;
+                    result.ticks = r.ticks;
+                    result.keys = r.keys;
+                    result.yaws = r.yaws;
+                    result.missAfter = 0.0;
+                    result.passes = r.passes;
+                    result.replays = replaysAll;
+                    result.ticksRun = ticksAll;
+                    return;
+                }
+                if (r.missAfter < result.missAfter) {
+                    result.missAfter = r.missAfter;
+                }
+            }
+        }
+        result.replays = replaysAll;
+        result.ticksRun = ticksAll;
     }
 
     private void run(Result result) {
