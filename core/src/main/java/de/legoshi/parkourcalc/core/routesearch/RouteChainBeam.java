@@ -34,6 +34,9 @@ final class RouteChainBeam {
             return true;
         }
 
+        default void hop(int[] keys, float[] yaws) {
+        }
+
         default int ticks() {
             return Integer.MAX_VALUE;
         }
@@ -519,6 +522,7 @@ final class RouteChainBeam {
         }
         FastPlayer end = p.copy();
         play(movement, end, begins + used, way.keys, way.yaws, used, way.keys.length);
+        offers.hop(together(a.keys, way.keys), together(a.yaws, way.yaws));
         Arrival child = new Arrival(p, passed, next, walkedKeys, walkedYaws, rest, end, whole ? next : j, a.root, 0, 0);
         child.flown = air;
         RouteChainBeam newer = heir();
@@ -536,6 +540,18 @@ final class RouteChainBeam {
         if (joined != null) {
             arrived(joined);
         }
+    }
+
+    private static int[] together(int[] a, int[] b) {
+        int[] out = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
+    }
+
+    private static float[] together(float[] a, float[] b) {
+        float[] out = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
     }
 
     private void loose(FastPlayer p, int[] walkedKeys, float[] walkedYaws, int passed, int quicker) {
