@@ -24,6 +24,8 @@ final class ProofNode {
     final ProofTiles.Tile tile;
     double byV;
     double keepV;
+    double[] past;
+    int backs = 15;
 
     ProofNode(int tick, double y, double vy, boolean ground, int cellX, int cellZ, ProofSet set) {
         this(tick, y, vy, ground, cellX, cellZ, 0, set, null);
