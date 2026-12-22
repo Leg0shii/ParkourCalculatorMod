@@ -42,8 +42,10 @@ final class RouteAheadSearch {
         search = new PlanSearch(place.request.world, place.request.timeline, place.request.start, place.request.goal, config);
     }
 
-    synchronized void shorterThan(int ticks) {
-        shortest = Math.min(shortest, ticks);
+    void shorterThan(int ticks) {
+        synchronized (this) {
+            shortest = Math.min(shortest, ticks);
+        }
         search.shorterThan(ticks);
     }
 
@@ -88,13 +90,22 @@ final class RouteAheadSearch {
         return finished;
     }
 
-    synchronized void await(BooleanSupplier stopped, long pollMillis) throws InterruptedException {
-        while (driver != null && wanted && !stopped.getAsBoolean()) {
+    void await(BooleanSupplier stopped, long pollMillis) throws InterruptedException {
+        while (!stopped.getAsBoolean() && busy(pollMillis)) {
+            continue;
+        }
+        synchronized (this) {
+            if (failure != null) {
+                throw new IllegalStateException("plan search failed", failure);
+            }
+        }
+    }
+
+    private synchronized boolean busy(long pollMillis) throws InterruptedException {
+        if (driver != null && wanted) {
             wait(pollMillis);
         }
-        if (failure != null) {
-            throw new IllegalStateException("plan search failed", failure);
-        }
+        return driver != null && wanted;
     }
 
     PlanSearch.Result result() {

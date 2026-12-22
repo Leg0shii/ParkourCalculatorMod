@@ -58,7 +58,7 @@ final class AheadBench {
         FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
         RouteMemory.Request request = new RouteMemory.Request(w0, p.timeline, start, p.goal);
         RouteAhead memory = new RouteAhead(new RouteMemory());
-        Press first = press(memory, request, threads, seconds, -1);
+        Press first = press(memory, request, threads, seconds, Integer.getInteger("pkc.ahead.enough", -1));
         first.report(p.label + " first press");
         int best = Integer.getInteger("pkc.ahead.best", first.ticks);
         if (parts.contains("second")) {
@@ -89,6 +89,18 @@ final class AheadBench {
                 press(new RouteAhead(new RouteMemory()), r, threads, seconds, first.ticks - skip).report(p.label + " start +" + skip + ", nothing known");
                 press(memory, r, threads, seconds, first.ticks - skip).report(p.label + " start +" + skip + ", route known");
             }
+        }
+        if (parts.contains("goal") && first.keys != null) {
+            de.legoshi.parkourcalc.core.sim.AABB g = p.goal.region();
+            java.util.List<de.legoshi.parkourcalc.core.anglesolver.Constraint> box = new java.util.ArrayList<de.legoshi.parkourcalc.core.anglesolver.Constraint>();
+            for (de.legoshi.parkourcalc.core.anglesolver.Constraint c : p.goal.constraints()) {
+                double by = c.getField() == de.legoshi.parkourcalc.core.anglesolver.Constraint.Field.Y ? 0.0 : 0.25;
+                double wide = c.isRange() ? c.getHi() - c.getLo() : 0.0;
+                box.add(c.isRange() ? de.legoshi.parkourcalc.core.anglesolver.Constraint.range(c.getField(), c.getLo() + by * wide, c.getHi() - by * wide, true, true) : c.copy());
+            }
+            RouteMemory.Request r = new RouteMemory.Request(w0, p.timeline, start, new de.legoshi.parkourcalc.core.routesearch.ConstraintGoal(box, g.min.y));
+            press(new RouteAhead(new RouteMemory()), r, threads, seconds, first.ticks).report(p.label + " half the goal, nothing known");
+            press(memory, r, threads, seconds, first.ticks).report(p.label + " half the goal, route known");
         }
         res.found = first.ticks > 0;
         res.ticks = first.ticks;
