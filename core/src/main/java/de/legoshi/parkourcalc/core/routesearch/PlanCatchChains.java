@@ -30,6 +30,7 @@ final class PlanCatchChains {
     private static final double NEAR = 5.0e-3;
     private static final int MOST_PLANS = 2000;
     private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
+    private static final boolean BY_LENGTH = !"false".equals(System.getProperty("pkc.route.chainByLength"));
     private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
     private static final int SPARE = 8;
     static final long BUSY = -1L;
@@ -49,6 +50,16 @@ final class PlanCatchChains {
         }
     }
 
+    private static final class Asked {
+        final PlanCandidate way;
+        final int target;
+
+        Asked(PlanCandidate way, int target) {
+            this.way = way;
+            this.target = target;
+        }
+    }
+
     private static final class Ways {
         final PlanWholePlace place;
         final int ladder;
@@ -56,6 +67,7 @@ final class PlanCatchChains {
         final PriorityQueue<Chain> open = new PriorityQueue<Chain>(16, Comparator.<Chain>comparingDouble(c -> c.weight * c.cost).thenComparingDouble(c -> c.weight));
         final List<Chain> all = new ArrayList<Chain>();
         int soonest = Integer.MAX_VALUE;
+        int shortest = Integer.MAX_VALUE;
         double weight;
         long cost;
 
@@ -65,7 +77,8 @@ final class PlanCatchChains {
             ladder = way.grab.ladder;
         }
 
-        void add(PlanCandidate way) {
+        void add(PlanCandidate way, int target) {
+            shortest = Math.min(shortest, target);
             Chain chain = new Chain(way, place);
             all.add(chain);
             open.add(chain);
@@ -119,7 +132,7 @@ final class PlanCatchChains {
     private final IntSupplier limit;
     private final ReentrantLock busy = new ReentrantLock();
     private final Map<PlanWholePlace, Ways> places = new LinkedHashMap<PlanWholePlace, Ways>();
-    private final List<PlanCandidate> asked = new ArrayList<PlanCandidate>();
+    private final List<Asked> asked = new ArrayList<Asked>();
     private final Map<List<Integer>, Boolean> joins = new HashMap<List<Integer>, Boolean>();
     private final Map<List<Object>, List<PlanCandidate>> ends = new HashMap<List<Object>, List<PlanCandidate>>();
     private PlanCorners.Lander lander;
@@ -163,7 +176,7 @@ final class PlanCatchChains {
     void ask(PlanCandidate way, int target) {
         synchronized (asked) {
             most = Math.max(most, Math.min(target + AHEAD, whole.last()));
-            asked.add(way);
+            asked.add(new Asked(way, target));
         }
     }
 
@@ -227,19 +240,20 @@ final class PlanCatchChains {
     }
 
     private void take() {
-        List<PlanCandidate> fresh;
+        List<Asked> fresh;
         synchronized (asked) {
-            fresh = new ArrayList<PlanCandidate>(asked);
+            fresh = new ArrayList<Asked>(asked);
             asked.clear();
         }
-        for (PlanCandidate way : fresh) {
+        for (Asked ask : fresh) {
+            PlanCandidate way = ask.way;
             ways++;
             PlanWholePlace place = list.at(way.grab.ladder, whole.forward.height(way.grab));
-            places.computeIfAbsent(place, k -> new Ways(place, way, whole.forward.height(way.grab))).add(way);
+            places.computeIfAbsent(place, k -> new Ways(place, way, whole.forward.height(way.grab))).add(way, ask.target);
         }
         if (!fresh.isEmpty()) {
             List<Ways> order = new ArrayList<Ways>(places.values());
-            order.sort(Comparator.<Ways>comparingInt(w -> -w.all.size()).thenComparingInt(w -> w.soonest).thenComparingInt(w -> w.ladder).thenComparingDouble(w -> w.height));
+            order.sort(Comparator.<Ways>comparingInt(w -> BY_LENGTH ? w.shortest : 0).thenComparingInt(w -> -w.all.size()).thenComparingInt(w -> w.soonest).thenComparingInt(w -> w.ladder).thenComparingDouble(w -> w.height));
             for (int i = 0; i < order.size(); i++) {
                 order.get(i).weight = Math.pow(i + 1, STEEP);
                 order.get(i).rank();
@@ -396,8 +410,18 @@ final class PlanCatchChains {
         return out;
     }
 
+    private String first() {
+        StringBuilder out = new StringBuilder();
+        List<Ways> order = new ArrayList<Ways>(places.values());
+        order.sort(Comparator.comparingDouble(w -> w.weight));
+        for (Ways w : order.subList(0, Math.min(3, order.size()))) {
+            out.append(String.format(Locale.ROOT, ", ladder %d at %.2f from %d ticks: %d ways %.2f s", w.ladder, w.height, w.shortest, w.all.size(), 1.0e-9 * w.cost));
+        }
+        return out.toString();
+    }
+
     @Override
     public String toString() {
-        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos);
+        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos) + first();
     }
 }

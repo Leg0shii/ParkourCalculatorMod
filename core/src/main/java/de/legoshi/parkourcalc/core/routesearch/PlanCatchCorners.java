@@ -221,7 +221,7 @@ final class PlanCatchCorners {
         while (!asks.isEmpty() && asks.peek().target >= limit) {
             asks.poll();
         }
-        double share = (found ? SHORTENING : SEARCHING) * (chainsLead() ? LEADING : Math.max(1.0, barren / PATIENCE));
+        double share = (found ? SHORTENING : SEARCHING) * (chainsLead() ? LEADING / chains.length : Math.max(1.0, barren / PATIENCE));
         share = bare() ? Math.max(share, BARE_SHARE) : share;
         return asks.isEmpty() || !idle && (asks.peek().target > reached || spent * share >= others) ? null : asks.poll();
     }
