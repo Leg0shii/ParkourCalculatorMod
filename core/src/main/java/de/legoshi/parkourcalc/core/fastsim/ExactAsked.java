@@ -8,8 +8,7 @@ import java.util.Map;
 final class ExactAsked {
 
     static final int NEW = 0;
-    static final int CUT = 1;
-    static final int DONE = 2;
+    static final int DONE = Integer.MAX_VALUE;
 
     private static final class Window {
         String[] marks;
@@ -38,13 +37,13 @@ final class ExactAsked {
         }
     }
 
-    void answered(int from, int at, int to, int reach, int wide, boolean no, boolean again) {
+    void answered(int from, int at, int to, int reach, int wide, int answer) {
         Window w = new Window();
         w.ticks = new int[] {0, at - from, to - from, reach - from};
         w.marks = new String[w.ticks.length];
         for (int i = 0; i < w.marks.length; i++) w.marks[i] = route[from + w.ticks[i]];
         w.wide = wide;
-        w.answer = no || again ? DONE : CUT;
+        w.answer = answer;
         windows.computeIfAbsent(w.marks[0], k -> new ArrayList<Window>()).add(w);
         span(w, from);
     }
@@ -65,7 +64,7 @@ final class ExactAsked {
         Span best = null;
         int need = Math.min(route.length - 1, at + wide / 3);
         for (Span s : spans) {
-            if (s.at > at || s.to < need || s.wide < wide) continue;
+            if (s.at > at || s.to < need || s.wide != wide) continue;
             if (best == null || s.answer > best.answer || s.answer == best.answer && s.to > best.to) best = s;
         }
         return best;

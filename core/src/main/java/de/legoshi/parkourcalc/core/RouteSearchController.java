@@ -151,7 +151,8 @@ public final class RouteSearchController {
     private static final long HEAP_POLL_NANOS = 500_000_000L;
     private static final double HEAP_EXACT_SHARE = 0.7;
     private static final long EXACT_QUIET_NANOS = 300_000_000L;
-    private static final long EXACT_CALM_NANOS = Long.getLong("pkc.route.exactCalmMs", 1_000_000L) * 1_000_000L;
+    private static final int EXACT_WARM_TICKS = 8;
+    private static final long EXACT_CALM_NANOS = Long.getLong("pkc.route.exactCalmMs", 1_000L) * 1_000_000L;
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
@@ -213,8 +214,8 @@ public final class RouteSearchController {
     private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
-    private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 0L) * 1_000_000L;
-    private static final long EXACT_FREE_NANOS = Long.getLong("pkc.route.exactFreeMs", 0L) * 1_000_000L;
+    private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
+    private static final long EXACT_FREE_NANOS = Long.getLong("pkc.route.exactFreeMs", 8_000L) * 1_000_000L;
     private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
     private static final boolean EXACT_OTHERS = Boolean.getBoolean("pkc.route.exactOthers");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
@@ -671,6 +672,7 @@ public final class RouteSearchController {
             c.nearNanos = EXACT_NEAR_NANOS;
             if (EXACT_OTHERS) c.others = this::otherRoutes;
             c.beside = this::otherRoutes;
+            if (quiet) c.tailsOver = EXACT_WARM_TICKS;
         }
         c.searching = () -> {
             Thread w = worker;

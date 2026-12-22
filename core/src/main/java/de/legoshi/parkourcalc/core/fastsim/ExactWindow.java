@@ -10,10 +10,14 @@ import java.util.function.Consumer;
 final class ExactWindow {
 
     static final int PASSES = 3;
+    static final int ROUNDS = 3;
     private static final int LANDING = 12;
     private static final int AFTER = 12;
     private static final int WORTH = 25;
     private static final double BESIDE = 1.5;
+    private static final int WIDE = 36;
+    private static final int EARLY = 2;
+    private static final double TUBE = 0.8;
 
     final FastWorld[] timeline;
     final FastWorld world;
@@ -21,7 +25,8 @@ final class ExactWindow {
     final ProofSearch.Goal goal;
     final BooleanSupplier stop;
     String decides = ExactDuel.WALK;
-    boolean again;
+    int round;
+    boolean tube;
     boolean near = true;
     ProofSearch.Watch watch;
     Consumer<String> say;
@@ -35,6 +40,14 @@ final class ExactWindow {
         this.path = path;
         this.goal = goal;
         this.stop = stop;
+    }
+
+    static boolean tube(int wide) {
+        return wide >= WIDE;
+    }
+
+    static long nanos(long most, int round) {
+        return most >> (ROUNDS - 1 - round);
     }
 
     static int end(List<FastPlayer> path, int at, int wide) {
@@ -109,7 +122,7 @@ final class ExactWindow {
         rail.guide = guide;
         ExactCase problem = rail.whole(timeline, world, target);
         ExactDuel end = new ExactDuel(problem, over, nanos, decides);
-        if (end.walk != null) end.walk.before = walk -> rail.lead(walk, again ? ExactRail.AHEAD : ExactRail.NEAREST, over);
+        if (end.walk != null) end.walk.before = walk -> rail.lead(walk, round % ExactRail.KINDS, over);
         if (end.walk != null) end.walk.say = say;
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
@@ -117,9 +130,10 @@ final class ExactWindow {
         run.watch = watch;
         run.say = say;
         run.decide = end;
+        if (tube) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, TUBE, TUBE));
         run.ahead.add(rail);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
-        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (again || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
+        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
         run.passes = passes;
         ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
         moves = end.found();

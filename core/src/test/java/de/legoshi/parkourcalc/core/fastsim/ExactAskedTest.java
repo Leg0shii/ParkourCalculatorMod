@@ -36,7 +36,7 @@ public class ExactAskedTest {
         ExactAsked asked = new ExactAsked();
         asked.follow(route(steps(0, 99)), 1);
         assertEquals(ExactAsked.NEW, asked.answer(48, 18));
-        asked.answered(33, 48, 66, 80, 18, true, false);
+        asked.answered(33, 48, 66, 80, 18, ExactAsked.DONE);
         assertEquals(ExactAsked.DONE, asked.answer(48, 18));
         assertEquals(60, asked.next(48, 18));
         asked.follow(route(without(steps(0, 99), 10)), 1);
@@ -50,7 +50,7 @@ public class ExactAskedTest {
     public void anAnswerIsForgottenWhereTheRouteChanged() {
         ExactAsked asked = new ExactAsked();
         asked.follow(route(steps(0, 99)), 1);
-        asked.answered(33, 48, 66, 80, 18, true, false);
+        asked.answered(33, 48, 66, 80, 18, ExactAsked.DONE);
         asked.follow(route(without(steps(0, 99), 70)), 1);
         assertEquals(ExactAsked.NEW, asked.answer(48, 18));
         asked.follow(route(steps(0, 99)), 1);
@@ -61,19 +61,19 @@ public class ExactAskedTest {
     public void anAnswerCountsForItsWidthOnly() {
         ExactAsked asked = new ExactAsked();
         asked.follow(route(steps(0, 99)), 1);
-        asked.answered(33, 48, 66, 80, 18, true, false);
+        asked.answered(33, 48, 66, 80, 18, ExactAsked.DONE);
         assertEquals(ExactAsked.NEW, asked.answer(48, 30));
-        asked.answered(33, 48, 78, 99, 30, false, false);
-        assertEquals(ExactAsked.CUT, asked.answer(50, 30));
-        asked.answered(33, 48, 78, 99, 30, false, true);
-        assertEquals(ExactAsked.DONE, asked.answer(50, 30));
+        asked.answered(33, 48, 78, 99, 30, 1);
+        assertEquals(1, asked.answer(50, 30));
+        asked.answered(33, 48, 78, 99, 30, 2);
+        assertEquals(2, asked.answer(50, 30));
     }
 
     @Test
     public void aWorldThatChangesKeepsAnswersOnlyAtTheSameTick() {
         ExactAsked asked = new ExactAsked();
         asked.follow(route(steps(0, 99)), 60);
-        asked.answered(33, 48, 66, 80, 18, true, false);
+        asked.answered(33, 48, 66, 80, 18, ExactAsked.DONE);
         asked.follow(route(without(steps(0, 99), 10)), 60);
         assertEquals(ExactAsked.NEW, asked.answer(47, 18));
     }
