@@ -1247,11 +1247,19 @@ final class ProofMap {
         return arrives(set, low, high, slow, fast, ground, ticks, false);
     }
 
+    boolean near(ProofSet set, double low, double high, double slow, double fast, boolean ground, int ticks) {
+        return arrives(set, low, high, slow, fast, ground, ticks, false, false);
+    }
+
     boolean wets(ProofSet set, double low, double high, double slow, double fast, boolean ground, int ticks) {
         return pools > 0 && arrives(set, low, high, slow, fast, ground, ticks, true);
     }
 
     private boolean arrives(ProofSet set, double low, double high, double slow, double vy, boolean ground, int ticks, boolean wet) {
+        return arrives(set, low, high, slow, vy, ground, ticks, wet, true);
+    }
+
+    private boolean arrives(ProofSet set, double low, double high, double slow, double vy, boolean ground, int ticks, boolean wet, boolean whole) {
         double x0 = -set.support(-1, 0, 0);
         double x1 = set.support(1, 0, 0);
         double z0 = -set.support(0, -1, 0);
@@ -1276,7 +1284,7 @@ final class ProofMap {
             double[] place = {x1, -x0, z1, -z0};
             double[] speed = {right, left, forth, back};
             if (bodies.soaked(useful, place, speed, low, high, slow, vy, ground, ticks)) return true;
-            entry = new Entry(window, place, speed, ticks);
+            if (whole) entry = new Entry(window, place, speed, ticks);
         }
         for (int i = 0; i < useful.length; i++) {
             Pad p = useful[i];
