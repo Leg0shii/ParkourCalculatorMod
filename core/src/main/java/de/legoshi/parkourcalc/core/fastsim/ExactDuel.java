@@ -24,7 +24,6 @@ final class ExactDuel implements ExactRun.Decide {
         boolean plain = problem.modes == null && (problem.map == null || !problem.map.webbed()) && (problem.liquids == null);
         tree = WALK.equals(mode) || !plain ? null : new ExactRivalDecide(problem, over, nanos);
         chain = CHAIN.equals(mode);
-        if (tree != null) tree.probing = chain;
     }
 
     List<ExactLand.Move> found() {
@@ -45,18 +44,26 @@ final class ExactDuel implements ExactRun.Decide {
     private int chained(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
         long begin = System.nanoTime();
         int before = places(open);
+        tree.probing = true;
         int answer = tree.decide(trail, open, (long) (PROBED * nanos));
         if (answer != UNKNOWN) return answer;
         thinned = places(open) < WORTH * before;
-        return thinned ? UNKNOWN : walk.decide(trail, open, nanos - (System.nanoTime() - begin));
+        if (thinned) return UNKNOWN;
+        tree.probing = false;
+        return side(trail, open, nanos - (System.nanoTime() - begin));
     }
 
     @Override
     public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        thinned = false;
         if (tree == null) return walk.decide(trail, open, nanos);
         if (walk == null) return tree.decide(trail, open, nanos);
-        settled = false;
         if (chain) return chained(trail, open, nanos);
+        return side(trail, open, nanos);
+    }
+
+    private int side(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        settled = false;
         int[] answers = new int[2];
         Throwable[] failed = new Throwable[1];
         Thread other = new Thread(() -> {

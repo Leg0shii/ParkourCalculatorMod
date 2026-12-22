@@ -54,6 +54,7 @@ final class ProofSearch {
         List<Entry> late;
         int toGoal;
         double[] probe;
+        int cases = 63;
         boolean own;
         int id;
         volatile boolean hit;
