@@ -34,6 +34,7 @@ public final class PlanSearch {
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
         public int maxTicks = 72;
+        int leastTicks = 1;
         boolean eager;
         boolean slices;
         End end;
@@ -334,7 +335,7 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
-        plan(Math.max(1, firstPossibleTick), BY_LADDER);
+        plan(Math.max(1, firstTarget()), BY_LADDER);
         searching = true;
         crewAndLead();
     }
@@ -366,8 +367,12 @@ public final class PlanSearch {
         }
     }
 
+    private int firstTarget() {
+        return Math.max(config.leastTicks, firstPossibleTick);
+    }
+
     private void plan(int target, int lane) {
-        if (target < limit && target <= firstPossibleTick + config.extraTicks) {
+        if (target < limit && target <= firstTarget() + config.extraTicks) {
             Level level = new Level(first, target, 0, lane);
             synchronized (levels) {
                 levels.add(level);
@@ -520,7 +525,7 @@ public final class PlanSearch {
     }
 
     private void open(Root root, int from, int extra) {
-        int last = firstPossibleTick + config.extraTicks;
+        int last = firstTarget() + config.extraTicks;
         if (root.opening == null) {
             root.opening = new PlanOpening(root.map, last - root.offset);
             work.addAndGet(root.opening.work());
@@ -580,7 +585,7 @@ public final class PlanSearch {
                     level.root.deadEnds.add(draft.path, tick);
                 }
                 if (config.eager && passes && candidate.miss < EAGER) {
-                    tackle(solver, replay, level, candidate, 0);
+                    tackle(solver, replay, level, candidate);
                 }
                 synchronized (level) {
                     if (passes) {
@@ -643,11 +648,10 @@ public final class PlanSearch {
         return c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab);
     }
 
-    private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
-        boolean tries = open(level, candidate) && !candidate.hopeless(round);
-        if (tries) {
+    private void tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate) {
+        if (open(level, candidate)) {
             replay.toward(candidate);
-            boolean ok = solver.attempt(candidate, candidate.nextStart());
+            solver.attempt(candidate, candidate.nextStart());
             if (replay.touch != null) {
                 Touch plain = replay.touch;
                 boolean leads = touched(level, candidate, plain, 0);
@@ -669,14 +673,16 @@ public final class PlanSearch {
                 }
             }
         }
-        return tries;
     }
 
     private Task attempt(final Level level, final int round, final PlanCandidate candidate) {
         return new Task(Stage.SOLVE, level, round) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                boolean tries = tackle(solver, replay, level, candidate, round);
+                boolean tries = open(level, candidate) && !candidate.hopeless(round);
+                if (tries) {
+                    tackle(solver, replay, level, candidate);
+                }
                 synchronized (level) {
                     level.attempts -= tries ? 0 : 1;
                     if (--level.left == 0) {
