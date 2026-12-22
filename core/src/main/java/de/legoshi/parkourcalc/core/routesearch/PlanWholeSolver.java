@@ -2142,11 +2142,6 @@ final class PlanWholeSolver {
         System.arraycopy(strong, 0, strength, 0, ticks);
         System.arraycopy(stopX, 0, heldX, 0, ticks);
         System.arraycopy(stopZ, 0, heldZ, 0, ticks);
-        for (int i = 0; i < count; i++) {
-            if (pool.get(i).plan.held != null && pool.get(i).plan.ladder.wet()) {
-                pressed(pool.get(i));
-            }
-        }
     }
 
     private void pressed(Piece piece) {
@@ -2327,6 +2322,9 @@ final class PlanWholeSolver {
             for (int k = 0; i == LOOKS.length && k < count; k++) {
                 pool.get(k).sides.made.clear();
                 pool.get(k).sides.made.addAll(open.get(k));
+                if (pool.get(k).plan.held != null && pool.get(k).plan.ladder.wet()) {
+                    pressed(pool.get(k));
+                }
             }
             if (i < 2 * LOOKS.length) {
                 follow(LOOKS[i % LOOKS.length]);

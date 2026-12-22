@@ -1233,8 +1233,8 @@ final class PlanReach {
         return (int) Math.round((height - map.lowest + DEPTH) * (map.pools.length > 0 ? HEIGHTS : SAME_HEIGHTS));
     }
 
-    static double height(int rounded, double lowest) {
-        return rounded / SAME_HEIGHTS + lowest - DEPTH;
+    static double height(int rounded, PlanMap map) {
+        return rounded / (map.pools.length > 0 ? HEIGHTS : SAME_HEIGHTS) + map.lowest - DEPTH;
     }
 
     private boolean known(int ladder, int phase, int tick, double height, PlanCells cells) {
