@@ -22,6 +22,7 @@ final class PlanRelax {
     private static final double[] FINE = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
     private static final double[] MIDDLE = {0.3, 0.03, 0.003};
     private static final double[] SHORT = {0.1, 0.01};
+    private static final double[] FIRM = {0.01, 0.001};
     private static final double[] ALONG_LIMITS = {OPEN, 0.44, 0.34, 0.29, 0.28, 0.27, 0.27, 0.255};
     private static final double[] LIMITS = {OPEN, 0.51, 0.45, 0.40, 0.305, 0.265, 0.265, 0.25};
     private static final double END_FIRST = 1.0e-3;
@@ -174,8 +175,24 @@ final class PlanRelax {
         stages = on ? SHORT : FINE;
     }
 
+    double[] stages() {
+        return stages;
+    }
+
+    void stages(double[] some) {
+        stages = some;
+    }
+
+    boolean firm() {
+        return stages == FIRM;
+    }
+
+    void stayFirm() {
+        stages = FIRM;
+    }
+
     void mayGiveUp(boolean on, boolean alongTrail) {
-        if (stages != SHORT) {
+        if (stages != SHORT && stages != FIRM) {
             stages = toGoal && alongTrail ? MIDDLE : FINE;
         }
         givesUp = on;

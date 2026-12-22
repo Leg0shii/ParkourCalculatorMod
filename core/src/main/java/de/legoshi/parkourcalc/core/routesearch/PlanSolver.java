@@ -11,6 +11,9 @@ final class PlanSolver {
 
     private static final boolean HELD_HURRY = !"false".equals(System.getProperty("pkc.plan.heldHurry"));
     private static final boolean HELD_ENDS = !"false".equals(System.getProperty("pkc.plan.heldEnds"));
+    private static final boolean FIRMLY = !"false".equals(System.getProperty("pkc.route.firmly"));
+    private static final boolean WALKS = !"false".equals(System.getProperty("pkc.plan.walks"));
+    private static final double STROLL = 0.87;
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
@@ -98,6 +101,7 @@ final class PlanSolver {
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5, 0.8, 2.0);
+    private final PlanOdds firm = new PlanOdds(0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds pressed = new PlanOdds(0.001, 0.01, 0.05);
     private final PlanOdds seconds = new PlanOdds(0.3, HOPELESS, 1.0);
     private final PlanPress press;
@@ -183,6 +187,11 @@ final class PlanSolver {
             if (c.start != null && c.miss >= SCREEN && c.miss < (STEERS_INTO_WALLS ? FAILED : WALLED) && walled.worth(c.miss)) {
                 walled.tell(c.miss, false);
                 alongWalls(c);
+            }
+            if (FIRMLY && c.start != null && c.miss >= SCREEN && firm.worth(c.miss)) {
+                double before = c.miss;
+                better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail));
+                firm.tell(before, saved(before, c.miss));
             }
             return c.miss < SCREEN;
         }
@@ -560,6 +569,9 @@ final class PlanSolver {
 
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
+        if (start == 0 && c.eased != null) {
+            System.arraycopy(c.eased, 0, rollout.eased, 0, c.ticks);
+        }
         if (start == 0 && c.rough) {
             better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
             better(c, chased(c));
@@ -765,7 +777,7 @@ final class PlanSolver {
             boolean leaps = (rollout.keys[t] & FastMovement.JUMP) != 0;
             double share = descent.shares[t];
             rollout.eased[t] = share < (leaps ? 0.4 * least : least) ? WindowRollout.RELEASED
-                    : leaps && share < 0.4 + 0.5 * least ? WindowRollout.SIDEWAYS : 0;
+                    : leaps && share < 0.4 + 0.5 * least || WALKS && !leaps && share < STROLL && rollout.states[t].onGround ? WindowRollout.SIDEWAYS : 0;
             any |= rollout.eased[t] != 0;
         }
         return any;
