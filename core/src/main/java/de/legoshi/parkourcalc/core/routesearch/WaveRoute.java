@@ -633,6 +633,7 @@ public final class WaveRoute {
     private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 0L) * 1_000_000L;
     private static final double SETTLED = 0.97;
     private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
+    private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionMs", 6000L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
@@ -668,6 +669,13 @@ public final class WaveRoute {
         return plan.found ? plan : null;
     }
 
+    private PlanCalm.Result sectioned(PlanCalm.Result plan, StringBuilder note) {
+        RouteSections sections = new RouteSections(world, worlds, origin(), reach(), calmRect(), SECTION_NANOS, () -> cancelled);
+        PlanCalm.Result out = sections.calm(plan, threads);
+        note.append(String.format(Locale.ROOT, " | sections rate %.0f to %.0f: %s", plan.cost, out.cost, sections.note()));
+        return out;
+    }
+
     private PlanCalm.Result settled(PlanCalm.Result first, long nanos, int rounds, int seed, StringBuilder note) {
         PlanCalm.Result best = first;
         for (int round = 0; best != null && !cancelled && round < rounds; round++) {
@@ -684,7 +692,7 @@ public final class WaveRoute {
     private PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result plan, StringBuilder note) {
         RouteSiblings.Config config = new RouteSiblings.Config();
         config.threads = Math.max(1, threads);
-        config.nanos = SIBLING_NANOS;
+        config.nanos = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
         config.cancelled = () -> cancelled;
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
@@ -695,11 +703,14 @@ public final class WaveRoute {
     }
 
     public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
+        return PlanCalm.solve(world, worlds, origin(), keys, yaws, reach(), calmRect(), config);
+    }
+
+    private double[] calmRect() {
         FastPlayer origin = origin();
         AABB r = goal.region();
-        double[] rect = {finite(r.min.x, origin.posX - UNRANKED), finite(r.max.x, origin.posX + UNRANKED),
+        return new double[]{finite(r.min.x, origin.posX - UNRANKED), finite(r.max.x, origin.posX + UNRANKED),
                 finite(r.min.z, origin.posZ - UNRANKED), finite(r.max.z, origin.posZ + UNRANKED)};
-        return PlanCalm.solve(world, worlds, origin, keys, yaws, reach(), rect, config);
     }
 
     public List<InputRow> tidy(List<InputRow> rows) {
@@ -873,6 +884,9 @@ public final class WaveRoute {
         }
         if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
             plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, threads, note), planNanos / 2, ROUNDS, 0, note);
+        }
+        if (!quick && !windows && SECTION_NANOS > 0L && plan != null && keys.length >= RouteSections.WORTH_TICKS && !cancelled) {
+            plan = sectioned(plan, note);
         }
         if (plan != null && plan.cost < PlanCalm.rate(origin.yaw, nowYaws)) {
             nowKeys = plan.keys;

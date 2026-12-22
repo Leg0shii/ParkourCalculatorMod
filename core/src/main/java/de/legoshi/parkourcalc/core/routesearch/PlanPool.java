@@ -16,13 +16,13 @@ final class PlanPool {
     static final double PUSH = 0.02;
     static final double DRAG = 0.8F;
     static final double SINK = 0.02;
-    private static final int MOST_STROKES = 12;
+    private static final int MOST_STROKES = 30;
     private static final double STEPS = 10.0;
     private static final double EDGE = 0.499;
     private static final long MIXING = 0x9E3779B97F4A7C15L;
-    private static final double RAISED = 0.6000000238418579;
-    private static final double INSET = 0.4000000059604645 + 0.001;
-    private static final double REACH = WindowScene.HALF_WIDTH - 0.001;
+    static final double RAISED = 0.6000000238418579;
+    static final double INSET = 0.4000000059604645 + 0.001;
+    static final double REACH = WindowScene.HALF_WIDTH - 0.001;
 
     final int west;
     final int east;
@@ -34,6 +34,7 @@ final class PlanPool {
     long[] inner;
     long[] core;
     int[] walls = new int[0];
+    private double floor = -Double.MAX_VALUE;
     private final Map<Entry, Kick[][]> kicks = new ConcurrentHashMap<Entry, Kick[][]>();
     private final Map<Entry, Swims> swims = new ConcurrentHashMap<Entry, Swims>();
     private final Map<Integer, PlanCells[]> near = new ConcurrentHashMap<Integer, PlanCells[]>();
@@ -218,8 +219,9 @@ final class PlanPool {
                 double turnedVy = vy;
                 for (int t = change; t <= MOST_STROKES && spans(turnedY); t++) {
                     double v = PlanReach.settled(turnedVy) + (t == change ? first : 1 - first) * LIFT;
+                    turnedVy = sinks(turnedY, v) ? sinking(v) : sinking(0.0);
+                    v = sunk(turnedY, v);
                     turnedY += v;
-                    turnedVy = sinking(v);
                     ys[n] = turnedY;
                     ticks[n] = t;
                     blocked[n++] = blocksKick(turnedY, v);
@@ -344,8 +346,9 @@ final class PlanPool {
                 for (int n = 0; n < MOST_STROKES && spans(y); n++) {
                     int jump = n < change ? first : 1 - first;
                     double v = PlanReach.settled(vy) + jump * LIFT;
+                    vy = sinks(y, v) ? sinking(v) : sinking(0.0);
+                    v = sunk(y, v);
                     y += v;
-                    vy = sinking(v);
                     presses |= jump << n;
                     if (n >= change - 1) {
                         out.add(new Stroke(y, presses, n + 1, blocksKick(y, v)));
@@ -354,6 +357,30 @@ final class PlanPool {
             }
         }
         return out;
+    }
+
+    void floor(FastWorld world) {
+        for (int x = west; x <= east; x++) {
+            for (int z = north; z <= south; z++) {
+                BlockKind under = world.at(x, low - 1, z);
+                if (!under.has(BlockKind.FULL_SIDE) || under.has(BlockKind.SLIME | BlockKind.SOUL_SAND)) {
+                    return;
+                }
+            }
+        }
+        floor = low;
+    }
+
+    boolean floored() {
+        return floor == low;
+    }
+
+    boolean sinks(double feet, double motion) {
+        return feet + motion >= floor;
+    }
+
+    double sunk(double feet, double motion) {
+        return Math.max(motion, floor - feet);
     }
 
     static double level(int height) {

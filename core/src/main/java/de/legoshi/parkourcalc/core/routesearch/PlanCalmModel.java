@@ -130,6 +130,7 @@ final class PlanCalmModel {
     private final double[][] hops;
 
     int count;
+    double[] motion;
     int[] kind = new int[64];
     int[] tick = new int[64];
     int[] axis = new int[64];
@@ -642,6 +643,10 @@ final class PlanCalmModel {
                 double move = (motion(trace[n], i) - kick[i][n - 1]) / drag[n - 1];
                 row(MOVE, n - 1, i, 1, -move - JOINED);
                 row(MOVE, n - 1, i, -1, move - JOINED);
+            }
+            if (motion != null && drag[n - 1] > 0.0 && hit[i][n - 1] == 0) {
+                row(MOVE, n - 1, i, -1, (motion[2 * i] - kick[i][n - 1]) / drag[n - 1]);
+                row(MOVE, n - 1, i, 1, (kick[i][n - 1] - motion[2 * i + 1]) / drag[n - 1]);
             }
             for (int t = 1; t <= n; t++) {
                 if (hit[i][t - 1] != 0) {

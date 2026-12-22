@@ -61,6 +61,7 @@ final class PlanCandidate {
     private boolean close;
     private double[] nearestHeadings;
     private byte[] nearestEased;
+    byte[] eased;
 
     PlanCandidate(WindowPlan plan, PlanDraft draft, PlanMap map) {
         this.plan = plan;
