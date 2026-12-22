@@ -220,6 +220,7 @@ final class PlanReach {
     private static final double HEIGHTS = 50.0;
     private static final double SAME_HEIGHTS = 1000.0;
     private static final int WORDS_PER_TICK = 2000;
+    private static final int SLOT_BITS = 9;
 
 
     final PlanMap map;
@@ -231,6 +232,12 @@ final class PlanReach {
     private final PlanQuickGrow grow;
     private final Map<List<Object>, BitSet> hung = new HashMap<List<Object>, BitSet>();
     private final Map<Long, PlanCells> climbed = new HashMap<Long, PlanCells>();
+    private final long[][] frees = new long[1 << SLOT_BITS][];
+    private final double[] freeFrom = new double[1 << SLOT_BITS];
+    private final double[] freeTo = new double[1 << SLOT_BITS];
+    private final int[][] lands = new int[1 << SLOT_BITS][];
+    private final double[] landFrom = new double[1 << SLOT_BITS];
+    private final double[] landTo = new double[1 << SLOT_BITS];
     private long touched;
     List<Flight> aloft;
 
@@ -287,6 +294,16 @@ final class PlanReach {
         if (width == 1) {
             for (int a = from, b = start; n <= high - low; a += fromStep, b += step) {
                 scratch[n++] = cells.bits[a] & (mask[b] ^ flip);
+            }
+        } else if (width <= 3) {
+            long[] bits = cells.bits;
+            long[] out = scratch;
+            for (int z = low, a = from, b = start; z <= high; z++, a += fromStep, b += step, n += width) {
+                out[n] = bits[a] & (mask[b] ^ flip);
+                out[n + 1] = bits[a + 1] & (mask[b + 1] ^ flip);
+                if (width == 3) {
+                    out[n + 2] = bits[a + 2] & (mask[b + 2] ^ flip);
+                }
             }
         } else {
             for (int z = low, a = from, b = start; z <= high; z++, a += fromStep, b += step) {
@@ -404,7 +421,7 @@ final class PlanReach {
     }
 
     PlanCells travelled(PlanCells cells, double distance, double speed, double height, double from, double to) {
-        long[] open = map.free(from, to);
+        long[] open = free(from, to);
         PlanCells wide = moved(cells, distance, speed, height, open);
         if (cells.drift == null || wide == null) {
             return wide;
@@ -413,7 +430,8 @@ final class PlanReach {
         if (swept == null) {
             return null;
         }
-        PlanDrift drift = drifting(cells, distance, speed, walls(swept, open));
+        int asked = distance <= 0.0 ? 0 : cells.drift.turning(Math.max(0.0, distance - cells.speed));
+        PlanDrift drift = drifting(cells, distance, speed, walls(swept, open, asked));
         PlanCells out = clipped(swept, drift);
         if (out != null) {
             out.drift = drift;
@@ -422,23 +440,27 @@ final class PlanReach {
     }
 
 
-    private int walls(PlanCells cells, long[] open) {
+    private int walls(PlanCells cells, long[] open, int asked) {
         int found = 0;
-        for (int z = cells.low; z <= cells.high; z++) {
-            int row = cells.row(z);
-            for (int w = cells.west; w <= cells.east; w++) {
-                long v = cells.bits[row + w];
+        int width = cells.width();
+        for (int z = cells.low, n = 0; asked != 0 && z <= cells.high; z++) {
+            int at = z * words + cells.west;
+            for (int w = 0; w < width; w++, at++) {
+                long v = cells.bits[n++];
                 if (v == 0L) {
                     continue;
                 }
-                int at = z * words + w;
+                int word = cells.west + w;
                 long here = ~open[at];
-                long next = here >>> 1 | (w < words - 1 ? ~open[at + 1] : 0L) << 63;
-                long last = here << 1 | (w > 0 ? ~open[at - 1] : 0L) >>> 63;
+                long next = here >>> 1 | (word < words - 1 ? ~open[at + 1] : 0L) << 63;
+                long last = here << 1 | (word > 0 ? ~open[at - 1] : 0L) >>> 63;
                 found |= (v & next) != 0L ? PlanDrift.EAST : 0;
                 found |= (v & last) != 0L ? PlanDrift.WEST : 0;
                 found |= z < map.rows - 1 && (v & ~open[at + words]) != 0L ? PlanDrift.SOUTH : 0;
                 found |= z > 0 && (v & ~open[at - words]) != 0L ? PlanDrift.NORTH : 0;
+            }
+            if ((found & asked) == asked) {
+                break;
             }
         }
         touched += cells.bits.length;
@@ -459,6 +481,10 @@ final class PlanReach {
             return null;
         }
         int width = cells.width();
+        if (north == cells.low && south == cells.high && !cuts(cells, west, east)) {
+            touched += cells.bits.length;
+            return cells;
+        }
         for (int z = north; z <= south; z++) {
             int row = cells.row(z);
             for (int w = cells.west; w <= cells.east; w++) {
@@ -467,6 +493,58 @@ final class PlanReach {
             }
         }
         return trimmed(cells, north, south, cells.west, cells.east);
+    }
+
+    private static boolean cuts(PlanCells cells, int west, int east) {
+        int width = cells.width();
+        for (int w = 0; w < width; w++) {
+            long gone = ~between(west - (cells.west + w) * 64, east - (cells.west + w) * 64);
+            for (int i = w; gone != 0L && i < cells.bits.length; i += width) {
+                if ((cells.bits[i] & gone) != 0L) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private PlanCells open(PlanCells cells, long[] mask) {
+        int width = cells.width();
+        for (int z = cells.low, n = 0; z <= cells.high; z++) {
+            int at = z * words + cells.west;
+            for (int w = 0; w < width; w++) {
+                if ((cells.bits[n++] & ~mask[at + w]) != 0L) {
+                    return both(cells, mask, 0L);
+                }
+            }
+        }
+        touched += cells.bits.length;
+        return cells;
+    }
+
+    private long[] free(double from, double to) {
+        int slot = slot(from, to);
+        if (frees[slot] == null || freeFrom[slot] != from || freeTo[slot] != to) {
+            frees[slot] = map.free(from, to);
+            freeFrom[slot] = from;
+            freeTo[slot] = to;
+        }
+        return frees[slot];
+    }
+
+    private int[] landings(double from, double to) {
+        int slot = slot(from, to);
+        if (lands[slot] == null || landFrom[slot] != from || landTo[slot] != to) {
+            lands[slot] = map.landings(from, to, false);
+            landFrom[slot] = from;
+            landTo[slot] = to;
+        }
+        return lands[slot];
+    }
+
+    private static int slot(double from, double to) {
+        long mixed = (Double.doubleToRawLongBits(from) * 31L + Double.doubleToRawLongBits(to)) * 0x9E3779B97F4A7C15L;
+        return (int) (mixed >>> 64 - SLOT_BITS);
     }
 
     private static long between(int from, int to) {
@@ -623,13 +701,13 @@ final class PlanReach {
                     duck(f.leg, cells, t, f.y, nextY, distance, speed, f.limit);
                 }
             }
-            cells = within(cells, map.free(f.y, nextY + WindowScene.BODY));
+            cells = cells == null ? null : open(cells, free(f.y, nextY + WindowScene.BODY));
         } else {
             land(f.leg, cells, t, f.y, nextY, vy, distance, speed, f.first > 0.0);
             if (f.first == 0.0 && f.leg.floor == PlanMap.NONE) {
                 lift(f.leg, cells, t, f.y, nextY, distance, speed);
             }
-            cells = within(cells, map.free(nextY, f.y + WindowScene.BODY));
+            cells = cells == null ? null : open(cells, free(nextY, f.y + WindowScene.BODY));
         }
         if (cells == null) {
             return;
@@ -1237,7 +1315,7 @@ final class PlanReach {
         if (leg.climb != null && leg.climb.across) {
             return;
         }
-        for (int s : map.landings(y, nextY, leaving)) {
+        for (int s : leaving ? map.landings(y, nextY, true) : landings(y, nextY)) {
             PlanCells out = landings.wants(s, t + 1) ? landing(cells, s, y, distance, speed) : null;
             if (out != null) {
                 landings.land(leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, bounce(s, y, vy));

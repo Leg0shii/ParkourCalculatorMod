@@ -62,4 +62,27 @@ public class PlanWholeStandsTest {
         sides.made.add(new PlanWholeSides.Choice(3, PlanWholeStands.ANYWHERE, PlanWholeSides.STAND));
         assertArrayEquals(new double[]{0.0, 3.0, 0.0, 3.0}, sides.stands(4, player, corner, 0.0, true).get(0), 0.0);
     }
+
+    @Test
+    public void aRowOfBlocksIsOneRect() {
+        PlanWholeStands stands = new PlanWholeStands();
+        List<double[]> row = Arrays.asList(new double[]{0.0, 1.6, 0.0, 1.6}, new double[]{0.0, 1.6, 2.0, 3.6}, new double[]{0.0, 1.6, 1.0, 2.6});
+        List<double[]> joined = stands.joined(4, row);
+        assertEquals(1, joined.size());
+        assertArrayEquals(new double[]{0.0, 1.6, 0.0, 3.6}, joined.get(0), 0.0);
+        assertSame(corner, stands.joined(5, corner));
+        List<double[]> touching = Arrays.asList(new double[]{0.0, 1.0, 0.0, 1.0}, new double[]{0.0, 1.0, 1.0, 2.0});
+        assertSame(touching, stands.joined(6, touching));
+    }
+
+    @Test
+    public void aChosenRowKeepsWhatTheWallsLeave() {
+        PlanWholeSides sides = new PlanWholeSides();
+        FastPlayer player = new FastPlayer();
+        sides.made.add(new PlanWholeSides.Choice(4, new double[]{0.0, 1.6, 0.0, 9.0}, PlanWholeSides.STAND));
+        double[] north = {0.0, 1.6, 0.0, 2.0};
+        double[] south = {0.0, 1.6, 5.0, 9.0};
+        List<double[]> left = sides.stands(4, player, Arrays.asList(north, south, new double[]{3.0, 4.6, 0.0, 9.0}), 0.0, false);
+        assertEquals(Arrays.asList(north, south), left);
+    }
 }
