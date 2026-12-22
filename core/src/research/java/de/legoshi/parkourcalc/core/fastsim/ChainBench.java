@@ -31,13 +31,15 @@ final class ChainBench {
         c.again = Double.parseDouble(System.getProperty("pkc.chain.again", "" + c.again));
         c.crowd = Double.parseDouble(System.getProperty("pkc.chain.crowd", "" + c.crowd));
         c.firstOnly = Boolean.getBoolean("pkc.chain.first");
-        c.cancelled = () -> System.nanoTime() - t0 > budget;
+        final double cpu = Double.parseDouble(System.getProperty("pkc.chain.cpu", "0"));
+        final double cpuBefore = cpu();
+        c.cancelled = () -> cpu > 0.0 ? cpu() - cpuBefore > cpu : System.nanoTime() - t0 > budget;
         c.onRoute = (keys, yaws) -> {
             double at = (System.nanoTime() - t0) / 1e9;
             res.first = res.found ? res.first : at;
             res.found = true;
             res.best = at;
-            steps.append(String.format(Locale.ROOT, " [%d at %.1f s]", keys.length, at));
+            steps.append(String.format(Locale.ROOT, " [%d at %.1f s, cpu %.1f s]", keys.length, at, cpu() - cpuBefore));
             if (System.getProperty("pkc.chain.out") != null) {
                 SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out").replace("{label}", p.label) + "." + keys.length), keys, yaws);
             }
@@ -119,5 +121,9 @@ final class ChainBench {
             ground = at.onGround;
         }
         return way.toString();
+    }
+
+    private static double cpu() {
+        return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime() / 1.0e9;
     }
 }

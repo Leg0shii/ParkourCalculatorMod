@@ -40,6 +40,7 @@ final class RouteChainMap {
         double learned;
         volatile double dull = -1.0;
         final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
+        final Map<List<Object>, Integer> further = new HashMap<List<Object>, Integer>();
 
         private Node(int id, int surface, int ladder, double height, PlanCells cells, double x, double z) {
             this.cells = cells;
@@ -61,6 +62,8 @@ final class RouteChainMap {
         final Node to;
         final int ticks;
         int failures;
+        double bounce;
+        double wasted;
 
         private Hop(Node from, Node to, int ticks) {
             this.from = from;
@@ -88,6 +91,8 @@ final class RouteChainMap {
     private static final double FALLING = 0.08;
     private static final int SPARE = 60;
     private static final int ROUND = 16;
+    private static final double JUMP = 0.42;
+    private static final int STEPS = 12;
 
     private final ForkJoinPool crew;
     final PlanMap map;
@@ -349,6 +354,10 @@ final class RouteChainMap {
                 hop(open.get(i), node(e.getKey()), e.getValue()[0]);
             }
             for (Map.Entry<Node, Double> e : seen.get(i).bounces.entrySet()) {
+                Hop into = open.get(i).hops.get(e.getKey());
+                if (into != null) {
+                    into.bounce = Math.max(into.bounce, e.getValue());
+                }
                 if (e.getValue() > e.getKey().bounce + HIGHER) {
                     e.getKey().bounce = e.getValue();
                     e.getKey().opened = false;
@@ -639,14 +648,36 @@ final class RouteChainMap {
             if (top[0] > node.left) {
                 continue;
             }
-            for (Hop hop : node.back.values()) {
+            for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back.values()) {
                 double left = Math.max(top[0] + cost(hop), hop.from.learned);
-                if (left < hop.from.left) {
-                    hop.from.left = left;
-                    queue.add(new double[]{left, hop.from.id});
+                nearer(queue, hop.from, left);
+                for (Hop into : hop.from.bounce > 0.0 ? hop.from.back.values() : new ArrayList<Hop>()) {
+                    if (carries(into.bounce, hop)) {
+                        nearer(queue, into.from, Math.max(left + cost(into), into.from.learned));
+                    }
                 }
             }
         }
+    }
+
+    private static void nearer(PriorityQueue<double[]> queue, Node node, double left) {
+        if (left < node.left) {
+            node.left = left;
+            queue.add(new double[]{left, node.id});
+        }
+    }
+
+    private static boolean carries(double bounce, Hop hop) {
+        double rise = hop.to.height - hop.from.height;
+        double y = 0.0;
+        int high = 0;
+        double vy = Math.max(bounce, JUMP);
+        for (int tick = 1; tick <= hop.ticks && (vy > 0.0 || y > rise); tick++) {
+            y += vy;
+            vy = PlanReach.falling(vy);
+            high = y >= rise ? tick : high;
+        }
+        return high > 0 && high + STEPS >= hop.ticks;
     }
 
     private List<Hop> between(Node a, Node b) {
@@ -717,28 +748,38 @@ final class RouteChainMap {
     }
 
     AABB place(Node node) {
-        double west = map.x(node.cells.west * 64);
-        double east = map.x(node.cells.east * 64 + 63);
-        long all = 0L;
-        double x0 = Double.MAX_VALUE;
-        double x1 = -Double.MAX_VALUE;
-        for (int w = node.cells.west; w <= node.cells.east; w++) {
-            all = 0L;
-            for (int z = node.cells.low; z <= node.cells.high; z++) {
-                all |= node.cells.bits[node.cells.row(z) + w];
+        PlanCells cells = node.cells;
+        int west = Integer.MAX_VALUE;
+        int east = -1;
+        for (int w = cells.west; w <= cells.east; w++) {
+            long all = 0L;
+            for (int z = cells.low; z <= cells.high; z++) {
+                all |= cells.bits[cells.row(z) + w];
             }
             if (all != 0L) {
-                x0 = Math.min(x0, map.x(w * 64 + Long.numberOfTrailingZeros(all)));
-                x1 = Math.max(x1, map.x(w * 64 + 63 - Long.numberOfLeadingZeros(all)));
+                west = Math.min(west, w * 64 + Long.numberOfTrailingZeros(all));
+                east = Math.max(east, w * 64 + 63 - Long.numberOfLeadingZeros(all));
             }
         }
-        double half = 0.5 / PlanMap.PER_BLOCK - (node.bounce > 0.0 ? RouteProbe.HALF_WIDTH + INSIDE : 0.0);
-        return new AABB(new Vec3dCore(Math.max(west, x0) - half, node.height, map.z(node.cells.low) - half),
-                new Vec3dCore(Math.min(east, x1) + half, node.height, map.z(node.cells.high) + half));
+        long[] free = node.bounce > 0.0 ? map.free(node.height, node.height + WindowScene.BODY) : null;
+        double half = 0.5 / PlanMap.PER_BLOCK;
+        return new AABB(new Vec3dCore(map.x(west) - half + ledge(free, west - 1, west - 1, cells.low, cells.high), node.height, map.z(cells.low) - half + ledge(free, west, east, cells.low - 1, cells.low - 1)),
+                new Vec3dCore(map.x(east) + half - ledge(free, east + 1, east + 1, cells.low, cells.high), node.height, map.z(cells.high) + half - ledge(free, west, east, cells.high + 1, cells.high + 1)));
+    }
+
+    private double ledge(long[] free, int west, int east, int low, int high) {
+        for (int z = Math.max(low, 0); free != null && z <= Math.min(high, map.rows - 1); z++) {
+            for (int x = Math.max(west, 0); x <= Math.min(east, map.words * 64 - 1); x++) {
+                if ((free[z * map.words + (x >> 6)] >>> x & 1L) != 0L) {
+                    return RouteProbe.HALF_WIDTH + INSIDE;
+                }
+            }
+        }
+        return 0.0;
     }
 
     double cost(Hop hop) {
-        return hop.ticks + 10.0 * hop.failures;
+        return hop.ticks + 10.0 * hop.failures + hop.wasted;
     }
 
     String name(Node node) {
