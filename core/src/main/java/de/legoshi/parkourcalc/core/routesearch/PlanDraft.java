@@ -77,7 +77,7 @@ final class PlanDraft {
             others.add(joined(map, trail(map, part)));
         }
         trail = joined(map, trail(map, PlanMap.NONE));
-        if (EVEN) {
+        if (EVEN && grab == null) {
             others.add(joined(map, even(map)));
         }
         others.removeIf(other -> Arrays.deepEquals(other, trail));

@@ -188,10 +188,10 @@ final class PlanSolver {
                 walled.tell(c.miss, false);
                 alongWalls(c);
             }
-            if (FIRMLY && c.start != null && c.miss > UNSURE && firm.worth(c.miss)) {
+            if (FIRMLY && c.start != null && c.miss > (c.grab == null ? UNSURE : SCREEN) && firm.worth(c.miss)) {
                 double before = c.miss;
                 better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail));
-                for (int i = 0; i < c.others.size() && c.miss > UNSURE; i++) {
+                for (int i = 0; c.grab == null && i < c.others.size() && c.miss > UNSURE; i++) {
                     better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.others.get(i)));
                 }
                 firm.tell(before, saved(before, c.miss));
