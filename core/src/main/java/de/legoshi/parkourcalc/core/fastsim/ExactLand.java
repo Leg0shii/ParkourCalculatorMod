@@ -19,6 +19,8 @@ final class ExactLand {
     private static final double WALK = 0.1;
     private static final double WALK_AIR = 0.02F;
     private static final int MOST_CHOICES = 400;
+    private static final double LEVEL = 1.0e-9;
+    private static final double TOUCH = 2.0e-5;
     private static final double CLOSE = 1.0e-6;
     private static final int W = FastMovement.W;
     private static final int S = FastMovement.S;
@@ -318,7 +320,7 @@ final class ExactLand {
         if (t == way.ticks()) return true;
         ProofNode node = way.nodes.get(t);
         ExactLandStep step = way.steps.get(t - 1);
-        if (q.posY != node.y || q.motionY != node.vy || q.onGround != node.ground || !node.carries(q)) return false;
+        if (Math.abs(q.posY - node.y) > LEVEL || Math.abs(q.motionY - node.vy) > LEVEL || q.onGround != node.ground || !node.carries(q)) return false;
         for (int axis = 0; axis < 2; axis++) {
             double at = axis == 0 ? q.posX : q.posZ;
             if (!step.free(axis) && (Math.abs(at - step.stop[axis]) > SAME || (axis == 0 ? q.motionX : q.motionZ) != 0.0)) return false;
@@ -335,8 +337,8 @@ final class ExactLand {
         double uz = pushZ[0];
         if (!step.free(0) || !step.free(1)) {
             double r = radius[t];
-            if (!step.free(0) && step.free(1)) ux = Math.copySign(Math.sqrt(Math.max(0.0, r * r - uz * uz)), step.stop[0] - p.posX - p.motionX);
-            else if (!step.free(1) && step.free(0)) uz = Math.copySign(Math.sqrt(Math.max(0.0, r * r - ux * ux)), step.stop[1] - p.posZ - p.motionZ);
+            if (!step.free(0) && step.free(1)) ux = against(step.stop[0] - p.posX - rested(p.motionX), r, uz);
+            else if (!step.free(1) && step.free(0)) uz = against(step.stop[1] - p.posZ - rested(p.motionZ), r, ux);
             else {
                 ux = Math.copySign(r, step.stop[0] - p.posX - p.motionX);
                 uz = Math.copySign(r, step.stop[1] - p.posZ - p.motionZ);
@@ -390,6 +392,14 @@ final class ExactLand {
             }
         }
         return out;
+    }
+
+    private static double rested(double speed) {
+        return Math.abs(speed) < SLOW ? 0.0 : speed;
+    }
+
+    private static double against(double needed, double r, double along) {
+        return Math.copySign(Math.max(Math.abs(needed) * 1.01 + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
     }
 
     private void side(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {

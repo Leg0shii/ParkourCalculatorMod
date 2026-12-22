@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -98,7 +99,7 @@ final class ProofSearch {
             ground = n.ground;
             cellX = n.cellX;
             cellZ = n.cellZ;
-            gait = n.gait | SHAPED;
+            gait = n.gait | RANGED;
         }
 
         int shard() {
@@ -143,12 +144,12 @@ final class ProofSearch {
 
     private static final double ROUNDING = 1.0e-12;
     private static final int SHARDS = 64;
-    private static final int SHAPED = 1 << 20;
     private static final int CHUNK = 16;
     private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
     static final int ANGLES = ProofSet.ANGLES;
     private static final double[] LEADS = {0.0, 2.0, 6.0};
     private static final int MOST_SPEEDS = 6;
+    private static final int RANGED = 1 << 30;
 
     private final Supplier<ProofRules> rules;
     private final ProofReach reach;
@@ -176,6 +177,7 @@ final class ProofSearch {
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
     double speeds;
+    private volatile Boolean slime;
     ProofLiquids liquids;
     boolean unsupported;
     boolean leftRegion;
@@ -375,11 +377,13 @@ final class ProofSearch {
             ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.quickest(), own.effects);
             ProofTiles.Tile tile = own.tile(n);
             own.wanted = null;
+            Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
             for (ExactHeights.Piece piece : from.shape.pieces(heights, n.ground, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
                 if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
                 made.doubled++;
-                own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, piece, heights, made));
+                own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, heights, moved, made));
             }
+            for (Held held : moved.values()) take(from, held, made);
             return;
         }
         if (from.low == from.high) {
@@ -422,18 +426,86 @@ final class ProofSearch {
         };
     }
 
-    private Consumer<ProofNode> sink(final Entry parent, final ExactHeights.Piece piece, final ProofHeights heights, final Made made) {
+    private static final class Move {
+        final long y;
+        final long vy;
+        final double byV;
+        final double keepV;
+        final ProofNode node;
+
+        Move(ExactHeights.Piece piece, ProofNode node, boolean level, double byV, double keepV) {
+            y = Math.round((level ? node.y : node.y - piece.y - byV * piece.v) * 1.0e9);
+            vy = Math.round((node.vy - keepV * piece.v) * 1.0e9);
+            this.byV = level ? 2.0 : byV;
+            this.keepV = keepV;
+            this.node = node;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            Move m = (Move) o;
+            return y == m.y && vy == m.vy && byV == m.byV && keepV == m.keepV && node.cellX == m.node.cellX && node.cellZ == m.node.cellZ
+                    && node.gait == m.node.gait && node.ground == m.node.ground;
+        }
+
+        @Override
+        public int hashCode() {
+            return (int) (y * 31 + vy) * 31 + node.cellX * 40503 + node.cellZ * 5 + node.gait;
+        }
+    }
+
+    private static final class Held {
+        ProofNode node;
+        ExactHeights shape;
+        final double keepV;
+        boolean own;
+
+        Held(ProofNode node, ExactHeights shape, double keepV) {
+            this.node = node;
+            this.shape = shape;
+            this.keepV = keepV;
+        }
+
+        void join(ProofNode more, ExactHeights with) {
+            if (!own) node.set = node.set.copy();
+            own = true;
+            node.set.join(more.set);
+            shape = shape.join(with);
+        }
+    }
+
+    private void take(Entry parent, Held held, Made made) {
+        ProofNode node = held.node;
+        ExactHeights shape = held.shape;
+        double[] all = shape.speeds();
+        boolean plain = all != null && all.length == 1 && (node.ground || held.keepV == 0.0) && shape.high() - shape.low() <= wide;
+        if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
+        take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
+    }
+
+    private static boolean slime(ProofRules rules, int horizon) {
+        FastWorld last = null;
+        for (int t = 0; t <= horizon; t++) {
+            FastWorld world = rules.worldAt(t);
+            if (world != last && (world.near(world.minX(), world.minY(), world.minZ(), world.maxX(), world.maxY(), world.maxZ()) & BlockKind.SLIME) != 0) return true;
+            last = world;
+        }
+        return false;
+    }
+
+    private Consumer<ProofNode> sink(final ExactHeights.Piece piece, final ProofHeights heights, final Map<Move, Held> moved, final Made made) {
         return new Consumer<ProofNode>() {
             @Override
             public void accept(ProofNode given) {
                 made.made++;
                 ProofNode node = eased(given);
                 if (node.set == null || node.set.empty()) return;
-                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, heights.fixed(node.y), given.byV, given.keepV);
-                double[] all = shape.speeds();
-                boolean plain = all != null && all.length == 1 && (node.ground || given.keepV == 0.0) && shape.high() - shape.low() <= wide;
-                if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
-                take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
+                boolean level = heights.fixed(node.y);
+                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, level, given.byV, given.keepV, slime);
+                Move move = new Move(piece, node, level, given.byV, given.keepV);
+                Held held = moved.get(move);
+                if (held == null) moved.put(move, new Held(node, shape, given.keepV));
+                else held.join(node, shape);
             }
         };
     }
@@ -620,6 +692,7 @@ final class ProofSearch {
         List<ProofRules> workers = new ArrayList<ProofRules>();
         for (int i = 0; i < threads; i++) {
             ProofRules own = rules.get();
+            if (speeds > 0.0 && slime == null) slime = slime(own, horizon);
             own.liquids = liquids;
             own.horizon = horizon;
             own.branches |= branches;
