@@ -137,6 +137,8 @@ public final class RouteEarlier {
     private int busy;
     private volatile Throwable failure;
     private volatile boolean swapping;
+    private volatile ContactSwap swaps;
+    private int planShare;
 
     public RouteEarlier(FastWorld[] worlds, FastPlayer past, int[] keys, float[] yaws, int olderRows, RouteGoal goal, Config config) {
         this.worlds = worlds;
@@ -161,21 +163,22 @@ public final class RouteEarlier {
                 hunts.add(new Hunt(back, states[olderRows - back]));
             }
         }
-        int swapThreads = config.swaps ? config.plans ? Math.max(1, config.threads / 2) : config.threads : 0;
-        int planThreads = config.plans ? Math.max(1, config.threads - swapThreads) : 0;
+        int threads = Math.max(1, config.threads);
+        planShare = !config.plans ? 0 : config.swaps ? threads / 4 : threads;
         swapping = config.swaps;
         List<Thread> crew = new ArrayList<Thread>();
         if (config.swaps) {
             crew.add(started(() -> {
                 try {
-                    swap(swapThreads);
+                    swap(threads - planShare);
                 } finally {
                     swapping = false;
                 }
             }));
         }
-        for (int i = 0; i < planThreads; i++) {
-            crew.add(started(this::hunt));
+        for (int i = 0; config.plans && i < threads; i++) {
+            int index = i;
+            crew.add(started(() -> hunt(index)));
         }
         for (Thread t : crew) {
             finish(t);
@@ -248,16 +251,18 @@ public final class RouteEarlier {
             try {
                 work.run();
             } catch (RuntimeException | Error e) {
-                synchronized (this) {
-                    failure = e;
-                    notifyAll();
-                }
+                failed(e);
             }
         }, "pkc-route-earlier-search");
         t.setDaemon(true);
         t.setPriority(Thread.currentThread().getPriority());
         t.start();
         return t;
+    }
+
+    private synchronized void failed(Throwable e) {
+        failure = e;
+        notifyAll();
     }
 
     private static void finish(Thread t) {
@@ -339,9 +344,14 @@ public final class RouteEarlier {
                 to.add(keys(fresh), yaws(fresh));
             }
         };
-        ContactSwap.Result r = new ContactSwap(worlds[0], worlds, past, goal, c).improve(keys, yaws);
+        swaps = new ContactSwap(worlds[0], worlds, past, goal, c);
+        ContactSwap.Result r = swaps.improve(keys, yaws);
         synchronized (this) {
-            swapNote = String.format(Locale.ROOT, ", contact swap %.1fM", r.work / 1.0e6);
+            StringBuilder steps = new StringBuilder();
+            for (String line : r.note.split("\\R")) {
+                steps.append(line.trim().startsWith("->") ? " " + line.trim() : "");
+            }
+            swapNote = String.format(Locale.ROOT, ", contact swap %.1fM%s", r.work / 1.0e6, steps);
         }
     }
 
@@ -360,7 +370,11 @@ public final class RouteEarlier {
                 shared = made;
             }
         }
-        offer(made);
+        try {
+            offer(made);
+        } catch (RuntimeException | Error e) {
+            failed(e);
+        }
     }
 
     private Offer trimmed(int[] shorterKeys, float[] shorterYaws) {
@@ -395,8 +409,13 @@ public final class RouteEarlier {
         return reach.reached(p);
     }
 
-    private void hunt() {
-        for (Hunt h = take(); h != null; h = take()) {
+    private boolean mayHunt(int index) {
+        ContactSwap now = swaps;
+        return index < planShare || !swapping || now != null && now.resting();
+    }
+
+    private void hunt(int index) {
+        for (Hunt h = take(index); h != null; h = take(index)) {
             PlanSearch.Result hit = null;
             try {
                 hit = h.slice();
@@ -423,10 +442,10 @@ public final class RouteEarlier {
         return false;
     }
 
-    private synchronized Hunt take() {
+    private synchronized Hunt take(int index) {
         while (!stopped()) {
             Hunt next = null;
-            for (Hunt h : hunts) {
+            for (Hunt h : mayHunt(index) ? hunts : new ArrayList<Hunt>()) {
                 if (!h.busy && !h.done && h.fits() && (next == null || h.rank() < next.rank())) {
                     next = h;
                 }

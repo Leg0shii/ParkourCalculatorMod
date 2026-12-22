@@ -140,6 +140,7 @@ public final class RouteEarlierBench {
             StringBuilder said = new StringBuilder();
             RouteEarlier.Config c = new RouteEarlier.Config();
             c.threads = Integer.getInteger("pkc.probe.threads", 2);
+            c.plans = !Boolean.getBoolean("pkc.probe.noPlans");
             c.cancelled = () -> System.nanoTime() - began > budget;
             c.onOffer = o -> said.append(String.format(Locale.ROOT, " %+d from -%d at %.1f", -o.sooner, o.rowsBack, (System.nanoTime() - began) / 1.0e9));
             FastWorld[] worlds = p.timeline != null ? p.timeline : new FastWorld[]{p.world};
@@ -160,7 +161,7 @@ public final class RouteEarlierBench {
                 WaveRoute tail = search.changed(offer, new InputRow());
                 List<InputRow> raw = tail.rows(offer.keys, offer.yaws);
                 double[] was0 = tail.turns(raw);
-                for (boolean quick : new boolean[]{true, false}) {
+                for (boolean quick : Boolean.getBoolean("pkc.probe.calm") ? new boolean[]{true, false} : new boolean[0]) {
                     long t0 = System.nanoTime();
                     tail.threads(4).calm(raw, quick);
                     List<InputRow> calm = tail.calmChoices.isEmpty() ? raw : tail.calmChoices.get(0);
