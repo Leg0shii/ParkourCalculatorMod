@@ -128,6 +128,8 @@ final class RouteChainBeam {
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.beam.deep", "0"));
     private static final int WIDE_ORDERS = Integer.getInteger("pkc.beam.wideOrders", 72);
     private static final double WIDE_ROOM = 10.0;
+    private static final boolean FALLS = !"false".equals(System.getProperty("pkc.beam.falls"));
+    private static final double FAR_FALL = 3.0;
     private static final double SECOND = 1.0e9;
     private static final double MOST = Double.parseDouble(System.getProperty("pkc.beam.most", "2.5"));
     private static final double MOST_WITH_REST = Double.parseDouble(System.getProperty("pkc.beam.rest", "2.5"));
@@ -216,6 +218,7 @@ final class RouteChainBeam {
     private final Map<Integer, Integer> quickest = new HashMap<Integer, Integer>();
     private final int[] saved;
     private final int[] flown;
+    private final int[] fallen;
     private final int[] covered;
     private final Asked asked;
     private int busy;
@@ -248,6 +251,7 @@ final class RouteChainBeam {
         for (int t = 1; t <= keys.length; t++) {
             flown[t] = flown[t - 1] + flown(states[t - 1], states[t]);
         }
+        this.fallen = fallen(states, keys.length);
         for (int t = LEAST_HOP; t < keys.length; t++) {
             FastPlayer p = states[t];
             if (p.onGround && !states[t - 1].onGround && p.motionY < PlanReach.BOUNCE && !p.inWater && (p.medium & ~Movement189.MEDIUM_LADDER) == 0) {
@@ -369,6 +373,18 @@ final class RouteChainBeam {
             t++;
         }
         return t - mark >= LOOSE_GROUND;
+    }
+
+    private static int[] fallen(FastPlayer[] states, int n) {
+        int[] out = new int[n + 1];
+        double left = states[0].posY;
+        for (int t = 1; t <= n; t++) {
+            FastPlayer p = states[t];
+            boolean stands = p.onGround || WindowScene.holds(p);
+            left = stands ? p.posY : left;
+            out[t] = out[t - 1] + (FALLS && !stands && Math.abs(p.posY - left) > FAR_FALL ? 1 : 0);
+        }
+        return out;
     }
 
     private static int flown(FastPlayer before, FastPlayer p) {
@@ -1474,7 +1490,7 @@ final class RouteChainBeam {
 
         boolean free(int j, int look) {
             boolean wide = old() && (look == 0 ? WIDE_AT_FIRST : room() >= WIDE_ROOM);
-            return onto >= 0 || span(j) <= (wide ? WIDE_ORDERS : OWN_ORDERS);
+            return onto >= 0 || span(j) - fallen(j) <= (wide ? WIDE_ORDERS : OWN_ORDERS);
         }
 
         boolean briefly() {
@@ -1502,6 +1518,10 @@ final class RouteChainBeam {
 
         int to(int j) {
             return j == onto ? until : marks.get(j);
+        }
+
+        private int fallen(int j) {
+            return rest == null && span(j) <= LOOSE_SPAN ? fallen[to(j)] - fallen[passed] : 0;
         }
 
         int span(int j) {

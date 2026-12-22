@@ -35,6 +35,8 @@ final class RouteJointPool {
     private static final int FIXES = 12;
     private static final int MORE = Integer.getInteger("pkc.route.jointMore", 12);
     private static final double SAME_PLACE = 2.5;
+    private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
+    private static final int LEAST_HOP = 9;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final int AHEAD = 2;
     private static final double HIGHEST = 1.3;
@@ -306,6 +308,9 @@ final class RouteJointPool {
             at = next;
         }
         Row row = new Row(legs, counts);
+        if (RUNS && !looking) {
+            runs(row);
+        }
         for (int k = 0; k < m; k++) {
             RouteJointScript.Stay stay = s.stays.get(k);
             List<Integer> key = names(row, k, k + 1);
@@ -322,6 +327,35 @@ final class RouteJointPool {
             wrong(thinCuts, row);
         }
         return row;
+    }
+
+    private void runs(Row row) {
+        for (int k = 1; k < row.legs.length - 1; k++) {
+            Node from = row.legs[k].from;
+            int over = row.counts[k - 1];
+            for (int i = k; i < row.legs.length - 1 && flat(from, row.legs[i]); i++) {
+                Leg next = row.legs[i + 1];
+                over += row.legs[i].steps.length + row.counts[i];
+                if (next.to != from && !reaches(next.to, from)) {
+                    leg(from, next.to, next.steps, next.path, next.thrust, -1);
+                    from.highest = Math.max(from.highest, over);
+                }
+            }
+        }
+    }
+
+    private static boolean flat(Node from, Leg hop) {
+        return !from.springs && !hop.to.springs && Math.abs(from.height - hop.to.height) <= SAME_HEIGHT && hop.steps.length >= LEAST_HOP
+                && from.run != null && hop.to.run != null && from.run.drag == hop.to.run.drag && plain(hop.steps);
+    }
+
+    private static boolean plain(RouteJointScript.Step[] steps) {
+        for (RouteJointScript.Step s : steps) {
+            if (s.wet || s.ladder || s.climbs || s.bumps) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void wrong(Map<Integer, List<Cut>> all, Row row) {
