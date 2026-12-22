@@ -16,8 +16,9 @@ final class RouteChainWarm {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
-    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final double REST_FALL = -0.0784000015258789;
+    private static final int[] SEEDS = {0, 4, 8, 9, 13};
     private static final int STOPS = 11;
     private static final int THREADS = 2;
     private static final int LADDER_EVERY = 4;
@@ -28,14 +29,14 @@ final class RouteChainWarm {
     RouteChain.Result result;
 
     RouteChainWarm(int round) {
-        Random random = new Random(round);
+        Random random = new Random(SEEDS[round % SEEDS.length]);
         int x = 0;
         int y = 0;
         int z = 0;
         fill(-2, 0, -1, 1, 0, 1, STONE);
         for (int i = 1; i <= STOPS; i++) {
-            x += 4;
-            z = Math.max(-10, Math.min(10, z + random.nextInt(5) - 2));
+            x += i % LADDER_EVERY == 1 && i > 1 ? 3 : 4;
+            z = Math.max(-10, Math.min(10, z + random.nextInt(3) - 1));
             if (i % LADDER_EVERY == 0) {
                 fill(x + 1, y, z, x + 1, y + 2, z, STONE);
                 fill(x, y, z, x, y + 2, z, LADDER);
@@ -43,11 +44,10 @@ final class RouteChainWarm {
                 y += 2;
             } else {
                 y += random.nextInt(2);
-                fill(x, y, z, x + 1, y, z + 1, random.nextInt(4) == 0 ? SLAB : STONE);
+                fill(x, y, z, x + 1, y, z + 1, random.nextInt(4) == 0 && i < STOPS ? SLAB : STONE);
             }
             fill(x, 0, z + 5, x, 1 + random.nextInt(5), z + 5, STONE);
         }
-        fill(x, y, z, x + 1, y, z + 1, STONE);
         List<Constraint> box = new ArrayList<Constraint>();
         box.add(Constraint.range(Constraint.Field.X, x - 0.3, x + 2.3, true, true));
         box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 2.3, true, true));

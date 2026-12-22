@@ -93,6 +93,7 @@ public final class RouteChain {
     private static final double GRAB_LOOSE = 20.0;
     private static final double HIGH_GRAB = 2.0;
     private static final long GRAB_AFTER = 200_000L;
+    private static final long GRAB_FIRST = 40_000L;
     private static final long GRAB_WORK = 250_000L;
     private static final long GRAB_NANOS = 1_500_000_000L;
     private static final double GRIP = 0.3;
@@ -325,7 +326,7 @@ public final class RouteChain {
             if (!done && opened) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
-                search.slice(grabs ? GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
+                search.slice(grabs ? work == 0L ? GRAB_FIRST : GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
                 work += Math.max(1L, search.work() - before);
                 if (fresh && !swims) {
                     fresh = false;
@@ -374,6 +375,7 @@ public final class RouteChain {
     private int turn;
     private RouteChainFirst first;
     private int head;
+    private boolean rested;
     private final List<Stop> roots = new ArrayList<Stop>();
 
     public RouteChain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
@@ -528,9 +530,13 @@ public final class RouteChain {
         this.mapped = true;
         RouteChainMap.Node own = map.nodes.get(node.id);
         for (FastPlayer player : new FastPlayer[]{moving, resting}) {
-            roots.add(new Stop(null, player, new int[0], new float[0], own));
+            Stop root = new Stop(null, player, new int[0], new float[0], own);
+            root.ahead = map.guessed(own, LOOKS[0], config.sight);
+            root.looking = true;
+            root.lent = true;
+            roots.add(root);
         }
-        stops.addAll(roots);
+        stops.add(roots.get(0));
     }
 
     synchronized String notes() {
@@ -568,6 +574,11 @@ public final class RouteChain {
             leg = over() ? null : next();
             if (leg == null) {
                 boolean dry = busy == 0 && arrivals >= MOST_ARRIVALS;
+                if (busy == 0 && !rested && !roots.isEmpty()) {
+                    rested = true;
+                    stops.add(roots.get(1));
+                    return BUSY;
+                }
                 arrivals += busy == 0 && !dry ? config.behind : 0;
                 return dry || over() ? DRY : BUSY;
             }

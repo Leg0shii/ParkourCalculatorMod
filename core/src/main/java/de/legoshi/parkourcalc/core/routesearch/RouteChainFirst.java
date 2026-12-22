@@ -62,7 +62,7 @@ final class RouteChainFirst {
         final int since;
         volatile boolean done;
         boolean dry;
-        boolean linked;
+        final Set<Head> links = new HashSet<Head>();
         int workers;
         long nanos;
         long idle;
@@ -75,7 +75,16 @@ final class RouteChainFirst {
         }
 
         double load(long now) {
-            return now < idle ? Double.POSITIVE_INFINITY : workers + nanos / SHARE_NANOS + (linked ? LINKED : 0.0);
+            return now < idle ? Double.POSITIVE_INFINITY : workers + nanos / SHARE_NANOS + (waits() ? WAITS : 0.0);
+        }
+
+        private boolean waits() {
+            for (Head head : links) {
+                if (!head.done && !head.dry) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -86,8 +95,8 @@ final class RouteChainFirst {
     private static final int MOST_HEADS = 12;
     private static final double APART = 15.0;
     private static final double FROM = 60.0;
-    private static final double SHARE_NANOS = 1.0e9;
-    private static final double LINKED = 3.0;
+    private static final double SHARE_NANOS = 2.0e9;
+    private static final double WAITS = 1.0e3;
     private static final long REST_MILLIS = 5L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final double SWAY = 0.7;
@@ -208,9 +217,10 @@ final class RouteChainFirst {
             return;
         }
         Landing landing = new Landing(stop, head);
-        for (int ahead = head + 1; ahead < heads.size() && !heads.get(head).linked; ahead++) {
-            FastPlayer root = heads.get(ahead).root;
-            heads.get(head).linked = Math.abs(root.posY - stop.player.posY) < HEIGHT && Math.hypot(root.posX - stop.player.posX, root.posZ - stop.player.posZ) < FAR;
+        for (Head ahead : heads.subList(head + 1, heads.size())) {
+            if (Math.abs(ahead.root.posY - stop.player.posY) < HEIGHT && Math.hypot(ahead.root.posX - stop.player.posX, ahead.root.posZ - stop.player.posZ) < FAR) {
+                heads.get(head).links.add(ahead);
+            }
         }
         landings.add(landing);
         for (Tail tail : tails) {
@@ -380,22 +390,27 @@ final class RouteChainFirst {
         }
     }
 
-    private synchronized void release() {
-        if (released) {
-            return;
+    private void release() {
+        synchronized (this) {
+            if (released) {
+                return;
+            }
+            released = true;
+            landings.clear();
+            tails.clear();
+            pairs.clear();
         }
-        released = true;
-        landings.clear();
-        tails.clear();
-        pairs.clear();
         for (Head head : heads.subList(1, heads.size())) {
-            if (head.chain == null) {
-                continue;
+            RouteChain chain = head.chain;
+            if (chain != null) {
+                if (NOTES) {
+                    String text = chain.notes();
+                    synchronized (this) {
+                        note.append("\n--- head ").append(heads.indexOf(head)).append(text).append("\n---");
+                    }
+                }
+                chain.drop();
             }
-            if (NOTES) {
-                note.append("\n--- head ").append(heads.indexOf(head)).append(head.chain.notes()).append("\n---");
-            }
-            head.chain.drop();
         }
     }
 

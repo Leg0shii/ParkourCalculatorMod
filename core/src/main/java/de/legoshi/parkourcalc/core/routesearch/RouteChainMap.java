@@ -787,6 +787,18 @@ final class RouteChainMap {
         }
     }
 
+    List<Reached> guessed(Node from, int ticks, int spare) {
+        double[] there = distances(from, true);
+        List<Reached> out = new ArrayList<Reached>();
+        for (Node node : nodes) {
+            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
+                Hop hop = from.hops.get(node);
+                out.add(new Reached(node, (int) there[node.id], parts(from, node, there), hop != null && hop.swims));
+            }
+        }
+        return out;
+    }
+
     List<Reached> reached(FastPlayer player, Node from, int[] looks, int spare, BooleanSupplier stopped) {
         List<Reached> out = new ArrayList<Reached>();
         for (int ticks : looks) {
