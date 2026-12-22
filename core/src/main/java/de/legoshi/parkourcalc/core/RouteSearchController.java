@@ -94,7 +94,8 @@ public final class RouteSearchController {
     private static final long TAIL_QUIET_PER_STATE = Long.getLong("pkc.route.tailQuiet", 2_000L);
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 0);
-    private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 60_000_000L);
+    private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
+    private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 8_000_000L);
     private static final String PLAN_TASK = "plan";
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
@@ -1553,6 +1554,7 @@ public final class RouteSearchController {
         final PlanSearch[] search = new PlanSearch[1];
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxWork = PLAN_WORK;
+        c.crewWork = PLAN_CREW_WORK;
         c.threads = PLAN_THREADS > 0 ? PLAN_THREADS : workerCount() >= 16 ? 4 : workerCount() >= 8 ? 2 : 1;
         c.cancelled = () -> {
             int best = offeredTicks;
