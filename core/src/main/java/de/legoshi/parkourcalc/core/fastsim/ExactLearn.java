@@ -826,7 +826,11 @@ final class ExactLearn {
     }
 
     boolean refused(int end) {
-        return end == DEAD && failed == 0 && !unsure && !SEEKS;
+        return end == DEAD && sound() && !SEEKS;
+    }
+
+    boolean sound() {
+        return failed == 0 && !unsure;
     }
 
     private static int walked(int gait) {
@@ -938,6 +942,7 @@ final class ExactLearn {
 
     private Edge[] before(Spot s) {
         for (ExactLearn l = older; l != null; l = l.older) {
+            if (!l.sound()) continue;
             Spot had = l.spots.get(s.key());
             if (had != null && had.edges != null) return had.edges;
         }
@@ -1581,7 +1586,7 @@ final class ExactLearn {
         for (Edge o = e; o != null; o = o.parent) about.add(o.later);
         List<Pick> best = new ArrayList<Pick>();
         groups = 0;
-        if (!mix(about, e, new ArrayList<Edge>(), state(t), best)) return false;
+        if (!mix(e, about, e, new ArrayList<Edge>(), state(t), best)) return false;
         Reason group = null;
         int number = -1;
         List<double[]> done = new ArrayList<double[]>();
@@ -1627,26 +1632,30 @@ final class ExactLearn {
         return true;
     }
 
-    private boolean mix(List<Later> about, Edge last, List<Edge> way, double[] s, List<Pick> into) {
+    private boolean mix(Edge e, List<Later> about, Edge last, List<Edge> way, double[] s, List<Pick> into) {
         double[][] best = null;
         double most = SURE;
+        int fewest = Integer.MAX_VALUE;
         for (Later l : about) {
             if (l.shut) {
                 into.add(new Pick(null, way.toArray(new Edge[0]), ++groups));
                 return true;
             }
             for (double[][] rows : l.claims) {
-                if (best != null && rows.length > best.length) continue;
                 double least = FAR;
                 for (double[] row : rows) least = Math.min(least, at(row, s));
-                if (least <= SURE || best != null && rows.length == best.length && least <= most) continue;
+                if (least <= SURE) continue;
+                int fresh = 0;
+                for (double[] row : rows) if (!chosen(e, row, into)) fresh++;
+                if (fresh > fewest || fresh == fewest && least <= most) continue;
                 best = rows;
                 most = least;
+                fewest = fresh;
             }
         }
         int had = into.size();
-        if (best == null || best.length > 1) {
-            if (last.to != null && last.to.edges != null && options(about, last, way, s, into)) return true;
+        if (best == null || fewest > 1) {
+            if (last.to != null && last.to.edges != null && options(e, about, last, way, s, into)) return true;
             while (into.size() > had) into.remove(into.size() - 1);
         }
         if (best == null) return false;
@@ -1656,7 +1665,12 @@ final class ExactLearn {
         return true;
     }
 
-    private boolean options(List<Later> about, Edge last, List<Edge> way, double[] s, List<Pick> into) {
+    private static boolean chosen(Edge e, double[] row, List<Pick> into) {
+        for (Pick p : into) if (p.row != null && (p.row == row || e.implies(p.row, row))) return true;
+        return false;
+    }
+
+    private boolean options(Edge e, List<Later> about, Edge last, List<Edge> way, double[] s, List<Pick> into) {
         boolean any = false;
         for (Later l : about) any |= !l.options.isEmpty();
         if (!any) return false;
@@ -1669,7 +1683,7 @@ final class ExactLearn {
             }
             if (next.isEmpty()) return false;
             way.add(o);
-            boolean dead = mix(next, o, way, s, into);
+            boolean dead = mix(e, next, o, way, s, into);
             way.remove(way.size() - 1);
             if (!dead || into.size() > MOST_ROWS) return false;
         }
