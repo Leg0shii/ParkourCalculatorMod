@@ -25,7 +25,7 @@ final class RouteChainGrab {
     private static final double REACH = 1.2;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98;
-    private static final double SIDE = 0.24;
+    private static final double SIDE = 0.0;
     private static final double INSIDE = 0.002;
     private static final double SLIDE = 0.3;
     private static final int SPARE = 14;

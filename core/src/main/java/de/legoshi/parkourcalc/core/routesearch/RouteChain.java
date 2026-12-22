@@ -790,10 +790,10 @@ public final class RouteChain {
         return null;
     }
 
-    private Leg jointSwim() {
+    private Leg longSwim() {
         Leg best = null;
         for (Leg leg : legs) {
-            boolean open = leg.swims && leg.joint && !leg.busy && !leg.done && !leg.hopeless() && leg.work < SWIM_MOST;
+            boolean open = leg.swims && (leg.joint || leg.from.before == null) && !leg.busy && !leg.done && !leg.hopeless() && leg.work < SWIM_MOST;
             if (open && leg.landed == Integer.MAX_VALUE && (best == null || leg.rank() < best.rank())) {
                 best = leg;
             }
@@ -806,7 +806,7 @@ public final class RouteChain {
         if (landed != null) {
             return landed;
         }
-        Leg swim = result.found() || ++swam % SWIM_TURN != 0 ? null : jointSwim();
+        Leg swim = result.found() || ++swam % SWIM_TURN != 0 ? null : longSwim();
         if (swim != null) {
             return swim;
         }
