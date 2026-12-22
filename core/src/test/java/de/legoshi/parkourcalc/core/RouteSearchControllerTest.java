@@ -359,15 +359,11 @@ public class RouteSearchControllerTest {
     }
 
     @Test
-    public void onlyARouteThatIsCalmerInNothingWorseReplacesTheLiveOne() {
-        RouteSearchController.Calmed live = calmed(4.5, 32.0, 7.0);
-        assertTrue(calmed(1.5, 17.0, 3.4).calmerThan(live));
-        assertFalse(live.calmerThan(calmed(1.5, 17.0, 3.4)));
+    public void onlyARouteThatIsBetterToWatchReplacesTheLiveOne() {
+        RouteSearchController.Calmed live = calmed(4.5);
+        assertTrue(calmed(1.5).calmerThan(live));
+        assertFalse(live.calmerThan(calmed(1.5)));
         assertFalse(live.calmerThan(live));
-        assertFalse(calmed(1.75, 59.0, 7.0).calmerThan(live));
-        assertTrue(calmed(4.0, 30.0, 12.0).calmerThan(live));
-        assertFalse(calmed(4.0, 30.0, 70.0).calmerThan(live));
-        assertTrue(calmed(4.5, 20.0, 7.2).calmerThan(live));
         assertTrue(live.calmerThan(null));
     }
 
@@ -386,8 +382,8 @@ public class RouteSearchControllerTest {
         assertEquals(1, controller.rivalCount());
     }
 
-    private static RouteSearchController.Calmed calmed(double watch, double sum, double largest) {
-        return new RouteSearchController.Calmed(new ArrayList<List<InputRow>>(), new double[]{watch, sum, largest}, "");
+    private static RouteSearchController.Calmed calmed(double worth) {
+        return new RouteSearchController.Calmed(new ArrayList<List<InputRow>>(), new double[]{0.0, 0.0, 0.0, worth}, "");
     }
 
     @Test

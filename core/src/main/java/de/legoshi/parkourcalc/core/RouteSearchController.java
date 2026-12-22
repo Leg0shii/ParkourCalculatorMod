@@ -25,7 +25,6 @@ import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
 import de.legoshi.parkourcalc.core.routesearch.RouteWarmup;
 import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
-import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
 import de.legoshi.parkourcalc.core.routesearch.PlanLoose;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteAhead;
@@ -96,12 +95,12 @@ public final class RouteSearchController {
     private static final int RIVALS = Integer.getInteger("pkc.route.rivals", 6);
     private static final int RIVAL_POOL = 24;
     private static final double RIVAL_APART = 0.05;
-    private static final double SAME_TURN = 0.5;
+    private static final double SAME_WORTH = 1.0e-3;
     private static final long QUIET_NANOS = Long.getLong("pkc.route.quietMs", 5000L) * 1_000_000L;
     private static final long PLAN_QUIET_NANOS = Long.getLong("pkc.route.planQuietMs", 10000L) * 1_000_000L;
     private static final long SWAP_QUIET_NANOS = Long.getLong("pkc.route.swapQuietMs", 10000L) * 1_000_000L;
+    private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.quietShare", "1.5"));
-    private static final double FLICK = Double.parseDouble(System.getProperty("pkc.route.flick", "60"));
     private static final long RIVAL_NANOS = Long.getLong("pkc.route.rivalMs", 2500L) * 1_000_000L;
     private static final long RETRY_HOP_SIMS = Long.getLong("pkc.route.retryHopSims", 300_000L);
     private static final long RETRY_BEAM_SIMS = Long.getLong("pkc.route.retryBeamSims", 600_000L);
@@ -143,6 +142,7 @@ public final class RouteSearchController {
     private static final long ARCHIVE_MOST_BYTES = 1_500_000_000L;
     private static final long HEAP_POLL_NANOS = 500_000_000L;
     private static final double HEAP_SWAP_SHARE = 0.75;
+    private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
     private static final String HEAP_FULL = "Stopped: the game is almost out of memory";
     private static final int[] FAST_HOLDS = {4, 8};
@@ -339,6 +339,8 @@ public final class RouteSearchController {
     private boolean runLogPending;
     private boolean spent;
     private boolean heapStopped;
+    private volatile boolean chainTooBig;
+    private double shareAtStart;
     private boolean searchKept;
     private long heapReadAt;
     private java.util.function.DoubleSupplier heapShare = RouteHeap::shareAfterCollection;
@@ -772,6 +774,8 @@ public final class RouteSearchController {
         runLogPending = true;
         spent = true;
         heapStopped = false;
+        chainTooBig = false;
+        shareAtStart = heapShare.getAsDouble();
         firstFoundNanos = 0L;
         synchronized (stages) {
             stages.setLength(0);
@@ -1028,6 +1032,8 @@ public final class RouteSearchController {
         runLogPending = true;
         spent = true;
         heapStopped = false;
+        chainTooBig = false;
+        shareAtStart = heapShare.getAsDouble();
         joint = null;
         boolean span = spanFirst >= 0;
         String refused = span ? spanRefusal(spanFirst, spanFirst + spanRows - 1) : null;
@@ -1970,9 +1976,15 @@ public final class RouteSearchController {
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
         WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(),
-                () -> tailsWanted(run), rows -> tailRoute(run, rows, "chain")).run());
+        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(), this::laneBest,
+                () -> tailsWanted(run) && !chainTooBig, rows -> tailRoute(run, rows, "chain")).run());
         return null;
+    }
+
+    private List<InputRow> laneBest() {
+        synchronized (laneLock) {
+            return feed.ticks() == 0 ? null : laneBest;
+        }
     }
 
     private void awaitChain() throws InterruptedException {
@@ -2750,6 +2762,7 @@ public final class RouteSearchController {
         double share = heapShare.getAsDouble();
         WaveRoute swaps = swapping;
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
+        if (share > HEAP_CHAIN_SHARE && share != shareAtStart) chainTooBig = true;
         if (share > HEAP_STOP_SHARE && !userStopped) {
             cancel();
             heapStopped = true;
@@ -3260,7 +3273,7 @@ public final class RouteSearchController {
                     if (d != Integer.MAX_VALUE && d != (i != 5 ? plainVer : ver)) settled = false;
                 }
                 if (hopKept && frontHop != null) settled = false;
-                if (tailLanes.get() > 0) settled = false;
+                if (tailLanes.get() > 0 || chainLanes.get() > 0) settled = false;
                 if (!swapped) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > capEnd) break;
@@ -3309,6 +3322,7 @@ public final class RouteSearchController {
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
+        if (chainLanes.get() > 0) return quiet > Math.max(QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
@@ -3616,6 +3630,7 @@ public final class RouteSearchController {
         final double watch;
         final double sum;
         final double largest;
+        final double worth;
         final String note;
 
         Calmed(List<List<InputRow>> choices, double[] turns, String note) {
@@ -3623,20 +3638,18 @@ public final class RouteSearchController {
             this.watch = turns[0];
             this.sum = turns[1];
             this.largest = turns[2];
+            this.worth = turns[3];
             this.note = note;
         }
 
         boolean calmerThan(Calmed other) {
             if (other == null) return true;
-            double flick = Math.max(FLICK, largest);
-            double otherFlick = Math.max(FLICK, other.largest);
-            return watch <= other.watch && sum <= other.sum + SAME_TURN && flick <= otherFlick + SAME_TURN
-                    && (watch < other.watch || sum < other.sum - SAME_TURN || flick < otherFlick - SAME_TURN);
+            return worth < other.worth - SAME_WORTH;
         }
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%.2f %.0f/%.0f", watch, largest, sum);
+            return String.format(Locale.ROOT, "%.2f %.0f/%.0f worth %.2f", watch, largest, sum, worth);
         }
     }
 
@@ -3760,12 +3773,8 @@ public final class RouteSearchController {
     }
 
     private double rateOf(List<InputRow> rows) {
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        FastRoute f = fast;
-        waveOn(feedTemplate).played(rows, keys, yaws);
-        if (f == null) throw new java.util.concurrent.CancellationException("the run is over");
-        return PlanCalm.rate(((FastSimulator.State) f.start).player.yaw, yaws);
+        if (fast == null) throw new java.util.concurrent.CancellationException("the run is over");
+        return waveOn(feedTemplate).worth(rows);
     }
 
     private int bound(int fallback) {

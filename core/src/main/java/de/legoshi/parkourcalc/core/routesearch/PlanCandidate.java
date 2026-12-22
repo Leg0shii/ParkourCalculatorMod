@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,12 +28,17 @@ final class PlanCandidate {
     double miss = Double.MAX_VALUE;
     double[] start;
     boolean walls;
+    WindowSides.Side side;
+    boolean finer;
+    List<PlanPress.Start> pressed = Collections.emptyList();
     boolean blocked;
     Boolean fits;
     boolean aside;
     Runnable paid = () -> { };
     double[] pull;
     double[] played;
+    double[][] guided;
+    double[] steer;
     PlanDraft draft;
     private static final int MOST_STARTS = 8;
     private static final double NEAR = 0.03;

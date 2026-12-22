@@ -175,6 +175,10 @@ final class PlanWholeChain {
         return over > 0.0 ? DISK * over * over : 0.0;
     }
 
+    double hurried(int j) {
+        return !caps[j] ? 0.0 : (capX[j] < SLIDE ? fast(stepX[j + 1], capX[j]) : 0.0) + (capZ[j] < SLIDE ? fast(stepZ[j + 1], capZ[j]) : 0.0);
+    }
+
     double over(int j) {
         double over = Math.sqrt(thrustX[j] * thrustX[j] + thrustZ[j] * thrustZ[j]) - radius[j];
         double sum = over > 0.0 ? DISK * over * over : 0.0;

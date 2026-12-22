@@ -279,6 +279,14 @@ public class PlanWholeWallsTest {
         return possible;
     }
 
+    private static boolean open(List<String> notes) {
+        boolean open = false;
+        for (String note : notes) {
+            open |= note.contains("list cut") || count(OPEN, note) > 0;
+        }
+        return open;
+    }
+
     private static int count(Pattern pattern, String note) {
         Matcher matcher = pattern.matcher(note);
         int sum = 0;
@@ -344,7 +352,9 @@ public class PlanWholeWallsTest {
             if (scene.hits(from) || !lands(played, random) || !played.climbs(random, rounds)) {
                 continue;
             }
-            if (!possible(notes(scene, from, played.goal(), played.ticks, 1, false, false))) {
+            List<String> without = notes(scene, from, played.goal(), played.ticks, 1, false, false);
+            assertTrue(scene.blocks + " brakes " + k, possible(without));
+            if (!open(without)) {
                 isPossible(scene.blocks + " brakes " + k + " ticks " + played.ticks, scene, from, played.goal(), played.ticks, 1);
                 needed++;
             }

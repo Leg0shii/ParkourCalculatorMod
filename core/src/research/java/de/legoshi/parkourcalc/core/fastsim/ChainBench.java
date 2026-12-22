@@ -20,20 +20,7 @@ final class ChainBench {
         start.jumpBoost = 0;
         FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
         if (Boolean.getBoolean("pkc.chain.hand")) {
-            FastSimulator sim = p.newSim();
-            sim.restoreCheckpoint(p.start);
-            StringBuilder way = new StringBuilder("HAND " + p.label);
-            boolean ground = true;
-            for (int i = 0; i < Math.min(p.target, p.reference.size()); i++) {
-                sim.applyInput(p.reference.get(i));
-                sim.tick();
-                FastPlayer at = sim.player();
-                if (at.onGround && !ground) {
-                    way.append(String.format(Locale.ROOT, "  %d:(%.2f %.2f %.2f v %.3f %.3f %.3f)", i + 1, at.posX, at.posY, at.posZ, at.motionX, at.motionY, at.motionZ));
-                }
-                ground = at.onGround;
-            }
-            System.out.println(way);
+            System.out.println("HAND " + p.label + way(p, p.reference, p.target));
         }
         final long t0 = System.nanoTime();
         final StringBuilder steps = new StringBuilder();
@@ -44,13 +31,18 @@ final class ChainBench {
         c.again = Double.parseDouble(System.getProperty("pkc.chain.again", "" + c.again));
         c.crowd = Double.parseDouble(System.getProperty("pkc.chain.crowd", "" + c.crowd));
         c.firstOnly = Boolean.getBoolean("pkc.chain.first");
-        c.cancelled = () -> System.nanoTime() - t0 > budget;
+        final double cpu = Double.parseDouble(System.getProperty("pkc.chain.cpu", "0"));
+        final double cpuBefore = cpu();
+        c.cancelled = () -> cpu > 0.0 ? cpu() - cpuBefore > cpu : System.nanoTime() - t0 > budget;
         c.onRoute = (keys, yaws) -> {
             double at = (System.nanoTime() - t0) / 1e9;
             res.first = res.found ? res.first : at;
             res.found = true;
             res.best = at;
-            steps.append(String.format(Locale.ROOT, " [%d at %.1f s]", keys.length, at));
+            long t1 = System.nanoTime();
+            boolean turns = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(keys, yaws) != null;
+            steps.append(String.format(Locale.ROOT, " turns %b in %.2f s", turns, (System.nanoTime() - t1) / 1e9));
+            steps.append(String.format(Locale.ROOT, " [%d at %.1f s, cpu %.1f s]", keys.length, at, cpu() - cpuBefore));
             if (System.getProperty("pkc.chain.out") != null) {
                 SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out").replace("{label}", p.label) + "." + keys.length), keys, yaws);
             }
@@ -82,7 +74,43 @@ final class ChainBench {
                 }
             };
         }
-        RouteChain.Result hit = new RouteChain(w0, p.timeline, start, p.goal, c).run();
+        if (System.getProperty("pkc.chain.turns") != null) {
+            for (String file : System.getProperty("pkc.chain.turns").split(",")) {
+                try {
+                    java.util.List<String> text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(file), java.nio.charset.StandardCharsets.UTF_8);
+                    int[] keys = new int[text.size()];
+                    float[] yaws = new float[text.size()];
+                    for (int i = 0; i < keys.length; i++) {
+                        int gap = text.get(i).indexOf(' ');
+                        keys[i] = SwapBench.keys(text.get(i).substring(0, gap));
+                        yaws[i] = Float.parseFloat(text.get(i).substring(gap + 1));
+                    }
+                    long t1 = System.nanoTime();
+                    boolean turns = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(keys, yaws) != null;
+                    System.out.println("TURNS " + file + " " + turns + String.format(Locale.ROOT, " %.2f s", (System.nanoTime() - t1) / 1e9));
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+            return res;
+        }
+        RouteChain chain = new RouteChain(w0, p.timeline, start, p.goal, c);
+        if (System.getProperty("pkc.chain.given") != null) {
+            try {
+                java.util.List<String> text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(System.getProperty("pkc.chain.given")), java.nio.charset.StandardCharsets.UTF_8);
+                int[] keys = new int[text.size()];
+                float[] yaws = new float[text.size()];
+                for (int i = 0; i < keys.length; i++) {
+                    int gap = text.get(i).indexOf(' ');
+                    keys[i] = SwapBench.keys(text.get(i).substring(0, gap));
+                    yaws[i] = Float.parseFloat(text.get(i).substring(gap + 1));
+                }
+                chain.shorten(keys, yaws);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+        RouteChain.Result hit = chain.run();
         if (shortKeys[0] != null) {
             hit.keys = shortKeys[0];
             hit.yaws = shortYaws[0];
@@ -94,7 +122,31 @@ final class ChainBench {
             res.found = res.rows != null;
             res.ticks = hit.keys.length;
             res.valid = res.found && p.replays(res.rows);
+            if (res.found && Boolean.getBoolean("pkc.chain.hand")) {
+                System.out.println("FOUND " + p.label + way(p, res.rows, hit.keys.length));
+            }
         }
         return res;
+    }
+
+    private static String way(RouteBenchSuite.Problem p, java.util.List<InputRow> rows, int ticks) {
+        FastSimulator sim = p.newSim();
+        sim.restoreCheckpoint(p.start);
+        StringBuilder way = new StringBuilder();
+        boolean ground = true;
+        for (int i = 0; i < Math.min(ticks, rows.size()); i++) {
+            sim.applyInput(rows.get(i));
+            sim.tick();
+            FastPlayer at = sim.player();
+            if (at.onGround != ground) {
+                way.append(String.format(Locale.ROOT, "%n  %d %s (%.2f %.2f %.2f) v %.3f %.3f = %.3f", i + 1, at.onGround ? "land" : "off ", at.posX, at.posY, at.posZ, at.motionX, at.motionZ, Math.hypot(at.motionX, at.motionZ)));
+            }
+            ground = at.onGround;
+        }
+        return way.toString();
+    }
+
+    private static double cpu() {
+        return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime() / 1.0e9;
     }
 }

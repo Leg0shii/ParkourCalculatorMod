@@ -24,6 +24,7 @@ public final class FastWorld {
     private final long[] boxed;
     private final long[] tall;
     private int version;
+    private boolean overhanging;
     private MovementRules rules = MovementRules.V1_8_9;
 
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
@@ -83,6 +84,7 @@ public final class FastWorld {
         this.index.putAll(o.index);
         this.lookup = o.lookup.clone();
         this.rules = o.rules;
+        this.overhanging = o.overhanging;
     }
 
     public MovementRules rules() {
@@ -140,6 +142,7 @@ public final class FastWorld {
         } else {
             boxed[word] &= ~(1L << dy);
         }
+        if (kind.overhangs()) overhanging = true;
         boolean high = false;
         for (int q = 0; q < kind.boxCount; q++) {
             if (!(kind.boxes[q * 6 + 4] <= 1.0D)) high = true;
@@ -192,6 +195,10 @@ public final class FastWorld {
 
     public boolean mayHoldLava(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         return marked(lava, lavaNear, minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    public boolean overhanging() {
+        return overhanging;
     }
 
     public int version() {
