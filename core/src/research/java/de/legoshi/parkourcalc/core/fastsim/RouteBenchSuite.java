@@ -340,7 +340,7 @@ public class RouteBenchSuite {
             }
         }
         List<InputRow> reference = new ArrayList<InputRow>();
-        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + 160); i++) reference.add(row(tas.rows.get(i)));
+        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + Integer.getInteger("pkc.suite.reference", 160)); i++) reference.add(row(tas.rows.get(i)));
         for (int i = 0; i < skip; i++) {
             sim.applyInput(reference.get(0));
             sim.tick();
@@ -622,6 +622,7 @@ public class RouteBenchSuite {
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
         if (name.equals("loose")) return (p, budget) -> loose(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
+        if (name.equals("chain")) return (p, budget) -> ChainBench.run(p, budget);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
         if (name.equals("graftrows")) return (p, budget) -> graftRows(p, budget);

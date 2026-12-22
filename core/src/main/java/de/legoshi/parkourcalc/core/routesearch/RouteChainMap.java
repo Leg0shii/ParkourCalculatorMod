@@ -1,0 +1,580 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+
+final class RouteChainMap {
+
+    static final class Node {
+        final int id;
+        final int surface;
+        final int ladder;
+        final double height;
+        final PlanCells cells;
+        final double x;
+        final double z;
+        final Map<Node, Hop> hops = new HashMap<Node, Hop>();
+        final Map<Node, Hop> back = new HashMap<Node, Hop>();
+        boolean opened;
+        double left = Double.POSITIVE_INFINITY;
+        double bare = Double.POSITIVE_INFINITY;
+        double bounce;
+        int visits;
+        int part;
+        double learned;
+        final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
+
+        private Node(int id, int surface, int ladder, double height, PlanCells cells, double x, double z) {
+            this.cells = cells;
+            this.x = x;
+            this.z = z;
+            this.id = id;
+            this.surface = surface;
+            this.ladder = ladder;
+            this.height = height;
+        }
+
+        boolean stands() {
+            return surface >= 0;
+        }
+    }
+
+    static final class Hop {
+        final Node from;
+        final Node to;
+        final int ticks;
+        int failures;
+
+        private Hop(Node from, Node to, int ticks) {
+            this.from = from;
+            this.to = to;
+            this.ticks = ticks;
+        }
+    }
+
+    private static final double SIDE = 14.0;
+    private static final double BELOW = 12.0;
+    private static final double ABOVE = 6.0;
+    private static final int LONGEST = 64;
+    private static final double RUNNING = 0.36;
+    private static final double RUNG = 2.0;
+    private static final double HIGHER = 0.05;
+    private static final double NEAR = 7.0;
+    private static final double UNDER = 5.0;
+    private static final double TILE = 30.0;
+    private static final double WALKING = 0.3;
+
+    final PlanMap map;
+    final Node start;
+    final List<Node> nodes = new ArrayList<Node>();
+    private final List<List<Node>> stands = new ArrayList<List<Node>>();
+    private final Map<Long, Node> grips = new HashMap<Long, Node>();
+    private final AABB goal;
+    private long work;
+    private int parts;
+
+    RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        this.goal = places.get(places.size() - 1);
+        this.map = new PlanMap(world, origin, around(origin, places), false);
+        this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
+        for (int i = 0; i < map.surfaces.length; i++) {
+            stands.add(new ArrayList<Node>());
+            tile(i);
+        }
+        List<Node> open = new ArrayList<Node>();
+        open.add(start);
+        while (!open.isEmpty() && !stopped.getAsBoolean()) {
+            open = grown(open, threads, stopped);
+        }
+    }
+
+    private static AABB around(FastPlayer origin, List<AABB> places) {
+        double[] low = {origin.posX, origin.posY, origin.posZ};
+        double[] high = low.clone();
+        for (AABB p : places) {
+            low = new double[]{Math.min(low[0], p.min.x), Math.min(low[1], p.min.y), Math.min(low[2], p.min.z)};
+            high = new double[]{Math.max(high[0], p.max.x), Math.max(high[1], p.max.y), Math.max(high[2], p.max.z)};
+        }
+        return new AABB(new Vec3dCore(low[0] - SIDE, low[1] - BELOW, low[2] - SIDE), new Vec3dCore(high[0] + SIDE, high[1] + ABOVE, high[2] + SIDE));
+    }
+
+    private Node add(Node node) {
+        nodes.add(node);
+        return node;
+    }
+
+    long work() {
+        return work;
+    }
+
+    Node on(int surface, double x, double z) {
+        Node best = null;
+        double least = Double.MAX_VALUE;
+        for (Node node : surface < 0 ? new ArrayList<Node>() : stands.get(surface)) {
+            double[] at = map.nearest(node.cells, null, x, z);
+            double d = Math.hypot(at[0] - x, at[1] - z);
+            if (d < least) {
+                least = d;
+                best = node;
+            }
+        }
+        return best;
+    }
+
+    private void tile(int surface) {
+        PlanCells all = whole(surface);
+        if (all == null) {
+            return;
+        }
+        int wide = map.words * 64;
+        boolean[] seen = new boolean[map.rows * wide];
+        for (int z = 0; z < map.rows; z++) {
+            for (int w = 0; w < map.words; w++) {
+                for (long v = all.bits[all.row(z) + w]; v != 0L; v &= v - 1) {
+                    int first = z * wide + w * 64 + Long.numberOfTrailingZeros(v);
+                    if (!seen[first]) {
+                        part(surface, all, first, wide, seen);
+                    }
+                }
+            }
+        }
+    }
+
+    private void part(int surface, PlanCells all, int first, int wide, boolean[] seen) {
+        int[] open = new int[256];
+        int n = 0;
+        open[n++] = first;
+        seen[first] = true;
+        for (int i = 0; i < n; i++) {
+            int x = open[i] % wide;
+            int z = open[i] / wide;
+            for (int k = 0; k < 4; k++) {
+                int nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0);
+                int nz = z + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                int at = nz * wide + nx;
+                if (nx < 0 || nz < 0 || nx >= wide || nz >= map.rows || seen[at] || (all.bits[all.row(nz) + (nx >> 6)] >>> nx & 1L) == 0L) {
+                    continue;
+                }
+                seen[at] = true;
+                if (n == open.length) {
+                    open = Arrays.copyOf(open, 2 * n);
+                }
+                open[n++] = at;
+            }
+        }
+        Map<Integer, List<int[]>> tiles = new HashMap<Integer, List<int[]>>();
+        int west = Integer.MAX_VALUE;
+        int north = Integer.MAX_VALUE;
+        int east = 0;
+        int south = 0;
+        for (int i = 0; i < n; i++) {
+            west = Math.min(west, open[i] % wide);
+            east = Math.max(east, open[i] % wide);
+            north = Math.min(north, open[i] / wide);
+            south = Math.max(south, open[i] / wide);
+        }
+        int acrossX = Math.max(1, (int) Math.round((east - west + 1) / TILE));
+        int acrossZ = Math.max(1, (int) Math.round((south - north + 1) / TILE));
+        for (int i = 0; i < n; i++) {
+            int tx = (open[i] % wide - west) * acrossX / (east - west + 1);
+            int tz = (open[i] / wide - north) * acrossZ / (south - north + 1);
+            tiles.computeIfAbsent(tz * acrossX + tx, k -> new ArrayList<int[]>()).add(new int[]{open[i] % wide, open[i] / wide});
+        }
+        parts++;
+        Map<Integer, Node> made = new HashMap<Integer, Node>();
+        for (Map.Entry<Integer, List<int[]>> e : tiles.entrySet()) {
+            Node node = tile(surface, e.getValue());
+            node.part = parts;
+            made.put(e.getKey(), node);
+        }
+        for (Map.Entry<Integer, Node> e : made.entrySet()) {
+            int tx = e.getKey() % acrossX;
+            link(e.getValue(), tx + 1 < acrossX ? made.get(e.getKey() + 1) : null);
+            link(e.getValue(), made.get(e.getKey() + acrossX));
+        }
+    }
+
+    private Node tile(int surface, List<int[]> spots) {
+        int west = Integer.MAX_VALUE;
+        int north = Integer.MAX_VALUE;
+        int east = 0;
+        int south = 0;
+        double x = 0.0;
+        double z = 0.0;
+        for (int[] s : spots) {
+            west = Math.min(west, s[0]);
+            east = Math.max(east, s[0]);
+            north = Math.min(north, s[1]);
+            south = Math.max(south, s[1]);
+            x += s[0];
+            z += s[1];
+        }
+        PlanCells cells = new PlanCells(north, south, west >> 6, east >> 6);
+        for (int[] s : spots) {
+            cells.bits[cells.row(s[1]) + (s[0] >> 6)] |= 1L << s[0];
+        }
+        cells.speed = RUNNING;
+        cells.height = map.surfaces[surface].height;
+        double[] middle = map.nearest(cells, null, map.x(x / spots.size()), map.z(z / spots.size()));
+        Node node = add(new Node(nodes.size(), surface, PlanMap.NONE, cells.height, cells, middle[0], middle[1]));
+        stands.get(surface).add(node);
+        return node;
+    }
+
+    private void link(Node a, Node b) {
+        if (b != null) {
+            int ticks = (int) Math.ceil(Math.hypot(a.x - b.x, a.z - b.z) / WALKING);
+            hop(a, b, ticks);
+            hop(b, a, ticks);
+        }
+    }
+
+    private void hop(Node a, Node b, int ticks) {
+        Hop known = a.hops.get(b);
+        if (a != b && (known == null || known.ticks > ticks)) {
+            Hop hop = new Hop(a, b, ticks);
+            a.hops.put(b, hop);
+            b.back.put(a, hop);
+        }
+    }
+
+    private List<Node> grown(List<Node> open, int threads, BooleanSupplier stopped) {
+        List<Seen> seen = new ArrayList<Seen>();
+        for (Node node : open) {
+            node.opened = true;
+            seen.add(new Seen());
+        }
+        AtomicInteger at = new AtomicInteger();
+        PlanLoose.together(Math.min(threads, open.size()), () -> {
+            for (int i = at.getAndIncrement(); i < open.size() && !stopped.getAsBoolean(); i = at.getAndIncrement()) {
+                look(open.get(i), seen.get(i));
+            }
+        });
+        List<Node> next = new ArrayList<Node>();
+        Set<Node> fresh = new HashSet<Node>();
+        for (int i = 0; i < open.size(); i++) {
+            work += seen.get(i).work;
+            for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
+                hop(open.get(i), node(e.getKey()), e.getValue()[0]);
+            }
+            for (Map.Entry<Node, Double> e : seen.get(i).bounces.entrySet()) {
+                if (e.getValue() > e.getKey().bounce + HIGHER) {
+                    e.getKey().bounce = e.getValue();
+                    e.getKey().opened = false;
+                }
+            }
+            for (Node to : open.get(i).hops.keySet()) {
+                if (!to.opened && fresh.add(to)) {
+                    next.add(to);
+                }
+            }
+        }
+        return next;
+    }
+
+    private Node node(long key) {
+        if (key >= 0) {
+            return nodes.get((int) key);
+        }
+        int ladder = (int) (-1 - key >> 32);
+        double height = (int) (-1 - key) / RUNG;
+        return grips.computeIfAbsent(key, k -> add(new Node(nodes.size(), PlanMap.NONE, ladder, height, null, map.ladders[ladder].x + 0.5, map.ladders[ladder].z + 0.5)));
+    }
+
+    private void look(Node node, Seen seen) {
+        PlanReach reach = new PlanReach(map, seen, false);
+        seen.from = node == start && map.start >= 0 ? map.start : node.surface;
+        if (node == start) {
+            if (map.start >= 0) {
+                reach.leave(map.start, 0, map.origin(), LONGEST);
+                seen.at(on(map.start, map.origin.posX, map.origin.posZ).id, 0);
+            } else {
+                reach.start(LONGEST);
+            }
+        } else if (node.stands()) {
+            reach.leave(node.surface, 0, node.cells, LONGEST);
+            if (node.bounce > 0.0) {
+                reach.bounce(node.surface, 0, node.cells, node.bounce, LONGEST);
+            }
+        } else {
+            double height = Math.min(node.height + 0.5 / RUNG, map.ladders[node.ladder].high);
+            reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map.lowest), PlanReach.NEVER), height, LONGEST);
+        }
+        seen.work += reach.work();
+    }
+
+    private PlanCells whole(int surface) {
+        double height = map.surfaces[surface].height;
+        PlanCells out = new PlanCells(0, map.rows - 1, 0, map.words - 1);
+        long[] free = map.free(height, height + WindowScene.BODY);
+        boolean any = false;
+        for (int i = 0; i < out.bits.length; i++) {
+            out.bits[i] = map.support[surface][i] & free[i];
+            any |= out.bits[i] != 0L;
+        }
+        out.speed = RUNNING;
+        out.spill = 0.0;
+        out.height = height;
+        return any ? out : null;
+    }
+
+    private final class Seen implements PlanReach.Landings {
+        final Map<Long, int[]> ticks = new HashMap<Long, int[]>();
+        final Map<Node, Double> bounces = new HashMap<Node, Double>();
+        int from;
+        long work;
+
+        private void at(long key, int tick) {
+            int[] known = ticks.computeIfAbsent(key, k -> new int[]{Integer.MAX_VALUE});
+            known[0] = Math.min(known[0], tick);
+        }
+
+        @Override
+        public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+            if (leg.climb == null && climb.touch == 0) {
+                return true;
+            }
+            at(-1 - ((long) climb.ladder << 32 | (long) Math.floor(cells.height * RUNG)), climb.touch);
+            return false;
+        }
+
+        @Override
+        public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            for (Node node : stands.get(surface)) {
+                int[] known = ticks.get((long) node.id);
+                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER && meets(cells, node.cells)) {
+                    bounces.put(node, bounce);
+                }
+                if ((known == null || known[0] > tick) && meets(cells, node.cells)) {
+                    at(node.id, tick);
+                }
+            }
+        }
+    }
+
+    private static boolean meets(PlanCells a, PlanCells b) {
+        for (int z = Math.max(a.low, b.low); z <= Math.min(a.high, b.high); z++) {
+            int here = a.row(z);
+            int there = b.row(z);
+            for (int w = Math.max(a.west, b.west); w <= Math.min(a.east, b.east); w++) {
+                if ((a.bits[here + w] & b.bits[there + w]) != 0L) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static final class Reached {
+        final Node node;
+        final int tick;
+
+        private Reached(Node node, int tick) {
+            this.node = node;
+            this.tick = tick;
+        }
+    }
+
+    List<Reached> reached(FastPlayer player, Node from, int ticks, int spare, BooleanSupplier stopped) {
+        double[] there = distances(from, true);
+        boolean[] stands = new boolean[map.surfaces.length];
+        boolean[] holds = new boolean[map.ladders.length];
+        for (Node node : nodes) {
+            if (node != start && there[node.id] <= ticks && there[node.id] + node.bare <= from.bare + spare) {
+                if (node.stands()) {
+                    stands[node.surface] = true;
+                } else {
+                    holds[node.ladder] = true;
+                }
+            }
+        }
+        int under = player.onGround ? map.surfaceUnder(player) : PlanMap.NONE;
+        if (under >= 0) {
+            stands[under] = true;
+        }
+        PlanForward forward = new PlanForward(map.window(player, goal, stands, holds), ticks, stopped);
+        List<Reached> out = new ArrayList<Reached>();
+        Set<Node> known = new HashSet<Node>();
+        for (int tick = 0; tick <= ticks && !stopped.getAsBoolean(); tick++) {
+            PlanCells[] cells = forward.reached(tick);
+            for (int s = 0; s < cells.length; s++) {
+                for (Node node : cells[s] == null ? new ArrayList<Node>() : this.stands.get(s)) {
+                    if (node.left < Double.POSITIVE_INFINITY && !known.contains(node) && meets(cells[s], node.cells)) {
+                        known.add(node);
+                        out.add(new Reached(node, tick));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    void aim(AABB at) {
+        spread(at);
+        if (start.bare == Double.POSITIVE_INFINITY) {
+            for (Node node : nodes) {
+                node.bare = node.left;
+            }
+        }
+    }
+
+    private void spread(AABB at) {
+        PlanCells cells = new PlanCells(0, map.rows - 1, 0, map.words - 1);
+        cells.bits = map.area(new double[]{at.min.x, at.max.x, at.min.z, at.max.z});
+        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+        for (Node node : nodes) {
+            node.left = Double.POSITIVE_INFINITY;
+            if (node.stands() && map.surfaces[node.surface].height >= at.min.y - PlanReach.SAME && map.surfaces[node.surface].height <= at.max.y + PlanReach.SAME
+                    && meets(node.cells, cells)) {
+                node.left = 0.0;
+                queue.add(new double[]{0.0, node.id});
+            }
+        }
+        while (!queue.isEmpty()) {
+            double[] top = queue.poll();
+            Node node = nodes.get((int) top[1]);
+            if (top[0] > node.left) {
+                continue;
+            }
+            for (Hop hop : node.back.values()) {
+                double left = Math.max(top[0] + cost(hop), hop.from.learned);
+                if (left < hop.from.left) {
+                    hop.from.left = left;
+                    queue.add(new double[]{left, hop.from.id});
+                }
+            }
+        }
+    }
+
+    private List<Hop> between(Node a, Node b) {
+        double[] back = distances(b, false);
+        List<Hop> out = new ArrayList<Hop>();
+        for (Node at = a; at != b && back[at.id] < Double.POSITIVE_INFINITY; at = out.get(out.size() - 1).to) {
+            Hop best = null;
+            for (Hop hop : at.hops.values()) {
+                if (best == null || hop.ticks + back[hop.to.id] < best.ticks + back[best.to.id]) {
+                    best = hop;
+                }
+            }
+            out.add(best);
+        }
+        return out;
+    }
+
+    PlanMap window(FastPlayer player, Node from, Node to, AABB goal, int spare) {
+        double[] there = distances(from, true);
+        double[] back = distances(to, false);
+        double most = there[to.id] + spare;
+        boolean[] stands = new boolean[map.surfaces.length];
+        boolean[] holds = new boolean[map.ladders.length];
+        double[] low = {Math.min(player.posX, goal.min.x) - NEAR, Math.min(player.posY, goal.min.y) - UNDER, Math.min(player.posZ, goal.min.z) - NEAR};
+        double[] high = {Math.max(player.posX, goal.max.x) + NEAR, Math.max(player.posY, goal.max.y) + UNDER, Math.max(player.posZ, goal.max.z) + NEAR};
+        for (Hop hop : between(from, to)) {
+            low = new double[]{Math.min(low[0], hop.to.x - NEAR), Math.min(low[1], hop.to.height - UNDER), Math.min(low[2], hop.to.z - NEAR)};
+            high = new double[]{Math.max(high[0], hop.to.x + NEAR), Math.max(high[1], hop.to.height + UNDER), Math.max(high[2], hop.to.z + NEAR)};
+        }
+        for (Node node : nodes) {
+            boolean near = node.x >= low[0] && node.x <= high[0] && node.z >= low[2] && node.z <= high[2] && node.height >= low[1] && node.height <= high[1];
+            if (node != start && near && there[node.id] + back[node.id] <= most) {
+                if (node.stands()) {
+                    stands[node.surface] = true;
+                } else {
+                    holds[node.ladder] = true;
+                }
+            }
+        }
+        int under = player.onGround ? map.surfaceUnder(player) : PlanMap.NONE;
+        if (under >= 0) {
+            stands[under] = true;
+        }
+        return map.window(player, goal, stands, holds);
+    }
+
+    private double[] distances(Node from, boolean ahead) {
+        double[] out = new double[nodes.size()];
+        Arrays.fill(out, Double.POSITIVE_INFINITY);
+        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+        out[from.id] = 0.0;
+        queue.add(new double[]{0.0, from.id});
+        while (!queue.isEmpty()) {
+            double[] top = queue.poll();
+            Node node = nodes.get((int) top[1]);
+            if (top[0] > out[node.id]) {
+                continue;
+            }
+            for (Hop hop : ahead ? node.hops.values() : node.back.values()) {
+                Node next = ahead ? hop.to : hop.from;
+                if (top[0] + hop.ticks < out[next.id]) {
+                    out[next.id] = top[0] + hop.ticks;
+                    queue.add(new double[]{out[next.id], next.id});
+                }
+            }
+        }
+        return out;
+    }
+
+    AABB place(Node node) {
+        double west = map.x(node.cells.west * 64);
+        double east = map.x(node.cells.east * 64 + 63);
+        long all = 0L;
+        double x0 = Double.MAX_VALUE;
+        double x1 = -Double.MAX_VALUE;
+        for (int w = node.cells.west; w <= node.cells.east; w++) {
+            all = 0L;
+            for (int z = node.cells.low; z <= node.cells.high; z++) {
+                all |= node.cells.bits[node.cells.row(z) + w];
+            }
+            if (all != 0L) {
+                x0 = Math.min(x0, map.x(w * 64 + Long.numberOfTrailingZeros(all)));
+                x1 = Math.max(x1, map.x(w * 64 + 63 - Long.numberOfLeadingZeros(all)));
+            }
+        }
+        double half = 0.5 / PlanMap.PER_BLOCK;
+        return new AABB(new Vec3dCore(Math.max(west, x0) - half, node.height, map.z(node.cells.low) - half),
+                new Vec3dCore(Math.min(east, x1) + half, node.height, map.z(node.cells.high) + half));
+    }
+
+    double cost(Hop hop) {
+        return hop.ticks + 10.0 * hop.failures;
+    }
+
+    String way() {
+        StringBuilder out = new StringBuilder("WAY");
+        for (Node at = start; at.left > 0.0 && out.length() < 4000; ) {
+            Hop best = null;
+            for (Hop hop : at.hops.values()) {
+                if (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left) {
+                    best = hop;
+                }
+            }
+            out.append(" +" + best.ticks + " " + name(best.to) + (best.to.bounce > 0 ? "b" + best.to.bounce : ""));
+            at = best.to;
+        }
+        return out.toString();
+    }
+
+    String name(Node node) {
+        if (node.stands()) {
+            return String.format(java.util.Locale.ROOT, "(%.1f %.2f %.1f)", node.x, node.height, node.z);
+        }
+        return node.ladder < 0 ? "start" : String.format(java.util.Locale.ROOT, "ladder(%d %.1f %d)", map.ladders[node.ladder].x, node.height, map.ladders[node.ladder].z);
+    }
+
+    @Override
+    public String toString() {
+        return Arrays.asList(nodes.size(), map.surfaces.length, map.ladders.length).toString();
+    }
+}

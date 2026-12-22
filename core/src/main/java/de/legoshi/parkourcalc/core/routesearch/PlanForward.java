@@ -74,6 +74,11 @@ final class PlanForward implements PlanReach.Landings {
         return firstGoalTick;
     }
 
+    synchronized PlanCells[] reached(int tick) {
+        advance(tick);
+        return nodes[tick];
+    }
+
     synchronized PlanCells[][] remaining(int target) {
         advance(target + PlanBackward.SPARE_TICKS);
         return backward.upTo(target, speed, nodes, climbs);

@@ -36,17 +36,17 @@ final class PlanMap implements Cloneable {
     final PlanLift[] lifts;
     final PlanLadder[] ladders;
     final PlanPool[] pools;
-    final long[][] columns;
-    final long[][] strips;
+    long[][] columns;
+    long[][] strips;
     final long[][] faces;
-    final long[][] support;
+    long[][] support;
     final long[][] solid;
-    final long[] goalCells;
-    final boolean[] goals;
+    long[] goalCells;
+    boolean[] goals;
     private final double[] ceilings;
-    final double goalX;
-    final double goalZ;
-    final double lowest;
+    double goalX;
+    double goalZ;
+    double lowest;
     final PlanHop[] hops;
     int start;
     final int rows;
@@ -157,6 +157,39 @@ final class PlanMap implements Cloneable {
             out.origin = player;
             out.held = grip(player, ladder);
             out.start = NONE;
+            return out;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    PlanMap window(FastPlayer player, AABB goal, boolean[] stands, boolean[] holds) {
+        try {
+            PlanMap out = (PlanMap) clone();
+            long[] none = new long[size()];
+            out.support = support.clone();
+            out.columns = columns.clone();
+            out.strips = strips.clone();
+            out.lowest = player.posY;
+            for (int i = 0; i < surfaces.length; i++) {
+                out.support[i] = stands[i] ? support[i] : none;
+                out.lowest = stands[i] ? Math.min(out.lowest, surfaces[i].height) : out.lowest;
+            }
+            for (int i = 0; i < ladders.length; i++) {
+                out.columns[i] = holds[i] ? columns[i] : none;
+                out.strips[i] = holds[i] ? strips[i] : none;
+            }
+            out.goalX = (goal.min.x + goal.max.x) / 2.0;
+            out.goalZ = (goal.min.z + goal.max.z) / 2.0;
+            out.goalCells = area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
+            out.goals = new boolean[surfaces.length];
+            for (int i = 0; i < surfaces.length; i++) {
+                out.goals[i] = surfaces[i].height >= goal.min.y - SAME && surfaces[i].height <= goal.max.y + SAME && meets(out.support[i], out.goalCells);
+            }
+            out.origin = player;
+            out.start = player.onGround ? out.surfaceUnder(player) : NONE;
+            int ladder = !player.onGround && WindowScene.holds(player) ? out.ladderUnder(player) : NONE;
+            out.held = ladder < 0 ? null : out.grip(player, ladder);
             return out;
         } catch (CloneNotSupportedException e) {
             throw new IllegalStateException(e);
@@ -406,6 +439,14 @@ final class PlanMap implements Cloneable {
             out[i] = ~out[i];
         }
         return out;
+    }
+
+    double x(double column) {
+        return cornerX + (column + 0.5) / PER_BLOCK;
+    }
+
+    double z(double row) {
+        return cornerZ + (row + 0.5) / PER_BLOCK;
     }
 
     int column(double x, double extra) {
