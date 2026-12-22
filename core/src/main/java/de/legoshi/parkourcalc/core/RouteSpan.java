@@ -96,7 +96,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private void keepStart() {
         if (searchedFrom == NONE) return;
-        solverState.setRouteStartTick(searchedFrom);
+        if (search.phase() != RouteSearchController.Phase.FAILED) solverState.setRouteStartTick(searchedFrom);
         if (!search.isRunning()) searchedFrom = NONE;
     }
 
@@ -143,23 +143,22 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     @Override
     public void improve() {
         begin(true);
-        search.shortenSpan(start(), end() - 1);
+        search.shortenSpan(searchedFrom, end() - 1);
     }
 
     @Override
     public void recalculate() {
         begin(false);
-        search.recalculate(start(), end() - 1);
+        search.recalculate(searchedFrom, end() - 1);
     }
 
     private void begin(boolean improve) {
-        keepStart();
-        searchedFrom = start();
         improving = improve;
         before = end() - start();
         int after = end() + 1;
         groundAfter = new boolean[Math.max(0, inputData.size() + 1 - after)];
         for (int i = 0; i < groundAfter.length; i++) groundAfter[i] = Boolean.TRUE.equals(onGround.apply(after + i));
+        searchedFrom = start();
     }
 
     @Override
