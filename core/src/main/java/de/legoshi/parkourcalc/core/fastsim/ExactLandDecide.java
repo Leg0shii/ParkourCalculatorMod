@@ -97,7 +97,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         tell(line.toString());
         tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (sure ? "" : " unsure"));
         if (!found.isEmpty()) return FOUND;
-        return sure && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
+        return sure && threads == 1 && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
     }
 
     private boolean lands(ExactLearn learn, ExactLandWay way, BooleanSupplier over) {
