@@ -208,10 +208,13 @@ public final class RouteSearchController {
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
+    private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
-    private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 15_000L) * 1_000_000L;
+    private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 8_000L) * 1_000_000L;
     private final ExactMemory exactMemory = new ExactMemory();
     private volatile ExactLane exact;
+    private volatile List<InputRow> exactRows;
+    private volatile boolean exactClosed;
     private volatile ExactVerdict exactVerdict;
     private volatile String exactNote = "";
     private volatile boolean planCovers;
@@ -590,7 +593,7 @@ public final class RouteSearchController {
     }
 
     private void startExact(InputRow template, final List<InputRow> first) {
-        if (!ExactLane.ON || pressesButtons.getAsBoolean()) return;
+        if (!ExactLane.ON) return;
         try {
             openExact(template, first);
         } catch (RuntimeException e) {
@@ -601,26 +604,32 @@ public final class RouteSearchController {
     private void openExact(InputRow template, final List<InputRow> first) {
         final FastRoute f = fast;
         final RouteFeed own = feed;
+        exactClosed = false;
+        if (exact != null) return;
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         ExactLane.Config c = new ExactLane.Config();
         int total = workerCount();
         c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
         c.alone = Math.max(c.threads, total / 2);
         c.memory = exactMemory;
-        c.stopped = () -> feed != own;
+        if (!EXACT_AFTER) c.firstNanos = Math.max(c.firstNanos, EXACT_WAIT_NANOS);
         c.searching = () -> {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
+        c.stopped = () -> feed != own || !EXACT_AFTER && !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
-            return rows != null && feed == own && !portfolioStopped && submit(rows, "exact");
+            if (rows == null || feed != own || portfolioStopped || exactClosed) return false;
+            if (own.best() != null) return submit(rows, "exact");
+            exactRows = rows;
+            return true;
         };
         final ExactLane lane = new ExactLane(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal.region(), () -> {
             List<InputRow> best = own.best();
-            return best == null ? first : best;
+            return best != null ? best : exactRows != null ? exactRows : first;
         }, c);
         synchronized (exactLock) {
             if (portfolioStopped || feed != own) return;
@@ -656,6 +665,7 @@ public final class RouteSearchController {
     }
 
     ExactVerdict exactVerdict() {
+        if (pressesButtons.getAsBoolean()) return null;
         ExactLane lane = exact;
         return lane != null ? lane.verdict() : exactVerdict;
     }
@@ -666,7 +676,7 @@ public final class RouteSearchController {
     }
 
     boolean checksLength() {
-        return exact != null;
+        return exact != null && !pressesButtons.getAsBoolean();
     }
 
     boolean shortestPossible(int ticks) {
@@ -3796,7 +3806,8 @@ public final class RouteSearchController {
                 WaveRoute swaps = swapping;
                 if (swaps != null) swaps.swapThreads(swapShare(total));
                 boolean swapped = swapOver.get() || swaps != null && swaps.swapResting(rows);
-                if (gainsAreOver(swapped)) {
+                boolean nearer = asksNearer();
+                if (!nearer && gainsAreOver(swapped)) {
                     stage("quiet", System.nanoTime(), rows.size(), rows.size());
                     break;
                 }
@@ -3809,7 +3820,7 @@ public final class RouteSearchController {
                 if (tailLanes.get() > 0 || chainLanes.get() > 0) settled = false;
                 if (!swapped) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
-                if (settled || System.nanoTime() > capEnd) break;
+                if (settled && !nearer || System.nanoTime() > capEnd) break;
                 Thread.sleep(LANE_POLL_MILLIS);
             }
         } finally {
@@ -3828,6 +3839,8 @@ public final class RouteSearchController {
             if (ww != null) ww.cancel();
             WaveRoute sw = swapping;
             if (sw != null) sw.cancel();
+            exactClosed = true;
+            if (!EXACT_AFTER) stopExact();
             for (Thread t : lanes) t.join();
             shortener = null;
             compressor = null;
@@ -3852,11 +3865,14 @@ public final class RouteSearchController {
         return Math.max(1, planLeads || fresh ? total / SWAP_SHARE : total / 2);
     }
 
+    private boolean asksNearer() {
+        ExactLane asking = exact;
+        return asking != null && asking.near(feed.ticks()) && feed.quietNanos() < EXACT_WAIT_NANOS;
+    }
+
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
-        ExactLane asking = exact;
-        if (EXACT_STOPS && asking != null && asking.near(feed.ticks()) && quiet < EXACT_WAIT_NANOS) return false;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
@@ -3994,10 +4010,16 @@ public final class RouteSearchController {
     }
 
     private String landedSource(List<InputRow> rows) {
-        return rows == stagedRows ? "staged" : rows == frontRows ? frontSource : "lander";
+        return rows == exactRows ? "exact" : rows == stagedRows ? "staged" : rows == frontRows ? frontSource : "lander";
     }
 
     private List<InputRow> landed() {
+        List<InputRow> asked = exactRows;
+        List<InputRow> searched = searched();
+        return asked != null && (searched == null || asked.size() <= searched.size()) ? asked : searched;
+    }
+
+    private List<InputRow> searched() {
         List<InputRow> st = stagedRows;
         RouteLander l = lander;
         List<InputRow> lb = l == null ? null : l.best();
@@ -4611,6 +4633,7 @@ public final class RouteSearchController {
             stopFront();
             tailRun = null;
             frontRows = null;
+            exactRows = null;
             landerNote = "";
             synchronized (sliceTrail) {
                 sliceTrail.setLength(0);
@@ -4637,6 +4660,7 @@ public final class RouteSearchController {
                 if (portfolio && retryRow >= 0) startRetryPlan(template, g);
             } else if (portfolio) {
                 if (retryRow < 0) startStaged(index, template, g, patches);
+                if (retryRow < 0) startExact(template, null);
                 if (retryRow < 0) {
                     startFront(index, template, g, patches);
                     if (frontShare > 0) s.setWorkers(fast.workers(mainWorkers()));

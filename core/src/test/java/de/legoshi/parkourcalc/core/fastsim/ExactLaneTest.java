@@ -90,15 +90,25 @@ public class ExactLaneTest {
     @Test
     public void aWayThatStaysOpenComesBackAsAShorterRoute() {
         int least = shortest().size();
-        AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(walk(least, 2));
+        hunts(least, walk(least, 2));
+    }
+
+    @Test
+    public void findsAFirstRouteWhenThereIsNone() {
+        hunts(shortest().size(), null);
+    }
+
+    private void hunts(int least, List<InputRow> first) {
+        AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(first);
         ExactLane.Config config = new ExactLane.Config();
         config.nanos = 20_000_000_000L;
         config.firstNanos = config.nanos;
-        ExactLane judge = lane(goal, best.get(), new ExactLane.Config());
+        config.hungerNanos = 0L;
+        ExactLane judge = lane(goal, walk(least, 0), new ExactLane.Config());
         judge.run();
         config.door = (keys, yaws) -> {
             List<InputRow> rows = rows(keys, yaws);
-            if (!judge.arrives(rows) || rows.size() >= best.get().size()) return false;
+            if (!judge.arrives(rows) || best.get() != null && rows.size() >= best.get().size()) return false;
             best.set(rows);
             return true;
         };
