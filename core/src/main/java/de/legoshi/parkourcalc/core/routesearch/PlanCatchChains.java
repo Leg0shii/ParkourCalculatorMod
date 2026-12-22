@@ -19,17 +19,17 @@ import java.util.function.IntSupplier;
 final class PlanCatchChains {
 
     private static final double POSSIBLE = 1.0e-3;
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainShare", "0.5"));
-    private static final int MOST_LADDERS = Integer.getInteger("pkc.route.chainLadders", 3);
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainShare", "4"));
     private static final int AT_ONCE = 16;
     private static final int LANDINGS = 40;
+    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.route.chainBeside", "0.25"));
     private static final int MOST_FAILS = 8;
     private static final int FAR = 4;
     private static final double SAME = 0.05;
     private static final double NEAR = 5.0e-3;
     private static final int MOST_PLANS = 2000;
-    private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "3"));
-    private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 100);
+    private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
+    private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 500);
     private static final int SPARE = 8;
     private static final int AHEAD = 16;
     private static final int FURTHER = Integer.getInteger("pkc.route.chainFurther", 4);
@@ -139,7 +139,7 @@ final class PlanCatchChains {
         }
     }
 
-    long run(long single, PlanCorners.Lander lander, BooleanSupplier spent) {
+    long run(long single, boolean barren, PlanCorners.Lander lander, BooleanSupplier spent) {
         if (!busy.tryLock()) {
             return 0L;
         }
@@ -148,8 +148,9 @@ final class PlanCatchChains {
             this.lander = lander;
             this.spent = spent;
             others += single;
+            double share = barren && landed == 0 && onlyByLadder() ? SHARE : BESIDE;
             take();
-            for (Ways ways = next(); nanos < SHARE * others && ways != null && !spent.getAsBoolean(); ways = next()) {
+            for (Ways ways = next(); nanos < share * others && ways != null && !spent.getAsBoolean(); ways = next()) {
                 long since = System.nanoTime();
                 long listed = listing;
                 Chain chain = ways.open.poll();
@@ -166,6 +167,16 @@ final class PlanCatchChains {
             busy.unlock();
         }
         return PlanCatchCorners.work(solver) - began;
+    }
+
+    private boolean onlyByLadder() {
+        PlanCells[][] left = whole.forward.remainingWithoutLadders(most);
+        for (int ticks = 1; whole.map.start >= 0 && ticks <= most && ticks < left.length; ticks++) {
+            if (left[ticks] != null && left[ticks][whole.map.start] != null) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Ways next() {

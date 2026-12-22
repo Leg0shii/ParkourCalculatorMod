@@ -25,6 +25,7 @@ final class PlanCatchCorners {
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "1.5"));
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.catchPatience", "100"));
     private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
+    private static final int DRY = 100;
     private static final int MOST_RESTS = 2000;
     private static final long REST_WORK = 2_000_000L;
     private static final long WORK_PER_ROUND = 45L;
@@ -98,7 +99,7 @@ final class PlanCatchCorners {
             }
             tell(ask, rests.size(), fits, tries, open, landed);
             timed(listed - began, fitted - listed, System.nanoTime() - fitted);
-            chained += chains.run(System.nanoTime() - began, lander, spent);
+            chained += chains.run(System.nanoTime() - began, dry(), lander, spent);
         }
     }
 
@@ -180,6 +181,10 @@ final class PlanCatchCorners {
 
     synchronized void took(long cost) {
         spent += cost;
+    }
+
+    private synchronized boolean dry() {
+        return barren >= DRY;
     }
 
     private synchronized void timed(long list, long fit, long solve) {
