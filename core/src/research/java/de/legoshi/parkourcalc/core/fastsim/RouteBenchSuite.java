@@ -690,6 +690,7 @@ public class RouteBenchSuite {
         c.listWork = Long.getLong("pkc.plan.listWork", c.listWork);
         c.mostPlans = Integer.getInteger("pkc.plan.plans", c.mostPlans);
         c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);
+        OrderBench.prepare(p, c);
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (keys, yaws) -> {
             double at = (System.nanoTime() - t0) / 1e9;
@@ -700,6 +701,7 @@ public class RouteBenchSuite {
         };
         de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit =
                 new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c).run();
+        OrderBench.report(c);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + " " + hit.note;
         if (hit.found) {

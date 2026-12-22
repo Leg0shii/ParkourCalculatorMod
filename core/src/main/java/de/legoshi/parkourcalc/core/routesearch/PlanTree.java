@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -34,10 +35,13 @@ final class PlanTree implements PlanReach.Landings {
     private static final int TICK_SPAN = 1000;
     private static final double BOUNCE_SCALE = 1000.0;
     private static final long BOUNCE_SPAN = 1_000_000L;
+    private static final long GUIDE_SPAN = 1L << 48;
 
     final List<PlanDraft> plans = new ArrayList<PlanDraft>();
     final List<PlanDraft> grabs = new ArrayList<PlanDraft>();
     boolean cut;
+    PlanOrders.Guide guide;
+    BitSet[] leaves;
     int mostRepeats = Integer.MAX_VALUE;
     private final PlanMap map;
     private final PlanCells[][] remaining;
@@ -86,6 +90,14 @@ final class PlanTree implements PlanReach.Landings {
         follow(landings);
     }
 
+    private int room(PlanCells end) {
+        int least = end.count();
+        for (Landing landing : path) {
+            least = Math.min(least, landing.cells.count());
+        }
+        return least;
+    }
+
     private PlanCells useful(int surface, int tick, PlanCells cells) {
         PlanCells left = tick > target ? null : remaining[target - tick][surface];
         return reach.within(cells, left);
@@ -116,7 +128,7 @@ final class PlanTree implements PlanReach.Landings {
             cut = true;
             return;
         }
-        long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN;
+        long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN + (guide == null ? 0L : path.size() * GUIDE_SPAN);
         List<PlanCells> known = fruitless.computeIfAbsent(key, k -> new ArrayList<PlanCells>());
         for (PlanCells dead : known) {
             if (cells.inside(dead)) {
@@ -130,19 +142,26 @@ final class PlanTree implements PlanReach.Landings {
         PlanCells now = cells;
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
-                PlanCells end = map.goals[surface] ? reach.within(now, map.goalCells) : null;
+                PlanCells end = map.goals[surface] && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
                 if (end != null && deadEnds.covers(path, landed, target)) {
                     refused++;
                 } else if (end != null) {
-                    plans.add(new PlanDraft(map, path, target, end));
+                    PlanDraft draft = new PlanDraft(map, path, target, end);
+                    draft.room = room(end);
+                    plans.add(draft);
                 }
+                break;
+            }
+            if (leaves != null && t < target && (path.size() < leaves.length ? t >= leaves[path.size()].length() : !map.goals[surface])) {
                 break;
             }
             if (bounce > PlanReach.BOUNCE) {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            reach.leave(surface, t, now, target);
+            if (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t)) {
+                reach.leave(surface, t, now, target);
+            }
             now = useful(surface, t + 1, reach.stay(surface, now));
         }
         follow(landings);
@@ -158,7 +177,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return climbs.arrives(climb, remaining, target) && !known.test(climb);
+        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder))) && climbs.arrives(climb, remaining, target) && !known.test(climb);
     }
 
     @Override
@@ -166,7 +185,7 @@ final class PlanTree implements PlanReach.Landings {
         if (map.held != null && path.isEmpty() && leg.climb == null) {
             return true;
         }
-        if (!climbs.arrives(climb, remaining, target) || known.test(climb)) {
+        if (!expects(climb)) {
             return false;
         }
         int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
@@ -185,7 +204,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-        PlanCells kept = useful(surface, tick, cells);
+        PlanCells kept = guide != null && !guide.allows(path.size(), surface) ? null : useful(surface, tick, cells);
         if (kept == null) {
             return;
         }
