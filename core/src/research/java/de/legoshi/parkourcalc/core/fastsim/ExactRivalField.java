@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 final class ExactRivalField {
 
@@ -57,13 +59,18 @@ final class ExactRivalField {
     private final double[] came;
     final double[] hint;
     private final double[] span;
+    static final int LIFT = 4;
+    private static final int HEIGHTS = 12;
+    private static final double LEVEL = 1.0e-8;
+    final double[] lift;
     double last;
 
     ExactRivalField(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] rows, double[] push, double[] clamp, boolean[] soft) {
-        this(box, tick, end, from, to, rows, push, clamp, soft, null, null, null);
+        this(box, tick, end, from, to, rows, push, clamp, soft, null, null, null, null);
     }
 
-    private ExactRivalField(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] rows, double[] push, double[] clamp, boolean[] soft, boolean[] openNodes, boolean[] openEdges, boolean[] shut) {
+    private ExactRivalField(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] rows, double[] push, double[] clamp, boolean[] soft, boolean[] openNodes, boolean[] openEdges, boolean[] shut, double[] lift) {
+        this.lift = lift;
         this.nodes = tick.length;
         this.edges = from.length;
         this.box = box;
@@ -97,6 +104,14 @@ final class ExactRivalField {
         origin = new int[nodes];
         for (int n = 0; n < nodes; n++) origin[n] = n;
         prune();
+    }
+
+    static ExactRivalField of(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] rows, double[] push, double[] clamp, boolean[] soft, int[] origin, boolean[] jump, double[] arc, double[] lift) {
+        ExactRivalField out = new ExactRivalField(box, tick, end, from, to, rows, push, clamp, soft, null, null, null, lift);
+        System.arraycopy(origin, 0, out.origin, 0, out.nodes);
+        out.jump = jump;
+        out.arc = arc;
+        return out;
     }
 
     int openNodes() {
@@ -180,7 +195,7 @@ final class ExactRivalField {
     ExactRivalField pushed(boolean[] kept, double[] radius, double[] arcs) {
         boolean[] own = edgeOpen.clone();
         for (int e = 0; e < edges; e++) own[e] &= kept[e];
-        ExactRivalField out = new ExactRivalField(box.clone(), tick, end, from, to, rows.clone(), radius, clamp, soft, nodeOpen, own, new boolean[nodes]);
+        ExactRivalField out = new ExactRivalField(box.clone(), tick, end, from, to, rows.clone(), radius, clamp, soft, nodeOpen, own, new boolean[nodes], lift);
         hand(out);
         out.arc = arcs;
         return out;
@@ -485,7 +500,86 @@ final class ExactRivalField {
         }
     }
 
+    private double[][] within(double[][] heights, int e) {
+        double[][] out = new double[0][];
+        for (double[] h : heights) {
+            double low = Math.max(h[0], lift[LIFT * e]);
+            double high = Math.min(h[1], lift[LIFT * e + 1]);
+            if (low <= high + LEVEL) out = with(out, Math.min(low, high), Math.max(low, high));
+        }
+        return out;
+    }
+
+    private static double[][] with(double[][] heights, double low, double high) {
+        List<double[]> all = new ArrayList<double[]>();
+        boolean placed = false;
+        for (double[] h : heights) {
+            if (h[1] < low - LEVEL) all.add(h);
+            else if (h[0] > high + LEVEL) {
+                if (!placed) all.add(new double[] {low, high});
+                placed = true;
+                all.add(h);
+            } else {
+                low = Math.min(low, h[0]);
+                high = Math.max(high, h[1]);
+            }
+        }
+        if (!placed) all.add(new double[] {low, high});
+        while (all.size() > HEIGHTS) {
+            int near = 0;
+            for (int i = 1; i + 1 < all.size(); i++) if (all.get(i + 1)[0] - all.get(i)[1] < all.get(near + 1)[0] - all.get(near)[1]) near = i;
+            double[] upper = all.remove(near + 1);
+            all.set(near, new double[] {all.get(near)[0], upper[1]});
+        }
+        return all.toArray(new double[0][]);
+    }
+
+    private void heights() {
+        if (lift == null) return;
+        double[][][] reached = new double[nodes][0][];
+        double[][][] wanted = new double[nodes][0][];
+        double[][] all = {{Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY}};
+        reached[0] = all;
+        for (int i = 0; i < liveCount; i++) {
+            int e = live[i];
+            double[][] own = within(reached[from[e]], e);
+            if (own.length == 0) continue;
+            double move = lift[LIFT * e + 2];
+            if (lift[LIFT * e + 3] > 0) reached[to[e]] = with(reached[to[e]], move, move);
+            else for (double[] h : own) reached[to[e]] = with(reached[to[e]], h[0] + move, h[1] + move);
+        }
+        boolean shut = false;
+        for (int n = 0; n < nodes; n++) if (end[n]) wanted[n] = all;
+        for (int i = liveCount - 1; i >= 0; i--) {
+            int e = live[i];
+            double move = lift[LIFT * e + 2];
+            double[][] own = new double[0][];
+            for (double[] h : wanted[to[e]]) {
+                if (lift[LIFT * e + 3] > 0) {
+                    if (h[0] <= move + LEVEL && h[1] >= move - LEVEL) own = all;
+                } else own = with(own, h[0] - move, h[1] - move);
+            }
+            own = within(own, e);
+            boolean met = false;
+            for (double[] h : own) {
+                for (double[] o : reached[from[e]]) {
+                    double low = Math.max(h[0], o[0]);
+                    double high = Math.min(h[1], o[1]);
+                    if (low > high + LEVEL) continue;
+                    met = true;
+                    wanted[from[e]] = with(wanted[from[e]], Math.min(low, high), Math.max(low, high));
+                }
+            }
+            if (met) continue;
+            edgeOpen[e] = false;
+            shut = true;
+        }
+        if (shut) reach();
+    }
+
     private void prune() {
+        reach();
+        heights();
         for (int round = 0; round < 6; round++) {
             for (int e = 0; e < edges; e++) {
                 if (!edgeOpen[e]) continue;
@@ -627,13 +721,13 @@ final class ExactRivalField {
     ExactRivalField along(boolean[] kept) {
         boolean[] own = edgeOpen.clone();
         for (int e = 0; e < edges; e++) own[e] &= kept[e];
-        ExactRivalField out = new ExactRivalField(box.clone(), tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, own, new boolean[nodes]);
+        ExactRivalField out = new ExactRivalField(box.clone(), tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, own, new boolean[nodes], lift);
         hand(out);
         return out;
     }
 
     ExactRivalField only(boolean[] shut, double[] tighter) {
-        ExactRivalField out = new ExactRivalField(tighter == null ? box.clone() : tighter, tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, edgeOpen, shut);
+        ExactRivalField out = new ExactRivalField(tighter == null ? box.clone() : tighter, tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, edgeOpen, shut, lift);
         hand(out);
         return out;
     }
@@ -661,6 +755,7 @@ final class ExactRivalField {
         boolean[] newSoft = new boolean[m];
         boolean[] newJump = new boolean[m];
         double[] newArc = arc == null ? null : new double[3 * m];
+        double[] newLift = lift == null ? null : new double[LIFT * m];
         int k = 0;
         for (int e = 0; e < edges; e++) {
             if (!edgeOpen[e]) continue;
@@ -672,9 +767,10 @@ final class ExactRivalField {
             newSoft[k] = soft[e];
             newJump[k] = jump != null && jump[e];
             if (arc != null) System.arraycopy(arc, 3 * e, newArc, 3 * k, 3);
+            if (lift != null) System.arraycopy(lift, LIFT * e, newLift, LIFT * k, LIFT);
             k++;
         }
-        ExactRivalField out = new ExactRivalField(newBox, newTick, newEnd, newFrom, newTo, newRows, newPush, newClamp, newSoft);
+        ExactRivalField out = new ExactRivalField(newBox, newTick, newEnd, newFrom, newTo, newRows, newPush, newClamp, newSoft, null, null, null, newLift);
         for (int i = 0; i < nodes; i++) if (at[i] >= 0) out.origin[at[i]] = origin[i];
         out.jump = newJump;
         out.arc = newArc;
