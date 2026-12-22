@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -20,6 +19,7 @@ final class PlanFalls {
         private final PlanReach by;
         private final int pool;
         private final List<Dive> dives = new ArrayList<Dive>();
+        private final int hash;
 
         Fall(PlanReach by, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion, PlanReach.Landings to) {
             this.by = by;
@@ -30,6 +30,24 @@ final class PlanFalls {
             this.tick = tick;
             this.height = height;
             this.to = to;
+            this.hash = Arrays.asList(cells.low, cells.high, cells.west, cells.east, cells.speed, cells.spill, cells.drift, motion, pool, Arrays.hashCode(cells.bits)).hashCode();
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Fall) || ((Fall) other).hash != hash) {
+                return false;
+            }
+            Fall o = (Fall) other;
+            PlanCells a = cells;
+            PlanCells b = o.cells;
+            return motion == o.motion && pool == o.pool && (a == b || a.low == b.low && a.high == b.high && a.west == b.west && a.east == b.east && a.speed == b.speed && a.spill == b.spill
+                    && a.drift == b.drift && Arrays.equals(a.bits, b.bits));
         }
 
         void dive(int limit) {
@@ -73,10 +91,9 @@ final class PlanFalls {
     }
 
     static List<List<Fall>> alike(List<Fall> falls) {
-        Map<List<Object>, List<Fall>> out = new LinkedHashMap<List<Object>, List<Fall>>();
+        Map<Fall, List<Fall>> out = new LinkedHashMap<Fall, List<Fall>>();
         for (Fall fall : falls) {
-            PlanCells c = fall.cells;
-            out.computeIfAbsent(Arrays.<Object>asList(c.low, c.high, c.west, c.east, c.speed, c.spill, c.drift, fall.motion, fall.pool, LongBuffer.wrap(c.bits)), k -> new ArrayList<Fall>()).add(fall);
+            out.computeIfAbsent(fall, k -> new ArrayList<Fall>()).add(fall);
         }
         return new ArrayList<List<Fall>>(out.values());
     }
