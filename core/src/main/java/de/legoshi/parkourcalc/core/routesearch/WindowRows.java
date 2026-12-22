@@ -96,6 +96,7 @@ final class WindowRows {
     private final double[] box = new double[4];
     private final Around[] arounds = new Around[AROUNDS];
     private long seen;
+    private Nearby gathered;
     private List<double[]> footing;
     private double sunk;
     private double nearX;
@@ -423,6 +424,7 @@ final class WindowRows {
             known = new Nearby();
             nearby[t] = known;
         }
+        gathered = known;
         if (known.world == world && known.low == low && known.high == high && known.feet == p.posY && known.west == west && known.east == east
                 && known.north == north && known.south == south) {
             obstacleCount = known.count;
@@ -459,6 +461,9 @@ final class WindowRows {
         known.count = obstacleCount;
         known.rects = Arrays.copyOf(obstacles, 4 * obstacleCount);
         known.atFeet = Arrays.copyOf(atFeet, obstacleCount);
+        known.sideX = null;
+        obstacles = known.rects;
+        atFeet = known.atFeet;
     }
 
     private Around around(FastWorld world, int west, int east, int north, int south, int from, int to) {
@@ -543,6 +548,9 @@ final class WindowRows {
     }
 
     private static final class Nearby {
+        double margin;
+        double[] sideX;
+        double[] sideZ;
         FastWorld world;
         double low;
         double high;
@@ -621,13 +629,11 @@ final class WindowRows {
     }
 
     private boolean nearest(List<double[]> support, List<double[]> region, double regionInset, double x, double z) {
-        countX = 0;
-        countZ = 0;
-        candidate(x, z);
-        for (int i = 0; i < obstacleCount; i++) {
-            candidate(obstacles[i * 4] - margin - HAIR, obstacles[i * 4 + 2] - margin - HAIR);
-            candidate(obstacles[i * 4 + 1] + margin + HAIR, obstacles[i * 4 + 3] + margin + HAIR);
-        }
+        xs[0] = x;
+        zs[0] = z;
+        countX = 1;
+        countZ = 1;
+        obstacleSides();
         int n = edges(support, 1 + 2 * obstacleCount);
         edges(region, n);
         double best = FAR;
@@ -651,6 +657,26 @@ final class WindowRows {
             }
         }
         return best < FAR;
+    }
+
+    private void obstacleSides() {
+        Nearby known = gathered != null && gathered.rects == obstacles && gathered.count == obstacleCount ? gathered : null;
+        if (known != null && known.sideX != null && known.margin == margin) {
+            System.arraycopy(known.sideX, 0, xs, 1, known.sideX.length);
+            System.arraycopy(known.sideZ, 0, zs, 1, known.sideZ.length);
+            countX = 1 + known.sideX.length;
+            countZ = 1 + known.sideZ.length;
+            return;
+        }
+        for (int i = 0; i < obstacleCount; i++) {
+            candidate(obstacles[i * 4] - margin - HAIR, obstacles[i * 4 + 2] - margin - HAIR);
+            candidate(obstacles[i * 4 + 1] + margin + HAIR, obstacles[i * 4 + 3] + margin + HAIR);
+        }
+        if (known != null) {
+            known.margin = margin;
+            known.sideX = Arrays.copyOfRange(xs, 1, countX);
+            known.sideZ = Arrays.copyOfRange(zs, 1, countZ);
+        }
     }
 
     private static boolean across(List<double[]> rects, double x, double inset) {
@@ -689,7 +715,7 @@ final class WindowRows {
     }
 
     private static int fresh(double[] known, int n, double at) {
-        for (int i = 0; i < n; i++) {
+        for (int i = 1; i < n; i++) {
             if (known[i] == at) {
                 return n;
             }

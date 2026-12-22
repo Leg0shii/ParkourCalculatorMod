@@ -22,7 +22,10 @@ final class PlanWants {
         this.remaining = remaining;
         this.target = target;
         this.lastSurface = new int[map.surfaces.length];
-        this.lastLadder = climbs.latest(behind, target, map.ladders.length);
+        this.lastLadder = climbs == null ? new int[map.ladders.length] : climbs.latest(behind, target, map.ladders.length);
+        if (climbs == null) {
+            Arrays.fill(lastLadder, -1);
+        }
         this.surfaceFloor = new double[lastSurface.length];
         this.ladderFloor = new double[lastLadder.length];
         this.floor = new double[target + 2];
