@@ -178,6 +178,7 @@ final class PlanMap implements Cloneable {
             for (int i = 0; i < ladders.length; i++) {
                 out.columns[i] = holds[i] ? columns[i] : none;
                 out.strips[i] = holds[i] ? strips[i] : none;
+                out.lowest = holds[i] ? Math.min(out.lowest, ladders[i].low) : out.lowest;
             }
             out.goalX = (goal.min.x + goal.max.x) / 2.0;
             out.goalZ = (goal.min.z + goal.max.z) / 2.0;
