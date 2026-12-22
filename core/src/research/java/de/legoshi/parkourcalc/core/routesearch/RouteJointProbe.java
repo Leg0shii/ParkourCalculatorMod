@@ -46,7 +46,9 @@ public final class RouteJointProbe {
         RouteJointPool pool = rows.pool;
         int legs = pool.legs();
         int nodes = pool.nodes();
+        pool.looking = true;
         RouteJointPool.Row row = pool.row(keys, yaws, true);
+        pool.looking = false;
         StringBuilder out = new StringBuilder("LACKS " + name);
         if (row == null) {
             return out.append(" refused").toString();
