@@ -82,6 +82,7 @@ final class WindowRows {
     private final Nearby[] nearby = new Nearby[WindowRollout.MAX_TICKS + 1];
     private final double[] xs = new double[2 * OBSTACLES + CANDIDATES + 8];
     private final double[] zs = new double[2 * OBSTACLES + CANDIDATES + 8];
+    private List<double[]> footing;
     private double sunk;
     private double nearX;
     private double nearZ;
@@ -259,6 +260,7 @@ final class WindowRows {
             add(t, 1, 0, UNREACHABLE);
             return;
         }
+        footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
     }
 
@@ -521,6 +523,28 @@ final class WindowRows {
         return n;
     }
 
+    private boolean heldBeside(int t, int obstacle, boolean north) {
+        double low = obstacles[obstacle * 4 + 2];
+        double high = obstacles[obstacle * 4 + 3];
+        if (t == 0) {
+            return rollout.states[0].posZ > low && rollout.states[0].posZ < high;
+        }
+        if (footing == null) {
+            return false;
+        }
+        FastPlayer p = rollout.states[t];
+        boolean held = false;
+        for (double[] r : footing) {
+            if (p.posX > r[0] - HALF_BODY && p.posX < r[1] + HALF_BODY && p.posZ > r[2] - HALF_BODY && p.posZ < r[3] + HALF_BODY) {
+                if (north ? r[2] + EDGE + 2.0 * margin < low : r[3] - EDGE - 2.0 * margin > high) {
+                    return false;
+                }
+                held = true;
+            }
+        }
+        return held;
+    }
+
     private void addBox(int t, FastPlayer p, List<double[]> support, List<double[]> region, double regionEdge, boolean stepped) {
         double[] box = {-FAR, FAR, -FAR, FAR};
         narrow(box, support, EDGE);
@@ -535,8 +559,8 @@ final class WindowRows {
                 box[1] = Math.min(box[1], obstacles[i * 4]);
             } else if (most == east) {
                 box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
-            } else if (t == 1 && atFeet[i] && west < 0.0 && east < 0.0 && rollout.states[0].posZ > obstacles[i * 4 + 2] && rollout.states[0].posZ < obstacles[i * 4 + 3]) {
-                if (rollout.states[0].posX <= obstacles[i * 4]) {
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && !stepped && heldBeside(t - 1, i, most == north)) {
+                if (rollout.states[t - 1].posX <= 0.5 * (obstacles[i * 4] + obstacles[i * 4 + 1])) {
                     box[1] = Math.min(box[1], obstacles[i * 4]);
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
