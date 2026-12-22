@@ -5,9 +5,11 @@ import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
@@ -134,6 +136,35 @@ public class RouteSearchSafetyTest {
         rig.controller.cancel();
         rig.poll(10.0);
         assertEquals("Stopped", rig.controller.failure());
+    }
+
+    @Test
+    public void aStoppedWaveSearchDoesNotStartItsNextLayer() throws Exception {
+        FastWorld world = new FastWorld(-8, 0, -8, 24, 12, 8);
+        Rig.fill(world, -4, 0, -4, 20, 0, 4);
+        FastPlayer start = new FastPlayer();
+        start.posX = 0.5;
+        start.posY = 1.0;
+        start.posZ = 0.5;
+        start.onGround = true;
+        WaveSearch.Result three = wave(world, start, 3, 12);
+        WaveSearch.Result stopped = wave(world, start, 12, 3);
+        assertEquals("time", stopped.end);
+        assertFalse(stopped.found);
+        assertTrue(three.sims > 0L);
+        assertEquals(three.sims, stopped.sims);
+    }
+
+    private static WaveSearch.Result wave(FastWorld world, FastPlayer start, int ticks, int stopAt) throws Exception {
+        WaveSearch.Config config = new WaveSearch.Config();
+        config.threads = 2;
+        config.maxTicks = ticks;
+        final WaveSearch[] search = new WaveSearch[1];
+        config.listener = (depth, size) -> {
+            if (depth == stopAt) search[0].cancel();
+        };
+        search[0] = new WaveSearch(world, start, p -> false, new double[]{18.0, 19.0, 0.0, 1.0, 1.0}, config);
+        return search[0].run(30_000_000_000L);
     }
 
     private static int routeThreads() {

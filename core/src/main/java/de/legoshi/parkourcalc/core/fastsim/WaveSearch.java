@@ -549,7 +549,7 @@ public final class WaveSearch {
                         workers[slot] = worker;
                     }
                     long sims = 0;
-                    for (int c = cursor.getAndIncrement(); c < out.length; c = cursor.getAndIncrement()) {
+                    for (int c = cursor.getAndIncrement(); c < out.length && !cancelled; c = cursor.getAndIncrement()) {
                         worker.reuse = spare != null && c < spare.length ? spare[c] : null;
                         long began = System.nanoTime();
                         int group = c / per;
@@ -663,6 +663,10 @@ public final class WaveSearch {
                 int groups = (layer.size() + chunk - 1) / chunk;
                 long expandBegan = System.nanoTime();
                 Chunk[] out = expandLayer(result, layer, ids, previous, workers, pool, tick, chunk, per, groups);
+                if (cancelled) {
+                    result.end = "time";
+                    break;
+                }
                 long settleBegan = System.nanoTime();
                 result.expandNanos += settleBegan - expandBegan;
                 busy(result, out);
@@ -693,6 +697,10 @@ public final class WaveSearch {
                 }
                 if (next.isEmpty()) {
                     result.end = "exhausted";
+                    break;
+                }
+                if (cancelled) {
+                    result.end = "time";
                     break;
                 }
                 if (next.size() > config.layerCap) {
