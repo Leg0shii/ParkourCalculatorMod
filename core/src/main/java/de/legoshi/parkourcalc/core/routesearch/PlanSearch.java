@@ -338,6 +338,7 @@ public final class PlanSearch {
     private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
     private volatile int reached;
+    private int longer;
     private volatile long crewUntil;
     private volatile long mostWork;
     private volatile int firstPossibleTick = -1;
@@ -465,6 +466,20 @@ public final class PlanSearch {
     public void shorterThan(int ticks) {
         synchronized (limits) {
             limit = Math.min(limit, ticks);
+        }
+        goesOn();
+    }
+
+    private void goesOn() {
+        Task next = null;
+        synchronized (this) {
+            if (longer > 0 && longer < limit && longer <= least + extra()) {
+                next = ahead(longer);
+                longer = 0;
+            }
+        }
+        if (next != null) {
+            add(next);
         }
     }
 
@@ -1129,6 +1144,10 @@ public final class PlanSearch {
                     Task next = ahead(target + 1);
                     next.lag = waits(first);
                     add(next);
+                } else if (target + 1 < limit) {
+                    synchronized (PlanSearch.this) {
+                        longer = target + 1;
+                    }
                 }
             }
         };
@@ -1374,7 +1393,7 @@ public final class PlanSearch {
                 continue;
             }
             if (running == 0) {
-                result.bound.tried(Math.min(limit, firstPossibleTick + extra() + 1));
+                result.bound.tried(Math.min(limit, Math.max(firstPossibleTick + usualExtra(), Math.min(reached, firstPossibleTick + extra())) + 1));
                 notifyAll();
                 return null;
             }
@@ -1859,8 +1878,12 @@ public final class PlanSearch {
         return out;
     }
 
+    private int usualExtra() {
+        return Math.max(config.extraTicks, (int) (EXTRA_SHARE * firstPossibleTick));
+    }
+
     private int extra() {
-        int extra = Math.max(config.extraTicks, (int) (EXTRA_SHARE * firstPossibleTick));
+        int extra = usualExtra();
         return TO_LIMIT && limit <= Math.min(Config.UNKNOWN, WindowRollout.MAX_TICKS) ? Math.max(extra, limit - firstPossibleTick) : extra;
     }
 
