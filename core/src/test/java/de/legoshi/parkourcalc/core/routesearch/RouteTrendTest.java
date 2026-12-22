@@ -10,6 +10,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -85,6 +86,59 @@ public class RouteTrendTest {
             small[t] = 4.0 * (t + 1);
         }
         assertTrue(RouteTrend.score(9.0, wide, still) > RouteTrend.score(4.0, small, still));
+    }
+
+    @Test
+    public void aRunFromALaterTickIsTheWholeRun() {
+        ConstraintGoal goal = climb();
+        PlanSearch.Result route = new PlanSearch(world, null, from, goal, new PlanSearch.Config()).run();
+        assertTrue(route.note, route.found);
+        int n = route.keys.length;
+        FastPlayer[] trace = new FastPlayer[n + 1];
+        FastPlayer p = from.copy();
+        trace[0] = p.copy();
+        Movement189 movement = new Movement189(world);
+        for (int t = 0; t < n; t++) {
+            p.yaw = route.yaws[t];
+            movement.tick(p, route.keys[t]);
+            trace[t + 1] = p.copy();
+        }
+        PlanCalmModel model = new PlanCalmModel(world, null, trace, route.keys, route.yaws, RECT);
+        assertTrue(model.gap, model.gap.isEmpty());
+        int[] set = new int[n];
+        double[] yaw = new double[n];
+        for (int t = 0; t < n; t++) {
+            set[t] = PlanCalmModel.setOf(route.keys[t]);
+            yaw[t] = route.yaws[t];
+        }
+        PlanCalmModel.Path before = model.new Path();
+        model.run(yaw, set, before);
+        for (int open = 0; open < n; open++) {
+            double[] turned = yaw.clone();
+            for (int t = open; t < n; t++) {
+                turned[t] += 0.7 * (t - open + 1);
+            }
+            PlanCalmModel.Path whole = model.new Path();
+            model.run(turned, set, whole);
+            PlanCalmModel.Path later = model.new Path();
+            model.run(turned, set, later, before, open);
+            assertEquals(whole.missed, later.missed, 0.0);
+            for (int i = 0; i < 2; i++) {
+                assertArrayEquals(whole.place[i], later.place[i], 0.0);
+                assertArrayEquals(whole.move[i], later.move[i], 0.0);
+                assertArrayEquals(whole.keeps[i], later.keeps[i]);
+            }
+            for (int k = 0; k < model.count; k++) {
+                assertEquals(whole.miss[k], later.miss[k], 0.0);
+                double[] line = new double[n];
+                double[] cut = new double[n];
+                model.slope(k, whole, line, new double[n]);
+                model.slope(k, later, cut, new double[n], open);
+                for (int t = open; t < n; t++) {
+                    assertEquals(line[t], cut[t], 0.0);
+                }
+            }
+        }
     }
 
     @Test
