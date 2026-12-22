@@ -797,6 +797,7 @@ final class ExactLearn {
     int deepest;
     int widest;
     boolean unsure;
+    private final int width;
     long deadline;
     BooleanSupplier stop;
     Consumer<String> say;
@@ -822,6 +823,7 @@ final class ExactLearn {
         rules = problem.rules();
         rules.horizon = problem.horizon;
         rules.liquids = problem.liquids;
+        width = problem.modes == null ? 0 : problem.modes.width;
         ProofSearch.Goal g = problem.goal;
         goal = new double[] {g.minX, g.maxX, g.minZ, g.maxZ};
         solver = new ExactChainSolver(problem.horizon + 2);
@@ -969,7 +971,7 @@ final class ExactLearn {
 
     private Edge[] before(Spot s) {
         for (ExactLearn l = older; l != null; l = l.older) {
-            if (!l.sound()) continue;
+            if (l.width != width || !l.sound()) continue;
             Spot had = l.spots.get(s.key());
             if (had != null && had.edges != null) return had.edges;
         }
@@ -1000,7 +1002,7 @@ final class ExactLearn {
             for (Move o : e.all.moves) {
                 if (same && o.contains(m)) return e.all;
                 if (!o.maybe(m)) continue;
-                many |= only != null || !same;
+                many |= !same || only != null && only != e.all;
                 only = e.all;
             }
         }
