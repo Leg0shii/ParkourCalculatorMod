@@ -27,6 +27,7 @@ import imgui.type.ImInt;
 import imgui.type.ImString;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -230,6 +231,7 @@ public final class InputOverlay {
     private float scrollViewMinY = Float.NEGATIVE_INFINITY;
     private float scrollViewMaxY = Float.POSITIVE_INFINITY;
     private int pendingLockToggleRow = -1;
+    private Consumer<Collection<Integer>> yawUnlock;
     private int pitchCallbackRow = -1;
     private int pendingPitchLockToggleRow = -1;
     private int pendingSelectionScrollPath = -1;
@@ -2443,16 +2445,28 @@ public final class InputOverlay {
     private void renderYawLockOption() {
         if (!isYawColumnVisible() || selection.isEmpty()) return;
         boolean anyUnlocked = false;
+        boolean anyLocked = false;
         for (int idx : selection.getSelectedRows()) {
-            if (idx >= 0 && idx < data.size() && !data.get(idx).isYawLocked()) {
+            if (idx < 0 || idx >= data.size()) continue;
+            if (data.get(idx).isYawLocked()) {
+                anyLocked = true;
+            } else {
                 anyUnlocked = true;
-                break;
             }
         }
-        if (anyUnlocked) {
-            if (contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyUnlocked && contextButton(MENU_LOCK_YAW)) setYawLockForSelection(true);
+        if (anyLocked && contextButton(MENU_UNLOCK_YAW)) unlockSelectedYaws();
+    }
+
+    public void setYawUnlock(Consumer<Collection<Integer>> unlock) {
+        yawUnlock = unlock;
+    }
+
+    private void unlockSelectedYaws() {
+        if (yawUnlock == null) {
+            setYawLockForSelection(false);
         } else {
-            if (contextButton(MENU_UNLOCK_YAW)) setYawLockForSelection(false);
+            yawUnlock.accept(new ArrayList<>(selection.getSelectedRows()));
         }
     }
 
