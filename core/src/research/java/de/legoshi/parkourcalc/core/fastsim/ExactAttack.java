@@ -126,6 +126,7 @@ public final class ExactAttack {
         return out;
     }
 
+    private static final boolean TREE = Boolean.getBoolean("pkc.attack.tree");
     private static final boolean WALK = !"false".equals(System.getProperty("pkc.attack.walk"));
     private final AtomicLong walks = new AtomicLong();
 
@@ -177,7 +178,9 @@ public final class ExactAttack {
             }
         };
         final String[] walk = {null};
-        if (WALK && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
+        if ((WALK || TREE) && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
+            if (TREE) walk[0] = tree(c, open, path, nanos / 3);
+            if (!WALK || walk[0] != null) return ExactRun.Decide.UNKNOWN;
             ExactLearn learn = new ExactLearn(c, trail, open);
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
@@ -205,6 +208,27 @@ public final class ExactAttack {
         }
         if (report.refused >= 0) return "REFUSED" + why[0] + ": " + (lost[0] < 0 ? "path never lost" : where);
         return lost[0] >= 0 ? "PATH LOST" + why[0] + ": " + where : null;
+    }
+
+    private String tree(ExactCase c, List<List<ProofSearch.Entry>> open, List<FastPlayer> path, long nanos) throws Exception {
+        ExactRival rival = new ExactRival(c);
+        ExactRivalField field = rival.graph(open);
+        if (rival.unsure) {
+            count("trees unsure");
+            return null;
+        }
+        ExactRivalTree tree = new ExactRivalTree(rival.places, nanos / 1.0e9);
+        tree.lander = (states, places) -> false;
+        if (Boolean.getBoolean("pkc.attack.debug")) tree.say = System.out::println;
+        tree.truth = new double[path.size()][];
+        for (int i = 0; i < tree.truth.length; i++) {
+            FastPlayer p = path.get(i);
+            tree.truth[i] = new double[] {p.posX - c.start.posX, p.posZ - c.start.posZ, p.motionX, p.motionZ, p.posY, p.motionY, p.onGround ? 1 : 0};
+        }
+        if (!tree.holds(field)) return "TREE LOST THE PATH after tick " + tree.deepest + " of " + (path.size() - 1);
+        tree.run(field, 1);
+        count("trees");
+        return tree.faults > 0 ? "TREE REFUSED A REAL STATE " + tree.faults + " times" : tree.refused() ? "TREE REFUSED" : null;
     }
 
     private String pulled(ExactCase c, List<FastPlayer> path, List<ExactRun.Pass> plan, Random random) throws Exception {

@@ -15,7 +15,7 @@ final class ExactDuel implements ExactRun.Decide {
 
     ExactDuel(ExactCase problem, BooleanSupplier stop, long nanos, String mode) {
         BooleanSupplier over = () -> settled || stop.getAsBoolean();
-        boolean fits = problem.modes == null && problem.world.rules() == MovementRules.V1_8_9;
+        boolean fits = problem.world.rules() == MovementRules.V1_8_9;
         walk = fits && TREE.equals(mode) ? null : new ExactLandDecide(problem, over, nanos);
         tree = !fits || WALK.equals(mode) ? null : new ExactRivalDecide(problem, over, nanos);
     }

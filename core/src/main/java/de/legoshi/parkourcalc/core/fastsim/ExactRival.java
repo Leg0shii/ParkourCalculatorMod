@@ -221,7 +221,15 @@ final class ExactRival {
         return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, ExactRivalField.More.of(from.length), lift);
     }
 
-    private void expand(final Spot from, final List<Spot> next) {
+    private void expand(Spot from, List<Spot> next) {
+        for (int mode : rules.modesOf(from.entry.node)) {
+            rules.mode = mode;
+            expandIn(from, next);
+        }
+        unsure |= rules.unsupported;
+    }
+
+    private void expandIn(final Spot from, final List<Spot> next) {
         ProofSearch.Entry e = from.entry;
         final ProofNode n = e.node;
         final ProofSet set = ExactLandSet.of(n.set);
