@@ -514,7 +514,7 @@ public final class PlanSearch {
                 follow(g);
             }
         }
-        if (config.waterBeside && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
+        if (config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
             besideNanos = nanos.get(Stage.MAP.ordinal());
             add(wading());
         }
@@ -644,7 +644,7 @@ public final class PlanSearch {
                 order = new ArrayList<Integer>(order);
                 order.add(grabs ? PlanOrders.ladder(ladder) : ground);
                 FastPlayer at = p.copy();
-                Root root = new Root(at, Arrays.copyOf(given.keys, t + 1), Arrays.copyOf(given.yaws, t + 1),
+                Root root = new Root(at, Arrays.copyOf(given.keys, t + 1), Arrays.copyOf(given.yaws, t + 1), ways,
                         grabs ? map.holding(at, ladder) : map.standing(at, ground), null, order);
                 roots.incrementAndGet();
                 if (grabs) {
