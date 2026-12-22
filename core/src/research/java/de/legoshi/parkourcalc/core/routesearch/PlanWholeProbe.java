@@ -90,6 +90,7 @@ public final class PlanWholeProbe {
                 if (d.ticks != to - from) {
                     continue;
                 }
+                d.place(at);
                 double off = 0.0;
                 for (int t = 0; t <= d.ticks; t++) {
                     off = Math.max(off, Math.abs(d.trail[t][2] - states[from + t].posY));
