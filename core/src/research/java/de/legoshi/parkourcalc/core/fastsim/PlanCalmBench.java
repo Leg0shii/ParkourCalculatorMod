@@ -257,7 +257,7 @@ final class PlanCalmBench {
                     List<InputRow> longer = wave.calmerLength.rows;
                     double[] turns = wave.turns(longer);
                     System.out.printf(Locale.ROOT, "LONGER %s %d ticks to %d: valid %b, largest %.0f, sum %.0f, watch %.1f | %s%n", p.label, keys.length, longer.size(),
-                            p.replays(longer), turns[2], turns[1], turns[0], wave.calmerLength.note);
+                            p.replays(longer), turns[2], turns[1], turns[0], String.format(Locale.ROOT, "score %.2f against %.2f", turns[3], wave.calmerLength.shortestTurns[3]));
                 }
                 if (rows != null && !quick) {
                     int[] held = new int[after.length];

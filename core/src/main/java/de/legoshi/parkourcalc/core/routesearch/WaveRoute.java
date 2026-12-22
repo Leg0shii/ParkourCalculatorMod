@@ -725,7 +725,11 @@ public final class WaveRoute {
         List<InputRow> shown = found.get(0);
         PlanForward known = lately;
         lately = null;
-        if (!seeksCalmerLength || cancelled || turns(shown)[2] <= CalmerLength.MOST_TURN) {
+        if (!seeksCalmerLength || cancelled) {
+            return;
+        }
+        double[] shortest = turns(shown);
+        if (CalmerLength.calm(shortest)) {
             return;
         }
         List<PlanSearch.Given> routes = new ArrayList<PlanSearch.Given>();
@@ -740,13 +744,22 @@ public final class WaveRoute {
         config.cancelled = () -> cancelled;
         CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, this::planCalm, config);
         PlanCalm.Result calm = longer.seek(routes, known);
-        List<InputRow> rows = calm == null ? null : calmRows(calm.keys, calm.yaws);
+        List<InputRow> rows = calm == null ? null : even(calm.keys, calm.yaws);
         double[] turns = rows == null ? null : turns(rows);
-        if (rows != null && turns[2] <= CalmerLength.MOST_TURN + EDGE) {
-            calmerLength = new CalmerLength.Result(rows, String.format(Locale.ROOT, "%d ticks, largest turn %.0f instead of %.0f degrees",
-                    rows.size(), turns[2], turns(shown)[2]));
+        if (rows != null && CalmerLength.worthATick(turns, shortest)) {
+            calmerLength = new CalmerLength.Result(rows, turns, shown, shortest);
         }
+        longer.told(turns, shortest);
         calmNote += " | longer " + longer.note();
+    }
+
+    private List<InputRow> even(int[] keys, float[] yaws) {
+        List<InputRow> plain = calmRows(keys, yaws);
+        RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
+        trend.start(keys, yaws);
+        RouteTrend.Result out = TREND_NANOS > 0L && !cancelled ? trend.smooth(TREND_NANOS, Math.max(1, threads)) : null;
+        List<InputRow> even = out == null ? null : calmRows(out.keys, out.yaws);
+        return even == null || plain != null && worth(plain) <= worth(even) ? plain : even;
     }
 
     public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {

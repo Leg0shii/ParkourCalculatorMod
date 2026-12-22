@@ -15,11 +15,15 @@ public final class CalmerLength {
 
     public static final class Result {
         public final List<InputRow> rows;
-        public final String note;
+        public final List<InputRow> shortest;
+        public final double[] turns;
+        public final double[] shortestTurns;
 
-        Result(List<InputRow> rows, String note) {
+        Result(List<InputRow> rows, double[] turns, List<InputRow> shortest, double[] shortestTurns) {
             this.rows = rows;
-            this.note = note;
+            this.turns = turns;
+            this.shortest = shortest;
+            this.shortestTurns = shortestTurns;
         }
     }
 
@@ -31,8 +35,12 @@ public final class CalmerLength {
 
     static final boolean ON = "true".equals(System.getProperty("pkc.route.calmerLength"));
     static final double MOST_TURN = 60.0;
-    private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 2);
+    private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 1);
+    private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", "2.5"));
+    private static final double WORTH_A_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShare", "0.75"));
+    private static final double LEAST_GAIN = 1.0;
     private static final double FIRST_SHARE = 0.7;
+    private static final double EDGE = 0.01;
     private static final double HELPED = 5.0;
     private static final int ENOUGH = 8;
 
@@ -53,8 +61,20 @@ public final class CalmerLength {
         this.config = config;
     }
 
+    static boolean calm(double[] turns) {
+        return turns[2] <= MOST_TURN && turns[3] <= CALM;
+    }
+
+    static boolean worthATick(double[] turns, double[] shortest) {
+        return turns[2] <= MOST_TURN + EDGE && turns[3] <= WORTH_A_TICK * shortest[3] && turns[3] <= shortest[3] - LEAST_GAIN;
+    }
+
     String note() {
         return note.toString();
+    }
+
+    void told(double[] turns, double[] shortest) {
+        note.append(turns == null ? ", nothing to offer" : String.format(Locale.ROOT, ", score %.2f against %.2f", turns[3], shortest[3]));
     }
 
     static double largest(float from, float[] yaws) {
