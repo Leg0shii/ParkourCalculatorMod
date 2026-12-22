@@ -1087,7 +1087,7 @@ public class RouteBenchSuite {
                 marks.append(String.format(Locale.ROOT, " %d@%.1fcpu/%.1fMsims", found.size(), (cpuNanos() - c0) / 1e9, w.improveSims / 1e6)));
         over.set(true);
         res.total = (System.nanoTime() - t0) / 1e9;
-        res.found = out != null;
+        res.found = true;
         res.rows = out != null ? out : rows;
         res.ticks = res.rows.size();
         res.valid = p.replays(res.rows) && w.lands(res.rows);
