@@ -845,6 +845,14 @@ final class WindowRows {
                 }
             } else {
                 boolean stopsNorth = most == north;
+                if (CORNERS && atFeet[i] && t > 1 && !stepped && west < 0.0 && east < 0.0 && passesLater(t, i, stopsNorth, Math.max(west, east))) {
+                    if (west > east) {
+                        box[1] = Math.min(box[1], obstacles[i * 4]);
+                    } else {
+                        box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
+                    }
+                    continue;
+                }
                 if (stopsNorth) {
                     box[3] = Math.min(box[3], obstacles[i * 4 + 2]);
                 } else {
@@ -882,6 +890,13 @@ final class WindowRows {
     }
 
     private static final double HALF_BODY = 0.3;
+    private static final boolean CORNERS = !"false".equals(System.getProperty("pkc.route.corners"));
+
+    private boolean passesLater(int t, int obstacle, boolean stopsNorth, double aside) {
+        double before = rollout.states[t - 1].posZ;
+        double over = stopsNorth ? before - obstacles[obstacle * 4 + 2] : obstacles[obstacle * 4 + 3] - before;
+        return over < HALF_BODY && over > -aside;
+    }
 
     private void narrow(double[] box, List<double[]> rects, double edge) {
         if (rects == null) {
