@@ -152,7 +152,7 @@ final class ExactRun {
                 continue;
             }
             if (BACK) {
-                ExactBack back = new ExactBack(rules, problem.goal);
+                ExactBack back = new ExactBack(rules, problem.goal, threads);
                 long begin = System.nanoTime();
                 boolean any = pulled(back, r.layers, search.unsupported || search.leftRegion);
                 double seconds = (System.nanoTime() - begin) / 1e9;
