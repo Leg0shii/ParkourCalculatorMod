@@ -619,6 +619,7 @@ public class RouteBenchSuite {
         if (name.equals("diffrows")) return (p, budget) -> diffRows(p, budget);
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
+        if (name.equals("loose")) return (p, budget) -> loose(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
@@ -631,6 +632,47 @@ public class RouteBenchSuite {
         p.sim.restoreCheckpoint(p.start);
         r.note = de.legoshi.parkourcalc.core.routesearch.FieldBench.run(p.grid, p.sim.getCurrentPosition(), p.goal.region(), 16, 24, p.costs);
         return r;
+    }
+
+    static Result loose(final Problem p, final long budget) {
+        final Result res = new Result();
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
+        final long t0 = System.nanoTime();
+        final StringBuilder steps = new StringBuilder();
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Config c = new de.legoshi.parkourcalc.core.routesearch.PlanLoose.Config();
+        c.threads = Integer.getInteger("pkc.probe.threads", 2);
+        c.firstWork = Long.getLong("pkc.loose.first", c.firstWork);
+        c.listWork = Long.getLong("pkc.loose.listWork", c.listWork);
+        c.dive = Double.parseDouble(System.getProperty("pkc.loose.dive", "" + c.dive));
+        c.spread = Double.parseDouble(System.getProperty("pkc.loose.spread", "" + c.spread));
+        c.tried = Double.parseDouble(System.getProperty("pkc.loose.tried", "" + c.tried));
+        c.repeats = Integer.getInteger("pkc.loose.repeats", c.repeats);
+        c.squeeze = !Boolean.getBoolean("pkc.loose.firstOnly");
+        if (System.getProperty("pkc.loose.rooms") != null) {
+            c.rooms = java.util.Arrays.stream(System.getProperty("pkc.loose.rooms").split(",")).mapToDouble(Double::parseDouble).toArray();
+        }
+        c.cancelled = () -> System.nanoTime() - t0 > budget;
+        c.onRoute = (keys, yaws) -> {
+            double at = (System.nanoTime() - t0) / 1e9;
+            if (!res.found) res.first = at;
+            res.found = true;
+            res.best = at;
+            steps.append(String.format(Locale.ROOT, " [%d at %.2f s]", keys.length, at));
+        };
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Result hit = new de.legoshi.parkourcalc.core.routesearch.PlanLoose(w0, p.timeline, start, p.goal, c).run();
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.note = steps + " " + hit.note;
+        if (hit.found()) {
+            res.rows = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(hit.keys, hit.yaws);
+            res.found = res.rows != null;
+            res.ticks = hit.keys.length;
+            res.valid = res.found && p.replays(res.rows);
+        }
+        return res;
     }
 
     static Result plan(final Problem p, final long budget) {
@@ -648,6 +690,7 @@ public class RouteBenchSuite {
         c.listWork = Long.getLong("pkc.plan.listWork", c.listWork);
         c.mostPlans = Integer.getInteger("pkc.plan.plans", c.mostPlans);
         c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);
+        OrderBench.prepare(p, c);
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (keys, yaws) -> {
             double at = (System.nanoTime() - t0) / 1e9;
@@ -658,6 +701,7 @@ public class RouteBenchSuite {
         };
         de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit =
                 new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c).run();
+        OrderBench.report(c);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + " " + hit.note;
         if (hit.found) {

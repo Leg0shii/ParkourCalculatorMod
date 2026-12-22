@@ -19,6 +19,7 @@ final class PlanCandidate {
     final AtomicInteger touches = new AtomicInteger();
     double miss = Double.MAX_VALUE;
     double[] start;
+    PlanDraft draft;
     int slides;
     private static final int PATIENCE = 5;
     private static final int CALM_ROUNDS = 2;
