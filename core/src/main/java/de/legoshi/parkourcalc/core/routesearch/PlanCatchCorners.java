@@ -49,12 +49,15 @@ final class PlanCatchCorners {
     final class Desk {
         private final PlanWholeSolver solver;
         private final PlanWholeTrunks trunks;
+        private final PlanWholeTails tails;
         private final BooleanSupplier spent;
 
         Desk(PlanCorners.Lander lander, BooleanSupplier spent) {
             this.spent = spent;
             solver = new PlanWholeSolver(scene, target, origin, lander::lands);
             trunks = new PlanWholeTrunks(solver, POSSIBLE, spent);
+            trunks.over(whole.map, scene);
+            tails = changes ? null : new PlanWholeTails(scene, target, origin);
         }
 
         long work() {
@@ -63,7 +66,7 @@ final class PlanCatchCorners {
 
         void answer(Ask ask) {
             long began = System.nanoTime();
-            List<PlanCandidate> rests = rests(ask, spent);
+            List<PlanCandidate> rests = rests(ask, this);
             long listed = System.nanoTime();
             boolean fits = rests.isEmpty() || !trunks.refuses(ask.way) && trunks.fits(ask.way);
             long fitted = System.nanoTime();
@@ -88,6 +91,7 @@ final class PlanCatchCorners {
     private final WindowRows.Target target;
     private final FastPlayer origin;
     private final PlanWholeMap whole;
+    private final boolean changes;
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final Set<List<Object>> seen = new HashSet<List<Object>>();
     private final Map<List<Object>, PlanMap> places = new ConcurrentHashMap<List<Object>, PlanMap>();
@@ -103,28 +107,34 @@ final class PlanCatchCorners {
     private int barren;
     private final long[] nanos = new long[3];
 
-    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole) {
+    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes) {
         this.scene = scene;
         this.target = target;
         this.origin = origin;
         this.whole = whole;
+        this.changes = changes;
+        whole.held = (draft, from) -> {
+            WindowPlan plan = PlanCandidate.plan(draft, from, scene);
+            return plan == null ? null : new PlanCandidate(plan, draft, from);
+        };
     }
 
-    private List<PlanCandidate> rests(Ask ask, BooleanSupplier stopped) {
+    private List<PlanCandidate> rests(Ask ask, Desk desk) {
         int left = ask.target - ask.way.grab.touch;
         List<Object> key = Arrays.<Object>asList(ask.way.grab.ladder, ask.height, left);
         List<PlanCandidate> known = rests.get(key);
         if (known == null) {
             PlanMap from = places.computeIfAbsent(key.subList(0, 2), k -> whole.along(ask.way.grab.ladder, ask.height));
-            PlanTree tree = whole.toGoal(from, left, MOST_RESTS, REST_WORK);
+            PlanTree tree = whole.toGoal(from, desk.tails == null ? null : desk.trunks.later(desk.tails, from.origin), left, MOST_RESTS, REST_WORK);
             known = new ArrayList<PlanCandidate>();
             for (PlanDraft draft : tree.plans) {
                 WindowPlan plan = PlanCandidate.plan(draft, from, scene);
-                if (plan != null) {
-                    known.add(new PlanCandidate(plan, draft, from));
+                PlanCandidate rest = plan == null ? null : new PlanCandidate(plan, draft, from);
+                if (rest != null && (desk.tails == null || desk.tails.fits(rest, from.origin, rest.ticks))) {
+                    known.add(rest);
                 }
             }
-            if (!stopped.getAsBoolean()) {
+            if (!desk.spent.getAsBoolean()) {
                 rests.put(key, known);
             }
         }
