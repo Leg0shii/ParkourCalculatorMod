@@ -105,7 +105,7 @@ final class RouteOrderTune {
             RouteOrderLabel at = chain.get(0).before;
             for (int i = 0; i < runs.length; i++) {
                 RouteOrderLabel to = chain.get(i);
-                RouteOrderLabel next = new RouteOrderLabel(at, to.surface, at.tick + runs[i] + to.tick - to.leaves(), runs[i], to.leg, to.cells, to.bounce, to.ends);
+                RouteOrderLabel next = new RouteOrderLabel(at, to.surface, at.tick + runs[i] + to.tick - to.leaves(), runs[i], to.leg, to.cells, to.bounce, to.ends).bumping(to.bumps);
                 next.node = to.node;
                 next.left = to.left;
                 at = next;

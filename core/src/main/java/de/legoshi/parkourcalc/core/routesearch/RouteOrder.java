@@ -41,7 +41,7 @@ final class RouteOrder {
     private static final int LONGEST = 64;
     private static final int FALLS = 40;
     private static final double RUNG = 2.0;
-    private static final int TOUCHES = 2;
+    private static final int TOUCHES = 4;
     private static final double SAME_GRIP = 8.0;
     private static final double SAME_FALL = 32.0;
     private static final double SAME_BOUNCE = 20.0;
@@ -69,6 +69,7 @@ final class RouteOrder {
     final Map<String, RouteOrderLabel> nearly = new LinkedHashMap<String, RouteOrderLabel>();
     int tuned;
     final Map<String, Integer> skipped = new LinkedHashMap<String, Integer>();
+    double[][] known;
     int made;
     int cut;
     int landed;
@@ -108,6 +109,7 @@ final class RouteOrder {
             start.z = new double[]{map.origin.posZ};
             start.moveX = map.origin.motionX;
             start.moveZ = map.origin.motionZ;
+            start.sprints = map.origin.jumpMovementFactor > 0.021F;
             grow(crew, Collections.singletonList(start));
             for (int t = 1; t <= config.target && ends.size() < config.ends && !config.stopped.getAsBoolean(); t++) {
                 step(crew, t);
@@ -184,6 +186,11 @@ final class RouteOrder {
         for (Map.Entry<List<Object>, List<RouteOrderLabel>> e : places.entrySet()) {
             int ways = wishes(e.getValue().get(0).node).length;
             double[] reached = ahead.computeIfAbsent(e.getKey(), k -> filled(ways));
+            for (RouteOrderLabel label : e.getValue()) {
+                if (label.follows) {
+                    next.add(label);
+                }
+            }
             for (int way = 0; way < ways; way++) {
                 keep(e.getValue(), way, reached, next);
             }
@@ -202,7 +209,7 @@ final class RouteOrder {
             config.note.accept(String.format(Locale.ROOT, "    misses by %.3f: %s from%s", Math.sqrt(near.miss), chain.name(near.node), ticks(near)));
             if (tick == SHOWN) {
                 RouteOrderFlight flight = flights.peek();
-                flight.solve(near, config.hops, wishes(near.node)[0][0], wishes(near.node)[0][1], null, config.miss);
+                flight.solve(near, config.hops, wishes(near.node)[0][0], wishes(near.node)[0][1], null, 1.0e9);
                 config.note.accept(flight.text());
             }
         }
@@ -230,8 +237,12 @@ final class RouteOrder {
         final int ticks;
         final PlanCells cells;
         final double bounce;
+        final int first;
+        final int brushes;
 
-        private Fall(PlanReach.Leg leg, int surface, int ticks, PlanCells cells, double bounce) {
+        private Fall(PlanReach.Leg leg, int surface, int ticks, PlanCells cells, double bounce, int first, int brushes) {
+            this.first = first;
+            this.brushes = brushes;
             this.leg = leg;
             this.surface = surface;
             this.ticks = ticks;
@@ -240,8 +251,33 @@ final class RouteOrder {
         }
     }
 
-    private List<Fall> fall(PlanReach.Leg leg, PlanCells cells, double height, double motion) {
+    private List<Fall> fall(PlanReach.Leg leg, int ladder, double height, double motion) {
         List<Fall> out = new ArrayList<Fall>();
+        PlanCells strip = map.strip(ladder, height);
+        fall(leg, strip, height, motion, 0, 0, 0, out);
+        PlanReach reach = new PlanReach(map, null, false);
+        PlanCells inside = strip == null ? null : reach.within(reach.moved(strip, 1.0, PlanReach.SLIDE, height), map.columns[ladder]);
+        double y = height;
+        double vy = motion;
+        int first = 0;
+        int brushes = 0;
+        for (int t = 0; t < FALLS && inside != null && map.ladders[ladder].spans(y); t++) {
+            double move = PlanReach.settled(vy);
+            if (move < -PlanReach.SLIDE) {
+                first = brushes == 0 ? t : first;
+                brushes++;
+                move = -PlanReach.SLIDE;
+            }
+            y += move;
+            vy = PlanReach.falling(move);
+            if (brushes > 0) {
+                fall(leg, inside, y, vy, t + 1, first, brushes, out);
+            }
+        }
+        return out;
+    }
+
+    private void fall(PlanReach.Leg leg, PlanCells cells, double height, double motion, int after, int first, int brushes, List<Fall> out) {
         new PlanReach(map, new PlanReach.Landings() {
             @Override
             public boolean wants(int contact, int tick) {
@@ -255,10 +291,9 @@ final class RouteOrder {
 
             @Override
             public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-                out.add(new Fall(leg, surface, tick, cells, bounce));
+                out.add(new Fall(leg, surface, after + tick, cells, bounce, first, brushes));
             }
         }, false).fly(leg, cells, 0, height, motion, 0.0, FALLS);
-        return out;
     }
 
     private interface Piece {
@@ -339,12 +374,15 @@ final class RouteOrder {
                 if (flight.solve(label, Integer.MAX_VALUE, 0.0, 0.0, goalRects(), config.miss)) {
                     out.add(label);
                 }
+                follow(label, flight);
                 return;
             }
             RouteChainMap.Node first = label.node;
             RouteOrderLabel to = label;
             for (double[] wish : wishes(first)) {
-                if (!flight.solve(to, config.hops, wish[0], wish[1], null, config.miss)) {
+                boolean lands = flight.solve(to, config.hops, wish[0], wish[1], null, config.miss);
+                follow(to, flight);
+                if (!lands) {
                     return;
                 }
                 double x = to.x[to.tick];
@@ -357,10 +395,18 @@ final class RouteOrder {
                     to.ahead[i] = ways[i][0] * (x - to.node.x + RouteOrderFlight.AHEAD * to.moveX) + ways[i][1] * (z - to.node.z + RouteOrderFlight.AHEAD * to.moveZ);
                 }
                 out.add(to);
-                to = new RouteOrderLabel(label.before, label.surface, label.tick, label.run, label.leg, label.cells, label.bounce, false);
+                to = new RouteOrderLabel(label.before, label.surface, label.tick, label.run, label.leg, label.cells, label.bounce, false).bumping(label.bumps);
             }
         } finally {
             flights.add(flight);
+        }
+    }
+
+    private void follow(RouteOrderLabel label, RouteOrderFlight flight) {
+        String rows = known == null || label.before.before != null && !label.before.follows ? null : flight.against(known);
+        if (rows != null) {
+            label.follows = !rows.startsWith("!");
+            config.note.accept(String.format(Locale.ROOT, "FOLLOWS %d%s%s miss %.4f%s", label.tick, label.ends ? " end" : "", ticks(label), Math.sqrt(label.miss), rows));
         }
     }
 
@@ -415,15 +461,19 @@ final class RouteOrder {
         @Override
         public boolean falls(PlanReach reach, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion) {
             PlanReach.Climb climb = leg.climb;
-            if (odd("turn", climb.turn != PlanReach.NEVER) || odd("slack", climb.slack != 0) || odd("across", climb.across) || odd("kick", climb.kicks != 0)) {
+            if (odd("across", climb.across) || odd("kick", climb.kicks != 0)) {
                 return true;
             }
+            int ladder = RouteOrderFlight.on(climb, climb.release);
             int at = from.tick + run + tick;
-            if (at + rest(climb.ladder, height) > config.target || drops.merge(key(climb.ladder, height), at, Math::min) + TOUCHES <= at) {
+            if (at + rest(ladder, height) > config.target || drops.merge(key(ladder, height), at, Math::min) + TOUCHES <= at) {
                 return true;
             }
-            for (Fall fall : falls.computeIfAbsent(Arrays.<Object>asList(climb.ladder, Math.round(height * SAME_FALL)), k -> fall(leg, cells, height, motion))) {
+            for (Fall fall : falls.computeIfAbsent(Arrays.<Object>asList(ladder, Math.round(height * SAME_FALL), Math.round(motion * SAME_FALL)), k -> fall(leg, ladder, height, motion))) {
                 PlanReach.Leg to = fall.leg.bumped() ? leg.under(fall.leg.roof) : leg;
+                for (int i = 0; i < fall.brushes; i++) {
+                    to = to.brushing(ladder, tick + fall.first + i);
+                }
                 land(fall.leg.floor >= 0 ? to.over(fall.leg.floor) : to, fall.surface, tick + fall.ticks, fall.cells, fall.bounce);
             }
             return true;
@@ -497,7 +547,10 @@ final class RouteOrder {
         for (RouteOrderLabel at : label.chain()) {
             out.append(at.run > 0 ? " r" + at.run : "").append(' ').append(at.leg.exit.name().charAt(0));
             if (at.leg.climb != null) {
-                out.append("l").append(at.leaves() + at.leg.climb.touch).append('-').append(at.leaves() + at.leg.climb.release).append(' ');
+                out.append("l").append(at.leaves() + at.leg.climb.touch).append('-').append(at.leaves() + at.leg.climb.release).append(at.leg.brushed == 0L ? "" : "b" + Long.bitCount(at.leg.brushed)).append(' ');
+            }
+            for (RouteOrderLabel.Bump bump : at.bumps) {
+                out.append("w").append(at.leaves() + bump.tick).append(' ');
             }
             out.append(at.tick);
         }

@@ -6,6 +6,18 @@ import java.util.List;
 
 final class RouteOrderLabel {
 
+    static final class Bump {
+        final int tick;
+        final int side;
+        final double wall;
+
+        Bump(int tick, int side, double wall) {
+            this.tick = tick;
+            this.side = side;
+            this.wall = wall;
+        }
+    }
+
     final RouteOrderLabel before;
     final int surface;
     final int tick;
@@ -19,6 +31,9 @@ final class RouteOrderLabel {
     double moveX;
     double moveZ;
     double drag;
+    boolean sprints = true;
+    boolean follows;
+    List<Bump> bumps = Collections.emptyList();
     double miss;
     double[] ahead;
     double left;
@@ -33,6 +48,11 @@ final class RouteOrderLabel {
         this.cells = cells;
         this.bounce = bounce;
         this.ends = ends;
+    }
+
+    RouteOrderLabel bumping(List<Bump> walls) {
+        bumps = walls;
+        return this;
     }
 
     int leaves() {

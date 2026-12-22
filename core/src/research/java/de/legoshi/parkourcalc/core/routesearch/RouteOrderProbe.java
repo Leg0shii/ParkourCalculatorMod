@@ -47,6 +47,9 @@ public final class RouteOrderProbe {
             }
             System.out.println("SLACK " + slack + " nodes " + nodes + " ladder " + ladders + " parts " + parts.size() + " hops " + hops);
         }
+        if (Integer.getInteger("pkc.order.lane", 0) > 0) {
+            lane(map, goal, world, timeline, start);
+        }
         if (Integer.getInteger("pkc.order.target", 0) > 0) {
             orders(map, goal, world, timeline, start);
         }
@@ -54,6 +57,51 @@ public final class RouteOrderProbe {
             if (!file.isEmpty()) {
                 route(map, world, timeline, start, file);
             }
+        }
+    }
+
+    private static void lane(RouteChainMap map, RouteGoal goal, FastWorld world, FastWorld[] timeline, FastPlayer start) throws IOException {
+        long t0 = System.nanoTime();
+        long until = t0 + Integer.getInteger("pkc.order.seconds", 100) * 1_000_000_000L;
+        RouteOrderLane lane = new RouteOrderLane(t -> timeline == null ? world : timeline[Math.min(t, timeline.length - 1)], goal, map, Integer.getInteger("pkc.order.threads", 4), () -> System.nanoTime() > until);
+        lane.config.width = Integer.getInteger("pkc.order.width", lane.config.width);
+        lane.config.most = Integer.getInteger("pkc.order.most", lane.config.most);
+        lane.config.note = text -> System.out.println("  " + text);
+        lane.note = text -> System.out.println("LANE " + text);
+        lane.found = way -> {
+            System.out.println(String.format(Locale.ROOT, "LANDED %d at %.1f s", way.keys.length, (System.nanoTime() - t0) / 1.0e9));
+            write(way);
+        };
+        String follow = System.getProperty("pkc.order.follow", "");
+        if (!follow.isEmpty()) {
+            PlanSearch.Given real = read(follow);
+            FastPlayer[] states = play(world, timeline, start, real.keys, real.yaws);
+            lane.known = new double[states.length][];
+            for (int t = 0; t < states.length; t++) {
+                lane.known[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
+                if (t < Integer.getInteger("pkc.order.real", 0)) {
+                    System.out.println(String.format(Locale.ROOT, "REAL %d %.4f %.4f %.4f medium %d hits %s ground %s sprints %s push %.3f", t, states[t].posX, states[t].posY, states[t].posZ, states[t].medium, states[t].collidedHorizontally, states[t].onGround, states[t].sprinting, states[t].jumpMovementFactor));
+                }
+            }
+        }
+        PlanSearch.Given best = lane.within(start, Integer.getInteger("pkc.order.lane"));
+        for (RouteOrderLabel end : lane.search.ends) {
+            System.out.println(String.format(Locale.ROOT, "ORDER %d%s |%s", end.tick, lane.search.ticks(end), lane.search.order(end)));
+        }
+        System.out.println(String.format(Locale.ROOT, "LANE best %d in %.1f s, %d orders, made %d cut %d landed %d kept %d solves %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, (System.nanoTime() - t0) / 1.0e9,
+                lane.search.ends.size(), lane.search.made, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.tuned, lane.search.skipped));
+    }
+
+    private static void write(PlanSearch.Given way) {
+        String out = System.getProperty("pkc.order.out", "");
+        List<String> rows = new ArrayList<String>();
+        for (int t = 0; t < way.keys.length; t++) {
+            rows.add(way.keys[t] + " " + way.yaws[t]);
+        }
+        try {
+            Files.write(Paths.get(out + "-" + rows.size() + "-orders.txt"), rows, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            System.out.println("not written " + e);
         }
     }
 
@@ -83,11 +131,14 @@ public final class RouteOrderProbe {
                     RouteOrderWalk walk = new RouteOrderWalk(t -> timeline == null ? world : timeline[Math.min(t, timeline.length - 1)],
                             t -> timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(t, timeline.length - 1), timeline.length), goal, search.scene, end, config.threads, 4.0, () -> false);
                     PlanSearch.Given found = walk.run(start);
+                    if (found != null) {
+                        write(found);
+                    }
                     System.out.println(String.format(Locale.ROOT, "WALKED %d for %d in %.1f s:%s", found == null ? 0 : found.keys.length, end.tick, (System.nanoTime() - t1) / 1.0e9, walk.note()));
                 }
                 if (seen.size() == 1) {
                     for (RouteOrderLabel at : end.chain()) {
-                        System.out.println(String.format(Locale.ROOT, "   %4d %s at %.2f %.2f v %.3f %.3f = %.3f", at.tick, map.name(at.node), at.x[at.tick], at.z[at.tick], at.moveX, at.moveZ, at.speed()));
+                        System.out.println(String.format(Locale.ROOT, "   %4d %s at %.2f %.2f moved %.3f", at.tick, map.name(at.node), end.x[at.tick], end.z[at.tick], Math.hypot(end.x[at.tick] - end.x[at.tick - 1], end.z[at.tick] - end.z[at.tick - 1])));
                     }
                 }
             }
@@ -139,7 +190,7 @@ public final class RouteOrderProbe {
         return out;
     }
 
-    private static void route(RouteChainMap map, FastWorld world, FastWorld[] timeline, FastPlayer start, String file) throws IOException {
+    private static PlanSearch.Given read(String file) throws IOException {
         List<String> text = Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8);
         int[] keys = new int[text.size()];
         float[] yaws = new float[keys.length];
@@ -148,6 +199,13 @@ public final class RouteOrderProbe {
             keys[i] = keys(text.get(i).substring(0, gap));
             yaws[i] = Float.parseFloat(text.get(i).substring(gap + 1));
         }
+        return new PlanSearch.Given(keys, yaws);
+    }
+
+    private static void route(RouteChainMap map, FastWorld world, FastWorld[] timeline, FastPlayer start, String file) throws IOException {
+        PlanSearch.Given real = read(file);
+        int[] keys = real.keys;
+        float[] yaws = real.yaws;
         FastPlayer[] states = play(world, timeline, start, keys, yaws);
         StringBuilder out = new StringBuilder("ROUTE " + file + " " + keys.length);
         RouteChainMap.Node before = map.start;
