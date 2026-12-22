@@ -58,6 +58,7 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
+        public boolean guessed;
         public int heads = -1;
         public int open = 8;
         public int openWhenFound = 2;
@@ -187,8 +188,7 @@ public final class RouteChain {
         final Map<PlanSearch, RouteChainGrab> plates = new HashMap<PlanSearch, RouteChainGrab>();
         boolean second;
         boolean lone;
-        boolean kicked;
-        boolean wider;
+        int tier;
         boolean dry;
         RouteChainKick kick;
         long kickNanos;
@@ -325,17 +325,21 @@ public final class RouteChain {
         }
 
         private boolean kicks() {
-            if (!kicked || !wider && kick == null && landed == Integer.MAX_VALUE && kickWork > 0L && work - kickWork > RouteChainSwim.AGAIN) {
-                wider = kicked;
-                kicked = true;
-                kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), wider);
+            boolean waited = tier == 0 || kickWork > 0L && landed == Integer.MAX_VALUE && (work - kickWork > RouteChainSwim.AFTER[Math.min(tier, RouteChainSwim.WIDE)] || tier == RouteChainSwim.FULL && opened && turns.isEmpty());
+            if (kick == null && tier <= RouteChainSwim.WIDE && waited) {
+                kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), tier);
+                tier++;
             }
             return kick != null && (dry || kickNanos <= RouteChainSwim.KICK_SHARE * (nanos - kickNanos));
         }
 
+        private boolean kicksOn() {
+            return kick != null || kickWork > 0L && landed == Integer.MAX_VALUE && tier <= RouteChainSwim.FULL;
+        }
+
         private void kicks(long t0) {
             long before = kick.work();
-            boolean on = RouteChainSwim.slice(kick, wider, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
+            boolean on = RouteChainSwim.slice(kick, tier - 1, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
             work += Math.max(1L, kick.work() - before);
             kickWork += Math.max(1L, kick.work() - before);
             kickNanos += System.nanoTime() - t0;
@@ -343,7 +347,7 @@ public final class RouteChain {
             if (!on) {
                 kick = null;
             }
-            done = opened && turns.isEmpty() && kick == null;
+            done = opened && turns.isEmpty() && !kicksOn();
         }
 
         void slice() {
@@ -386,7 +390,7 @@ public final class RouteChain {
                 done = turns.isEmpty() || grabs && nanos + System.nanoTime() - t0 > GRAB_NANOS;
             }
             done |= swims && turns.isEmpty();
-            done &= kick == null;
+            done &= !kicksOn();
             nanos += System.nanoTime() - t0;
         }
     }
@@ -860,7 +864,7 @@ public final class RouteChain {
     private Leg longSwim() {
         Leg best = null;
         for (Leg leg : legs) {
-            boolean open = leg.swims && (leg.joint || leg.from.before == null) && !leg.busy && !leg.done && !leg.hopeless() && leg.work < SWIM_MOST;
+            boolean open = leg.swims && (leg.joint || leg.from.before == null && !config.guessed) && !leg.busy && !leg.done && !leg.hopeless() && leg.work < SWIM_MOST;
             if (open && leg.landed == Integer.MAX_VALUE && (best == null || leg.rank() < best.rank())) {
                 best = leg;
             }
@@ -977,6 +981,7 @@ public final class RouteChain {
         Leg leg = new Leg(from, best.node, best.tick, best.hops);
         leg.swims = best.swims;
         leg.second = best.swims && later(from, best.node);
+        leg.lone = best.swims && from.before == null && config.guessed;
         if (JOINT && best.swims && from.before != null) {
             leg.joined = true;
             leg.lone = true;

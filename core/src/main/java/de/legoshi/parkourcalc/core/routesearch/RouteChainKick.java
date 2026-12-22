@@ -124,6 +124,7 @@ final class RouteChainKick {
     private double hoped = NEVER;
     private boolean over;
     private long work;
+    boolean quick;
     private double first;
     private double bottom;
     private int[] clearFrom;
@@ -1157,6 +1158,7 @@ final class RouteChainKick {
                 FastPlayer p = node.player;
                 boolean wet = wet(p.posX, p.posY, p.posZ, 0.0);
                 boolean jumps = p.onGround && p.jumpTicks <= 1;
+                boolean narrow = quick && tick > 0 && !node.bathed && !node.kicked && !node.held;
                 double turn = tick * 137.508 % (360.0 / turns);
                 for (int i = -3; i < turns + SIDES + FAN.length; i++) {
                     double heading = i >= turns + SIDES ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) + FAN[i - turns - SIDES] : i >= turns ? (i - turns) * 360.0 / SIDES : i >= 0 ? turn + i * 360.0 / turns
@@ -1169,13 +1171,16 @@ final class RouteChainKick {
                         }
                         continue;
                     }
+                    if (narrow && i >= 0 && i < turns && i % (turns / FEW) != 0) {
+                        continue;
+                    }
                     if (wet || jumps) {
                         step(node, child, BOTH | FastMovement.JUMP, yaw, next, ends);
                     }
                     if (jumps) {
                         step(node, child, FORWARD | FastMovement.JUMP, (float) heading, next, ends);
                     }
-                    if (!wet || i >= turns || i % (turns / FEW) == 0) {
+                    if (!wet && !narrow || i >= turns || i % (turns / FEW) == 0) {
                         step(node, child, BOTH, yaw, next, ends);
                     }
                 }
@@ -1315,7 +1320,11 @@ final class RouteChainKick {
         boolean[] taken = new boolean[all.size()];
         int[] room = new int[STAGES];
         Arrays.fill(room, cap);
-        if (all.stream().anyMatch(node -> node.kicked)) {
+        if (quick && all.stream().noneMatch(node -> node.bathed)) {
+            room[0] = cap / 2;
+            room[STAGES - 1] = cap / 2;
+        } else if (all.stream().anyMatch(node -> node.kicked)) {
+            room[0] = quick ? cap / 2 : cap;
             room[STAGES - 1] = cap / LATER;
         }
         for (int round = 0; round < 2; round++) {
