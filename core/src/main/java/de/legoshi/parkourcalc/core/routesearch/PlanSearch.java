@@ -294,6 +294,7 @@ public final class PlanSearch {
         int lag;
         final List<PlanDraft> refused = new ArrayList<PlanDraft>();
         final List<PlanDraft> far = new ArrayList<PlanDraft>();
+        final List<PlanDraft> slow = new ArrayList<PlanDraft>();
         boolean again;
         final PlanWays ways = new PlanWays();
         final List<PlanCandidate> passed = new ArrayList<PlanCandidate>();
@@ -511,6 +512,7 @@ public final class PlanSearch {
     private boolean springs;
     private PlanKept kept;
     private Root first;
+    private boolean doubts;
     private volatile Root wading;
     private Ways ways;
     private final PlanKicks firstKicks = new PlanKicks();
@@ -522,6 +524,8 @@ public final class PlanSearch {
     private WindowScene scene;
     private static final int REFUSED_RANK = Integer.getInteger("pkc.route.cornerRank", 12);
     private static final boolean LISTS_STEMS = !"false".equals(System.getProperty("pkc.route.stemList"));
+    private static final int SHORT_STAY = Integer.getInteger("pkc.plan.shortStay", 2);
+    private static final int SLOW_RANK = Integer.getInteger("pkc.plan.shortStayRank", 3);
     private static final int STEMMED_RANK = Integer.getInteger("pkc.route.stemRank", 30);
     private static final boolean STEMS_BY_LADDERS = "true".equals(System.getProperty("pkc.route.stemLadders"));
     private PlanCorners corners;
@@ -806,6 +810,10 @@ public final class PlanSearch {
 
     private void search(List<Thread> helpers) {
         lead(helpers);
+        if (!result.found && !stopped() && PlanCarried.intoAWall(worldAt(0), origin)) {
+            doubts = true;
+            around(forward);
+        }
         if (config.proves && result.bound.wasTried(limit) && !stopped()) {
             result.bound.again(second(), limit, this::stopped);
             if (result.bound.triedUnder(limit)) {
@@ -1931,16 +1939,21 @@ public final class PlanSearch {
     }
 
     private void again(Level level, int round) {
-        if (level.far.isEmpty()) {
+        again(level, round, level.far, PlanTimings.RANK);
+        again(level, round, level.slow, SLOW_RANK);
+    }
+
+    private void again(Level level, int round, List<PlanDraft> waiting, int rank) {
+        if (waiting.isEmpty()) {
             return;
         }
-        Level later = new Level(level.root, level.target, level.extra + PlanTimings.RANK, level.lane, level.aim);
+        Level later = new Level(level.root, level.target, level.extra + rank, level.lane, level.aim);
         later.again = true;
         later.late = level.late;
-        later.left = level.far.size();
+        later.left = waiting.size();
         later.listed = later.left;
-        List<PlanDraft> drafts = new ArrayList<PlanDraft>(level.far);
-        level.far.clear();
+        List<PlanDraft> drafts = new ArrayList<PlanDraft>(waiting);
+        waiting.clear();
         for (PlanDraft draft : drafts) {
             add(screening(later, round, draft));
         }
@@ -1971,9 +1984,10 @@ public final class PlanSearch {
                     return;
                 }
                 PlanTimings.Order timings = level.root.timings.of(draft, level.target);
-                if (PlanTimings.RANK > 0 && !level.again && !level.leaps() && timings.far()) {
+                boolean far = timings.far();
+                if (PlanTimings.RANK > 0 && !level.again && !level.leaps() && (far || lingers(level.root, draft))) {
                     synchronized (level) {
-                        level.far.add(draft);
+                        (far ? level.far : level.slow).add(draft);
                         if (--level.left == 0) {
                             screened(level, round);
                         }
@@ -2015,7 +2029,7 @@ public final class PlanSearch {
                 if (passes) {
                     passed(level.root);
                 }
-                int tick = passes || candidate == null ? -1 : solver.deadEnd(candidate);
+                int tick = passes || candidate == null || doubts && level.root.offset == 0 ? -1 : solver.deadEnd(candidate);
                 if (tick > 0) {
                     level.root.deadEnds.add(draft.path, tick);
                 }
@@ -2058,6 +2072,10 @@ public final class PlanSearch {
                 }
             }
         }.along(draft);
+    }
+
+    private static boolean lingers(Root root, PlanDraft draft) {
+        return SHORT_STAY > 0 && draft.grab == null && root.offset == 0 && !root.map.slows && draft.lingers(SHORT_STAY);
     }
 
     private boolean comesLate(Root root, PlanReach.Climb grab) {

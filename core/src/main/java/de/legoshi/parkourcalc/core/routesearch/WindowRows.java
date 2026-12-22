@@ -154,6 +154,17 @@ final class WindowRows {
         return most;
     }
 
+    int cornered() {
+        for (int i = 0; i < count; i++) {
+            for (int j = i + 1; j < count && value[i] > margin; j++) {
+                if (value[j] > margin && tick[j] == tick[i] && Math.abs(normalX[i] * normalX[j] + normalZ[i] * normalZ[j]) < 0.5) {
+                    return tick[i];
+                }
+            }
+        }
+        return 0;
+    }
+
     double gainX(int row, int thrust) {
         int t = tick[row];
         double gain = rollout.gainX[t][thrust] - lead[row] * rollout.gainX[t - 1][thrust];

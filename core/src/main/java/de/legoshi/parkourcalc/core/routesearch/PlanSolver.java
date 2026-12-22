@@ -96,6 +96,8 @@ final class PlanSolver {
     private final WindowThrift landings = new WindowThrift();
     private final PlanOdds[] looked;
     private static final boolean BY_TRAIL = !"false".equals(System.getProperty("pkc.route.byTrail"));
+    private static final boolean STRAIGHTENS = !"false".equals(System.getProperty("pkc.route.straightens"));
+    private static final double CORNERED = 0.004;
     private static final int TRAIL_ROUNDS = 1;
     private static final boolean PULL_EASED = !"false".equals(System.getProperty("pkc.route.pullEased"));
     private static final int PULL_HALVES = Integer.getInteger("pkc.route.pullHalves", 3);
@@ -734,6 +736,10 @@ final class PlanSolver {
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
         }
+        if (STRAIGHTENS && start < PLAIN_STARTS && straightens(c, headings)) {
+            c.paid.run();
+            return true;
+        }
         return edge && !edgeFirst && c.miss < PlanEdgeTry.NEAR && atTheEdge(c)
                 || BUMPS && start == 0 && c.held == null && c.miss > UNSURE && bumps(c);
     }
@@ -748,6 +754,21 @@ final class PlanSolver {
         } finally {
             descent.against(null);
         }
+    }
+
+    private boolean straightens(PlanCandidate c, double[] headings) {
+        if (c.walls || c.side != null || descent.impossible || descent.worst > CORNERED || !descent.measure(c.plan, headings)) {
+            return false;
+        }
+        int tick = rows.cornered();
+        boolean any = false;
+        for (int t = 0; t < tick; t++) {
+            if (rollout.eased[t] == 0 && rollout.gripsOn[t] != WindowRollout.NONE && (rollout.keys[t] & FastMovement.JUMP) == 0) {
+                rollout.eased[t] = WindowRollout.STRAIGHT;
+                any = true;
+            }
+        }
+        return any && descent.descend(c.plan, headings, SOLVE_ROUNDS) && replay.gained();
     }
 
     private boolean bumps(PlanCandidate c) {
