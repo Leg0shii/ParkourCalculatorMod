@@ -139,10 +139,6 @@ final class PlanCorners {
             }
         }
 
-        private boolean waits() {
-            return solver.proven || WALLS_LATER && solver.onlyByWall;
-        }
-
         private boolean refusesStem(PlanCandidate plan, int landings) {
             int leave = plan.path.get(landings).leg.leave;
             List<Object> stem = stem(plan.path, landings);
@@ -151,7 +147,7 @@ final class PlanCorners {
             }
             stemsAsked.incrementAndGet();
             solver.dives = DIVES;
-            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && waits();
+            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && solver.proven;
             solver.dives = false;
             if (out) {
                 refusedStems.merge(stem, leave, Math::min);
@@ -209,7 +205,10 @@ final class PlanCorners {
             List<PlanCandidate> way = Collections.singletonList(plan);
             boolean begun = solver.begin(way);
             boolean open = begun && solver.relax(POSSIBLE) < POSSIBLE;
-            answers.put(path, new Answer(plan.ticks, !open && (!begun || waits())));
+            answers.put(path, new Answer(plan.ticks, !open && (!begun || solver.proven)));
+            if (WALLS_LATER && begun && !open && solver.onlyByWall) {
+                walled.add(path);
+            }
             double[] headings = open ? solver.all() : null;
             byte[] eased = open ? solver.eased() : null;
             boolean walked = open && (solver.landAtOnce(LANDINGS) || ground.walk(plan, headings, solver.pathX, solver.pathZ));
@@ -220,7 +219,7 @@ final class PlanCorners {
             if (open && !landed && LATER > 0) {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
-            boolean refused = !open && (!begun || waits());
+            boolean refused = !open && (!begun || solver.proven);
             if (begun && refused && SLOWLY > 0 && Math.hypot(root.start.motionX, root.start.motionZ) < STANDING) {
                 putSlowly(plan, root);
             }
@@ -269,6 +268,7 @@ final class PlanCorners {
     private final Map<List<Object>, Answer> answers = new ConcurrentHashMap<List<Object>, Answer>();
     private final Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
     private long orders;
+    private final Set<List<Object>> walled = ConcurrentHashMap.newKeySet();
     private long spent;
     private int answered;
     private int open;
@@ -361,6 +361,10 @@ final class PlanCorners {
         firstCost.addAndGet(cost(desk.work() - workBefore, System.nanoTime() - began));
         asFirst.incrementAndGet();
         return refused;
+    }
+
+    boolean onlyByWall(PlanDraft draft) {
+        return !walled.isEmpty() && walled.contains(PlanDeadEnds.whole(draft.path));
     }
 
     private boolean affords(long others) {

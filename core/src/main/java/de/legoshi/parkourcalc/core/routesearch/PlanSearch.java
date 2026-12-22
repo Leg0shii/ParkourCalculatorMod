@@ -289,6 +289,7 @@ public final class PlanSearch {
         boolean late;
         int lag;
         final List<PlanDraft> refused = new ArrayList<PlanDraft>();
+        final List<PlanDraft> walled = new ArrayList<PlanDraft>();
         final List<PlanDraft> far = new ArrayList<PlanDraft>();
         boolean again;
         final PlanWays ways = new PlanWays();
@@ -514,6 +515,7 @@ public final class PlanSearch {
     private final Map<List<Object>, Integer> touches = new ConcurrentHashMap<List<Object>, Integer>();
     private PlanForward forward;
     private WindowScene scene;
+    private static final int WALLED_RANK = Integer.getInteger("pkc.route.walledRank", 3);
     private static final int REFUSED_RANK = Integer.getInteger("pkc.route.cornerRank", 12);
     private static final boolean LISTS_STEMS = !"false".equals(System.getProperty("pkc.route.stemList"));
     private static final int STEMMED_RANK = Integer.getInteger("pkc.route.stemRank", 30);
@@ -1839,16 +1841,21 @@ public final class PlanSearch {
 
     private void afterwards(Level level, int round) {
         again(level, round);
-        if (level.refused.isEmpty()) {
+        later(level, round, level.refused, REFUSED_RANK);
+        later(level, round, level.walled, WALLED_RANK);
+    }
+
+    private void later(Level level, int round, List<PlanDraft> waiting, int rank) {
+        if (waiting.isEmpty()) {
             return;
         }
-        Level late = new Level(level.root, level.target, level.extra + REFUSED_RANK, level.lane, level.aim);
+        Level late = new Level(level.root, level.target, level.extra + rank, level.lane, level.aim);
         late.late = true;
         late.again = level.again;
-        late.left = level.refused.size();
+        late.left = waiting.size();
         late.listed = late.left;
-        List<PlanDraft> drafts = new ArrayList<PlanDraft>(level.refused);
-        level.refused.clear();
+        List<PlanDraft> drafts = new ArrayList<PlanDraft>(waiting);
+        waiting.clear();
         for (PlanDraft draft : drafts) {
             add(screening(late, round, draft));
         }
@@ -1911,6 +1918,8 @@ public final class PlanSearch {
                 boolean catching = catches != null && catches(level.root, draft.grab);
                 WindowPlan plan = known != null || dead && !turns ? null : PlanCandidate.plan(draft, level.root.map, scene);
                 boolean refused = REFUSED_RANK > 0 && turns && !dead && !level.late && plan != null && corners.first(replay.corners(), plan, draft, level.root, mainNanos);
+                boolean walled = turns && !refused && !level.late && plan != null && corners.onlyByWall(draft);
+                refused |= walled;
                 PlanCandidate candidate = known != null ? known.passed : plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null && known == null) {
                     candidate.draft = draft;
@@ -1971,7 +1980,7 @@ public final class PlanSearch {
                         level.passed.add(candidate);
                     }
                     if (refused) {
-                        level.refused.add(draft);
+                        (walled ? level.walled : level.refused).add(draft);
                     }
                     if (pulls) {
                         level.nearest.add(known != null ? known.pulled : candidate);
