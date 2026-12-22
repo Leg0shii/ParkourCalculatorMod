@@ -796,7 +796,7 @@ public final class RouteChainSeams {
         return Double.isNaN(v) || Double.isInfinite(v) ? other : v;
     }
 
-    private static double quickest(FastPlayer a, FastPlayer b) {
+    static double quickest(FastPlayer a, FastPlayer b) {
         double run = Math.hypot(b.posX - a.posX, b.posZ - a.posZ) / RUN;
         double up = b.posY - a.posY;
         if (up >= 0.0) {

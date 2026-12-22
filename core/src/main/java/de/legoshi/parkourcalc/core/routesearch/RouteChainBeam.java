@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,8 +33,8 @@ final class RouteChainBeam {
     private static final int FAR = 75;
     private static final int OWN_ORDERS = 50;
     private static final double SECOND = 1.0e9;
-    private static final double MOST = Double.parseDouble(System.getProperty("pkc.beam.most", "4.0"));
-    private static final double MOST_WITH_REST = Double.parseDouble(System.getProperty("pkc.beam.rest", "3.0"));
+    private static final double MOST = Double.parseDouble(System.getProperty("pkc.beam.most", "5.0"));
+    private static final double MOST_WITH_REST = Double.parseDouble(System.getProperty("pkc.beam.rest", "4.5"));
     private static final double MOST_FURTHER = Double.parseDouble(System.getProperty("pkc.beam.further", "3.0"));
     private static final int FAR_LEAD = Integer.getInteger("pkc.beam.farLead", 4);
     private static final double QUIET = 0.4;
@@ -43,6 +44,8 @@ final class RouteChainBeam {
     private static final double TURN = Double.parseDouble(System.getProperty("pkc.beam.turn", "4"));
     private static final int[] REACH = {0, 45, 60, 75};
     private static final double[] PATIENCE = {1.0, 1.0, 1.5, 2.5};
+    private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
+    private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
     private static final double BEHIND = 4.0;
     private static final double ALIKE_PLACE = 0.2;
     private static final double ALIKE_SPEED = 0.03;
@@ -155,8 +158,9 @@ final class RouteChainBeam {
         if (next != null) {
             open.remove(next);
             visits[next.next]++;
-            if (next.turn + 1 < REACH.length) {
-                open.add(next.again());
+            Arrival further = next.further();
+            if (further != null) {
+                open.add(further);
             }
         }
         return next;
@@ -164,16 +168,9 @@ final class RouteChainBeam {
 
     private void extend(Arrival a) {
         int i = a.next;
-        int j = Math.min(i + LOOK, marks.size()) - 1;
-        while (j + 1 < marks.size() && a.span(j + 1) <= REACH[a.turn]) {
-            j++;
-        }
-        while (j > i && a.span(j) > LONGEST) {
-            j--;
-        }
+        int j = a.aim(a.turn);
         PlanSearch.Given rest = a.rest;
         int reached = a.reached;
-        j = rest == null ? j : Math.max(j, reached);
         List<PlanSearch.Given> ways = rest != null && j == reached && !a.old() ? new ArrayList<PlanSearch.Given>() : search(a, rest, reached, j);
         boolean nearby = !ways.isEmpty() || j == reached;
         if (ways.isEmpty() && rest != null) {
@@ -263,6 +260,12 @@ final class RouteChainBeam {
         }
         if (child.whole() < most - BEHIND) {
             return false;
+        }
+        for (Iterator<Arrival> others = open.iterator(); others.hasNext(); ) {
+            Arrival other = others.next();
+            if (other.next == child.next && child.keys.length - saved[child.root] <= other.keys.length - saved[other.root] && child.whole() >= other.whole() && alike(other.at, child.at)) {
+                others.remove();
+            }
         }
         seen.get(child.next).add(child);
         open.add(child);
@@ -376,7 +379,10 @@ final class RouteChainBeam {
         for (Integer from = a.passed; from != null; from = a.passed < to ? hopsBefore.get(from) : null) {
             c.given.add(part(from, to, states[from]));
         }
-        c.expected = rest == null || j <= reached ? to - a.passed : rest.keys.length + to - marks.get(reached);
+        c.expected = old ? c.maxTicks : rest == null || j <= reached ? to - a.passed : rest.keys.length + to - marks.get(reached);
+        if (!own) {
+            c.leastTicks = Math.max(1, c.expected - DEEPEST);
+        }
         c.ownOrders = own;
         c.whole = own;
         c.waterBeside = own;
@@ -437,6 +443,7 @@ final class RouteChainBeam {
         final int lead;
         final int root;
         final int turn;
+        final double slack;
 
         Arrival(FastPlayer at, int passed, int next, int[] keys, float[] yaws, PlanSearch.Given rest, int reached, int root, int turn) {
             this.at = at;
@@ -449,14 +456,32 @@ final class RouteChainBeam {
             this.root = root;
             this.turn = turn;
             this.lead = rest == null ? passed - keys.length : marks.get(reached) - keys.length - rest.keys.length;
+            int to = marks.get(Math.min(next + LOOK, marks.size()) - 1);
+            this.slack = to - passed - RouteChainSeams.quickest(states[passed], states[to]);
         }
 
         boolean old() {
             return keys.length == passed;
         }
 
-        Arrival again() {
-            return new Arrival(at, passed, next, keys, yaws, rest, reached, root, turn + 1);
+        int aim(int turn) {
+            int j = Math.min(next + LOOK, marks.size()) - 1;
+            while (j + 1 < marks.size() && span(j + 1) <= REACH[turn]) {
+                j++;
+            }
+            while (j > next && span(j) > LONGEST) {
+                j--;
+            }
+            return rest == null ? j : Math.max(j, reached);
+        }
+
+        Arrival further() {
+            for (int t = turn + 1; t < REACH.length; t++) {
+                if (aim(t) != aim(turn)) {
+                    return new Arrival(at, passed, next, keys, yaws, rest, reached, root, t);
+                }
+            }
+            return null;
         }
 
         int whole() {
@@ -468,7 +493,7 @@ final class RouteChainBeam {
         }
 
         double rank() {
-            return visits[next] * VISIT + turn * TURN - gain();
+            return visits[next] * VISIT + turn * TURN - gain() - HOPE * slack;
         }
 
         int span(int j) {
