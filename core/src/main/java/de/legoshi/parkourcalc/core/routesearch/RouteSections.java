@@ -172,6 +172,7 @@ final class RouteSections {
         WaveSearch.Goal aim = goal;
         if (!last) {
             rect = new double[]{end.posX - ROOM, end.posX + ROOM, end.posZ - ROOM, end.posZ + ROOM};
+            c.after = now.route.yaws[s.to];
             c.motion = new double[]{end.motionX - MOTION, end.motionX + MOTION, end.motionZ - MOTION, end.motionZ + MOTION};
             aim = p -> p.onGround == end.onGround && Math.abs(p.posY - end.posY) < SAME && Math.abs(p.posX - end.posX) <= ROOM + SAME && Math.abs(p.posZ - end.posZ) <= ROOM + SAME
                     && Math.abs(p.motionX - end.motionX) <= 2.0 * MOTION && Math.abs(p.motionZ - end.motionZ) <= 2.0 * MOTION;
