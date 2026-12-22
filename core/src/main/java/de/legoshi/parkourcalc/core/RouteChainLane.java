@@ -22,7 +22,7 @@ final class RouteChainLane {
     private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 8);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
-    private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 4000L) * 1_000_000L;
+    private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
     private static final long LEND_MILLIS = 100L;
@@ -30,6 +30,7 @@ final class RouteChainLane {
     private static final double CROWDED = 0.5;
     private static final double RUN = 0.36;
     private static final double CLEARLY_LONG = 45.0;
+    private static final double AT_ONCE = 60.0;
 
     private final FastWorld base;
     private final FastWorld[] timeline;
@@ -149,6 +150,6 @@ final class RouteChainLane {
         AABB region = goal.region();
         double x = Math.max(0.0, Math.max(region.min.x - start.posX, start.posX - region.max.x));
         double z = Math.max(0.0, Math.max(region.min.z - start.posZ, start.posZ - region.max.z));
-        return Math.hypot(x, z) / RUN >= CLEARLY_LONG;
+        return Math.hypot(x, z) / RUN >= AT_ONCE;
     }
 }

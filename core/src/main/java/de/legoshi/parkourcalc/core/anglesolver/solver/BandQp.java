@@ -2,9 +2,9 @@ package de.legoshi.parkourcalc.core.anglesolver.solver;
 
 import java.util.List;
 
-final class BandQp {
+public final class BandQp {
 
-    static final int BAND = 3;
+    public static final int BAND = 3;
 
     private static final int MAX_SWEEPS = 600;
     private static final double SWEEP_TOL = 1.0e-10;
@@ -86,7 +86,7 @@ final class BandQp {
         }
     }
 
-    static final class Factor {
+    public static final class Factor {
         private final double[][] l;
         private final double[] invDiag;
         private final int n;
@@ -128,7 +128,7 @@ final class BandQp {
         }
     }
 
-    static Factor factor(double[][] band, double damping) {
+    public static Factor factor(double[][] band, double damping) {
         int n = band.length;
         double scale = 0.0;
         for (int i = 0; i < n; i++) {
@@ -156,7 +156,7 @@ final class BandQp {
         return new Factor(l, invDiag, n);
     }
 
-    static double[] solve(Factor factor, double[] gradient, List<double[]> rows, List<Double> rhs, double multiplierCap) {
+    public static double[] solve(Factor factor, double[] gradient, List<double[]> rows, List<Double> rhs, double multiplierCap) {
         int n = gradient.length;
         int m = rows.size();
         Scratch ws = SCRATCH.get();

@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
 
 public final class EvenTurn {
 
-    static final double WORTH = Double.parseDouble(System.getProperty("pkc.route.even", "1.0"));
+    static final double WORTH = Double.parseDouble(System.getProperty("pkc.route.even", "0.3"));
     static final double SOFT = Double.parseDouble(System.getProperty("pkc.route.evenSoft", "2.0"));
     private static final int PAUSE = WatchScore.SHORT_HOLD_TICKS;
 
