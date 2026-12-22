@@ -50,19 +50,25 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
         List<PressedBlocks> out = new ArrayList<PressedBlocks>();
         List<PressedBlocks> found = PressedBlocks.find(first, low, high);
         if (found.isEmpty()) return out;
-        ExactCase plain = new ExactCase(timeline, world, start, goal, horizon, false);
-        double far = plain.reach.farthest(horizon, Math.hypot(start.motionX, start.motionZ));
+        ExactBlocksEffects effects = ExactBlocksEffects.of(start, first);
+        double wide = effects.stride * horizon;
+        double bottom = Math.min(start.posY, goal.y) - Math.max(0.6, -0.5 * start.motionY) * horizon - 2.0;
+        double top = Math.max(start.posY, goal.y) + Math.max(effects.climb, start.motionY) * horizon + 3.0;
+        double[] box = {Math.min(start.posX, goal.minX) - wide, bottom, Math.min(start.posZ, goal.minZ) - wide,
+                Math.max(start.posX, goal.maxX) + wide, top, Math.max(start.posZ, goal.maxZ) + wide};
+        double far = new ProofReach(ExactWorlds.distinct(timeline, world, null, horizon + 1), box, goal.y, ExactCase.GOAL_TOLERANCE, 0, null, effects)
+                .farthest(horizon, Math.hypot(start.motionX, start.motionZ));
         for (PressedBlocks press : found) {
-            if (gap(start, press.button) - ARM > far || !level(plain, press.button, ARM + TALL)) continue;
+            if (gap(start, press.button) - ARM > far || !level(bottom, top, press.button, ARM + TALL)) continue;
             boolean met = false;
-            for (int[] at : press.hatches) met |= gap(start, at) + gap(goal, at) - 2 * BESIDE <= far && level(plain, at, TALL + 1.0);
+            for (int[] at : press.hatches) met |= gap(start, at) + gap(goal, at) - 2 * BESIDE <= far && level(bottom, top, at, TALL + 1.0);
             if (met || press.staysOpen()) out.add(press);
         }
         return out;
     }
 
-    private static boolean level(ExactCase plain, int[] at, double room) {
-        return at[1] + 1 + room >= plain.region[1] && at[1] - room <= plain.region[4];
+    private static boolean level(double bottom, double top, int[] at, double room) {
+        return at[1] + 1 + room >= bottom && at[1] - room <= top;
     }
 
     private static double gap(FastPlayer p, int[] at) {
