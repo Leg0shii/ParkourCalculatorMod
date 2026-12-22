@@ -159,7 +159,7 @@ final class ExactBackReason {
                 most = slack;
                 best = r;
             }
-            rows(then, p, kind, n, to, best / COUNT, best % COUNT, need[best] - ExactBackField.ROOM - SPARE);
+            rows(then, p, kind, n, to, best / COUNT, best % COUNT, Math.max(then.rows[best], need[best] - ExactBackField.ROOM - SPARE));
             return;
         }
         for (int r = 0; r < need.length; r++) {
