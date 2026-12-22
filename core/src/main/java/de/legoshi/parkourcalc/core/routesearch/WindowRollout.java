@@ -140,7 +140,8 @@ final class WindowRollout {
             if (!advance(plan, headings[t])) {
                 return false;
             }
-            if (!ground && contact.endsAtGrab && !contact.grabsBare() && WindowScene.holds(player)) {
+            if (!ground && contact.endsAtGrab && !contact.grabsBare()
+                    && (contact.climbedTo ? contact.ladder.plan.holds(player) : WindowScene.holds(player))) {
                 break;
             }
         }
@@ -175,8 +176,11 @@ final class WindowRollout {
         } else if (hanging > 0 || hanging == 0 && t - airborne >= contact.ladder.entry) {
             hanging = WindowScene.holds(p) && !contact.grabsBare() ? -1 : hanging + 1;
             if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
-                keys[t] |= FastMovement.SNEAK;
+                keys[t] |= contact.ladder.key;
             }
+        }
+        if (contact.climbedTo && t < contact.jumps.length && contact.jumps[t]) {
+            keys[t] |= FastMovement.JUMP;
         }
         yaws[t] = (float) (heading + ((keys[t] & FastMovement.A) != 0 ? 45.0 : 0.0));
         p.yaw = yaws[t];
@@ -258,6 +262,9 @@ final class WindowRollout {
     private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
         if (contact.grabsBare()) {
             return hanging == 0 ? scene.empty : contact.ladder.bare;
+        }
+        if (contact.climbedTo && contact.endsAtGrab) {
+            return scene.real;
         }
         if (contact.ladder != null) {
             if (hanging == 0) {

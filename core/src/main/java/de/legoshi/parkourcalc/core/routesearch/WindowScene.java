@@ -319,10 +319,9 @@ final class WindowScene {
         }
     }
 
-    synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean sneaks) {
-        WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry,
-                new boolean[]{sneaks});
-        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high), k -> bareRungs(l));
+    synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean[] presses) {
+        WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry, presses);
+        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
         return out;
     }
 
@@ -369,6 +368,10 @@ final class WindowScene {
 
     static boolean holds(FastPlayer p) {
         return p.collidedHorizontally && Math.abs(p.motionY - CLIMB_SPEED) < 1.0e-6;
+    }
+
+    static boolean kicked(FastPlayer p) {
+        return p.collidedHorizontally && p.motionY == PlanPool.KICK;
     }
 
     private static boolean[] sneaks(FastPlayer[] states, int[] keys, int entry, int to) {

@@ -21,6 +21,10 @@ public class PlanSearchTest {
 
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
+    private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
+
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
     private final PlanSearch.Config config = new PlanSearch.Config();
     private final List<Integer> lengths = new ArrayList<Integer>();
@@ -112,6 +116,22 @@ public class PlanSearchTest {
         from.onGround = false;
         from.medium = Movement189.MEDIUM_LADDER;
         assertClimbs();
+    }
+
+    @Test
+    public void kicksOffAWallInFloatingWaterToAGoalNoJumpReaches() {
+        ConstraintGoal goal = on(8, 0, 2.0);
+        search(goal);
+        world.set(6, 0, 0, AIR);
+        world.set(9, 1, 1, AIR);
+        world.set(8, 1, 0, STONE);
+        assertFalse(new PlanSearch(world, null, from, goal, config).run().covered);
+        world.set(5, 1, 0, WATER);
+        world.set(5, 1, -1, STONE);
+        config.cancelled = () -> !lengths.isEmpty();
+        PlanSearch.Result r = new PlanSearch(world, null, from, goal, config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 8, 0, 2.0);
     }
 
     private void assertClimbs() {
