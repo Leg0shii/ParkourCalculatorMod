@@ -289,6 +289,7 @@ public final class RouteChain {
         this.config = config;
         RouteChainSeams.Config sewing = new RouteChainSeams.Config();
         sewing.cancelled = this::over;
+        sewing.threads = config.threads;
         sewing.onRoute = this::shortened;
         this.seams = new RouteChainSeams(world, timeline, origin, goal, sewing);
     }

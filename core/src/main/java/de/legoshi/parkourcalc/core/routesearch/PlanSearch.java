@@ -106,10 +106,16 @@ public final class PlanSearch {
     public static final class Given {
         final int[] keys;
         final float[] yaws;
+        final FastPlayer from;
 
         public Given(int[] keys, float[] yaws) {
+            this(keys, yaws, null);
+        }
+
+        public Given(int[] keys, float[] yaws, FastPlayer from) {
             this.keys = keys;
             this.yaws = yaws;
+            this.from = from;
         }
     }
 
@@ -939,7 +945,7 @@ public final class PlanSearch {
     }
 
     private void follow(Given given) {
-        List<int[]> contacts = PlanOrders.contacts(map, world, this::worldAt, origin, given.keys, given.yaws);
+        List<int[]> contacts = PlanOrders.contacts(map, world, this::worldAt, given.from == null ? origin : given.from, given.keys, given.yaws);
         List<Integer> order = PlanOrders.order(contacts);
         if (config.tally != null) {
             config.tally.given(contacts, map);
