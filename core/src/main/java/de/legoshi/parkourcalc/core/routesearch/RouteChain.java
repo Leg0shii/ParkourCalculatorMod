@@ -81,6 +81,9 @@ public final class RouteChain {
         }
     }
 
+    static final int STEPPED = 0;
+    static final int BUSY = 1;
+    static final int DRY = 2;
     private static final long IDLE_NANOS = 3_000_000_000L;
     private static final long REST_MILLIS = 20L;
     private static final double WORK_PER_NANO = 4.0e-4;
@@ -559,17 +562,26 @@ public final class RouteChain {
         return reach.reached(p);
     }
 
-    boolean step() {
-        Leg leg = take();
-        if (leg == null) {
-            return false;
+    int step() {
+        Leg leg;
+        synchronized (this) {
+            leg = over() ? null : next();
+            if (leg == null) {
+                boolean dry = busy == 0 && arrivals >= MOST_ARRIVALS;
+                arrivals += busy == 0 && !dry ? config.behind : 0;
+                return dry || over() ? DRY : BUSY;
+            }
+            busy++;
+            leg.busy = true;
         }
+        long t0 = System.nanoTime();
         try {
             leg.slice();
         } finally {
             done(leg);
         }
-        return true;
+        chaining.addAndGet(System.nanoTime() - t0);
+        return STEPPED;
     }
 
     boolean joined(Stop from, int[] keys, float[] yaws) {

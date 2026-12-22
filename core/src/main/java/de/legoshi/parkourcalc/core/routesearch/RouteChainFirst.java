@@ -56,21 +56,40 @@ final class RouteChainFirst {
     }
 
     private static final class Head {
-        final RouteChain chain;
+        RouteChain chain;
+        final RouteChainMap.Node node;
+        final FastPlayer root;
+        final int since;
         volatile boolean done;
+        boolean dry;
+        boolean linked;
         int workers;
+        long nanos;
+        long idle;
 
-        Head(RouteChain chain) {
+        Head(RouteChain chain, RouteChainMap.Node node, FastPlayer root, int since) {
             this.chain = chain;
+            this.node = node;
+            this.root = root;
+            this.since = since;
+        }
+
+        double load(long now) {
+            return now < idle ? Double.POSITIVE_INFINITY : workers + nanos / SHARE_NANOS + (linked ? LINKED : 0.0);
         }
     }
 
     private static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainHeads"));
     private static final int HEADS = Integer.getInteger("pkc.route.chainHeadCount", 0);
     private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
-    private static final int CREW = 3;
-    private static final int MOST_HEADS = 6;
-    private static final double APART = 40.0;
+    private static final int LEAST_THREADS = 3;
+    private static final int MOST_HEADS = 12;
+    private static final double APART = 15.0;
+    private static final double FROM = 60.0;
+    private static final double SHARE_NANOS = 1.0e9;
+    private static final double LINKED = 3.0;
+    private static final long REST_MILLIS = 5L;
+    private static final long IDLE_NANOS = 20_000_000L;
     private static final double SWAY = 0.7;
     private static final int WIDE = 150;
     private static final int BESIDE_WAY = 12;
@@ -81,9 +100,14 @@ final class RouteChainFirst {
     private static final double MOTION = 5.0;
     private static final double SLOWER = 1.5;
     private static final int PLACES = 2;
-    private static final int OPEN = 3;
+    private static final int OPEN = 2;
 
     private final WaveSearch.Goal reach;
+    private final RouteChain main;
+    private final RouteChainMap map;
+    private final FastPlayer origin;
+    private final RouteGoal goal;
+    private final RouteChain.Config config;
     private final List<Head> heads = new ArrayList<Head>();
     private final List<Landing> landings = new ArrayList<Landing>();
     private final List<Tail> tails = new ArrayList<Tail>();
@@ -100,36 +124,47 @@ final class RouteChainFirst {
         if (config.heads >= 0) {
             return ON && left < Double.POSITIVE_INFINITY ? config.heads : 0;
         }
-        int crews = HEADS > 0 ? HEADS : Math.min(MOST_HEADS, config.threads / CREW);
-        return !ON || left == Double.POSITIVE_INFINITY ? 0 : Math.min(crews, (int) (left / APART)) - 1;
+        boolean few = !ON || left == Double.POSITIVE_INFINITY || left < FROM || config.threads < LEAST_THREADS;
+        return few ? 0 : Math.min(HEADS > 0 ? HEADS : MOST_HEADS, (int) (left / APART) - 1);
     }
 
     RouteChainFirst(RouteChain main, RouteChainMap map, FastPlayer origin, RouteGoal goal, RouteChain.Config config, int ahead) {
-        FastWorld world = main.worldAt(0);
+        this.main = main;
+        this.map = map;
+        this.origin = origin;
+        this.goal = goal;
+        this.config = config;
         this.reach = WaveRoute.reach(goal);
         this.most = Math.max(1, config.threads / 2);
-        heads.add(new Head(main));
+        heads.add(new Head(main, map.start, origin, 0));
         List<RouteChainMap.Node> way = map.way(BESIDE_WAY);
         Set<RouteChainMap.Node> used = new HashSet<RouteChainMap.Node>();
         for (int i = 1; i <= ahead; i++) {
             RouteChainMap.Node node = anchor(way, map.start.left, i / (ahead + 1.0), 1.0 / (ahead + 1.0), used);
             if (node != null) {
                 used.add(node);
+                heads.add(new Head(null, node, standing(main.worldAt(0), origin, node, map, 0.0), (int) (SLOWER * (map.start.left - node.left))));
+                note.append(String.format(Locale.ROOT, " head %d %s left %.0f", heads.size() - 1, map.name(node), node.left));
+            }
+        }
+    }
+
+    private RouteChain chain(Head head) {
+        synchronized (head) {
+            if (head.chain == null) {
+                int at = heads.indexOf(head);
                 RouteChain.Config own = new RouteChain.Config();
                 own.threads = config.threads;
                 own.open = OPEN;
                 own.crowded = config.crowded;
                 own.firstOnly = true;
                 own.cancelled = main::finished;
-                int head = heads.size();
-                own.onRoute = (keys, yaws) -> found(head, keys, yaws);
-                int since = (int) (SLOWER * (map.start.left - node.left));
-                FastPlayer player = standing(world, origin, node, map, 0.0);
-                RouteChain chain = new RouteChain(main.worldAt(since), main.later(since), player, goal, own);
-                chain.startAt(map, node, player, standing(world, origin, node, map, SPEED), this, head);
-                heads.add(new Head(chain));
-                note.append(String.format(Locale.ROOT, " head %d %s left %.0f", head, map.name(node), node.left));
+                own.onRoute = (keys, yaws) -> found(at, keys, yaws);
+                RouteChain chain = new RouteChain(main.worldAt(head.since), main.later(head.since), head.root, goal, own);
+                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, SPEED), this, at);
+                head.chain = chain;
             }
+            return head.chain;
         }
     }
 
@@ -169,10 +204,14 @@ final class RouteChainFirst {
     }
 
     synchronized void landed(int head, RouteChain.Stop stop) {
-        if (!stop.player.onGround || heads.get(0).chain.finished()) {
+        if (!stop.player.onGround || main.finished()) {
             return;
         }
         Landing landing = new Landing(stop, head);
+        for (int ahead = head + 1; ahead < heads.size() && !heads.get(head).linked; ahead++) {
+            FastPlayer root = heads.get(ahead).root;
+            heads.get(head).linked = Math.abs(root.posY - stop.player.posY) < HEIGHT && Math.hypot(root.posX - stop.player.posX, root.posZ - stop.player.posZ) < FAR;
+        }
         landings.add(landing);
         for (Tail tail : tails) {
             pair(landing, tail);
@@ -180,7 +219,7 @@ final class RouteChainFirst {
     }
 
     private void pair(Landing landing, Tail tail) {
-        if (landing.head >= tail.head) {
+        if (landing.head == tail.head) {
             return;
         }
         FastPlayer p = landing.stop.player;
@@ -283,34 +322,62 @@ final class RouteChainFirst {
     }
 
     private synchronized Head enter() {
-        Head best = heads.get(0);
+        Head best = null;
+        long now = System.nanoTime();
         for (Head head : heads) {
-            if (!head.done && head.workers < best.workers) {
+            if (!head.done && !head.dry && (best == null || head.load(now) < best.load(now))) {
                 best = head;
             }
+        }
+        if (best == null || best.load(now) == Double.POSITIVE_INFINITY) {
+            return null;
         }
         best.workers++;
         return best;
     }
 
-    private synchronized void leave(Head head, boolean dry) {
+    private synchronized void leave(Head head, int step, long nanos) {
         head.workers--;
-        head.done |= dry;
+        head.nanos += nanos;
+        head.dry |= step == RouteChain.DRY;
+        head.idle = step == RouteChain.BUSY ? System.nanoTime() + IDLE_NANOS : 0L;
     }
 
     void work() {
-        while (!heads.get(0).chain.finished()) {
+        while (!main.finished() && !spent()) {
+            if (join()) {
+                continue;
+            }
             Head head = enter();
-            if (head == heads.get(0)) {
-                return;
+            if (head == null) {
+                rest();
+                continue;
             }
-            boolean dry = false;
-            while (!dry && !head.done && !heads.get(0).chain.finished()) {
-                dry = !join() && !head.chain.step();
+            long t0 = System.nanoTime();
+            int step = RouteChain.BUSY;
+            try {
+                step = chain(head).step();
+            } finally {
+                leave(head, step, System.nanoTime() - t0);
             }
-            leave(head, dry);
         }
         release();
+    }
+
+    private synchronized boolean spent() {
+        boolean spent = joining == 0 && pairs.isEmpty();
+        for (Head head : heads) {
+            spent &= head.workers == 0 && (head.done || head.dry);
+        }
+        return spent;
+    }
+
+    private static void rest() {
+        try {
+            Thread.sleep(REST_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private synchronized void release() {
@@ -322,6 +389,9 @@ final class RouteChainFirst {
         tails.clear();
         pairs.clear();
         for (Head head : heads.subList(1, heads.size())) {
+            if (head.chain == null) {
+                continue;
+            }
             if (NOTES) {
                 note.append("\n--- head ").append(heads.indexOf(head)).append(head.chain.notes()).append("\n---");
             }

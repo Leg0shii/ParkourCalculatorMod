@@ -22,10 +22,10 @@ final class RouteChainWarm {
     private static final int THREADS = 2;
     private static final int LADDER_EVERY = 4;
 
-    private final FastWorld world = new FastWorld(-8, -4, -16, 60, 28, 16);
-    private final FastPlayer start = new FastPlayer();
-    private final ConstraintGoal goal;
-    private RouteChain.Result result;
+    final FastWorld world = new FastWorld(-8, -4, -16, 60, 28, 16);
+    final FastPlayer start = new FastPlayer();
+    final ConstraintGoal goal;
+    RouteChain.Result result;
 
     RouteChainWarm(int round) {
         Random random = new Random(round);
