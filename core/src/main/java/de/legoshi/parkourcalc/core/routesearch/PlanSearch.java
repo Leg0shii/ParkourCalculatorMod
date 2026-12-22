@@ -370,6 +370,13 @@ public final class PlanSearch {
         return result;
     }
 
+    void settle(long budget) {
+        mostWork = work.get() + budget;
+        if (config.proves && searching && result.bound.triedUnder(limit) && !stopped()) {
+            prove();
+        }
+    }
+
     long work() {
         Root wet = wading;
         return work.get() + (forward == null || forward == config.mapped ? 0L : forward.work()) + (wet == null ? 0L : wet.ways.forward.work());

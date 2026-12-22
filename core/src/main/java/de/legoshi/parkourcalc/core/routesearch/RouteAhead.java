@@ -1,0 +1,116 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
+
+public final class RouteAhead {
+
+    public static final boolean ON = Boolean.getBoolean("pkc.route.ahead");
+    private static final int THREADS = Integer.getInteger("pkc.route.aheadThreads", 2);
+    private static final long WORK = Long.getLong("pkc.route.aheadWork", 20_000_000L);
+    private static final int MOST_SEARCHES = Integer.getInteger("pkc.route.aheadKept", 3);
+    private static final long POLL_MILLIS = 20L;
+
+    public interface Found {
+        boolean lands(int[] keys, float[] yaws);
+    }
+
+    private final RouteMemory memory;
+    private RouteMemory.Place ahead;
+    private boolean pressed;
+
+    public RouteAhead(RouteMemory memory) {
+        this.memory = memory;
+    }
+
+    public RouteMemory memory() {
+        return memory;
+    }
+
+    public synchronized boolean prepare(RouteMemory.Request request) {
+        if (pressed) {
+            return false;
+        }
+        RouteMemory.Place place = opened(request, THREADS);
+        if (place != ahead) {
+            pause();
+        }
+        ahead = place;
+        place.search.run(THREADS, Thread.MIN_PRIORITY, WORK, null);
+        return true;
+    }
+
+    public synchronized void pause() {
+        if (ahead != null && !pressed && ahead.search != null) {
+            ahead.search.pause();
+        }
+        ahead = pressed ? ahead : null;
+    }
+
+    public PlanSearch.Result press(RouteMemory.Request request, int threads, BooleanSupplier stopped, IntSupplier shown, Found onRoute)
+            throws InterruptedException {
+        RouteMemory.Place place;
+        synchronized (this) {
+            pause();
+            pressed = true;
+            place = opened(request, threads);
+            ahead = place;
+        }
+        RouteAheadSearch search = place.search;
+        try {
+            RouteMemory.Route known = memory.recall(request);
+            if (known != null && onRoute.lands(known.keys, known.yaws)) {
+                memory.remember(request, known.keys, known.yaws);
+                search.shorterThan(known.keys.length);
+            }
+            search.run(threads, Thread.NORM_PRIORITY, Long.MAX_VALUE, (keys, yaws) -> {
+                if (request.landing(keys, yaws, 0) == keys.length) {
+                    onRoute.lands(keys, yaws);
+                }
+            });
+            search.await(() -> {
+                int ticks = shown.getAsInt();
+                if (ticks > 0) {
+                    search.shorterThan(ticks);
+                }
+                return stopped.getAsBoolean();
+            }, POLL_MILLIS);
+        } finally {
+            search.pause();
+            synchronized (this) {
+                pressed = false;
+            }
+        }
+        return search.result();
+    }
+
+    public synchronized void close() {
+        memory.clear();
+        ahead = null;
+    }
+
+    private RouteMemory.Place opened(RouteMemory.Request request, int threads) {
+        RouteMemory.Place place = memory.place(request);
+        RouteMemory.Route known = memory.recall(request);
+        if (place.search != null && place.search.hides(known == null ? Integer.MAX_VALUE : known.keys.length)) {
+            RouteMemory.drop(place);
+        }
+        if (place.search == null) {
+            place.search = new RouteAheadSearch(memory, place, threads);
+            if (known != null) {
+                memory.remember(place.request, known.keys, known.yaws);
+                place.search.shorterThan(known.keys.length);
+            }
+        }
+        int kept = 0;
+        List<RouteMemory.Place> places = memory.places();
+        for (int i = places.size() - 1; i >= 0; i--) {
+            RouteMemory.Place other = places.get(i);
+            if (other.search != null && ++kept > MOST_SEARCHES) {
+                RouteMemory.drop(other);
+            }
+        }
+        return place;
+    }
+}
