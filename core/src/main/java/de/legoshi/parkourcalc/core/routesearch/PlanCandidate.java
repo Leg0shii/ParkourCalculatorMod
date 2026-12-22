@@ -67,6 +67,7 @@ final class PlanCandidate {
     private int repairs;
     private int starts;
     volatile boolean closed;
+    volatile boolean alongWalls;
     volatile boolean tight;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
