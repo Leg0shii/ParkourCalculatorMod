@@ -663,8 +663,8 @@ final class ExactRivalTree {
                 free = false;
                 continue;
             }
-            if (!f.end[t] && Math.abs(o[2 + a] - f.rows[r + ExactRivalField.KEEP] * (raw - s[a])) > NEAR) return false;
-            u[a] = raw - s[a] - v;
+            if (!f.end[t] && Math.abs(o[2 + a] - f.rows[r + ExactRivalField.KEEP] * way) > NEAR) return false;
+            u[a] = way - v;
             if (Math.abs(u[a]) > f.push[e] + NEAR) return false;
         }
         if (!free) return true;
