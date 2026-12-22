@@ -62,6 +62,9 @@ final class ExactRun {
         default void halt(BooleanSupplier over) {
         }
 
+        default void beside(BooleanSupplier walking) {
+        }
+
         default int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
             return UNKNOWN;
         }
@@ -101,14 +104,34 @@ final class ExactRun {
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     private static final boolean RACES = !"false".equals(System.getProperty("pkc.proof.race"));
+    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.proof.fresh", "0.7"));
     private Race race;
+
+    private static final class Lap {
+        final ProofTrail trail;
+        final List<List<ProofSearch.Entry>> open;
+
+        Lap(ProofTrail trail, List<List<ProofSearch.Entry>> layers) {
+            this.trail = trail;
+            open = new ArrayList<List<ProofSearch.Entry>>(layers);
+        }
+    }
 
     private static final class Race {
         volatile int verdict = Decide.UNKNOWN;
         volatile boolean off;
         volatile Throwable broken;
+        volatile Lap next;
+        int size;
+        int laps;
         double seconds;
         Thread thread;
+
+        void offer(ProofTrail trail, List<List<ProofSearch.Entry>> layers) {
+            if (trail.size() >= FRESH * size || !thread.isAlive()) return;
+            size = trail.size();
+            next = new Lap(trail, layers);
+        }
 
         boolean over() {
             return verdict != Decide.UNKNOWN;
@@ -136,14 +159,20 @@ final class ExactRun {
     private Race race(ProofSearch.Result r, long nanos) {
         if (!RACES || problem.modes != null || nanos <= 0) return null;
         final Race own = new Race();
-        final Decide walk = decide.aside(() -> own.off || stopped != null && stopped.getAsBoolean(), nanos);
+        final Decide walk = decide.aside(() -> own.off || own.next != null || stopped != null && stopped.getAsBoolean(), nanos);
         if (walk == null) return null;
-        final ProofTrail held = trail;
-        final List<List<ProofSearch.Entry>> open = new ArrayList<List<ProofSearch.Entry>>(r.layers);
+        own.size = trail.size();
+        own.next = new Lap(trail, r.layers);
         final long begin = System.nanoTime();
         own.thread = new Thread(() -> {
             try {
-                int answer = walk.decide(held, open, nanos);
+                int answer = Decide.UNKNOWN;
+                while (own.next != null && answer == Decide.UNKNOWN && !own.off) {
+                    Lap lap = own.next;
+                    own.next = null;
+                    own.laps++;
+                    answer = walk.decide(lap.trail, lap.open, nanos - (System.nanoTime() - begin));
+                }
                 own.seconds = (System.nanoTime() - begin) / 1e9;
                 if (!own.off) own.verdict = answer;
             } catch (Throwable e) {
@@ -154,6 +183,7 @@ final class ExactRun {
         own.thread.setPriority(Thread.currentThread().getPriority());
         own.thread.start();
         decide.halt(this::raced);
+        decide.beside(own.thread::isAlive);
         return own;
     }
 
@@ -173,11 +203,12 @@ final class ExactRun {
             report.found = race.verdict == Decide.FOUND;
             report.stopped = false;
             settle(report, race.verdict);
-            tell("DECIDED %s seconds %.2f", report.found ? "found by the race" : "refused by the race", race.seconds);
+            tell("DECIDED %s seconds %.2f", (report.found ? "found by the race in lap " : "refused by the race in lap ") + race.laps, race.seconds);
             return report;
         } finally {
             if (race != null) race.off = true;
             if (decide != null) decide.halt(null);
+            if (decide != null) decide.beside(null);
         }
     }
 
@@ -316,6 +347,7 @@ final class ExactRun {
                 watch.layer(t, alive);
             }
             tell("KEPT %s", trail.kept);
+            if (race != null) race.offer(trail, r.layers);
             boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
             if (late && same != pass) again = AGAIN;
@@ -371,6 +403,7 @@ final class ExactRun {
         if (verdict == Decide.UNKNOWN && decide.thinned()) {
             trail = new ProofTrail(r.layers, true);
             tell("THINNED %s", trail.kept);
+            if (race != null) race.offer(trail, r.layers);
         }
         settle(report, verdict);
         return verdict;
