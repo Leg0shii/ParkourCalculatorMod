@@ -7,6 +7,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -106,16 +107,51 @@ public class ExactLaneTest {
     @Test
     public void aLongRouteIsShortenedFromItsEnd() {
         int least = shortest().size();
-        ExactLane judge = lane(goal, walk(least, 0), new ExactLane.Config());
-        judge.run();
-        List<InputRow> slow = null;
-        for (int n = 1; slow == null; n++) {
-            List<InputRow> rows = walk(3, 0);
-            rows.addAll(walk(n, 2));
-            if (judge.arrives(rows)) slow = rows;
-        }
+        List<InputRow> slow = waitsOnTheWay(judge(least));
         String said = hunts(least, slow, false, 5_000_000_000L);
         assertTrue(said, said.contains(" in "));
+    }
+
+    @Test
+    public void theEndOfAnotherRouteOfTheSameLengthIsAskedToo() {
+        int least = shortest().size();
+        ExactLane judge = judge(least);
+        List<InputRow> other = waitsOnTheWay(judge);
+        AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(walk(least, other.size() - least));
+        for (boolean asks : new boolean[]{false, true}) {
+            ExactLane.Config config = new ExactLane.Config();
+            config.climbs = false;
+            config.tailNanos = 5_000_000_000L;
+            config.otherNanos = config.tailNanos;
+            config.tailFirst = 7;
+            config.longest = 7;
+            config.tailsOver = 4;
+            if (asks) config.others = () -> Collections.singletonList(other);
+            config.door = (keys, yaws) -> {
+                List<InputRow> rows = rows(keys, yaws);
+                if (!judge.arrives(rows) || rows.size() >= best.get().size()) return false;
+                best.set(rows);
+                return true;
+            };
+            ExactLane lane = new ExactLane(world, null, start, goal, best::get, config);
+            lane.run();
+            assertEquals(lane.note(), asks, best.get().size() < other.size());
+            assertEquals(lane.note(), asks, lane.note().contains("another"));
+        }
+    }
+
+    private ExactLane judge(int least) {
+        ExactLane judge = lane(goal, walk(least, 0), new ExactLane.Config());
+        judge.run();
+        return judge;
+    }
+
+    private List<InputRow> waitsOnTheWay(ExactLane judge) {
+        for (int n = 1; ; n++) {
+            List<InputRow> rows = walk(3, 0);
+            rows.addAll(walk(n, 2));
+            if (judge.arrives(rows)) return rows;
+        }
     }
 
     private String hunts(int least, List<InputRow> first, boolean climbs, long tailNanos) {
