@@ -20,7 +20,7 @@ final class RouteChainLane {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chain"));
     private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
-    private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 8);
+    private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 14);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
@@ -32,13 +32,16 @@ final class RouteChainLane {
     private static final double RUN = 0.36;
     private static final double CLEARLY_LONG = 45.0;
     private static final double AT_ONCE = 60.0;
+    private static final double LOOKS_FROM = 25.0;
+    private static final double SURELY_LONG = 80.0;
+    private static final int LOOKERS = 3;
 
     private final FastWorld base;
     private final FastWorld[] timeline;
     private final FastPlayer start;
     private final RouteGoal goal;
     private final WaveRoute build;
-    private final int threads;
+    private final int workers;
     private final IntSupplier known;
     private final Supplier<List<InputRow>> best;
     private final BooleanSupplier wanted;
@@ -54,7 +57,7 @@ final class RouteChainLane {
         this.start = start;
         this.goal = goal;
         this.build = build;
-        this.threads = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / 2));
+        this.workers = workers;
         this.known = known;
         this.best = best;
         this.wanted = wanted;
@@ -63,15 +66,9 @@ final class RouteChainLane {
 
     String run() {
         long t0 = System.nanoTime();
-        if (!clearlyLong() && !waited(t0, WAIT_NANOS)) {
-            return " chain[stopped]";
-        }
-        if (enough()) {
-            return " chain[not needed]";
-        }
         final RouteChain[] chain = new RouteChain[1];
         RouteChain.Config c = new RouteChain.Config();
-        c.threads = threads;
+        c.threads = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / LOOKERS));
         c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
         c.crowded = () -> RouteHeap.shareAfterCollection() > CROWDED;
         c.cancelled = () -> {
@@ -91,6 +88,15 @@ final class RouteChainLane {
             }
         };
         chain[0] = new RouteChain(base, timeline, start, goal, c);
+        double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
+        boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
+        if (!sure && !waited(t0, WAIT_NANOS)) {
+            return " chain[stopped]";
+        }
+        if (enough()) {
+            return " chain[not needed]";
+        }
+        c.threads = Math.max(1, Math.min(THREADS, sure ? workers : workers / 2));
         AtomicBoolean over = new AtomicBoolean();
         Thread lender = new Thread(() -> lend(chain[0], over), "pkc-route-chain-lend");
         lender.setDaemon(true);
@@ -151,9 +157,13 @@ final class RouteChainLane {
     }
 
     private boolean clearlyLong() {
+        return straight() >= AT_ONCE;
+    }
+
+    private double straight() {
         AABB region = goal.region();
         double x = Math.max(0.0, Math.max(region.min.x - start.posX, start.posX - region.max.x));
         double z = Math.max(0.0, Math.max(region.min.z - start.posZ, start.posZ - region.max.z));
-        return Math.hypot(x, z) / RUN >= AT_ONCE;
+        return Math.hypot(x, z) / RUN;
     }
 }

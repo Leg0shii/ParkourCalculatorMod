@@ -93,10 +93,11 @@ final class RouteChainFirst {
     private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
     private static final int LEAST_THREADS = 3;
     private static final int MOST_HEADS = 12;
+    private static final double PER_THREAD = 0.75;
     private static final double APART = 15.0;
     private static final double FROM = 60.0;
     private static final double SHARE_NANOS = 2.0e9;
-    private static final double WAITS = 1.0e3;
+    private static final double WAITS = 4.0;
     private static final long REST_MILLIS = 5L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final double SWAY = 0.7;
@@ -134,7 +135,7 @@ final class RouteChainFirst {
             return ON && left < Double.POSITIVE_INFINITY ? config.heads : 0;
         }
         boolean few = !ON || left == Double.POSITIVE_INFINITY || left < FROM || config.threads < LEAST_THREADS;
-        return few ? 0 : Math.min(HEADS > 0 ? HEADS : MOST_HEADS, (int) (left / APART) - 1);
+        return few ? 0 : Math.min(HEADS > 0 ? HEADS : Math.min(MOST_HEADS, (int) (config.threads * PER_THREAD)), (int) (left / APART) - 1);
     }
 
     RouteChainFirst(RouteChain main, RouteChainMap map, FastPlayer origin, RouteGoal goal, RouteChain.Config config, int ahead) {
@@ -183,12 +184,21 @@ final class RouteChainFirst {
         for (RouteChainMap.Node node : way) {
             double off = Math.abs(1.0 - node.left / all - share) / step;
             double size = Math.min(node.cells == null ? 0 : node.cells.count(), WIDE) * (1.0 - off);
-            if (off < SWAY && node.stands() && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
+            if (off < SWAY && node.stands() && !swims(node) && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
                 best = node;
                 most = size;
             }
         }
         return best;
+    }
+
+    private static boolean swims(RouteChainMap.Node node) {
+        for (RouteChainMap.Hop hop : node.hops.values()) {
+            if (hop.swims) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static FastPlayer standing(FastWorld world, FastPlayer origin, RouteChainMap.Node node, RouteChainMap map, double speed) {

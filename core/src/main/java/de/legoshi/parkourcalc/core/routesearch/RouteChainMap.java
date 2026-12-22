@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -135,6 +136,7 @@ final class RouteChainMap {
     private long work;
     private int parts;
     private PlanMap wet;
+    String times = "";
     private double shallow;
     private final FastWorld world;
     private final Map<List<Integer>, PlanForward.Fallen> around = new ConcurrentHashMap<List<Integer>, PlanForward.Fallen>();
@@ -143,11 +145,13 @@ final class RouteChainMap {
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
         this.world = world;
         this.goal = places.get(places.size() - 1);
+        long t0 = System.nanoTime();
         this.crew = new ForkJoinPool(Math.max(1, threads));
         this.map = crew.submit(() -> new PlanMap(world, origin, around(origin, places), false)).join();
         this.fallen = new PlanForward.Fallen(map, LONGEST);
         this.wet = SWIMS ? swimming() : null;
         this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
+        long t1 = System.nanoTime();
         this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
         for (List<List<Node>> tiled : crew.submit(() -> PlanLift.each(map.surfaces.length).mapToObj(this::tile).collect(Collectors.toList())).join()) {
             stands.add(new ArrayList<Node>());
@@ -160,12 +164,16 @@ final class RouteChainMap {
                 }
             }
         }
+        long t2 = System.nanoTime();
+        int rounds = 0;
         List<Node> ends = ends(goal);
         List<Node> open = Collections.singletonList(start);
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
             grow(open, stopped);
             open = nearest(ends);
+            rounds++;
         }
+        times = String.format(Locale.ROOT, "%.2f blocks, %.2f places, %.2f hops in %d rounds", (t1 - t0) / 1.0e9, (t2 - t1) / 1.0e9, (System.nanoTime() - t2) / 1.0e9, rounds);
         crew.shutdown();
         kicked.clear();
         wet = null;
@@ -207,13 +215,29 @@ final class RouteChainMap {
         for (Node node : aims) {
             least = Math.min(least, there[node.id]);
         }
-        List<Node> out = new ArrayList<Node>();
+        Set<Node> out = new LinkedHashSet<Node>();
         for (Node node : nodes) {
             if (node != start && there[node.id] + node.left <= least + spare) {
                 out.add(node);
             }
         }
-        return out;
+        Node at = start;
+        while (at != null && at.left > 0.0) {
+            Node next = null;
+            double best = Double.POSITIVE_INFINITY;
+            for (Hop hop : at.hops.values()) {
+                double left = cost(hop) + hop.to.left;
+                if (hop.to.left < at.left && left < best) {
+                    best = left;
+                    next = hop.to;
+                }
+            }
+            if (next != null) {
+                out.add(next);
+            }
+            at = next;
+        }
+        return new ArrayList<Node>(out);
     }
 
     private PlanMap swimming() {
