@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.function.Consumer;
 
 final class ExactRace implements ExactRun.Decide {
 
@@ -19,6 +20,8 @@ final class ExactRace implements ExactRun.Decide {
     List<ExactLand.Move> found;
     String note = "";
     long notLanded;
+    Consumer<List<ExactLand.Move>> each;
+    private static final long WALK = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.race.walk", "3")));
     private volatile boolean over;
     private boolean thinned;
     private int answer = UNKNOWN;
@@ -53,6 +56,33 @@ final class ExactRace implements ExactRun.Decide {
             answer = end;
             if (end == FOUND) found = one.found;
             note = String.format(Locale.ROOT, " walk %d %s %.1f s", seed, end == FOUND ? "lands" : "refuses", (System.nanoTime() - begin) / 1e9);
+        }
+    }
+
+    private void many(int seed, ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) {
+        long end = System.nanoTime() + nanos;
+        for (int s = seed + 1; System.nanoTime() < end; s += racers) {
+            final Random dice = new Random(s);
+            final double margin = ROOM[s % ROOM.length];
+            ExactLandDecide one = new ExactLandDecide(problem, () -> false, WALK);
+            one.before = learn -> {
+                learn.dice = dice;
+                learn.margin = margin;
+            };
+            int verdict;
+            try {
+                verdict = one.decide(trail, open, end - System.nanoTime());
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            synchronized (this) {
+                notLanded += one.failed;
+                if (verdict == REFUSED && margin == 0.0) return;
+                if (verdict != FOUND) continue;
+                answer = FOUND;
+                found = one.found;
+                each.accept(one.found);
+            }
         }
     }
 
@@ -103,11 +133,14 @@ final class ExactRace implements ExactRun.Decide {
         List<Thread> threads = new ArrayList<Thread>();
         for (int i = 0; i < racers; i++) {
             final int seed = i;
-            Thread thread = new Thread(() -> race(seed, trail, open, nanos));
+            Thread thread = new Thread(() -> {
+                if (each == null) race(seed, trail, open, nanos);
+                else many(seed, trail, open, nanos);
+            });
             thread.start();
             threads.add(thread);
         }
-        if (TREE && plain()) {
+        if (TREE && each == null && plain()) {
             Thread thread = new Thread(() -> tree(trail, open, nanos));
             thread.start();
             threads.add(thread);

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 public final class ExactPieces {
 
@@ -33,6 +34,7 @@ public final class ExactPieces {
 
     private final RouteBenchSuite.Problem problem;
     private final int threads = Integer.getInteger("pkc.proof.threads", 2);
+    Consumer<List<ExactLand.Move>> each;
     double searchSeconds = Double.parseDouble(System.getProperty("pkc.pieces.search", "40"));
     double learnSeconds = Double.parseDouble(System.getProperty("pkc.pieces.learn", "30"));
 
@@ -99,6 +101,7 @@ public final class ExactPieces {
         ExactCase c = new ExactCase(later, world(at), from, goal, horizon, true);
         ExactRun run = new ExactRun(c);
         ExactRace race = new ExactRace(c, threads, (long) (learnSeconds * 1e9), guide);
+        race.each = each;
         int[] first = {-1};
         run.threads = threads;
         run.decide = race;
