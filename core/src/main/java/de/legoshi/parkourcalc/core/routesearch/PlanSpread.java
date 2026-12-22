@@ -1,0 +1,67 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+final class PlanSpread {
+
+    private static final double AGAIN = 2.0;
+
+    private PlanSpread() {
+    }
+
+    static double[] turns(final List<PlanDraft> drafts) {
+        List<Integer> roomy = new ArrayList<Integer>();
+        for (int i = 0; i < drafts.size(); i++) {
+            roomy.add(i);
+        }
+        roomy.sort(Comparator.comparingInt(i -> -drafts.get(i).room));
+        final Map<List<Object>, Integer> sameTick = new HashMap<List<Object>, Integer>();
+        final int[] seen = new int[drafts.size()];
+        for (int i : roomy) {
+            PlanDraft draft = drafts.get(i);
+            seen[i] = sameTick.merge(Arrays.<Object>asList(order(draft), draft.ticks, landed(draft)), 1, Integer::sum);
+        }
+        roomy.sort(Comparator.comparingInt(i -> seen[i]));
+        Map<List<Integer>, Integer> sameOrder = new HashMap<List<Integer>, Integer>();
+        double[] out = new double[drafts.size()];
+        for (int i : roomy) {
+            out[i] = Math.log(sameOrder.merge(order(drafts.get(i)), 1, Integer::sum)) / Math.log(2.0) + AGAIN * repeats(drafts.get(i));
+        }
+        return out;
+    }
+
+    static int repeats(List<PlanTree.Landing> path) {
+        int out = 0;
+        Set<Integer> known = new HashSet<Integer>();
+        for (PlanTree.Landing landing : path) {
+            out += landing.surface >= 0 && !known.add(landing.surface) ? 1 : 0;
+        }
+        return out;
+    }
+
+    private static int repeats(PlanDraft draft) {
+        PlanReach.Climb held = draft.climbs[0];
+        return repeats(draft.path) + (held != null && draft.grab != null && held.ladder == draft.grab.ladder ? 1 : 0);
+    }
+
+    private static int landed(PlanDraft draft) {
+        int n = draft.path.size();
+        return n < 2 ? 0 : draft.path.get(n - 2).tick;
+    }
+
+    static List<Integer> order(PlanDraft draft) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (PlanTree.Landing landing : draft.path) {
+            out.add(landing.surface);
+        }
+        out.add(draft.grab == null ? PlanMap.NONE : draft.grab.ladder);
+        return out;
+    }
+}

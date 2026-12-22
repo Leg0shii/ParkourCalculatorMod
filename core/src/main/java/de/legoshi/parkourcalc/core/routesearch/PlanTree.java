@@ -38,6 +38,7 @@ final class PlanTree implements PlanReach.Landings {
     final List<PlanDraft> plans = new ArrayList<PlanDraft>();
     final List<PlanDraft> grabs = new ArrayList<PlanDraft>();
     boolean cut;
+    int mostRepeats = Integer.MAX_VALUE;
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final PlanCells[][] direct;
@@ -94,6 +95,12 @@ final class PlanTree implements PlanReach.Landings {
         for (Landing landing : landings) {
             int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
             path.add(landing);
+            if (mostRepeats < path.size() && PlanSpread.repeats(path) > mostRepeats) {
+                cut = true;
+                refused++;
+                path.remove(path.size() - 1);
+                continue;
+            }
             if (deadEnds.covers(path, before, landing.tick)) {
                 refused++;
                 path.remove(path.size() - 1);

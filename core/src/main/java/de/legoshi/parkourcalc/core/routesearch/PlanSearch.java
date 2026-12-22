@@ -36,6 +36,11 @@ public final class PlanSearch {
         public int maxTicks = 72;
         int leastTicks = 1;
         boolean eager;
+        double room;
+        double dive;
+        double spread;
+        int mostRepeats = Integer.MAX_VALUE;
+        double eagerMiss = 0.01;
         End end;
         public int extraTicks = 24;
         public int mostPlans = 3000;
@@ -148,7 +153,6 @@ public final class PlanSearch {
     }
 
     private static final int BEHIND_RANK = 8;
-    private static final double EAGER = 0.01;
     private static final int CLIMB_RANK = 4;
     private static final int MOST_KICKS = 3;
     private static final int KICK_SPAN = 3;
@@ -165,6 +169,7 @@ public final class PlanSearch {
         final Level level;
         final int round;
         long order;
+        double dive;
 
         Task(Stage stage, Level level, int round) {
             this.stage = stage;
@@ -181,7 +186,7 @@ public final class PlanSearch {
     private final RouteGoal goal;
     private final Config config;
     private final PriorityQueue<Task> queue = new PriorityQueue<Task>(64, Comparator.<Task>comparingInt(t -> t.round)
-            .thenComparingInt(t -> t.level.rank).thenComparingLong(t -> t.order));
+            .thenComparingDouble(t -> t.level.rank - t.dive).thenComparingLong(t -> t.order));
     private final List<Level> levels = new ArrayList<Level>();
     private final AtomicLong work = new AtomicLong();
     private final AtomicLong sims = new AtomicLong();
@@ -287,8 +292,13 @@ public final class PlanSearch {
         high.posY = Math.max(high.posY, finite(r.max.y, high.posY));
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
+        int least = Math.max(config.leastTicks, firstPossibleTick);
+        if (config.room > 0.0) {
+            limit = Math.min(limit, (int) Math.round(config.room * firstPossibleTick) + 1);
+            least = Math.max(firstPossibleTick, limit - 1);
+        }
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
-        for (int target = Math.max(config.leastTicks, firstPossibleTick); target < limit && target <= Math.max(config.leastTicks, firstPossibleTick) + config.extraTicks; target++) {
+        for (int target = least; target < limit && target <= least + config.extraTicks; target++) {
             Level level = new Level(first, target, 0);
             levels.add(level);
             add(listing(level, 0));
@@ -333,6 +343,7 @@ public final class PlanSearch {
 
     private synchronized void add(Task task) {
         task.order = orders++;
+        task.dive += config.dive * task.level.root.offset;
         queue.add(task);
         notifyAll();
     }
@@ -420,8 +431,9 @@ public final class PlanSearch {
                     List<PlanDraft> fresh = tree.plans.subList(Math.min(level.listed, tree.plans.size()), tree.plans.size());
                     level.listed = tree.plans.size();
                     level.left = fresh.size();
-                    for (PlanDraft draft : fresh) {
-                        add(screening(level, round, draft));
+                    double[] turns = config.spread > 0.0 ? PlanSpread.turns(fresh) : null;
+                    for (int i = 0; i < fresh.size(); i++) {
+                        add(later(screening(level, round, fresh.get(i)), turns, i));
                     }
                     if (fresh.isEmpty()) {
                         attempts(level, round);
@@ -455,6 +467,7 @@ public final class PlanSearch {
         int ticks = level.target - root.offset;
         PlanTree tree = new PlanTree(root.map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::kickedBefore, config.mostPlans << round,
                 config.listWork << 2 * round, () -> level.target >= limit || stopped());
+        tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
         tree.grow();
         work.addAndGet(tree.work());
         return tree;
@@ -478,9 +491,15 @@ public final class PlanSearch {
             at.left++;
             order.add(at);
         }
+        double[] turns = config.spread > 0.0 ? PlanSpread.turns(tree.grabs) : null;
         for (int i = 0; i < order.size(); i++) {
-            add(screening(order.get(i), round, tree.grabs.get(i)));
+            add(later(screening(order.get(i), round, tree.grabs.get(i)), turns, i));
         }
+    }
+
+    private Task later(Task task, double[] turns, int at) {
+        task.dive = turns == null ? 0.0 : -config.spread * turns[at];
+        return task;
     }
 
     private Task screening(final Level level, int round, final PlanDraft draft) {
@@ -495,7 +514,7 @@ public final class PlanSearch {
                 if (tick > 0) {
                     level.root.deadEnds.add(draft.path, tick);
                 }
-                if (config.eager && passes && candidate.miss < EAGER) {
+                if (config.eager && passes && candidate.miss < config.eagerMiss) {
                     tackle(solver, replay, level, candidate);
                 }
                 synchronized (level) {
