@@ -179,6 +179,8 @@ final class ProofMap {
     private BooleanSupplier stop;
     private final FastPlayer begin;
     private double rise;
+    private Head[] webs = new Head[0];
+    private int[][] webWays = new int[0][];
     private ExactPads grid;
     private long[][] flights;
     private final Map<List<Object>, long[]> bumped = new HashMap<List<Object>, long[]>();
@@ -237,7 +239,7 @@ final class ProofMap {
             pool.pool = true;
             pads.add(pool);
         }
-        if (ExactWater.ON && ExactWaterBodies.ON) bodies = new ExactWaterBodies(worlds, pads);
+        if (ExactWater.ON && ExactWaterBodies.ON && worlds.get(0).rules() == MovementRules.V1_8_9) bodies = new ExactWaterBodies(worlds, pads);
         highest = Math.max(top + Math.max(2.0, effects.apex + 0.5), start.posY + fallen(start.motionY));
         this.goal = goal;
         double fast = Math.max(effects.topSpeed, Math.hypot(start.motionX, start.motionZ));
@@ -262,7 +264,7 @@ final class ProofMap {
             wade = n == 1 ? wade + AIR_PUSH : wade;
         }
         entry = start.motionY;
-        soar = ExactWater.soar(LONGEST, slippery() ? 4.0 : Math.max(start.motionY, (effects.leap - 0.08D) * 0.9801D));
+        soar = ExactWater.soar(LONGEST, slippery() ? 4.0 : Math.max(start.motionY, (effects.leap - 0.08D) * 0.9801D), effects.game.speedCut);
         reach(false, airLeads, airPushes);
         reach(true, groundLeads, groundPushes);
         List<Pad> goals = new ArrayList<Pad>();
@@ -554,7 +556,8 @@ final class ProofMap {
             p.trips = false;
             if (p.touch()) continue;
             if (p.near.length > 0) p.foot = p.low - STEP - EDGE;
-            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= past) p.foot = begin.posY;
+            else if (beside(around, p)) p.foot = p.low - STEP - EDGE;
+            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= walked[1]) p.foot = begin.posY;
         }
         around.bound();
         boolean more = true;
@@ -580,6 +583,13 @@ final class ProofMap {
                 break;
             }
         }
+    }
+
+    private boolean beside(ExactPads around, Pad p) {
+        for (Pad q : around.around(p, past + walked[1], p.low - STEP - EDGE, p.low)) {
+            if (!q.touch() && q.low < p.low - EDGE && q.low >= p.low - STEP - EDGE && gap(p, q.x0, q.x1, q.z0, q.z1) <= past + walked[1]) return true;
+        }
+        return false;
     }
 
     private static boolean above(Pad q, double low, double high) {
@@ -610,7 +620,7 @@ final class ProofMap {
     private void lift() {
         for (Pad p : pads) p.bumps = null;
         for (Pad p : pads) {
-            if (p.pool) p.sink = ExactWater.sink(LONGEST, Math.min(entry, 0.0D) + fallen(p));
+            if (p.pool) p.sink = ExactWater.sink(LONGEST, Math.min(entry, 0.0D) + fallen(p), effects.game.speedCut);
             if (p.touch() || p.near.length == 0) continue;
             double most = p.low;
             for (double floor : p.near) {
@@ -1018,13 +1028,14 @@ final class ProofMap {
         double x1 = start.set.support(1, 0, 0);
         double z0 = -start.set.support(0, -1, 0);
         double z1 = start.set.support(0, 1, 0);
+        slowed(horizon, x0, x1, z0, z1);
         Window window = new Window(start.y, start.y, start.vy, start.vy, start.ground);
         window.open(this, 0);
         int[] first = new int[pads.size()];
         int[] apart = new int[first.length];
         for (int i = 0; i < first.length; i++) {
             Pad p = pads.get(i);
-            boolean idle = media.isEmpty() && p.toGoal > horizon;
+            boolean idle = p.toGoal > horizon;
             first[i] = idle ? NEVER : arrive(start.set, window, p, horizon);
             apart[i] = idle ? NEVER : distance(gap(p, x0, x1, z0, z1));
             if (first[i] < NEVER) first[i] = Math.max(first[i], apart[i]);
@@ -1041,9 +1052,9 @@ final class ProofMap {
             }
         });
         for (int i = 0; i < least.length; i++) pads.get(i).fromStart = least[i];
+        soaked();
         List<Pad> kept = new ArrayList<Pad>();
         for (Pad p : pads) if (p.fromStart + p.toGoal <= horizon) kept.add(p);
-        soak(kept, horizon, x0, x1, z0, z1);
         kept.sort((a, b) -> Integer.compare(a.toGoal, b.toGoal));
         useful = kept.toArray(new Pad[0]);
         windows.clear();
@@ -1059,10 +1070,10 @@ final class ProofMap {
         }
     }
 
-    private void soak(List<Pad> kept, int horizon, double x0, double x1, double z0, double z1) {
-        rise = fastestRise();
-        List<int[]> ways = new ArrayList<int[]>();
+    private void slowed(int horizon, double x0, double x1, double z0, double z1) {
+        rise = Math.max(fastestRise(), entry);
         List<Head> wet = new ArrayList<Head>();
+        List<int[]> ways = new ArrayList<int[]>();
         for (Head m : media) {
             int there = distance(gap(m, x0, x1, z0, z1) - overrun);
             int back = Math.max(distance(gap(m, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun), Math.max(rising(goal.y - goal.tolerance - m.y - 1.0), sinking(m.y - BODY - goal.y - goal.tolerance)));
@@ -1070,21 +1081,44 @@ final class ProofMap {
             wet.add(m);
             ways.add(new int[] {there, back});
         }
-        if (wet.isEmpty()) return;
-        Set<Pad> had = new HashSet<Pad>(kept);
+        webs = wet.toArray(new Head[0]);
+        webWays = ways.toArray(new int[0][]);
         for (Pad p : pads) {
-            if (had.contains(p)) continue;
-            int in = NEVER;
-            int out = NEVER;
-            for (int i = 0; i < wet.size(); i++) {
-                Head m = wet.get(i);
-                int way = distance(gap(p, m.x0, m.x1, m.z0, m.z1) - overrun);
-                in = Math.min(in, ways.get(i)[0] + Math.max(way, Math.max(rising(p.low - m.y - 1.0), sinking(m.y - BODY - p.high))));
+            for (int i = 0; i < webs.length; i++) {
+                Head m = webs[i];
                 double down = p.low - m.y - 1.0;
-                out = Math.min(out, ways.get(i)[1] + Math.max(way, down > 0.0 ? falls(p.ladder ? SLIP : DROP, down, 0.0) : rising(m.y - BODY - p.high)));
+                int way = distance(gap(p, m.x0, m.x1, m.z0, m.z1) - overrun);
+                p.toGoal = Math.min(p.toGoal, webWays[i][1] + Math.max(way, down > 0.0 ? falls(p.ladder ? SLIP : DROP, down, 0.0) : rising(m.y - BODY - p.high)));
             }
-            if (in + p.toGoal <= horizon || p.fromStart + out <= horizon || in + out <= horizon) kept.add(p);
         }
+    }
+
+    private void soaked() {
+        for (Pad p : pads) {
+            for (int i = 0; i < webs.length; i++) {
+                Head m = webs[i];
+                int way = distance(gap(p, m.x0, m.x1, m.z0, m.z1) - overrun);
+                p.fromStart = Math.min(p.fromStart, webWays[i][0] + Math.max(way, Math.max(rising(p.low - m.y - 1.0), sinking(m.y - BODY - p.high))));
+            }
+        }
+    }
+
+    boolean webbed() {
+        return webs.length > 0;
+    }
+
+    private boolean webbed(Window window, double low, double high, double vy, int ticks, double x0, double x1, double z0, double z1) {
+        for (int i = 0; i < webs.length; i++) {
+            Head m = webs[i];
+            int left = ticks - webWays[i][1];
+            if (left < 0 || distance(gap(m, x0, x1, z0, z1) - overrun) > left) continue;
+            double up = m.y - BODY - high;
+            if (up > 0.0 && up > Math.max(rise, vy) * left + EDGE) continue;
+            int n = Math.min(LONGEST, left);
+            if (low + Math.min(0.0, Math.min(window.under[n], DROP[n])) > m.y + 1.0 + EDGE) continue;
+            return true;
+        }
+        return false;
     }
 
     private static int sinking(double down) {
@@ -1226,6 +1260,7 @@ final class ProofMap {
         double right = Math.max(0.0, set.supportSpeed(1, 0));
         double back = Math.max(0.0, set.supportSpeed(0, -1));
         double forth = Math.max(0.0, set.supportSpeed(0, 1));
+        if (webs.length > 0 && webbed(window(low, high, slow, vy, ground), low, high, vy, ticks, x0, x1, z0, z1)) return true;
         if (bodies != null && !wet && pools > 0) {
             for (int i = 0; ground && i < useful.length && useful[i].toGoal <= ticks; i++) {
                 if (!useful[i].pool && inside(useful[i], low, high, true, x0, x1, z0, z1)) return true;
@@ -1236,8 +1271,13 @@ final class ProofMap {
         Window window = window(low, high, slow, vy, ground);
         double[] leads = ground ? groundLeads : airLeads;
         double[] pushes = ground ? groundPushes : airPushes;
-        Entry entry = bodies != null && !wet && pools > 0 && ticks < LONGEST - 2 && bodies.dry(x0, x1, z0, z1, low, high)
-                ? new Entry(window, new double[] {x1, -x0, z1, -z0}, new double[] {right, left, forth, back}, ticks) : null;
+        Entry entry = null;
+        if (bodies != null && !wet && pools > 0 && ticks < LONGEST - 2) {
+            double[] place = {x1, -x0, z1, -z0};
+            double[] speed = {right, left, forth, back};
+            if (bodies.soaked(useful, place, speed, low, high, slow, vy, ground, ticks)) return true;
+            entry = new Entry(window, place, speed, ticks);
+        }
         for (int i = 0; i < useful.length; i++) {
             Pad p = useful[i];
             if (p.toGoal > ticks) break;
