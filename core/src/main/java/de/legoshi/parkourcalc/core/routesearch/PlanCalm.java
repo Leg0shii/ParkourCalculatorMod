@@ -75,7 +75,7 @@ public final class PlanCalm {
     private static final int MENDS = 6;
     private static final int LAND_TURNS = 6;
     static final double WARM = 12.0;
-    static final double FLICK = 62.0;
+    static final double FLICK = 60.0;
     private static final int COLD = 1;
     private static final int SWEEPS = 8;
     private static final double HARD_PRICE = 1.0e7;
