@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.routesearch.PlanWhole;
 import de.legoshi.parkourcalc.core.routesearch.PlanWholeProbe;
+import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.List;
@@ -33,20 +34,31 @@ final class WholeBench {
     }
 
     static RouteBenchSuite.Result search(RouteBenchSuite.Problem p, long budget) {
-        long until = System.nanoTime() + budget;
+        RouteBenchSuite.Result out = new RouteBenchSuite.Result();
         long began = System.nanoTime();
+        long until = began + budget;
         PlanWhole.Config config = new PlanWhole.Config();
         config.cancelled = () -> System.nanoTime() > until;
         config.leastTicks = Integer.getInteger("pkc.whole.least", 1);
         config.maxTicks = Integer.getInteger("pkc.whole.most", 72);
         config.lands = !Boolean.getBoolean("pkc.whole.count");
         config.mostTouches = Integer.getInteger("pkc.whole.touches", 3);
-        PlanWhole.Result found = new PlanWhole(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start(p), p.goal, config).run();
+        FastWorld world = p.timeline != null ? p.timeline[0] : p.world;
+        PlanWhole.Result found = new PlanWhole(world, p.timeline, start(p), p.goal, config).run();
         for (String note : found.notes) {
             System.out.println(note);
         }
-        System.out.println("WHOLE " + p.label + " " + found.ticks + " ticks after " + (System.nanoTime() - began) / 1000000L + " ms");
-        return new RouteBenchSuite.Result();
+        out.total = (System.nanoTime() - began) / 1.0e9;
+        if (found.ticks > 0) {
+            out.rows = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(found.keys, found.yaws);
+            out.found = out.rows != null;
+            out.ticks = found.ticks;
+            out.first = out.total;
+            out.best = out.total;
+            out.valid = out.found && p.replays(out.rows);
+        }
+        System.out.println("WHOLE " + p.label + " " + found.ticks + " ticks after " + (System.nanoTime() - began) / 1000000L + " ms, replayed " + out.valid);
+        return out;
     }
 
     static FastPlayer start(RouteBenchSuite.Problem p) {
