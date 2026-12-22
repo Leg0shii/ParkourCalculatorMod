@@ -71,6 +71,7 @@ final class WindowRows {
     boolean stepsFromEdge;
     boolean anyMotion;
     boolean wallsAfterClimb;
+    boolean asideLater;
     int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
     int offset;
@@ -989,7 +990,7 @@ final class WindowRows {
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
                 }
-            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && rollout.climbsTo[0] < 0 && tooEarly(t - 1, i, most == north) > Math.min(-west, -east) && (!ASIDE || leavesRoom(i, west > east))) {
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && (rollout.climbsTo[0] < 0 || asideLater && stoodBefore(t)) && tooEarly(t - 1, i, most == north) > Math.min(-west, -east) && (!ASIDE || leavesRoom(i, west > east))) {
                 if (west > east) {
                     box[1] = Math.min(box[1], obstacles[i * 4]);
                 } else {
@@ -1031,6 +1032,15 @@ final class WindowRows {
         if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
             add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
+    }
+
+    private boolean stoodBefore(int t) {
+        for (int k = 1; k < t; k++) {
+            if (rollout.standsOn[k] >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean leavesRoom(int i, boolean west) {
