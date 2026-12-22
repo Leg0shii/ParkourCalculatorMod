@@ -150,23 +150,23 @@ final class PlanWholeTrunks {
             at = landing.surface;
         }
         List<Object> out = PlanDeadEnds.whole(kept);
-        for (int i = 0, n = 6; i < kept.size() && kept.get(i).surface >= 0; i++, n += 9) {
+        for (int i = 0, n = PlanDeadEnds.SURFACE; i < kept.size() && kept.get(i).surface >= 0; i++, n += PlanDeadEnds.FIELDS) {
             out.set(n, like[kept.get(i).surface]);
         }
         return faces == null ? out : wet(kept, out);
     }
 
     private List<Object> wet(List<PlanTree.Landing> kept, List<Object> out) {
-        int n = 9 * kept.size();
+        int n = PlanDeadEnds.FIELDS * kept.size();
         for (int i = 0; i < kept.size(); i++) {
             PlanReach.Leg leg = kept.get(i).leg;
             if (leg.grab != null) {
-                out.set(9 * i + 3, faces[leg.grab.ladder]);
+                out.set(PlanDeadEnds.FIELDS * i + PlanDeadEnds.LADDER, faces[leg.grab.ladder]);
             }
             for (PlanReach.Climb climb : new PlanReach.Climb[]{leg.climb, leg.grab}) {
                 if (climb != null) {
                     out.set(n, faces[climb.ladder]);
-                    n += 9;
+                    n += PlanDeadEnds.CLIMB_FIELDS;
                 }
             }
         }
@@ -218,7 +218,7 @@ final class PlanWholeTrunks {
             return false;
         }
         List<Object> trunk = plain(path.subList(0, path.size() - 1));
-        trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, faces == null ? leg.grab.ladder : faces[leg.grab.ladder], leg.grab.enter));
+        trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, faces == null ? leg.grab.ladder : faces[leg.grab.ladder], leg.grab.enter, leg.brushed, leg.floor));
         return refuses(trunk, path.subList(0, path.size() - 1), path, leg.grab.enter, way);
     }
 
