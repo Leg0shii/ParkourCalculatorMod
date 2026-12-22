@@ -1,7 +1,14 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 final class ExactRail implements ExactLookAhead {
@@ -69,6 +76,34 @@ final class ExactRail implements ExactLookAhead {
             if (!ProofReach.possible(node.set, lines, dirX[i], dirZ[i], least[i])) return true;
         }
         return false;
+    }
+
+    void lead(ExactLearn walk, BooleanSupplier stop) {
+        Deque<ExactLearn.Spot> open = new ArrayDeque<ExactLearn.Spot>();
+        Set<ExactLearn.Spot> seen = Collections.newSetFromMap(new IdentityHashMap<ExactLearn.Spot, Boolean>());
+        open.add(walk.start);
+        while (!open.isEmpty() && !stop.getAsBoolean()) {
+            ExactLearn.Spot spot = open.poll();
+            if (spot.edges == null) walk.expand(spot);
+            Map<ExactLearn.Edge, Double> away = new IdentityHashMap<ExactLearn.Edge, Double>();
+            for (ExactLearn.Edge edge : spot.edges) {
+                away.put(edge, edge.to == null ? -1.0 : away(edge));
+                if (edge.to != null && seen.add(edge.to)) open.add(edge.to);
+            }
+            Arrays.sort(spot.edges, Comparator.comparingDouble(away::get));
+        }
+    }
+
+    private double away(ExactLearn.Edge edge) {
+        int t = edge.to.tick;
+        double least = Double.MAX_VALUE;
+        for (int i = t >= to - less ? t + less : t; i <= (t <= from ? t : t + less); i++) {
+            FastPlayer p = path.get(i - 1);
+            FastPlayer q = path.get(i);
+            least = Math.min(least, Math.abs(q.posY - edge.to.y) + 3.0 * Math.abs(q.motionY - edge.to.vy) + (q.onGround == edge.to.ground ? 0.0 : 0.5)
+                    + 2.0 * Math.max(0.0, edge.all.off(p.posX, p.posZ, q.posX, q.posZ)));
+        }
+        return least;
     }
 
     private static boolean off(ProofNode node, FastPlayer q) {

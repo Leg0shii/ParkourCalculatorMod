@@ -178,6 +178,7 @@ public class ExactLaneTest {
         config.tailFirst = 3;
         config.longest = 3;
         config.tailsOver = 4;
+        config.threads = 2;
         config.freeWide = new int[] {5};
         config.door = (keys, yaws) -> {
             List<InputRow> rows = rows(keys, yaws);

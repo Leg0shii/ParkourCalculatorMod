@@ -59,6 +59,7 @@ public final class ExactFree {
                 ExactDuel decide = new ExactDuel(c, stop, (long) (each * 1e9), System.getProperty("pkc.proof.decide", ExactDuel.WALK));
                 if (loud && decide.walk != null) decide.walk.say = System.out::println;
                 run.decide = decide;
+                if (decide.walk != null) decide.walk.before = walk -> rail.lead(walk, stop);
                 ExactReport r = run.run((long) (each * 1e9));
                 found = !decide.found().isEmpty();
                 said = String.format(Locale.ROOT, "%s setup %.2f passes %d nodes %d unsupported %s", found ? "FOUND" : r.refused >= c.horizon ? "no" : stop.getAsBoolean() ? "cut" : "open", setup, r.passes, r.nodes, r.unsupported);
