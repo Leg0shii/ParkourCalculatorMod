@@ -59,9 +59,11 @@ public final class PlanSearch {
         public boolean proves;
         public boolean ownOrders = true;
         public boolean byOrder = !"false".equals(System.getProperty("pkc.route.byOrder"));
-        public int mostOrders = Integer.getInteger("pkc.route.mostOrders", 64);
+        public int mostOrders = Integer.getInteger("pkc.route.mostOrders", 16);
         public long orderWork = Long.getLong("pkc.route.orderWork", 400_000L);
         public int quickList = Integer.getInteger("pkc.route.quickList", 4);
+        public long orderFrom = Long.getLong("pkc.route.orderFrom", 20_000L);
+        public boolean splits = !"false".equals(System.getProperty("pkc.route.splits"));
         public PlanTally tally;
         public final List<Given> given = new ArrayList<Given>();
         public BooleanSupplier cancelled = () -> false;
@@ -104,7 +106,7 @@ public final class PlanSearch {
         final float[] yaws;
         final PlanMap map;
         PlanDeadEnds deadEnds = new PlanDeadEnds();
-        final Map<Integer, PlanAlive> alive = new HashMap<Integer, PlanAlive>();
+        final Map<Object, PlanAlive> alive = new HashMap<Object, PlanAlive>();
         final Map<List<Integer>, Root> byOrder = new HashMap<List<Integer>, Root>();
         final PlanOrders.Guide guide;
         final List<Integer> order;
@@ -177,17 +179,24 @@ public final class PlanSearch {
         final int rank;
         final int extra;
         final int lane;
+        final PlanAlive.Ways ways;
         int listed;
         int left;
         int attempts;
         int kicks;
         long work;
+        long before;
         boolean cut;
         final List<PlanCandidate> passed = new ArrayList<PlanCandidate>();
         final Set<List<Integer>> orders = new HashSet<List<Integer>>();
         BitSet[] leaves;
 
         Level(Root root, int target, int extra, int lane) {
+            this(root, target, extra, lane, PlanAlive.Ways.ALL);
+        }
+
+        Level(Root root, int target, int extra, int lane, PlanAlive.Ways ways) {
+            this.ways = ways;
             this.root = root;
             this.lane = lane;
             this.target = target;
@@ -255,6 +264,7 @@ public final class PlanSearch {
     private final AtomicInteger roots = new AtomicInteger();
     private final Result result = new Result();
     private volatile int limit;
+    private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
     private volatile long crewUntil;
     private volatile long mostWork;
@@ -401,7 +411,7 @@ public final class PlanSearch {
         for (int skipped = Math.max(1, firstPossibleTick); skipped < least; skipped++) {
             result.bound.cut(skipped);
         }
-        plan(least, BY_LADDER);
+        plan(least, BY_LADDER, PlanAlive.Ways.ALL, 0L);
         for (Given g : config.given) {
             follow(g);
         }
@@ -473,9 +483,10 @@ public final class PlanSearch {
         return TO_GOAL;
     }
 
-    private void plan(int target, int lane) {
+    private void plan(int target, int lane, PlanAlive.Ways ways, long listed) {
         if (target < limit && target <= least + config.extraTicks) {
-            Level level = new Level(first, target, 0, lane);
+            Level level = new Level(first, target, 0, lane, ways);
+            level.before = listed;
             synchronized (levels) {
                 levels.add(level);
             }
@@ -609,17 +620,17 @@ public final class PlanSearch {
             void run(PlanSolver solver, Replay replay) {
                 Root root = level.root;
                 int ticks = level.target - root.offset;
-                PlanOrderTree tree = new PlanOrderTree(root.map, alive(root, ticks), ticks, forward.climbs, config.mostOrders << round, config.orderWork << 2 * round,
+                PlanOrderTree tree = new PlanOrderTree(root.map, alive(level), ticks, forward.climbs, config.mostOrders << round, config.orderWork << 2 * round,
                         () -> level.target >= limit || stopped());
                 tree.grow();
                 listed = tree.work();
                 work.addAndGet(tree.work());
-                tree.orders.sort(Comparator.comparingInt(o -> -o.room));
+                tree.orders.sort(Comparator.<PlanOrderTree.Order>comparingInt(o -> o.repeats).thenComparingInt(o -> -o.room));
                 int place = 0;
                 for (PlanOrderTree.Order order : tree.orders) {
                     int later = later(place++);
                     if (level.orders.add(order.contacts)) {
-                        Level along = new Level(root.along(order.contacts), level.target, level.extra + later, lane(order.contacts));
+                        Level along = new Level(root.along(order.contacts), level.target, level.extra + later, lane(order.contacts), level.ways);
                         along.leaves = order.leaves;
                         add(listing(along, round));
                     }
@@ -641,9 +652,24 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 Root root = level.root;
+                if (config.byOrder && round == 0 && root == first && level.before > config.orderFrom) {
+                    if (splits(level)) {
+                        split(level, level.before);
+                    } else {
+                        plan(level.target + 1, level.lane, level.ways, level.before);
+                        add(ordering(level, round));
+                    }
+                    return;
+                }
                 PlanTree tree = grown(level, round);
+                if (round == 0 && tree.cut && splits(level)) {
+                    listed = tree.work();
+                    split(level, tree.work());
+                    return;
+                }
                 if (round == 0 && root == first) {
-                    plan(level.target + 1, tree.plans.isEmpty() ? level.lane : TO_GOAL);
+                    goalFrom = tree.plans.isEmpty() ? goalFrom : Math.min(goalFrom, level.target);
+                    plan(level.target + 1, tree.plans.isEmpty() ? level.lane : TO_GOAL, level.ways, tree.work());
                 }
                 listed = tree.work();
                 boolean sorts = config.byOrder && root.guide == null;
@@ -657,6 +683,15 @@ public final class PlanSearch {
                 }
             }
         };
+    }
+
+    private boolean splits(Level level) {
+        return config.byOrder && config.splits && level.root == first && level.ways == PlanAlive.Ways.ALL;
+    }
+
+    private void split(Level level, long listed) {
+        plan(level.target, TO_GOAL, PlanAlive.Ways.TO_GOAL, 0L);
+        plan(level.target, BY_LADDER, PlanAlive.Ways.TO_LADDER, listed);
     }
 
     private void share(Level level, int round, PlanTree tree) {
@@ -698,15 +733,18 @@ public final class PlanSearch {
         }
     }
 
-    private PlanAlive alive(Root root, int ticks) {
-        Map<Integer, PlanAlive> known = root.offset == 0 ? first.alive : root.alive;
+    private PlanAlive alive(Level level) {
+        Root root = level.root;
+        int ticks = level.target - root.offset;
+        List<Object> key = Arrays.<Object>asList(level.ways, ticks);
+        Map<Object, PlanAlive> known = root.offset == 0 ? first.alive : root.alive;
         synchronized (known) {
-            PlanAlive out = known.get(ticks);
+            PlanAlive out = known.get(key);
             if (out == null) {
-                out = new PlanAlive(root.map, forward.remaining(ticks), ticks, forward.climbs, this::abandoned);
+                out = new PlanAlive(level.ways, root.map, level.ways.ladders() ? forward.remaining(ticks) : forward.remainingWithoutLadders(ticks), ticks, forward.climbs, this::abandoned);
                 out.mask();
                 work.addAndGet(out.work());
-                known.put(ticks, out);
+                known.put(key, out);
             }
             return out;
         }
@@ -715,7 +753,7 @@ public final class PlanSearch {
     private PlanTree grown(Level level, int round) {
         Root root = level.root;
         int ticks = level.target - root.offset;
-        PlanAlive alive = root.offset == 0 && config.byOrder ? alive(root, ticks) : null;
+        PlanAlive alive = root.offset == 0 && config.byOrder ? alive(level) : null;
         PlanTree tree = new PlanTree(root.map, alive == null ? forward.remaining(ticks) : alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::refuses, config.mostPlans << round,
                 root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> level.target >= limit || abandoned());
         tree.alive = alive;
@@ -732,7 +770,7 @@ public final class PlanSearch {
             return;
         }
         grabs.addAndGet(tree.grabs.size());
-        int extra = level.extra + (tree.plans.isEmpty() ? 0 : SPARE_CLIMB_RANK);
+        int extra = level.extra + (tree.plans.isEmpty() && goalFrom > level.target ? 0 : SPARE_CLIMB_RANK);
         Map<Integer, Level> ranks = new TreeMap<Integer, Level>();
         Map<List<Object>, Integer> variants = new HashMap<List<Object>, Integer>();
         List<Level> order = new ArrayList<Level>();

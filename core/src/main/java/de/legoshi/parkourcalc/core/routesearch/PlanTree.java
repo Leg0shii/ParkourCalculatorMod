@@ -145,7 +145,7 @@ final class PlanTree implements PlanReach.Landings {
         PlanCells now = cells;
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
-                PlanCells end = map.goals[surface] && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
+                PlanCells end = map.goals[surface] && (alive == null || alive.ways.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
                 if (end != null && deadEnds.covers(path, landed, target)) {
                     refused++;
                 } else if (end != null) {
@@ -190,7 +190,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder))) && climbs.arrives(climb, alive == null ? remaining : alive.remaining, target) && !known.test(climb);
+        return (alive == null || alive.ways.ladders()) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder))) && climbs.arrives(climb, alive == null ? remaining : alive.remaining, target) && !known.test(climb);
     }
 
     @Override

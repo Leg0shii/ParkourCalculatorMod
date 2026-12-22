@@ -17,6 +17,7 @@ final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
     static final int NONE = -1;
+    private static final double PERCH_REACH = 0.05;
     private static final int SIDE = 6;
     private static final int BELOW = 4;
     private static final int ABOVE = 4;
@@ -154,7 +155,15 @@ final class PlanMap implements Cloneable {
     }
 
     int surfaceUnder(FastPlayer player) {
-        return under(Arrays.asList(surfaces), player);
+        int out = under(Arrays.asList(surfaces), player);
+        for (int i = 0; i < surfaces.length && out < 0; i++) {
+            if (surfaces[i].perch && Math.abs(surfaces[i].height - player.posY) < PERCH_REACH) {
+                for (double[] rect : surfaces[i].rects) {
+                    out = WindowScene.distance(rect, player.posX, player.posZ) < START_REACH ? i : out;
+                }
+            }
+        }
+        return out;
     }
 
     int ladderUnder(FastPlayer player) {

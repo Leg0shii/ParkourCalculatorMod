@@ -18,9 +18,11 @@ final class PlanOrderTree implements PlanReach.Landings {
     static final class Order {
         final List<Integer> contacts;
         final int room;
+        final int repeats;
         final BitSet[] leaves;
 
-        Order(List<Integer> contacts, int room, BitSet[] leaves) {
+        Order(List<Integer> contacts, int room, int repeats, BitSet[] leaves) {
+            this.repeats = repeats;
             this.leaves = leaves;
             this.contacts = contacts;
             this.room = room;
@@ -44,6 +46,7 @@ final class PlanOrderTree implements PlanReach.Landings {
         final int contact;
         final Node before;
         final Map<Long, Arrival> arrivals = new LinkedHashMap<Long, Arrival>();
+        final int repeats;
         int room = Integer.MAX_VALUE;
         long number;
         int open = 1;
@@ -52,6 +55,16 @@ final class PlanOrderTree implements PlanReach.Landings {
         Node(int contact, Node before) {
             this.contact = contact;
             this.before = before;
+            this.repeats = before == null ? 0 : before.repeats + (before.has(contact) ? 1 : 0);
+        }
+
+        private boolean has(int contact) {
+            for (Node at = this; at != null; at = at.before) {
+                if (at.contact == contact) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void settle(long number, int target) {
@@ -112,7 +125,7 @@ final class PlanOrderTree implements PlanReach.Landings {
     private final long mostWork;
     private final BooleanSupplier stopped;
     private final PlanReach reach;
-    private final PriorityQueue<Node> open = new PriorityQueue<Node>(64, Comparator.<Node>comparingInt(n -> -n.room).thenComparingLong(n -> -n.number));
+    private final PriorityQueue<Node> open = new PriorityQueue<Node>(64, Comparator.<Node>comparingInt(n -> n.repeats).thenComparingInt(n -> -n.room).thenComparingLong(n -> -n.number));
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
     private Map<Integer, Node> children;
     private Node parent;
@@ -174,7 +187,7 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     private void order(Node node) {
-        orders.add(new Order(node.contacts(), node.room, node.leaves()));
+        orders.add(new Order(node.contacts(), node.room, node.repeats, node.leaves()));
         for (Node at = node; at != null && !at.leads; at = at.before) {
             at.leads = true;
         }
@@ -235,7 +248,7 @@ final class PlanOrderTree implements PlanReach.Landings {
                 continue;
             }
             if (t == target) {
-                if (map.goals[node.contact] && reach.within(now, map.goalCells) != null) {
+                if (alive.ways.goals() && map.goals[node.contact] && reach.within(now, map.goalCells) != null) {
                     order(node);
                 }
                 break;
@@ -277,7 +290,7 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return climbs.arrives(climb, alive.remaining, target);
+        return alive.ways.ladders() && climbs.arrives(climb, alive.remaining, target);
     }
 
     @Override
