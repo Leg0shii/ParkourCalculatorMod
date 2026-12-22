@@ -843,6 +843,9 @@ public class RouteBenchSuite {
         boolean perLayer = Boolean.getBoolean("pkc.suite.layerTrail");
         com.sun.management.OperatingSystemMXBean os = (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean();
         long cpu0 = os.getProcessCpuTime();
+        long own0 = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
+        long gc0 = 0L;
+        for (java.lang.management.GarbageCollectorMXBean g : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) gc0 += g.getCollectionTime();
         long t0 = System.nanoTime();
         long end = t0 + budget;
         int seen = -1;
@@ -871,6 +874,9 @@ public class RouteBenchSuite {
         }
         double wall = (System.nanoTime() - t0) / 1e9;
         double cpu = (os.getProcessCpuTime() - cpu0) / 1e9;
+        double own = (java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - own0) / 1e9;
+        long gc1 = 0L;
+        for (java.lang.management.GarbageCollectorMXBean g : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) gc1 += g.getCollectionTime();
         s.cancel();
         s.run(1_000_000L);
         long mh = 5L;
@@ -894,6 +900,7 @@ public class RouteBenchSuite {
         r.note = String.format(Locale.ROOT, "ID status %s depth %d layers %s misses %d/%s rows %s expanded %d sims %d perNode %.1f cpu %.2f wall %.2f profile %s",
                 st, s.depth(), Long.toHexString(all), misses.size(), Long.toHexString(mh), Long.toHexString(rh), s.expanded(), s.simTicks(),
                 s.simTicks() / (double) Math.max(1L, s.expanded()), cpu, wall, s.profile());
+        r.note += String.format(Locale.ROOT, " ownCpu %.2f gcMs %d", own, gc1 - gc0);
         if (RouteSearch.TWIN_CHECKS.get() > 0) r.note += " twinChecks " + RouteSearch.TWIN_CHECKS.get() + " twinMismatches " + RouteSearch.TWIN_MISMATCHES.get();
         return r;
     }

@@ -76,6 +76,8 @@ public final class RouteSearch {
     private final List<RouteAction> actions;
     private final List<Set<Key>> randomCombos;
     private final int maxHold;
+    private final int lazyHold;
+    private final java.util.ArrayDeque<List<Node>> held = new java.util.ArrayDeque<List<Node>>();
     private final List<Expander> expanders = new ArrayList<Expander>();
     private ExecutorService pool;
     private final InputRow template;
@@ -128,6 +130,9 @@ public final class RouteSearch {
         this.randomCombos = config.keyCombos();
         int longest = Math.max(1, config.randomHoldMax);
         for (int h : config.holdTicks) longest = Math.max(longest, h);
+        int plain = 1;
+        for (int h : config.holdTicks) plain = Math.max(plain, h);
+        this.lazyHold = plain;
         int climb = 0;
         for (int c : config.ladderClimbTicks) climb = Math.max(climb, c);
         int entryHold = 0;
@@ -154,6 +159,7 @@ public final class RouteSearch {
                 byDepth.add(new ArrayList<Entry>(Collections.singletonList(first)));
             } else {
                 layer.add(root);
+                held.addLast(layer);
                 visited.add(cellOf(probe));
             }
         }
@@ -315,7 +321,7 @@ public final class RouteSearch {
             expanded++;
             ordinals[i] = expanded;
             simTicks += out[i].ticks;
-            n.checkpoint = null;
+            if (!LAZY_STATES) n.checkpoint = null;
             for (Proposal p : out[i].goals) {
                 int length = chainLength(n) + p.hold;
                 if (goalHit == null || length < chainLength(goalHit)
@@ -342,11 +348,12 @@ public final class RouteSearch {
                         Node n = nodes.get(base + i);
                         for (Proposal p : out[i].shards[shard]) {
                             CellMap bucket = (p.hold <= maxHold ? byHold[p.hold] : later.get(depth + p.hold)).maps[shard];
-                            Node prev = bucket.get(p.cell);
+                            int slot = bucket.find(p.cell);
+                            Node prev = slot < 0 ? null : bucket.vals[slot];
                             if (prev != null && prev.turnCost <= p.turnCost) continue;
                             Node child = p.node(n, ordinals[i]);
                             if (prev != null) prev.checkpoint = null;
-                            bucket.put(p.cell, child);
+                            bucket.set(slot, p.cell, child);
                         }
                     }
                     return null;
@@ -679,12 +686,45 @@ public final class RouteSearch {
             areaVisits.put(area, seen == null ? 1 : seen + 1);
         }
         Collections.sort(chosen, BY_SCORE);
+        if (LAZY_STATES) restoreStates(chosen);
         layer = chosen;
         layerIndex = 0;
         layerBest = chosen.isEmpty() ? null : chosen.get(0).probe;
         layerBestScore = chosen.isEmpty() ? Double.NaN : chosen.get(0).score;
         sampleReference(candidates, chosen, cutoff);
         pickNanos += System.nanoTime() - s1;
+    }
+
+    private void restoreStates(List<Node> chosen) {
+        Expander e = expanders.get(0);
+        for (Node n : chosen) {
+            if (!n.lazy || n.checkpoint != null) continue;
+            e.sim.restoreCheckpoint(n.parent.checkpoint);
+            int row = startRow + depth - n.hold;
+            for (int t = 0; t < n.hold; t++) e.step(n.action.keys(), t == 0 ? n.yawDelta : 0f, row + t);
+            n.checkpoint = e.sim.saveCheckpoint();
+            simTicks += n.hold;
+            if (CHECK_TWINS) {
+                RouteProbe q = RouteProbe.read(e.sim);
+                RouteProbe p = n.probe;
+                TWIN_CHECKS.incrementAndGet();
+                if (Double.doubleToLongBits(q.position.x) != Double.doubleToLongBits(p.position.x)
+                        || Double.doubleToLongBits(q.position.y) != Double.doubleToLongBits(p.position.y)
+                        || Double.doubleToLongBits(q.position.z) != Double.doubleToLongBits(p.position.z)
+                        || Double.doubleToLongBits(q.velocity.x) != Double.doubleToLongBits(p.velocity.x)
+                        || Double.doubleToLongBits(q.velocity.y) != Double.doubleToLongBits(p.velocity.y)
+                        || Double.doubleToLongBits(q.velocity.z) != Double.doubleToLongBits(p.velocity.z)
+                        || Float.floatToIntBits(q.yaw) != Float.floatToIntBits(p.yaw) || q.onGround != p.onGround
+                        || q.sprinting != p.sprinting || q.sneaking != p.sneaking || q.wallCollision != p.wallCollision
+                        || q.medium != p.medium) {
+                    TWIN_MISMATCHES.incrementAndGet();
+                }
+            }
+        }
+        held.addLast(chosen);
+        while (held.size() > lazyHold) {
+            for (Node n : held.removeFirst()) n.checkpoint = null;
+        }
     }
 
     private List<List<Node>> spreadGroups(Node[] sorted) {
@@ -903,6 +943,7 @@ public final class RouteSearch {
     }
 
     private static final boolean PRUNE_TWINS = !Boolean.getBoolean("pkc.route.noPrune");
+    private static final boolean LAZY_STATES = !Boolean.getBoolean("pkc.route.eagerStates");
     private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
     private static final int WET = Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA;
     public static final java.util.concurrent.atomic.AtomicLong TWIN_CHECKS = new java.util.concurrent.atomic.AtomicLong();
@@ -1617,8 +1658,11 @@ public final class RouteSearch {
         private void keep(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p, int hold,
                           int climbAfter, Cell c) {
             double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
-            out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score,
-                    spreadKey(p)));
+            boolean lazy = LAZY_STATES && fast != null && yaws == null && climbAfter == 0 && hold <= lazyHold;
+            Proposal kept = new Proposal(action, delta, yaws, turnCost, p, lazy ? null : sim.saveCheckpoint(), hold, climbAfter,
+                    false, c, score, spreadKey(p));
+            kept.lazy = lazy;
+            out.add(kept);
         }
     }
 
@@ -1887,14 +1931,37 @@ public final class RouteSearch {
         int size;
 
         Node get(Cell c) {
-            int mask = keys.length - 1;
+            int slot = find(c);
+            return slot < 0 ? null : vals[slot];
+        }
+
+        int find(Cell c) {
+            int[] hs = hashes;
+            int mask = hs.length - 1;
+            int tag = c.hash | 1;
             int at = spread(c.hash) & mask;
             while (true) {
-                Cell k = keys[at];
-                if (k == null) return null;
-                if (hashes[at] == c.hash && k.equals(c)) return vals[at];
+                int h = hs[at];
+                if (h == 0) return -1 - at;
+                if (h == tag && keys[at].equals(c)) return at;
                 at = (at + 1) & mask;
             }
+        }
+
+        void set(int slot, Cell c, Node n) {
+            if (slot >= 0) {
+                vals[slot] = n;
+                return;
+            }
+            if ((size + 1) * 2 > keys.length) {
+                put(c, n);
+                return;
+            }
+            int at = -1 - slot;
+            keys[at] = c;
+            hashes[at] = c.hash | 1;
+            vals[at] = n;
+            size++;
         }
 
         void put(Cell c, Node n) {
@@ -1905,12 +1972,12 @@ public final class RouteSearch {
                 Cell k = keys[at];
                 if (k == null) {
                     keys[at] = c;
-                    hashes[at] = c.hash;
+                    hashes[at] = c.hash | 1;
                     vals[at] = n;
                     size++;
                     return;
                 }
-                if (hashes[at] == c.hash && k.equals(c)) {
+                if (hashes[at] == (c.hash | 1) && k.equals(c)) {
                     vals[at] = n;
                     return;
                 }
@@ -1931,7 +1998,7 @@ public final class RouteSearch {
                 int at = spread(k.hash) & mask;
                 while (keys[at] != null) at = (at + 1) & mask;
                 keys[at] = k;
-                hashes[at] = k.hash;
+                hashes[at] = k.hash | 1;
                 vals[at] = oldVals[i];
             }
         }
@@ -1943,9 +2010,13 @@ public final class RouteSearch {
 
     private static final class CellSet {
         private int[] data = new int[8 * 1024];
+        private long[] seen = new long[1 << 10];
         private int size;
 
         boolean contains(Cell c) {
+            long[] bits = seen;
+            int bit = CellMap.spread(c.hash | 1) & ((bits.length << 6) - 1);
+            if ((bits[bit >>> 6] & (1L << (bit & 63))) == 0L) return false;
             int[] d = data;
             int mask = (d.length >>> 3) - 1;
             int at = CellMap.spread(c.hash) & mask;
@@ -1965,6 +2036,20 @@ public final class RouteSearch {
             if ((size + 1) * 2 > data.length >>> 3) grow();
             insert(data, c.x, c.y, c.z, c.vx, c.vy, c.vz, c.flags, c.hash);
             size++;
+            if (size * 16 > seen.length << 6) {
+                seen = new long[seen.length * 2];
+                int[] d = data;
+                for (int o = 0; o < d.length; o += 8) {
+                    if (d[o + 7] != 0) mark(d[o + 7]);
+                }
+            } else {
+                mark(c.hash | 1);
+            }
+        }
+
+        private void mark(int odd) {
+            int bit = CellMap.spread(odd) & ((seen.length << 6) - 1);
+            seen[bit >>> 6] |= 1L << (bit & 63);
         }
 
         private static void insert(int[] d, int x, int y, int z, int vx, int vy, int vz, int flags, int hash) {
@@ -1979,7 +2064,7 @@ public final class RouteSearch {
             d[o + 4] = vy;
             d[o + 5] = vz;
             d[o + 6] = flags;
-            d[o + 7] = 1;
+            d[o + 7] = hash | 1;
         }
 
         private void grow() {
@@ -2008,6 +2093,7 @@ public final class RouteSearch {
         final double score;
         final long spread;
         int index;
+        boolean lazy;
 
         Proposal(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe probe, Checkpoint checkpoint,
                  int hold, int climbAfter, boolean goal, Cell cell, double score, long spread) {
@@ -2033,6 +2119,7 @@ public final class RouteSearch {
             n.score = score;
             n.spread = spread;
             n.ladder = probe.medium == Medium.LADDER;
+            n.lazy = lazy;
             return n;
         }
 
@@ -2058,6 +2145,7 @@ public final class RouteSearch {
         long spread;
         boolean ladder;
         boolean chosen;
+        boolean lazy;
 
         Node(Checkpoint checkpoint, Node parent, RouteAction action, float yawDelta, double turnCost,
              RouteProbe probe, long seq, int hold) {
