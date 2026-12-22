@@ -30,6 +30,7 @@ public final class PlanSearch {
 
     public static final class Config {
         public long maxWork = 60_000_000L;
+        public long waterWork = 0L;
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
         public int maxTicks = 72;
@@ -179,6 +180,7 @@ public final class PlanSearch {
     private final Result result = new Result();
     private volatile int limit;
     private volatile long crewUntil;
+    private volatile long mostWork;
     private volatile int firstPossibleTick = -1;
     private PlanMap map;
     private Root first;
@@ -199,6 +201,7 @@ public final class PlanSearch {
         this.config = config;
         this.limit = Math.min(config.maxTicks, WindowRollout.MAX_TICKS) + 1;
         this.crewUntil = config.crewWork;
+        this.mostWork = config.maxWork;
     }
 
     public void keepCrew() {
@@ -239,7 +242,12 @@ public final class PlanSearch {
             return "movement effect";
         }
         String dry = plan(false);
-        return dry.equals(NO_WAY) ? plan(true) : dry;
+        if (!dry.equals(NO_WAY)) {
+            return dry;
+        }
+        mostWork = Math.max(mostWork, config.waterWork);
+        crewUntil = Math.max(crewUntil, config.waterWork);
+        return plan(true);
     }
 
     private String plan(boolean swims) {
@@ -310,7 +318,7 @@ public final class PlanSearch {
     }
 
     private boolean stopped() {
-        return work.get() >= config.maxWork || config.cancelled.getAsBoolean();
+        return work.get() >= mostWork || config.cancelled.getAsBoolean();
     }
 
     private synchronized void add(Task task) {
