@@ -217,7 +217,7 @@ public final class PlanCalm {
         }
     }
 
-    private static final long SETTLE_NANOS = 1_000_000_000L;
+    private static final long SETTLE_NANOS = 2_000_000_000L;
 
     private boolean spent() {
         long now = System.nanoTime();
@@ -1294,15 +1294,15 @@ public final class PlanCalm {
         if (!best.found || result.cost < best.cost) {
             best = result;
         }
-        if (config.flickOnly && largest(origin.yaw, result.yaws) <= FLICK) {
-            calmAt.compareAndSet(0L, System.nanoTime());
-        }
         isle.take(result);
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
             result.before = known;
             result.combed.set(known != null && result.cost > FRESH * known.cost && known.combed.get());
             if (lead.compareAndSet(known, result)) {
+                if (config.flickOnly && largest(origin.yaw, result.yaws) <= FLICK) {
+                    calmAt.set(System.nanoTime());
+                }
                 break;
             }
         }
