@@ -29,6 +29,7 @@ public final class RouteChain {
         public long sliceWork = 30_000L;
         public int[] corridors = {15, 25, 40};
         public int[] spares = {5, 12, 24};
+        public int hopsSpare = 12;
         public double[] descents = {0.6, 0.3};
         public double greed = 3.0;
         public double again = 12.0;
@@ -160,6 +161,7 @@ public final class RouteChain {
         final boolean further;
         final int hoped;
         boolean joint;
+        boolean joined;
         boolean grabs;
         double floor;
         boolean climbed;
@@ -239,7 +241,7 @@ public final class RouteChain {
             c.dive = 0.1;
             c.ways = true;
             c.spread = 1.0;
-            c.mostRepeats = MOST_REPEATS;
+            c.mostRepeats = spare == config.hopsSpare ? MOST_REPEATS : 0;
             c.coarse = true;
             c.mostAlike = 2;
             c.byEntry = true;
@@ -877,9 +879,10 @@ public final class RouteChain {
         if (leg.landed == Integer.MAX_VALUE && !leg.asked && !leg.further && (leg.done || leg.work > config.further)) {
             leg.asked = true;
             further(leg);
-            if (JOINT) {
-                joint(leg);
-            }
+        }
+        if (JOINT && leg.landed == Integer.MAX_VALUE && !leg.joined && !leg.further && (leg.done || leg.work > config.further) && stuck()) {
+            leg.joined = true;
+            joint(leg);
         }
         if (leg.further) {
             leg.blamed = true;
