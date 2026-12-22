@@ -82,6 +82,8 @@ final class PlanTree implements PlanReach.Landings {
     PlanEarlier.Late late;
     PlanCatches catches;
     PlanKept kept;
+    Predicate<PlanReach.Climb> only;
+    int lastCatch = Integer.MAX_VALUE;
     private long asked;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
@@ -214,6 +216,9 @@ final class PlanTree implements PlanReach.Landings {
             if (leaves != null && t < target && (path.size() < leaves.length ? t >= leaves[path.size()].length() : !map.goals[surface])) {
                 break;
             }
+            if (t >= lastCatch) {
+                break;
+            }
             if (bounce > PlanReach.BOUNCE) {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
@@ -264,17 +269,25 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path.size(), contact, tick)) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+        return tick <= lastCatch && (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path.size(), contact, tick)) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+    }
+
+    @Override
+    public boolean falls(PlanReach reach, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion) {
+        return tick >= lastCatch;
     }
 
     @Override
     public double lowest(int tick) {
+        if (tick > lastCatch) {
+            return Double.MAX_VALUE;
+        }
         return guide == null ? wants.lowest(tick) : guide.next(path.size()) == PlanMap.NONE ? Double.MAX_VALUE : wants.lowest(guide.next(path.size()), tick);
     }
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (alive == null || alive.aim.ladders()) && (kept == null || kept.over(path.size())) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+        return (only == null || only.test(climb)) && (alive == null || alive.aim.ladders()) && (kept == null || kept.over(path.size())) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
                 && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb)
                 && (late == null || !late.test(climb)) && arrives(climb);
     }

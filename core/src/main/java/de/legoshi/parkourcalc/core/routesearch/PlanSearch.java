@@ -1376,6 +1376,10 @@ public final class PlanSearch {
         tree.coarse = config.coarse && round == 0;
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
+        if (config.near != null && root.offset == 0) {
+            tree.only = this::nearCatch;
+            tree.lastCatch = catchLadder < 0 ? 0 : catchTick + config.nearTo;
+        }
         tree.grow();
         if (root.offset > 0 && root.guide == null && !tree.cut) {
             synchronized (root.alive) {
@@ -1392,12 +1396,6 @@ public final class PlanSearch {
             return;
         }
         grabs.addAndGet(tree.grabs.size());
-        if (config.near != null && level.root.offset == 0) {
-            tree.grabs.removeIf(d -> !nearCatch(d.grab.touch) || catchLadder < 0 || !map.ladders[catchLadder].sameColumn(map.ladders[d.grab.ladder]));
-            if (tree.grabs.isEmpty()) {
-                return;
-            }
-        }
         int extra = level.extra + (tree.plans.isEmpty() && goalFrom > level.target ? 0 : SPARE_CLIMB_RANK);
         Map<Integer, Level> ranks = new TreeMap<Integer, Level>();
         Map<List<Integer>, Level> columns = new LinkedHashMap<List<Integer>, Level>();
@@ -1432,9 +1430,9 @@ public final class PlanSearch {
         }
     }
 
-    private boolean nearCatch(int touch) {
-        int away = Math.abs(touch - catchTick);
-        return away >= config.nearFrom && away <= config.nearTo;
+    private boolean nearCatch(PlanReach.Climb grab) {
+        int away = Math.abs(grab.touch - catchTick);
+        return away >= config.nearFrom && away <= config.nearTo && catchLadder >= 0 && map.ladders[catchLadder].sameColumn(map.ladders[grab.ladder]);
     }
 
     private boolean further(Level level, int round) {
