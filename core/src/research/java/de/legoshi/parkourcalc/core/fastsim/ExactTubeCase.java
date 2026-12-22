@@ -112,6 +112,12 @@ public final class ExactTubeCase {
         };
     }
 
+    private static ExactLearn.Order varied(ExactLearn.Order order, int turn) {
+        if (turn == 0) return order;
+        ExactLearn.Order other = ExactLandDecide.shuffled(turn);
+        return (from, edge) -> order.cost(from, edge) + 0.05 * other.cost(from, edge);
+    }
+
     public static void main(String[] args) throws Exception {
         int less = Integer.parseInt(args[1]);
         int slack = Integer.parseInt(args[2]);
@@ -139,7 +145,7 @@ public final class ExactTubeCase {
         if (less == 0) run.watch = kept;
         ExactLandDecide decide = new ExactLandDecide(c, () -> false, (long) (Double.parseDouble(System.getProperty("pkc.learn.seconds", "60")) * 1e9));
         decide.say = run.say;
-        decide.orders = worker -> Boolean.getBoolean("pkc.tube.near") ? along(paths.get(worker % paths.size()), horizon, -1) : worker % 4 == 3 ? ExactLandDecide.shuffled(worker) : along(paths.get(worker / 4 % paths.size()), horizon, worker % 4);
+        decide.orders = worker -> Boolean.getBoolean("pkc.tube.near") ? varied(along(paths.get(worker % paths.size()), horizon, -1), worker / paths.size()) : worker % 4 == 3 ? ExactLandDecide.shuffled(worker) : along(paths.get(worker / 4 % paths.size()), horizon, worker % 4);
         if (!Boolean.getBoolean("pkc.tube.sets")) run.decide = decide;
         ExactReport r = run.run((long) (seconds * 1e9));
         System.out.println(String.format(Locale.ROOT, "TUBE %d to %d in %d, slack %d wide %.2f tall %.2f: refused %d open %s stopped %s unsupported %s left %s passes %d nodes %d seconds %.1f setup %.1f%s", from, to, horizon, slack, wide, tall,
