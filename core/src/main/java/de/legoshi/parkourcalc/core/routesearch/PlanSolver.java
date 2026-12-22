@@ -147,6 +147,7 @@ final class PlanSolver {
         double[] relaxed = descent.relax(c.plan, headings, RELAX_ROUNDS);
         if (relaxed != null && descent.relaxedMiss < c.miss) {
             c.miss = descent.relaxedMiss;
+            c.pull = descent.quick == null ? null : descent.quick.pull();
             c.played = headings;
             c.start = descent.play(c.plan, relaxed) && rollout.length == c.ticks ? relaxed : headings;
         }
@@ -338,6 +339,20 @@ final class PlanSolver {
         }
     }
 
+    boolean pull(PlanCandidate c, int[] keys, float[] yaws, Pushed pushed, double step) {
+        prepare(c);
+        double[] from = new double[WindowRollout.MAX_TICKS];
+        for (int t = 0; t < keys.length; t++) {
+            from[t] = yaws[t] - WindowRollout.turn(keys[t]);
+        }
+        Arrays.fill(from, keys.length, from.length, from[keys.length - 1]);
+        try {
+            return gains(c, from, pushed, step);
+        } finally {
+            rows.ahead = null;
+        }
+    }
+
     private boolean gains(PlanCandidate c, double[] from, Pushed pushed, double step) {
         double[] headings = from.clone();
         double[] ahead = pushed.beyond(step);
@@ -385,7 +400,7 @@ final class PlanSolver {
             double wish = LEAN * (start == 1 ? 1.0 : -1.0) * (toGoal < 0.0 ? -1.0 : 1.0);
             return descent.lean(c.plan, c.start, alongX ? wish : 0.0, alongX ? 0.0 : wish);
         }
-        if (!OLD && c.held != null && start == (c.grab == null ? 1 : 3)) {
+        if (!OLD && c.held != null && c.grab == null && start == 1) {
             double[] other = follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);
             if (other != null) {
                 return other;
