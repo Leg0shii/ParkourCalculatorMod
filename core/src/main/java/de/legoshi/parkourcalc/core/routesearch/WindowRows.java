@@ -100,6 +100,7 @@ final class WindowRows {
         return sum;
     }
 
+
     double worst() {
         double most = 0.0;
         for (int i = 0; i < count; i++) {

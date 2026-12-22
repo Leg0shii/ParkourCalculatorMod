@@ -33,8 +33,9 @@ public final class PlanSearch {
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
         public int maxTicks = 72;
-        int leastTicks = 1;
         boolean eager;
+        int ladderRound;
+        boolean slices;
         End end;
         public int extraTicks = 24;
         public int mostPlans = 3000;
@@ -196,6 +197,8 @@ public final class PlanSearch {
     private WindowScene scene;
     private long orders;
     private int running;
+    private boolean searching;
+    private volatile long allowance;
     private Throwable failure;
 
     public PlanSearch(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
@@ -206,6 +209,39 @@ public final class PlanSearch {
         this.config = config;
         this.limit = Math.min(config.maxTicks, WindowRollout.MAX_TICKS) + 1;
         this.crewUntil = config.crewWork;
+        this.allowance = config.maxWork;
+    }
+
+    Result slice(long budget) {
+        result.found = false;
+        if (!searching) {
+            allowance = budget;
+            return run();
+        }
+        allowance = work.get() + budget;
+        crewAndLead();
+        result.work = work.get() + (forward == null ? 0L : forward.work());
+        result.sims = sims.get();
+        return result;
+    }
+
+    long work() {
+        return work.get() + (forward == null ? 0L : forward.work());
+    }
+
+    long sims() {
+        return sims.get();
+    }
+
+    String note() {
+        return result.covered ? describe() : result.note;
+    }
+
+    synchronized boolean idle() {
+        while (!queue.isEmpty() && queue.peek().level.target >= limit) {
+            queue.poll();
+        }
+        return !searching || queue.isEmpty();
     }
 
     public void keepCrew() {
@@ -277,11 +313,16 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
-        for (int target = Math.max(config.leastTicks, firstPossibleTick); target < limit && target <= Math.max(config.leastTicks, firstPossibleTick) + config.extraTicks; target++) {
+        for (int target = firstPossibleTick; target < limit && target <= firstPossibleTick + config.extraTicks; target++) {
             Level level = new Level(first, target, 0);
             levels.add(level);
             add(listing(level, 0));
         }
+        searching = true;
+        crewAndLead();
+    }
+
+    private void crewAndLead() {
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < config.threads; i++) {
             Thread t = new Thread(() -> work(false), "pkc-route-plan-" + i);
@@ -317,7 +358,11 @@ public final class PlanSearch {
     }
 
     private boolean stopped() {
-        return work.get() >= config.maxWork || config.cancelled.getAsBoolean();
+        return work.get() >= allowance || config.cancelled.getAsBoolean();
+    }
+
+    private boolean abandoned() {
+        return config.slices ? config.cancelled.getAsBoolean() : stopped();
     }
 
     private synchronized void add(Task task) {
@@ -331,8 +376,10 @@ public final class PlanSearch {
             if (!lead && work.get() >= crewUntil) {
                 return null;
             }
-            if (failure != null || stopped()) {
-                queue.clear();
+            if (failure != null || stopped() || config.slices && result.found) {
+                if (!config.slices) {
+                    queue.clear();
+                }
                 notifyAll();
                 return null;
             }
@@ -369,7 +416,7 @@ public final class PlanSearch {
         final int[] current = {Integer.MAX_VALUE};
         Replay replay = new Replay();
         PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay,
-                () -> current[0] >= limit || stopped());
+                () -> current[0] >= limit || abandoned());
         for (Task task = take(lead); task != null; task = take(lead)) {
             current[0] = task.level.target;
             replay.start(task.level);
@@ -430,7 +477,7 @@ public final class PlanSearch {
             root.opening = new PlanOpening(root.map, last - root.offset);
             work.addAndGet(root.opening.work());
         }
-        for (int target = from; target < limit && target <= last && !stopped(); target++) {
+        for (int target = from; target < limit && target <= last && !abandoned(); target++) {
             int ticks = target - root.offset;
             if (root.opening.possible(forward.remaining(ticks), forward.climbs, ticks)) {
                 add(listing(new Level(root, target, extra), 0));
@@ -443,7 +490,7 @@ public final class PlanSearch {
         Root root = level.root;
         int ticks = level.target - root.offset;
         PlanTree tree = new PlanTree(root.map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::kickedBefore, config.mostPlans << round,
-                config.listWork << 2 * round, () -> level.target >= limit || stopped());
+                config.listWork << 2 * round, () -> level.target >= limit || abandoned());
         tree.grow();
         work.addAndGet(tree.work());
         return tree;
@@ -468,7 +515,7 @@ public final class PlanSearch {
             order.add(at);
         }
         for (int i = 0; i < order.size(); i++) {
-            add(screening(order.get(i), round, tree.grabs.get(i)));
+            add(screening(order.get(i), round + (level.root == first ? config.ladderRound : 0), tree.grabs.get(i)));
         }
     }
 
