@@ -111,6 +111,10 @@ final class PlanClimbs {
             PlanTicks.set(at(node), tick);
         }
 
+        void add(Node node, long[] bits, int ticks) {
+            PlanTicks.addLater(at(node), bits, ticks);
+        }
+
         boolean has(Node node, int tick) {
             return node.id < ticks.length && ticks[node.id] != null && PlanTicks.has(ticks[node.id], tick);
         }
@@ -123,6 +127,7 @@ final class PlanClimbs {
     }
 
     final class Ends {
+        private final int through = PlanClimbs.this.through;
         private final int size = PlanClimbs.this.size;
         private final Ends whole;
         private final Node[] nodes = all.toArray(new Node[0]);
@@ -135,6 +140,10 @@ final class PlanClimbs {
         private final boolean[] told = new boolean[nodes.length];
         private int links = size;
         private int left;
+
+        private boolean serves(int until) {
+            return through >= until || size >= settled;
+        }
 
         private Ends(Ends whole) {
             this.whole = whole;
@@ -258,6 +267,8 @@ final class PlanClimbs {
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
     private final Map<PlanCells[][], Latest> reaches = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], Latest>());
     private volatile int size;
+    private volatile int settled;
+    private volatile int through = -1;
 
     PlanClimbs(PlanMap map) {
         this.surfaces = map.surfaces.length;
@@ -265,7 +276,26 @@ final class PlanClimbs {
     }
 
     int size() {
-        return size;
+        return settled;
+    }
+
+    void settle(int tick) {
+        settled = size;
+        through = tick;
+    }
+
+    Ends fresh(Ends had, PlanCells[][] remaining, int until) {
+        return had != null && had.serves(until) ? had : ends(remaining, until);
+    }
+
+    boolean arrives(Ends ends, PlanReach.Climb climb, int target) {
+        long[] ticks = arrivals(ends, climb.ladder, climb.height);
+        return ticks != null && PlanTicks.has(ticks, target - climb.touch);
+    }
+
+    long[] arrivals(Ends ends, int ladder, int height) {
+        Node node = nodes.get(key(ladder, height));
+        return node == null || node.id >= ends.ticks.length ? null : ends.ticks[node.id];
     }
 
     Node node(PlanReach.Climb climb) {
@@ -292,6 +322,25 @@ final class PlanClimbs {
         return node == null ? Double.NaN : node.exact;
     }
 
+    interface Next {
+        boolean goesOn(Node node, int ticks);
+    }
+
+    boolean leads(int ladder, int height, int ticks, Next next) {
+        Node node = nodes.get(key(ladder, height));
+        for (int i = 0; node != null && i < node.count; i++) {
+            for (int word = 0; word < PlanTicks.WORDS; word++) {
+                for (long left = node.delays[i][word]; left != 0L; left &= left - 1L) {
+                    int after = ticks - 64 * word - Long.numberOfTrailingZeros(left);
+                    if (after > 0 && next.goesOn(node.links[i], after)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     static long key(PlanReach.Climb climb) {
         return key(climb.ladder, climb.height);
     }
@@ -305,6 +354,17 @@ final class PlanClimbs {
         try {
             if (leg.from >= 0) {
                 add(grabs.computeIfAbsent(leg.from, k -> new LinkedHashMap<Node, long[]>()), node(climb), climb.touch - leg.leave);
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    void grabbed(int surface, Node node, long[] ticks) {
+        lock.writeLock().lock();
+        try {
+            if (surface >= 0) {
+                size += PlanTicks.join(grabs.computeIfAbsent(surface, k -> new LinkedHashMap<Node, long[]>()).computeIfAbsent(node, k -> PlanTicks.none()), ticks);
             }
         } finally {
             lock.writeLock().unlock();
@@ -342,38 +402,24 @@ final class PlanClimbs {
         }
     }
 
-    boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
-        long[] ticks = arrivals(climb.ladder, climb.height, remaining);
-        return ticks != null && PlanTicks.has(ticks, target - climb.touch);
-    }
-
-    long[] arrivals(int ladder, int height, PlanCells[][] remaining) {
-        Node node = nodes.get(key(ladder, height));
-        if (node == null) {
-            return null;
-        }
-        long[][] ticks = ends(remaining).ticks;
-        return node.id < ticks.length ? ticks[node.id] : null;
-    }
-
     PlanCells[][] shorter(PlanCells[][] all, PlanCells[][] first) {
         longer.put(first, all);
         return first;
     }
 
-    private Ends ends(PlanCells[][] table) {
+    private Ends ends(PlanCells[][] table, int until) {
         PlanCells[][] all = longer.get(table);
         PlanCells[][] remaining = all == null ? table : all;
         Latest latest = reaches.computeIfAbsent(remaining, k -> new Latest());
         Ends ends = latest.ends;
-        if (ends != null && ends.size == size) {
+        if (ends != null && ends.serves(until)) {
             return ends;
         }
         PlanCells[][] whole = wholes.get(remaining);
-        Ends wide = whole == null ? null : ends(whole);
+        Ends wide = whole == null ? null : ends(whole, until);
         synchronized (latest) {
             ends = latest.ends;
-            if (ends == null || ends.size != size) {
+            if (ends == null || !ends.serves(until)) {
                 lock.readLock().lock();
                 try {
                     ends = over(remaining, wide);
@@ -390,10 +436,10 @@ final class PlanClimbs {
         volatile Ends ends;
     }
 
-    int[] latest(PlanCells[][] remaining, int target, int ladders) {
+    int[] latest(PlanCells[][] remaining, int target, int ladders, int until) {
         int[] out = new int[ladders];
         Arrays.fill(out, -1);
-        Ends ends = ends(remaining);
+        Ends ends = ends(remaining, until);
         for (Node node : ends.nodes) {
             int left = PlanTicks.first(ends.ticks[node.id]);
             out[node.ladder] = left < 0 ? out[node.ladder] : Math.max(out[node.ladder], target - left);
