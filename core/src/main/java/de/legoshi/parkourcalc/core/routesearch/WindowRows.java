@@ -355,7 +355,7 @@ final class WindowRows {
             region = Collections.singletonList(flown.kicked.column());
         }
         if (region == null && rollout.hops[t - 1] != null) {
-            region = rollout.hops[t - 1].roof;
+            region = ducksPast(t) == null ? rollout.hops[t - 1].roof : null;
         }
         boolean backOn = t == 1 && !stepped && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
                 && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
@@ -668,10 +668,24 @@ final class WindowRows {
             add(t, 0, 1, p.posZ - next.high + HAIR);
         }
         PlanHop hop = rollout.hops[t - 1];
+        double[] past = hop == null ? null : ducksPast(t);
+        if (past != null) {
+            double z = rollout.states[t - 1].posZ;
+            add(t, -1, 0, past[0] - p.posX + HAIR);
+            add(t, 1, 0, p.posX - past[1] + HAIR);
+            if (t > 1) {
+                add(t - 1, 0, -1, past[2] - z + HAIR);
+                add(t - 1, 0, 1, z - past[3] + HAIR);
+            }
+        }
         if (hop != null && hop.roof == null) {
             add(t, -hop.sideX, 0, hop.sideX * (hop.face - p.posX) + HAIR);
             add(t, 0, -hop.sideZ, hop.sideZ * (hop.edge - p.posZ) + HAIR);
         }
+    }
+
+    private double[] ducksPast(int t) {
+        return PlanMovesDucks.past(rollout.hops[t - 1].roof, rollout.states[t - 1], rollout.states[t]);
     }
 
     private boolean losesJump(int t) {

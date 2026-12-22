@@ -13,6 +13,10 @@ final class PlanMovesHopLifts {
         return floor == PlanMap.NONE || ON && floor <= PlanHop.ROOF && floor > PlanHop.ROOF - SPAN && PlanVault.middle(floor) == PlanMap.NONE;
     }
 
+    static double highest(double y, double same) {
+        return ON ? y + same : y - same;
+    }
+
     static int onto(int floor, int lower) {
         return floor == PlanMap.NONE ? lower : FROM - lower * SPAN - (PlanHop.ROOF - floor);
     }

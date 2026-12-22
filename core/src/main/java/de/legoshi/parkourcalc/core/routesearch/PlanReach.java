@@ -1375,9 +1375,14 @@ final class PlanReach {
         for (double feet : map.ceilingsBetween(y + 2.0 * SAME, nextY)) {
             PlanCells open = within(cells, map.free(y, nextY + WindowScene.BODY));
             PlanCells ahead = open == null ? null : travelled(open, distance, speed, y, y, y + WindowScene.BODY);
-            ahead = ahead == null ? null : under(ahead, y, feet);
-            if (ahead != null) {
-                fly(leg.under(feet).over(PlanHop.ROOF), ahead, t + 1, y, RESTING, 0.0, limit);
+            PlanCells ducked = ahead == null ? null : under(ahead.copy(), y, feet);
+            if (ducked == null) {
+                continue;
+            }
+            PlanCells past = PlanMovesDucks.past(this, ahead, ducked, distance);
+            fly(leg.under(feet).over(PlanHop.ROOF), ducked, t + 1, y, RESTING, 0.0, limit);
+            if (past != null) {
+                fly(leg.under(feet).over(PlanMovesDucks.PAST), past, t + 1, y, RESTING, 0.0, limit);
             }
         }
         for (int i = 0; i < map.hops.length; i++) {

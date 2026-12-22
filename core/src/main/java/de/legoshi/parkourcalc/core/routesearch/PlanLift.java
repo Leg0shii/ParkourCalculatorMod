@@ -41,7 +41,7 @@ final class PlanLift {
     boolean fits(PlanSurface[] surfaces, double y, double nextY) {
         double low = surfaces[floor].height;
         double high = surfaces[onto].height;
-        return low <= y - SAME && low >= nextY - HAIR && (held ? Math.abs(high - y) < SAME : high > y + SAME && high <= y + PlanReach.STEP);
+        return low <= (held ? y - SAME : PlanMovesHopLifts.highest(y, SAME)) && low >= nextY - HAIR && (held ? Math.abs(high - y) < SAME : high > y + SAME && high <= y + PlanReach.STEP);
     }
 
     static PlanCells forward(PlanReach reach, PlanLift lift, PlanCells cells, double y, double distance, double speed) {
