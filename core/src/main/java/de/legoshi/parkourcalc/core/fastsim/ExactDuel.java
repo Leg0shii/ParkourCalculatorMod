@@ -9,6 +9,8 @@ final class ExactDuel implements ExactRun.Decide {
     static final String WALK = "walk";
     static final String TREE = "tree";
     static final String CHAIN = "chain";
+    private static final double SHORT_SHARE = Double.parseDouble(System.getProperty("pkc.proof.shortWalk", "0.35"));
+    private static final int SHORT_MOST = 6000;
 
     final ExactLandDecide walk;
     final ExactRivalDecide tree;
@@ -39,9 +41,10 @@ final class ExactDuel implements ExactRun.Decide {
         if (!chain || tree == null) return UNKNOWN;
         settled = false;
         tree.probing = true;
-        int answer = tree.decide(trail, open, nanos);
+        int answer = tree.decide(trail, open, walk == null ? nanos : (long) ((1.0 - SHORT_SHARE) * nanos));
         thinned = answer == UNKNOWN && tree.thinned();
-        return answer;
+        if (answer != UNKNOWN || walk == null || places(open) > SHORT_MOST) return answer;
+        return walk.decide(trail, open, (long) (SHORT_SHARE * nanos));
     }
 
     @Override
@@ -51,6 +54,12 @@ final class ExactDuel implements ExactRun.Decide {
         if (walk == null) return tree.decide(trail, open, nanos);
         tree.probing = false;
         return side(trail, open, nanos);
+    }
+
+    private static int places(List<List<ProofSearch.Entry>> open) {
+        int out = 0;
+        for (List<ProofSearch.Entry> layer : open) for (ProofSearch.Entry e : layer) if (e.alive) out++;
+        return out;
     }
 
     private int side(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {

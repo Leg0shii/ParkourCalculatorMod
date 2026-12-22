@@ -19,8 +19,10 @@ final class ProofRuleSpread {
     private final double[] slowest = new double[2];
     private final double[] fastest = new double[2];
     private double[] speeds;
+    private final boolean whole;
 
     ProofRuleSpread(ProofSet moved, int fullAxis) {
+        whole = fullAxis >= 0;
         fastest[0] = moved.supportSpeed(1, 0);
         slowest[0] = -moved.supportSpeed(-1, 0);
         fastest[1] = moved.supportSpeed(0, 1);
@@ -34,6 +36,10 @@ final class ProofRuleSpread {
             double kept = fullAxis == 0 ? onlyX : fullAxis == 1 ? onlyZ : Math.max(stay, Math.max(onlyX, onlyZ));
             place[i] = Math.max(go, kept) + GROWTH;
         }
+    }
+
+    boolean whole() {
+        return whole;
     }
 
     private double most(int axis, double share) {

@@ -55,6 +55,8 @@ final class ProofRuleStep {
     private double baseLow;
     private double baseHigh;
     private ProofSet crept;
+    private int backs = 15;
+    private double[] past;
     private ProofRuleSpread whole;
     private boolean floating;
     private double feet;
@@ -122,9 +124,13 @@ final class ProofRuleStep {
         final double high;
         final double after;
         final boolean ground;
+        final double[] past;
+        int backs;
 
-        Held(double[][] both, Part x, Part z, double low, double high, double after, boolean ground) {
+        Held(double[][] both, Part x, Part z, double low, double high, double after, boolean ground, int backs, double[] past) {
             this.both = both;
+            this.backs = backs;
+            this.past = past;
             this.x = x;
             this.z = z;
             this.low = low;
@@ -821,6 +827,8 @@ final class ProofRuleStep {
                 if ((bodies & body) == 0) continue;
                 ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(body == SHORT ? gait | ProofNode.LOW : gait, node.tick + 1), part, t);
                 made.byV = byV;
+                made.backs = backs;
+                made.past = past;
                 made.keepV = keepV;
                 out.accept(made);
             }
@@ -890,7 +898,13 @@ final class ProofRuleStep {
         double dy = rise(from[0], from[1], feet, head, vy);
         boolean wall = edgeAt(feet + dy, head + dy, dy, vy, false);
         if (wall) for (double lift : lifts()) edgeAt(feet + lift, head + lift, lift, vy, true);
-        for (Held h : held) emit(null, h.both, h.x, h.z, h.low, h.high, h.after, h.ground, 1.0D);
+        for (Held h : held) {
+            backs = h.backs;
+            past = h.past;
+            emit(null, h.both, h.x, h.z, h.low, h.high, h.after, h.ground, 1.0D);
+        }
+        backs = 15;
+        past = null;
         held.clear();
     }
 
@@ -971,7 +985,9 @@ final class ProofRuleStep {
                 double[] strip = box.clone();
                 if (side < 0) strip[2 * axis + 1] = Math.min(strip[2 * axis + 1], line + SNEAK_BACK);
                 else strip[2 * axis] = Math.max(strip[2 * axis], line - SNEAK_BACK);
-                edgeOut(spread, x, z, strip, low, high, after, ground);
+                double[] past = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
+                past[2 * axis + (side < 0 ? 1 : 0)] = side < 0 ? line + SLACK : line - SLACK;
+                edgeOut(spread, x, z, strip, low, high, after, ground, (side < 0 ? 1 : 2) << 2 * axis | (spread.whole() ? 0 : 3 << 2 * cross), past);
             }
         }
     }
@@ -1012,6 +1028,10 @@ final class ProofRuleStep {
     }
 
     private void edgeOut(ProofRuleSpread spread, Part x, Part z, double[] box, double low, double high, double after, boolean ground) {
+        edgeOut(spread, x, z, box, low, high, after, ground, 15, new double[] {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY});
+    }
+
+    private void edgeOut(ProofRuleSpread spread, Part x, Part z, double[] box, double low, double high, double after, boolean ground, int backs, double[] past) {
         if (box[0] > box[1] || box[2] > box[3]) return;
         double[][] both = spread.polygons(box[0], box[1], box[2], box[3], !x.free(), !z.free());
         if (both == null) return;
@@ -1021,9 +1041,14 @@ final class ProofRuleStep {
             double[] all = Arrays.copyOf(other.both[0], other.both[0].length + both[0].length);
             System.arraycopy(both[0], 0, all, other.both[0].length, both[0].length);
             other.both[0] = all;
+            other.backs |= backs;
+            for (int i = 0; i < 4; i += 2) {
+                other.past[i] = Math.min(other.past[i], past[i]);
+                other.past[i + 1] = Math.max(other.past[i + 1], past[i + 1]);
+            }
             return;
         }
-        held.add(new Held(both, x, z, low, high, after, ground));
+        held.add(new Held(both, x, z, low, high, after, ground, backs, past));
     }
 
     private List<Part> drift(int axis, double low, double high, double[] stops) {
