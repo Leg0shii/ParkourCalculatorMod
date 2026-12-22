@@ -18,8 +18,9 @@ final class ExactLandDecide implements ExactRun.Decide {
     Consumer<String> say;
     Consumer<ExactLearn> before;
     long failed;
+    private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
     int threads = Integer.getInteger("pkc.learn.threads", 1);
-    IntFunction<ExactLearn.Order> orders = worker -> worker == 0 ? null : shuffled(worker);
+    IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
     private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
