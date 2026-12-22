@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -26,6 +27,37 @@ public final class StagedRoute {
 
     private static final long SLICE_NANOS = 200_000_000L;
     private static final double[][] MEMBERS = members(System.getProperty("pkc.route.stagedMembers", "0,1;4,1;4,0.34"));
+
+    private static final int[] LADDER_WIDTHS = widths(System.getProperty("pkc.route.stagedLadder", ""));
+    private static final double[] LADDER_CAPS = caps(System.getProperty("pkc.route.stagedLadderCaps", "1,3,8"));
+    private static final int LADDER_TICKS = Integer.getInteger("pkc.route.stagedLadderTicks", 80);
+    private static final boolean CATCH = Boolean.parseBoolean(System.getProperty("pkc.route.stagedCatch", "false"));
+    private static final int SETTLE_TICKS = Integer.getInteger("pkc.route.stagedSettleTicks", 12);
+    private static final float[] SETTLE_TURNS = {0f, 22.5f};
+    private static final long LADDER_SLICE_NANOS = 30_000_000L;
+    private static final long LADDER_WAIT_NANOS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedLadderWait", "0.3")) * 1e9);
+
+    private static int[] widths(String spec) {
+        String trimmed = spec.trim();
+        if (trimmed.isEmpty() || trimmed.equals("off") || trimmed.equals("false")) {
+            return new int[0];
+        }
+        String[] parts = trimmed.split(",");
+        int[] out = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            out[i] = Integer.parseInt(parts[i].trim());
+        }
+        return out;
+    }
+
+    private static double[] caps(String spec) {
+        String[] parts = spec.split(",");
+        double[] out = new double[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            out[i] = Double.parseDouble(parts[i].trim()) * 1e6;
+        }
+        return out;
+    }
 
     private static double[][] members(String spec) {
         String[] parts = spec.split(";");
@@ -55,6 +87,11 @@ public final class StagedRoute {
     private volatile boolean cancelled;
     private volatile RouteSearch search;
     private volatile int stage;
+    private final java.util.concurrent.atomic.AtomicLong sims = new java.util.concurrent.atomic.AtomicLong();
+
+    public long simTicks() {
+        return sims.get();
+    }
 
     public StagedRoute(Simulator sim, FastWorld world, FastWorld[] timeline, Checkpoint start, int startRow,
                        InputRow template, RouteGoal goal, DistanceField field, RouteSearch.Patches patches, Setup setup,
@@ -143,11 +180,108 @@ public final class StagedRoute {
         }
     }
 
-    private static RouteGoal target(int[] anchor) {
+    private static RouteGoal target(int[] anchor, boolean loose) {
         if (anchor[0] == DistanceField.ANCHOR_WATER) {
             return new WaterGoal(anchor[1], anchor[2], anchor[3], anchor[4]);
         }
-        return new ColumnGoal(anchor[1], anchor[2], anchor[3], anchor[4]);
+        return new ColumnGoal(anchor[1], anchor[2], anchor[3], anchor[4], loose);
+    }
+
+    private static List<java.util.Set<InputRow.Key>> settleCombos() {
+        List<java.util.Set<InputRow.Key>> out = new ArrayList<java.util.Set<InputRow.Key>>();
+        InputRow.Key[][] sides = {{InputRow.Key.W}, {InputRow.Key.W, InputRow.Key.A}, {InputRow.Key.W, InputRow.Key.D},
+                {InputRow.Key.S}, {InputRow.Key.S, InputRow.Key.A}, {InputRow.Key.S, InputRow.Key.D}, {InputRow.Key.A},
+                {InputRow.Key.D}};
+        for (int sneak = 1; sneak >= 0; sneak--) {
+            for (InputRow.Key[] side : sides) {
+                java.util.Set<InputRow.Key> keys = java.util.EnumSet.noneOf(InputRow.Key.class);
+                Collections.addAll(keys, side);
+                if (sneak == 1) {
+                    keys.add(InputRow.Key.SNEAK);
+                }
+                out.add(keys);
+            }
+        }
+        return out;
+    }
+
+    private InputRow settleRow(java.util.Set<InputRow.Key> keys, float turn) {
+        InputRow row = new InputRow();
+        if (template != null) {
+            row.copyEffectsFrom(template);
+            row.setHotbarSlot(template.getHotbarSlot());
+        }
+        for (InputRow.Key k : keys) {
+            row.setKeyActive(k, true);
+        }
+        row.setYaw(turn == 0f ? null : Float.valueOf(turn));
+        return row;
+    }
+
+    private RouteProbe settleTick(InputRow row, int rowIndex) {
+        sim.setBlockPatches(patches.at(startRow + rowIndex));
+        sim.applyInput(row);
+        sim.tick();
+        sims.incrementAndGet();
+        return RouteProbe.read(sim);
+    }
+
+    private List<InputRow> settle(RouteGoal strict, int rowsBefore) {
+        Checkpoint base = sim.saveCheckpoint();
+        List<java.util.Set<InputRow.Key>> combos = settleCombos();
+        List<InputRow> best = null;
+        Checkpoint[] after = new Checkpoint[SETTLE_TICKS];
+        for (float turn : SETTLE_TURNS) {
+            for (java.util.Set<InputRow.Key> first : combos) {
+                sim.restoreCheckpoint(base);
+                int held = 0;
+                boolean hit = false;
+                for (int k = 0; k < SETTLE_TICKS && (best == null || k + 1 < best.size()); k++) {
+                    RouteProbe probe = settleTick(settleRow(first, k == 0 ? turn : 0f), rowsBefore + k);
+                    if (strict.reached(probe)) {
+                        best = new ArrayList<InputRow>();
+                        for (int i = 0; i <= k; i++) {
+                            best.add(settleRow(first, i == 0 ? turn : 0f));
+                        }
+                        hit = true;
+                        break;
+                    }
+                    if (probe.medium != Medium.LADDER) {
+                        break;
+                    }
+                    after[held++] = sim.saveCheckpoint();
+                }
+                if (hit) {
+                    continue;
+                }
+                for (int k = 0; k < held; k++) {
+                    for (java.util.Set<InputRow.Key> second : combos) {
+                        if (second == first || (best != null && k + 2 >= best.size())) {
+                            continue;
+                        }
+                        sim.restoreCheckpoint(after[k]);
+                        for (int j = 0; k + 1 + j < SETTLE_TICKS && (best == null || k + 2 + j < best.size()); j++) {
+                            RouteProbe probe = settleTick(settleRow(second, 0f), rowsBefore + k + 1 + j);
+                            if (strict.reached(probe)) {
+                                best = new ArrayList<InputRow>();
+                                for (int i = 0; i <= k; i++) {
+                                    best.add(settleRow(first, i == 0 ? turn : 0f));
+                                }
+                                for (int i = 0; i <= j; i++) {
+                                    best.add(settleRow(second, 0f));
+                                }
+                                break;
+                            }
+                            if (probe.medium != Medium.LADDER) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+        return best;
     }
 
     private final class Plan {
@@ -162,6 +296,10 @@ public final class StagedRoute {
         private int index;
         private Leg leg;
         private boolean dead;
+        private boolean strictOnly;
+        private boolean loose;
+        private DistanceField toward;
+        private int towardIndex = -1;
 
         Plan(int id, List<int[]> targets, long began, long end) {
             this.id = id;
@@ -175,15 +313,43 @@ public final class StagedRoute {
         List<InputRow> step() {
             if (leg == null) {
                 boolean last = index == targets.size();
-                RouteGoal target = last ? goal : target(targets.get(index));
-                DistanceField toward = last ? field : setup.field(at, target.region());
+                loose = CATCH && !last && !strictOnly && targets.get(index)[0] != DistanceField.ANCHOR_WATER;
+                RouteGoal target = last ? goal : target(targets.get(index), loose);
+                if (towardIndex != index) {
+                    toward = last ? field : setup.field(at, target.region());
+                    towardIndex = index;
+                }
                 leg = new Leg(from, rows.size(), target, toward, end);
                 stage = Math.max(stage, index);
             }
             leg.step();
             if (leg.rows != null) {
                 List<InputRow> found = leg.rows;
+                if (loose) {
+                    RouteGoal strict = target(targets.get(index), false);
+                    sim.restoreCheckpoint(from);
+                    for (int k = 0; k < found.size(); k++) {
+                        sim.setBlockPatches(patches.at(startRow + rows.size() + k));
+                        sim.applyInput(found.get(k));
+                        sim.tick();
+                    }
+                    List<InputRow> more = strict.reached(RouteProbe.read(sim)) ? new ArrayList<InputRow>()
+                            : settle(strict, rows.size() + found.size());
+                    sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+                    if (more == null) {
+                        leg.how = leg.how + ", catch of " + found.size() + " ticks does not settle";
+                        leg.rows = null;
+                        closeLeg();
+                        strictOnly = true;
+                        return null;
+                    }
+                    leg.how = leg.how + ", settled in " + more.size();
+                    found = new ArrayList<InputRow>(found);
+                    found.addAll(more);
+                    leg.rows = found;
+                }
                 closeLeg();
+                strictOnly = false;
                 sim.restoreCheckpoint(from);
                 for (int k = 0; k < found.size(); k++) {
                     sim.setBlockPatches(patches.at(startRow + rows.size() + k));
@@ -231,25 +397,33 @@ public final class StagedRoute {
     private final class Leg {
 
         private final RouteSearch[] members = new RouteSearch[MEMBERS.length];
+        private final RouteSearch[] ranked = new RouteSearch[LADDER_WIDTHS.length];
         private final RouteLander lander;
         private final long end;
+        private final Checkpoint from;
+        private final int offset;
+        private final RouteGoal target;
+        private final DistanceField toward;
+        private final List<Simulator> workers;
+        private final StringBuilder ladder = new StringBuilder();
         private List<InputRow> rows;
         private String how = "";
         private int turn;
+        private int rung;
+        private long waitUntil;
+        private boolean built;
         private int live = MEMBERS.length;
         private boolean over;
 
         Leg(Checkpoint from, int offset, RouteGoal target, DistanceField toward, long end) {
             this.end = end;
-            List<Simulator> workers = setup.workers();
-            for (int m = 0; m < members.length; m++) {
-                RouteSearchConfig config = setup.config(toward);
-                config.momentumWeight = MEMBERS[m][0];
-                config.beamWidth = Math.max(1, (int) Math.round(config.beamWidth * MEMBERS[m][1]));
-                members[m] = new RouteSearch(sim, from, startRow + offset, template, target, config, patches);
-                if (workers != null && workers.size() > 1) {
-                    members[m].setWorkers(workers);
-                }
+            this.from = from;
+            this.offset = offset;
+            this.target = target;
+            this.toward = toward;
+            this.workers = setup.workers();
+            if (ranked.length == 0) {
+                build();
             }
             FastWorld[] worlds = null;
             if (timeline != null) {
@@ -262,7 +436,92 @@ public final class StagedRoute {
             this.lander = new RouteLander(wave, landers);
         }
 
+        private void build() {
+            built = true;
+            for (int m = 0; m < members.length; m++) {
+                RouteSearchConfig config = setup.config(toward);
+                config.momentumWeight = MEMBERS[m][0];
+                config.beamWidth = Math.max(1, (int) Math.round(config.beamWidth * MEMBERS[m][1]));
+                members[m] = new RouteSearch(sim, from, startRow + offset, template, target, config, patches);
+                if (workers != null && workers.size() > 1) {
+                    members[m].setWorkers(workers);
+                }
+            }
+        }
+
+        private RouteSearch rung(int i) {
+            if (ranked[i] == null) {
+                RouteSearchConfig config = setup.config(toward);
+                config.beamWidth = LADDER_WIDTHS[i];
+                config.landingValue = true;
+                config.goalFunnel = true;
+                config.maxTicks = Math.min(config.maxTicks, LADDER_TICKS);
+                if (config.nearMisses <= 0) {
+                    config.nearMisses = 200;
+                }
+                ranked[i] = new RouteSearch(sim, from, startRow + offset, template, target, config, patches);
+                if (workers != null && workers.size() > 1) {
+                    ranked[i].setWorkers(workers);
+                }
+            }
+            return ranked[i];
+        }
+
+        private boolean climb() {
+            if (rung >= ranked.length) {
+                return false;
+            }
+            if (waitUntil != 0L) {
+                if (lander.waiting() > 0 && System.nanoTime() < waitUntil) {
+                    try {
+                        Thread.sleep(5L);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return true;
+                }
+                waitUntil = 0L;
+                rung++;
+                return rung < ranked.length;
+            }
+            RouteSearch s = rung(rung);
+            search = s;
+            if (cancelled) {
+                return true;
+            }
+            RouteSearch.Status status = s.run(Math.min(LADDER_SLICE_NANOS, Math.max(1L, end - System.nanoTime())));
+            lander.offer(s.nearMisses(), MEMBERS.length + rung);
+            if (status == RouteSearch.Status.FOUND) {
+                rows = s.rows();
+                how = "beam w" + LADDER_WIDTHS[rung];
+                return true;
+            }
+            double cap = LADDER_CAPS[Math.min(rung, LADDER_CAPS.length - 1)];
+            if (status != RouteSearch.Status.RUNNING || s.simTicks() >= cap) {
+                ladder.append(String.format(Locale.ROOT, " w%d %s depth %d %.2fM", LADDER_WIDTHS[rung],
+                        status == RouteSearch.Status.RUNNING ? "capped" : "ended", s.depth(), s.simTicks() / 1e6));
+                if (status == RouteSearch.Status.RUNNING) {
+                    s.cancel();
+                    s.run(1_000_000L);
+                }
+                waitUntil = System.nanoTime() + LADDER_WAIT_NANOS;
+            }
+            return true;
+        }
+
         void step() {
+            if (!cancelled && rows == null && climb()) {
+                List<InputRow> landed = lander.best();
+                if (rows == null && landed != null) {
+                    rows = landed;
+                    how = lander.note() + " w" + LADDER_WIDTHS[Math.min(rung, ranked.length - 1)];
+                }
+                over = rows != null || cancelled || System.nanoTime() >= end;
+                return;
+            }
+            if (!built) {
+                build();
+            }
             for (int tries = 0; tries < members.length && !cancelled && rows == null; tries++) {
                 int member = turn++ % members.length;
                 RouteSearch s = members[member];
@@ -294,16 +553,25 @@ public final class StagedRoute {
         String close() {
             int depth = 0;
             int misses = 0;
-            for (RouteSearch s : members) {
-                if (s.status() == RouteSearch.Status.RUNNING) {
-                    s.cancel();
-                    s.run(1_000_000L);
+            long used = 0L;
+            for (int pass = 0; pass < 2; pass++) {
+                for (RouteSearch s : pass == 0 ? ranked : members) {
+                    if (s == null) {
+                        continue;
+                    }
+                    if (s.status() == RouteSearch.Status.RUNNING) {
+                        s.cancel();
+                        s.run(1_000_000L);
+                    }
+                    depth = Math.max(depth, s.depth());
+                    misses += s.nearMisses().size();
+                    used += s.simTicks();
                 }
-                depth = Math.max(depth, s.depth());
-                misses += s.nearMisses().size();
             }
-            String line = String.format(Locale.ROOT, "(%s, depth %d, misses %d, tries %d)", how.isEmpty() ? "no hit" : how,
-                    depth, misses, lander.tries());
+            sims.addAndGet(used);
+            String line = String.format(Locale.ROOT, "(%s, depth %d, misses %d, tries %d, sims %.2fM%s)",
+                    how.isEmpty() ? "no hit" : how, depth, misses, lander.tries(), used / 1e6,
+                    ladder.length() == 0 ? "" : "," + ladder);
             lander.close();
             return line;
         }
