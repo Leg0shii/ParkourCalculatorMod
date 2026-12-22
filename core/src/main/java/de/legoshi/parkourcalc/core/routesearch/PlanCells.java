@@ -9,6 +9,7 @@ final class PlanCells {
     long[] bits;
     double speed;
     double spill;
+    double lag;
     double height;
     PlanCells before;
     PlanDrift drift;
@@ -39,6 +40,7 @@ final class PlanCells {
     void describe(PlanCells o) {
         speed = o.speed;
         spill = o.spill;
+        lag = o.lag;
         height = o.height;
         before = o.before;
         drift = o.drift;
@@ -78,6 +80,7 @@ final class PlanCells {
         join(o);
         speed = Math.max(speed, o.speed);
         spill = Math.max(spill, o.spill);
+        lag = Math.max(lag, o.lag);
         drift = PlanDrift.joined(drift, o.drift);
     }
 

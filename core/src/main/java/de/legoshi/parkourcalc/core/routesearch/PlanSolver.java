@@ -17,7 +17,6 @@ final class PlanSolver {
     static final double SCREEN = 0.15;
     private static final double BEHIND = 0.14;
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
-    private static final double AGAIN = 0.25;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
     private static final double MARGIN = 2.0e-5;
@@ -33,7 +32,6 @@ final class PlanSolver {
     private static final double FINISHED = 0.1;
     private static final double ALMOST = 0.157;
     private static final double NEARLY = 0.2;
-    private static final int STEER_FAR = 8;
     private static final double GROUND_DRAG = 0.546;
     private static final double EDGE = 0.02;
     private static final double RIM = 0.005;
@@ -64,7 +62,6 @@ final class PlanSolver {
     private final WindowThrift landings = new WindowThrift();
     private final PlanOdds[] looked = new PlanOdds[LOOKS.length];
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
-    private final PlanOdds chasing = new PlanOdds(0.2);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
@@ -117,8 +114,11 @@ final class PlanSolver {
         if (!OLD && c.held == null) {
             c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
-            if (c.miss > UNSURE && c.miss < AGAIN) {
-                again(c);
+            if (c.miss > UNSURE && c.miss < SCREEN) {
+                c.chase = c.grab == null;
+                if (!c.chase) {
+                    better(c, chased(c));
+                }
             }
             if (c.start != null && c.miss >= SCREEN && c.miss < WALLED && walled.worth(c.miss)) {
                 walled.tell(c.miss, false);
@@ -173,45 +173,6 @@ final class PlanSolver {
         descent.play(c.plan, WindowSearch.CIRCLE);
         double[] headings = chase(c, along(c));
         return headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
-    }
-
-    private void again(PlanCandidate c) {
-        if (c.miss < SCREEN) {
-            c.chase = c.grab == null;
-            if (!c.chase) {
-                better(c, chased(c));
-            }
-            return;
-        }
-        better(c, steeredFreely(c));
-        if (c.miss >= SCREEN && chasing.worth(c.miss)) {
-            double before = c.miss;
-            better(c, chased(c));
-            chasing.tell(before, saved(before, c.miss));
-        }
-    }
-
-    private double[] steeredFreely(PlanCandidate c) {
-        double[] out = new double[WindowRollout.MAX_TICKS];
-        rollout.begin(c.plan);
-        for (int t = 0; t < c.ticks; t++) {
-            FastPlayer p = rollout.player();
-            int ahead = Math.min(STEER_FAR, c.ticks - t);
-            double drag = p.onGround ? GROUND_DRAG : PlanReach.DRAG;
-            double coast = 0.0;
-            for (int k = 0; k < ahead; k++) {
-                coast = 1.0 + drag * coast;
-            }
-            double[] at = c.trail[t + ahead];
-            double dx = at[0] - p.posX - coast * p.motionX;
-            double dz = at[1] - p.posZ - coast * p.motionZ;
-            out[t] = Math.toDegrees(Math.atan2(-dx, dz));
-            if (!rollout.step(c.plan, out[t])) {
-                return null;
-            }
-        }
-        Arrays.fill(out, c.ticks, out.length, out[c.ticks - 1]);
-        return descent.relaxQuickly(c.plan, out, null);
     }
 
     private void better(PlanCandidate c, double[] start) {
