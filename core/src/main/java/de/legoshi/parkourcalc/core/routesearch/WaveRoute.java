@@ -1265,7 +1265,7 @@ public final class WaveRoute {
             calmedNow = shelf == null ? calmedNow : shelf.best();
             shelf = null;
             trend.start(idleKeys, yaws);
-            RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : TREND_NANOS, Math.max(1, threads));
+            RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : RouteTrend.scaled(TREND_NANOS, keys.length), Math.max(1, threads));
             note.append(" | trend ").append(trend.note());
             if (even != null) {
                 nowKeys = even.keys;
