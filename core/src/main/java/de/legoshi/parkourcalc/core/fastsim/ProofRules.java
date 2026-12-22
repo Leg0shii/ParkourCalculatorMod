@@ -42,7 +42,7 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        this.water = Boolean.getBoolean("pkc.exact.water") && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
+        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
         if (start.inWater && water == null || start.inWeb) unsupported = true;
     }
 
