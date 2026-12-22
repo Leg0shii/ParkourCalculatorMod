@@ -110,17 +110,22 @@ final class PlanClimbs {
         }
     }
 
-    synchronized boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
-        Node node = nodes.get(Arrays.asList(climb.ladder, climb.height));
+    boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
+        long[] ticks = arrivals(climb.ladder, climb.height, remaining);
+        return ticks != null && PlanTicks.has(ticks, target - climb.touch);
+    }
+
+    synchronized long[] arrivals(int ladder, int height, PlanCells[][] remaining) {
+        Node node = nodes.get(Arrays.asList(ladder, height));
         if (node == null) {
-            return false;
+            return null;
         }
         Reach reach = reaches.get(remaining);
         if (reach == null || reach.size != size) {
             reach = new Reach(size, backward(remaining));
             reaches.put(remaining, reach);
         }
-        return PlanTicks.has(reach.ticks[node.id], target - climb.touch);
+        return reach.ticks[node.id];
     }
 
     private long[][] backward(PlanCells[][] remaining) {

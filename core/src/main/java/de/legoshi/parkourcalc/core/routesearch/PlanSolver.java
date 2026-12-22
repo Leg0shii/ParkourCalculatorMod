@@ -14,6 +14,7 @@ import java.util.function.BooleanSupplier;
 
 final class PlanSolver {
 
+    private static final boolean HELD_ENDS = !"false".equals(System.getProperty("pkc.plan.heldEnds"));
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
@@ -121,7 +122,7 @@ final class PlanSolver {
             if (c.miss > UNSURE) {
                 climb(c, first);
             }
-            if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED)) {
+            if (HELD_ENDS ? c.miss == FAILED : c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED)) {
                 climb(c, follow(c, first, FAST_WIDTH, FAST_TURNS));
             }
             return c.miss < SCREEN;
@@ -235,6 +236,10 @@ final class PlanSolver {
     private double[] pressing(PlanCandidate c) {
         double[] headings = along(c);
         Arrays.fill(headings, 0, Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-c.ladder.normalX, c.ladder.normalZ)));
+        if (c.held.beside >= 0) {
+            PlanLadder beside = c.beside;
+            Arrays.fill(headings, Math.min(c.ticks, c.held.turn), Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-beside.normalX, beside.normalZ)));
+        }
         return headings;
     }
 
@@ -315,7 +320,7 @@ final class PlanSolver {
     }
 
     int deadEnd(PlanCandidate c) {
-        return c.start == null || c.held != null ? WindowRollout.NONE : descent.deadEnd(c.plan, c.start, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
+        return c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.start, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
     }
 
     boolean attempt(PlanCandidate c, int start) {

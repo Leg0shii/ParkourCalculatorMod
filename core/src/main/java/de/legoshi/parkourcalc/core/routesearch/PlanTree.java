@@ -55,6 +55,7 @@ final class PlanTree implements PlanReach.Landings {
     private final long mostWork;
     private final BooleanSupplier stopped;
     private final PlanReach reach;
+    private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
     private final List<Landing> path = new ArrayList<Landing>();
     private List<Landing> found;
@@ -177,7 +178,20 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder))) && climbs.arrives(climb, remaining, target) && !known.test(climb);
+        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+                && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb);
+    }
+
+    @Override
+    public long[] later(int ladder, int height) {
+        long key = (long) ladder << 32 | height;
+        long[] ticks = arrivals.get(key);
+        if (ticks == null) {
+            long[] found = climbs.arrivals(ladder, height, remaining);
+            ticks = found == null ? PlanTicks.none() : found;
+            arrivals.put(key, ticks);
+        }
+        return ticks;
     }
 
     @Override
