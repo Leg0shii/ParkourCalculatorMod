@@ -24,6 +24,7 @@ final class PlanCandidate {
     double miss = Double.MAX_VALUE;
     double[] start;
     boolean walls;
+    Runnable paid = () -> { };
     double[] pull;
     double[] played;
     PlanDraft draft;

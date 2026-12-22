@@ -112,9 +112,8 @@ final class PlanSolver {
                 again(c);
             }
             if (c.start != null && c.miss >= SCREEN && c.miss < WALLED && walled.worth(c.miss)) {
-                double before = c.miss;
+                walled.tell(c.miss, false);
                 alongWalls(c);
-                walled.tell(before, c.walls);
             }
             return c.miss < SCREEN;
         }
@@ -219,6 +218,7 @@ final class PlanSolver {
     }
 
     private void alongWalls(PlanCandidate c) {
+        double before = c.miss;
         rollout.realWalls = true;
         try {
             double[] start = descent.relaxQuickly(c.plan, c.start, null);
@@ -226,6 +226,7 @@ final class PlanSolver {
                 c.start = start;
                 c.miss = Math.max(BEHIND, descent.relaxedMiss);
                 c.walls = true;
+                c.paid = () -> walled.gain(before);
             }
         } finally {
             rollout.realWalls = false;
@@ -313,6 +314,7 @@ final class PlanSolver {
             return false;
         }
         if ((c.walls ? descent.solveAlongWalls(c.plan, headings, SOLVE_ROUNDS) : descent.solve(c.plan, headings, SOLVE_ROUNDS)) && replay.gained()) {
+            c.paid.run();
             return true;
         }
         if (!descent.impossible) {
