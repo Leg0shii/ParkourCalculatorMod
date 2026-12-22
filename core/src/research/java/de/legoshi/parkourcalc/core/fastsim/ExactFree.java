@@ -36,13 +36,14 @@ public final class ExactFree {
         final int to;
         final int from;
         final boolean again;
+        final int less;
         final double seconds;
         final AtomicBoolean done;
         List<ExactLand.Move> moves = new ArrayList<ExactLand.Move>();
         String said = "cut";
         double took;
 
-        Ask(RouteBenchSuite.Problem p, List<FastPlayer> path, int at, int wide, boolean again, double seconds, AtomicBoolean done) {
+        Ask(RouteBenchSuite.Problem p, List<FastPlayer> path, int at, int wide, boolean again, int less, double seconds, AtomicBoolean done) {
             this.p = p;
             this.path = path;
             this.at = at;
@@ -53,6 +54,7 @@ public final class ExactFree {
             while (end < path.size() - 1 && !path.get(end).onGround) end++;
             to = end;
             from = Math.max(0, at - (again ? AGAIN_BEFORE : BEFORE));
+            this.less = less <= 1 ? less : Math.max(1, Math.min(less, (to - at) / 6));
         }
 
         @Override
@@ -72,7 +74,7 @@ public final class ExactFree {
             BooleanSupplier stop = new ExactLane.Halt(() -> done.get() || System.nanoTime() - since > seconds * 1e9);
             FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
             FastWorld world = times == null ? p.world : times[0];
-            ExactRail rail = new ExactRail(times, world, path.subList(from, path.size()), at - from, to - from, LESS, stop);
+            ExactRail rail = new ExactRail(times, world, path.subList(from, path.size()), at - from, to - from, less, stop);
             ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
             ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), System.getProperty("pkc.proof.decide", ExactDuel.WALK));
             if (decide.walk != null && ORDER) decide.walk.orders = worker -> rail.along(((again ? AGAIN_KIND : KIND) + worker) % ExactRail.KINDS);
@@ -118,16 +120,24 @@ public final class ExactFree {
             Deque<Integer> first = new ArrayDeque<Integer>();
             Deque<Integer> second = new ArrayDeque<Integer>();
             for (int at = Integer.getInteger("pkc.free.at", 0); at < path.size() - 1 - LEAST; at += Math.max(1, wide * 2 / 3)) first.add(at);
+            int hit = -1;
+            int bold = LESS;
             while (!(first.isEmpty() && second.isEmpty()) && System.nanoTime() - begin < total * 1e9) {
                 boolean again = first.isEmpty();
                 Deque<Integer> from = again ? second : first;
                 AtomicBoolean done = new AtomicBoolean();
                 List<Ask> asks = new ArrayList<Ask>();
                 List<Thread> crew = new ArrayList<Thread>();
+                if (bold > 1 && hit < path.size() - 1 - LEAST) {
+                    Ask ask = new Ask(p, path, hit, wide, false, bold, each, done);
+                    asks.add(ask);
+                    crew.add(new Thread(ask, "free bold " + hit));
+                }
+                bold = LESS;
                 while (asks.size() < THREADS && !from.isEmpty()) {
                     int at = from.poll();
                     if (at >= path.size() - 1 - LEAST) continue;
-                    Ask ask = new Ask(p, path, at, wide, again, again ? 2.0 * each : each, done);
+                    Ask ask = new Ask(p, path, at, wide, again, LESS, again ? 2.0 * each : each, done);
                     asks.add(ask);
                     crew.add(new Thread(ask, "free " + at));
                 }
@@ -135,9 +145,9 @@ public final class ExactFree {
                 for (Thread t : crew) t.join();
                 Ask found = null;
                 for (Ask ask : asks) {
-                    System.out.println(String.format(Locale.ROOT, "FREE %d: %d to %d of %d%s: %s %.2fs", wide, ask.at, ask.to, path.size() - 1, again ? " again" : "", ask.said, ask.took));
-                    if (ask.said.equals("no")) no++;
-                    if (ask.said.equals("cut") && again) cut++;
+                    System.out.println(String.format(Locale.ROOT, "FREE %d: %d to %d of %d%s: %s %.2fs", wide, ask.at, ask.to, path.size() - 1, ask.less > 1 ? " " + ask.less + " less" : ask.again ? " again" : "", ask.said, ask.took));
+                    if (ask.said.equals("no") && ask.less <= 1) no++;
+                    if (ask.said.equals("cut") && ask.again) cut++;
                     if (ask.said.equals("FOUND") && found == null) found = ask;
                 }
                 boolean lands = false;
@@ -156,12 +166,14 @@ public final class ExactFree {
                     }
                 }
                 if (lands && LESS > 0) {
+                    hit = found.at;
+                    bold = Math.min(4, 2 * found.less);
                     first.clear();
                     second.clear();
                     for (int k = 0; k < path.size() - 1 - LEAST; k += Math.max(1, wide * 2 / 3)) first.add((Math.max(0, found.at - wide) + k) % (path.size() - 1 - LEAST));
                     continue;
                 }
-                for (Ask ask : asks) if (!again && !ask.said.equals("no")) second.add(ask.at);
+                for (Ask ask : asks) if (!ask.again && ask.less <= 1 && !ask.said.equals("no")) second.add(ask.at);
             }
         }
         System.out.println(String.format(Locale.ROOT, "FREE from %d to %d in %.1f s, %d no, %d never answered", ticks, path.size() - 1, (System.nanoTime() - begin) / 1e9, no, cut));

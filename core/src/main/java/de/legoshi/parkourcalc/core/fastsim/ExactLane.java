@@ -83,6 +83,8 @@ public final class ExactLane implements Runnable {
     private static final double CLIMB = 0.42;
     private static final int FREE_LEAST = 5;
     private static final int FREE_PASSES = 3;
+    private static final int FREE_BOLD = 4;
+    private static final int FREE_ROOM = 6;
     private static final int NEAR_EARLY = 2;
     private static final int NEAR_MOST = 5;
     private static final double NEAR_WIDE = 0.6;
@@ -139,6 +141,8 @@ public final class ExactLane implements Runnable {
     private int freeStart;
     private int freeLap;
     private int freeNext = -1;
+    private int freeHit = -1;
+    private int freeBold = 1;
     private int neared = NONE;
     private final Deque<Integer> freeCut = new ArrayDeque<Integer>();
     private final Map<Double, Integer> cleared = new HashMap<Double, Integer>();
@@ -272,7 +276,7 @@ public final class ExactLane implements Runnable {
         Way way = way();
         if (way == null || way.ticks() != best) return true;
         if (way != tailed) follow(way);
-        if ((tailsOver || left > config.tailFirst) && (near(way) || frees(way))) return true;
+        if ((tailsOver || left > config.tailFirst || freeHit >= 0) && (freeHit < 0 && near(way) || frees(way))) return true;
         if ((reached > 0 || tailsOver) && others(way, tailsOver ? 2 : 1)) return true;
         if (tailsOver) {
             if (wholeAgain || way.clicks || best > config.longest || Math.max(refused, hopeless) >= best - 1) return false;
@@ -378,6 +382,7 @@ public final class ExactLane implements Runnable {
         if (freeLap >= span && freeCut.isEmpty()) {
             freeLevel++;
             freeLap = 0;
+            freeHit = -1;
         }
         if (freeLevel >= config.freeWide.length || config.freeWide[freeLevel] >= best) return false;
         int wide = config.freeWide[freeLevel];
@@ -386,8 +391,10 @@ public final class ExactLane implements Runnable {
         List<Free> open = new ArrayList<Free>();
         AtomicBoolean done = new AtomicBoolean();
         boolean again = freeLap >= span;
-        for (int i = crew(); i > 0 && (again ? !freeCut.isEmpty() : freeLap < span); i--) {
-            open.add(new Free(way, again ? freeCut.poll() : (freeStart + freeLap) % span, wide, again, done));
+        if (freeHit >= 0 && freeHit < span && freeBold > 1) open.add(new Free(way, freeHit, wide, false, freeBold, done));
+        freeBold = 1;
+        for (int i = crew() - open.size(); i > 0 && (again ? !freeCut.isEmpty() : freeLap < span); i--) {
+            open.add(new Free(way, again ? freeCut.poll() : (freeStart + freeLap) % span, wide, again, 1, done));
             if (!again) freeLap += wide * 2 / 3;
         }
         List<Thread> helpers = new ArrayList<Thread>();
@@ -407,10 +414,12 @@ public final class ExactLane implements Runnable {
         for (Free free : open) {
             if (free.failed != null) throw new IllegalStateException(free.failed);
             boolean found = !free.moves.isEmpty();
-            if (!again && free.said.equals("cut")) freeCut.add(free.at);
-            note("free %d to %d %s%s%s %.2fs", free.at, free.to, again ? "again " : "", free.said, found && !open(free.moves, free.from, way) ? " but not taken" : "", free.seconds);
+            if (!again && free.less == 1 && free.said.equals("cut")) freeCut.add(free.at);
+            note("free %d to %d %s%s%s%s %.2fs", free.at, free.to, again ? "again " : "", free.less > 1 ? free.less + " less " : "", free.said, found && !open(free.moves, free.from, way) ? " but not taken" : "", free.seconds);
             if (!found) continue;
             freeNext = Math.max(0, free.at - wide);
+            freeHit = free.at;
+            freeBold = Math.min(FREE_BOLD, 2 * free.less);
             handed = best == handedAt ? handed + 1 : 1;
             handedAt = best;
         }
@@ -464,13 +473,14 @@ public final class ExactLane implements Runnable {
         private final int to;
         private final int from;
         private final boolean again;
+        private final int less;
         private final AtomicBoolean done;
         private List<ExactLand.Move> moves = Collections.emptyList();
         private String said = "cut";
         private double seconds;
         private Throwable failed;
 
-        private Free(Way way, int at, int wide, boolean again, AtomicBoolean done) {
+        private Free(Way way, int at, int wide, boolean again, int less, AtomicBoolean done) {
             this.way = way;
             this.again = again;
             this.at = at;
@@ -479,6 +489,7 @@ public final class ExactLane implements Runnable {
             while (end < way.ticks() && !way.states.get(end).onGround) end++;
             to = end;
             from = Math.max(0, at - FREE_BEFORE);
+            this.less = Math.max(1, Math.min(less, (to - at) / FREE_ROOM));
         }
 
         @Override
@@ -501,7 +512,7 @@ public final class ExactLane implements Runnable {
             BooleanSupplier stop = new Halt(() -> done.get() || over() || tooBig() || late() || ticks() != best || System.nanoTime() - since > nanos);
             FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
             FastWorld there = later == null ? world : later[0];
-            ExactRail rail = new ExactRail(later, there, way.states.subList(from, best + 1), at - from, to - from, 1, stop);
+            ExactRail rail = new ExactRail(later, there, way.states.subList(from, best + 1), at - from, to - from, less, stop);
             ExactCase problem = rail.whole(later, there, target());
             ExactDuel end = new ExactDuel(problem, stop, nanos, config.decides);
             if (end.walk != null) end.walk.before = walk -> rail.lead(walk, again ? ExactRail.AHEAD : ExactRail.NEAREST, stop);
