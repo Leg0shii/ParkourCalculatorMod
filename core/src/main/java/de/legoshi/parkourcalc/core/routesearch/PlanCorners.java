@@ -20,7 +20,7 @@ final class PlanCorners {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.corners"));
 
-    private static final boolean GUESSES = !"false".equals(System.getProperty("pkc.route.cornerGuesses"));
+    private static final int GUESSES_FROM = Integer.getInteger("pkc.route.cornerGuesses", 32);
     private static final double POSSIBLE = 1.0e-3;
     private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "0.3"));
@@ -86,7 +86,6 @@ final class PlanCorners {
         Desk(Lander lander, BooleanSupplier spent) {
             this.lander = lander;
             solver = new PlanWholeSolver(scene, target, origin, lander::lands);
-            solver.guesses = GUESSES;
             ground = new PlanWholeGround(scene, origin, target, lander::lands, spent);
         }
 
@@ -102,7 +101,6 @@ final class PlanCorners {
             if (held != root) {
                 worked += offLadder == null ? 0L : work(offLadder);
                 offLadder = new PlanWholeSolver(scene, target, root.start, lander::lands);
-                offLadder.guesses = GUESSES;
                 held = root;
             }
             return offLadder;
@@ -147,10 +145,11 @@ final class PlanCorners {
             if (leave < SHORTEST_STEM || !fitting.add(Arrays.<Object>asList(stem, leave))) {
                 return false;
             }
-            stemsAsked.incrementAndGet();
+            solver.guesses = stemsAsked.incrementAndGet() > GUESSES_FROM;
             solver.dives = DIVES;
             boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && solver.proven;
             solver.dives = false;
+            solver.guesses = false;
             if (out) {
                 refusedStems.merge(stem, leave, Math::min);
                 stemsRefused.incrementAndGet();
