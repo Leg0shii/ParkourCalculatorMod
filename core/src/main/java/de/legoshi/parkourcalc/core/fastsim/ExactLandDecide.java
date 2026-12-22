@@ -55,8 +55,14 @@ final class ExactLandDecide implements ExactRun.Decide {
         land.stop = over;
         double room = land.settled(problem.start, 0);
         List<ExactLand.Move> out = room < HOPELESS || over.getAsBoolean() ? null : land.land(LEAST);
-        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom));
+        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.why() : ""));
         return out;
+    }
+
+    private static String loose(ExactLandWay way) {
+        StringBuilder out = new StringBuilder(" loose");
+        for (int t = 0; t < way.ticks(); t++) if (way.steps.get(t).unknown) out.append(' ').append(t);
+        return out.toString();
     }
 
     private void tell(String line) {
