@@ -77,7 +77,7 @@ public final class ExactFree {
                 said = "cut in the setup";
             }
             System.out.println(String.format(Locale.ROOT, "FREE %d to %d of %d: %s %.2fs", at, to, path.size() - 1, said, (System.nanoTime() - since) / 1e9));
-            if (!found) at += step;
+            if (!found || less == 0) at += step;
         }
         System.out.println("FREE from " + first + " to " + (path.size() - 1) + String.format(Locale.ROOT, " in %.1f s", (System.nanoTime() - begin) / 1e9));
     }

@@ -110,8 +110,7 @@ final class ExactCase {
         map = null;
         mapSeconds = 0.0;
         reach = new ProofReach(worlds, frame, goal.y, GOAL_TOLERANCE, horizon + 2, null, effects);
-        ProofLiquids wet = new ProofLiquids(worlds, frame, goal, reach, start, horizon, true, null);
-        liquids = wet.size() > 0 ? wet : null;
+        liquids = null;
         heights = new double[] {frame[1], frame[4], 0.0};
         region = frame.clone();
         margin = 0.0;

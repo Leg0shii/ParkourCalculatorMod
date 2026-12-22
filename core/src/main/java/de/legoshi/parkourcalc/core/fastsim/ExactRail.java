@@ -62,6 +62,7 @@ final class ExactRail implements ExactLookAhead {
         if (tick <= from) return off(node, path.get(tick));
         if (tick >= to - less) return off(node, path.get(tick + less));
         int left = to - less - tick;
+        if (window.liquids != null && window.liquids.possible(node, node.low, node.high, left)) return false;
         if (!window.map.alive(node.set, node.low, node.high, node.vy, node.ground, left)) return true;
         double[] lines = window.reach.ways(left, node.low, node.high, node.vy, node.ground);
         for (int i = 0; i < least.length; i++) {
