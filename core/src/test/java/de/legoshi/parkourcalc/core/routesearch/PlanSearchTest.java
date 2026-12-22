@@ -443,6 +443,16 @@ public class PlanSearchTest {
 
     @Test
     public void walksALittleSofterIntoTheCornerOfABlock() {
+        world.set(-1, -3, -3, STONE);
+        assertCatchesTheLadderAfterASofterStep();
+    }
+
+    @Test
+    public void catchesALadderBelowTheLowestFloor() {
+        assertCatchesTheLadderAfterASofterStep();
+    }
+
+    private void assertCatchesTheLadderAfterASofterStep() {
         world.set(0, 0, 0, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
         world.set(4, 0, 3, BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1}));
         world.set(4, 0, 4, STONE);
@@ -450,7 +460,6 @@ public class PlanSearchTest {
         for (int y = 0; y <= 2; y++) {
             world.set(0, y, -1, STONE);
         }
-        world.set(-1, -3, -3, STONE);
         world.set(4, -2, 4, STONE);
         new Movement189(world).setPosition(from, 1.0583012686065558, 1.0, 0.33546550625396776);
         from.motionX = 0.15098134404162034;
