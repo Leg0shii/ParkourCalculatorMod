@@ -85,6 +85,7 @@ public class RouteMemory {
         final Request request;
         final List<Route> routes = new ArrayList<Route>();
         RouteAheadSearch search;
+        volatile boolean chained;
         private int calmTicks;
         private int calmSteps;
 

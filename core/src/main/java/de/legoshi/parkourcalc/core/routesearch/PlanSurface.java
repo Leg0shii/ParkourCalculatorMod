@@ -56,11 +56,11 @@ final class PlanSurface {
         return out;
     }
 
-    static List<PlanSurface> collect(List<FastWorld> versions, int[] low, int[] high, Map<double[], BitSet> times, PlanStop stop) {
+    static List<PlanSurface> collect(List<FastWorld> versions, FastWorld loose, int[] low, int[] high, Map<double[], BitSet> times, PlanStop stop) {
         Map<List<Comparable<?>>, List<double[]>> byKind = new TreeMap<List<Comparable<?>>, List<double[]>>(PlanSurface::compare);
         Map<List<Object>, double[]> known = new HashMap<List<Object>, double[]>();
         for (int v = 0; v < versions.size(); v++) {
-            collect(versions.get(v), low, high, (key, rect) -> byKind.computeIfAbsent(key, k -> new ArrayList<double[]>()).add(rect), known, times, versions.size() > 1 ? v : -1, stop);
+            collect(versions.get(v), loose, low, high, (key, rect) -> byKind.computeIfAbsent(key, k -> new ArrayList<double[]>()).add(rect), known, times, versions.size() > 1 ? v : -1, stop);
         }
         List<PlanSurface> out = new ArrayList<PlanSurface>();
         for (Map.Entry<List<Comparable<?>>, List<double[]>> e : byKind.entrySet()) {
@@ -118,9 +118,9 @@ final class PlanSurface {
         return out.values();
     }
 
-    private static void collect(FastWorld world, int[] low, int[] high, BiConsumer<List<Comparable<?>>, double[]> to,
+    private static void collect(FastWorld world, FastWorld loose, int[] low, int[] high, BiConsumer<List<Comparable<?>>, double[]> to,
                                 Map<List<Object>, double[]> known, Map<double[], BitSet> times, int version, PlanStop stop) {
-        List<List<Map.Entry<List<Comparable<?>>, double[]>>> found = PlanLift.each(high[0] - low[0] + 1).mapToObj(i -> collect(world, low[0] + i, low, high, stop)).collect(Collectors.toList());
+        List<List<Map.Entry<List<Comparable<?>>, double[]>>> found = PlanLift.each(high[0] - low[0] + 1).mapToObj(i -> collect(world, loose, low[0] + i, low, high, stop)).collect(Collectors.toList());
         for (List<Map.Entry<List<Comparable<?>>, double[]>> slice : found) {
             for (Map.Entry<List<Comparable<?>>, double[]> e : slice) {
                 double[] own = e.getValue();
@@ -135,7 +135,7 @@ final class PlanSurface {
         }
     }
 
-    private static List<Map.Entry<List<Comparable<?>>, double[]>> collect(FastWorld world, int x, int[] low, int[] high, PlanStop stop) {
+    private static List<Map.Entry<List<Comparable<?>>, double[]>> collect(FastWorld world, FastWorld loose, int x, int[] low, int[] high, PlanStop stop) {
         stop.check();
         List<Map.Entry<List<Comparable<?>>, double[]>> out = new ArrayList<Map.Entry<List<Comparable<?>>, double[]>>();
         for (int z = low[2]; z <= high[2]; z++) {
@@ -147,7 +147,7 @@ final class PlanSurface {
                 for (int q = 0; q < kind.boxCount; q++) {
                     double top = y + kind.boxes[q * 6 + 4];
                     double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
-                    if (standable(world, rect, top)) {
+                    if (standable(loose, rect, top)) {
                         for (float slip : PlanGrip.around(world, x, y, top, z)) {
                             List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, PlanGrip.springs(kind, slip));
                             out.add(new AbstractMap.SimpleEntry<List<Comparable<?>>, double[]>(key, rect.clone()));

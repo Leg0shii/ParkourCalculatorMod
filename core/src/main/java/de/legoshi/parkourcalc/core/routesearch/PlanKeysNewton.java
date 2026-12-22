@@ -45,6 +45,7 @@ final class PlanKeysNewton {
     private final double[] factor;
     private final double[] base;
     private final double[] gains;
+    private final double[] crowds;
     private final double[] move;
     private final double[] two = new double[2];
 
@@ -94,7 +95,7 @@ final class PlanKeysNewton {
         nextRoot = new double[n + 1];
         boolean any = false;
         for (int t = 0; t < n; t++) {
-            any |= model.rung[t] || model.stuck[0][t] || model.stuck[1][t];
+            any |= model.rung[t] || model.stuck[0][t] || model.stuck[1][t] || model.slows[t] != 1.0;
         }
         rungs = any;
         carried = new double[2][n];
@@ -102,7 +103,7 @@ final class PlanKeysNewton {
         steps = new double[2][n];
         for (int i = 0; i < 2; i++) {
             for (int t = 0; t < n; t++) {
-                steps[i][t] = model.stuck[i][t] ? 0.0 : 1.0;
+                steps[i][t] = model.stuck[i][t] ? 0.0 : model.slows[t];
                 opened[i][t + 1] = model.hit[i][t] != 0 ? t + 1 : opened[i][t];
             }
         }
@@ -118,6 +119,7 @@ final class PlanKeysNewton {
         factor = new double[n];
         base = new double[n];
         gains = new double[n];
+        crowds = new double[n + PlanCalm.CROWD_TICKS];
         move = new double[n];
     }
 
@@ -209,7 +211,7 @@ final class PlanKeysNewton {
             thrustZ[t] = knownZ[t];
             turn[t] = PlanCalm.wrap(yaw[t] - before);
             before = yaw[t];
-            fast = model.sprintsAfter(t, set[t]);
+            fast = model.sprintsAfter(t, set[t], fast);
         }
         if (model.joins) {
             turn[n] = PlanCalm.wrap(joins - before);
@@ -316,7 +318,27 @@ final class PlanKeysNewton {
         for (int t = 0; t < size; t++) {
             sum += out[t];
         }
-        return sum;
+        return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.crowd(d, size) : sum;
+    }
+
+    private void crowd(double[] d, double[] r, double[] w) {
+        int size = n;
+        int wide = PlanCalm.CROWD_TICKS;
+        double sum = 0.0;
+        double price = 0.0;
+        for (int t = 0; t < size + wide - 1; t++) {
+            sum += t < size ? Math.abs(d[t]) : 0.0;
+            sum -= t >= wide ? Math.abs(d[t - wide]) : 0.0;
+            crowds[t] = 2.0 * PlanCalm.CROWD * Math.max(0.0, sum - PlanCalm.CROWD_EASE);
+        }
+        for (int t = 0; t < wide - 1; t++) {
+            price += crowds[t];
+        }
+        for (int t = 0; t < size; t++) {
+            price += crowds[t + wide - 1];
+            w[t] += Math.max(0.0, price) / r[t];
+            price -= crowds[t];
+        }
     }
 
     private void walk(double[] x, double[] z, Spots out) {
@@ -350,7 +372,7 @@ final class PlanKeysNewton {
 
     private double spot(int kind, int i, int t, Spots out) {
         double move = out.goes[i][t];
-        double goes = out.clamped[i][t] ? Math.signum(move) * PlanCalmModel.RUNG_SPEED : move;
+        double goes = model.slows[t] * (out.clamped[i][t] ? Math.signum(move) * PlanCalmModel.RUNG_SPEED : move);
         return kind == PlanCalmModel.RAW ? out.place[i * (n + 1) + t] + goes
                 : kind == PlanCalmModel.REACH ? out.place[i * (n + 1) + t + 1] + model.drag[t] * goes + model.kick[i][t] : move;
     }
@@ -383,8 +405,8 @@ final class PlanKeysNewton {
         for (int t = 0; t < size; t++) {
             speedX += pushX[t];
             speedZ += pushZ[t];
-            boolean keepX = Math.abs(speedX) >= PlanCalmModel.INERTIA;
-            boolean keepZ = Math.abs(speedZ) >= PlanCalmModel.INERTIA;
+            boolean keepX = Math.abs(speedX) >= model.inertia;
+            boolean keepZ = Math.abs(speedZ) >= model.inertia;
             keepsX[t] = keepX;
             keepsZ[t] = keepZ;
             double moveX = keepX ? speedX + thrustsX[t] : thrustsX[t];
@@ -417,6 +439,7 @@ final class PlanKeysNewton {
         double[] moves = out.goes[i];
         double[] push = model.push[i];
         double[] drag = model.drag;
+        double[] slows = model.slows;
         double[] kick = model.kick[i];
         double[] trim = model.trim[i];
         boolean[] stays = model.stuck[i];
@@ -432,7 +455,7 @@ final class PlanKeysNewton {
         place[line] = p;
         for (int t = 0; t < n; t++) {
             speed += push[t];
-            boolean keeps = held != null ? held[t] : Math.abs(speed) >= PlanCalmModel.INERTIA;
+            boolean keeps = held != null ? held[t] : Math.abs(speed) >= model.inertia;
             double goes = keeps ? speed + thrust[t] : thrust[t];
             keep[t] = keeps;
             moves[t] = goes;
@@ -441,6 +464,7 @@ final class PlanKeysNewton {
             if (stuck) {
                 goes = Math.signum(goes) * PlanCalmModel.RUNG_SPEED;
             }
+            goes *= slows[t];
             if (hit[t] != 0) {
                 p = wall[t];
                 speed = 0.0;
@@ -466,6 +490,9 @@ final class PlanKeysNewton {
             if (far > PlanCalm.KNEE) {
                 w[t] += 2.0 * (PlanCalm.STEEP * (far - PlanCalm.KNEE) + PlanCalm.WILD * Math.max(0.0, far - PlanCalm.BAR)) / far;
             }
+        }
+        if (PlanCalm.CROWD > 0.0) {
+            crowd(d, r, w);
         }
         if (still != null) {
             for (int t = 0; t < size; t++) {
@@ -534,7 +561,7 @@ final class PlanKeysNewton {
                 gain[t--] = g;
             }
         } else {
-            g = kind == PlanCalmModel.REACH ? own[tick] + model.drag[tick] : 1.0;
+            g = kind == PlanCalmModel.REACH ? own[tick] + model.drag[tick] : kind == PlanCalmModel.RAW ? model.slows[tick] : 1.0;
             gain[tick] = g;
         }
         if (kind == PlanCalmModel.MOVE && t >= from && at.keeps[i][tick]) {

@@ -1,11 +1,12 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.Arrays;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class PlanQuickGrow {
 
-    private static final ConcurrentHashMap<Integer, int[][]> DISKS = new ConcurrentHashMap<Integer, int[][]>();
+    private static final int KEPT = 256;
+    private static final AtomicReferenceArray<int[][]> DISKS = new AtomicReferenceArray<int[][]>(2 * KEPT);
 
     private static final int UNEVEN = 3;
     private static final double SHORT = UNEVEN - Math.sqrt(8.0);
@@ -34,9 +35,15 @@ final class PlanQuickGrow {
     }
 
     private static int[][] disk(int radius, boolean wide) {
-        int key = wide ? -radius : radius;
-        int[][] known = DISKS.get(key);
-        return known != null ? known : DISKS.computeIfAbsent(key, k -> measured(radius, radius + (wide ? WIDE : PlanReach.ROUNDING)));
+        int key = 2 * radius + (wide ? 1 : 0);
+        int[][] known = radius < KEPT ? DISKS.get(key) : null;
+        if (known == null) {
+            known = measured(radius, radius + (wide ? WIDE : PlanReach.ROUNDING));
+            if (radius < KEPT) {
+                DISKS.set(key, known);
+            }
+        }
+        return known;
     }
 
     private static int[][] measured(int radius, double reach) {

@@ -55,6 +55,9 @@ public final class PlanCalm {
     static final double KNEE = 45.0;
     static final double STEEP = 0.1;
     static final double BAR = 58.0;
+    static final double CROWD = Double.parseDouble(System.getProperty("pkc.route.crowd", "0.005"));
+    static final int CROWD_TICKS = Integer.getInteger("pkc.route.crowdTicks", 5);
+    static final double CROWD_EASE = Double.parseDouble(System.getProperty("pkc.route.crowdEase", "60"));
     static final double WILD = 2.0;
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
@@ -68,6 +71,8 @@ public final class PlanCalm {
     static final double WARM = 12.0;
     private static final int COLD = 1;
     private static final int SWEEPS = 8;
+    private static final double HARD_PRICE = 1.0e7;
+    private static final double ENOUGH = 0.35;
     private static final int STALE = 6;
     private static final int JOIN = 3;
     private static final int QUICK_ROUNDS = 100;
@@ -80,7 +85,7 @@ public final class PlanCalm {
     private static final double WORTH_IT = 0.2;
     static final double NONE = 1.0e18;
     private static final double[] STIFFS = {1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10};
-    private static final double[][] QUICKS = {{1.0e5, 1.0e7}, {1.0e6, 1.0e8}};
+    private static final double[][] QUICKS = {{1.0e5, 1.0e7}, {1.0e6, 1.0e8}, {1.0e7, 1.0e9}};
     private static final int TRUST = 4;
     private static final int ROUGH_STEPS = 6;
     private static final double[] LAST = {1.0e7, 1.0e8, 1.0e9, 1.0e10};
@@ -95,6 +100,7 @@ public final class PlanCalm {
     private int[] routeKeys;
     private float[] routeYaws;
     private PlanCalmModel model;
+    private boolean endsFast;
     private PlanKeysNewton newton;
     private PlanKeysChain chain;
     private int n;
@@ -106,6 +112,8 @@ public final class PlanCalm {
     private long drafts;
     private final StringBuilder misses = new StringBuilder();
     private int tried;
+    private int corners;
+    private int crossed;
     private boolean quick;
     private double[] stiffs = STIFFS;
     private double[] last = LAST;
@@ -136,7 +144,7 @@ public final class PlanCalm {
         PlanCalm[] crew = new PlanCalm[Math.max(1, config.threads)];
         Thread[] threads = new Thread[crew.length];
         AtomicInteger seeds = new AtomicInteger();
-        AtomicIntegerArray fate = new AtomicIntegerArray(4);
+        AtomicIntegerArray fate = new AtomicIntegerArray(2 * QUICKS.length);
         AtomicReference<Island> isles = new AtomicReference<Island>(new Island());
         AtomicReference<Result> lead = new AtomicReference<Result>();
         for (int i = 0; i < crew.length; i++) {
@@ -150,19 +158,10 @@ public final class PlanCalm {
                 threads[i].start();
             }
         }
-        crew[0].run(keys, yaws, seeds, lead);
-        boolean interrupted = false;
-        for (int i = 1; i < crew.length; i++) {
-            while (threads[i].isAlive()) {
-                try {
-                    threads[i].join();
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                }
-            }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
+        try {
+            crew[0].run(keys, yaws, seeds, lead);
+        } finally {
+            await(threads);
         }
         Result best = lead.get() == null ? crew[0].best : lead.get();
         int landings = 0;
@@ -174,9 +173,25 @@ public final class PlanCalm {
             tried += calm.tried;
         }
         best.drafts = drafts;
-        best.note = crew[0].note + String.format(Locale.ROOT, "%d of %d seeds land%s", landings, tried,
+        best.note = crew[0].note + String.format(Locale.ROOT, "%d of %d seeds land, %d of %d corners%s", landings, tried, crew[0].crossed, crew[0].corners,
                 crew[0].misses.length() == 0 ? "" : ", breaks" + crew[0].misses);
         return best;
+    }
+
+    private static void await(Thread[] threads) {
+        boolean interrupted = false;
+        for (Thread thread : threads) {
+            while (thread != null && thread.isAlive()) {
+                try {
+                    thread.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private boolean spent() {
@@ -200,6 +215,7 @@ public final class PlanCalm {
             return;
         }
         model.joins = !Float.isNaN(config.joins);
+        endsFast = endsFast();
         newton = new PlanKeysNewton(model, origin.yaw, config.joins);
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
         double[][] place = new double[2][n + 1];
@@ -221,7 +237,6 @@ public final class PlanCalm {
             if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
                 isle = isles.get();
             }
-            lastPrice = Math.max(config.worth * check.total, seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE);
             model.forget();
             model.freeze(place);
             tried++;
@@ -235,9 +250,17 @@ public final class PlanCalm {
             patience = 1.0 + Math.min(MOST_PATIENCE, seed / PATIENCE);
             Random random = new Random(31L * (config.seed + seed) + 5L);
             firm = firmness(seed);
+            boolean stern = firm == QUICKS.length - 1;
             quicks = harder(QUICKS[firm], hard);
+            lastPrice = Math.max(config.worth * check.total, stern ? HARD_PRICE : seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE);
             fate.incrementAndGet(firm);
-            anneal(random, again ? known : null, lead);
+            Result route = null;
+            if (stern && seed % 2 != 0 && known == null) {
+                route = new Result();
+                route.keys = routeKeys;
+                route.yaws = routeYaws;
+            }
+            anneal(random, again ? known : route, lead);
         }
     }
 
@@ -253,10 +276,24 @@ public final class PlanCalm {
         if (seed < config.threads) {
             return 0;
         }
-        double loose = (fate.get(2) + 1.0) / (fate.get(0) + 1.0);
-        double firm = (fate.get(3) + 1.0) / (fate.get(1) + 1.0);
-        int better = fate.get(0) < TRUST || loose > 0.35 || loose >= firm ? 0 : 1;
-        return seed % 4 == 3 && loose < 0.35 ? 1 - better : better;
+        int best = 0;
+        double most = 0.0;
+        boolean none = true;
+        for (int k = 0; k < QUICKS.length; k++) {
+            none &= fate.get(QUICKS.length + k) == 0;
+            double rate = (fate.get(QUICKS.length + k) + 1.0) / (fate.get(k) + 1.0);
+            if (fate.get(k) < (k == 0 ? TRUST : TRUST / 2) || rate > ENOUGH) {
+                return k;
+            }
+            if (rate > most) {
+                most = rate;
+                best = k;
+            }
+        }
+        if (none) {
+            best = QUICKS.length - 1;
+        }
+        return seed % 4 == 3 ? (seed / 4) % QUICKS.length : best;
     }
 
     private FastPlayer[] play(int[] keys, float[] yaws) {
@@ -348,18 +385,33 @@ public final class PlanCalm {
         return STEEP * over * over + WILD * wild * wild;
     }
 
+    static double crowd(double[] turns, int n) {
+        double sum = 0.0;
+        double out = 0.0;
+        for (int t = 0; t < n + CROWD_TICKS - 1; t++) {
+            sum += t < n ? Math.abs(turns[t]) : 0.0;
+            sum -= t >= CROWD_TICKS ? Math.abs(turns[t - CROWD_TICKS]) : 0.0;
+            double over = Math.max(0.0, sum - CROWD_EASE);
+            out += over * over;
+        }
+        return CROWD * out;
+    }
+
     private double softCost(double d) {
         return Math.sqrt(d * d + soft * soft) - soft + steep(d);
     }
 
     private double turns(double[] yaw) {
         double before = origin.yaw;
+        double[] turned = new double[n];
         double out = 0.0;
         for (int t = 0; t < n; t++) {
             double d = wrap(yaw[t] - before);
             out += still != null && still[t] ? PIN * d * d : softCost(d);
+            turned[t] = d;
             before = yaw[t];
         }
+        out += crowd(turned, n);
         return model.joins ? out + softCost(wrap(config.joins - before)) : out;
     }
 
@@ -379,8 +431,16 @@ public final class PlanCalm {
         at.total = turns(at.yaw) + held(at) + WATCH * watch(at.yaw);
     }
 
+    private boolean endsFast() {
+        int[] set = new int[n];
+        for (int t = 0; t < n; t++) {
+            set[t] = PlanCalmModel.setOf(routeKeys[t]);
+        }
+        return model.sprints(set);
+    }
+
     private double held(Draft at) {
-        double out = model.joins && model.sprintsAfter(n - 1, at.set[n - 1]) != model.sprintsAfter(n - 1, PlanCalmModel.setOf(routeKeys[n - 1])) ? PRICE : 0.0;
+        double out = model.joins && model.sprints(at.set) != endsFast ? PRICE : 0.0;
         for (int t = 0; t < n; t++) {
             out += SET_COST[at.set[t]] + (t > 0 && at.set[t] != at.set[t - 1] ? SWAP : 0.0);
         }
@@ -388,7 +448,7 @@ public final class PlanCalm {
     }
 
     private boolean refine(Draft at, double[] stiffs, int steps, double bar) {
-        if (!newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)) {
+        if (config.cancelled.getAsBoolean() || !newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)) {
             return false;
         }
         judge(at);
@@ -423,6 +483,7 @@ public final class PlanCalm {
 
     private void sweep(Result from, Random random, AtomicReference<Result> lead) {
         Draft now = draft(from.keys, from.yaws);
+        settle(now);
         refine(now, stiffs, 20, NONE);
         double begin = now.worth(lastPrice);
         int sets = PlanCalmModel.SETS.length;
@@ -464,8 +525,37 @@ public final class PlanCalm {
         }
     }
 
+    private void settle(Draft at) {
+        judge(at);
+        model.freeze(at.path.place);
+    }
+
+    private Draft across(Draft now, double bar, double price, Random random) {
+        double[][] place = PlanCalmCorner.across(model, now.path.place, random);
+        if (place == null) {
+            return null;
+        }
+        PlanCalmModel.Rows rows = model.rows();
+        model.freeze(place);
+        if (model.same(rows)) {
+            model.rows(rows);
+            return null;
+        }
+        corners++;
+        Draft next = now.copy();
+        drafts++;
+        if (refine(next, quicks, PlanCalmCorner.STEPS, bar - held(next)) && next.worth(price) < bar) {
+            return next;
+        }
+        model.rows(rows);
+        return null;
+    }
+
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
         Draft now = from == null ? first() : draft(from.keys, from.yaws);
+        if (from != null) {
+            settle(now);
+        }
         double warmth = from == null ? config.warmth : Math.min(config.warmth, WARM);
         int rounds = quick ? Math.min(QUICK_ROUNDS, config.rounds) : (int) (config.rounds * patience * (from == null ? 1.0 : 2.0 / 3.0));
         Draft kept = now.copy();
@@ -490,10 +580,21 @@ public final class PlanCalm {
             }
         }
         Draft least = now;
+        Draft safe = now.path.missed < CLOSE ? now : null;
         for (int round = 0; round < rounds && !spent(); round++) {
             double done = (double) round / rounds;
             double heat = warmth * Math.pow(0.02, done);
             double price = PRICE * Math.pow(lastPrice / PRICE, done);
+            if (random.nextDouble() < PlanCalmCorner.SHARE) {
+                Draft over = across(now, now.worth(price) - heat * Math.log(1.0 - random.nextDouble()), price, random);
+                if (over != null) {
+                    crossed++;
+                    now = over;
+                    least = now.worth(lastPrice) < least.worth(lastPrice) ? now : least;
+                    safe = now.path.missed < CLOSE && (safe == null || now.total < safe.total) ? now : safe;
+                    continue;
+                }
+            }
             Draft next = now.copy();
             drafts++;
             boolean mixed = random.nextDouble() < MIX && mix(next, random);
@@ -569,9 +670,14 @@ public final class PlanCalm {
                 if (now.worth(lastPrice) < least.worth(lastPrice)) {
                     least = now;
                 }
+                if (now.path.missed < CLOSE && (safe == null || now.total < safe.total)) {
+                    safe = now;
+                }
             }
         }
-        land(least.copy(), lead);
+        if (!land(least.copy(), lead) && safe != null && safe != least) {
+            land(safe.copy(), lead);
+        }
     }
 
     private static final double HOLD = 0.5;
@@ -683,7 +789,7 @@ public final class PlanCalm {
         return differs;
     }
 
-    private void land(Draft least, AtomicReference<Result> lead) {
+    private boolean land(Draft least, AtomicReference<Result> lead) {
         judge(least);
         if (least.path.missed < CLOSE) {
             model.freeze(least.path.place);
@@ -696,16 +802,16 @@ public final class PlanCalm {
                 mend(least);
                 if (least.path.missed > HOPELESS) {
                     misses.append(" x");
-                    return;
+                    return false;
                 }
             }
             Result landed = new Result();
             FastPlayer[] played = play(least, landed);
             if (landed.found) {
                 landings++;
-                fate.incrementAndGet(2 + firm);
+                fate.incrementAndGet(QUICKS.length + firm);
                 offer(sharpen(least, landed), lead);
-                return;
+                return true;
             }
             model.learn(played, least.path);
             model.tighten(played, least.path);
@@ -713,6 +819,7 @@ public final class PlanCalm {
                 misses.append(' ').append(model.breaks(played)).append(least.path.missed < CLOSE ? "" : "x");
             }
         }
+        return false;
     }
 
     private Result sharpen(Draft least, Result landed) {
@@ -791,7 +898,7 @@ public final class PlanCalm {
         out.keys = new int[n];
         out.yaws = new float[n];
         for (int t = 0; t < n; t++) {
-            out.keys[t] = routeKeys[t] & ~PlanCalmModel.MOVES | PlanCalmModel.SETS[at.set[t]];
+            out.keys[t] = routeKeys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, at.set[t]);
             out.yaws[t] = (float) at.yaw[t];
         }
         FastPlayer[] played = play(out.keys, out.yaws);
@@ -818,12 +925,15 @@ public final class PlanCalm {
 
     public static double rate(float from, float[] yaws) {
         double before = from;
+        double[] turned = new double[yaws.length];
+        int at = 0;
         double out = WATCH * TurnSmooth.watch(from, yaws);
         for (float yaw : yaws) {
             double d = Math.abs(wrap(yaw - before));
             out += d + steep(d);
+            turned[at++] = d;
             before = yaw;
         }
-        return out;
+        return out + crowd(turned, at);
     }
 }

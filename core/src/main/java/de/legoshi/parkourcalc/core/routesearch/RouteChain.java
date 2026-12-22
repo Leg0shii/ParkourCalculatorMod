@@ -23,6 +23,7 @@ import java.util.function.BooleanSupplier;
 public final class RouteChain {
 
     public static final class Config {
+        public double leastLeft;
         public int threads = 1;
         public long windowWork = 200_000L;
         public long sliceWork = 30_000L;
@@ -342,6 +343,11 @@ public final class RouteChain {
         seams.map(map.map, map.fallen);
         result.left = map.start.left;
         note(String.format(Locale.ROOT, "map %s left %.0f", map, map.start.left));
+        if (config.leastLeft > 0.0 && (map.start.left < config.leastLeft || map.start.left == Double.POSITIVE_INFINITY)) {
+            result.work += map.work();
+            result.note = note.toString();
+            return result;
+        }
         stops.add(new Stop(null, origin.copy(), new int[0], new float[0], map.start));
         synchronized (this) {
             mapped = true;

@@ -51,8 +51,8 @@ final class PlanKeysBench {
                     spent += took;
                     boolean valid = r.found && p.replays(wave.rows(r.keys, r.yaws));
                     rates[seed] = valid ? PlanCalm.rate(start.yaw, r.yaws) : 999.0;
-                    out.append(String.format(Locale.ROOT, " %.0f(%.0f/%.0f/%.1f)", rates[seed], valid ? PlanCalmBench.most(start.yaw, r.yaws) : 0.0,
-                            valid ? PlanCalmBench.sum(start.yaw, r.yaws) : 0.0, valid ? TurnSmooth.watch(start.yaw, r.yaws) : 0.0));
+                    out.append(String.format(Locale.ROOT, " %.0f(%.0f/%.0f/%.1f/p%.0f)", rates[seed], valid ? PlanCalmBench.most(start.yaw, r.yaws) : 0.0,
+                            valid ? PlanCalmBench.sum(start.yaw, r.yaws) : 0.0, valid ? TurnSmooth.watch(start.yaw, r.yaws) : 0.0, valid ? pair(start.yaw, r.yaws) : 0.0));
                     for (int m = 0; seed > 0 && m < MARKS.length; m++) {
                         double at = 400.0;
                         for (PlanCalm.Result q = r; q != null; q = q.before) {
@@ -91,6 +91,18 @@ final class PlanKeysBench {
             }
         }
         return new RouteBenchSuite.Result();
+    }
+
+    private static double pair(float before, float[] yaws) {
+        double out = 0.0;
+        double last = 0.0;
+        for (float yaw : yaws) {
+            double d = Math.abs(PlanCalmBench.wrap(yaw - before));
+            out = Math.max(out, Math.min(d, last));
+            last = d;
+            before = yaw;
+        }
+        return out;
     }
 
     private static void show(String name, PlanCalm.Result r, float before) {

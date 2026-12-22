@@ -70,6 +70,21 @@ final class PlanTicks {
         return fresh;
     }
 
+    static long upTo(int tick) {
+        return tick < 0 ? 0L : tick >= 63 ? -1L : (2L << tick) - 1L;
+    }
+
+    static void addLater(long[] to, int at, long bits, int ticks) {
+        int word = ticks >> 6;
+        int shift = ticks & 63;
+        if (word < WORDS) {
+            to[at + word] |= bits << shift;
+        }
+        if (shift > 0 && word + 1 < WORDS) {
+            to[at + word + 1] |= bits >>> 64 - shift;
+        }
+    }
+
     static void addLater(long[] to, long[] bits, int ticks) {
         int words = ticks >> 6;
         int shift = ticks & 63;

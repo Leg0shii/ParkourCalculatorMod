@@ -18,7 +18,7 @@ final class RouteChainLane {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chain"));
     private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 8);
-    private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 60);
+    private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
@@ -43,7 +43,7 @@ final class RouteChainLane {
         this.start = start;
         this.goal = goal;
         this.build = build;
-        this.threads = Math.max(1, Math.min(THREADS, workers));
+        this.threads = Math.max(1, Math.min(THREADS, workers / 2));
         this.known = known;
         this.wanted = wanted;
         this.onRoute = onRoute;
@@ -65,6 +65,7 @@ final class RouteChainLane {
         final RouteChain[] chain = new RouteChain[1];
         RouteChain.Config c = new RouteChain.Config();
         c.threads = threads;
+        c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
         c.cancelled = () -> {
             int best = known.getAsInt();
             if (best > 0) {

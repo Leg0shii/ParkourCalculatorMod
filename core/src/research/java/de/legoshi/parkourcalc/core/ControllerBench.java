@@ -100,6 +100,8 @@ public final class ControllerBench {
         System.exit(0);
     }
 
+    private static final int SHORTEN = Integer.getInteger("pkc.ctl.shorten", 0);
+
     private static boolean alive(String name) {
         for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals(name)) return true;
         return false;
@@ -117,7 +119,11 @@ public final class ControllerBench {
         Meter meter = new Meter();
         meter.start();
         long t0 = System.nanoTime();
-        c.search();
+        if (SHORTEN > 0) {
+            c.shorten(rig.before.size() - SHORTEN - 1, rig.before.size() - 2);
+        } else {
+            c.search();
+        }
         long pressNanos = System.nanoTime() - t0;
         StringBuilder trail = new StringBuilder();
         Map<Integer, List<InputRow>> kept = new TreeMap<Integer, List<InputRow>>();
@@ -201,6 +207,7 @@ public final class ControllerBench {
         double sum = 0.0;
         double largest = 0.0;
         int hard = 0;
+        int turning = 0;
         Double facing = null;
         for (int i = 0; i < from + count; i++) {
             InputRow row = rows.get(i);
@@ -218,8 +225,9 @@ public final class ControllerBench {
             sum += Math.abs(turn);
             largest = Math.max(largest, Math.abs(turn));
             if (Math.abs(turn) > 20.0) hard++;
+            if (Math.abs(turn) > 0.02) turning++;
         }
-        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d", largest, sum, hard);
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d", largest, sum, hard, turning, count);
     }
 
     private static void stacks() {
@@ -420,7 +428,7 @@ public final class ControllerBench {
         final String[] goal;
 
         Rig(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads) {
-            int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]);
+            int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]) + (SHORTEN > 0 ? SHORTEN + 1 : 0);
             FastWorld world = base.copy();
             FastParityRun.applyOverrides(world, overrides, end + 1);
             for (FastParityRun.OverrideRow r : overrides) {
@@ -446,7 +454,7 @@ public final class ControllerBench {
             if (!cfg.isEmpty()) controller.setTuning(c -> tune(c, cfg));
             for (InputRow row : inputs.getRows()) before.add(row.copy());
             goal = f;
-            end();
+            if (SHORTEN == 0) end();
         }
 
         private void end() {
@@ -475,7 +483,7 @@ public final class ControllerBench {
         }
 
         private String replay(SaveFile tas, int end) {
-            int keep = Math.max(0, end - RETRY_SPAN);
+            int keep = Math.max(0, end - RETRY_SPAN - (SHORTEN > 0 ? SHORTEN + 1 : 0));
             int from = Math.max(0, keep - WARM_ROWS);
             place(tas.debug.get(from), new FastPlayer());
             int off = 0;
@@ -537,6 +545,7 @@ public final class ControllerBench {
                 model.applyInput(inputs.get(at + i));
                 model.tick();
             }
+            if (SHORTEN > 0) return model.player().onGround;
             if (state.tickConstraintsOrNull(at + ticks) == null) return false;
             return new ConstraintGoal(state.tickConstraintsOrNull(at + ticks).getConstraints())
                     .reached(RouteProbe.read(model));

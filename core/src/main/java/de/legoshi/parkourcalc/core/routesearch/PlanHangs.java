@@ -32,6 +32,7 @@ final class PlanHangs {
     final double motion;
     private final List<List<Way>> ways = new ArrayList<List<Way>>();
     private final List<List<Way>> apart = new ArrayList<List<Way>>();
+    private PlanAcross.Held[] held;
 
     PlanHangs(double height, double motion) {
         this.height = height;
@@ -59,6 +60,14 @@ final class PlanHangs {
             apart.add(new ArrayList<Way>(out.values()));
         }
         return apart.get(ticks);
+    }
+
+    synchronized PlanAcross.Held held(PlanMap map, int ladder) {
+        held = held == null ? new PlanAcross.Held[map.ladders.length] : held;
+        if (held[ladder] == null) {
+            held[ladder] = new PlanAcross.Held(map, ladder, this);
+        }
+        return held[ladder];
     }
 
     double lowest(int ticks) {

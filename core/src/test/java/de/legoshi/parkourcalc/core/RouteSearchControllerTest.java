@@ -26,6 +26,15 @@ public class RouteSearchControllerTest {
     private static final int POLL_LIMIT = 100_000;
 
     @Test
+    public void aFailedSearchNamesWhatItTried() {
+        assertEquals("No route found. Planned routes of 33 to 57 ticks were tried. The free search got 214 ticks far.",
+                RouteSearchController.searchedNote(33, 57, 214));
+        assertEquals("No route found. Planned routes of 33 ticks were tried.", RouteSearchController.searchedNote(33, 33, 0));
+        assertEquals("No route found. The free search got 214 ticks far.", RouteSearchController.searchedNote(-1, 0, 214));
+        assertEquals("No route found.", RouteSearchController.searchedNote(-1, 0, 0));
+    }
+
+    @Test
     public void addEndAppendsOneEndRowAfterTheLastTick() {
         Rig rig = new Rig(4);
         rig.state.tickConstraints(2).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 1.0));
@@ -59,6 +68,59 @@ public class RouteSearchControllerTest {
         Vec3dCore p = rig.positionAtStartOf(landing);
         assertEquals(1.0, p.y, 1e-9);
         assertTrue(p.x >= 5.001 && p.x <= 6.999);
+    }
+
+    @Test
+    public void theNextRouteStartsAtTheLandingTickOfTheLastOne() {
+        Rig rig = new Rig(1, new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10));
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 2.0, 3.0, -0.5, 0.5);
+        rig.controller.search();
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int size = rig.inputs.size();
+        int joint = size - 1;
+        assertEquals(joint, rig.controller.addEnd());
+        assertEquals(size, rig.inputs.size());
+        assertFalse(rig.controller.hasGoal());
+        rig.state.setFootprint(joint, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.search();
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(size + rig.controller.foundTicks(), rig.inputs.size());
+        assertEquals(2, rig.rangeCount(joint));
+        assertEquals(2, rig.rangeCount(rig.inputs.size() - 1));
+        double[] first = rig.state.footprintOrNull(joint);
+        assertEquals(2.0, first[0], 0.0);
+        assertTrue(rig.positionAtStartOf(joint).x >= 2.0 && rig.positionAtStartOf(joint).x <= 3.0);
+        double x = rig.positionAtStartOf(rig.inputs.size() - 1).x;
+        assertTrue(x >= 6.0 && x <= 7.0);
+        assertTrue(rig.inputs.get(joint).isKeyActive(InputRow.Key.W) || rig.inputs.get(joint).isKeyActive(InputRow.Key.S)
+                || rig.inputs.get(joint).isKeyActive(InputRow.Key.A) || rig.inputs.get(joint).isKeyActive(InputRow.Key.D));
+    }
+
+    @Test
+    public void leavingTheNextRouteGivesTheLandingRowItsConstraintsBack() {
+        Rig rig = new Rig(3);
+        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
+        assertEquals(2, rig.controller.addEnd());
+        rig.state.setFootprint(2, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.dismiss();
+        assertEquals(3, rig.inputs.size());
+        assertFalse(rig.controller.isActive());
+        assertEquals(1.0, rig.state.footprintOrNull(2)[0], 0.0);
+        assertEquals(2, rig.rangeCount(2));
+    }
+
+    @Test
+    public void aLastRowThatPressesAKeyOrHoldsNoLandingGetsItsOwnEndRow() {
+        Rig rig = new Rig(3);
+        assertEquals(3, rig.controller.addEnd());
+        rig.controller.dismiss();
+        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
+        rig.inputs.get(2).setKeyActive(InputRow.Key.W, true);
+        assertEquals(3, rig.controller.addEnd());
+        assertEquals(2, rig.rangeCount(2));
     }
 
     @Test

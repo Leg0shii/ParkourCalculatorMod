@@ -384,6 +384,19 @@ public class WaveRouteTest {
         return rows;
     }
 
+    static List<InputRow> found() throws Exception {
+        if (found == null) {
+            FastWorld world = step();
+            found = route(world, start(world, 0f), onStep()).run(WaveRoute.NO_BOUND, 2, BUDGET);
+            assertNotNull(found);
+        }
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (InputRow row : found) {
+            rows.add(row.copy());
+        }
+        return rows;
+    }
+
     private static double landedX(FastWorld world, Checkpoint start, int[] keys, float[] yaws) {
         FastSimulator sim = new FastSimulator(new Movement189(world));
         sim.restoreCheckpoint(start);
@@ -399,19 +412,6 @@ public class WaveRouteTest {
         rows.add(Constraint.range(Constraint.Field.X, x, 5, false, false));
         rows.add(Constraint.range(Constraint.Field.Z, 0, 1, false, false));
         return new ConstraintGoal(rows, 2.0);
-    }
-
-    static List<InputRow> found() throws Exception {
-        if (found == null) {
-            FastWorld world = step();
-            found = route(world, start(world, 0f), onStep()).run(WaveRoute.NO_BOUND, 2, BUDGET);
-            assertNotNull(found);
-        }
-        List<InputRow> rows = new ArrayList<InputRow>();
-        for (InputRow row : found) {
-            rows.add(row.copy());
-        }
-        return rows;
     }
 
     static int takeoff(List<InputRow> rows) {
