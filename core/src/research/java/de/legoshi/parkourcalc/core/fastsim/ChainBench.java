@@ -29,7 +29,7 @@ final class ChainBench {
                 sim.tick();
                 FastPlayer at = sim.player();
                 if (at.onGround && !ground) {
-                    way.append(String.format(Locale.ROOT, "  %d:(%.1f %.2f %.1f)", i + 1, at.posX, at.posY, at.posZ));
+                    way.append(String.format(Locale.ROOT, "  %d:(%.2f %.2f %.2f v %.3f %.3f %.3f)", i + 1, at.posX, at.posY, at.posZ, at.motionX, at.motionY, at.motionZ));
                 }
                 ground = at.onGround;
             }

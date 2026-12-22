@@ -107,7 +107,7 @@ public final class PlanSearch {
     }
 
     interface Harvest {
-        boolean ends(FastPlayer player, int[] keys, float[] yaws);
+        double[] kept(FastPlayer player, int[] keys, float[] yaws);
     }
 
     interface End {
@@ -1098,7 +1098,10 @@ public final class PlanSearch {
         if (tries) {
             replay.toward(candidate);
             boolean ok = attempt(solver, candidate);
-            candidate.harvested = replay.kept;
+            if (replay.landing != null) {
+                candidate.harvested = true;
+                harvest(solver, replay, candidate);
+            }
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (candidate.grab == null) {
                 result.bound.missed(level.target, candidate.nearest());
@@ -1266,6 +1269,32 @@ public final class PlanSearch {
         return wall.normalX != 0 ? new double[]{0.0, way} : new double[]{way, 0.0};
     }
 
+    private void harvest(PlanSolver solver, final Replay replay, PlanCandidate candidate) {
+        final Touch[] best = {replay.landing};
+        final double[] ahead = config.harvest.kept(best[0].player, best[0].keys, best[0].yaws);
+        if (ahead == null) {
+            return;
+        }
+        Touch plain = best[0];
+        solver.push(candidate, new PlanSolver.Pushed() {
+            @Override
+            public double[] beyond(double step) {
+                replay.landing = null;
+                return new double[]{ahead[0], ahead[1], PlanKicks.reach(ahead, best[0].player) + step};
+            }
+
+            @Override
+            public boolean gained() {
+                boolean better = replay.landing != null && PlanKicks.reach(ahead, replay.landing.player) > PlanKicks.reach(ahead, best[0].player);
+                best[0] = better ? replay.landing : best[0];
+                return better;
+            }
+        });
+        if (best[0] != plain) {
+            config.harvest.kept(best[0].player, best[0].keys, best[0].yaws);
+        }
+    }
+
     private List<Touch> push(PlanSolver solver, final Replay replay, PlanCandidate candidate, double way) {
         final PlanLadder ladder = map.ladders[replay.touch.ladder];
         final double[] ahead = PlanKicks.ahead(map, ladder, replay.touch.player);
@@ -1332,7 +1361,7 @@ public final class PlanSearch {
         Level level;
         PlanCandidate grabbing;
         boolean gained;
-        boolean kept;
+        Touch landing;
         Touch touch;
         long ticks;
 
@@ -1346,7 +1375,7 @@ public final class PlanSearch {
         void toward(PlanCandidate candidate) {
             grabbing = candidate.grab == null ? null : candidate;
             touch = null;
-            kept = false;
+            landing = null;
         }
 
         @Override
@@ -1361,8 +1390,8 @@ public final class PlanSearch {
                     int[] keys = joined(root.keys, Arrays.copyOf(rollout.keys, i + 1));
                     float[] yaws = joined(root.yaws, Arrays.copyOf(rollout.yaws, i + 1));
                     gained = true;
-                    if (config.harvest != null && !config.harvest.ends(p, keys, yaws)) {
-                        kept = true;
+                    if (config.harvest != null) {
+                        landing = new Touch(p, PlanMap.NONE, keys, yaws);
                         return true;
                     }
                     found(keys, yaws);

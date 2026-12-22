@@ -469,6 +469,21 @@ final class RouteChainMap {
         return nearer(from, out);
     }
 
+    double[] toward(Node from, FastPlayer p) {
+        Hop best = null;
+        for (Hop hop : from.hops.values()) {
+            if (hop.to.part != from.part && (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left)) {
+                best = hop;
+            }
+        }
+        if (best == null) {
+            return new double[]{0.0, 0.0};
+        }
+        double[] at = best.to.cells == null ? new double[]{best.to.x, best.to.z} : map.nearest(best.to.cells, null, p.posX, p.posZ);
+        double away = Math.max(1.0e-9, Math.hypot(at[0] - p.posX, at[1] - p.posZ));
+        return new double[]{(at[0] - p.posX) / away, (at[1] - p.posZ) / away};
+    }
+
     private int parts(Node from, Node to, double[] there) {
         int parts = 0;
         for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {

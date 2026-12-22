@@ -58,17 +58,18 @@ public final class RouteChain {
 
     private static final int MOST_TICKS = 100;
     private static final int MOST_TRIES = 24;
-    private static final int[] LOOKS = {45, 90};
+    private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_LOOKS = 4;
     private static final int CLOSED = 6;
     private static final double SPEED = 0.2;
     private static final double HIGHER = 0.01;
+    private static final double NEARER = 0.05;
     private static final int AHEAD = 45;
     private static final int FLAT = 24;
     private static final double FAR = 1000.0;
-    private static final double BLAME = 10.0;
+    private static final double BLAME = 25.0;
 
     static final class Stop {
         final Stop before;
@@ -307,14 +308,22 @@ public final class RouteChain {
         return timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(tick, timeline.length - 1), timeline.length);
     }
 
+    private double sooner(Stop stop) {
+        double least = stop.node.left;
+        if (stop.ahead != null) {
+            least = Double.POSITIVE_INFINITY;
+            for (RouteChainMap.Reached at : stop.ahead) {
+                least = at.node == stop.node || at.node.part == stop.node.part ? least : Math.min(least, at.tick + at.node.left);
+            }
+        }
+        return stop.tick + least;
+    }
+
     private boolean late(Stop stop) {
         int before = 0;
-        boolean same = false;
+        double mine = sooner(stop);
         for (Stop other : stop.node.stops) {
-            if (other == stop) {
-                same = true;
-            }
-            before += other.tick < stop.tick || other.tick == stop.tick && !same ? 1 : 0;
+            before += other != stop && sooner(other) < mine ? 1 : 0;
         }
         return before >= config.behind;
     }
@@ -418,7 +427,7 @@ public final class RouteChain {
         }
         int sooner = 0;
         for (Stop other : at.node.stops) {
-            sooner += other.tick <= from.tick + at.tick ? 1 : 0;
+            sooner += other.tick + config.longer <= from.tick + at.tick ? 1 : 0;
         }
         return sooner >= config.behind;
     }
@@ -435,7 +444,7 @@ public final class RouteChain {
     private String dbg(Stop stop) {
         List<RouteChainMap.Reached> all = new ArrayList<RouteChainMap.Reached>(stop.ahead);
         all.sort((a, b) -> Double.compare(value(stop, a), value(stop, b)));
-        StringBuilder out = new StringBuilder(String.format(" left %.0f:", stop.node.left));
+        StringBuilder out = new StringBuilder(String.format(" left %.0f [%.2f %.2f v %.3f %.3f %.3f]:", stop.node.left, stop.player.posX, stop.player.posZ, stop.player.motionX, stop.player.motionY, stop.player.motionZ));
         for (int i = 0; i < Math.min(5, all.size()); i++) {
             out.append(String.format(" %d*%s+%d+%.0f", all.get(i).hops, map.name(all.get(i).node), all.get(i).tick, all.get(i).node.left));
         }
@@ -456,23 +465,27 @@ public final class RouteChain {
     }
 
     private int failures(RouteChainMap.Node from, RouteChainMap.Node to) {
-        return failed.getOrDefault(Arrays.<Object>asList(from, to), 0);
+        return failed.getOrDefault(key(from, to), 0);
     }
 
-    private boolean harvested(Leg leg, FastPlayer player, int[] keys, float[] yaws) {
+    private static List<Object> key(RouteChainMap.Node from, RouteChainMap.Node to) {
+        return Arrays.<Object>asList(from.stands() ? -1 - from.part : from.id, to);
+    }
+
+    private double[] harvested(Leg leg, FastPlayer player, int[] keys, float[] yaws) {
         if (keys.length - config.longer > leg.landed) {
-            return false;
+            return null;
         }
         FastPlayer p = player.copy();
         List<RouteChainMap.Reached> ahead = null;
         if (p.motionY > PlanReach.BOUNCE || leg.to.bounce > 0.0) {
             if (p.motionY < leg.to.dull + HIGHER) {
-                return false;
+                return null;
             }
             ahead = map.reached(p, leg.to, NEAR_LOOKS, config.corridors[1], this::over);
             if (!map.nearer(leg.to, ahead)) {
                 leg.to.dull = Math.max(leg.to.dull, p.motionY);
-                return false;
+                return null;
             }
         }
         synchronized (this) {
@@ -482,10 +495,11 @@ public final class RouteChain {
             }
             RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
             Stop stop = new Stop(leg.from, p, keys, yaws, at == null ? leg.to : at);
+            double[] way = map.toward(leg.to, p);
             for (Stop other : stop.node.stops) {
-                if (other.tick <= stop.tick && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
+                if (other.tick <= stop.tick && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - NEARER && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
                         && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
-                    return false;
+                    return null;
                 }
             }
             if (ahead != null) {
@@ -503,8 +517,8 @@ public final class RouteChain {
                 publish(stop);
             }
             notifyAll();
+            return leg.to.left == 0.0 ? null : way;
         }
-        return false;
     }
 
     private void publish(Stop stop) {
@@ -535,7 +549,7 @@ public final class RouteChain {
         if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 3 * config.windowWork) && !over()) {
             leg.blamed = true;
             int blame = leg.done ? CLOSED : 1;
-            failed.merge(Arrays.<Object>asList(leg.from.node, leg.to), blame, Integer::sum);
+            failed.merge(key(leg.from.node, leg.to), blame, Integer::sum);
             RouteChainMap.Hop hop = leg.from.node.hops.get(leg.to);
             if (hop != null) {
                 hop.failures += blame;
