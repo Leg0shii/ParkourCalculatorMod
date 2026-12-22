@@ -9,6 +9,7 @@ import java.util.TreeSet;
 final class ExactHeights {
 
     static final double PAD = 1.0e-10;
+    private static final double STILL = 0.005D;
     private static final double SOFT = -0.1D;
     private static final double[] NONE = {};
     private static final double[] LIFTS = {0.0D, ExactWater.SWIM};
@@ -190,9 +191,12 @@ final class ExactHeights {
     }
 
     private static ExactHeights hull(double[] ys, double[] vs, int n, double[] speeds) {
-        Integer[] order = new Integer[n];
-        for (int i = 0; i < n; i++) order[i] = i;
-        Arrays.sort(order, (a, b) -> ys[a] != ys[b] ? Double.compare(ys[a], ys[b]) : Double.compare(vs[a], vs[b]));
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) {
+            int k = i;
+            for (; k > 0 && (ys[order[k - 1]] > ys[i] || ys[order[k - 1]] == ys[i] && vs[order[k - 1]] > vs[i]); k--) order[k] = order[k - 1];
+            order[k] = i;
+        }
         int[] kept = new int[2 * n + 1];
         int m = 0;
         for (int pass = 0; pass < 2; pass++) {
@@ -369,8 +373,64 @@ final class ExactHeights {
         return bare(byY, byV) + bare(-byY, -byV);
     }
 
+    static final int DRY = 1;
+    static final int LIFTED = 2;
+
     interface Pulls {
         double[] at(double feet);
+
+        boolean dry(double feet);
+    }
+
+    private ExactHeights lifted() {
+        boolean still = slowest() < STILL && fastest() > -STILL;
+        double down = still ? STILL : 0.0;
+        double up = ExactWater.SWIM + down;
+        int n = y.length;
+        double[] ys = Arrays.copyOf(y, 2 * n);
+        double[] vs = new double[2 * n];
+        System.arraycopy(y, 0, ys, n, n);
+        for (int i = 0; i < n; i++) {
+            vs[i] = v[i] - down;
+            vs[n + i] = v[i] + up;
+        }
+        return hull(ys, vs, 2 * n, null);
+    }
+
+    static final class Turn {
+        final int mode;
+        final ProofHeights heights;
+        final List<Piece> pieces;
+
+        Turn(int mode, ProofHeights heights, List<Piece> pieces) {
+            this.mode = mode;
+            this.heights = heights;
+            this.pieces = pieces;
+        }
+    }
+
+    List<Turn> turns(ProofRules rules, FastWorld world, ProofNode n, ProofTiles.Tile tile, boolean lift) {
+        ProofHeights heights = new ProofHeights(world, n.set, low(), high(), slowest(), fastest(), n.ground, rules.effects);
+        Pulls pulls = pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, rules.water, world, n.set, tile);
+        List<Turn> out = new ArrayList<Turn>(2);
+        if (!lift || pulls == null || !heights.liquid() || heights.web() || !straight(heights, pulls)) {
+            out.add(new Turn(0, heights, pieces(heights, pulls)));
+            return out;
+        }
+        ExactHeights lifted = lifted();
+        ProofHeights more = new ProofHeights(world, n.set, low(), high(), lifted.slowest(), lifted.fastest(), n.ground, rules.effects);
+        out.add(new Turn(DRY, heights, pieces(heights, pulls, DRY)));
+        out.add(new Turn(LIFTED, more, lifted.pieces(more, pulls, LIFTED)));
+        return out;
+    }
+
+    private boolean straight(ProofHeights heights, Pulls pulls) {
+        for (Piece band : bands(heights)) {
+            for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), band.v))) {
+                for (double pull : pulls.at(part.y)) if (pull != 0.0) return false;
+            }
+        }
+        return true;
     }
 
     static Pulls pulls(final double body, final ExactWater water, final FastWorld world, final ProofSet set, final ProofTiles.Tile tile) {
@@ -381,13 +441,33 @@ final class ExactHeights {
         final double[] linesX = lines(low[0], high[0]);
         final double[] linesZ = lines(low[1], high[1]);
         return new Pulls() {
+            private double last = Double.NaN;
+            private double[] found = NONE;
+            private boolean dry;
+
             @Override
             public double[] at(double feet) {
+                if (feet != last) {
+                    found = look(feet);
+                    last = feet;
+                }
+                return found;
+            }
+
+            @Override
+            public boolean dry(double feet) {
+                at(feet);
+                return dry;
+            }
+
+            private double[] look(double feet) {
                 double[] out = NONE;
+                dry = false;
                 for (int i = 0; i + 1 < linesX.length; i++) {
                     for (int j = 0; j + 1 < linesZ.length; j++) {
-                        for (ExactWater.Piece piece : water.pieces(world, set, new double[] {linesX[i], linesX[i + 1]}, new double[] {linesZ[j], linesZ[j + 1]}, low.clone(), high.clone(), feet, body)) {
-                            if (piece.medium.wet()) out = union(out, new double[] {piece.medium.flow[1]});
+                        for (ExactWater.Medium medium : water.media(world, new double[] {linesX[i], linesX[i + 1]}, new double[] {linesZ[j], linesZ[j + 1]}, low, high, feet, body)) {
+                            dry |= !medium.wet();
+                            if (medium.wet()) out = union(out, new double[] {medium.flow[1]});
                         }
                     }
                 }
@@ -407,6 +487,32 @@ final class ExactHeights {
         double[] out = new double[found.subSet(from, true, to, true).size()];
         int n = 0;
         for (double v : found.subSet(from, true, to, true)) out[n++] = v;
+        return out;
+    }
+
+    private List<Piece> pieces(ProofHeights heights, Pulls pulls, int mode) {
+        List<Piece> out = new ArrayList<Piece>();
+        for (Piece band : bands(heights)) {
+            for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), band.v))) {
+                if (mode == DRY && !pulls.dry(part.y) || mode == LIFTED && pulls.at(part.y).length == 0) continue;
+                List<Piece> open = new ArrayList<Piece>(2);
+                open.add(part);
+                if (mode == DRY) {
+                    out.addAll(split(open, heights, 0.0));
+                    continue;
+                }
+                open = moved(open, heights, 1.0, 0.0);
+                if (heights.walled() && heights.water()) open = moved(open, heights, GAINS[0], RISE);
+                if (heights.walled() && heights.lava()) open = moved(open, heights, GAINS[1], RISE);
+                out.addAll(open);
+            }
+        }
+        return out;
+    }
+
+    private static List<Piece> moved(List<Piece> open, ProofHeights heights, double gain, double shift) {
+        List<Piece> out = new ArrayList<Piece>(open.size() + 1);
+        for (Piece part : open) out.addAll(split(part, heights, gain, shift));
         return out;
     }
 
