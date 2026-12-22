@@ -52,16 +52,16 @@ final class ProofRuleStep {
     private boolean slime;
     private boolean special;
     private boolean slower;
+    private boolean web;
+    private boolean bounced;
     private ExactWater.Medium medium = ExactWater.DRY;
     private double[] entry;
     private ExactWater.Run hop;
     private boolean own;
     private double thrown;
     private double turns;
-    private double moves;
     private double byV;
     private double keepV;
-    private boolean web;
 
     private static final class Part {
         final ProofSet set;
@@ -218,27 +218,30 @@ final class ProofRuleStep {
         FastWorld before = rules.worldAt(Math.max(0, node.tick - 1));
         if (node.tick == 0) {
             tick(set, rules.constants.inWeb);
-        } else if (!ExactBlocks.webNear(before, placeLow[0], placeHigh[0], placeLow[1], placeHigh[1], feet, head)) {
+            return;
+        }
+        if (!ExactBlocks.webNear(before, placeLow[0], placeHigh[0], placeLow[1], placeHigh[1], feet, head)) {
             tick(set, false);
-        } else {
-            double[] cutsX = ExactBlocks.strips(Math.max(lines[0].low(cells[0]), placeLow[0] - SLACK), Math.min(lines[0].high(cells[0]), placeHigh[0] + SLACK));
-            double[] cutsZ = ExactBlocks.strips(Math.max(lines[1].low(cells[1]), placeLow[1] - SLACK), Math.min(lines[1].high(cells[1]), placeHigh[1] + SLACK));
-            ProofSet[] both = new ProofSet[2];
-            for (int i = 0; i + 1 < cutsX.length; i++) {
-                for (int j = 0; j + 1 < cutsZ.length; j++) {
-                    int side = ExactBlocks.sticks(before, (cutsX[i] + cutsX[i + 1]) / 2, (cutsZ[j] + cutsZ[j + 1]) / 2, feet, head) ? 1 : 0;
-                    ProofSet part = cutsX.length > 2 ? set.cutPlace(0, cutsX[i] - SLACK, cutsX[i + 1] + SLACK) : set;
-                    if (part != null && cutsZ.length > 2) part = part.cutPlace(1, cutsZ[j] - SLACK, cutsZ[j + 1] + SLACK);
-                    if (part == null) continue;
-                    if (both[side] == null) both[side] = part.copy();
-                    else both[side].join(part);
-                }
+            return;
+        }
+        double[] cutsX = ExactBlocks.strips(Math.max(lines[0].low(cell(0)), placeLow[0] - SLACK), Math.min(lines[0].high(cell(0)), placeHigh[0] + SLACK));
+        double[] cutsZ = ExactBlocks.strips(Math.max(lines[1].low(cell(1)), placeLow[1] - SLACK), Math.min(lines[1].high(cell(1)), placeHigh[1] + SLACK));
+        ProofSet[] both = new ProofSet[2];
+        for (int i = 0; i + 1 < cutsX.length; i++) {
+            ProofSet row = cutsX.length > 2 ? set.cutPlace(0, cutsX[i] - SLACK, cutsX[i + 1] + SLACK) : set;
+            if (row == null) continue;
+            for (int j = 0; j + 1 < cutsZ.length; j++) {
+                ProofSet part = cutsZ.length > 2 ? row.cutPlace(1, cutsZ[j] - SLACK, cutsZ[j + 1] + SLACK) : row;
+                if (part == null) continue;
+                int side = ExactBlocks.sticks(before, (cutsX[i] + cutsX[i + 1]) / 2, (cutsZ[j] + cutsZ[j + 1]) / 2, feet, head) ? 1 : 0;
+                if (both[side] == null) both[side] = part.copy();
+                else both[side].join(part);
             }
-            for (int side = 0; side < 2; side++) {
-                if (both[side] == null) continue;
-                range(both[side]);
-                tick(both[side], side == 1);
-            }
+        }
+        for (int side = 0; side < 2; side++) {
+            if (both[side] == null) continue;
+            range(both[side]);
+            tick(both[side], side == 1);
         }
     }
 
@@ -311,12 +314,11 @@ final class ProofRuleStep {
     private void go(ProofSet slow, double push, double sneakPush, double vy, boolean ladder) {
         ProofSet moved = pushed(slow, push, ladder);
         double plain = ladder && vy < -0.15D ? -0.15D : vy;
+        turns = own && plain == vy ? web ? ExactBlocks.WEB_FALL : 1.0D : 0.0D;
         if (web) plain *= ExactBlocks.WEB_FALL;
         ranges(moved);
         gather(plain);
         thrown = plain;
-        moves = own && !(ladder && vy < -0.15D) ? web ? ExactBlocks.WEB_FALL : 1.0D : 0.0D;
-        turns = web ? 0.0D : moves;
         walk(moved, plain, false);
         boolean holds = ladder && plain < 0.0D;
         boolean full = holds || slime;
@@ -325,7 +327,7 @@ final class ProofRuleStep {
         double held = holds ? 0.0D : plain;
         ranges(crept);
         thrown = held;
-        if (holds) moves = turns = 0.0D;
+        if (holds) turns = 0.0D;
         if (full) walk(crept, held, true);
         if (node.ground) edge(crept, held);
     }
@@ -481,7 +483,8 @@ final class ProofRuleStep {
             double high = head + lift;
             for (Part x : split(piece, 0, walls(0, from[0], from[1], low, high))) {
                 if (firstX.free() && x.free() && x.cell != firstX.cell) continue;
-                boolean shortX = firstX.free() || x.side == firstX.side && x.noFurther(firstX.stop);
+                boolean shortX = firstX.free() || x.side == firstX.side && x.noFurther(firstX.stop)
+                        || x.free() && (firstX.side > 0 ? lines[0].high(x.cell) <= firstX.stop + SLACK / 2 : lines[0].low(x.cell) >= firstX.stop - SLACK / 2);
                 double[] wallsZ = walls(1, from[1], x.rep, low, high);
                 if (!shortX) {
                     for (Part z : split(x.set, 1, wallsZ)) settle(z.set, x, z, low, high, lift, vy, sneaking);
@@ -512,6 +515,7 @@ final class ProofRuleStep {
         boolean ground = stopped && vy < 0.0D;
         boolean onSlime = stopped && at(x.rep, floor(low - 0.20000000298023224D), z.rep).has(BlockKind.SLIME);
         double after = vy;
+        bounced = onSlime && !sneaking;
         if (stopped) after = onSlime && !sneaking ? Math.abs(vy) : 0.0D;
         double keep = 1.0D;
         if (ground && onSlime && !sneaking && Math.abs(after) < 0.1D) keep = 0.4D + Math.abs(after) * 0.2D;
@@ -521,7 +525,7 @@ final class ProofRuleStep {
 
     private void emit(ProofSet set, double[][] spread, Part x, Part z, double low, double high, double after, boolean ground, double keep) {
         boolean soul = false;
-        byV = low == feet + thrown ? moves : 0.0D;
+        byV = low == feet + thrown ? turns : 0.0D;
         double keptV = after == thrown ? turns : after == -thrown ? -turns : 0.0D;
         keepV = keptV;
         if (special) {
@@ -535,6 +539,10 @@ final class ProofRuleStep {
                 double[] spanX = x.free() ? new double[] {lines[0].low(x.cell), lines[0].high(x.cell)} : new double[] {x.stop, x.stop};
                 double[] spanZ = z.free() ? new double[] {lines[1].low(z.cell), lines[1].high(z.cell)} : new double[] {z.stop, z.stop};
                 for (double[] flow : rules.water.entries(world, spanX, spanZ, x.rep, z.rep, low)) {
+                    if (bounced && flow[1] != 0.0D) {
+                        rules.unsupported = true;
+                        continue;
+                    }
                     entry = flow;
                     keepV = keptV;
                     fade(set, spread, x, z, low, high, after, ground, keep, soul);
@@ -550,7 +558,7 @@ final class ProofRuleStep {
 
     private void fade(ProofSet set, double[][] spread, Part x, Part z, double low, double high, double after, boolean ground, double keep, boolean soul) {
         if (medium.wet()) {
-            keep *= web ? 0.0D : friction;
+            keep *= friction;
             after = medium.sinks(after);
             keepV *= medium.gain;
             double faded = keepV;
@@ -559,6 +567,7 @@ final class ProofRuleStep {
                 return;
             }
             boolean loose = set == null || soul;
+            double held = web ? 0.0D : keep;
             double[] lowest = {x.stop, z.stop};
             double[] highest = {x.stop, z.stop};
             for (int axis = 0; axis < 2; axis++) {
@@ -566,20 +575,20 @@ final class ProofRuleStep {
                 if (!own.free()) continue;
                 if (set == null) {
                     double most = 0.0D;
-                    for (int i = axis; i < spread[1].length; i += 2) most = Math.max(most, Math.abs(spread[1][i]) * keep);
+                    for (int i = axis; i < spread[1].length; i += 2) most = Math.max(most, Math.abs(spread[1][i]) * held);
                     lowest[axis] = reachLow[axis] - most;
                     highest[axis] = reachHigh[axis] + most;
                 } else {
-                    lowest[axis] = -set.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 1.0D + keep);
-                    highest[axis] = set.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 1.0D + keep);
+                    lowest[axis] = -set.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 1.0D + held);
+                    highest[axis] = set.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 1.0D + held);
                     if (soul) {
                         lowest[axis] = Math.min(lowest[axis], low(set, axis));
                         highest[axis] = Math.max(highest[axis], high(set, axis));
                     }
                 }
                 if (entry != null) {
-                    lowest[axis] += Math.min(0.0D, entry[2 * axis] * friction);
-                    highest[axis] += Math.max(0.0D, entry[2 * axis] * friction);
+                    lowest[axis] += Math.min(0.0D, entry[2 * axis] * keep);
+                    highest[axis] += Math.max(0.0D, entry[2 * axis] * keep);
                 }
                 if (highest[axis] < lowest[axis]) lowest[axis] = highest[axis] = (lowest[axis] + highest[axis]) / 2;
             }
@@ -598,7 +607,7 @@ final class ProofRuleStep {
         after -= 0.08D;
         after *= 0.9800000190734863D;
         keepV *= 0.9800000190734863D;
-        last(set, spread, x, z, low, high, after, ground, web ? 0.0D : keep * friction, soul);
+        last(set, spread, x, z, low, high, after, ground, keep * friction, soul);
     }
 
     private void last(ProofSet set, double[][] spread, Part x, Part z, double low, double high, double after, boolean ground, double keep, boolean soul) {
@@ -647,8 +656,9 @@ final class ProofRuleStep {
 
     private void finish(ProofSet set, double[][] spread, Part x, Part z, double low, double after, boolean ground, double keep) {
         if (rules.wanted != null && !rules.wanted.level(low, after, ground)) return;
-        ProofSet next = spread == null ? set.advance(x.stop, z.stop, keep, keep) : ProofRuleSpread.product(spread[0], spread[1], keep, node.set instanceof ProofBox);
-        if (next != null && entry != null && (entry[0] != 0.0D || entry[2] != 0.0D)) next = next.push(ExactWater.FLOW * SINE * friction);
+        double own = web ? 0.0D : keep;
+        ProofSet next = spread == null ? set.advance(x.stop, z.stop, own, own) : ProofRuleSpread.product(spread[0], spread[1], own, node.set instanceof ProofBox);
+        if (next != null && entry != null && (entry[0] != 0.0D || entry[2] != 0.0D)) next = next.push(ExactWater.FLOW * SINE * keep);
         if (hop != null) next = hop.cut(next);
         if (next == null) return;
         if (node.set.isPaired() && !next.isPaired()) next = next.paired();
@@ -680,6 +690,7 @@ final class ProofRuleStep {
 
     private void edge(ProofSet crept, double vy) {
         slower = true;
+        bounced = false;
         double[] reachLow = {Math.min(placeLow[0], nextLow[0]), Math.min(placeLow[1], nextLow[1])};
         double[] reachHigh = {Math.max(placeHigh[0], nextHigh[0]), Math.max(placeHigh[1], nextHigh[1])};
         if (!openIn(reachLow[0], reachHigh[0], reachLow[1], reachHigh[1])) return;
@@ -871,8 +882,8 @@ final class ProofRuleStep {
         if ((near & (BlockKind.WATER | BlockKind.LAVA)) == 0) return false;
         double lowWet = low + 0.4000000059604645D;
         double highWet = high - 0.4000000059604645D;
-        return meets(BlockKind.WATER, x, z, HALF, floor(lowWet + 0.001D), floor(highWet - 0.001D + 1.0D) - 1)
-                || meets(BlockKind.LAVA, x, z, HALF - 0.10000000149011612D, floor(lowWet), floor(highWet + 1.0D) - 1);
+        return meets(BlockKind.WATER, x, z, HALF, floor(lowWet + 0.001D - ExactWater.TIE), floor(highWet - 0.001D + 1.0D + ExactWater.TIE) - 1)
+                || meets(BlockKind.LAVA, x, z, HALF - 0.10000000149011612D, floor(lowWet - ExactWater.TIE), floor(highWet + 1.0D + ExactWater.TIE) - 1);
     }
 
     private boolean meets(int flag, double x, double z, double half, int y0, int y1) {

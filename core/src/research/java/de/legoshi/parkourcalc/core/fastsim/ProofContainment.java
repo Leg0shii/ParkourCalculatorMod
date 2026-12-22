@@ -93,7 +93,7 @@ public final class ProofContainment {
         int[][] offsets = {{4800, 8450}, {0, 0}, {-5, -5}, {-700, 123}, {4095, -4}};
         int[] offset = offsets[random.nextInt(offsets.length)];
         String kind = System.getProperty("pkc.contain.arena", "mixed");
-        scene.world = ExactWaterArena.builds(kind) ? ExactWaterArena.build(random, offset[0], offset[1], kind) : kind.equals("webs") ? ExactBlocksArena.webs(random, offset[0], offset[1]) : kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
+        scene.world = kind.equals("webs") ? ExactBlocksArena.webs(random, offset[0], offset[1]) : ExactWaterArena.builds(kind) ? ExactWaterArena.build(random, offset[0], offset[1], kind) : kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
                 : kind.equals("thin") || kind.equals("mixed") && random.nextInt(3) == 0
                 ? ProofWalks.thinArena(random, offset[0], offset[1]) : ProofWalks.arena(random, offset[0], offset[1]);
         if (kind.equals("webs") && random.nextInt(4) == 0 || kind.equals("changing") || kind.equals("mixed") && random.nextInt(4) == 0) scene.timeline = ProofWalks.changing(scene.world, random, 60);
@@ -449,6 +449,7 @@ public final class ProofContainment {
     }
 
     private void tryInputs(Scene scene, Movement189 model, FastWorld world, ProofNode node, List<ProofNode> out, FastPlayer base, int tick, int count, double[] best) {
+        base.inWeb = tick > 0 && ExactBlocks.sticks(scene.at(tick - 1), base.posX, base.posZ, base.posY, base.posY + (double) 1.8F);
         for (int i = 0; i < count; i++) {
             FastPlayer after = base.copy();
             after.yaw = random.nextInt(2) == 0 ? ProofWalks.longYaw(random) : random.nextInt(4) == 0 ? base.yaw : random.nextFloat() * 360.0F - 180.0F;
@@ -997,7 +998,7 @@ public final class ProofContainment {
             ProofReach any = reach != null ? reach : new ProofReach(worlds(scene, last), scene.region, target.posY, 1e-4, 1);
             liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), any, start, last, map.slimes() > 0);
         }
-        if (ExactWater.ON) liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), reach != null ? reach : new ProofReach(worlds(scene, last), scene.region, target.posY, 1e-4, 1), start, last, map.slimes() > 0, map);
+        if (ExactWater.ON) liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), reach, start, last, map.slimes() > 0, map);
         alongPath(scene, path, keys, last, goal(target, 1e-6), map, reach, search);
     }
 
