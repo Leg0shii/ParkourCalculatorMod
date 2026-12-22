@@ -48,6 +48,7 @@ final class ExactLearn {
     private static final double SIDE = 3.0;
     private static final int MOST_TESTS = 60;
     private static final int MOST_ROWS = 24;
+    private static final int MOST_LINES = 8;
     private static final int TRIES = 6;
     private static final int SIDES = 16;
     private static final double[] LEADS = {0.0, 1.0, 1.91, 2.7381, 3.4917, 4.8014, 6.4354, 8.3, 11.0, Double.POSITIVE_INFINITY};
@@ -271,6 +272,12 @@ final class ExactLearn {
             return sum;
         }
 
+        double share(double[] row) {
+            double wide = 0.0;
+            for (int i = 0; i < 4; i++) wide += Math.abs(row[i]) * (all.box[2 * i + 1] - all.box[2 * i]);
+            return (least(row) + wide) / Math.max(1.0e-12, wide);
+        }
+
         boolean implies(double[] a, double[] b) {
             double[] rest = new double[5];
             for (int i = 0; i < 5; i++) rest[i] = b[i] - a[i];
@@ -278,6 +285,7 @@ final class ExactLearn {
         }
 
         void cut(double[] row) {
+            for (double[] o : cuts) if (implies(row, o)) return;
             for (int i = cuts.size() - 1; i >= 0; i--) if (implies(cuts.get(i), row)) cuts.remove(i);
             cuts.add(row);
         }
@@ -308,6 +316,48 @@ final class ExactLearn {
                 if (part < 1.0) break;
             }
             return value;
+        }
+    }
+
+    static final class Reason {
+        final int tick;
+        final double[] row;
+        final List<Reason> parts = new ArrayList<Reason>();
+
+        Reason(int tick, double[] row) {
+            this.tick = tick;
+            this.row = row;
+        }
+
+        Reason split(int tick) {
+            Reason out = new Reason(tick, null);
+            parts.add(out);
+            return out;
+        }
+
+        List<List<double[]>> claims(Edge e, int t) {
+            List<List<double[]>> out = new ArrayList<List<double[]>>();
+            if (row != null) {
+                List<double[]> own = new ArrayList<double[]>();
+                if (e.least(Arrays.copyOfRange(row, 5 * t, 5 * t + 5)) <= 0.0) own.add(row);
+                out.add(own);
+                return out;
+            }
+            if (tick < t) {
+                for (Reason part : parts) out.addAll(part.claims(e, t));
+                return out;
+            }
+            if (parts.size() == 1) return parts.get(0).claims(e, t);
+            List<double[]> all = new ArrayList<double[]>();
+            for (Reason part : parts) all.addAll(shortest(part.claims(e, t)));
+            out.add(all);
+            return out;
+        }
+
+        static List<double[]> shortest(List<List<double[]>> claims) {
+            List<double[]> best = claims.get(0);
+            for (List<double[]> claim : claims) if (claim.size() < best.size()) best = claim;
+            return best;
         }
     }
 
@@ -611,7 +661,7 @@ final class ExactLearn {
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
         int early = settle();
-        if (early != OVER) return visit(start, 0, new ArrayList<double[]>());
+        if (early != OVER) return visit(start, 0, all());
         return early;
     }
 
@@ -657,14 +707,22 @@ final class ExactLearn {
         Arrays.fill(slides, OPEN);
         picks.clear();
         settled++;
-        int end = step(e, t, new ArrayList<double[]>());
+        int end = step(e, t, all());
         if (end != DEAD) return;
         e.closed = true;
         shut++;
         if (judge != null) judge.closed(e);
     }
 
-    private int visit(Spot s, int t, List<double[]> reasons) {
+    private static Reason all() {
+        return new Reason(Integer.MAX_VALUE, null);
+    }
+
+    private Reason leaf(int length) {
+        return new Reason(0, reason(length));
+    }
+
+    private int visit(Spot s, int t, Reason reasons) {
         visits++;
         s.visits++;
         deepest = Math.max(deepest, t);
@@ -683,15 +741,16 @@ final class ExactLearn {
         return DEAD;
     }
 
-    private int step(Edge e, int t, List<double[]> reasons) {
+    private int step(Edge e, int t, Reason reasons) {
         take(t, e);
         if (solve(t + 1)) {
             refused++;
-            reasons.add(reason(t + 1));
-            if (judge != null) judge.way(path, t, reasons.get(reasons.size() - 1));
+            Reason why = leaf(t + 1);
+            reasons.parts.add(why);
+            if (judge != null) judge.way(path, t, why.row);
             return DEAD;
         }
-        List<double[]> own = new ArrayList<double[]>();
+        Reason own = all();
         long before = failed;
         if (e.to != null) {
             budget = MOST_TESTS;
@@ -700,16 +759,16 @@ final class ExactLearn {
             picks.clear();
             if (dead) {
                 covered++;
-                reasons.addAll(own);
+                reasons.parts.add(own);
                 return DEAD;
             }
-            own.clear();
+            own.parts.clear();
         }
         int end = e.to == null ? choose(t + 1, own) : visit(e.to, t + 1, own);
         if (end != DEAD) return end;
         take(t, e);
         if (failed == before) learn(e, t, own);
-        reasons.addAll(own);
+        reasons.parts.add(own);
         return DEAD;
     }
 
@@ -719,7 +778,7 @@ final class ExactLearn {
         used.get(t).clear();
     }
 
-    private boolean covered(Edge e, int t, List<double[]> own) {
+    private boolean covered(Edge e, int t, Reason own) {
         double[] s = state(t);
         double[][] best = null;
         next:
@@ -734,15 +793,47 @@ final class ExactLearn {
             tests++;
             picks.add(row);
             boolean dead = solve(t + 1);
-            if (dead) own.add(reason(t + 1));
+            if (dead) own.parts.add(leaf(t + 1));
             else if (!covered(e, t, own)) return false;
             picks.remove(picks.size() - 1);
         }
         return true;
     }
 
-    private void learn(Edge e, int t, List<double[]> reasons) {
-        if (judge != null) judge.step(e, t, reasons);
+    private void learn(Edge e, int t, Reason why) {
+        List<List<double[]>> claims = why.claims(e, t);
+        List<double[]> least = null;
+        List<double[]> alone = new ArrayList<double[]>();
+        for (List<double[]> claim : claims) {
+            if (judge != null) judge.step(e, t, claim);
+            if (least != null && claim.size() > 1 && claim.size() >= least.size()) continue;
+            List<double[]> rows = needed(e, t, claim);
+            if (rows.isEmpty()) {
+                e.closed = true;
+                closed++;
+                return;
+            }
+            if (rows.size() == 1) alone.add(rows.get(0));
+            if (least == null || rows.size() < least.size()) least = rows;
+        }
+        widest = Math.max(widest, least.size());
+        if (!alone.isEmpty()) {
+            single++;
+            alone.sort((a, b) -> Double.compare(e.share(b), e.share(a)));
+            for (int i = 0; i < Math.min(MOST_LINES, alone.size()); i++) e.cut(alone.get(i));
+            return;
+        }
+        double[] one = joined(e, t, least);
+        if (one != null) {
+            merged++;
+            e.cut(one);
+            return;
+        }
+        if (least.size() <= MOST_ROWS) e.dead.add(least.toArray(new double[0][]));
+        else lost++;
+    }
+
+    private static List<double[]> needed(Edge e, int t, List<double[]> reasons) {
         List<double[]> rows = new ArrayList<double[]>();
         next:
         for (double[] r : reasons) {
@@ -754,25 +845,7 @@ final class ExactLearn {
             for (int i = rows.size() - 1; i >= 0; i--) if (e.implies(row, rows.get(i))) rows.remove(i);
             rows.add(row);
         }
-        widest = Math.max(widest, rows.size());
-        if (rows.isEmpty()) {
-            e.closed = true;
-            closed++;
-            return;
-        }
-        if (rows.size() == 1) {
-            single++;
-            e.cut(rows.get(0));
-            return;
-        }
-        double[] one = joined(e, t, rows);
-        if (one != null) {
-            merged++;
-            e.cut(one);
-            return;
-        }
-        if (rows.size() <= MOST_ROWS) e.dead.add(rows.toArray(new double[0][]));
-        else lost++;
+        return rows;
     }
 
     private double[] joined(Edge e, int t, List<double[]> rows) {
@@ -806,7 +879,7 @@ final class ExactLearn {
         return null;
     }
 
-    private int choose(int length, List<double[]> own) {
+    private int choose(int length, Reason into) {
         if (halted()) return OVER;
         int place = -1;
         double far = 1.0e-6;
@@ -819,11 +892,12 @@ final class ExactLearn {
         }
         if (place >= 0) {
             Bunch whole = part[place];
+            Reason own = into.split(place);
             splits[0]++;
             for (int side = 0; side < 2; side++) {
                 part[place] = whole.half(side);
                 int end = solve(length) ? DEAD : FREE;
-                if (end == DEAD) own.add(reason(length));
+                if (end == DEAD) own.parts.add(leaf(length));
                 else end = choose(length, own);
                 if (end != DEAD) return end;
                 used.get(place).removeAll(Arrays.asList(part[place].sides));
@@ -844,10 +918,11 @@ final class ExactLearn {
         }
         if (turn >= 0) {
             splits[1]++;
+            Reason own = into.split(turn / 2);
             for (int sign = LEFT; sign <= RIGHT; sign += 2) {
                 signs[turn] = sign;
                 int end = solve(length) ? DEAD : FREE;
-                if (end == DEAD) own.add(reason(length));
+                if (end == DEAD) own.parts.add(leaf(length));
                 else end = choose(length, own);
                 if (end != DEAD) return end;
             }
@@ -876,10 +951,11 @@ final class ExactLearn {
             }
             if (best >= 0) {
                 splits[3]++;
+                Reason own = into.split(best / 2);
                 for (int slide : SLIDES) {
                     slides[best] = slide;
                     int end = solve(length) ? DEAD : FREE;
-                    if (end == DEAD) own.add(reason(length));
+                    if (end == DEAD) own.parts.add(leaf(length));
                     else end = choose(length, own);
                     if (end != DEAD) return end;
                 }
@@ -896,10 +972,11 @@ final class ExactLearn {
             return FREE;
         }
         splits[2]++;
+        Reason own = into.split(best / 2);
         for (int how = RESTS; how <= KEEPS; how++) {
             rests[best] = how;
             int end = solve(length) ? DEAD : FREE;
-            if (end == DEAD) own.add(reason(length));
+            if (end == DEAD) own.parts.add(leaf(length));
             else end = choose(length, own);
             if (end != DEAD) return end;
         }
