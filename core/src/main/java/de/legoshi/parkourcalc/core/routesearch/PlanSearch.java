@@ -699,6 +699,7 @@ public final class PlanSearch {
     }
 
     private void prove() {
+        result.bound.doubt(new PlanTrial(worldAt(0), origin, goal.region(), RouteBound.CLOSE, this::stopped).refused(limit));
         String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), limit, config.cancelled);
         result.bound.unseen(unseen);
         if (unseen.isEmpty()) {

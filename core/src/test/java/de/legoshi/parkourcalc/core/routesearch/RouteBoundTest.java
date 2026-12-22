@@ -65,4 +65,13 @@ public class RouteBoundTest {
         assertFalse(bound.shortest(30));
         assertEquals("open under 30, 29: let go and caught again, miss 0.0100", bound.note(30));
     }
+
+    @Test
+    public void aRefusedRealPathGivesNoVerdict() {
+        RouteBound bound = tried(30);
+        bound.doubt(", a real path of 6 ticks is refused");
+        assertFalse(bound.shortest(30));
+        assertFalse(bound.ranDry(30));
+        assertEquals("open under 30, a real path of 6 ticks is refused", bound.note(30));
+    }
 }
