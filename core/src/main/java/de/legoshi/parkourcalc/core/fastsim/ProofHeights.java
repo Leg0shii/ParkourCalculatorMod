@@ -1,0 +1,130 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.TreeSet;
+
+final class ProofHeights {
+
+    static final double SAME = 2.0e-9;
+    private static final double INSIDE = 5.0e-9;
+    private static final double HEIGHT = 1.8F;
+    private static final double STEP = 0.6F;
+    private static final double BELOW = 0.20000000298023224D;
+    private static final double[] FEET = {0.001D, 0.4000000059604645D, 0.4000000059604645D + 0.001D};
+    private static final int MEDIUM = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND;
+
+    private final TreeSet<Double> tops = new TreeSet<Double>();
+    private final TreeSet<Double> bottoms = new TreeSet<Double>();
+    private final List<double[]> boxes = new ArrayList<double[]>();
+    private boolean medium;
+    private boolean ladder;
+    private boolean liquid;
+    private boolean web;
+    private final double leap;
+
+    ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy) {
+        this(world, set, low, high, vy, (double) 0.42F);
+    }
+
+    ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy, double leap) {
+        this.leap = leap;
+        int x0 = floor(-set.support(-1, 0, 0) - 1.5);
+        int x1 = floor(set.support(1, 0, 0) + 1.5);
+        int z0 = floor(-set.support(0, -1, 0) - 1.5);
+        int z1 = floor(set.support(0, 1, 0) + 1.5);
+        int y0 = floor(low + Math.min(vy, 0.0) - 1.0) - 2;
+        int y1 = floor(high + HEIGHT + Math.max(Math.max(vy, STEP), leap)) + 2;
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y <= y1; y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(MEDIUM)) medium = true;
+                    if (kind.has(BlockKind.LADDER)) ladder = true;
+                    if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
+                    if (kind.has(BlockKind.WEB)) web = true;
+                    for (int i = 0; i < kind.boxCount; i++) {
+                        boxes.add(ProofRuleLines.box(kind, i, x, y, z));
+                        tops.add(y + kind.boxes[i * 6 + 4]);
+                        bottoms.add(y + kind.boxes[i * 6 + 1]);
+                    }
+                }
+            }
+        }
+    }
+
+    private static int floor(double v) {
+        return (int) Math.floor(v);
+    }
+
+    boolean fixed(double y) {
+        return near(tops, y) || near(bottoms, y + HEIGHT);
+    }
+
+    boolean grazes(ProofTiles.Tile t, double y) {
+        double half = ProofRuleLines.HALF;
+        for (double[] b : boxes) {
+            if (t.x0 + half < b[0] - SAME || t.x1 - half > b[3] + SAME || t.z0 + half < b[2] - SAME || t.z1 - half > b[5] + SAME) continue;
+            if (b[4] > y && b[4] < y + 2.0 * INSIDE || b[1] < y + HEIGHT && b[1] > y + HEIGHT - 2.0 * INSIDE) return true;
+        }
+        return false;
+    }
+
+    private static boolean near(TreeSet<Double> levels, double y) {
+        Double level = levels.ceiling(y - SAME);
+        return level != null && level <= y + SAME;
+    }
+
+    private static void add(TreeSet<Double> out, TreeSet<Double> levels, double offset, double low, double high) {
+        for (double level : levels.subSet(low + offset - SAME, true, high + offset + SAME, true)) out.add(level - offset);
+    }
+
+    private static void whole(TreeSet<Double> out, double offset, double low, double high) {
+        for (double y = Math.ceil(low + offset - SAME); y <= high + offset + SAME; y++) out.add(y - offset);
+    }
+
+    private static double[] joined(double[] a, double[] b) {
+        double[] all = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, all, a.length, b.length);
+        return all;
+    }
+
+    List<double[]> parts(double low, double high, double vy) {
+        double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
+        TreeSet<Double> found = new TreeSet<Double>();
+        double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, leap, -0.15D} : new double[] {0.0, speed, STEP, leap};
+        if (liquid) moves = joined(moves, ExactWater.moves(vy));
+        if (web) moves = ExactBlocks.withWeb(moves);
+        for (double move : moves) {
+            add(found, tops, move, low, high);
+            add(found, bottoms, move + HEIGHT, low, high);
+            whole(found, move, low, high);
+            whole(found, move - BELOW, low, high);
+            if (liquid) whole(found, move + HEIGHT, low, high);
+            if (!medium) continue;
+            for (double inset : FEET) {
+                whole(found, move + inset, low, high);
+                whole(found, move + HEIGHT - inset, low, high);
+            }
+        }
+        add(found, tops, -1.0, low, high);
+        add(found, bottoms, HEIGHT - 1.0, low, high);
+        List<double[]> out = new ArrayList<double[]>();
+        double from = low;
+        double least = Double.NEGATIVE_INFINITY;
+        for (double cut : found) {
+            out.add(part(from, Math.min(high, Math.max(low, cut)), least, cut));
+            from = Math.min(high, Math.max(low, cut));
+            least = cut;
+        }
+        out.add(part(from, high, least, Double.POSITIVE_INFINITY));
+        return out;
+    }
+
+    private static double[] part(double from, double to, double least, double most) {
+        double middle = (from + to) / 2.0;
+        double room = Math.min(INSIDE, (most - least) / 2.0);
+        return new double[] {from, to, Math.min(most - room, Math.max(least + room, middle))};
+    }
+}

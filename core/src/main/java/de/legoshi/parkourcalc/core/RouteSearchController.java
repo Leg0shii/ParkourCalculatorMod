@@ -7,6 +7,9 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
+import de.legoshi.parkourcalc.core.fastsim.ExactLane;
+import de.legoshi.parkourcalc.core.fastsim.ExactMemory;
+import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
@@ -146,6 +149,8 @@ public final class RouteSearchController {
     private static final long ARCHIVE_BYTES_PER_ENTRY = 700L;
     private static final long ARCHIVE_MOST_BYTES = 1_500_000_000L;
     private static final long HEAP_POLL_NANOS = 500_000_000L;
+    private static final double HEAP_EXACT_SHARE = 0.7;
+    private static final long EXACT_QUIET_NANOS = 300_000_000L;
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
@@ -197,11 +202,18 @@ public final class RouteSearchController {
     private volatile boolean switchPending;
     private volatile boolean probing;
     private final Object laneLock = new Object();
+    private final Object exactLock = new Object();
     private List<InputRow> laneBest;
     private int laneVersion;
     private volatile int laneBestTicks;
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
+    private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
+    private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
+    private final ExactMemory exactMemory = new ExactMemory();
+    private volatile ExactLane exact;
+    private volatile ExactVerdict exactVerdict;
+    private volatile String exactNote = "";
     private volatile boolean planCovers;
     private volatile boolean laneStop;
     private volatile RouteSearch racePartner;
@@ -612,6 +624,87 @@ public final class RouteSearchController {
         inputData.getBlockOverrides().replaceAll(live);
         pressBlocks = Collections.emptyList();
         pressedAt = -1;
+    }
+
+    private void startExact(InputRow template, final List<InputRow> first) {
+        if (!ExactLane.ON || pressesButtons.getAsBoolean()) return;
+        try {
+            openExact(template, first);
+        } catch (RuntimeException e) {
+            exactNote = "not started: " + e;
+        }
+    }
+
+    private void openExact(InputRow template, final List<InputRow> first) {
+        final FastRoute f = fast;
+        final RouteFeed own = feed;
+        FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        ExactLane.Config c = new ExactLane.Config();
+        int total = workerCount();
+        c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
+        c.alone = Math.max(c.threads, total / 2);
+        c.memory = exactMemory;
+        c.stopped = () -> feed != own;
+        c.searching = () -> {
+            Thread w = worker;
+            return w != null && w.isAlive() && !portfolioStopped;
+        };
+        c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
+        c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
+        final ExactLane lane = new ExactLane(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal.region(), () -> {
+            List<InputRow> best = own.best();
+            return best == null ? first : best;
+        }, c);
+        synchronized (exactLock) {
+            if (portfolioStopped || feed != own) return;
+            exact = lane;
+        }
+        crew.thread(RouteCrew.Rank.REST, "pkc-route-exact", () -> {
+            try {
+                lane.run();
+            } finally {
+                synchronized (exactLock) {
+                    if (exact == lane) {
+                        exactVerdict = lane.verdict();
+                        exactNote = lane.note();
+                        exact = null;
+                    }
+                }
+            }
+        }).start();
+    }
+
+    private void stopExact() {
+        ExactLane lane = exact;
+        if (lane != null) lane.cancel();
+    }
+
+    private void forgetExact() {
+        synchronized (exactLock) {
+            stopExact();
+            exact = null;
+            exactVerdict = null;
+            exactNote = "";
+        }
+    }
+
+    ExactVerdict exactVerdict() {
+        ExactLane lane = exact;
+        return lane != null ? lane.verdict() : exactVerdict;
+    }
+
+    String exactNote() {
+        ExactLane lane = exact;
+        return lane != null ? lane.note() : exactNote;
+    }
+
+    boolean checksLength() {
+        return exact != null;
+    }
+
+    boolean shortestPossible(int ticks) {
+        ExactVerdict v = exactVerdict();
+        return v != null && v.state == ExactVerdict.State.SETTLED && v.shortest(ticks);
     }
 
     boolean lookingForCalmer() {
@@ -3208,6 +3301,7 @@ public final class RouteSearchController {
         settleLonger();
         settlePath();
         noteResult();
+        if (exact != null && phase != Phase.RUNNING && resultIsOld()) stopExact();
         lookAhead();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;
@@ -3325,9 +3419,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | thread seconds: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | exact: %s | thread seconds: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), crew.ledger());
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), exactNote(), crew.ledger());
     }
 
     private void pollRun() {
@@ -3382,6 +3476,7 @@ public final class RouteSearchController {
 
     private void stopPortfolio() {
         portfolioStopped = true;
+        stopExact();
         RouteSearch m = portfolioMember;
         if (m != null) m.cancel();
         RouteSearch n = racePartner;
@@ -3820,6 +3915,10 @@ public final class RouteSearchController {
                 RouteBound proven = routeBound;
                 if (STOP_PROVEN && proven != null && proven.shortest(rows.size())) {
                     stage("shortest for the known moves", System.nanoTime(), rows.size(), rows.size());
+                    break;
+                }
+                if (EXACT_STOPS && shortestPossible(rows.size())) {
+                    stage("shortest possible", System.nanoTime(), rows.size(), rows.size());
                     break;
                 }
                 WaveRoute swaps = swapping;
@@ -4322,6 +4421,7 @@ public final class RouteSearchController {
     }
 
     private void resetOffers(int ceiling) {
+        forgetExact();
         pathChoice = null;
         longerJob = null;
         feed.stop(false);
@@ -4800,6 +4900,7 @@ public final class RouteSearchController {
             openLanes(found, seed != null ? seedSource : landedFirst != null ? firstFrom : current == s ? "p0"
                     : winner == 0 ? "p0 narrow" : "p" + winner);
             watch = watchLanes();
+            startExact(template, null);
             if (SimTrace.ON && !quiet) traceFirst();
             SimTrace.enter(null);
             if (portfolio) {
@@ -4955,11 +5056,13 @@ public final class RouteSearchController {
     private void trimWorker(List<InputRow> human, FastRoute f, int index, RouteSearch.Patches patches, ConstraintGoal g,
                             InputRow template, final Vec3dCore from) {
         List<InputRow> best = human;
+        startExact(template, human);
         try {
             field = mc.runOnServerThread(() -> DistanceField.build(worldGrid(), from, g.region(), FIELD_MARGIN, FIELD_BELOW,
                     new DistanceField.Costs()));
             if (rowsPlan && !portfolioStopped && planTrim(template, human, f)) return;
             if (feed.best() != null) best = feed.best();
+            if (provenEnough(best)) return;
             long deadline = System.nanoTime() + TRIM_NANOS;
             long left = deadline - System.nanoTime();
             if (!portfolioStopped && left > 0) {
@@ -5003,6 +5106,10 @@ public final class RouteSearchController {
         }
     }
 
+    private boolean provenEnough(List<InputRow> rows) {
+        return EXACT_STOPS && shortestPossible(rows.size());
+    }
+
     private boolean planTrim(final InputRow template, final List<InputRow> old, FastRoute f) throws InterruptedException {
         final long until = System.nanoTime() + TRIM_PLAN_NANOS;
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
@@ -5011,7 +5118,7 @@ public final class RouteSearchController {
         RowsPlan.Config c = new RowsPlan.Config();
         c.threads = Math.max(1, workerCount() - swapThreads);
         c.shortest = () -> feed.ticks();
-        c.cancelled = () -> portfolioStopped || System.nanoTime() > until;
+        c.cancelled = () -> portfolioStopped || System.nanoTime() > until || provenEnough(feed.best() == null ? old : feed.best());
         c.onRoute = rows -> feed.found(rows, "plan");
         RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal, waveOn(template), c);
         swapping = swaps;
@@ -5033,7 +5140,7 @@ public final class RouteSearchController {
                 calmNote += " | plan search stopped: " + e;
             }
             long planOver = System.nanoTime();
-            while (!plan.shortest() && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
+            while (!plan.shortest() && !provenEnough(feed.best() == null ? old : feed.best()) && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
                     && System.nanoTime() - planOver < TRIM_SWAP_NANOS) {
                 beside.join(20L);
             }
