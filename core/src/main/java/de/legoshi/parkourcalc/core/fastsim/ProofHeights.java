@@ -21,6 +21,7 @@ final class ProofHeights {
     private boolean medium;
     private boolean ladder;
     private boolean liquid;
+    private boolean slime;
 
     ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy) {
         int x0 = floor(-set.support(-1, 0, 0) - 1.5);
@@ -36,6 +37,7 @@ final class ProofHeights {
                     if (kind.has(MEDIUM)) medium = true;
                     if (kind.has(BlockKind.LADDER)) ladder = true;
                     if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
+                    if (kind.has(BlockKind.SLIME)) slime = true;
                     for (int i = 0; i < kind.boxCount; i++) {
                         boxes.add(ProofRuleLines.box(kind, i, x, y, z));
                         tops.add(y + kind.boxes[i * 6 + 4]);
@@ -110,6 +112,67 @@ final class ProofHeights {
             least = cut;
         }
         out.add(part(from, high, least, Double.POSITIVE_INFINITY));
+        return out;
+    }
+
+    boolean ladder() {
+        return ladder;
+    }
+
+    boolean liquid() {
+        return liquid;
+    }
+
+    double[] bends() {
+        TreeSet<Double> found = new TreeSet<Double>();
+        found.add(-0.005D);
+        found.add(0.005D);
+        if (ladder) found.add(-0.15D);
+        if (slime) found.add(-0.1D);
+        return sorted(found);
+    }
+
+    boolean slime() {
+        return slime;
+    }
+
+    double[] cuts(double low, double high, boolean ground, double speed) {
+        TreeSet<Double> found = new TreeSet<Double>();
+        levels(found, 0.0, low, high, ground);
+        levels(found, STEP, low, high, ground);
+        if (ground) {
+            levels(found, (double) 0.42F, low, high, true);
+            add(found, tops, -1.0, low, high);
+            add(found, bottoms, HEIGHT - 1.0, low, high);
+        }
+        if (ladder && speed < -0.15D) levels(found, -0.15D, low, high, ground);
+        return sorted(found);
+    }
+
+    double[] cuts(double low, double high) {
+        TreeSet<Double> found = new TreeSet<Double>();
+        levels(found, 0.0, low, high, false);
+        return sorted(found);
+    }
+
+    private void levels(TreeSet<Double> found, double move, double low, double high, boolean ground) {
+        add(found, tops, move, low, high);
+        add(found, bottoms, move + HEIGHT, low, high);
+        if (!ladder && !slime && !medium && !ground) return;
+        whole(found, move, low, high);
+        whole(found, move - BELOW, low, high);
+        if (liquid) whole(found, move + HEIGHT, low, high);
+        if (!medium) return;
+        for (double inset : FEET) {
+            whole(found, move + inset, low, high);
+            whole(found, move + HEIGHT - inset, low, high);
+        }
+    }
+
+    private static double[] sorted(TreeSet<Double> found) {
+        double[] out = new double[found.size()];
+        int n = 0;
+        for (double v : found) out[n++] = v;
         return out;
     }
 
