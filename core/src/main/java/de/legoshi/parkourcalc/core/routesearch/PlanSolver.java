@@ -118,6 +118,7 @@ final class PlanSolver {
     private final PlanOdds passed = new PlanOdds();
     private final PlanPress press;
     private final PlanOdds bumped;
+    private final PlanMovesOver over;
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
         this(scene, origin, target, replay, new PlanStartOdds(), spent);
@@ -152,6 +153,7 @@ final class PlanSolver {
         this.trail = new WindowTrail(rollout, descent.math, descent.chain);
         this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
         this.press = new PlanPress(descent);
+        this.over = new PlanMovesOver(descent, odds.over);
     }
 
     long sims() {
@@ -229,12 +231,14 @@ final class PlanSolver {
                     besideWalls(c, before);
                 }
             }
+            over.widen(c);
             return c.miss < SCREEN;
         }
         if (!OLD) {
             holding(c);
             guided(c);
             passing(c);
+            over.widen(c);
             return c.miss < SCREEN;
         }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);

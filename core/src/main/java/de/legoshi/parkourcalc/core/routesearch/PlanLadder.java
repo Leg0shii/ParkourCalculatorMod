@@ -62,6 +62,7 @@ final class PlanLadder {
                     } else if (from < y) {
                         for (int[] side : SIDES) {
                             faces(world, x, z, from, y - 1, side[0], side[1], out);
+                            PlanMovesCorners.faces(world, x, z, from, y - 1, side[0], side[1], out);
                         }
                         from = Integer.MAX_VALUE;
                     }
@@ -87,7 +88,7 @@ final class PlanLadder {
                 continue;
             }
             if (!Double.isNaN(wall)) {
-                PlanLadder face = new PlanLadder(x, z, BESIDE ? Math.max(from, WindowScene.floor(first - WindowScene.BODY) + 1) : first, Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
+                PlanLadder face = new PlanLadder(x, z, BESIDE ? Math.max(from, PlanMovesRare.lowest(first)) : first, Math.min(to, y - 1), nx, nz, wall, PlanMap.NONE);
                 face.bottom = BESIDE ? first : -Double.MAX_VALUE;
                 face.top = y;
                 out.add(face);
@@ -95,6 +96,19 @@ final class PlanLadder {
             first = y;
             wall = here;
         }
+    }
+
+    static PlanLadder narrow(int x, int z, int from, int to, int nx, int nz, double wall, int first, int end, double[] along) {
+        PlanLadder face = new PlanLadder(x, z, Math.max(from, WindowScene.floor(first - WindowScene.BODY + SAME)), Math.min(to, end - 1), nx, nz, wall, PlanMap.NONE);
+        face.bottom = first;
+        face.top = end;
+        face.from = along[0];
+        face.to = along[1];
+        return face;
+    }
+
+    boolean narrow() {
+        return !wet() && to > from;
     }
 
     static List<PlanLadder> wet(PlanPool pool, int index, double[][] blocks) {
@@ -257,9 +271,10 @@ final class PlanLadder {
     }
 
     double[] tangent() {
-        if (wet()) {
-            return new double[]{from, to};
-        }
+        return wet() || narrow() ? new double[]{from, to} : cell();
+    }
+
+    double[] cell() {
         return normalX != 0 ? new double[]{z, z + 1} : new double[]{x, x + 1};
     }
 
@@ -271,7 +286,7 @@ final class PlanLadder {
         return strip(wet() ? new double[]{first - DRIFT, last + DRIFT} : tangent());
     }
 
-    private static double wall(FastWorld world, int x, int y, int z, int nx, int nz) {
+    static double wall(FastWorld world, int x, int y, int z, int nx, int nz) {
         BlockKind rung = world.at(x, y, z);
         if (!rung.has(BlockKind.LADDER)) {
             return Double.NaN;
@@ -296,7 +311,7 @@ final class PlanLadder {
         return inside < 0.0 || inside > 1.0 ? Double.NaN : at;
     }
 
-    private static double face(double[] box, int x, int z, int nx, int nz) {
+    static double face(double[] box, int x, int z, int nx, int nz) {
         double half = WindowScene.HALF_WIDTH;
         return nx > 0 ? x + box[0] - half : nx < 0 ? x + box[3] + half : nz > 0 ? z + box[2] - half : z + box[5] + half;
     }
@@ -318,6 +333,9 @@ final class PlanLadder {
             double along = normalX != 0 ? p.posZ : p.posX;
             return WindowScene.kicked(p) && along > from - SAME && along < to + SAME && touches(p.posY);
         }
+        if (narrow() && !PlanMovesCorners.presses(this, p)) {
+            return false;
+        }
         return WindowScene.holds(p) && spans(p.posY) && WindowScene.floor(p.posX) == x && WindowScene.floor(p.posZ) == z;
     }
 
@@ -336,6 +354,9 @@ final class PlanLadder {
         double z = p.posZ + p.motionZ + pushZ;
         double over = normalX != 0 ? normalX * (x - wall) : normalZ * (z - wall);
         double before = normalX != 0 ? normalX * (p.posX - wall) : normalZ * (p.posZ - wall);
+        if (narrow() && !PlanMovesCorners.inside(this, normalX != 0 ? p.posZ : x)) {
+            return false;
+        }
         return over > 0.0 && before < SAME && spans(p.posY + p.motionY) && (normalX != 0 ? WindowScene.floor(z) == this.z : WindowScene.floor(x) == this.x);
     }
 

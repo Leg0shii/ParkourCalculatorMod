@@ -379,6 +379,10 @@ final class WindowRollout {
         if (unpressed[t]) {
             p.motionY = PlanPool.KICK;
             p.collidedHorizontally = true;
+        } else if (whole == null && !ground && PlanMovesSlips.misses(contact, t, p)) {
+            unpressed[t] = true;
+            p.motionY = PlanReach.CLIMB;
+            p.collidedHorizontally = true;
         }
         if (p.onGround && p.inWater && climbsTo[t] >= 0 && (contact.ladder != null || Math.abs(p.posY - contact.height) > SAME_HEIGHT)) {
             p.onGround = false;
@@ -493,9 +497,10 @@ final class WindowRollout {
         double x = -Math.sin(Math.toRadians(heading));
         double z = Math.cos(Math.toRadians(heading));
         double[] way = {x, z};
-        if (t < contact.release && t != contact.slipAt) {
-            boolean turned = t >= contact.turn - SOONER && contact.beside.within(p, push);
-            hold(turned ? contact.beside : contact.grip, turned ? contact.grip : null, KEEPS_OFF && !contact.endsAtGrab ? contact.sides : NO_SIDES, p, push, way);
+        if (t < contact.release && (t < contact.slipAt || t >= contact.slipTo)) {
+            boolean slipped = PlanMovesSlips.slipped(contact, t);
+            boolean turned = slipped || t >= contact.turn - SOONER && contact.beside.within(p, push);
+            hold(turned ? contact.beside : contact.grip, turned && !slipped ? contact.grip : null, KEEPS_OFF && !contact.endsAtGrab ? contact.sides : NO_SIDES, p, push, way);
         } else {
             letGo(contact.grip, p, push, way);
             letGo(contact.beside, p, push, way);
@@ -547,7 +552,7 @@ final class WindowRollout {
         double high = (SLIDE - kept) / push;
         for (int i = left == null ? 0 : -1; i < sides.length; i++) {
             PlanLadder wall = i < 0 ? left : sides[i];
-            if (i >= 0 && ((wall.normalX != 0) != alongX || !wall.touches(p.posY + p.motionY))) {
+            if (i >= 0 && ((wall.normalX != 0) != alongX || !wall.touches(p.posY + p.motionY) || !PlanMovesCorners.stands(wall, p))) {
                 continue;
             }
             int side = wall.normalX + wall.normalZ;
