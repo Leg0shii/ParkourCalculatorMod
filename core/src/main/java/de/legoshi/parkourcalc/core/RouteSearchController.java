@@ -253,6 +253,8 @@ public final class RouteSearchController {
     private volatile FieldJob fieldJob;
     private volatile WaveRoute splicing;
     private volatile WaveRoute windowing;
+    private volatile WaveRoute swapping;
+    volatile boolean swapLane = !"false".equals(System.getProperty("pkc.route.swapLane"));
     private List<InputRow> plainBest;
     private int plainVersion;
     private volatile String firstSource = "";
@@ -2338,6 +2340,8 @@ public final class RouteSearchController {
         if (sp != null) sp.cancel();
         WaveRoute ww = windowing;
         if (ww != null) ww.cancel();
+        WaveRoute sw = swapping;
+        if (sw != null) sw.cancel();
     }
 
     private void closeLander() {
@@ -2423,7 +2427,7 @@ public final class RouteSearchController {
         if (rows == null || rows.isEmpty()) return false;
         offerRival(rows, source);
         synchronized (laneLock) {
-            if (!"splice".equals(source) && !"improve".equals(source) && (windowPlain || !"window".equals(source)) && (plainBest == null || rows.size() < plainBest.size())) {
+            if (!"splice".equals(source) && !"improve".equals(source) && (windowPlain || !"window".equals(source) && !"swap".equals(source)) && (plainBest == null || rows.size() < plainBest.size())) {
                 plainBest = rows;
                 plainVersion++;
                 plainSince = System.nanoTime();
@@ -2775,7 +2779,16 @@ public final class RouteSearchController {
         }, "pkc-route-splice-lane");
         final java.util.concurrent.atomic.AtomicInteger windowOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         Thread windowOwn = new Thread(() -> runWindows(template, doneOn, windowOn, capEnd), "pkc-route-window-lane");
-        Thread[] lanes = {windowOwn, waveLane, memberLane, squeezeLane, compressOwn, spliceOwn};
+        final java.util.concurrent.atomic.AtomicBoolean swapOver = new java.util.concurrent.atomic.AtomicBoolean(!swapLane);
+        Thread swapOwn = new Thread(() -> {
+            try {
+                if (swapLane) runSwaps(template, Math.max(1, total / SWAP_SHARE));
+            } catch (Throwable ignored) {
+            } finally {
+                swapOver.set(true);
+            }
+        }, "pkc-route-swap-lane");
+        Thread[] lanes = {windowOwn, swapOwn, waveLane, memberLane, squeezeLane, compressOwn, spliceOwn};
         for (Thread t : lanes) {
             t.setDaemon(true);
             t.start();
@@ -2908,6 +2921,8 @@ public final class RouteSearchController {
                 if (waveSecond && wavePlain && secondDue && secondOn.get() != ver && doneOn.get(0) != Integer.MAX_VALUE) settled = false;
                 if (hopKept && frontHop != null) settled = false;
                 if (tailLanes.get() > 0) settled = false;
+                WaveRoute swaps = swapping;
+                if (!swapOver.get() && (swaps == null || !swaps.swapResting(rows))) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > capEnd) break;
                 Thread.sleep(LANE_POLL_MILLIS);
@@ -2929,6 +2944,8 @@ public final class RouteSearchController {
             if (sp != null) sp.cancel();
             WaveRoute ww = windowing;
             if (ww != null) ww.cancel();
+            WaveRoute sw = swapping;
+            if (sw != null) sw.cancel();
             for (Thread t : lanes) t.join();
             shortener = null;
             compressor = null;
@@ -2953,6 +2970,27 @@ public final class RouteSearchController {
         if (lastVersion != published && (!portfolioStopped || userStopped)) offer(template, last, true);
     }
 
+    private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
+
+    private void runSwaps(InputRow template, int threads) {
+        WaveRoute w = waveOn(template);
+        swapping = w;
+        long ts = System.nanoTime();
+        SimTrace.enter("improve swap");
+        int before = laneBestTicks;
+        try {
+            if (laneStop || portfolioStopped) return;
+            w.swapLane(() -> {
+                synchronized (laneLock) {
+                    return laneBest;
+                }
+            }, got -> submit(got, "swap"), threads);
+        } finally {
+            SimTrace.enter(null);
+            stage("swap lane [" + w.swapNote() + "]", ts, before, laneBestTicks);
+        }
+    }
+
     private void runWindows(InputRow template, java.util.concurrent.atomic.AtomicIntegerArray doneOn,
                             java.util.concurrent.atomic.AtomicInteger windowOn, long capEnd) {
         try {
@@ -2969,6 +3007,7 @@ public final class RouteSearchController {
                 }
                 WaveRoute w = waveOn(template);
                 windowOn.set(ver);
+                w.contactSwap = !swapLane && w.contactSwap;
                 w.swapStale = () -> {
                     synchronized (laneLock) {
                         return laneStop || windowOn.get() != laneVersion;
