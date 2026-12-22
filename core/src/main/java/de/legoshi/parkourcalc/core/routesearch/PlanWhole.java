@@ -123,13 +123,8 @@ public final class PlanWhole {
         if (config.onlyWithLadder && map.ladders.length == 0) {
             return "no ladder";
         }
-        PlanForward forward = config.mapped == null ? new PlanForward(map, config.maxTicks, stopped) : config.mapped;
+        PlanForward forward = config.mapped == null ? soonest() : config.mapped;
         first = forward.seekGoal();
-        if (first < 0 && config.mapped == null) {
-            map = new PlanMap(worldAt(0), origin, goal.region(), true);
-            forward = new PlanForward(map, config.maxTicks, stopped);
-            first = map.kicks() ? forward.seekGoal() : first;
-        }
         if (first < 0) {
             return "no way in the map";
         }
@@ -156,6 +151,20 @@ public final class PlanWhole {
         list = new PlanWholeList(whole, config.mostPlans, config.listWork, config.laterWork, stopped);
         ground = new PlanWholeGround(scene, origin, new WindowRows.Target(rect(goal, origin)), this::lands, stopped);
         return null;
+    }
+
+    private PlanForward soonest() {
+        PlanMap pools = new PlanMap(worldAt(0), origin, goal.region(), true);
+        if (pools.kicks()) {
+            PlanForward kicked = new PlanForward(pools, config.maxTicks, stopped);
+            int soon = kicked.seekGoal();
+            int dry = soon < 0 ? soon : new PlanForward(map, soon, stopped).seekGoal();
+            if (soon >= 0 && dry < 0) {
+                map = pools;
+                return kicked;
+            }
+        }
+        return new PlanForward(map, config.maxTicks, stopped);
     }
 
     public Result run() {
@@ -235,7 +244,7 @@ public final class PlanWhole {
                 }
             }
         }
-        out.cut = list.cut;
+        out.cut = list.cut || map.kicks();
         out.unsettled = unsettled;
         out.finished = !config.cancelled.getAsBoolean();
         return out;
