@@ -149,6 +149,7 @@ final class ProofMap {
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
     private static final double SOAKED = 0.03;
+    private static final int SLICES = Integer.getInteger("pkc.back.slices", 8);
     private static final double LOW = 1.65F;
     private static final Bump[] FREE = new Bump[0];
     private static final Hit[] CLEAR = new Hit[0];
@@ -231,6 +232,11 @@ final class ProofMap {
                     ice |= read(worlds, x, y, z);
                 }
             }
+        }
+        if (start.inWeb) {
+            int x = floor(start.posX);
+            int z = floor(start.posZ);
+            media.add(new Head(x - WET, x + 1 + WET, z - WET, z + 1 + WET, floor(start.posY), false));
         }
         if (!within(worlds, start)) {
             pads = open(worlds, pads);
@@ -1119,27 +1125,33 @@ final class ProofMap {
         return webs.length > 0;
     }
 
-    Pad[] webPads() {
-        Pad[] out = new Pad[webs.length];
-        for (int i = 0; i < out.length; i++) {
+    Pad[] webPads(int horizon) {
+        List<Pad> out = new ArrayList<Pad>();
+        for (int i = 0; i < webs.length; i++) {
             Head m = webs[i];
-            out[i] = new Pad(m.x0, m.x1, m.z0, m.z1, m.y - BODY, m.y + 1.0, false, false);
-            out[i].web = true;
-            out[i].fromStart = webWays[i][0];
-            out[i].toGoal = webWays[i][1];
+            for (int k = 0; k < SLICES; k++) {
+                double low = m.y - BODY + (1.0 + BODY) * k / SLICES;
+                double high = m.y - BODY + (1.0 + BODY) * (k + 1) / SLICES;
+                Pad p = new Pad(m.x0, m.x1, m.z0, m.z1, low, high, false, false);
+                p.web = true;
+                p.fromStart = webWays[i][0];
+                p.toGoal = Math.max(webWays[i][1], Math.max(rising(goal.y - goal.tolerance - high), sinking(low - goal.y - goal.tolerance)));
+                if (p.fromStart + p.toGoal <= horizon) out.add(p);
+            }
         }
-        return out;
+        return out.toArray(new Pad[0]);
     }
 
     long freed(Pad web, Pad to) {
         double top = web.high + SOAKED;
-        if (to.low > top + STEP + EDGE) return 0;
+        double step = to.touch() ? 0.0 : STEP;
+        if (to.low > top + step + EDGE) return 0;
         int first = Math.max(1, sinking(web.low - to.high));
         double gap = gap(web, to.x0, to.x1, to.z0, to.z1) - EDGE - overrun;
         while (first < LONGEST && walked[first] < gap) first++;
         int last = first;
-        while (last < LONGEST && top + DROP[Math.max(0, last - 1)] >= to.low - STEP - EDGE) last++;
-        if (last == first && top + DROP[Math.max(0, first - 2)] < to.low - STEP - EDGE) return 0;
+        while (last < LONGEST && top + DROP[Math.max(0, last - 1)] >= to.low - step - EDGE) last++;
+        if (last == first && top + DROP[Math.max(0, first - 2)] < to.low - step - EDGE) return 0;
         return later(first) & upTo(last);
     }
 

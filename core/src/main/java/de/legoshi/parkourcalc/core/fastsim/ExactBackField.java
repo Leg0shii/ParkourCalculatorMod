@@ -89,7 +89,7 @@ final class ExactBackField implements ExactLookAhead {
         map = problem.map;
         worlds = problem.worlds;
         ProofMap.Pad[] own = map.useful();
-        ProofMap.Pad[] webs = map.webPads();
+        ProofMap.Pad[] webs = map.webPads(problem.horizon);
         spots = spots(own, webs);
         pads = new ProofMap.Pad[own.length + webs.length];
         for (int i = 0; i < pads.length; i++) pads[i] = spots[i] < 0 ? webs[-1 - spots[i]] : own[spots[i]];
