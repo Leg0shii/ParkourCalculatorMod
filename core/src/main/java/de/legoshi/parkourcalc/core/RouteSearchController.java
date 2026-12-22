@@ -214,6 +214,7 @@ public final class RouteSearchController {
     private boolean waveSecond = Boolean.getBoolean("pkc.route.waveSecond");
     private static final long CALM_EARLY_NANOS = Long.getLong("pkc.route.calmEarlyMs", 3000L) * 1_000_000L;
     private volatile boolean owedCalming;
+    private volatile boolean firstCalming;
     private int plainForeign;
     private volatile boolean waveExhausted;
     private volatile java.util.function.Consumer<de.legoshi.parkourcalc.core.fastsim.WaveSearch.Config> waveSpread;
@@ -221,6 +222,7 @@ public final class RouteSearchController {
     private int calmFirstCap = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private volatile List<InputRow> hopLater;
     private boolean tails = !"false".equals(System.getProperty("pkc.route.tails"));
+    private boolean retryPlan = !"false".equals(System.getProperty("pkc.route.retryPlan"));
     private boolean tailCarry = !"false".equals(System.getProperty("pkc.route.tailCarry"));
     private boolean plans = !"false".equals(System.getProperty("pkc.route.plan"));
     private volatile Object tailRun;
@@ -1500,6 +1502,31 @@ public final class RouteSearchController {
         }
     }
 
+    private void startRetryPlan(final InputRow template, final ConstraintGoal g) {
+        final FastRoute f = fast;
+        if (!frontEnabled || !plans || !tailCarry || !retryPlan || f == null || field == null) return;
+        final Object run = new Object();
+        routeBound = null;
+        tailLater = null;
+        tailRun = run;
+        tailLanes.incrementAndGet();
+        Thread t = new Thread(() -> {
+            StringBuffer note = new StringBuffer();
+            long t0 = System.nanoTime();
+            try {
+                frontPlan(run, f, template, g, note);
+            } catch (Throwable e) {
+                note.append(" failed: ").append(e);
+            } finally {
+                SimTrace.enter(null);
+                tailLanes.decrementAndGet();
+                frontNote += String.format(Locale.ROOT, " | retry row plan, %.1fs:%s", (System.nanoTime() - t0) / 1e9, note);
+            }
+        }, "pkc-route-retry-plan");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private String nextFront(Object run, java.util.Queue<String> queue) {
         if (portfolioStopped) return null;
         String task = queue.peek();
@@ -1530,6 +1557,7 @@ public final class RouteSearchController {
             if (tailRun == run && (later == null || rows.size() < later.size())) {
                 tailSource = source;
                 tailLater = rows;
+                if (offeredTicks > 0 && rows.size() < offeredTicks) cutCalm();
             }
             WaveRoute loop = unlooping;
             if (loop != null && rows.size() < unloopTicks) loop.cancel();
@@ -2434,16 +2462,18 @@ public final class RouteSearchController {
                 if (!(shortenStream && "shorten".equals(source))) plainForeign++;
             }
             if (laneBest != null && rows.size() >= laneBest.size()) return false;
-            if (owedCalming) {
-                WaveRoute owed = calming;
-                if (owed != null) owed.cancel();
-            }
+            cutCalm();
             laneBest = rows;
             laneSource = source;
             laneBestTicks = rows.size();
             laneVersion++;
             return true;
         }
+    }
+
+    private void cutCalm() {
+        WaveRoute w = calming;
+        if (w != null && (owedCalming || firstCalming)) w.cancel();
     }
 
     private boolean submitPlain(List<InputRow> rows, String source) {
@@ -2859,7 +2889,12 @@ public final class RouteSearchController {
                     if (rawFirst && calmFirstCap > 0) {
                         if (rows.size() < offerCeiling && (offeredTicks == 0 || rows.size() < offeredTicks)) {
                             offerRaw(rows);
-                            offer(template, rows, true, true, calmFirstCap);
+                            firstCalming = calmYield;
+                            try {
+                                offer(template, rows, true, true, calmFirstCap);
+                            } finally {
+                                firstCalming = false;
+                            }
                             calmOwed = ver;
                         }
                     } else {
@@ -3691,6 +3726,7 @@ public final class RouteSearchController {
                     s.cancel();
                     s.run(1_000_000L);
                 }
+                if (portfolio && retryRow >= 0) startRetryPlan(template, g);
             } else if (portfolio) {
                 if (retryRow < 0) startStaged(index, template, g, patches);
                 if (retryRow < 0) {
