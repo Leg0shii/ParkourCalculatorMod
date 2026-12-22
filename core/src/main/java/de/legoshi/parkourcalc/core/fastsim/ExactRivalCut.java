@@ -164,11 +164,11 @@ final class ExactRivalCut {
     }
 
     static boolean leaps(ExactRivalField f, int e) {
-        return f.jump != null && leaps(f.jump[e], f.push[e]);
+        return f.jump != null && leaps(f.jump[e]);
     }
 
-    private static boolean leaps(int jump, double push) {
-        return (jump & LEAPS) == JUMP && push > BOOST;
+    private static boolean leaps(int jump) {
+        return (jump & LEAPS) == JUMP;
     }
 
     void on(ExactRivalField f, double[] box, boolean[] shutNodes, boolean[] openEdges, ExactRivalField.More more, double[] push, double[] rows) {
@@ -203,7 +203,7 @@ final class ExactRivalCut {
                     if (kind != CREEP) openEdges[e] = false;
                     continue;
                 }
-                if (leaps(more.jump[e], push[e])) continue;
+                if (leaps(more.jump[e])) continue;
                 boolean small = (more.jump[e] & SMALL) != 0;
                 if (kind == CREEP) {
                     if ((more.jump[e] & (EASY | FAST)) != 0 || more.arc[3 * e + 1] > 0) openEdges[e] = false;
@@ -227,9 +227,10 @@ final class ExactRivalCut {
                 }
                 if (more.arc[3 * e + 1] > 0) more.arc[3 * e + 2] = least(more.jump[e]) * more.whole[e];
             } else {
-                boolean leaps = leaps(more.jump[e], push[e]);
+                boolean leaps = leaps(more.jump[e]);
                 if (kind == WALK) {
                     if (leaps) more.whole[e] = push[e] = speed(push[e]) / 1.3 * 1.0002;
+                    if (leaps) more.jump[e] &= ~JUMP;
                 } else if (!leaps) openEdges[e] = false;
                 else {
                     more.arc[3 * e] = low;

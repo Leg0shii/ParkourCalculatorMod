@@ -22,7 +22,7 @@ final class ExactRivalRun {
     private static void write(String file, ExactRivalField rest, List<ExactRivalPlace> places) throws Exception {
         ExactRivalField f = rest.compact();
         Stored s = new Stored();
-        s.parts = new Object[] {f.box, f.tick, f.end, f.from, f.to, f.rows, f.push, f.clamp, f.soft, f.lift};
+        s.parts = new Object[] {f.box, f.tick, f.end, f.from, f.to, f.rows, f.push, f.clamp, f.soft, f.lift, f.jump};
         ArrayList<ExactRivalPlace> own = new ArrayList<ExactRivalPlace>();
         for (int n = 0; n < f.nodes; n++) own.add(places.get(f.origin[n]));
         s.places.add(own);
@@ -74,7 +74,7 @@ final class ExactRivalRun {
             stored = (Stored) in.readObject();
         }
         Object[] p = stored.parts;
-        ExactRivalField f = ExactRival.made((double[]) p[0], (int[]) p[1], (boolean[]) p[2], (int[]) p[3], (int[]) p[4], (double[]) p[5], (double[]) p[6], (double[]) p[7], (boolean[]) p[8], (double[]) p[9]);
+        ExactRivalField f = ExactRival.made((double[]) p[0], (int[]) p[1], (boolean[]) p[2], (int[]) p[3], (int[]) p[4], (double[]) p[5], (double[]) p[6], (double[]) p[7], (boolean[]) p[8], (double[]) p[9], (byte[]) p[10]);
         System.out.println(String.format(Locale.ROOT, "GRAPH nodes %d edges %d open nodes %d edges %d unsure %s", f.nodes, f.edges, f.openNodes(), f.openEdges(), stored.unsure));
         if (seconds <= 0) return;
         ExactRivalTree tree = new ExactRivalTree(stored.places.get(0), seconds);
