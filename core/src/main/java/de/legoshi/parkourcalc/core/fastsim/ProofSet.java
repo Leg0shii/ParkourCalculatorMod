@@ -117,6 +117,19 @@ class ProofSet {
         return set;
     }
 
+    boolean holds(ProofSet other) {
+        if (pair != null || other.pair != null || other.shape != shape || other.bound == null) return false;
+        for (int i = 0; i < bound.length; i++) if (other.bound[i] > bound[i]) return false;
+        return true;
+    }
+
+    ProofSet loosened(double grid) {
+        if (pair != null) return this;
+        double[] out = new double[bound.length];
+        for (int i = 0; i < out.length; i++) out[i] = Math.ceil(bound[i] / grid) * grid;
+        return new ProofSet(shape, out);
+    }
+
     boolean empty() {
         double tolerance = HOLLOW * scale();
         for (int p = 0; p < shape.half; p++) {

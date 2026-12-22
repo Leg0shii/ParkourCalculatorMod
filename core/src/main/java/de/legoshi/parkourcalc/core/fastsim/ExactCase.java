@@ -97,6 +97,10 @@ final class ExactCase {
         return out;
     }
 
+    String unseen() {
+        return new ExactWorlds(timeline, world, horizon).unseen(region);
+    }
+
     ProofRules rules() {
         return new ProofRules(timeline, world, region, start);
     }

@@ -16,6 +16,7 @@ final class ExactRun {
         final double coarse;
         final double tile;
         final ExactSetShape shape;
+        double once;
 
         Pass(boolean box, boolean paired, int sets, double near, double coarse, double tile) {
             this(box, paired, sets, near, coarse, tile, ExactSetShape.USUAL);
@@ -65,11 +66,13 @@ final class ExactRun {
         String[] wides = coarse.split(",");
         String[] tiles = tile.split(",");
         List<Pass> out = new ArrayList<Pass>();
+        String[] onces = System.getProperty("pkc.proof.once", "0").split(",");
         for (int i = 0; i < sets.length; i++) {
             boolean box = sets[i].startsWith("b");
             boolean paired = sets[i].startsWith("p");
             out.add(new Pass(box, paired, Integer.parseInt(box || paired ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i), shape(shapes[Math.min(i, shapes.length - 1)])));
         }
+        for (int i = 0; i < out.size(); i++) out.get(i).once = number(onces, i);
         return out;
     }
 
@@ -85,6 +88,7 @@ final class ExactRun {
     ExactReport run(long nanos) throws Exception {
         long deadline = System.nanoTime() + nanos;
         ExactReport report = new ExactReport();
+        report.unseen = problem.unseen();
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         int turns = passes.size() + (refine == null ? 0 : rounds);
@@ -99,6 +103,9 @@ final class ExactRun {
             search.stop = stopped;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
+            search.frame = problem.region;
+            search.once = problem.worlds.size() == 1 ? pass.once : 0.0;
+            if (trail != null) trail.loose = search.once > 0.0;
             search.through = i + 1 < turns || cell != null;
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
@@ -122,6 +129,13 @@ final class ExactRun {
                 break;
             }
             if (!search.through) break;
+            if (search.once > 0.0) {
+                tell("ONCE repeated %d", r.repeated);
+                trail = ProofTrail.once(r.layers, problem.horizon);
+                r.layers.clear();
+                tell("KEPT %s", trail.kept);
+                continue;
+            }
             if (BACK) {
                 ExactBack back = new ExactBack(rules, problem.goal);
                 long begin = System.nanoTime();
