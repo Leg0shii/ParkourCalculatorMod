@@ -1393,6 +1393,7 @@ public final class PlanSearch {
         };
     }
 
+    private static final boolean LEAD_NEVER_WAITS = !"false".equals(System.getProperty("pkc.route.leadNeverWaits"));
     private static final int BARREN_FROM = Integer.getInteger("pkc.route.barrenFrom", 4000);
     private static final long LEADS_ON = Long.MIN_VALUE / 2;
     private final Map<List<Integer>, AtomicLong> barren = new ConcurrentHashMap<List<Integer>, AtomicLong>();
@@ -1406,6 +1407,9 @@ public final class PlanSearch {
     }
 
     private boolean waitsForBetter(Root root) {
+        if (LEAD_NEVER_WAITS && root.lead != PlanLeads.NONE && !root.lead.late) {
+            return false;
+        }
         AtomicLong spent = barren(root);
         int lag = 0;
         for (long most = BARREN_FROM; spent != null && spent.get() > most; most *= WAIT_GROWTH) {
