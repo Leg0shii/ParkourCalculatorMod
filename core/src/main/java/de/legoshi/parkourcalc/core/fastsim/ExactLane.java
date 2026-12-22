@@ -199,7 +199,7 @@ public final class ExactLane implements Runnable {
         run.threads = config.searching.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
         run.stopped = stop;
         run.watch = new Load();
-        ExactLandDecide end = glance || config.door == null ? null : new ExactLandDecide(problem, stop, nanos);
+        ExactLandDecide end = config.door == null ? null : new ExactLandDecide(problem, stop, nanos);
         run.decide = end;
         if (end != null) run.passes = run.passes.stream().filter(pass -> !pass.paired).collect(Collectors.toList());
         long left = nanos - (System.nanoTime() - since);
