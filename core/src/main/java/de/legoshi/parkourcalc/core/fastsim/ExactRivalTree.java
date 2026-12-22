@@ -119,6 +119,7 @@ final class ExactRivalTree {
     private static final double ALIVE = Double.parseDouble(System.getProperty("pkc.rival.alive", "0.5"));
     private final java.util.Set<Long> alive = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicInteger spared = new java.util.concurrent.atomic.AtomicInteger();
+    private static final int WARM_FROM = Integer.getInteger("pkc.rival.warmFrom", 4);
     private static final double HALVES = Double.parseDouble(System.getProperty("pkc.rival.halves", "0.6"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.rival.halfTree", "10"));
     boolean halving = true;
@@ -352,6 +353,7 @@ final class ExactRivalTree {
                     final int at = t;
                     final int own = level;
                     final boolean[] dead = new boolean[all.edges];
+                    final ExactRivalCone.Memo memo = kinds.size() < WARM_FROM ? null : started(all);
                     final java.util.concurrent.ConcurrentLinkedQueue<Integer> left = new java.util.concurrent.ConcurrentLinkedQueue<Integer>(kinds);
                     final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
                     Thread[] crew = new Thread[Math.min(threads, kinds.size())];
@@ -372,7 +374,7 @@ final class ExactRivalTree {
                                 }
                                 asked.incrementAndGet();
                                 ExactRivalField child = all.with(Collections.singletonList(ExactRivalCut.edges(at, only(all, at, own, one, true), "")));
-                                if (!dies(child, own)) continue;
+                                if (!dies(child, own, memo)) continue;
                                 boolean[] more = rest.clone();
                                 if (child.openEdges() > 0) whole.spare(child, more);
                                 synchronized (dead) {
@@ -596,13 +598,23 @@ final class ExactRivalTree {
     }
 
     private boolean dies(ExactRivalField j) {
-        return dies(j, -1);
+        return dies(j, -1, null);
     }
 
-    private boolean dies(ExactRivalField j, int level) {
+    private ExactRivalCone.Memo started(ExactRivalField f) {
+        ExactRivalCone cone = new ExactRivalCone(f, null);
+        ExactRivalCone.Memo memo = null;
+        for (int i = 0; i < 30 && memo == null && cone.round() && !over(); i++) if (cone.gap() < warm && cone.miss < 1.0e-4) memo = cone.memo();
+        synchronized (this) {
+            questionRounds += cone.rounds;
+        }
+        return memo;
+    }
+
+    private boolean dies(ExactRivalField j, int level, ExactRivalCone.Memo memo) {
         if (j.openEdges() == 0) return true;
         long since = System.nanoTime();
-        ExactRivalCone cone = new ExactRivalCone(j, null);
+        ExactRivalCone cone = new ExactRivalCone(j, memo);
         boolean out = dies(j, cone);
         if (!out && level >= 0 && ALIVE < 1) lives(j, cone, level);
         synchronized (this) {
@@ -622,7 +634,7 @@ final class ExactRivalTree {
                 for (int k = 0; k < SHARPER && j.last > -0.5 * cone.cost && cone.round(); k++) cone.check();
                 return j.last < REFUSED || cone.check() < REFUSED;
             }
-            if (!moved || cone.cost < 50 * enough || cone.gap() < 1.0e-5) return false;
+            if (!moved || cone.miss < 1.0e-4 && (cone.cost < 50 * enough || cone.gap() < 1.0e-5)) return false;
         }
         return false;
     }
