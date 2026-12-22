@@ -9,13 +9,14 @@ import java.util.function.Supplier;
 
 final class RouteChainPool {
     private static final int RENEWALS = Integer.getInteger("pkc.route.poolRenewals", 3);
-    private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 8);
+    private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 16);
     private static final int FEW = Integer.getInteger("pkc.route.poolFew", 4);
+    private static final double[] PRICES = prices(System.getProperty("pkc.route.poolPrices", "9,3,5"));
     private static final int MOST_ROWS = 2000;
-    private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "2.5"));
+    private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "8"));
 
     private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "3"));
-    private static final double LEAST = Double.parseDouble(System.getProperty("pkc.route.poolLeast", "1.2"));
+    private static final double LEAST = Double.parseDouble(System.getProperty("pkc.route.poolLeast", "6"));
 
     private static final class Given {
         final int[] keys;
@@ -43,10 +44,20 @@ final class RouteChainPool {
     private boolean arrived;
     private int shortest = Integer.MAX_VALUE;
     private final StringBuilder note = new StringBuilder();
+    private final StringBuilder told = new StringBuilder();
 
     RouteChainPool(Supplier<RouteJointRows> maker) {
         this.maker = maker;
         this.grown = maker.get();
+    }
+
+    private static double[] prices(String text) {
+        String[] parts = text.split(",");
+        double[] out = new double[parts.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = Double.parseDouble(parts[i]);
+        }
+        return out;
     }
 
     void add(int[] keys, float[] yaws, boolean arrives) {
@@ -120,21 +131,22 @@ final class RouteChainPool {
         if (!due()) {
             return null;
         }
+        if (renewed != null) {
+            told.append("\n        again: ").append(renewed.note());
+        }
         round = fresh() ? 0 : round;
         asked = flights;
         List<Given> order = new ArrayList<Given>(all);
-        if (round == 1) {
-            Collections.reverse(order);
-        } else if (round > 1) {
+        if (round >= PRICES.length) {
             Collections.shuffle(order, new Random(round));
         }
-        round++;
         renewals++;
         spent = 0L;
-        renewed = maker.get();
+        renewed = maker.get().strange(PRICES[round % PRICES.length]);
         for (Given g : order) {
             renewed.add(g.keys, g.yaws, g.arrives);
         }
+        round++;
         return renewed;
     }
 
@@ -147,6 +159,6 @@ final class RouteChainPool {
     }
 
     synchronized String note() {
-        return grown.note() + "\nrenewed " + renewals + " times over " + all.size() + " rows, found" + (note.length() == 0 ? " nothing" : note);
+        return grown.note() + "\nrenewed " + renewals + " times over " + all.size() + " rows, found" + (note.length() == 0 ? " nothing" : note) + told + (renewed == null ? "" : "\n        again: " + renewed.note());
     }
 }
