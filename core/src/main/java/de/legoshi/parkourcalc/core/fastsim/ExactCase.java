@@ -67,7 +67,7 @@ final class ExactCase {
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
         check(stop);
         length = farthest(speed, low, high, stop);
-        boolean elsewhere = deepest - 1.0 < any.minY() || sidesTouched(any);
+        boolean elsewhere = deepest - 1.0 < ExactWorlds.known(any) || sidesTouched(any);
         boolean over = highest > any.maxY() - HEAD;
         boolean under = over && !elsewhere && mapped && horizon < (above == null ? above(worlds, start, goal, horizon, stop) : above.getAsInt());
         leavesWorld = elsewhere || over && !under;
