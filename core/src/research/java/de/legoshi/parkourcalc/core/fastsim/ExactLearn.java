@@ -688,6 +688,7 @@ final class ExactLearn {
                 if (end == DEAD) own.add(reason(length));
                 else end = choose(length, own);
                 if (end != DEAD) return end;
+                used.get(place).removeAll(Arrays.asList(part[place].sides));
             }
             part[place] = whole;
             return DEAD;
