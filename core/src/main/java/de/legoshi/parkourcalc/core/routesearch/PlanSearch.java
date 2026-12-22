@@ -64,6 +64,7 @@ public final class PlanSearch {
         int mostAlike = Integer.MAX_VALUE;
         boolean byEntry;
         boolean shares;
+        boolean catches = true;
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
         Harvest harvest;
@@ -1766,7 +1767,7 @@ public final class PlanSearch {
         tree.late = alive == null ? late(level) : alive.late;
         tree.guide = root.guide;
         tree.kept = kept == null ? null : kept.from(root.offset);
-        tree.catches = root.ways.catches;
+        tree.catches = config.catches ? root.ways.catches : null;
         tree.leaves = root.offer == null ? level.leaves : root.offer.leaves(root.guide.depth, root.offset);
         tree.shares = config.shares;
         tree.stood = config.shares ? stood(root) : tree.stood;

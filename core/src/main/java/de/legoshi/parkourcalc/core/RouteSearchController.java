@@ -118,7 +118,7 @@ public final class RouteSearchController {
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
-    private static final long FEWER_NANOS = Long.getLong("pkc.route.fewerMs", 200L) * 1_000_000L;
+    private static final long FEWER_NANOS = Long.getLong("pkc.route.fewerMs", 0L) * 1_000_000L;
     private static final String PLAN_TASK = "plan";
     private static final String LOOSE_TASK = "loose";
     private static final String CHAIN_TASK = "chain";
@@ -1882,9 +1882,15 @@ public final class RouteSearchController {
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
         WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(),
+        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(), this::laneBest,
                 () -> tailsWanted(run), rows -> tailRoute(run, rows, "chain")).run());
         return null;
+    }
+
+    private List<InputRow> laneBest() {
+        synchronized (laneLock) {
+            return feed.ticks() == 0 ? null : laneBest;
+        }
     }
 
     private void awaitChain() throws InterruptedException {

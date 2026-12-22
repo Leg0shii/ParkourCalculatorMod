@@ -13,8 +13,10 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.stream.IntStream;
 
@@ -27,6 +29,7 @@ final class PlanMap implements Cloneable {
     private static final int BELOW = 4;
     private static final int ABOVE = 4;
     private static final int BORDER = 3;
+    private static final double TALLEST = 3.0;
     private static final double SAME = 1.0e-6;
     private static final double HAIR = 1.0e-9;
     private static final double ROUNDING = 1.0e-12;
@@ -75,6 +78,7 @@ final class PlanMap implements Cloneable {
     private final int cornerX;
     private final int cornerZ;
     final double[][] blocks;
+    private final double[][][] levels;
     private final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
@@ -125,6 +129,8 @@ final class PlanMap implements Cloneable {
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
         blocks = blocks(world, low, high);
+        levels = Arrays.stream(blocks).collect(Collectors.groupingBy(b -> (int) Math.floor(b[4]), TreeMap::new, Collectors.toList())).values().stream()
+                .map(level -> level.toArray(new double[0][])).toArray(double[][][]::new);
         slows = slows(world, low, high);
         stop.check();
         stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posZ}, new double[]{goalX, goalZ}, effects.jump));
@@ -659,9 +665,12 @@ final class PlanMap implements Cloneable {
 
     private long[] freeBetween(double low, double high) {
         long[] out = new long[size()];
-        for (double[] b : blocks) {
-            if (b[4] < high && b[5] > low) {
-                fill(out, b, false);
+        for (double[][] level : levels) {
+            double bottom = Math.floor(level[0][4]);
+            for (double[] b : bottom < high && bottom + TALLEST > low ? level : new double[0][]) {
+                if (b[4] < high && b[5] > low) {
+                    fill(out, b, false);
+                }
             }
         }
         for (int i = 0; i < out.length; i++) {
