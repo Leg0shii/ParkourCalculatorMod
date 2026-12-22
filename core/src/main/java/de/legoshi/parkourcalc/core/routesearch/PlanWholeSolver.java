@@ -127,6 +127,13 @@ final class PlanWholeSolver {
     private boolean walled;
     boolean stops;
     long stopped;
+    private final double[] pushedX = new double[WindowRollout.MAX_TICKS];
+    private final double[] pushedZ = new double[WindowRollout.MAX_TICKS];
+    private final double[] strength = new double[WindowRollout.MAX_TICKS];
+    private final double[] heldX = new double[WindowRollout.MAX_TICKS];
+    private final double[] heldZ = new double[WindowRollout.MAX_TICKS];
+    private final double[] stopX = new double[WindowRollout.MAX_TICKS];
+    private final double[] stopZ = new double[WindowRollout.MAX_TICKS];
     private Hint hint;
     private final double[] bestZ = new double[WindowRollout.MAX_TICKS];
     private int count;
@@ -265,7 +272,7 @@ final class PlanWholeSolver {
                 chain.nearX[t] = link[4];
                 chain.nearZ[t] = link[5];
                 chain.radius[t] = Math.sqrt(link[4] * link[4] + link[5] * link[5]);
-                boolean ladder = (b.medium & Movement189.MEDIUM_LADDER) != 0;
+                boolean ladder = (b.medium & Movement189.MEDIUM_LADDER) != 0 || planned && letsGo(piece, j);
                 if (!free && ladder && Math.abs(b.posX - a.posX) >= CLAMPED) {
                     chain.carryX[t] = 0.0;
                     chain.pushX[t] = 0.0;
@@ -290,6 +297,15 @@ final class PlanWholeSolver {
                 chain.freeZ[t + 1] = b.posZ - z;
             }
         }
+    }
+
+    private static boolean letsGo(Piece piece, int j) {
+        PlanLadder ladder = piece.plan.ladder;
+        if (piece.plan.held == null || j != piece.plan.held.release || ladder.wet()) {
+            return false;
+        }
+        int feet = WindowScene.floor(piece.rollout.states[j].posY);
+        return feet >= ladder.low && feet <= ladder.high;
     }
 
     private void coast(Node node) {
@@ -613,9 +629,10 @@ final class PlanWholeSolver {
             opened(false);
             boolean settled = walled || miss > SAME_MISS * best || miss < done;
             best = Math.min(best, miss);
-            for (int i = 0; i < count; i++) {
-                steer(pool.get(i), 0);
+            if (miss <= best) {
+                settle();
             }
+            steer(0);
             if (settled) {
                 break;
             }
@@ -1135,6 +1152,7 @@ final class PlanWholeSolver {
             }
             System.arraycopy(chain.thrustX, 0, bestX, 0, ticks);
             System.arraycopy(chain.thrustZ, 0, bestZ, 0, ticks);
+            keepLeaf();
             if (fast == null) {
                 return;
             }
@@ -1203,25 +1221,47 @@ final class PlanWholeSolver {
         return cost;
     }
 
+    private void keepLeaf() {
+        for (int t = 0; t < ticks; t++) {
+            stopX[t] = chain.pushX[t] != 0.0 ? 0.0 : thrownX[t] == 0.0 ? chain.nearX[t] : chain.placeX[t + 1] - chain.placeX[t];
+            stopZ[t] = chain.pushZ[t] != 0.0 ? 0.0 : thrownZ[t] == 0.0 ? chain.nearZ[t] : chain.placeZ[t + 1] - chain.placeZ[t];
+        }
+    }
+
+    private void settle() {
+        System.arraycopy(bestX, 0, pushedX, 0, ticks);
+        System.arraycopy(bestZ, 0, pushedZ, 0, ticks);
+        System.arraycopy(strong, 0, strength, 0, ticks);
+        System.arraycopy(stopX, 0, heldX, 0, ticks);
+        System.arraycopy(stopZ, 0, heldZ, 0, ticks);
+    }
+
+    private void steer(int lean) {
+        for (int i = 0; i < count; i++) {
+            steer(pool.get(i), lean);
+        }
+    }
+
     private void steer(Piece piece, int lean) {
         int side = lean % 2 == 0 ? 1 : -1;
         int same = 0;
         for (int j = 0; j < piece.plan.ticks && piece.from + j < ticks; j++) {
             int t = piece.from + j;
-            double radius = chain.radius[t];
+            double radius = strength[t];
             if (radius <= 0.0) {
                 continue;
             }
-            double x = bestX[t];
-            double z = bestZ[t];
-            boolean stopsX = chain.pushX[t] == 0.0;
-            boolean stopsZ = chain.pushZ[t] == 0.0;
+            double x = pushedX[t];
+            double z = pushedZ[t];
+            boolean stopsX = heldX[t] != 0.0;
+            boolean stopsZ = heldZ[t] != 0.0;
             if (stopsX && stopsZ) {
+                piece.headings[j] = both(piece, j, t);
                 continue;
             }
             if (stopsX || stopsZ) {
                 double free = Math.max(-PRESSED * radius, Math.min(PRESSED * radius, stopsX ? z : x));
-                double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? chain.nearX[t] : chain.nearZ[t]);
+                double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? heldX[t] : heldZ[t]);
                 piece.headings[j] = Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
                 continue;
             }
@@ -1237,6 +1277,17 @@ final class PlanWholeSolver {
             }
             piece.headings[j] = heading;
         }
+    }
+
+    private double both(Piece piece, int j, int t) {
+        boolean climbs = piece.plan.held != null && j < piece.plan.held.release;
+        if (!climbs) {
+            return Math.toDegrees(Math.atan2(-heldX[t], heldZ[t]));
+        }
+        double rest = Math.sqrt(1.0 - PRESSED * PRESSED);
+        double x = Math.copySign(thrownX[t] == 0.0 ? rest : PRESSED, heldX[t]);
+        double z = Math.copySign(thrownZ[t] == 0.0 ? rest : PRESSED, heldZ[t]);
+        return Math.toDegrees(Math.atan2(-x, z));
     }
 
     private double most() {
@@ -1283,9 +1334,7 @@ final class PlanWholeSolver {
     boolean land(int most) {
         double nearest = FAILED;
         for (int lean = 0; lean < LEANS; lean++) {
-            for (int i = 0; i < count; i++) {
-                steer(pool.get(i), lean);
-            }
+            steer(lean);
             if (descend(most)) {
                 return true;
             }

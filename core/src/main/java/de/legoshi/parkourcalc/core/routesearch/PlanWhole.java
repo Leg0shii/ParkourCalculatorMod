@@ -214,7 +214,7 @@ public final class PlanWhole {
                 break;
             }
             solver.begin(way.pieces);
-            solver.relax();
+            solver.relax(config.possible);
             String shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
             double[] headings = solver.all();
             boolean lands = solver.land(40);
