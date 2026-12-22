@@ -62,7 +62,12 @@ final class PlanWholeSolver {
     private static final double WEAK = Double.parseDouble(System.getProperty("pkc.whole.weak", SLANTS ? "0.915" : "0.95"));
     private static final int SECTORS = 5;
     private static final boolean UNHURRIED = !"false".equals(System.getProperty("pkc.whole.unhurried"));
+    private static final boolean STANDS = !"false".equals(System.getProperty("pkc.whole.stands"));
+    private static final boolean STOPS_AXES = !"false".equals(System.getProperty("pkc.whole.stopsAxes"));
+    private static final byte WALKS = 1;
+    private static final byte WAITS = 2;
     private static final double WALKED = 0.098;
+    private static final double WALKED_WEAK = 0.95;
     private static final double DEPTH = 1.0e-5;
     private static final double TIGHT = 2.0e-5;
     private static final double ROOM = 1.0e-7;
@@ -134,7 +139,7 @@ final class PlanWholeSolver {
     private final double[] thrownZ = new double[WindowRollout.MAX_TICKS];
     private final double[] keptX = new double[WindowRollout.MAX_TICKS];
     private final double[] strong = new double[WindowRollout.MAX_TICKS];
-    private final boolean[] walked = new boolean[WindowRollout.MAX_TICKS];
+    private final byte[] pace = new byte[WindowRollout.MAX_TICKS];
     private final double[] keptZ = new double[WindowRollout.MAX_TICKS];
     private boolean coasting;
     private final PlanWholeSides.Choice[][] walls = new PlanWholeSides.Choice[2][WindowRollout.MAX_TICKS + 1];
@@ -681,9 +686,9 @@ final class PlanWholeSolver {
 
     private void ease() {
         for (PlanWholeSides.Choice c : aimed) {
-            if (c.aim.length == 0) {
-                Piece piece = pieceAt(c.tick);
-                piece.rollout.eased[c.tick - piece.from] = Math.hypot(bestX[c.tick], bestZ[c.tick]) < 0.5 * WALKED ? WindowRollout.RELEASED : WindowRollout.SIDEWAYS;
+            if (c.aim.length < 2) {
+                Piece piece = pieceOf(c.tick);
+                piece.rollout.eased[c.tick - piece.from] = c.aim.length == 1 || Math.hypot(bestX[c.tick], bestZ[c.tick]) < 0.5 * WALKED ? WindowRollout.RELEASED : WindowRollout.SIDEWAYS;
             }
         }
         for (int t = 0; SLANTS && t < ticks; t++) {
@@ -996,21 +1001,38 @@ final class PlanWholeSolver {
     }
 
     private void aim(PlanWholeSides.Choice c) {
-        if (c.aim == null || chain.aimLeast[c.tick] != 0.0 || walked[c.tick]) {
+        if (c.aim == null || c.aim.length < 2) {
             return;
         }
-        if (c.aim.length == 0) {
-            walked[c.tick] = strong[c.tick] > BOOSTED;
-            return;
+        if (chain.aimLeast[c.tick] == 0.0 && pace[c.tick] == (c.aim.length == 4 ? WALKS : 0)) {
+            chain.aim(c.tick, c.aim[0], c.aim[1], full(c.tick) * Math.cos(c.aim[2]));
         }
-        chain.aim(c.tick, c.aim[0], c.aim[1], SLANTED * chain.radius[c.tick] * Math.cos(c.aim[2]));
+    }
+
+    private void slow(PlanWholeSides.Choice c) {
+        if (c.aim != null && c.aim.length < 2) {
+            pace[c.tick] = (byte) Math.max(pace[c.tick], c.aim.length == 0 ? WALKS : WAITS);
+        }
+    }
+
+    private double full(int t) {
+        return pace[t] == WALKS ? Math.min(WALKED, strong[t]) : SLANTED * strong[t];
+    }
+
+    private double part(int t) {
+        boolean leaps = strong[t] > BOOSTED || STANDS && pace[t] == WALKS;
+        if (!leaps || pace[t] == WAITS || chain.pushX[t] == 0.0 || chain.pushZ[t] == 0.0 || pace[t] == WALKS && !STANDS) {
+            return 1.0;
+        }
+        double part = Math.hypot(chain.thrustX[t], chain.thrustZ[t]) / chain.radius[t];
+        return part < (pace[t] == WALKS ? WALKED_WEAK : WEAK) ? part : 1.0;
     }
 
     private PlanWholeSides.Choice[] weak() {
         int found = -1;
-        double weakest = WEAK;
+        double weakest = 1.0;
         for (int t = 0; t < ticks; t++) {
-            double part = chain.radius[t] > BOOSTED && chain.pushX[t] != 0.0 && chain.pushZ[t] != 0.0 ? Math.hypot(chain.thrustX[t], chain.thrustZ[t]) / chain.radius[t] : 1.0;
+            double part = part(t);
             if (part < weakest) {
                 weakest = part;
                 found = t;
@@ -1025,17 +1047,21 @@ final class PlanWholeSolver {
         int parts = first ? SECTORS : 2;
         PlanWholeSides.Choice[] out = new PlanWholeSides.Choice[first && UNHURRIED ? parts + 1 : parts];
         if (out.length > parts) {
-            out[parts] = new PlanWholeSides.Choice(found, new double[0]);
+            out[parts] = new PlanWholeSides.Choice(found, new double[pace[found] == WALKS ? 1 : 0]);
         }
         for (int i = 0; i < parts; i++) {
             double at = first ? middle + 2.0 * wide * ((i + 1) / 2) * (i % 2 == 0 ? 1 : -1) : middle + (i == 0 ? wide : -wide);
-            out[i] = new PlanWholeSides.Choice(found, new double[]{Math.cos(at), Math.sin(at), wide});
+            out[i] = sector(found, Math.cos(at), Math.sin(at), wide);
         }
         return out;
     }
 
     private double width(int t) {
-        return Math.acos(Math.min(1.0, chain.aimLeast[t] / (SLANTED * chain.radius[t])));
+        return Math.acos(Math.min(1.0, chain.aimLeast[t] / full(t)));
+    }
+
+    private PlanWholeSides.Choice sector(int t, double x, double z, double wide) {
+        return new PlanWholeSides.Choice(t, pace[t] == WALKS ? new double[]{x, z, wide, WALKED} : new double[]{x, z, wide});
     }
 
     private void windows() {
@@ -1251,7 +1277,13 @@ final class PlanWholeSolver {
             pieceAt(c.tick).sides.made.add(c);
         }
         chain.aimless();
-        Arrays.fill(walked, 0, ticks, false);
+        Arrays.fill(pace, 0, ticks, (byte) 0);
+        for (Node at = node; at.before != null; at = at.before) {
+            slow(at.choice);
+        }
+        for (PlanWholeSides.Choice c : aims) {
+            slow(c);
+        }
         for (Node at = node; at.before != null; at = at.before) {
             aim(at.choice);
         }
@@ -1271,8 +1303,8 @@ final class PlanWholeSolver {
             coast(node);
         }
         for (int t = 0; t < ticks; t++) {
-            if (strong[t] > BOOSTED) {
-                chain.radius[t] = walked[t] ? WALKED : strong[t];
+            if (strong[t] > BOOSTED || pace[t] != 0) {
+                chain.radius[t] = pace[t] == WAITS ? 0.0 : pace[t] == WALKS ? Math.min(WALKED, strong[t]) : strong[t];
             }
         }
     }
@@ -1335,10 +1367,11 @@ final class PlanWholeSolver {
         if (deepest == null && weak == null) {
             aimed.clear();
             for (int t = 0; t < ticks; t++) {
-                if (walked[t]) {
-                    aimed.add(new PlanWholeSides.Choice(t, new double[0]));
-                } else if (chain.aimLeast[t] != 0.0) {
-                    aimed.add(new PlanWholeSides.Choice(t, new double[]{chain.aimX[t], chain.aimZ[t], width(t)}));
+                if (pace[t] != 0) {
+                    aimed.add(new PlanWholeSides.Choice(t, new double[pace[t] - 1]));
+                }
+                if (chain.aimLeast[t] != 0.0 && pace[t] != WAITS) {
+                    aimed.add(sector(t, chain.aimX[t], chain.aimZ[t], width(t)));
                 }
             }
             least = cost;
@@ -1631,6 +1664,18 @@ final class PlanWholeSolver {
         boolean landed = tries(most);
         worst = Math.min(nearest, worst);
         return landed;
+    }
+
+    boolean landSlowed(List<PlanCandidate> plans, double possible, int most) {
+        if (!STOPS_AXES || !begin(plans)) {
+            return false;
+        }
+        slows = true;
+        try {
+            return relax(possible) < possible && cuts > 0 && land(most);
+        } finally {
+            slows = false;
+        }
     }
 
     private boolean tries(int most) {

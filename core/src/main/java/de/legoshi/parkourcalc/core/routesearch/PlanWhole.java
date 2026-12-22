@@ -264,10 +264,14 @@ public final class PlanWhole {
                 by += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
                 lands |= also;
             }
+            if (!lands && solver.landSlowed(way.pieces, config.possible, 40)) {
+                lands = true;
+                by = "slowed";
+            }
             if (lands) {
                 landed++;
             }
-            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by, way.text()));
+            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by + ", " + (System.nanoTime() - landing) / 1000000L + " ms", way.text()));
             if (!shape.isEmpty()) {
                 result.notes.add(shape + "after the exact tries:" + solver.trace() + solver.describe(true));
             }
