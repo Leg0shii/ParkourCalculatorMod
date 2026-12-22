@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -34,12 +35,16 @@ final class PlanCorners {
     }
 
     static final class Ask {
+        final PlanCorners by;
+        final PlanSearch.Root root;
         final PlanCandidate plan;
         final int target;
         private final List<PlanTree.Landing> path;
         private final long order;
 
-        private Ask(PlanCandidate plan, List<PlanTree.Landing> path, int target, long order) {
+        private Ask(PlanCorners by, PlanSearch.Root root, PlanCandidate plan, List<PlanTree.Landing> path, int target, long order) {
+            this.by = by;
+            this.root = root;
             this.plan = plan;
             this.path = path;
             this.target = target;
@@ -50,17 +55,50 @@ final class PlanCorners {
     final class Desk {
         private final PlanWholeSolver solver;
         private final PlanWholeGround ground;
+        private final Lander lander;
+        private PlanSearch.Root held;
+        private PlanWholeSolver offLadder;
+        private long worked;
 
         Desk(Lander lander, BooleanSupplier spent) {
+            this.lander = lander;
             solver = new PlanWholeSolver(scene, target, origin, lander::lands);
             ground = new PlanWholeGround(scene, origin, target, lander::lands, spent);
         }
 
         long work() {
-            return WORK_PER_ROUND * solver.chain.rounds + solver.sims();
+            return worked + work(solver) + (offLadder == null ? 0L : work(offLadder));
+        }
+
+        private long work(PlanWholeSolver of) {
+            return WORK_PER_ROUND * of.chain.rounds + of.sims();
+        }
+
+        private PlanWholeSolver from(PlanSearch.Root root) {
+            if (held != root) {
+                worked += offLadder == null ? 0L : work(offLadder);
+                offLadder = new PlanWholeSolver(scene, target, root.start, lander::lands);
+                held = root;
+            }
+            return offLadder;
+        }
+
+        private void answerOffLadder(Ask ask) {
+            long began = System.nanoTime();
+            long workBefore = work();
+            PlanWholeSolver whole = from(ask.root);
+            boolean open = whole.begin(Collections.singletonList(ask.plan)) && whole.relax(POSSIBLE) < POSSIBLE;
+            boolean landed = open && whole.land(LANDINGS);
+            ask.by.nanos.addAndGet(System.nanoTime() - began);
+            ask.by.works.addAndGet(work() - workBefore);
+            ask.by.tell(open, landed);
         }
 
         void answer(Ask ask) {
+            if (ask.plan.held != null) {
+                answerOffLadder(ask);
+                return;
+            }
             List<Object> path = PlanDeadEnds.whole(ask.path);
             if (!answers.containsKey(path)) {
                 answer(ask.plan, path);
@@ -109,10 +147,16 @@ final class PlanCorners {
         this.origin = origin;
     }
 
-    synchronized void ask(WindowPlan plan, PlanDraft draft, PlanMap map) {
+    synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanSearch.Root root) {
+        if (seen.add(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)))) {
+            asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, root.offset + draft.ticks, orders++));
+        }
+    }
+
+    synchronized void ask(WindowPlan plan, PlanDraft draft, PlanSearch.Root root) {
         List<Object> path = PlanDeadEnds.whole(draft.path);
         if (!answers.containsKey(path) && seen.add(path)) {
-            asks.add(new Ask(new PlanCandidate(plan, draft, map), draft.path, draft.ticks, orders++));
+            asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, draft.ticks, orders++));
         }
     }
 
