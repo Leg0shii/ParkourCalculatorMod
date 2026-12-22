@@ -438,10 +438,12 @@ final class PlanReach {
         if (cells == null || drift == null) {
             return cells;
         }
-        int west = map.column(drift.west, -cells.spill);
-        int east = map.column(drift.east, cells.spill);
-        int north = Math.max(cells.low, map.row(drift.north, -cells.spill));
-        int south = Math.min(cells.high, map.row(drift.south, cells.spill));
+        double before = Math.min(0.0, cells.spill - 1.0);
+        double behind = Math.max(0.0, 1.0 - cells.spill);
+        int west = map.column(drift.west, before);
+        int east = map.column(drift.east, behind);
+        int north = Math.max(cells.low, map.row(drift.north, before));
+        int south = Math.min(cells.high, map.row(drift.south, behind));
         if (north > south || west > east) {
             return null;
         }
