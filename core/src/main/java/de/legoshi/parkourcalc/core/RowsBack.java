@@ -27,7 +27,7 @@ import java.util.function.Predicate;
 
 final class RowsBack {
 
-    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.rowsBack", "false"));
+    static final boolean ON = !"false".equals(System.getProperty("pkc.route.rowsBack"));
     private static final int MOST = 60;
     private static final int MOST_FOUND = 400;
     private static final int[] LEADS = {0, 12, 24, 40};
