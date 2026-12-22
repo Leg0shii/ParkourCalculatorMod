@@ -35,6 +35,17 @@ final class PlanGrip {
         return out;
     }
 
+    static boolean mixed(FastWorld world, int cell, int[] low, int[] high, int border) {
+        for (int x = low[0] - border; x <= high[0] + border; x++) {
+            for (int z = low[2] - border; z <= high[2] + border; z++) {
+                if (world.at(x, cell, z).slipperiness != PLAIN) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static boolean tops(BlockKind kind, double height) {
         for (int q = 0; q < kind.boxCount; q++) {
             if (Math.abs(kind.boxes[q * 6 + 4] - height) < SAME_HEIGHT) {

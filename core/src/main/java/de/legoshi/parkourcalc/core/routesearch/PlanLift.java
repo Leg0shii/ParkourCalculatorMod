@@ -47,9 +47,10 @@ final class PlanLift {
         return on == null ? null : reach.within(reach.within(reach.moved(on, distance, 0.0, 0.0), map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
     }
 
-    static PlanLift[] collect(PlanSurface[] surfaces) {
+    static PlanLift[] collect(PlanSurface[] surfaces, PlanStop stop) {
         List<PlanLift> out = new ArrayList<PlanLift>();
         for (int i = 0; i < surfaces.length; i++) {
+            stop.check();
             for (int k = 0; k < surfaces.length; k++) {
                 double up = surfaces[k].height - surfaces[i].height;
                 if (surfaces[i].perch || surfaces[i].bouncy || up <= SAME) {

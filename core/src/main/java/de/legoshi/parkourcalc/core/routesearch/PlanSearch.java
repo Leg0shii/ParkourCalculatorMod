@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -477,6 +478,14 @@ public final class PlanSearch {
         return forward;
     }
 
+    private PlanMap drawn(boolean swims) {
+        try {
+            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, new PlanStop(config.cancelled));
+        } catch (CancellationException e) {
+            return null;
+        }
+    }
+
     private String plan(boolean swims) {
         if (config.mapped != null) {
             forward = config.mapped;
@@ -484,7 +493,10 @@ public final class PlanSearch {
             firstPossibleTick = forward.firstGoalTick;
             return "";
         }
-        map = new PlanMap(worldAt(0), timed, origin, goal.region(), swims);
+        map = drawn(swims);
+        if (map == null) {
+            return "stopped";
+        }
         if (swims && !map.kicks()) {
             return NO_WAY;
         }
@@ -568,8 +580,8 @@ public final class PlanSearch {
                 if (RouteBound.leastByWater(worldAt(0), origin, goal.region()) >= limit) {
                     return;
                 }
-                PlanMap wet = new PlanMap(worldAt(0), timed, origin, goal.region(), true);
-                if (!wet.kicks()) {
+                PlanMap wet = drawn(true);
+                if (wet == null || !wet.kicks()) {
                     return;
                 }
                 PlanForward swims = new PlanForward(wet, limit - 1, PlanSearch.this::abandoned, crew);

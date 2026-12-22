@@ -243,6 +243,19 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void keepsJumpingOnIceUnderALowRoof() {
+        BlockKind ice = BlockKind.of("minecraft:ice", 0, 0.98F, new double[]{0, 0, 0, 1, 1, 1});
+        for (int x = 0; x <= 14; x++) {
+            world.set(x, 0, 0, x < 3 ? STONE : ice);
+            world.set(x, 3, 0, x < 3 ? AIR : STONE);
+        }
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(14, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 14, 0, 1.0);
+        assertTrue(r.ticks <= 26);
+    }
+
+    @Test
     public void saysWhatItDoesNotCover() {
         PlanSearch.Result r = search(on(20, 0, 25.0)).run();
         assertFalse(r.covered);

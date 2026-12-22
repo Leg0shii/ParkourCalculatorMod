@@ -57,9 +57,10 @@ final class PlanHop {
         return new PlanHop(ceiling.rects);
     }
 
-    static PlanHop[] collect(PlanMap map) {
+    static PlanHop[] collect(PlanMap map, PlanStop stop) {
         List<PlanHop> out = new ArrayList<PlanHop>();
         for (int s = 0; ON && s < map.surfaces.length; s++) {
+            stop.check();
             PlanSurface from = map.surfaces[s];
             for (double[] block : from.perch || from.bouncy ? new double[0][] : map.blocks) {
                 double up = block[5] - from.height;
