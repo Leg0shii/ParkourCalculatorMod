@@ -178,6 +178,8 @@ final class ExactBack {
         int z0 = floor(ExactBackPull.low(own, 1, ExactBackPull.ZERO));
         int z1 = floor(ExactBackPull.high(own, 1, ExactBackPull.ZERO));
         int near = world.near(x0 - 2, floor(e.low + Math.min(0.0, node.vy)) - 2, z0 - 2, x1 + 2, floor(e.high + HEIGHT + STEP + Math.max(0.0, node.vy)) + 1, z1 + 2);
+        FastWorld before = rules.worldAt(Math.max(0, node.tick - 1));
+        if (before != world) near |= before.near(x0 - 2, floor(e.low + Math.min(0.0, node.vy)) - 2, z0 - 2, x1 + 2, floor(e.high + HEIGHT + STEP + Math.max(0.0, node.vy)) + 1, z1 + 2) & BlockKind.WEB;
         if ((near & OWN_RULES) != 0) {
             worker.open++;
             return node.set;
