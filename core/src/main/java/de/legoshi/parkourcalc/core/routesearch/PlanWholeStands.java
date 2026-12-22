@@ -96,6 +96,76 @@ final class PlanWholeStands {
         }
     }
 
+    private static final double OVERLAP = 1.0e-3;
+    private static final double HAIR = 1.0e-9;
+
+    private final List<double[]>[] apart = lists();
+    private final List<double[]>[] together = lists();
+
+    @SuppressWarnings("unchecked")
+    private static List<double[]>[] lists() {
+        return new List[WindowRollout.MAX_TICKS + 1];
+    }
+
+    List<double[]> joined(int t, List<double[]> rects) {
+        if (rects.size() < 2) {
+            return rects;
+        }
+        if (apart[t] != rects) {
+            apart[t] = rects;
+            together[t] = joined(rects);
+        }
+        return together[t];
+    }
+
+    private static List<double[]> joined(List<double[]> rects) {
+        List<double[]> out = new ArrayList<double[]>(rects);
+        for (int i = 0; i < out.size(); i++) {
+            for (int k = 0; k < out.size(); k++) {
+                double[] both = k == i ? null : joined(out.get(i), out.get(k));
+                if (both != null) {
+                    out.set(i, both);
+                    out.remove(k);
+                    i = -1;
+                    break;
+                }
+            }
+        }
+        return out.size() == rects.size() ? rects : out;
+    }
+
+    private static double[] joined(double[] a, double[] b) {
+        boolean holds = covers(a, b);
+        if (holds) {
+            return a;
+        }
+        for (int axis = 0; axis < 4; axis += 2) {
+            int across = 2 - axis;
+            boolean level = Math.abs(a[across] - b[across]) < HAIR && Math.abs(a[across + 1] - b[across + 1]) < HAIR;
+            if (level && Math.min(a[axis + 1], b[axis + 1]) - Math.max(a[axis], b[axis]) > OVERLAP) {
+                double[] out = a.clone();
+                out[axis] = Math.min(a[axis], b[axis]);
+                out[axis + 1] = Math.max(a[axis + 1], b[axis + 1]);
+                return out;
+            }
+        }
+        return null;
+    }
+
+    private static boolean covers(double[] a, double[] b) {
+        return b[0] >= a[0] - HAIR && b[1] <= a[1] + HAIR && b[2] >= a[2] - HAIR && b[3] <= a[3] + HAIR;
+    }
+
+    static List<double[]> inside(List<double[]> rects, double[] of) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] r : rects) {
+            if (covers(of, r)) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
     private final Union[] known = new Union[WindowRollout.MAX_TICKS + 1];
     private final Union[] first = new Union[WindowRollout.MAX_TICKS + 1];
     private final boolean[] asked = new boolean[WindowRollout.MAX_TICKS + 1];

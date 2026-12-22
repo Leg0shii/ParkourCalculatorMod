@@ -127,6 +127,11 @@ final class PlanEdge {
         places(homeX, homeZ);
     }
 
+    void along(double[] x, double[] z) {
+        System.arraycopy(x, 0, homeX, 0, n + 1);
+        System.arraycopy(z, 0, homeZ, 0, n + 1);
+    }
+
     private static double drag(FastPlayer a, double from, double to, double motion, boolean stops) {
         double plain = a.onGround ? 0.6F * 0.91F : 0.91F;
         double seen = Math.abs(to - from) > 1.0e-3 ? motion / (to - from) : plain;
