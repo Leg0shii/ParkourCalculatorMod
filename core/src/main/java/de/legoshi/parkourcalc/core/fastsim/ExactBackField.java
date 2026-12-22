@@ -28,6 +28,7 @@ final class ExactBackField implements ExactLookAhead {
     private static final double[][] ANY = {null};
     private static final double NONE = -1.0e9;
     private static final boolean ALWAYS = !"false".equals(System.getProperty("pkc.back.always"));
+    private static final boolean WADES = !"false".equals(System.getProperty("pkc.back.wades"));
     private static final boolean CHECKED = Boolean.getBoolean("pkc.back.checked");
     private static final int MOST_KINDS = 1 << 16;
     private static final double FAR = 1.0e8;
@@ -56,13 +57,15 @@ final class ExactBackField implements ExactLookAhead {
     final Run[][] runs = new Run[KINDS][];
     final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
-    private static final int SPARE_TRIES = 20;
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
+    private static final int LEAST = Math.min(CHAIN, 48);
+    private static final int PROBES = 63;
+    private static final boolean STEADY = Boolean.getBoolean("pkc.back.steady");
+    private final AtomicInteger questions = new AtomicInteger();
+    private volatile int allowance = Math.min(CHAIN, 400);
     private final double fastest;
     private final boolean swims;
     private final double stream;
-    private final boolean passes;
-    private final AtomicInteger spare = new AtomicInteger(SPARE_TRIES * CHAIN);
     private final List<FastWorld> worlds;
     final int[] soils;
     private final double[][] flat = new double[KINDS][];
@@ -130,7 +133,6 @@ final class ExactBackField implements ExactLookAhead {
         series(GRIP, 0.0, AIR_KEEP);
         swims = SWIMS && worlds.get(0).rules() == MovementRules.V1_8_9;
         stream = swims && flows() ? ExactWater.FLOW + 1.0e-4 : 0.0;
-        passes = swims && stream == 0.0;
         series(SWIM, SWIM_PUSH + stream, SWIM_KEEP);
         for (int kind = 0; kind < KINDS; kind++) {
             pulls[kind] = new Pull[horizon + 1];
@@ -572,6 +574,14 @@ final class ExactBackField implements ExactLookAhead {
             Arrays.fill(rows, NONE);
         }
 
+        Most faster(double push) {
+            Most out = new Most();
+            for (int r = 0; r < rows.length; r++) out.rows[r] = rows[r] < ExactBackReason.LOT ? rows[r] + LEADS[r % COUNT] * push : rows[r];
+            for (int d = 0; d < SIDES; d++) out.speeds[d] = speeds[d] < ExactBackReason.LOT ? speeds[d] + push : speeds[d];
+            for (int g = 0; g < runs.length; g++) out.runs[g] = runs[g] < ExactBackReason.LOT ? runs[g] + RUNS[g % RUN] * push : runs[g];
+            return out;
+        }
+
         Most rising() {
             Most out = new Most();
             for (int d = 0; d < SIDES; d++) {
@@ -771,14 +781,16 @@ final class ExactBackField implements ExactLookAhead {
         }
 
         boolean ends(Most from, int i, int ticks) {
-            if (pads[i].goal || pads[i].pool && !passes || pads[i].web || soaked(from, i, ticks)) return true;
+            if (pads[i].goal || pads[i].pool && !(WADES && swims) || pads[i].web || soaked(from, i, ticks)) return true;
             if (told == null && arrivals[i][ticks].under(from)) return true;
             reason = failures[i][ticks].over(from);
             if (reason != null) return false;
             if (left < 0) return true;
             boolean ladder = pads[i].ladder;
-            Most slide = ladder ? held(from, null) : from;
-            Most climb = ladder ? held(from, grips[i]) : from;
+            boolean wet = pads[i].pool && stream > 0.0;
+            Most start = wet ? from.faster(stream) : from;
+            Most slide = ladder ? held(from, null) : start;
+            Most climb = ladder ? held(from, grips[i]) : start;
             ExactBackReason slides = new ExactBackReason(ExactBackField.this, slide);
             ExactBackReason climbs = ladder ? new ExactBackReason(ExactBackField.this, climb) : slides;
             for (Way w : ways[i]) {
@@ -811,7 +823,7 @@ final class ExactBackField implements ExactLookAhead {
                 both.hangs(climb, grips[i], climbs.limit);
                 reason = both.limit;
             } else {
-                reason = slides.limit;
+                reason = wet ? slides.limit.faster(-stream) : slides.limit;
             }
             if (soaks[i].length > 0) {
                 ExactBackReason dry = new ExactBackReason(ExactBackField.this, from);
@@ -826,7 +838,7 @@ final class ExactBackField implements ExactLookAhead {
 
         private void check(Most from, int i, int ticks) {
             if (!reason.covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
-            Most start = reason.rising();
+            Most start = pads[i].pool ? reason.rising().faster(stream) : reason.rising();
             Most slide = pads[i].ladder ? held(start, null) : start;
             Most climb = pads[i].ladder ? held(start, grips[i]) : start;
             for (Way w : ways[i]) {
@@ -1041,15 +1053,13 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private boolean unlinked(Asked asked) {
-        int shallow = Math.max(1, CHAIN / 10);
-        boolean deep = spare.get() > 0;
-        int tries = deep ? CHAIN : shallow;
-        Chain chain = new Chain(tries, null);
-        boolean out = !linked(asked, chain);
-        int used = tries - chain.left;
-        if (chain.left < 0) spare.addAndGet(deep ? -CHAIN : 1);
-        else if (out && used > shallow && spare.get() < SPARE_TRIES * CHAIN) spare.addAndGet(4 * used);
-        return out;
+        int allowed = STEADY || (questions.getAndIncrement() & PROBES) == 0 ? CHAIN : allowance;
+        Chain chain = new Chain(allowed, null);
+        boolean refused = !linked(asked, chain);
+        int spent = allowed - chain.left;
+        if (chain.left < 0) allowance = Math.max(LEAST, allowance - allowance / 16);
+        else if (refused && 2 * spent > allowance) allowance = Math.min(CHAIN, 2 * Math.max(spent, allowance));
+        return refused;
     }
 
     @Override
