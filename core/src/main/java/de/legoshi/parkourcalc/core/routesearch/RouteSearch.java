@@ -957,6 +957,11 @@ public final class RouteSearch {
         pickNanos += System.nanoTime() - s1;
     }
 
+    private final int[][] mergeTags = new int[SHARDS][];
+    private final long[][] mergeSlots = new long[SHARDS][];
+    private final long[][] groupKeys = new long[PICK_PARTS][];
+    private final int[][] groupSlots = new int[PICK_PARTS][];
+
     private int mergeShard(List<Cands> rows, int shard, long[][] winners) {
         int n = 0;
         for (Cands b : rows) n += b.starts[shard + 1] - b.starts[shard];
@@ -964,8 +969,16 @@ public final class RouteSearch {
         int capacity = 16;
         while (capacity < n * 2) capacity <<= 1;
         int mask = capacity - 1;
-        int[] tags = new int[capacity];
-        long[] slots = new long[capacity];
+        int[] tags = mergeTags[shard];
+        long[] slots = mergeSlots[shard];
+        if (tags == null || tags.length < capacity) {
+            tags = new int[capacity];
+            slots = new long[capacity];
+            mergeTags[shard] = tags;
+            mergeSlots[shard] = slots;
+        } else {
+            Arrays.fill(tags, 0, capacity, 0);
+        }
         int distinct = 0;
         for (int r = 0; r < rows.size(); r++) {
             Cands b = rows.get(r);
@@ -1093,6 +1106,10 @@ public final class RouteSearch {
         seqBuffer = new long[0];
         spreadBuffer = new long[0];
         refBuffer = new long[0];
+        Arrays.fill(mergeTags, null);
+        Arrays.fill(mergeSlots, null);
+        Arrays.fill(groupKeys, null);
+        Arrays.fill(groupSlots, null);
     }
 
     private static Node nodeOf(List<Cands> rows, long ref, int slot) {
@@ -1214,8 +1231,16 @@ public final class RouteSearch {
                     if (n == 0) return;
                     int size = 16;
                     while (size < n * 2) size <<= 1;
-                    long[] keys = new long[size];
-                    int[] slots = new int[size];
+                    long[] keys = groupKeys[bucket];
+                    int[] slots = groupSlots[bucket];
+                    if (keys == null || keys.length < size) {
+                        keys = new long[size];
+                        slots = new int[size];
+                        groupKeys[bucket] = keys;
+                        groupSlots[bucket] = slots;
+                    } else {
+                        Arrays.fill(slots, 0, size, 0);
+                    }
                     int mask = size - 1;
                     int[] groupOf = new int[n];
                     int[] count = new int[64];
@@ -2676,18 +2701,37 @@ public final class RouteSearch {
             float[] yaws = new float[config.ladderEntryTicks + hold];
             double turnCost = n.turnCost;
             RouteProbe p = n.probe;
+            double px = p.position.x;
+            double pz = p.position.z;
+            float yaw = p.yaw;
+            int keyMask = mask(keys);
             for (int t = 0; t < yaws.length && depth + t < config.maxTicks; t++) {
                 if (t < hold) {
                     yaws[t] = 0f;
                 } else {
-                    double dx = aimInside(p.position.x, area[0], area[1]) - p.position.x;
-                    double dz = aimInside(p.position.z, area[2], area[3]) - p.position.z;
+                    double dx = aimInside(px, area[0], area[1]) - px;
+                    double dz = aimInside(pz, area[2], area[3]) - pz;
                     double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
-                    yaws[t] = (float) wrapDegrees(want - p.yaw);
+                    yaws[t] = (float) wrapDegrees(want - yaw);
                 }
                 turnCost += Math.abs(yaws[t]) * config.turnCostPerDegree;
-                step(keys, yaws[t], startRow + depth + t);
+                step(keys, keyMask, yaws[t], startRow + depth + t);
+                if (lean) {
+                    FastPlayer q = fast.player();
+                    if (!mayReach(q)) {
+                        if (q.posY < floorY) return;
+                        if (fast.getCurrentTickMedium() != Medium.LADDER && config.field.climbWall(q.posX, q.posY, q.posZ) == null) {
+                            px = q.posX;
+                            pz = q.posZ;
+                            yaw = q.yaw;
+                            continue;
+                        }
+                    }
+                }
                 p = RouteProbe.read(sim);
+                px = p.position.x;
+                pz = p.position.z;
+                yaw = p.yaw;
                 if (goal.reached(p)) {
                     out.goal(Proposal.goal(new RouteAction(keys, yaws[0]), yaws[0], Arrays.copyOf(yaws, t + 1), turnCost,
                             p, t + 1, 0));
@@ -2711,6 +2755,10 @@ public final class RouteSearch {
             while (count < config.ladderApproachTicks && depth + count < config.maxTicks) {
                 step(creep, count == 0 ? delta : 0f, startRow + depth + count);
                 count++;
+                if (fast != null && !fast.player().collidedHorizontally) {
+                    if (fast.getCurrentTickMedium() != Medium.LADDER) break;
+                    continue;
+                }
                 p = RouteProbe.read(sim);
                 if (p.medium != Medium.LADDER) break;
                 if (p.wallCollision) {
@@ -2727,7 +2775,7 @@ public final class RouteSearch {
                 RouteProbe q = p;
                 for (int t = 0; t < extra; t++) {
                     step(climb, 0f, startRow + depth + count + t);
-                    q = RouteProbe.read(sim);
+                    if (t == extra - 1) q = RouteProbe.read(sim);
                 }
                 if (goal.reached(q)) {
                     out.goal(Proposal.goal(action, delta, null, turnCost, q, count + extra, extra));

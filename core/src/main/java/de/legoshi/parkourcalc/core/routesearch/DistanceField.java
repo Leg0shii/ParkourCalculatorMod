@@ -303,9 +303,13 @@ public final class DistanceField {
     }
 
     public int[] climbWall(Vec3dCore position) {
-        int x = (int) Math.floor(position.x) - x0;
-        int y = (int) Math.floor(position.y + EPS) - y0;
-        int z = (int) Math.floor(position.z) - z0;
+        return climbWall(position.x, position.y, position.z);
+    }
+
+    public int[] climbWall(double px, double py, double pz) {
+        int x = (int) Math.floor(px) - x0;
+        int y = (int) Math.floor(py + EPS) - y0;
+        int z = (int) Math.floor(pz) - z0;
         if (!inside(x, y, z) || kindAt(x, y, z) != Kind.CLIMB) return null;
         double[] area = target(index(x, y, z));
         if (area != null) {
@@ -318,8 +322,8 @@ public final class DistanceField {
         double bestGap = Double.POSITIVE_INFINITY;
         for (int[] d : SIDES) {
             if (kindAt(x + d[0], y, z + d[1]) != Kind.SOLID) continue;
-            double gap = d[0] > 0 ? x + x0 + 1 - position.x : d[0] < 0 ? position.x - (x + x0)
-                    : d[1] > 0 ? z + z0 + 1 - position.z : position.z - (z + z0);
+            double gap = d[0] > 0 ? x + x0 + 1 - px : d[0] < 0 ? px - (x + x0)
+                    : d[1] > 0 ? z + z0 + 1 - pz : pz - (z + z0);
             if (gap < bestGap) {
                 bestGap = gap;
                 best = d;
