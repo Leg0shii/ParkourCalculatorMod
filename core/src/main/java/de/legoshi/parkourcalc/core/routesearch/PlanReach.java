@@ -397,6 +397,10 @@ final class PlanReach {
 
     PlanCells standing(PlanCells cells, int surface) {
         PlanCells out = PlanRim.standing(this, map, cells, surface);
+        if (out == null && cells != null && cells.drift != null && cells.spill > 0.0) {
+            PlanCells caught = caughtUp(cells);
+            out = caught == null ? null : PlanRim.standing(this, map, caught, surface);
+        }
         if (out == null || out.drift == null) {
             return out;
         }
@@ -410,6 +414,16 @@ final class PlanReach {
         }
         out.drift = drift;
         return out;
+    }
+
+    private PlanCells caughtUp(PlanCells cells) {
+        PlanCells out = grow.grown(cells, 1, null);
+        if (out == null) {
+            return null;
+        }
+        out.describe(cells);
+        out.spill = Math.max(0.0, cells.spill - 1.0);
+        return clipped(out, cells.drift);
     }
 
     static PlanCells slowed(PlanCells cells, double most) {
