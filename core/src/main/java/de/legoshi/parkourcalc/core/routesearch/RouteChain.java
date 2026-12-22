@@ -392,8 +392,9 @@ public final class RouteChain {
             return;
         }
         boolean first = !result.found();
-        if (seams.add(keys, yaws) && seams.ticks() < limit) {
-            limit = seams.ticks();
+        int ticks = seams.shorter(keys, yaws);
+        if (ticks < limit) {
+            limit = ticks;
             result.keys = Arrays.copyOf(keys, limit);
             result.yaws = Arrays.copyOf(yaws, limit);
             note("GIVEN " + limit);
@@ -472,7 +473,8 @@ public final class RouteChain {
                     long t0 = System.nanoTime();
                     boolean sewn = seams.slice();
                     seaming.addAndGet(System.nanoTime() - t0);
-                    idle = sewn ? 0L : idle + rest();
+                    long rested = sewn ? 0L : rest();
+                    idle = sewn || seams.working() ? 0L : idle + rested;
                 }
             }
         });

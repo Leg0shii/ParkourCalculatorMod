@@ -46,13 +46,14 @@ public final class RowsJoin {
     private final float[] yaws;
     private final int tick;
     private final int under;
-    private final Movement189 movement = new Movement189(null);
+    private final Movement189 movement;
     private final FastPlayer trial = new FastPlayer();
     private final Result out = new Result();
     private long until;
 
     private RowsJoin(IntFunction<FastWorld> worlds, FastPlayer[] states, int[] keys, float[] yaws, int tick, int under) {
         this.worlds = worlds;
+        this.movement = Movement189.on(worlds.apply(tick));
         this.states = states;
         this.keys = keys;
         this.yaws = yaws;

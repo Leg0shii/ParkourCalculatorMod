@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -121,9 +122,16 @@ public class RouteChainBeamTest {
     }
 
     private RouteChainBeam beam(List<PlanSearch.Given> offered) {
+        return beam(offered, new HashSet<List<Integer>>());
+    }
+
+    private RouteChainBeam beam(List<PlanSearch.Given> offered, Set<List<Integer>> refused) {
         return new RouteChainBeam(t -> world, t -> null, new Top(PLATFORMS - 1), t -> new Top(block(states[t])), (a, b) -> a.posY == b.posY && block(a) == block(b),
                 this::late, (at, k, y, onto) -> null, (k, y) -> {
                     lands(new PlanSearch.Given(k, y));
+                    if (refused.contains(stops(k))) {
+                        return false;
+                    }
                     return offered.add(new PlanSearch.Given(k, y));
                 }, new HashSet<List<Object>>(), states, keys, yaws);
     }
@@ -151,16 +159,65 @@ public class RouteChainBeamTest {
     public void putsGainsFromDifferentPlacesTogether() {
         List<PlanSearch.Given> offered = new ArrayList<PlanSearch.Given>();
         RouteChainBeam beam = beam(offered);
+        List<Integer> stops = stopsAt();
+        beam.arrived(without(stops.get(0)));
+        beam.arrived(without(stops.get(2)));
+        assertEquals(keys.length - 1, offered.get(0).keys.length);
+        assertEquals(keys.length - 2, offered.get(offered.size() - 1).keys.length);
+    }
+
+    @Test
+    public void leavesOutAPieceThatDoesNotFitTheOthers() {
+        List<PlanSearch.Given> offered = new ArrayList<PlanSearch.Given>();
+        List<Integer> stops = stopsAt();
+        Set<List<Integer>> refused = new HashSet<List<Integer>>();
+        refused.add(stops(without(stops.get(0), stops.get(2)).keys));
+        refused.add(stops(without(stops.get(0), stops.get(1), stops.get(2)).keys));
+        RouteChainBeam beam = beam(offered, refused);
+        beam.arrived(without(stops.get(0)));
+        beam.arrived(without(stops.get(2)));
+        assertEquals(keys.length - 1, offered.get(offered.size() - 1).keys.length);
+        beam.arrived(without(stops.get(1)));
+        assertEquals(keys.length - 2, offered.get(offered.size() - 1).keys.length);
+    }
+
+    private static List<Integer> stops(int[] keys) {
+        List<Integer> out = new ArrayList<Integer>();
+        int still = 0;
+        for (int key : keys) {
+            if (key == FastMovement.SNEAK) {
+                still++;
+            } else if (still > 0) {
+                out.add(still);
+                still = 0;
+            }
+        }
+        return out;
+    }
+
+    private List<Integer> stopsAt() {
         List<Integer> stops = new ArrayList<Integer>();
         for (int t = 1; t < keys.length; t++) {
             if (keys[t - 1] == FastMovement.SNEAK && keys[t] != FastMovement.SNEAK) {
                 stops.add(t - 1);
             }
         }
-        beam.arrived(without(stops.get(0)));
-        beam.arrived(without(stops.get(2)));
-        assertEquals(keys.length - 1, offered.get(0).keys.length);
-        assertEquals(keys.length - 2, offered.get(offered.size() - 1).keys.length);
+        return stops;
+    }
+
+    private PlanSearch.Given without(int first, int... more) {
+        PlanSearch.Given out = without(first);
+        for (int i = 0; i < more.length; i++) {
+            int[] k = new int[out.keys.length - 1];
+            float[] y = new float[k.length];
+            int tick = more[i] - i - 1;
+            for (int t = 0; t < k.length; t++) {
+                k[t] = out.keys[t < tick ? t : t + 1];
+                y[t] = out.yaws[t < tick ? t : t + 1];
+            }
+            out = new PlanSearch.Given(k, y);
+        }
+        return out;
     }
 
     private PlanSearch.Given without(int tick) {
