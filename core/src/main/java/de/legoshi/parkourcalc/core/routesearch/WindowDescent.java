@@ -578,9 +578,20 @@ final class WindowDescent {
 
     PlanRelax quick;
 
+    private static final double[] LATENESS = Boolean.getBoolean("pkc.route.noLate") ? new double[0] : new double[]{0.2, 0.0};
+    private static final double CORNER_LOST = 0.4;
+
     double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
+        rows.corners = false;
         double[] best = relaxTwice(plan, headings, trail);
         double miss = relaxedMiss;
+        if (best != null && rows.corners && miss > RELAX_AGAIN && miss < CORNER_LOST) {
+            double[] other = roundLater(plan, headings, miss);
+            if (relaxedMiss < miss) {
+                miss = relaxedMiss;
+                best = other;
+            }
+        }
         for (int more = 0; more < MORE && best != null && miss > RELAX_NEAR && miss < RELAX_CLOSE; more++) {
             quick.hurry(true);
             double[] next = relaxOnce(plan, best, null);
@@ -592,6 +603,32 @@ final class WindowDescent {
             best = next;
         }
         relaxedMiss = miss;
+        return best;
+    }
+
+    private double[] roundLater(WindowPlan plan, double[] headings, double miss) {
+        double[] best = null;
+        double least = miss * miss;
+        quick.keep();
+        quick.hurry(true);
+        for (double lateness : LATENESS) {
+            if (!play(plan, headings)) {
+                break;
+            }
+            quick.take(rollout);
+            quick.asKept();
+            rollout.places(quick);
+            rows.lateness = lateness;
+            double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
+            if (cost < least) {
+                least = cost;
+                best = quick.headings(headings);
+            }
+        }
+        quick.hurry(false);
+        rows.lateness = 1.0;
+        rows.until = Integer.MAX_VALUE;
+        relaxedMiss = Math.sqrt(least);
         return best;
     }
 

@@ -892,10 +892,14 @@ final class WindowRows {
     private static final double HALF_BODY = 0.3;
     private static final boolean CORNERS = !"false".equals(System.getProperty("pkc.route.corners"));
 
+    double lateness = 1.0;
+    boolean corners;
+
     private boolean passesLater(int t, int obstacle, boolean stopsNorth, double aside) {
         double before = rollout.states[t - 1].posZ;
         double over = stopsNorth ? before - obstacles[obstacle * 4 + 2] : obstacles[obstacle * 4 + 3] - before;
-        return over < HALF_BODY && over > -aside;
+        corners |= over > 0.0;
+        return over < HALF_BODY && over > -aside * lateness;
     }
 
     private void narrow(double[] box, List<double[]> rects, double edge) {
