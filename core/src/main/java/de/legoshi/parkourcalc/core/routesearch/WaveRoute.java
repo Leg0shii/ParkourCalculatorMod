@@ -291,6 +291,7 @@ public final class WaveRoute {
     }
 
     public volatile String spliceNote = "";
+    public volatile String spliceBrief = "";
     public volatile long spliceSims;
 
     public List<InputRow> splice(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
@@ -329,6 +330,8 @@ public final class WaveRoute {
         spliceNote = String.format(Locale.ROOT, "splice %d to %d in %.2fs wall, %.2fs cpu, %d beam sims, %d lander ticks: %s",
                 rows.size(), found.keys.length, found.nanos / 1e9, found.cpuNanos / 1e9, found.sims, found.landTicks,
                 found.trail());
+        spliceBrief = String.format(Locale.ROOT, "%d to %d, %d passes, %.1fs cpu, %.1fM sims", rows.size(), found.keys.length,
+                found.passes.size(), found.cpuNanos / 1e9, (found.sims + found.landTicks) / 1e6);
         if (!found.improved || found.keys.length >= rows.size()) {
             return null;
         }

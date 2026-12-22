@@ -122,6 +122,8 @@ public final class RouteSearchController {
     private long wideStart;
     private final List<RouteSearch> activeMembers = new ArrayList<RouteSearch>();
     private boolean membersFirst = "members".equals(System.getProperty("pkc.route.improveOrder"));
+    private static final long SPLICE_NANOS = 6_000_000_000L;
+    private final boolean spliceOn = !"false".equals(System.getProperty("pkc.route.splice"));
     private boolean raceWidths = !"false".equals(System.getProperty("pkc.route.race"));
     private final java.util.concurrent.atomic.AtomicBoolean warmupCancel = new java.util.concurrent.atomic.AtomicBoolean();
     private boolean warmupStarted;
@@ -1701,6 +1703,26 @@ public final class RouteSearchController {
         return cut;
     }
 
+    private List<InputRow> splice(InputRow template, List<InputRow> rows) {
+        if (!spliceOn || portfolioStopped || rows.size() < UNLOOP_MIN_TICKS) return rows;
+        WaveRoute w = waveOn(template);
+        wave = w;
+        long t = System.nanoTime();
+        List<InputRow> cut = null;
+        try {
+            cut = w.splice(rows, workerCount(), SPLICE_NANOS);
+        } catch (Throwable ignored) {
+            cut = null;
+        } finally {
+            wave = null;
+            portfolioNanos += System.nanoTime() - t;
+        }
+        stage("splice [" + w.spliceBrief + "]", t, rows.size(), size(cut));
+        if (cut == null || cut.size() >= rows.size() || portfolioStopped) return rows;
+        offer(template, cut, true);
+        return cut;
+    }
+
     private List<InputRow> waveRoute(InputRow template, List<InputRow> lead, long nanos) throws Exception {
         return waveRoute(template, lead, nanos, workerCount());
     }
@@ -2070,7 +2092,7 @@ public final class RouteSearchController {
             }
             List<InputRow> found = landedFirst != null ? landedFirst : current.rows();
             offer(template, found, true);
-            List<InputRow> first = unloop(template, found);
+            List<InputRow> first = splice(template, unloop(template, found));
             if (portfolio) {
                 improveSideBySide(template, first, config, next, winner, index, g, patches,
                         Math.max(started + PORTFOLIO_TOTAL_NANOS, System.nanoTime() + IMPROVE_AFTER_WAVE_NANOS));
