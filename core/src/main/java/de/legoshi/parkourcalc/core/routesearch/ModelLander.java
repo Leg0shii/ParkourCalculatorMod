@@ -147,7 +147,7 @@ public final class ModelLander {
         this.water = water;
         this.world = world;
         this.timeline = timeline;
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
         this.x0 = x0;
         this.x1 = x1;
         this.z0 = z0;

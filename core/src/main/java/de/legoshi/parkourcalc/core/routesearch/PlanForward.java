@@ -34,7 +34,7 @@ final class PlanForward implements PlanReach.Landings {
     private final PlanBackward wading;
     final PlanClimbs climbs;
     private final PlanClimbs none;
-    private final Map<PlanClimbs.Node, Drops> drops = new HashMap<PlanClimbs.Node, Drops>();
+    private final Map<PlanClimbs.Node, Drops> drops = new ConcurrentHashMap<PlanClimbs.Node, Drops>();
     private final PlanClimbs.Arrivals arrived = new PlanClimbs.Arrivals();
     private final List<Drops> open = new ArrayList<Drops>();
     private final Map<Integer, Map<List<Number>, PlanCells>> bounces = new HashMap<Integer, Map<List<Number>, PlanCells>>();
@@ -176,6 +176,7 @@ final class PlanForward implements PlanReach.Landings {
             }
             leave(on, next);
         }
+        climbs.settle(next - 1);
     }
 
     private static final class Told {
@@ -306,7 +307,7 @@ final class PlanForward implements PlanReach.Landings {
         open(climb, height);
     }
 
-    synchronized double height(PlanReach.Climb climb) {
+    double height(PlanReach.Climb climb) {
         return drops.get(climbs.node(climb)).height;
     }
 

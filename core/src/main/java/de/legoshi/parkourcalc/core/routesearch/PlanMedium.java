@@ -93,7 +93,7 @@ final class PlanMedium {
 
     private void add(List<Way> ways, int keys, double heading) {
         FastPlayer p = origin.copy();
-        Movement189 movement = new Movement189(world.at(0));
+        Movement189 movement = Movement189.on(world.at(0));
         for (int t = 0; t < limit; t++) {
             p.yaw = (float) heading;
             movement.world(world.at(t));
