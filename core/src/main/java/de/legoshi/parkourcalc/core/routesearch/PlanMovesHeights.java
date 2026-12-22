@@ -12,6 +12,8 @@ final class PlanMovesHeights {
 
     static final double STEP_FROM_EDGE = ON ? PlanReach.STEP : OFF_THE_EDGE;
 
+    static final double HELD = "false".equals(System.getProperty("pkc.plan.held")) ? PlanReach.SAME : -PlanReach.falling(0.0);
+
     private PlanMovesHeights() {
     }
 

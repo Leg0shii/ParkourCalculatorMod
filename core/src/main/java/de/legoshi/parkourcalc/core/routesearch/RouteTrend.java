@@ -38,7 +38,7 @@ public final class RouteTrend {
     private static final double EPS = 0.5;
     private static final double LOOK_SCALE = 100.0;
     private static final double STEEP = 40.0;
-    private static final double AGAINST = 20.0;
+    private static final double AGAINST = 100.0;
     private static final boolean POINT = Boolean.parseBoolean(System.getProperty("pkc.route.trendPoint", "true"));
     private static final double OFF = Double.parseDouble(System.getProperty("pkc.route.trendOff", "2"));
     private static final double TASTE = Double.parseDouble(System.getProperty("pkc.route.trendTaste", "30"));
@@ -57,6 +57,13 @@ public final class RouteTrend {
     private static final int LAND_TURNS = 10;
     private static final int MERGES = Integer.getInteger("pkc.route.trendMerges", 3);
     private static final double MERGE_WORTH = 6.0;
+    private static final double FAR = 2.0;
+    private static final int STILL = 2;
+    private static final double SLOW = 1.5;
+    private static final double SEEN = 0.3;
+    private static final int LONGEST_WAIT = 6;
+    private static final int HOLDS = 3;
+    private static final double WRONG = 10.0;
     private static final double GAIN = 1.0e-4;
     private static final double HEAT = Double.parseDouble(System.getProperty("pkc.route.trendHeat", "0.5"));
     private static final int IDLE = Integer.getInteger("pkc.route.trendIdle", 40);
@@ -178,6 +185,8 @@ public final class RouteTrend {
         if (best.given.keys.length > WHOLE) {
             starts.retainAll(Collections.singleton(best));
         }
+        double most = FAR * best.given.score + MERGE_WORTH;
+        starts.removeIf(start -> start.given.score > most);
         AtomicInteger seeds = new AtomicInteger();
         List<Thread> helpers = new ArrayList<Thread>();
         for (int i = 1; i < threads; i++) {
@@ -336,6 +345,8 @@ public final class RouteTrend {
         Result now;
         double[][] place;
         int[] way;
+        int[] rise;
+        double[] least;
         int idle;
         double dared = NONE;
         int open;
@@ -367,6 +378,8 @@ public final class RouteTrend {
             own.played = from.trace;
             given = own;
             way = new int[n];
+            rise = new int[n];
+            this.least = new double[n];
             open = 0;
             shut = n;
             tightest = new int[2 * KINDS * 2 * (n / SOON + 1)];
@@ -466,11 +479,16 @@ public final class RouteTrend {
             if (windowed) {
                 follow(from);
             }
+            way = new int[n];
+            rise = new int[n];
+            this.least = new double[n];
             if (seed >= CHAINS.length && (!windowed || seed % 3 != 0)) {
+                if (random.nextInt(HOLDS) == 0) {
+                    hold(random);
+                }
                 rekey(random);
             }
             tried.incrementAndGet();
-            way = new int[n];
             Weights[] chain = CHAINS[seed < CHAINS.length ? seed : random.nextInt(CHAINS.length)];
             for (Weights w : chain) {
                 solve(w, STEPS);
@@ -484,7 +502,9 @@ public final class RouteTrend {
             for (int round = 0; round < MERGES && score < now.score + MERGE_WORTH; round++) {
                 double[] was = yaw;
                 int[] ways = way;
-                if (!merge(random)) {
+                int[] rises = rise;
+                double[] leasts = least;
+                if (!settle(random) && !merge(random)) {
                     break;
                 }
                 solve(chain[chain.length - 1], STEPS);
@@ -492,6 +512,8 @@ public final class RouteTrend {
                 if (merged >= score) {
                     yaw = was;
                     way = ways;
+                    rise = rises;
+                    least = leasts;
                     model.run(yaw, set, path);
                     continue;
                 }
@@ -541,6 +563,107 @@ public final class RouteTrend {
             }
         }
 
+        private double against(int t, double turn) {
+            return way[t] == STILL ? turn : way[t] * turn < least[t] ? turn - way[t] * least[t] : 0.0;
+        }
+
+        private boolean hold(Random random) {
+            int seen = 0;
+            int at = -1;
+            int before = -1;
+            int last = -1;
+            for (int from = open; from < shut; from++) {
+                if (Math.abs(u(from) - u(from - 1)) <= WatchScore.VISIBLE_DEG) {
+                    continue;
+                }
+                if (last < 0 || (u(from) - u(from - 1)) * (u(last) - u(last - 1)) < 0.0) {
+                    if (last >= 0 && from - last < WatchScore.LONG_HOLD_TICKS && random.nextInt(++seen) == 0) {
+                        at = from;
+                        before = last;
+                    }
+                    last = from;
+                }
+            }
+            if (at < 0) {
+                return false;
+            }
+            int sign = u(before) > u(before - 1) ? 1 : -1;
+            int ticks = 1 + random.nextInt(LONGEST_WAIT);
+            way = way.clone();
+            if (random.nextBoolean()) {
+                Arrays.fill(way, at, Math.min(shut, at + ticks), sign);
+            } else {
+                least = least.clone();
+                Arrays.fill(way, Math.max(open, before - ticks), before, sign);
+                Arrays.fill(least, Math.max(open, before - ticks), before, SEEN);
+            }
+            return true;
+        }
+
+        private boolean settle(Random random) {
+            int kind = random.nextInt(5);
+            return kind == 0 && still(random) || kind == 1 && even(random) || kind > 1 && kind < 4 && hold(random);
+        }
+
+        private boolean even(Random random) {
+            double[] turn = new double[n];
+            for (int t = 0; t < n; t++) {
+                turn[t] = u(t) - u(t - 1);
+            }
+            int seen = 0;
+            int at = -1;
+            int until = -1;
+            for (int from = open; from < shut; ) {
+                int to = from + 1;
+                while (to < shut && turn[to] * turn[from] > 0.0) {
+                    to++;
+                }
+                if (WatchScore.dips(turn, from, to) > 0 && random.nextInt(++seen) == 0) {
+                    at = from;
+                    until = to;
+                }
+                from = to;
+            }
+            if (at < 0) {
+                return false;
+            }
+            int peak = at;
+            for (int t = at; t < until; t++) {
+                peak = Math.abs(turn[t]) > Math.abs(turn[peak]) ? t : peak;
+            }
+            int sign = turn[at] > 0.0 ? 1 : -1;
+            rise = rise.clone();
+            for (int t = at + 1; t < until; t++) {
+                rise[t] = t <= peak ? sign : -sign;
+            }
+            return true;
+        }
+
+        private boolean still(Random random) {
+            int seen = 0;
+            int at = -1;
+            int until = -1;
+            for (int from = open; from < shut; ) {
+                int to = from;
+                double most = 0.0;
+                while (to < shut && way[to] != STILL && Math.abs(u(to) - u(to - 1)) < SLOW) {
+                    most = Math.max(most, Math.abs(u(to) - u(to - 1)));
+                    to++;
+                }
+                if (most > WatchScore.VISIBLE_DEG && random.nextInt(++seen) == 0) {
+                    at = from;
+                    until = to;
+                }
+                from = to + 1;
+            }
+            if (at < 0) {
+                return false;
+            }
+            way = way.clone();
+            Arrays.fill(way, at, until, STILL);
+            return true;
+        }
+
         private boolean merge(Random random) {
             int[] sign = new int[n];
             int last = 0;
@@ -569,6 +692,7 @@ public final class RouteTrend {
                 return false;
             }
             way = sign;
+            this.least = new double[n];
             Arrays.fill(way, at, until, -sign[at]);
             return true;
         }
@@ -712,7 +836,9 @@ public final class RouteTrend {
                 sum += t >= 2 ? w.jerk * psi(d - 2.0 * d1 + d2, w.norm) : 0.0;
                 double over = Math.max(0.0, Math.abs(d) - FLICK);
                 sum += 0.5 * STEEP * over * over;
-                sum += way[t] * d < 0.0 ? 0.5 * AGAINST * d * d : 0.0;
+                double wrong = against(t, d);
+                sum += 0.5 * AGAINST * wrong * wrong;
+                sum += t >= 1 && rise[t] * (d - d1) < 0.0 ? 0.5 * AGAINST * (d - d1) * (d - d1) : 0.0;
                 d2 = d1;
                 d1 = d;
             }
@@ -734,8 +860,12 @@ public final class RouteTrend {
                 if (Math.abs(d) > FLICK) {
                     term(h, g, t, STENCILS[0], d - Math.signum(d) * FLICK, STEEP);
                 }
-                if (way[t] * d < 0.0) {
-                    term(h, g, t, STENCILS[0], d, AGAINST);
+                double wrong = against(t, d);
+                if (wrong != 0.0) {
+                    term(h, g, t, STENCILS[0], wrong, AGAINST);
+                }
+                if (t >= 1 && rise[t] * (d - d1) < 0.0) {
+                    term(h, g, t, STENCILS[1], d - d1, AGAINST);
                 }
                 if (band != null) {
                     double off = band.excess(t, u[t]);
@@ -933,7 +1063,7 @@ public final class RouteTrend {
             int[][][] back = new int[n][][];
             for (int j = 0; j < at[0].length; j++) {
                 turn[0][j] = PlanCalm.wrap(at[0][j] - origin.yaw);
-                worth[0][j] = price[0][j] + TRAVEL * Math.abs(turn[0][j]) + STEEP * Math.max(0.0, Math.abs(turn[0][j]) - FLICK);
+                worth[0][j] = price[0][j] + (way[0] * turn[0][j] < 0.0 ? WRONG : TRAVEL) * Math.abs(turn[0][j]) + STEEP * Math.max(0.0, Math.abs(turn[0][j]) - FLICK);
             }
             for (int t = 1; t < n; t++) {
                 int from = at[t - 1].length;
@@ -956,7 +1086,7 @@ public final class RouteTrend {
                         }
                         turned[i][j] = d;
                         back[t][i][j] = best;
-                        sum[i][j] = least + price[t][j] + TRAVEL * Math.abs(d) + STEEP * Math.max(0.0, Math.abs(d) - FLICK);
+                        sum[i][j] = least + price[t][j] + (way[t] * d < 0.0 ? WRONG : TRAVEL) * Math.abs(d) + STEEP * Math.max(0.0, Math.abs(d) - FLICK);
                     }
                 }
                 worth = sum;

@@ -42,6 +42,7 @@ final class WindowRows {
     private static final boolean STEPS = !"false".equals(System.getProperty("pkc.whole.steps"));
     private static final boolean LIDS = !"false".equals(System.getProperty("pkc.whole.lids"));
     private static final double EDGE_STEP_INSET = 0.01;
+    private static final boolean STEPS_FREE = !"false".equals(System.getProperty("pkc.plan.stepsFree"));
 
     static final class Gate {
         final int tick;
@@ -357,7 +358,7 @@ final class WindowRows {
         if (region == null && rollout.hops[t - 1] != null) {
             region = rollout.hops[t - 1].roof;
         }
-        boolean backOn = t == 1 && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
+        boolean backOn = t == 1 && !stepped && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
                 && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
         if (backOn) {
             region = plan.contact(rollout.standsOn[0]).rects;
@@ -487,7 +488,11 @@ final class WindowRows {
         WindowContact from = plan.contact(rollout.standsOn[t]);
         WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
         return !rollout.realWalls && p.onGround && !offBefore(plan, t) && to.height - from.height <= PlanMovesHeights.STEP_FROM_EDGE
-                && !inside(support, p.posX, p.posZ, margin + EDGE) && inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET);
+                && !inside(support, p.posX, p.posZ, margin + EDGE) && (STEPS_FREE && heldNext(t) || inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET));
+    }
+
+    private boolean heldNext(int t) {
+        return rollout.stepsTo[t] >= 0 || t + 1 < rollout.length && rollout.standsOn[t + 1] >= 0;
     }
 
     private void collectHang(WindowContact.Ladder ladder, int t, boolean end) {
@@ -1238,6 +1243,9 @@ final class WindowRows {
             double north = obstacles[i * 4 + 2] - nearZ;
             double south = nearZ - obstacles[i * 4 + 3];
             double most = Math.max(Math.max(west, east), Math.max(north, south));
+            if (most < -HAIR && t < rollout.length && haltedAlong(p, most == west || most == east)) {
+                most = most == west || most == east ? Math.max(north, south) : Math.max(west, east);
+            }
             if (most == west) {
                 box[1] = Math.min(box[1], obstacles[i * 4]);
             } else if (most == east) {
@@ -1290,6 +1298,10 @@ final class WindowRows {
         if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
             add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
+    }
+
+    private static boolean haltedAlong(FastPlayer p, boolean alongX) {
+        return p.collidedHorizontally && (alongX ? p.motionX == 0.0 && p.motionZ != 0.0 : p.motionZ == 0.0 && p.motionX != 0.0);
     }
 
     private boolean stoodBefore(int t) {
