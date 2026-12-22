@@ -112,11 +112,14 @@ final class PlanSolver {
             return false;
         }
         if (!OLD && c.held == null) {
-            c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
+            c.start = descent.relaxOnce(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
+            if (c.start != null && c.miss >= SCREEN) {
+                better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
+            }
             if (c.miss > UNSURE && c.miss < SCREEN) {
-                c.chase = c.grab == null;
-                if (!c.chase) {
+                c.rough = true;
+                if (c.grab != null) {
                     better(c, chased(c));
                 }
             }
@@ -352,8 +355,11 @@ final class PlanSolver {
 
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
-        if (start == 0 && c.chase) {
-            better(c, chased(c));
+        if (start == 0 && c.rough) {
+            better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
+            if (c.grab == null) {
+                better(c, chased(c));
+            }
         }
         rollout.realWalls = c.walls;
         double[] headings = headings(c, start);
