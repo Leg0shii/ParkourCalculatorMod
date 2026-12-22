@@ -70,6 +70,7 @@ final class ProofRuleStep {
     private boolean special;
     private boolean slower;
     private boolean strolls;
+    private boolean sprung;
     private boolean web;
     private boolean bounced;
     private ExactWater.Medium medium = ExactWater.DRY;
@@ -363,13 +364,17 @@ final class ProofRuleStep {
                     strolls = true;
                     go(part.set, stroll, sneakPush, leap(), ladder);
                     strolls = false;
+                    sprung = true;
                     for (int i = 0; i < rules.sectors; i++) {
                         branch = part.gait + LEAP * (i + 2);
                         leap(part.set, new ExactSector(Math.min(straight, side) / SLIP, Math.max(straight, side) * SINE + 1.0e-9, i, rules.sectors), ladder);
                     }
+                    sprung = false;
                     continue;
                 }
+                sprung = !node.contact();
                 go(part.set, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
+                sprung = false;
             }
         }
     }
@@ -828,6 +833,8 @@ final class ProofRuleStep {
                 if ((bodies & body) == 0) continue;
                 ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(body == SHORT ? gait | ProofNode.LOW : gait, node.tick + 1), part, t);
                 made.byV = byV;
+                made.sprung = sprung && !crouching;
+                made.crouching = crouching;
                 made.backs = backs;
                 made.past = past;
                 made.keepV = keepV;
