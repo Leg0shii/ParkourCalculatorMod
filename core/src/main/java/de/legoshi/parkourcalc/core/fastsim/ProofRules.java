@@ -13,6 +13,7 @@ final class ProofRules {
     }
 
     Wanted wanted;
+    boolean branches = Boolean.getBoolean("pkc.proof.branches");
     boolean unsupported;
     ProofLiquids liquids;
     final ExactWater water;
