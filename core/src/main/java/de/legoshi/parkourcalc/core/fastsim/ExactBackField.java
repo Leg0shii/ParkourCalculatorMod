@@ -3,6 +3,12 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 
 final class ExactBackField implements ExactLookAhead {
 
@@ -55,6 +61,8 @@ final class ExactBackField implements ExactLookAhead {
     private final Pull[][] pulls = new Pull[KINDS][];
     private final double[] firsts = new double[KINDS];
     private final double[] keeps = new double[KINDS];
+
+    private static final int THREADS = Integer.getInteger("pkc.back.threads", 1);
 
     interface Check {
         void settle(ExactBackField field, int left, List<Integer> fresh);
@@ -255,44 +263,75 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private void fill() {
-        double[] nothing = new double[SIDES * COUNT];
+        final double[] nothing = new double[SIDES * COUNT];
         Arrays.fill(nothing, NONE);
+        ExecutorService pool = THREADS > 1 ? Executors.newFixedThreadPool(THREADS) : null;
+        final AtomicLong taken = new AtomicLong();
+        try {
+            for (int k = 0; k <= horizon; k++) {
+                final int left = k;
+                if (pool == null) taken.addAndGet(level(left, 0, 1, nothing));
+                else {
+                    List<Future<Long>> jobs = new ArrayList<Future<Long>>();
+                    for (int t = 0; t < THREADS; t++) {
+                        final int from = t;
+                        jobs.add(pool.submit(new Callable<Long>() {
+                            @Override
+                            public Long call() {
+                                return level(left, from, THREADS, nothing);
+                            }
+                        }));
+                    }
+                    for (Future<Long> f : jobs) taken.addAndGet(f.get());
+                }
+                if (check == null || k == 0) continue;
+                List<Integer> fresh = new ArrayList<Integer>();
+                for (int i = 0; i < pads.length; i++) if (!pads[i].goal && !pads[i].pool && needs[i][k - 1] == null && needs[i][k] != null) fresh.add(i);
+                if (!fresh.isEmpty()) check.settle(this, k, fresh);
+            }
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e);
+        } finally {
+            if (pool != null) pool.shutdownNow();
+        }
+        options = taken.get();
+    }
+
+    private long level(int k, int first, int step, double[] nothing) {
         double[] made = new double[SIDES * COUNT];
-        List<Integer> fresh = new ArrayList<Integer>();
-        for (int k = 0; k <= horizon; k++) {
-            fresh.clear();
-            for (int i = 0; i < pads.length; i++) {
-                if (pads[i].goal) {
-                    needs[i][k] = nothing;
-                    continue;
-                }
-                if (pads[i].pool) {
-                    if (k >= pads[i].toGoal) needs[i][k] = nothing;
-                    continue;
-                }
-                if (k == 0 || k < pads[i].toGoal || k > horizon - pads[i].fromStart) {
-                    if (k > 0) needs[i][k] = needs[i][k - 1];
-                    continue;
-                }
-                needs[i][k] = needs[i][k - 1];
-                for (Way w : ways[i]) {
-                    int most = k - pads[w.to].toGoal;
-                    for (int n = 1; n <= most; n++) {
-                        int bit = Math.min(LAST_BIT, n);
-                        boolean walk = (w.walk >>> bit & 1L) != 0;
-                        if (!walk && (w.jump >>> bit & 1L) == 0) continue;
-                        double[] then = needs[w.to][k - n];
-                        if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1]) continue;
-                        for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
-                            options++;
-                            if (made(i, pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, grip, made)) join(i, k, made);
-                        }
+        long taken = 0;
+        for (int i = first; i < pads.length; i += step) {
+            if (pads[i].goal) {
+                needs[i][k] = nothing;
+                continue;
+            }
+            if (pads[i].pool) {
+                if (k >= pads[i].toGoal) needs[i][k] = nothing;
+                continue;
+            }
+            if (k == 0 || k < pads[i].toGoal || k > horizon - pads[i].fromStart) {
+                if (k > 0) needs[i][k] = needs[i][k - 1];
+                continue;
+            }
+            needs[i][k] = needs[i][k - 1];
+            for (Way w : ways[i]) {
+                int most = k - pads[w.to].toGoal;
+                for (int n = 1; n <= most; n++) {
+                    int bit = Math.min(LAST_BIT, n);
+                    boolean walk = (w.walk >>> bit & 1L) != 0;
+                    if (!walk && (w.jump >>> bit & 1L) == 0) continue;
+                    double[] then = needs[w.to][k - n];
+                    if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1]) continue;
+                    for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
+                        taken++;
+                        if (made(i, pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, grip, made)) join(i, k, made);
                     }
                 }
-                if (needs[i][k - 1] == null && needs[i][k] != null) fresh.add(i);
             }
-            if (check != null && !fresh.isEmpty()) check.settle(this, k, fresh);
         }
+        return taken;
     }
 
     private void join(int i, int k, double[] made) {
