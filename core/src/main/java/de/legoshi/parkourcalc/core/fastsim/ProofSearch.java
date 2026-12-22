@@ -173,6 +173,7 @@ final class ProofSearch {
     double[][] cuts;
     ProofTiles tiles;
     boolean through;
+    boolean branches;
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
     double speeds;
@@ -510,7 +511,7 @@ final class ProofSearch {
     }
 
     private double[] lines(ProofNode node, double from, double to, ExactHeights shape, int left) {
-        if (left > EARLY && node.set instanceof ProofBox) return null;
+        if (left > EARLY && (trail != null || node.set instanceof ProofBox)) return null;
         if (shape == null) return reach.ways(left, from, to, node.vy, node.ground);
         double[] all = shape.speeds();
         if (all == null || all.length > MOST_SPEEDS) return null;
@@ -568,7 +569,7 @@ final class ProofSearch {
             boolean wet = false;
             boolean ahead = map == null || map.alive(node.set, from, to, slow, fast, node.ground, left);
             if (ahead) {
-                wet = liquids != null && !(left > EARLY && node.set instanceof ProofBox) && liquids.possible(node, from, to, slow, fast, left);
+                wet = liquids != null && !(left > EARLY && (trail != null || node.set instanceof ProofBox)) && liquids.possible(node, from, to, slow, fast, left);
                 double[] lines = wet ? null : lines(node, from, to, shape, left);
                 cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
             }
@@ -694,6 +695,7 @@ final class ProofSearch {
             if (speeds > 0.0 && slime == null) slime = slime(own, horizon);
             own.liquids = liquids;
             own.horizon = horizon;
+            own.branches |= branches;
             if (tiles == null) tiles = own.tiles;
             own.tiles = tiles;
             workers.add(own);

@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 final class ExactCase {
 
@@ -26,7 +27,10 @@ final class ExactCase {
     final double[] heights;
     final double margin;
     final boolean leavesWorld;
+    private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
+    private double[] out;
+    private double[] back;
     final double length;
     final double mapSeconds;
     final double seconds;
@@ -40,6 +44,10 @@ final class ExactCase {
     }
 
     ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop) {
+        this(allTimes, world, start, goal, horizon, mapped, modes, stop, null);
+    }
+
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop, IntSupplier above) {
         this.modes = modes;
         long begin = System.nanoTime();
         this.world = world;
@@ -59,7 +67,10 @@ final class ExactCase {
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
         check(stop);
         length = farthest(speed, low, high, stop);
-        leavesWorld = deepest - 1.0 < any.minY() || highest > any.maxY() || sidesTouched(any, speed);
+        boolean elsewhere = deepest - 1.0 < any.minY() || sidesTouched(any);
+        boolean over = highest > any.maxY() - HEAD;
+        boolean under = over && !elsewhere && mapped && horizon < (above == null ? above(worlds, start, goal, horizon, stop) : above.getAsInt());
+        leavesWorld = elsewhere || over && !under;
         margin = margin(length, gapX, gapZ);
         double[] wide = around(margin, low, high);
         long before = System.nanoTime();
@@ -71,14 +82,15 @@ final class ExactCase {
         check(stop);
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
-        heights = map != null ? map.heights() : reach.heights(horizon, start.posY, start.motionY, start.onGround);
+        heights = map == null ? reach.heights(horizon, start.posY, start.motionY, start.onGround)
+                : new double[] {Math.min(Math.min(map.bounds()[1], map.lowStart), Math.min(start.posY, goal.y)), map.top(), 0};
         check(stop);
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
         double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
-        double top = liquids != null && ExactWater.ON ? map == null ? high : Math.max(heights[1], map.top()) : heights[1];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(top) + 3.0);
+        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
+        if (under) region[4] = Math.min(region[4], any.maxY() - 1.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 
@@ -96,6 +108,8 @@ final class ExactCase {
                 for (int z = z0; z <= z1; z++) if (slides(w, x, z, low, high, false)) columns.add(new int[] {x, z});
             }
         }
+        out = dry;
+        back = late;
         if (columns.isEmpty()) return dry[horizon];
         boolean ice = false;
         for (FastWorld w : worlds) {
@@ -109,6 +123,9 @@ final class ExactCase {
         double[] home = ways(over("stone", 0.6F), top);
         int first = horizon + 1;
         for (int[] at : columns) first = Math.min(first, ticks(dry, fromStart(at)));
+        out = dry.clone();
+        for (int n = first + 1; n <= horizon; n++) out[n] = Math.max(dry[n], dry[first] + fast[n - first]);
+        back = ways(ice ? over("ice", 0.98F) : over("slime", 0.8F), Math.max(speed, effects.iceSpeed));
         int last = horizon + 1;
         for (int[] at : columns) {
             int back = ticks(home, toGoal(at));
@@ -143,13 +160,19 @@ final class ExactCase {
         return way.length;
     }
 
-    private boolean sidesTouched(FastWorld w, double speed) {
-        double[] out = ways(over("stone", 0.6F), speed);
-        double[] back = ways(over("stone", 0.6F), Math.max(speed, effects.iceSpeed));
-        return inTime(out, start.posX - w.minX() - 1.0, back, goal.minX - w.minX() - 1.0)
-                || inTime(out, start.posZ - w.minZ() - 1.0, back, goal.minZ - w.minZ() - 1.0)
-                || inTime(out, w.maxX() - start.posX, back, w.maxX() - goal.maxX)
-                || inTime(out, w.maxZ() - start.posZ, back, w.maxZ() - goal.maxZ);
+    static int above(List<FastWorld> worlds, FastPlayer start, ProofSearch.Goal goal, int most, BooleanSupplier stop) {
+        FastWorld any = worlds.get(0);
+        double[] all = {any.minX(), any.minY(), any.minZ(), any.maxX(), any.maxY(), any.maxZ()};
+        ProofMap map = new ProofMap(worlds, all, goal, start, stop);
+        return map.over(any.maxY() - HEAD, most, new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0,
+                ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ)));
+    }
+
+    private boolean sidesTouched(FastWorld w) {
+        return inTime(start.posX - w.minX() - 1.0, goal.minX - w.minX() - 1.0)
+                || inTime(start.posZ - w.minZ() - 1.0, goal.minZ - w.minZ() - 1.0)
+                || inTime(w.maxX() - start.posX, w.maxX() - goal.maxX)
+                || inTime(w.maxZ() - start.posZ, w.maxZ() - goal.maxZ);
     }
 
     private double[] ways(ProofReach table, double speed) {
@@ -158,7 +181,7 @@ final class ExactCase {
         return out;
     }
 
-    private boolean inTime(double[] out, double there, double[] back, double home) {
+    private boolean inTime(double there, double home) {
         for (int n = 0; n <= horizon; n++) if (out[n] >= there && back[horizon - n] >= home) return true;
         return false;
     }
