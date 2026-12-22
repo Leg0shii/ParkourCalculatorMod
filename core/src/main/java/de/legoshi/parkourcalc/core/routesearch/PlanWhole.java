@@ -100,6 +100,7 @@ public final class PlanWhole {
     private int first;
     private int unsettled;
     private volatile int limit = Integer.MAX_VALUE;
+    private PriorityQueue<int[]> levels;
     private PlanMap map;
     private PlanWholeTrunks trunks;
     private PlanWholeTails tails;
@@ -174,20 +175,17 @@ public final class PlanWhole {
     }
 
     public Result run() {
-        String why = prepare();
-        if (why != null) {
-            result.note = why;
-            result.notes.add(why);
-            return result;
+        while (step()) {
+            continue;
+        }
+        return result;
+    }
+
+    boolean step() {
+        if (levels == null && !opens()) {
+            return false;
         }
         int least = Math.max(config.leastTicks, first);
-        PriorityQueue<int[]> levels = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(l -> l[0] + (l[2] == ANY_TICK ? LATER_TOUCH * (l[1] - 1) : l[3])).thenComparingInt(l -> l[3]).thenComparingInt(l -> l[1]));
-        list.mostTouches = config.mostTouches;
-        list.mostTicks = config.maxTicks;
-        int opening = map.kicks() ? list.firstTouch(least) : ANY_TICK;
-        for (int touches = config.leastTouches; touches <= config.mostTouches; touches++) {
-            levels.add(new int[]{least, touches, opening, 0});
-        }
         while (!levels.isEmpty() && !config.cancelled.getAsBoolean()) {
             int[] level = levels.poll();
             if (level[0] > config.maxTicks || level[0] >= limit || list.pieces > config.mostPieces) {
@@ -203,10 +201,29 @@ public final class PlanWhole {
             if (waits && level[0] == least && level[2] + level[3] < config.maxTicks) {
                 levels.add(new int[]{least, level[1], level[2], level[3] + 1});
             }
+            return true;
         }
         list.earliest = 0;
         list.latest = ANY_TICK;
-        return result;
+        return false;
+    }
+
+    private boolean opens() {
+        levels = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(l -> l[0] + (l[2] == ANY_TICK ? LATER_TOUCH * (l[1] - 1) : l[3])).thenComparingInt(l -> l[3]).thenComparingInt(l -> l[1]));
+        String why = prepare();
+        if (why != null) {
+            result.note = why;
+            result.notes.add(why);
+            return false;
+        }
+        int least = Math.max(config.leastTicks, first);
+        list.mostTouches = config.mostTouches;
+        list.mostTicks = config.maxTicks;
+        int opening = map.kicks() ? list.firstTouch(least) : ANY_TICK;
+        for (int touches = config.leastTouches; touches <= config.mostTouches; touches++) {
+            levels.add(new int[]{least, touches, opening, 0});
+        }
+        return true;
     }
 
     public void shorterThan(int ticks) {
