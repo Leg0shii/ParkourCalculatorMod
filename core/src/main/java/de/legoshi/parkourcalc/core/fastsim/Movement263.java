@@ -15,6 +15,18 @@ public final class Movement263 extends Movement189 {
     private static final int LEFT_X = 11;
     private static final int LEFT_Z = 14;
     private static final int LEFT_Y = 17;
+    private static final int EYES_WET = 1 << 20;
+
+    public static final int PLAIN_WATER = 1 << 15;
+    public static final int STURDY_NORTH = 1 << 16;
+    public static final int STURDY_EAST = 1 << 17;
+    public static final int STURDY_SOUTH = 1 << 18;
+    public static final int STURDY_WEST = 1 << 19;
+    public static final int HONEY = 1 << 20;
+    private static final int GRAIN = 21;
+    private static final int STURDY = STURDY_NORTH | STURDY_EAST | STURDY_SOUTH | STURDY_WEST;
+    private static final int[] SIDE_X = {0, 1, 0, -1};
+    private static final int[] SIDE_Z = {-1, 0, 1, 0};
 
     private static final int FLUID = BlockKind.WATER | BlockKind.LAVA;
     private static final float HALF_WIDTH = 0.3F;
@@ -30,7 +42,21 @@ public final class Movement263 extends Movement189 {
     private static final double INSIDE_EPS = 1.0E-5F;
     private static final float GROUND_FACTOR = 0.21600002F;
     private static final float DEGREES = 0.017453292F;
-    private static final double SOUL_SAND_FACTOR = 0.4F;
+    private static final double SLOW_BLOCK_FACTOR = 0.4F;
+    private static final float HONEY_JUMP = 0.5F;
+    private static final double HONEY_TOP = 0.9375D;
+    private static final double HONEY_REACH = 0.4375D + (double) HALF_WIDTH;
+    private static final double SLIDE = 0.05D;
+    private static final double SLIDE_FROM = 0.08D;
+    private static final double SLIDE_BRAKES = 0.13D;
+    private static final double BED_BOUNCE = 0.75F;
+    private static final double FALL_DRAG = 0.98F;
+    private static final double LIQUID_LIFT = 0.04F;
+    private static final double SHALLOW = 0.4D;
+    private static final double WATER_FLOW = 0.014D;
+    private static final double LEAST_FLOW = 0.0045000000000000005D;
+    private static final double WATER_HOP = 0.3F;
+    private static final double WATER_HOP_ROOM = 0.6F;
     private static final double WEB_FALL = 0.05F;
     private static final double SOFT_ANGLE = 0.13962634F;
     private static final float[][] INPUT = inputs();
@@ -41,6 +67,7 @@ public final class Movement263 extends Movement189 {
     private int crossedNear;
     private double[] list = new double[6 * 64];
     private int listSize;
+    private int[] grains = new int[64];
     private float[] heights = new float[32];
     private double outX, outY, outZ;
     private int groundX, groundY, groundZ;
@@ -49,6 +76,10 @@ public final class Movement263 extends Movement189 {
     private double seenX, seenY, seenZ;
     private boolean seenStand;
     private boolean seenGround;
+    private double depth;
+    private boolean eyesWet;
+    private boolean slides;
+    private double flowX, flowY, flowZ;
 
     public Movement263(FastWorld world) {
         super(world);
@@ -65,17 +96,76 @@ public final class Movement263 extends Movement189 {
         if (name.equals("cobweb")) flags |= BlockKind.WEB;
         if (name.equals("soul_sand")) flags |= BlockKind.SOUL_SAND;
         if (name.equals("slime_block")) flags |= BlockKind.SLIME;
-        if (name.endsWith("_bed")) flags |= BlockKind.BED;
+        if (name.endsWith("_bed") && !name.equals("straw_bed") || name.equals("shelf_mushroom")) flags |= BlockKind.BED;
         if (name.equals("water") || waterlogged) flags |= BlockKind.WATER;
         if (name.equals("lava")) flags |= BlockKind.LAVA;
         if (name.endsWith("_fence") || name.endsWith("_fence_gate") || name.endsWith("_wall")) flags |= BlockKind.FENCE_LIKE;
         if (name.endsWith("trapdoor") && (meta & 4) != 0) flags |= BlockKind.HATCH;
-        if (name.equals("honey_block") || name.equals("powder_snow") || name.equals("sweet_berry_bush")
+        if (name.equals("water")) flags |= PLAIN_WATER;
+        if (name.equals("honey_block")) flags |= HONEY | BlockKind.WEB;
+        if (name.equals("powder_snow") || name.equals("sweet_berry_bush")
                 || name.equals("scaffolding") || name.equals("bubble_column")) {
             flags |= OTHER_RULES | BlockKind.WEB;
         }
-        if (boxes.length > 0) flags |= BlockKind.SOLID | BlockKind.BLOCKS_MOVEMENT;
+        if (boxes.length > 0) flags |= BlockKind.SOLID;
+        if (holdsWater(name, boxes.length > 0)) flags |= BlockKind.BLOCKS_MOVEMENT;
+        if (name.equals("soul_sand") || name.equals("mud") || name.equals("snow") && boxes.length > 0 && boxes[4] == 0.875D) {
+            flags |= STURDY;
+        } else if (!name.endsWith("leaves") && !name.equals("ice") && !name.equals("frosted_ice")
+                && !name.equals("chorus_flower")) {
+            flags |= sturdy(boxes);
+        }
+        flags |= (mixed(name) > 0 ? mixed(name) : grain(boxes)) << GRAIN;
         return new BlockKind(id, meta, flags, slipperiness, boxes);
+    }
+
+    private static boolean holdsWater(String name, boolean boxed) {
+        if (!boxed) {
+            return name.endsWith("_sign") || name.endsWith("_banner") || name.endsWith("pressure_plate")
+                    || name.endsWith("_fence_gate") || name.endsWith("_wall") || name.equals("sculk_vein")
+                    || name.startsWith("dead_") && name.contains("coral");
+        }
+        return !(name.equals("ladder") || name.endsWith("carpet") || name.endsWith("candle") || name.endsWith("_skull")
+                || name.endsWith("_head") && !name.equals("piston_head") || name.startsWith("potted_")
+                || name.equals("flower_pot") || name.equals("snow") || name.equals("repeater") || name.equals("comparator")
+                || name.equals("lily_pad") || name.equals("end_rod") || name.equals("cocoa") || name.startsWith("chorus_")
+                || name.equals("azalea") || name.equals("flowering_azalea") || name.equals("big_dripleaf")
+                || name.equals("heavy_core") || name.equals("sea_pickle") || name.equals("scaffolding")
+                || name.equals("pitcher_crop") || name.equals("shelf_mushroom") || name.endsWith("copper_golem_statue"));
+    }
+
+    private static int mixed(String name) {
+        if (name.endsWith("anvil") || name.endsWith("cauldron") || name.equals("hopper") || name.equals("grindstone")
+                || name.equals("straw_bed")) return 4;
+        return name.endsWith("lantern") && !name.equals("sea_lantern") && !name.equals("jack_o_lantern")
+                || name.equals("bell") ? 8 : 0;
+    }
+
+    private static int grain(double[] boxes) {
+        int bits = 0;
+        for (int i = 0; i < boxes.length; i++) {
+            double eighths = boxes[i] * 8.0D;
+            if (boxes[i] < 0.0D || boxes[i] > 1.0D || eighths != Math.rint(eighths)) return 0;
+            if (i % 3 == 1) bits |= (int) eighths;
+        }
+        if (boxes.length == 0) return 0;
+        return (bits & 1) != 0 ? 8 : (bits & 2) != 0 ? 4 : (bits & 4) != 0 ? 2 : 0;
+    }
+
+    private static int sturdy(double[] boxes) {
+        double north = 0.0D, east = 0.0D, south = 0.0D, west = 0.0D;
+        for (int o = 0; o < boxes.length; o += 6) {
+            double high = Math.min(1.0D, boxes[o + 4]) - Math.max(0.0D, boxes[o + 1]);
+            double alongX = (boxes[o + 3] - boxes[o]) * high;
+            double alongZ = (boxes[o + 5] - boxes[o + 2]) * high;
+            if (boxes[o + 2] <= 0.0D) north += alongX;
+            if (boxes[o + 3] >= 1.0D) east += alongZ;
+            if (boxes[o + 5] >= 1.0D) south += alongX;
+            if (boxes[o] <= 0.0D) west += alongZ;
+        }
+        double full = 1.0D - EPS;
+        return (north >= full ? STURDY_NORTH : 0) | (east >= full ? STURDY_EAST : 0)
+                | (south >= full ? STURDY_SOUTH : 0) | (west >= full ? STURDY_WEST : 0);
     }
 
     public static boolean refused(FastPlayer p) {
@@ -184,7 +274,14 @@ public final class Movement263 extends Movement189 {
     public void tick(FastPlayer p, int keys) {
         if (SimTrace.ON) SimTrace.tick();
         int near = near(p);
-        if (refused(p) || (near & FLUID) != 0 && touchesFluid(p) || (near & BlockKind.WEB) != 0 && touchesOtherRules(p)) {
+        if (refused(p) || (near & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)
+                || (near & BlockKind.WEB) != 0 && touchesOtherRules(p)) {
+            refuse(p);
+            return;
+        }
+        boolean under = (p.medium & EYES_WET) != 0;
+        soak(p, near);
+        if (p.sprinting && under && world().at(floor(p.posX), floor(p.posY), floor(p.posZ)).has(BlockKind.WATER)) {
             refuse(p);
             return;
         }
@@ -197,7 +294,7 @@ public final class Movement263 extends Movement189 {
         boolean crouching = (wasSneaking || !stands) && (stands || fits(p, MovementRules.CROUCH_HEIGHT));
         int forward = axis((keys & W) != 0, (keys & S) != 0);
         int strafe = axis((keys & A) != 0, (keys & D) != 0);
-        sprintMachine(p, keys, forward, wasSneaking, wasForward, crouching);
+        sprintMachine(p, keys, forward, wasSneaking, wasForward, crouching, under);
         p.prevSneak = (keys & SNEAK) != 0;
         p.sneaking = p.prevSneak;
         p.prevMoveForward = forward;
@@ -205,6 +302,7 @@ public final class Movement263 extends Movement189 {
         p.moveStrafe = input[0];
         p.moveForward = input[1];
 
+        if (p.inWater && p.sneaking) p.motionY += -LIQUID_LIFT;
         if (p.jumpTicks > 0) p.jumpTicks--;
         if (p.motionX * p.motionX + p.motionZ * p.motionZ < SPEED_CUT_SQ) {
             p.motionX = 0.0D;
@@ -213,17 +311,31 @@ public final class Movement263 extends Movement189 {
         if (Math.abs(p.motionY) < MovementRules.SPEED_CUT_1_12) p.motionY = 0.0D;
         boolean jumping = (keys & JUMP) != 0;
         if (jumping) {
-            if (p.onGround && p.jumpTicks == 0) {
+            if (p.inWater && (!p.onGround || depth > SHALLOW)) {
+                p.motionY += LIQUID_LIFT;
+            } else if (p.onGround && p.jumpTicks == 0) {
                 jump(p);
                 p.jumpTicks = 10;
             }
         } else {
             p.jumpTicks = 0;
         }
-        travel(p, jumping, near);
+        slides = false;
+        if (p.inWater) {
+            swim(p);
+        } else {
+            travel(p, jumping, near);
+        }
+        if (p.onGround && !p.sneaking && Math.abs(p.motionY) < 0.1D && below(p).has(BlockKind.SLIME)) {
+            double slow = 0.4D + Math.abs(p.motionY) * 0.2D;
+            p.motionX *= slow;
+            p.motionZ *= slow;
+        }
+        if (slides && !p.onGround) slide(p);
+        if (eyesWet) p.medium |= EYES_WET;
         pose(p, stands && !p.lowBox);
         p.jumpMovementFactor = p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
-        if ((near(p) & FLUID) != 0 && touchesFluid(p)) {
+        if ((near(p) & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)) {
             p.medium |= MEDIUM_REFUSED;
         }
     }
@@ -296,10 +408,11 @@ public final class Movement263 extends Movement189 {
     }
 
     private static void sprintMachine(FastPlayer p, int keys, int forward, boolean wasSneaking, boolean wasForward,
-                                      boolean crouching) {
+                                      boolean crouching, boolean under) {
+        boolean shallow = p.inWater && !under;
         int window = p.sprintToggleTimer > 0 ? p.sprintToggleTimer - 1 : 0;
         if (wasSneaking || (keys & S) != 0) window = 0;
-        if (!p.sprinting && forward > 0 && !crouching) {
+        if (!p.sprinting && forward > 0 && !shallow && (!crouching || under)) {
             if (!wasForward) {
                 if (window > 0) {
                     p.sprinting = true;
@@ -309,7 +422,7 @@ public final class Movement263 extends Movement189 {
             }
             if ((keys & SPRINT) != 0) p.sprinting = true;
         }
-        if (p.sprinting && (forward <= 0 || p.collidedHorizontally && !softWall(p))) {
+        if (p.sprinting && (forward <= 0 || shallow || p.collidedHorizontally && !softWall(p))) {
             p.sprinting = false;
         }
         p.sprintToggleTimer = window;
@@ -318,6 +431,7 @@ public final class Movement263 extends Movement189 {
 
     private void jump(FastPlayer p) {
         float power = 0.42F * spring;
+        if (sticky(p)) power *= HONEY_JUMP;
         if (p.jumpBoost > 0) power += 0.1F * (float) p.jumpBoost;
         p.motionY = Math.max((double) power, p.motionY);
         if (p.sprinting) {
@@ -325,6 +439,194 @@ public final class Movement263 extends Movement189 {
             p.motionX += (double) -McSineTable.sinStep262(rad) * 0.2D;
             p.motionZ += (double) McSineTable.cosStep262(rad) * 0.2D;
         }
+    }
+
+    private boolean sticky(FastPlayer p) {
+        FastWorld w = world();
+        if (w.at(floor(p.posX), floor(p.posY), floor(p.posZ)).has(HONEY)) return true;
+        if (p.onGround) {
+            findGround(p);
+            return w.at(groundX, floor(p.posY - BELOW_PUSH), groundZ).has(HONEY);
+        }
+        return w.at(floor(p.posX), floor(p.posY - BELOW_PUSH), floor(p.posZ)).has(HONEY);
+    }
+
+    private static void slide(FastPlayer p) {
+        double fall = p.motionY / FALL_DRAG + SLIDE_FROM;
+        if (fall >= -SLIDE_FROM) return;
+        if (fall < -SLIDE_BRAKES) {
+            double slow = -SLIDE / fall;
+            p.motionX *= slow;
+            p.motionZ *= slow;
+        }
+        p.motionY = (-SLIDE - SLIDE_FROM) * FALL_DRAG;
+        p.fallDistance = 0.0F;
+    }
+
+    private void soak(FastPlayer p, int near) {
+        p.inWater = false;
+        depth = 0.0D;
+        eyesWet = false;
+        if ((near & BlockKind.WATER) == 0) return;
+        FastWorld w = world();
+        double minY = p.minY + 0.001D;
+        double eyes = p.posY + (double) (p.lowBox ? 1.27F : 1.62F);
+        int x0 = floor(p.minX + 0.001D), y0 = floor(minY), z0 = floor(p.minZ + 0.001D);
+        int x1 = ceil(p.maxX - 0.001D), y1 = ceil(p.maxY - 0.001D), z1 = ceil(p.maxZ - 0.001D);
+        int feetX = floor(p.posX), feetZ = floor(p.posZ);
+        double fx = 0.0D, fy = 0.0D, fz = 0.0D;
+        int count = 0;
+        for (int x = x0; x < x1; x++) {
+            for (int y = y0; y < y1; y++) {
+                for (int z = z0; z < z1; z++) {
+                    BlockKind kind = w.at(x, y, z);
+                    if (!kind.has(BlockKind.WATER)) continue;
+                    double top = (double) y + fluidHeight(kind, w.at(x, y + 1, z));
+                    if (top < minY) continue;
+                    if (x == feetX && z == feetZ && eyes >= (double) y && eyes <= top) eyesWet = true;
+                    depth = Math.max(top - p.minY, depth);
+                    flow(w, kind, x, y, z);
+                    if (depth < SHALLOW) {
+                        flowX *= depth;
+                        flowY *= depth;
+                        flowZ *= depth;
+                    }
+                    fx += flowX;
+                    fy += flowY;
+                    fz += flowZ;
+                    count++;
+                }
+            }
+        }
+        if (depth <= 0.0D) return;
+        p.inWater = true;
+        p.fallDistance = 0.0F;
+        if (fx * fx + fy * fy + fz * fz < SAME) return;
+        double share = 1.0D / (double) count;
+        fx = fx * share * WATER_FLOW;
+        fy = fy * share * WATER_FLOW;
+        fz = fz * share * WATER_FLOW;
+        double length = Math.sqrt(fx * fx + fy * fy + fz * fz);
+        if (Math.abs(p.motionX) < 0.003D && Math.abs(p.motionZ) < 0.003D && length < LEAST_FLOW) {
+            if (length < SAME) {
+                fx = fy = fz = 0.0D;
+            } else {
+                fx = fx / length * LEAST_FLOW;
+                fy = fy / length * LEAST_FLOW;
+                fz = fz / length * LEAST_FLOW;
+            }
+        }
+        p.motionX += fx;
+        p.motionY += fy;
+        p.motionZ += fz;
+    }
+
+    private void flow(FastWorld w, BlockKind kind, int x, int y, int z) {
+        double sumX = 0.0D, sumZ = 0.0D;
+        float own = ownHeight(kind);
+        for (int i = 0; i < 4; i++) {
+            BlockKind beside = w.at(x + SIDE_X[i], y, z + SIDE_Z[i]);
+            if (beside.has(BlockKind.LAVA)) continue;
+            float drop = 0.0F;
+            if (beside.has(BlockKind.WATER)) {
+                drop = own - ownHeight(beside);
+            } else if (!beside.has(BlockKind.BLOCKS_MOVEMENT)) {
+                BlockKind lower = w.at(x + SIDE_X[i], y - 1, z + SIDE_Z[i]);
+                if (lower.has(BlockKind.WATER)) drop = own - (ownHeight(lower) - 0.8888889F);
+            }
+            if (drop != 0.0F) {
+                sumX += (double) ((float) SIDE_X[i] * drop);
+                sumZ += (double) ((float) SIDE_Z[i] * drop);
+            }
+        }
+        flowX = sumX;
+        flowY = 0.0D;
+        flowZ = sumZ;
+        if (kind.has(PLAIN_WATER) && kind.meta >= 8) {
+            for (int i = 0; i < 4; i++) {
+                if (wall(w.at(x + SIDE_X[i], y, z + SIDE_Z[i]), i) || wall(w.at(x + SIDE_X[i], y + 1, z + SIDE_Z[i]), i)) {
+                    unitFlow();
+                    flowY -= 6.0D;
+                    break;
+                }
+            }
+        }
+        unitFlow();
+    }
+
+    private static boolean wall(BlockKind kind, int side) {
+        return (kind.flags & STURDY_NORTH << side) != 0 && !kind.has(BlockKind.WATER);
+    }
+
+    private void unitFlow() {
+        double length = Math.sqrt(flowX * flowX + flowY * flowY + flowZ * flowZ);
+        if (length < SAME) {
+            flowX = 0.0D;
+            flowY = 0.0D;
+            flowZ = 0.0D;
+        } else {
+            flowX /= length;
+            flowY /= length;
+            flowZ /= length;
+        }
+    }
+
+    private void push(FastPlayer p, float speed) {
+        double sx = p.moveStrafe;
+        double sz = p.moveForward;
+        double length = sx * sx + sz * sz;
+        if (length < EPS) return;
+        if (length > 1.0D) {
+            length = Math.sqrt(length);
+            sx /= length;
+            sz /= length;
+        }
+        sx *= (double) speed;
+        sz *= (double) speed;
+        float rad = p.yaw * DEGREES;
+        double sin = McSineTable.sinStep262(rad);
+        double cos = McSineTable.cosStep262(rad);
+        p.motionX += sx * cos - sz * sin;
+        p.motionZ += sz * cos + sx * sin;
+    }
+
+    private void swim(FastPlayer p) {
+        boolean falling = p.motionY <= 0.0D;
+        double oldY = p.posY;
+        p.medium = MEDIUM_WATER | (p.inWeb ? MEDIUM_WEB : 0);
+        push(p, 0.02F);
+        move(p, p.motionX, p.motionY, p.motionZ);
+        if (p.collidedHorizontally && climbs(p)) p.motionY = MovementRules.LADDER_CLIMB;
+        double drag = p.sprinting ? 0.9F : 0.8F;
+        p.motionX *= drag;
+        p.motionY *= (double) 0.8F;
+        p.motionZ *= drag;
+        if (!p.sprinting) {
+            double sink = MovementRules.GRAVITY / 16.0D;
+            if (falling && Math.abs(p.motionY - 0.005D) >= 0.003D && Math.abs(p.motionY - sink) < 0.003D) {
+                p.motionY = -0.003D;
+            } else {
+                p.motionY -= sink;
+            }
+        }
+        if (p.collidedHorizontally && free(p, p.motionX, p.motionY + WATER_HOP_ROOM - p.posY + oldY, p.motionZ)) {
+            p.motionY = WATER_HOP;
+        }
+    }
+
+    private boolean free(FastPlayer p, double dx, double dy, double dz) {
+        double minX = p.minX + dx, minY = p.minY + dy, minZ = p.minZ + dz;
+        double maxX = p.maxX + dx, maxY = p.maxY + dy, maxZ = p.maxZ + dz;
+        if (!clear(minX, minY, minZ, maxX, maxY, maxZ)) return false;
+        FastWorld w = world();
+        for (int x = floor(minX); x <= floor(maxX); x++) {
+            for (int y = floor(minY); y <= floor(maxY); y++) {
+                for (int z = floor(minZ); z <= floor(maxZ); z++) {
+                    if (w.at(x, y, z).has(FLUID)) return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void travel(FastPlayer p, boolean jumping, int near) {
@@ -343,23 +645,7 @@ public final class Movement263 extends Movement189 {
             speed = p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
         }
         if (push != 1.0F) speed *= push;
-        double sx = p.moveStrafe;
-        double sz = p.moveForward;
-        double length = sx * sx + sz * sz;
-        if (length >= EPS) {
-            if (length > 1.0D) {
-                length = Math.sqrt(length);
-                sx /= length;
-                sz /= length;
-            }
-            sx *= (double) speed;
-            sz *= (double) speed;
-            float rad = p.yaw * DEGREES;
-            double sin = McSineTable.sinStep262(rad);
-            double cos = McSineTable.cosStep262(rad);
-            p.motionX += sx * cos - sz * sin;
-            p.motionZ += sz * cos + sx * sin;
-        }
+        push(p, speed);
         if ((near & climbNear()) != 0 && climbs(p)) {
             medium |= MEDIUM_LADDER;
             p.fallDistance = 0.0F;
@@ -423,16 +709,20 @@ public final class Movement263 extends Movement189 {
         if (p.collidedHorizontally && soft(p, dx, dz)) p.medium |= MEDIUM_SOFT_WALL;
         seenGround = false;
         if (p.onGround) support(p, dx, dz);
-        if (dy < 0.0D) p.fallDistance = (float) ((double) p.fallDistance - dy);
+        if (!p.inWater && (crossedNear & BlockKind.WATER) != 0) soak(p, crossedNear);
+        if ((crossedNear & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)) p.medium |= MEDIUM_REFUSED;
+        if (dy < 0.0D && !p.inWater) p.fallDistance = (float) ((double) p.fallDistance - dy);
         if (p.onGround) p.fallDistance = 0.0F;
         if (wallX) p.motionX = -p.motionX * 0.0D;
         if (wallZ) p.motionZ = -p.motionZ * 0.0D;
         if (p.collidedVertically) {
-            if (p.motionY < 0.0D && !p.sneaking && bounces(below(p))) p.medium |= MEDIUM_REFUSED;
-            p.motionY = 0.0D;
-        }
-        if ((wallX || wallZ || p.collidedVertically && !p.onGround) && touchesBouncy(p)) {
-            p.medium |= MEDIUM_REFUSED;
+            double bounce = p.onGround && !p.sneaking && -p.motionY > MovementRules.GRAVITY ? bounce(below(p)) : 0.0D;
+            if (bounce > 0.0D) {
+                double share = dy / p.motionY;
+                p.motionY = (share * MovementRules.GRAVITY - p.motionY) * (1.0D + share * (FALL_DRAG - 1.0D)) * bounce;
+            } else {
+                p.motionY = 0.0D;
+            }
         }
         slowDown(p);
         inside(p, minX, minY, minZ, maxX, maxY, maxZ, dx, dy, dz, Math.abs(x) < Math.abs(z));
@@ -445,7 +735,7 @@ public final class Movement263 extends Movement189 {
     private void slowDown(FastPlayer p) {
         BlockKind in = world().at(floor(p.posX), floor(p.posY), floor(p.posZ));
         BlockKind slow = in;
-        if (!in.has(BlockKind.SOUL_SAND)) {
+        if (!in.has(BlockKind.SOUL_SAND | HONEY | PLAIN_WATER)) {
             if (p.onGround) {
                 slow = world().at(groundX, floor(p.posY - BELOW_PUSH), groundZ);
             } else {
@@ -453,10 +743,10 @@ public final class Movement263 extends Movement189 {
             }
         }
         if (slow.has(OTHER_RULES)) p.medium |= MEDIUM_REFUSED;
-        if (slow.has(BlockKind.SOUL_SAND)) {
+        if (slow.has(BlockKind.SOUL_SAND | HONEY)) {
             p.medium |= MEDIUM_SOUL_SAND;
-            p.motionX *= SOUL_SAND_FACTOR;
-            p.motionZ *= SOUL_SAND_FACTOR;
+            p.motionX *= SLOW_BLOCK_FACTOR;
+            p.motionZ *= SLOW_BLOCK_FACTOR;
         }
     }
 
@@ -472,20 +762,8 @@ public final class Movement263 extends Movement189 {
         return Math.acos((gx * dx + gz * dz) / Math.sqrt(a * b)) < SOFT_ANGLE;
     }
 
-    private static boolean bounces(BlockKind kind) {
-        return kind.has(BlockKind.SLIME | BlockKind.BED);
-    }
-
-    private boolean touchesBouncy(FastPlayer p) {
-        FastWorld w = world();
-        for (int x = floor(p.minX - SAME); x <= floor(p.maxX + SAME); x++) {
-            for (int y = floor(p.minY + SAME); y <= floor(p.maxY + SAME); y++) {
-                for (int z = floor(p.minZ - SAME); z <= floor(p.maxZ + SAME); z++) {
-                    if (bounces(w.at(x, y, z))) return true;
-                }
-            }
-        }
-        return false;
+    private static double bounce(BlockKind kind) {
+        return kind.has(BlockKind.SLIME) ? 1.0D : kind.has(BlockKind.BED) ? BED_BOUNCE : 0.0D;
     }
 
     private BlockKind below(FastPlayer p) {
@@ -584,7 +862,7 @@ public final class Movement263 extends Movement189 {
                 p.maxX - EPS + x, p.minY, p.maxZ - EPS + z);
     }
 
-    private boolean touchesFluid(FastPlayer p) {
+    private boolean touchesFluid(FastPlayer p, int fluid) {
         FastWorld w = world();
         double minX = p.minX + 0.001D, minY = p.minY + 0.001D, minZ = p.minZ + 0.001D;
         double maxX = p.maxX - 0.001D, maxY = p.maxY - 0.001D, maxZ = p.maxZ - 0.001D;
@@ -594,7 +872,7 @@ public final class Movement263 extends Movement189 {
             for (int y = y0; y < y1; y++) {
                 for (int z = z0; z < z1; z++) {
                     BlockKind kind = w.at(x, y, z);
-                    if (kind.has(FLUID) && (double) y + fluidHeight(kind, w.at(x, y + 1, z)) >= p.minY) return true;
+                    if (kind.has(fluid) && (double) y + fluidHeight(kind, w.at(x, y + 1, z)) >= p.minY) return true;
                 }
             }
         }
@@ -604,6 +882,10 @@ public final class Movement263 extends Movement189 {
     private static double fluidHeight(BlockKind kind, BlockKind above) {
         int liquid = kind.flags & FLUID;
         if (above.has(liquid)) return 1.0D;
+        return ownHeight(kind);
+    }
+
+    private static float ownHeight(BlockKind kind) {
         int amount = kind.boxCount > 0 || kind.meta == 0 || kind.meta >= 8 ? 8 : 8 - kind.meta;
         return (float) amount / 9.0F;
     }
@@ -650,6 +932,10 @@ public final class Movement263 extends Movement189 {
                     BlockKind kind = w.at(x, y, z);
                     if (kind.has(OTHER_RULES)) {
                         p.medium |= MEDIUM_REFUSED;
+                    } else if (kind.has(HONEY)) {
+                        slides |= p.posY <= (double) y + HONEY_TOP - EPS
+                                && (Math.abs((double) x + 0.5D - p.posX) + EPS > HONEY_REACH
+                                || Math.abs((double) z + 0.5D - p.posZ) + EPS > HONEY_REACH);
                     } else if (kind.has(BlockKind.WEB)) {
                         p.inWeb = true;
                         p.fallDistance = 0.0F;
@@ -696,10 +982,13 @@ public final class Movement263 extends Movement189 {
 
     private int stepHeights(double minY, float taken) {
         int n = 0;
-        if (heights.length < listSize * 2) heights = new float[listSize * 4];
+        if (heights.length < listSize * 11) heights = new float[listSize * 22];
         for (int q = 0; q < listSize; q++) {
-            for (int e = 1; e <= 4; e += 3) {
-                float f = (float) (list[q * 6 + e] - minY);
+            int grain = grains[q];
+            double bottom = grain > 0 ? Math.floor(list[q * 6 + 1]) : 0.0D;
+            for (int e = -2; e <= (grain > 0 ? grain : -1); e++) {
+                double top = e < 0 ? list[q * 6 + (e == -2 ? 1 : 4)] : bottom + (double) e / (double) grain;
+                float f = (float) (top - minY);
                 if (f < 0.0F || f == taken || f > STEP) continue;
                 boolean known = false;
                 for (int i = 0; i < n; i++) {
@@ -734,7 +1023,7 @@ public final class Movement263 extends Movement189 {
     private double offset(int axis, double min, double max, int a, double minA, double maxA, int b, double minB, double maxB, double d) {
         double[] l = list;
         for (int o = 0; o < listSize * 6; o += 6) {
-            if (Math.abs(d) < EPS) return 0.0D;
+            if (Math.abs(d) < EPS && grains[o / 6] >= 0) return 0.0D;
             if (!(minA + EPS < l[o + a + 3] && maxA - EPS >= l[o + a] && minB + EPS < l[o + b + 3] && maxB - EPS >= l[o + b])) continue;
             if (d > 0.0D) {
                 if (l[o + axis] > max - EPS) d = Math.min(d, l[o + axis] - max);
@@ -793,7 +1082,10 @@ public final class Movement263 extends Movement189 {
 
     private void add(BlockKind kind, int x, int y, int z) {
         double[] b = kind.boxes;
-        if ((listSize + kind.boxCount) * 6 > list.length) list = Arrays.copyOf(list, (listSize + kind.boxCount) * 12);
+        if ((listSize + kind.boxCount) * 6 > list.length) {
+            list = Arrays.copyOf(list, (listSize + kind.boxCount) * 12);
+            grains = Arrays.copyOf(grains, (listSize + kind.boxCount) * 2);
+        }
         for (int q = 0; q < kind.boxCount * 6; q += 6) {
             int o = listSize * 6;
             list[o] = (double) x + b[q];
@@ -802,6 +1094,7 @@ public final class Movement263 extends Movement189 {
             list[o + 3] = (double) x + b[q + 3];
             list[o + 4] = (double) y + b[q + 4];
             list[o + 5] = (double) z + b[q + 5];
+            grains[listSize] = q > 0 ? -1 : kind.flags >> GRAIN & 15;
             listSize++;
         }
     }
