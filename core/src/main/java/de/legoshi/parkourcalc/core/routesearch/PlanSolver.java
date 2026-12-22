@@ -17,9 +17,6 @@ final class PlanSolver {
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
-    private static final double SLIDES_ABOVE = 5.0e-3;
-    private static final double SLIDES_BELOW = 0.4;
-    private static final double SLIDES_GAIN = 0.8;
     static final double SCREEN = 0.15;
     private static final double AGAIN = 0.25;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
@@ -91,7 +88,6 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
-        rollout.slides = c.slides;
         descent.hurried = false;
         Arrays.fill(rollout.eased, (byte) 0);
         descent.repeats = c::repeats;
@@ -110,9 +106,6 @@ final class PlanSolver {
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
             if (c.miss > UNSURE && c.miss < AGAIN) {
                 chaseAgain(c);
-            }
-            if (c.miss > SLIDES_ABOVE && c.miss < SLIDES_BELOW && c.grab != null && !c.ladder.wet() && c.grab.presses != 0) {
-                slide(c);
             }
             return c.miss < SCREEN;
         }
@@ -139,29 +132,6 @@ final class PlanSolver {
         c.miss = c.start == null ? FAILED : descent.relaxedMiss;
         c.start = c.held == null ? c.start : headings;
         return c.miss < SCREEN;
-    }
-
-    private void slide(PlanCandidate c) {
-        int most = c.grab.touch - c.grab.enter - 1;
-        double hanging = c.miss;
-        slide(c, most);
-        for (int slides = 1; slides < most && c.miss < SLIDES_GAIN * hanging && !(c.slides < most && c.miss < SLIDES_ABOVE); slides++) {
-            slide(c, slides);
-        }
-        rollout.slides = c.slides;
-    }
-
-    private void slide(PlanCandidate c, int slides) {
-        rollout.slides = slides;
-        if (slides < 1 || !descent.play(c.plan, WindowSearch.CIRCLE) || rollout.length != c.ticks) {
-            return;
-        }
-        double[] start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
-        if (start != null && (descent.relaxedMiss < c.miss || descent.relaxedMiss < SLIDES_ABOVE && slides < c.slides)) {
-            c.start = start;
-            c.miss = descent.relaxedMiss;
-            c.slides = slides;
-        }
     }
 
     private static boolean saved(double before, double after) {

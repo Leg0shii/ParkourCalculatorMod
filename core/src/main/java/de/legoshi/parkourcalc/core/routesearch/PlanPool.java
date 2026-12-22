@@ -132,6 +132,10 @@ final class PlanPool {
         return b.y > a.y ? b : a;
     }
 
+    static double level(int height) {
+        return height / STEPS;
+    }
+
     static int height(double y) {
         return (int) Math.round(y * STEPS);
     }
