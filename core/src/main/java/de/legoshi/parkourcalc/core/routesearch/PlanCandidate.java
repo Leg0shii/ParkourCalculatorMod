@@ -17,8 +17,10 @@ final class PlanCandidate {
     final PlanLadder ladder;
     final int enters;
     final AtomicInteger touches = new AtomicInteger();
+    final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
+    double[] played;
     PlanDraft draft;
     private static final int PATIENCE = 5;
     private static final int KICK_PATIENCE = 8;
@@ -52,6 +54,7 @@ final class PlanCandidate {
         grab = draft.grab;
         held = map.held == null ? null : draft.climbs[0];
         ladder = grab == null && held == null ? null : map.ladders[(held == null ? grab : held).ladder];
+        beside = held == null || held.beside < 0 ? null : map.ladders[held.beside];
         enters = grab == null ? Integer.MAX_VALUE : grab.enter;
         plan.maxTicks = grab == null ? plan.maxTicks : ticks;
     }
@@ -97,6 +100,11 @@ final class PlanCandidate {
             }
             if (c.climbedTo && map.ladders[map.held.ladder].wet() || c.climbedTo && grabs && map.ladders[draft.grab.ladder].wet()) {
                 c.jumps = jumps(draft, map);
+            }
+            if (c.climbedTo && !map.ladders[map.held.ladder].wet()) {
+                c.grip = map.ladders[map.held.ladder];
+                c.beside = draft.climbs[0].beside < 0 ? null : map.ladders[draft.climbs[0].beside];
+                c.turn = c.beside == null ? Integer.MAX_VALUE : draft.climbs[0].turn;
             }
             if (c.climbedTo && map.ladders[map.held.ladder].wet()) {
                 c.kicked = map.ladders[map.held.ladder];
