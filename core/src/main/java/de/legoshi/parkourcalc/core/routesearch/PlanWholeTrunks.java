@@ -136,7 +136,7 @@ final class PlanWholeTrunks {
             List<Object> key = plain(piece.path);
             key.add(piece.ticks);
             if (piece.held != null) {
-                key.addAll(Arrays.<Object>asList(piece.held.ladder, piece.trail[0][2]));
+                key.addAll(Arrays.<Object>asList(piece.held.ladder, piece.trail[0][2], piece.held.release, piece.held.turn, piece.held.slack));
             }
             known = same.computeIfAbsent(key, k -> same.size());
             kinds.put(piece, known);

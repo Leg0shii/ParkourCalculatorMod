@@ -286,17 +286,15 @@ public final class PlanWhole {
                 if (config.cancelled.getAsBoolean()) {
                     return;
                 }
-                List<PlanCandidate> way = alone(from, piece) ? with(before, piece) : null;
-                if (way == null) {
-                    continue;
-                }
-                if (before.isEmpty() ? !opens(piece, way) : !chains(way)) {
-                    continue;
-                }
-                if (touches == 1) {
-                    end(way, touch.place, ticks - touch.tick, open, tried);
-                } else {
-                    join(way, touch.place, ticks - touch.tick, touches - 1, open, tried);
+                for (List<PlanCandidate> way : ways(before, from, piece)) {
+                    if (before.isEmpty() ? !opens(piece, way) : !chains(way)) {
+                        continue;
+                    }
+                    if (touches == 1) {
+                        end(way, touch.place, ticks - touch.tick, open, tried);
+                    } else {
+                        join(way, touch.place, ticks - touch.tick, touches - 1, open, tried);
+                    }
                 }
             }
         }
@@ -307,9 +305,10 @@ public final class PlanWhole {
         List<PlanWholePiece> ends = list.ends(from, ticks);
         listed += System.nanoTime() - began;
         for (PlanWholePiece piece : ends) {
-            List<PlanCandidate> way = alone(from, piece) ? with(before, piece) : null;
-            if (way != null && !config.cancelled.getAsBoolean()) {
-                weigh(way, open, tried);
+            for (List<PlanCandidate> way : ways(before, from, piece)) {
+                if (!config.cancelled.getAsBoolean()) {
+                    weigh(way, open, tried);
+                }
             }
         }
     }
@@ -326,17 +325,22 @@ public final class PlanWhole {
         return true;
     }
 
-    private List<PlanCandidate> with(List<PlanCandidate> before, PlanWholePiece piece) {
-        PlanCandidate last = piece.candidate(scene);
-        if (last == null) {
-            return null;
+    private List<List<PlanCandidate>> ways(List<PlanCandidate> before, PlanWholePlace from, PlanWholePiece piece) {
+        List<List<PlanCandidate>> out = new ArrayList<List<PlanCandidate>>();
+        if (alone(from, piece)) {
+            for (PlanCandidate last : piece.candidates(scene)) {
+                List<PlanCandidate> way = new ArrayList<PlanCandidate>(before);
+                way.add(last);
+                out.add(way);
+            }
         }
-        List<PlanCandidate> way = new ArrayList<PlanCandidate>(before);
-        way.add(last);
-        return way;
+        return out;
     }
 
     private boolean opens(PlanWholePiece piece, List<PlanCandidate> way) {
+        if (piece.candidates(scene).size() > 1) {
+            return trunks.fits(way.get(0));
+        }
         if (!piece.chains) {
             piece.chains = trunks.fits(way.get(0));
             if (!piece.chains) {

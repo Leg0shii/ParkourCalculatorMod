@@ -28,6 +28,22 @@ final class PlanWholeSides {
             this.side = side;
         }
 
+        long key() {
+            long key = 31L * (31L * tick + side) + (stops ? 7L : 0L) + (feet ? 13L : 0L);
+            key = mixed(mixed(key, rect), aim);
+            key = (key ^ key >>> 30) * 0xBF58476D1CE4E5B9L;
+            key = (key ^ key >>> 27) * 0x94D049BB133111EBL;
+            return key ^ key >>> 31;
+        }
+
+        private static long mixed(long key, double[] values) {
+            long mixed = key * 1000003L + (values == null ? 1L : 2L);
+            for (int k = 0; values != null && k < values.length; k++) {
+                mixed = mixed * 1000003L + Double.doubleToLongBits(values[k]);
+            }
+            return mixed;
+        }
+
         private boolean on(int tick, double[] rects, int at) {
             return this.tick == tick && side != STAND && rect[0] == rects[at] && rect[1] == rects[at + 1] && rect[2] == rects[at + 2] && rect[3] == rects[at + 3];
         }

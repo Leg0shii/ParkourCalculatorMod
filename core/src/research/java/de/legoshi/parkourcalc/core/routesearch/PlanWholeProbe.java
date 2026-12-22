@@ -135,6 +135,7 @@ public final class PlanWholeProbe {
             return false;
         });
         own[0] = solver;
+        solver.stops = Boolean.getBoolean("pkc.whole.walls");
         PlanSolver single = new PlanSolver(scene, origin, target, null, () -> false);
         if (Boolean.getBoolean("pkc.whole.trace")) {
             for (int t = 0; t <= n; t++) {
@@ -148,7 +149,7 @@ public final class PlanWholeProbe {
             known[t] = yaws[t] + Math.toDegrees(Math.atan2(-side, side == 0 && ahead == 0 ? 1 : ahead));
         }
         solver.known = Boolean.getBoolean("pkc.whole.known") ? known : null;
-        combine(pieces, maps, new ArrayList<PlanCandidate>(), scene, single, solver, landed, new int[]{24}, 0);
+        combine(pieces, maps, new ArrayList<PlanCandidate>(), scene, single, solver, landed, new int[]{Integer.getInteger("pkc.whole.tries", 24)}, 0);
     }
 
     private static void shorten(FastWorld world, java.util.function.IntFunction<FastWorld> worlds, FastPlayer origin, RouteGoal goal, PlanMap map, PlanForward forward, List<Integer> order, int n) {
@@ -305,22 +306,21 @@ public final class PlanWholeProbe {
             if (!ok && solver.worst > 1.0e9) {
                 System.out.println("FAILED " + solver.failed);
             }
+            for (PlanCandidate c : chosen) {
+                text.append(c.held == null ? "" : " [release " + c.held.release + " turn " + c.held.turn + " slack " + c.held.slack + "]");
+            }
             System.out.println(String.format(Locale.ROOT, "whole miss %.6g in %d us %d nodes %b, exact %s worst %.3g in %d us |%s |%s", miss, (relaxed - before) / 1000L, solver.nodes, solver.proven, ok ? "LANDED " + landed[0] : "no", solver.worst,
                     (System.nanoTime() - relaxed) / 1000L, text, trace));
             return;
         }
         for (PlanDraft d : pieces.get(at)) {
-            WindowPlan plan = PlanCandidate.plan(d, maps.get(at), scene);
-            if (plan == null) {
-                System.out.println("no plan");
-                continue;
+            for (PlanCandidate c : new PlanWholePiece(d, maps.get(at), 0.0).candidates(scene)) {
+                single.startAt(maps.get(at).origin, offset);
+                single.screen(c);
+                chosen.add(c);
+                combine(pieces, maps, chosen, scene, single, solver, landed, left, offset + d.ticks);
+                chosen.remove(chosen.size() - 1);
             }
-            PlanCandidate c = new PlanCandidate(plan, d, maps.get(at));
-            single.startAt(maps.get(at).origin, offset);
-            single.screen(c);
-            chosen.add(c);
-            combine(pieces, maps, chosen, scene, single, solver, landed, left, offset + d.ticks);
-            chosen.remove(chosen.size() - 1);
         }
     }
 }

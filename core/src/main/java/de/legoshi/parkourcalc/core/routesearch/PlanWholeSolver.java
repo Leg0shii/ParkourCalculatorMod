@@ -5,8 +5,10 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.Random;
 
 final class PlanWholeSolver {
@@ -35,6 +37,7 @@ final class PlanWholeSolver {
     }
 
     private static final double MARGIN = 2.0e-5;
+    static final double PRESSING = MARGIN + 5.0e-9;
     private static final double STILL = 0.005;
     private static final double CLAMPED = 0.15F - 5.0e-10;
     private static final double INSET = 1.0e-4;
@@ -880,6 +883,7 @@ final class PlanWholeSolver {
         final Node before;
         final PlanWholeSides.Choice choice;
         final int depth;
+        final long key;
         double cost;
         double[] thrustX;
         double[] thrustZ;
@@ -890,11 +894,22 @@ final class PlanWholeSolver {
             this.before = before;
             this.choice = choice;
             this.depth = before == null ? 0 : before.depth + 1;
+            this.key = before == null ? 0L : before.key + choice.key();
+        }
+
+        boolean has(PlanWholeSides.Choice wanted) {
+            for (Node node = this; node.before != null; node = node.before) {
+                if (node.choice.key() == wanted.key()) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
     private void branch(Node root, double cost) {
         PriorityQueue<Node> open = new PriorityQueue<Node>(16, (a, b) -> a.cost != b.cost ? Double.compare(a.cost, b.cost) : b.depth - a.depth);
+        Set<Long> seen = new HashSet<Long>();
         look(root, cost, open);
         proven = false;
         while (!open.isEmpty()) {
@@ -907,6 +922,9 @@ final class PlanWholeSolver {
             }
             for (PlanWholeSides.Choice c : node.children) {
                 Node next = new Node(node, c);
+                if (!seen.add(next.key)) {
+                    continue;
+                }
                 choose(next);
                 if (bounded) {
                     if (!forces(next)) {
@@ -1041,7 +1059,7 @@ final class PlanWholeSolver {
             for (int axis = 0; axis < 2; axis++) {
                 if (stale[axis]) {
                     reaches++;
-                    if (reach.shut(axis, ticks) || !reach.run(chain, axis, SLACK)) {
+                    if (reach.shut(axis, ticks, PRESSING) || !reach.run(chain, axis, SLACK)) {
                         shut++;
                         return false;
                     }
@@ -1226,7 +1244,7 @@ final class PlanWholeSolver {
         }
         if (cost >= least) {
             PlanWholeSides.Choice hurried = cost < FAR * FAR ? tooFast() : null;
-            if (hurried != null) {
+            if (hurried != null && !node.has(hurried)) {
                 node.cost = LAST * least;
                 node.thrustX = Arrays.copyOf(chain.thrustX, ticks);
                 node.thrustZ = Arrays.copyOf(chain.thrustZ, ticks);
@@ -1251,7 +1269,9 @@ final class PlanWholeSolver {
         }
         PlanWholeSides.Choice fast = cost > done * done ? tooFast() : null;
         PlanWholeSides.Choice[] weak = weak();
-        if (deepest == null && weak == null) {
+        boolean fits = deepest == null && weak == null;
+        fast = fast == null || !fits && cost < FREE * FREE || node.has(fast) ? null : fast;
+        if (fits) {
             aimed.clear();
             for (int t = 0; t < ticks; t++) {
                 if (chain.aimLeast[t] != 0.0) {
