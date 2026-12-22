@@ -163,6 +163,7 @@ public final class RouteSearchController {
     private int calmFirstCap = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private volatile List<InputRow> hopLater;
     private volatile HopSearch retryHop;
+    private volatile int frontCheapLeft;
     private volatile boolean hopKept;
     private volatile long hopFirstSims;
     private volatile String seedSource = "probe";
@@ -1050,6 +1051,7 @@ public final class RouteSearchController {
         RetryProbe p = probe;
         if (p == null || offeredTicks > 0) return false;
         long at = p.foundAt;
+        if (at != 0L && p.source.startsWith("retry") && frontCheapLeft > 0) return false;
         return at != 0L && System.nanoTime() - at > PROBE_GRACE_NANOS;
     }
 
@@ -1286,6 +1288,10 @@ public final class RouteSearchController {
         tasks.add("hop");
         for (String b : FRONT_BEAMS.split(",")) if (!b.trim().isEmpty()) tasks.add(b.trim());
         final StringBuffer note = new StringBuffer();
+        final List<String> cheap = new ArrayList<String>();
+        for (String task : tasks) if (cheap.size() < 2) cheap.add(task);
+        final java.util.concurrent.atomic.AtomicInteger cheapLeft = new java.util.concurrent.atomic.AtomicInteger(cheap.size());
+        frontCheapLeft = cheap.size();
         final List<java.util.Queue<String>> queues = new ArrayList<java.util.Queue<String>>();
         for (int i = 0; i < lanes; i++) queues.add(tasks);
         if (retryFront && fastModel && retryRow < 0 && !retryRange().isEmpty()) {
@@ -1307,6 +1313,7 @@ public final class RouteSearchController {
                         List<InputRow> rows = "hop".equals(task) ? frontHop(run, f, template, g, note)
                                 : "retry".equals(task) ? frontRetry(run, g, patches, note)
                                 : frontBeam(run, f, task, index, template, g, patches, note);
+                        if (cheap.contains(task) && cheapLeft.decrementAndGet() == 0 && frontRun == run) frontCheapLeft = 0;
                         if (rows == null) continue;
                         synchronized (frontLock) {
                             if (frontRun == run && (frontRows == null || rows.size() < frontRows.size())) {
@@ -1338,6 +1345,7 @@ public final class RouteSearchController {
                         String done = String.format(Locale.ROOT, "%d lanes, %.1fs:%s", lanes, (System.nanoTime() - t0) / 1e9, note);
                         if (frontRun == run) {
                             frontShare = 0;
+                            frontCheapLeft = 0;
                             frontNote = done;
                             frontRun = null;
                         } else if (frontNote.isEmpty()) {
@@ -1561,6 +1569,7 @@ public final class RouteSearchController {
     private void stopFront(boolean keepHop) {
         frontRun = null;
         frontShare = 0;
+        frontCheapLeft = 0;
         HopSearch h = frontHop;
         hopKept = keepHop && h != null;
         if (h != null && !keepHop) h.cancel();
