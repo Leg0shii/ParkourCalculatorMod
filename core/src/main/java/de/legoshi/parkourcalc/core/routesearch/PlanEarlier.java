@@ -46,7 +46,7 @@ final class PlanEarlier {
 
         boolean test(PlanReach.Climb climb) {
             Column column = columns[climb.ladder];
-            if (column == null || column.touches.length == 0 || !column.holds(offset + climb.touch, PlanReach.height(climb.height, map.lowest), SETTLE)) {
+            if (column == null || column.touches.length == 0 || !column.holds(offset + climb.touch, PlanReach.height(climb.height, map), SETTLE)) {
                 return false;
             }
             hid = true;

@@ -117,7 +117,7 @@ final class RouteSections {
                 float[] yaws = onto.route.yaws.clone();
                 System.arraycopy(part.keys, 0, keys, next.from, part.keys.length);
                 System.arraycopy(part.yaws, 0, yaws, next.from, part.yaws.length);
-                if (PlanCalm.rate(origin.yaw, yaws) > onto.route.cost - GAIN + LOSS) {
+                if (PlanCalm.rate(world, worlds, origin, keys, yaws) > onto.route.cost - GAIN + LOSS) {
                     break;
                 }
                 PlanCalm.Result whole = join(onto, keys, yaws);
@@ -182,8 +182,10 @@ final class RouteSections {
             return null;
         }
         float[] all = now.route.yaws.clone();
+        int[] played = now.route.keys.clone();
+        System.arraycopy(out.keys, 0, played, s.from, out.keys.length);
         System.arraycopy(out.yaws, 0, all, s.from, out.yaws.length);
-        return PlanCalm.rate(origin.yaw, all) < now.route.cost - GAIN + LOSS ? out : null;
+        return PlanCalm.rate(world, worlds, origin, played, all) < now.route.cost - GAIN + LOSS ? out : null;
     }
 
     private static final class Section {

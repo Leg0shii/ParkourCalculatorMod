@@ -21,7 +21,8 @@ final class PlanSprings {
 
     static int deepest(FastWorld world, int[] low, int[] high, double back, double from) {
         for (int y = low[1] - MOST; DEEP && y < low[1]; y++) {
-            if (y + 1.0 + rise(from + LEAP - y - 1.0) >= back && springs(world, low, high, y)) {
+            double top = y + 1.0 + rise(from + LEAP - y - 1.0);
+            if (top >= low[1] && holds(world, low, high, y, BlockKind.SLIME) && (top >= back || rung(world, low, high, top))) {
                 return y;
             }
         }
@@ -98,10 +99,19 @@ final class PlanSprings {
         return out;
     }
 
-    private static boolean springs(FastWorld world, int[] low, int[] high, int y) {
+    private static boolean rung(FastWorld world, int[] low, int[] high, double top) {
+        for (int y = low[1]; y <= top; y++) {
+            if (holds(world, low, high, y, BlockKind.LADDER)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean holds(FastWorld world, int[] low, int[] high, int y, int flag) {
         for (int x = low[0]; x <= high[0]; x++) {
             for (int z = low[2]; z <= high[2]; z++) {
-                if (world.at(x, y, z).has(BlockKind.SLIME)) {
+                if (world.at(x, y, z).has(flag)) {
                     return true;
                 }
             }

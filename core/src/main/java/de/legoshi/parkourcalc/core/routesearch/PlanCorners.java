@@ -55,7 +55,7 @@ final class PlanCorners {
 
     static final class Ask {
         final PlanCorners by;
-        final PlanSearch.Root root;
+        final PlanRoot root;
         final PlanCandidate plan;
         final int target;
         private final List<PlanTree.Landing> path;
@@ -64,7 +64,7 @@ final class PlanCorners {
         private double near;
         private boolean slowly;
 
-        private Ask(PlanCorners by, PlanSearch.Root root, PlanCandidate plan, List<PlanTree.Landing> path, int target, long order, boolean again) {
+        private Ask(PlanCorners by, PlanRoot root, PlanCandidate plan, List<PlanTree.Landing> path, int target, long order, boolean again) {
             this.again = again;
             this.by = by;
             this.root = root;
@@ -79,7 +79,7 @@ final class PlanCorners {
         private final PlanWholeSolver solver;
         private final PlanWholeGround ground;
         private final Lander lander;
-        private PlanSearch.Root held;
+        private PlanRoot held;
         private PlanWholeSolver offLadder;
         private long worked;
 
@@ -97,7 +97,7 @@ final class PlanCorners {
             return WORK_PER_ROUND * of.chain.rounds + of.sims();
         }
 
-        private PlanWholeSolver from(PlanSearch.Root root) {
+        private PlanWholeSolver from(PlanRoot root) {
             if (held != root) {
                 worked += offLadder == null ? 0L : work(offLadder);
                 offLadder = new PlanWholeSolver(scene, target, root.start, lander::lands);
@@ -190,7 +190,7 @@ final class PlanCorners {
             ask.by.tellSlowly(open, lands, cost(work() - workBefore, System.nanoTime() - began));
         }
 
-        private boolean answer(PlanCandidate plan, List<Object> path, PlanSearch.Root root) {
+        private boolean answer(PlanCandidate plan, List<Object> path, PlanRoot root) {
             if (coveredByStem(plan.path, path, plan.ticks)) {
                 return true;
             }
@@ -305,13 +305,13 @@ final class PlanCorners {
         return true;
     }
 
-    synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanSearch.Root root) {
+    synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanRoot root) {
         if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
             asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, root.offset + draft.ticks, orders++, false));
         }
     }
 
-    synchronized void ask(WindowPlan plan, PlanDraft draft, PlanSearch.Root root) {
+    synchronized void ask(WindowPlan plan, PlanDraft draft, PlanRoot root) {
         List<Object> path = PlanDeadEnds.whole(draft.path);
         if (known(path, draft.ticks) == null && fresh(path, draft.ticks)) {
             asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, draft.ticks, orders++, false));
@@ -340,7 +340,7 @@ final class PlanCorners {
         return asks.isEmpty() || !later.isEmpty() && spentLater <= LATER * spent ? later.poll() : asks.poll();
     }
 
-    boolean first(Desk desk, WindowPlan plan, PlanDraft draft, PlanSearch.Root root, long others) {
+    boolean first(Desk desk, WindowPlan plan, PlanDraft draft, PlanRoot root, long others) {
         List<Object> path = PlanDeadEnds.whole(draft.path);
         Boolean known = known(path, draft.ticks);
         if (known != null) {
@@ -376,13 +376,13 @@ final class PlanCorners {
         return timed ? nanos : SLOWER * work;
     }
 
-    private synchronized void put(PlanCandidate plan, PlanSearch.Root root, int target, double near) {
+    private synchronized void put(PlanCandidate plan, PlanRoot root, int target, double near) {
         Ask ask = new Ask(this, root, plan, plan.path, target, orders++, true);
         ask.near = near;
         later.add(ask);
     }
 
-    private synchronized void putSlowly(PlanCandidate plan, PlanSearch.Root root) {
+    private synchronized void putSlowly(PlanCandidate plan, PlanRoot root) {
         Ask ask = new Ask(this, root, plan, plan.path, root.offset + plan.ticks, orders++, true);
         ask.slowly = true;
         standing.add(ask);

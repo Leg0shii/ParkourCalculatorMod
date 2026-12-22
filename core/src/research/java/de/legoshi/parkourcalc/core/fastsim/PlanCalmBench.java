@@ -249,15 +249,15 @@ final class PlanCalmBench {
                     }
                 }
                 System.out.printf(Locale.ROOT, "TURNS %s %s:%s%n", path, quick ? "quick" : "full", turnLine(start.yaw, after));
-                System.out.printf(Locale.ROOT, "%s %d ticks: %s %b valid %b in %.1f s | sum %.0f to %.0f, most %.0f to %.0f, watch %.1f to %.1f | rate %.0f | %s%n",
+                System.out.printf(Locale.ROOT, "%s %d ticks: %s %b valid %b in %.1f s | sum %.0f to %.0f, most %.0f to %.0f, watch %.1f to %.1f | rate %.0f | worth %.2f | %s%n",
                         path, keys.length, quick ? "quick" : "full", rows != null, rows != null && rows.size() == keys.length && p.replays(rows), took,
                         sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
-                        TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), wave.calmNote);
+                        TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), rows == null ? -1.0 : wave.turns(rows)[3], wave.calmNote);
                 if (wave.calmerLength != null) {
                     List<InputRow> longer = wave.calmerLength.rows;
                     double[] turns = wave.turns(longer);
                     System.out.printf(Locale.ROOT, "LONGER %s %d ticks to %d: valid %b, largest %.0f, sum %.0f, watch %.1f | %s%n", p.label, keys.length, longer.size(),
-                            p.replays(longer), turns[2], turns[1], turns[0], wave.calmerLength.note);
+                            p.replays(longer), turns[2], turns[1], turns[0], String.format(Locale.ROOT, "score %.2f against %.2f", turns[3], wave.calmerLength.shortestTurns[3]));
                 }
                 if (rows != null && !quick) {
                     int[] held = new int[after.length];
@@ -284,10 +284,10 @@ final class PlanCalmBench {
         long began = System.nanoTime();
         WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
         PlanCalm.Result r = wave.planCalm(keys, yaws, c);
-        System.out.printf(Locale.ROOT, "%s %d ticks: %s valid %b in %.2f s | sum %.0f to %.0f, most %.0f to %.0f, watch %.1f to %.1f | %s%n", path, keys.length, r.found,
+        System.out.printf(Locale.ROOT, "%s %d ticks: %s valid %b in %.2f s | sum %.0f to %.0f, most %.0f to %.0f, watch %.1f to %.1f | score %.2f | %s%n", path, keys.length, r.found,
                 r.found && r.keys.length == keys.length && p.replays(wave.rows(r.keys, r.yaws)),
                 (System.nanoTime() - began) / 1e9, sum(start.yaw, yaws), sum(start.yaw, r.yaws), most(start.yaw, yaws), most(start.yaw, r.yaws),
-                TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, r.yaws), r.note);
+                TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, r.yaws), wave.turns(wave.rows(r.keys, r.yaws))[3], r.note);
         if (r.found) {
             if (Boolean.getBoolean("pkc.calm.dump")) {
                 dump(p, start, world, r.keys, r.yaws);

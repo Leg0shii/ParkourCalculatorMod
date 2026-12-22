@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 
 import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 
 public final class RunReturn {
 
@@ -88,6 +89,7 @@ public final class RunReturn {
     private int broken;
     private int joint;
     private FastPlayer came;
+    private BooleanSupplier stopped;
     private final double[] jointPlace = new double[ROWS];
     private final double[] jointDrift = new double[ROWS];
 
@@ -118,11 +120,11 @@ public final class RunReturn {
     }
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int least, int most) {
-        return back(timeline, from, oldKeys, oldYaws, oldStates, 0, null, least, most);
+        return back(timeline, from, oldKeys, oldYaws, oldStates, 0, null, least, most, () -> false);
     }
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
-                              int least, int most) {
+                              int least, int most, BooleanSupplier stopped) {
         int end = Math.min(Math.min(most, oldKeys.length), Math.min(timeline.length, oldStates.length - 1));
         RunReturn own = OWN.get();
         if (own == null || own.size < end) {
@@ -136,6 +138,7 @@ public final class RunReturn {
         own.old = oldStates;
         own.joint = came == null ? 0 : joint;
         own.came = came;
+        own.stopped = stopped;
         return own.run(Math.max(1, least), end);
     }
 
@@ -155,7 +158,7 @@ public final class RunReturn {
         int skip = 1;
         int resets = 0;
         String last = "";
-        for (int k = 0; k < TRIES; k++) {
+        for (int k = 0; k < TRIES && !stopped.getAsBoolean(); k++) {
             int m = low > end ? -1 : first(low, end);
             if (m < 0) {
                 if (rows == 4 || resets == RESETS) {
@@ -594,7 +597,7 @@ public final class RunReturn {
             Arrays.fill(free[1], 0, m, false);
         }
         begin(m);
-        for (int it = 0; it < OUTER; it++) {
+        for (int it = 0; it < OUTER && !stopped.getAsBoolean(); it++) {
             boolean bent = bend(m);
             if (!bent && it == 0) {
                 pick(m, 0.0);

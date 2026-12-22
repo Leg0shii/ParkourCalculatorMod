@@ -33,6 +33,7 @@ public final class RouteTrend {
     private static final Weights SPARSE_LOOK = new Weights(Norm.LOG, 0.2, 1.0, 1.0, 1.0);
     private static final Weights[][] CHAINS = {
             {ENERGY, EASE_LOOK}, {ENERGY, EASE}, {ENERGY, SPARSE_LOOK, EASE_LOOK}, {EASE_LOOK}};
+    private static final double TURNED_PER_POINT = 900.0;
     private static final double EPS = 0.5;
     private static final double LOOK_SCALE = 100.0;
     private static final double STEEP = 40.0;
@@ -244,6 +245,7 @@ public final class RouteTrend {
         double out = watch.cost;
         for (int t = 0; t < yaw.length; t++) {
             out += Math.max(0.0, Math.abs(turns[t]) - FLICK) / FLICK_PER_POINT;
+            out += Math.abs(turns[t]) / TURNED_PER_POINT;
             out += t == 0 ? 0.0 : Math.abs(turns[t] - turns[t - 1]) / JERK_PER_POINT;
         }
         return out + WatchScore.W_WOBBLE * Math.max(0, EvenTurn.stutters(seen) - watch.wobbles);

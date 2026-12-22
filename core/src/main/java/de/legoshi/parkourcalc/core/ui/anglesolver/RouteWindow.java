@@ -19,6 +19,18 @@ public final class RouteWindow implements RenderInterface {
 
     public enum Phase {IDLE, RUNNING, CALMING, FOUND, FAILED, STOPPED}
 
+    public static final class Path {
+        final int ticks;
+        final double turned;
+        final double largest;
+
+        public Path(int ticks, double turned, double largest) {
+            this.ticks = ticks;
+            this.turned = turned;
+            this.largest = largest;
+        }
+    }
+
     public interface Host {
         int rowCount();
 
@@ -61,6 +73,12 @@ public final class RouteWindow implements RenderInterface {
         String message();
 
         String warning();
+
+        Path[] paths();
+
+        int pathShown();
+
+        void showPath(int path);
     }
 
     public static final String TITLE = "Route";
@@ -89,6 +107,11 @@ public final class RouteWindow implements RenderInterface {
     private static final String BOTH_TIP = " Constraints on the ticks between Start and End are removed once a path is put in."
             + " Ctrl+Z brings your rows back.";
     private static final String STOP_TIP = "Stop the search and keep the shortest path found so far.";
+
+    private static final String PATH = "Path";
+    private static final String TURNS = "Turns";
+    private static final String SHORTEST_TIP = "The shortest path found.";
+    private static final String CALMER_TIP = "One tick longer, but the camera turns less. Click to put it into the TAS, click the shortest one to go back.";
 
     private final Host host;
     private final Settings settings;
@@ -142,6 +165,27 @@ public final class RouteWindow implements RenderInterface {
         if (host.phase() != Phase.IDLE) {
             ThemeManager.paddedSeparator();
             panel(io, scale);
+            Path[] paths = host.phase() == Phase.FOUND ? host.paths() : null;
+            if (paths != null) {
+                ThemeManager.sectionSpacing();
+                paths(paths, Math.max(ImGui.calcTextSize(PATH).x, ImGui.calcTextSize(TURNS).x) + ThemeManager.SM * scale);
+            }
+        }
+    }
+
+    private void paths(Path[] paths, float labelW) {
+        int shown = host.pathShown();
+        SolverWidgets.rowLabel(PATH, labelW);
+        String[] labels = {String.format(Locale.ROOT, "%d ticks", paths[0].ticks), String.format(Locale.ROOT, "%d ticks, calmer", paths[1].ticks)};
+        int clicked = SolverWidgets.segmented("routePath", labels, new String[]{SHORTEST_TIP, CALMER_TIP}, shown, ImGui.getContentRegionAvail().x);
+        if (clicked >= 0 && clicked != shown) host.showPath(clicked);
+        SolverWidgets.rowLabel(TURNS, labelW);
+        float left = ImGui.getCursorPosX();
+        for (int i = 0; i < paths.length; i++) {
+            if (i > 0) ImGui.setCursorPosX(left);
+            ThemeManager.pushTextColor(i == shown ? ThemeManager.textColor() : ThemeManager.textMutedColor());
+            ImGui.text(String.format(Locale.ROOT, "%d ticks: %.0f° in all, max %.0f°", paths[i].ticks, paths[i].turned, paths[i].largest));
+            ThemeManager.popTextColor();
         }
     }
 

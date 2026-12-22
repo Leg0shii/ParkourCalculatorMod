@@ -60,6 +60,7 @@ final class RouteLanding {
                 set[t] = PlanCalmModel.setOf(keys[t]);
             }
         }
+        RouteLook look = RouteLook.WORTH > 0.0 ? RouteLook.along(model.trace) : null;
         PlanKeysNewton newton = new PlanKeysNewton(model, origin.yaw);
         PlanCalmModel.Path path = model.new Path();
         model.freeze(place);
@@ -71,9 +72,9 @@ final class RouteLanding {
             model.run(yaw, set, path);
         }
         if (path.missed > CLOSE && path.missed < HOPELESS && seed > 0L) {
-            mend(model, newton, path, yaw, set, seed);
+            mend(look, model, newton, path, yaw, set, seed);
         }
-        if (path.missed > CLOSE || PlanCalm.rate(origin.yaw, floats(yaw)) > most) {
+        if (path.missed > CLOSE || rate(look, floats(yaw)) > most) {
             return null;
         }
         model.freeze(path.place);
@@ -91,8 +92,8 @@ final class RouteLanding {
             FastPlayer[] played = play(out.keys, out.yaws);
             if (played[n] != null && goal.reached(played[n])) {
                 out.found = true;
-                out.cost = PlanCalm.rate(origin.yaw, out.yaws);
-                return sharpen(newton, yaw, set, out);
+                out.cost = rate(look, out.yaws);
+                return sharpen(look, newton, yaw, set, out);
             }
             model.learn(played, path);
             model.tighten(played, path);
@@ -100,13 +101,13 @@ final class RouteLanding {
         return null;
     }
 
-    private void mend(PlanCalmModel model, PlanKeysNewton newton, PlanCalmModel.Path path, double[] yaw, int[] set, long seed) {
+    private void mend(RouteLook look, PlanCalmModel model, PlanKeysNewton newton, PlanCalmModel.Path path, double[] yaw, int[] set, long seed) {
         int n = yaw.length;
         Random random = new Random(seed);
         double[] now = yaw.clone();
         int[] keys = set.clone();
         double miss = path.missed;
-        double cost = PlanCalm.rate(origin.yaw, floats(yaw));
+        double cost = rate(look, floats(yaw));
         long began = System.nanoTime();
         double done = 0.0;
         while (done < 1.0 && miss > KEPT && !cancelled.getAsBoolean()) {
@@ -126,7 +127,7 @@ final class RouteLanding {
             newton.refine(next, nextKeys, QUICK, 8, PlanCalm.NONE, 1.0, null);
             model.run(next, nextKeys, path);
             double price = PRICE * Math.pow(LAST_PRICE / PRICE, done);
-            double nextCost = PlanCalm.rate(origin.yaw, floats(next));
+            double nextCost = rate(look, floats(next));
             if (price * path.missed + nextCost < price * miss + cost - heat * Math.log(1.0 - random.nextDouble())) {
                 miss = path.missed;
                 cost = nextCost;
@@ -140,12 +141,12 @@ final class RouteLanding {
         model.run(yaw, set, path);
     }
 
-    private PlanCalm.Result sharpen(PlanKeysNewton newton, double[] from, int[] set, PlanCalm.Result landed) {
+    private PlanCalm.Result sharpen(RouteLook look, PlanKeysNewton newton, double[] from, int[] set, PlanCalm.Result landed) {
         double[] yaw = from.clone();
         PlanCalm.Result out = landed;
         for (double soft : SHARP) {
             newton.refine(yaw, set, LAST, 30, PlanCalm.NONE, soft, null);
-            out = calmer(out, yaw);
+            out = calmer(look, out, yaw);
         }
         boolean[] still = new boolean[yaw.length];
         for (double edge : PINS) {
@@ -154,18 +155,18 @@ final class RouteLanding {
             }
             double[] pinned = yaw.clone();
             newton.refine(pinned, set, LAST, 30, PlanCalm.NONE, SHARP[SHARP.length - 1], still);
-            PlanCalm.Result next = calmer(out, pinned);
+            PlanCalm.Result next = calmer(look, out, pinned);
             yaw = next == out ? yaw : pinned;
             out = next;
         }
         return out;
     }
 
-    private PlanCalm.Result calmer(PlanCalm.Result than, double[] yaw) {
+    private PlanCalm.Result calmer(RouteLook look, PlanCalm.Result than, double[] yaw) {
         PlanCalm.Result out = new PlanCalm.Result();
         out.keys = than.keys;
         out.yaws = floats(yaw);
-        out.cost = PlanCalm.rate(origin.yaw, out.yaws);
+        out.cost = rate(look, out.yaws);
         if (out.cost >= than.cost) {
             return than;
         }
@@ -180,6 +181,10 @@ final class RouteLanding {
             out[t] = (float) yaw[t];
         }
         return out;
+    }
+
+    private double rate(RouteLook look, float[] yaws) {
+        return PlanCalm.rate(origin.yaw, yaws) + (look == null ? 0.0 : look.cost(yaws));
     }
 
     FastPlayer[] play(int[] keys, float[] yaws) {

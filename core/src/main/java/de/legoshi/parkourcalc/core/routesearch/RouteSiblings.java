@@ -474,7 +474,7 @@ final class RouteSiblings {
         PlanCalm.Result out = new PlanCalm.Result();
         out.keys = route.keys;
         out.yaws = route.yaws;
-        out.cost = PlanCalm.rate(origin.yaw, route.yaws);
+        out.cost = PlanCalm.rate(world, worlds, origin, route.keys, route.yaws);
         out.found = true;
         return out;
     }

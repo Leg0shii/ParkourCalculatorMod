@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
 import de.legoshi.parkourcalc.core.routesearch.HopSearch;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
@@ -118,6 +119,7 @@ public final class RouteSearchController {
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final boolean RETRY_PLAN_WAITS = !"false".equals(System.getProperty("pkc.route.retryPlanWaits"));
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
+    private static final boolean KEEP_LATER = !"false".equals(System.getProperty("pkc.route.keepLater"));
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
     private static final long FEWER_NANOS = Long.getLong("pkc.route.fewerMs", 0L) * 1_000_000L;
@@ -388,6 +390,8 @@ public final class RouteSearchController {
     private RowsBack.Fit backFit;
     private boolean backHeld;
     private int backTicks;
+    private boolean backCalm;
+    private boolean keptShown;
     private boolean earlier = Boolean.getBoolean("pkc.route.earlier");
     private boolean earlierWanted;
     private boolean earlierOpen;
@@ -873,11 +877,12 @@ public final class RouteSearchController {
         if (worker != null && worker.isAlive()) return;
         if ((!portfolioStopped || userStopped) && tasSignature() == rowsSignature) publishTrim();
         if (changed) backJob = null;
-        if (backJob != null) return;
+        if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
         compressor = null;
         shortener = null;
         if (liveTicks > 0) {
             trimBest = liveTicks;
+            if (!changed) offerCalmerPath(trimFirst);
             phase = Phase.FOUND;
             failure = null;
             return;
@@ -891,6 +896,170 @@ public final class RouteSearchController {
             return;
         }
         fail("No shorter path found");
+    }
+
+    public static final class PathChoice {
+        private final List<Path> paths = new ArrayList<Path>();
+        private int first;
+        private int shown;
+
+        public int count() {
+            return paths.size();
+        }
+
+        public int ticks(int path) {
+            return paths.get(path).rows.size();
+        }
+
+        public double turned(int path) {
+            return paths.get(path).turns[1];
+        }
+
+        public double largest(int path) {
+            return paths.get(path).turns[2];
+        }
+
+        public int shown() {
+            return shown;
+        }
+    }
+
+    private static final class Path {
+        final double[] turns;
+        final List<InputRow> rows;
+        final List<InputRow> after;
+        final List<BlockOverride> overrides;
+        final int ticksBack;
+
+        Path(double[] turns, List<InputRow> rows, List<InputRow> after, List<BlockOverride> overrides, int ticksBack) {
+            this.turns = turns;
+            this.rows = rows;
+            this.after = after;
+            this.overrides = overrides;
+            this.ticksBack = ticksBack;
+        }
+    }
+
+    private static final class LongerJob {
+        final int first;
+        final List<InputRow> shortest;
+        final double[] now;
+        final CalmerLength.Result longer;
+        final Thread thread;
+        volatile RowsBack.Fit fit;
+
+        LongerJob(int first, List<InputRow> shortest, double[] now, CalmerLength.Result longer, RowsBack back, ConstraintGoal goal,
+                  java.util.function.BooleanSupplier stopped) {
+            this.first = first;
+            this.shortest = shortest;
+            this.now = now;
+            this.longer = longer;
+            thread = new Thread(() -> fit = back.fit(Collections.singletonList(longer.rows), goal::reached, stopped), "pkc-route-back");
+            thread.setDaemon(true);
+            thread.start();
+        }
+    }
+
+    private PathChoice pathChoice;
+    private LongerJob longerJob;
+
+    public PathChoice pathChoice() {
+        return phase == Phase.FOUND && pathChoice != null && tasSignature() == rowsSignature ? pathChoice : null;
+    }
+
+    private void offerCalmerPath(int first) {
+        CalmerLength.Result longer = feed.longer();
+        if (longer == null || fast == null || longer.rows.size() <= liveTicks || first + liveTicks > inputData.size()) return;
+        List<InputRow> shortest = copies(inputData.getRows().subList(first, first + liveTicks));
+        double[] now = waveOn(feedTemplate).turns(shortest);
+        if (!CalmerLength.worthATick(longer.turns, now) || verify(longer.rows) != null) return;
+        RowsBack back = rowsBack;
+        if (back == null) {
+            offerPath(first, shortest, now, longer.rows, longer.turns, null);
+            return;
+        }
+        back.start(fast);
+        longerJob = new LongerJob(first, shortest, now, longer, back, goal, () -> rowsBack != back);
+    }
+
+    private void settleLonger() {
+        LongerJob job = longerJob;
+        if (job == null || job.thread.isAlive()) return;
+        longerJob = null;
+        if (phase != Phase.FOUND || tasSignature() != rowsSignature) return;
+        if (backHeld && (job.fit == null || backCalm && !job.fit.calm())) return;
+        offerPath(job.first, job.shortest, job.now, job.longer.rows, job.longer.turns, job.fit);
+    }
+
+    void offerPath(int first, List<InputRow> shortest, double[] now, List<InputRow> longer, double[] turns, RowsBack.Fit fit) {
+        boolean later = mode == Mode.SHORTEN || spanFirst >= 0;
+        int next = first + shortest.size();
+        int kept = later ? Math.min(RowsBack.touched(), inputData.size() - next) : 0;
+        List<InputRow> after = copies(inputData.getRows().subList(next, next + kept));
+        List<InputRow> moved = copies(longer);
+        moved.addAll(copies(after));
+        if (kept > 0) turnAfter(moved, longer.size(), first, shortest, longer, fit);
+        List<InputRow> joined = copies(moved.subList(0, longer.size()));
+        double[] seen = fit == null ? turns : waveOn(feedTemplate).turns(joined);
+        if (fit != null && !CalmerLength.worthATick(seen, now)) return;
+        List<BlockOverride> overrides = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
+        PathChoice choice = new PathChoice();
+        choice.first = first;
+        choice.paths.add(new Path(now, shortest, after, overrides, backTicks));
+        choice.paths.add(new Path(seen, joined, copies(moved.subList(longer.size(), moved.size())),
+                later ? shifted(overrides, first, next - 1, longer.size()) : overrides, fit == null ? 0 : fit.ticksAfter()));
+        pathChoice = choice;
+        rowsSignature = tasSignature();
+    }
+
+    private void turnAfter(List<InputRow> all, int next, int first, List<InputRow> shortest, List<InputRow> longer, RowsBack.Fit fit) {
+        RowsBack back = rowsBack;
+        if (back != null) back.putOld(all, next);
+        double facing = back != null ? back.endYaw : played(shortest, searchStart, searchPatches, first).yaw;
+        InputRow after = all.get(next);
+        double shift = facing - played(longer, searchStart, searchPatches, first).yaw;
+        if (shift != 0.0 && !after.isYawLocked()) after.setYaw((float) ((after.getYaw() == null ? 0.0 : after.getYaw()) + shift));
+        if (fit != null) fit.write(all, 0);
+    }
+
+    private static List<InputRow> copies(List<InputRow> rows) {
+        List<InputRow> out = new ArrayList<InputRow>(rows.size());
+        for (InputRow r : rows) out.add(r.copy());
+        return out;
+    }
+
+    public void showPath(int path) {
+        PathChoice choice = pathChoice();
+        if (choice == null || path == choice.shown || path < 0 || path >= choice.paths.size()) return;
+        Path to = choice.paths.get(path);
+        List<InputRow> fresh = copies(to.rows);
+        int first = choice.first;
+        int current = choice.ticks(choice.shown);
+        int same = Math.min(current, fresh.size());
+        List<InputRow> all = inputData.getRows();
+        for (int i = 0; i < same; i++) all.set(first + i, fresh.get(i));
+        if (fresh.size() > same) {
+            all.addAll(first + same, fresh.subList(same, fresh.size()));
+            solverState.onRowsInserted(first + same, fresh.size() - same, inputData.size());
+        } else if (current > same) {
+            List<Integer> drop = new ArrayList<Integer>(current - same);
+            for (int i = first + current - 1; i >= first + same; i--) drop.add(i);
+            inputData.removeRows(drop);
+            solverState.onRowsRemoved(drop);
+        }
+        int next = first + fresh.size();
+        for (int i = 0; i < to.after.size(); i++) all.set(next + i, to.after.get(i).copy());
+        inputData.getBlockOverrides().replaceAll(to.overrides);
+        choice.shown = path;
+        liveTicks = fresh.size();
+        foundTicks = fresh.size();
+        if (mode == Mode.SHORTEN) trimBest = fresh.size();
+        liveRows = to.rows;
+        backTicks = to.ticksBack;
+        joinWanted = true;
+        if (spanFirst >= 0) spanCurrent = fresh.size();
+        onUserChange.accept(first);
+        rowsSignature = tasSignature();
     }
 
     private void replaceTrim(List<InputRow> rows) {
@@ -1227,11 +1396,12 @@ public final class RouteSearchController {
         final Thread thread;
         volatile RowsBack.Fit fit;
 
-        BackJob(RowsBack back, RouteFeed.Candidate candidate, ConstraintGoal goal, java.util.function.BooleanSupplier stopped) {
+        BackJob(RowsBack back, RouteFeed.Candidate candidate, ConstraintGoal goal, java.util.function.BooleanSupplier stopped,
+                java.util.function.BooleanSupplier patient) {
             this.candidate = candidate;
             List<List<InputRow>> choices = new ArrayList<List<InputRow>>(candidate.choices);
             if (!candidate.same) choices.add(candidate.plain);
-            thread = new Thread(() -> fit = back.fit(choices, goal::reached, stopped), "pkc-route-back");
+            thread = new Thread(() -> fit = back.fit(choices, goal::reached, stopped, patient), "pkc-route-back");
             thread.setDaemon(true);
             thread.start();
         }
@@ -1243,7 +1413,11 @@ public final class RouteSearchController {
         BackJob job = backJob;
         if (job == null) {
             RouteFeed.Candidate c = feed.take();
-            if (c != null) backJob = new BackJob(back, c, goal, () -> rowsBack != back);
+            if (c != null && (fast == null || liveTicks == 0 && c.plain.size() > spanCap)) return c;
+            if (c != null) back.start(fast);
+            if (c == null) return null;
+            final boolean keeps = KEEP_LATER && backHeld && c.plain.size() < liveTicks;
+            backJob = new BackJob(back, c, goal, () -> rowsBack != back, () -> keeps && !portfolioStopped && !feed.waiting());
             return null;
         }
         if (job.thread.isAlive()) return null;
@@ -1254,7 +1428,9 @@ public final class RouteSearchController {
     }
 
     private boolean losesReturn(RouteFeed.Candidate c) {
-        return rowsBack != null && backHeld && backFit == null && c.same;
+        if (rowsBack == null || !backHeld) return false;
+        if (c.plain.size() < liveTicks) return KEEP_LATER && backFit == null;
+        return c.same && (backFit == null || backCalm && !backFit.calm());
     }
 
     private void steerBack(List<InputRow> rows, int first) {
@@ -1263,6 +1439,7 @@ public final class RouteSearchController {
         RowsBack.Fit fit = backFit;
         backFit = null;
         backHeld = fit != null && fit.rows == rows;
+        backCalm = backHeld && fit.calm();
         backTicks = backHeld ? fit.ticksAfter() : 0;
         if (backHeld) fit.write(inputData.getRows(), first);
     }
@@ -1272,6 +1449,7 @@ public final class RouteSearchController {
         backJob = null;
         backFit = null;
         backHeld = false;
+        keptShown = false;
         backTicks = 0;
     }
 
@@ -1284,8 +1462,6 @@ public final class RouteSearchController {
         if (!RowsBack.ON || !fastModel || next >= inputData.size()) return;
         Checkpoint end = checkpointAt.apply(next);
         RowsBack back = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches);
-        if (back == null || fast == null) return;
-        back.start(fast);
         rowsBack = back;
     }
 
@@ -2748,6 +2924,7 @@ public final class RouteSearchController {
 
     public void poll() {
         pollRun();
+        settleLonger();
         lookAhead();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;
@@ -2755,7 +2932,7 @@ public final class RouteSearchController {
         }
         lookEarlier();
         noteRoute();
-        if (spent && phase != Phase.RUNNING && (worker == null || !worker.isAlive())) letGo();
+        if (spent && phase != Phase.RUNNING && longerJob == null && (worker == null || !worker.isAlive())) letGo();
     }
 
     private void noteRoute() {
@@ -2898,8 +3075,9 @@ public final class RouteSearchController {
         }
         if (fast != null && !changed) publishRoute();
         if (changed) backJob = null;
-        if (backJob != null) return;
+        if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
         if (liveTicks > 0) {
+            if (!changed) offerCalmerPath(searchEnd);
             search = null;
             compressor = null;
             shortener = null;
@@ -3852,6 +4030,8 @@ public final class RouteSearchController {
     }
 
     private void resetOffers(int ceiling) {
+        pathChoice = null;
+        longerJob = null;
         feed.stop(false);
         crew = new RouteCrew();
         final long began = System.nanoTime();
@@ -3894,8 +4074,20 @@ public final class RouteSearchController {
         RowsBack.Fit fit = backFit;
         List<InputRow> rows = fit != null && verify(fit.rows) == null ? fit.rows : null;
         if (rows == null) backFit = null;
-        if (losesReturn(c)) return null;
+        boolean loses = losesReturn(c);
+        keptShown = loses && c.plain.size() < liveTicks;
+        if (loses && !keptShown) {
+            feed.verified(c, null);
+            return null;
+        }
         if (rows == null) rows = firstPassing(c, this::verify);
+        if (keptShown && rows != null) {
+            feed.verified(c, rows);
+            feed.keeps(liveRows, liveSource);
+            stage("kept, the rows after End need it", System.nanoTime(), liveTicks, liveTicks);
+            return null;
+        }
+        keptShown = false;
         if (rows == null) calmNote += " | route verify failed";
         feed.verified(c, rows);
         return rows;
@@ -3930,7 +4122,7 @@ public final class RouteSearchController {
         if (tasSignature() != rowsSignature) return;
         List<InputRow> rows = verified(c);
         if (rows == null) {
-            refused(c);
+            if (!keptShown) refused(c);
             return;
         }
         List<InputRow> copies = new ArrayList<InputRow>(rows.size());
@@ -4109,6 +4301,8 @@ public final class RouteSearchController {
         if (rows == null) return;
         long tr = System.nanoTime();
         replaceTrim(rows);
+        liveRows = rows;
+        liveSource = c.source;
         feed.shown(rows.size());
         if (firstInsertNanos == 0L) firstInsertNanos = tr;
         stage(current == trimFrom ? "insert" : "replace", tr, current, rows.size());
