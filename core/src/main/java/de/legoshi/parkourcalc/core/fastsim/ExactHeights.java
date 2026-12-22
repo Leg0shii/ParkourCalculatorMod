@@ -96,12 +96,6 @@ final class ExactHeights {
         return most(1.0, 0.0);
     }
 
-    double quickest() {
-        double slow = slowest();
-        double fast = fastest();
-        return Math.abs(slow) > Math.abs(fast) ? slow : fast;
-    }
-
     boolean near(ExactHeights other, double wide, double speeds) {
         return close(high() - low(), other.high() - other.low(), Math.max(high(), other.high()) - Math.min(low(), other.low()), wide)
                 && close(fastest() - slowest(), other.fastest() - other.slowest(), Math.max(fastest(), other.fastest()) - Math.min(slowest(), other.slowest()), speeds);
@@ -417,10 +411,10 @@ final class ExactHeights {
         return out;
     }
 
-    List<Piece> pieces(ProofHeights heights, boolean ground, Pulls pulls) {
+    List<Piece> pieces(ProofHeights heights, Pulls pulls) {
         List<Piece> out = new ArrayList<Piece>();
         for (Piece band : bands(heights)) {
-            for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), ground, band.v))) {
+            for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), band.v))) {
                 List<Piece> open = new ArrayList<Piece>(2);
                 open.add(part);
                 if (heights.web() && heights.walled()) open = split(open, heights, 0.0, RISE, 0.0, 0.0);
@@ -479,7 +473,7 @@ final class ExactHeights {
         List<Piece> out = new ArrayList<Piece>();
         for (Piece band : bands) {
             double[] all = band.shape.speeds;
-            if (band.v < SOFT || band.v > -STILL || all == null) {
+            if (band.v < SOFT || band.v > -STILL || all == null || band.shape.width(0.0, 1.0) == 0.0) {
                 out.add(band);
                 continue;
             }
@@ -495,7 +489,7 @@ final class ExactHeights {
         return piece.y != piece.shape.y[0] && piece.shape.width(1.0, 0.0) < SLIVER;
     }
 
-    static ExactHeights after(Piece from, double outY, double outV, boolean level, double byV, double keepV, boolean every) {
+    static ExactHeights after(Piece from, double outY, double outV, boolean level, boolean ground, double byV, double keepV, boolean every) {
         if (from.shape.exact() && from.y == from.shape.y[0] && from.v == from.shape.v[0]) return point(outY, outV);
         double plus = level ? outY : outY - from.y - byV * from.v;
         double drop = outV - keepV * from.v;
@@ -508,7 +502,9 @@ final class ExactHeights {
             drop = outV;
             next = new double[] {outV};
         }
-        return from.shape.step(level, 1.0, byV, plus, keepV, drop, next);
+        ExactHeights own = from.shape.step(level, 1.0, byV, plus, keepV, drop, next);
+        if (!level || ground || from.shape.width(1.0, 0.0) >= THIN) return own;
+        return own.join(from.shape.step(false, 1.0, byV, outY - from.y - byV * from.v, keepV, drop, next));
     }
 
     private static double[] nexts(double[] speeds, double keepV, double drop, boolean every) {
