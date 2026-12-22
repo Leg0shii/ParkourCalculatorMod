@@ -930,7 +930,7 @@ public final class RouteChainSeams {
         work.addAndGet(mapped.work());
         synchronized (this) {
             System.arraycopy(first, 0, bound.first, 0, first.length);
-            if (left == areas.length) {
+            if (left > 0) {
                 steep.add(from);
             }
             for (Stand s : stands) {
@@ -1124,7 +1124,7 @@ public final class RouteChainSeams {
         if (spare <= 0.0) {
             return Double.MAX_VALUE / 2.0;
         }
-        double prior = config.strideFirst * Math.max(1.0, (double) ticks / config.quickTicks);
+        double prior = config.strideFirst * Math.sqrt(Math.max(1.0, (double) ticks / config.quickTicks));
         double sure = bound(from.player) == null ? BLIND : 1.0;
         return (prior + used) * (1.0 + config.crowded * better) * sure / (config.floor * ticks + spare + CARRIED * Math.max(0.0, from.gain));
     }
