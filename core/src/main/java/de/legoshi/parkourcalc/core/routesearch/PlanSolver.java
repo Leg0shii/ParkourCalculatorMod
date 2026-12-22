@@ -130,10 +130,13 @@ final class PlanSolver {
     }
 
     private void climb(PlanCandidate c, double[] headings) {
-        if (headings != null && descent.play(c.plan, headings) && rollout.length == c.ticks
-                && descent.relax(c.plan, headings, RELAX_ROUNDS) != null && descent.relaxedMiss < c.miss) {
-            c.start = headings;
+        if (headings == null || !descent.play(c.plan, headings) || rollout.length != c.ticks) {
+            return;
+        }
+        double[] relaxed = descent.relax(c.plan, headings, RELAX_ROUNDS);
+        if (relaxed != null && descent.relaxedMiss < c.miss) {
             c.miss = descent.relaxedMiss;
+            c.start = descent.play(c.plan, relaxed) && rollout.length == c.ticks ? relaxed : headings;
         }
     }
 

@@ -30,6 +30,7 @@ final class PlanRelax {
     private static final double STAGE_GAP = 0.3;
     private static final double SHRINK = 0.1;
     private static final double GAP = 1.0e-6;
+    private static final double PRESSED = 0.98;
     private static final int LINE_ROUNDS = 25;
 
     int n;
@@ -310,6 +311,10 @@ final class PlanRelax {
         double[] out = base.clone();
         int side = 1;
         for (int j = 0; j < n; j++) {
+            if (pushX[j] == 0.0 != (pushZ[j] == 0.0) && radius[j] > 0.0) {
+                out[j] = pressing(j);
+                continue;
+            }
             double length = Math.sqrt(bestX[j] * bestX[j] + bestZ[j] * bestZ[j]);
             double heading = Math.toDegrees(Math.atan2(-bestX[j], bestZ[j]));
             if (length < 0.995 * radius[j]) {
@@ -319,6 +324,13 @@ final class PlanRelax {
             out[j] = heading;
         }
         return out;
+    }
+
+    private double pressing(int j) {
+        boolean stopsX = pushX[j] == 0.0;
+        double free = Math.max(-PRESSED * radius[j], Math.min(PRESSED * radius[j], stopsX ? bestZ[j] : bestX[j]));
+        double press = Math.copySign(Math.sqrt(radius[j] * radius[j] - free * free), stopsX ? nearX[j] : nearZ[j]);
+        return Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
     }
 
     double overDisk(int until) {
