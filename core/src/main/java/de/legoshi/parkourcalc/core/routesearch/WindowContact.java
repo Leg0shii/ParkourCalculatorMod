@@ -127,6 +127,10 @@ final class WindowContact implements Cloneable {
         return kind != null || endsAtGrab;
     }
 
+    boolean wet() {
+        return kicked != null || ladder != null && ladder.wet();
+    }
+
     boolean grabsBare() {
         return ladder != null && ladder.bare != null;
     }

@@ -200,7 +200,7 @@ final class WindowRollout {
         if (contact.climbedTo && t == contact.slack) {
             keys[t] &= ~(FastMovement.W | FastMovement.A);
         }
-        pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
+        pushed[t] = GRIPS && climbsTo[t] >= 0 && !contact.wet() && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
         double toward = pushed[t] ? press(contact, p, heading) : heading;
         yaws[t] = (float) (toward + turn(keys[t]));
         p.yaw = yaws[t];
