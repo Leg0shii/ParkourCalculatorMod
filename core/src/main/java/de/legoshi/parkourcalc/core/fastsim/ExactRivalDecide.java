@@ -48,7 +48,6 @@ final class ExactRivalDecide implements ExactRun.Decide {
         tree.stop = stop;
         tree.lander = this::land;
         tree.probing = probing;
-        tree.leaping = problem.rules().constants.speed <= 4;
         tell("RIVAL graph places %d ways %d open %d %d unsure %s crept %d seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, rival.crept, (System.nanoTime() - begin) / 1.0e9);
         tree.truth = truth;
         if (truth != null) tell("TRUTH in the graph %s after tick %d", tree.holds(field), tree.deepest);
@@ -175,7 +174,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
                     } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || ExactRivalPlace.flags(next) != place.flags || !place.meets(rules.tile(next))) return;
                     seen[0]++;
                     ExactLandStep step = ExactLandSet.step(next.set);
-                    if (step == null || step.unknown) step = ExactLandWay.step(rules, from, bare);
+                    if (step == null || step.lost()) step = ExactLandWay.step(rules, from, bare);
                     double wrong = off(step, p, q) - 1.0e-7 * step.push;
                     if (q == null) wrong += ends(step, p);
                     if (q != null && !next.set.contains(q[0], q[1], q[2], q[3], SAME)) wrong += SAME;
