@@ -106,8 +106,8 @@ final class RouteChainLane {
         } finally {
             over.set(true);
         }
-        return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs]", r.left, r.windows, lent, gains, r.work / 1e6,
-                (System.nanoTime() - t0) / 1e9);
+        return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
+                (System.nanoTime() - t0) / 1e9, r.dry ? ", nothing left to try" : wanted.getAsBoolean() ? "" : ", stopped");
     }
 
     private boolean waited(long from, long nanos) {

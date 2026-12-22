@@ -1,0 +1,772 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.RowsReturn;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
+
+final class RouteChainBeam {
+
+    interface Joins {
+        PlanSearch.Given back(FastPlayer at, int[] keys, float[] yaws, int onto);
+    }
+
+    interface Offers {
+        boolean offer(int[] keys, float[] yaws);
+
+        default boolean beside(int[] keys, float[] yaws) {
+            return true;
+        }
+
+        default int ticks() {
+            return Integer.MAX_VALUE;
+        }
+    }
+
+    private static final int LOOK = 2;
+    private static final int SPARE = 6;
+    private static final int LEAST_HOP = 5;
+    private static final int LONGEST = 90;
+    private static final int AHEAD = 24;
+    private static final int FAR = 75;
+    private static final int OWN_ORDERS = 50;
+    private static final double SECOND = 1.0e9;
+    private static final double MOST = Double.parseDouble(System.getProperty("pkc.beam.most", "5.0"));
+    private static final double MOST_WITH_REST = Double.parseDouble(System.getProperty("pkc.beam.rest", "4.5"));
+    private static final double MOST_FURTHER = Double.parseDouble(System.getProperty("pkc.beam.further", "3.0"));
+    private static final int FAR_LEAD = Integer.getInteger("pkc.beam.farLead", 4);
+    private static final double QUIET = Double.parseDouble(System.getProperty("pkc.beam.quiet", "0.2"));
+    private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.beam.quietShare", "0.15"));
+    private static final boolean REAL_LEAD = !"false".equals(System.getProperty("pkc.beam.realLead"));
+    private static final double FIRST_LOOK = Double.parseDouble(System.getProperty("pkc.beam.firstLook", "0.5"));
+    private static final double AGAIN = Double.parseDouble(System.getProperty("pkc.beam.again", "6"));
+    private static final double WAITS = Double.parseDouble(System.getProperty("pkc.beam.waits", "5"));
+    private static final double RUN = 0.36;
+    private static final double VISIT = Double.parseDouble(System.getProperty("pkc.beam.visit", "1.5"));
+    private static final int MOST_VISITS = Integer.getInteger("pkc.beam.visits", 24);
+    private static final double TURN = Double.parseDouble(System.getProperty("pkc.beam.turn", "4"));
+    private static final int[] REACH = {0, 45, 60, 75};
+    private static final double[] PATIENCE = {1.0, 1.0, 1.5, 2.5};
+    private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
+    private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
+    private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
+    private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
+    private static final int MOST_LATE = MEETS ? 1 : Integer.MIN_VALUE;
+    private static final double BEHIND = 4.0;
+    private static final double ALIKE_PLACE = 0.2;
+    private static final double ALIKE_SPEED = 0.03;
+    private static final int KEPT_WAYS = 2;
+    private static final int WORSE_WAY = 2;
+    private static final int REGROUPS = 16;
+    private static final double SAME_STATE = 1.0e-3;
+    private static final double OTHER_STATE = 0.1;
+    private static final double CELL = 1.0e4;
+
+    private final IntFunction<FastWorld> worlds;
+    private final IntFunction<FastWorld[]> later;
+    private final RouteGoal goal;
+    private final IntFunction<RouteGoal> landing;
+    private final RouteChainWalk.Places places;
+    private final BooleanSupplier stopped;
+    private final Joins joins;
+    private final Offers offers;
+    private final FastPlayer[] states;
+    private final int[] keys;
+    private final float[] yaws;
+    private final List<Integer> marks = new ArrayList<Integer>();
+    private final Map<Integer, Integer> hopsBefore = new HashMap<Integer, Integer>();
+    private final int[] visits;
+    private final List<List<Passed>> seen = new ArrayList<List<Passed>>();
+    private final List<Arrival> open = new ArrayList<Arrival>();
+    private final List<Splice> splices = new ArrayList<Splice>();
+    private final Set<List<Splice>> unfit = new HashSet<List<Splice>>();
+    private final int[] saved;
+    private final Set<List<Object>> known;
+    private int busy;
+    private int told;
+    private int besideTicks = Integer.MAX_VALUE;
+    private long nanos;
+    private long work;
+    private final StringBuilder note = new StringBuilder();
+
+    RouteChainBeam(IntFunction<FastWorld> worlds, IntFunction<FastWorld[]> later, RouteGoal goal, IntFunction<RouteGoal> landing, RouteChainWalk.Places places, BooleanSupplier stopped, Joins joins, Offers offers,
+                   Set<List<Object>> known, FastPlayer[] states, int[] keys, float[] yaws) {
+        this.worlds = worlds;
+        this.later = later;
+        this.goal = goal;
+        this.landing = landing;
+        this.places = places;
+        this.stopped = stopped;
+        this.joins = joins;
+        this.offers = offers;
+        this.states = states;
+        this.keys = keys;
+        this.yaws = yaws;
+        this.told = keys.length;
+        this.known = known;
+        this.saved = new int[keys.length + 1];
+        for (int t = LEAST_HOP; t < keys.length; t++) {
+            FastPlayer p = states[t];
+            if (p.onGround && !states[t - 1].onGround && p.motionY < PlanReach.BOUNCE && !p.inWater && (p.medium & ~Movement189.MEDIUM_LADDER) == 0) {
+                if (!marks.isEmpty() && places.same(states[marks.get(marks.size() - 1)], p)) {
+                    hopsBefore.put(t, marks.get(marks.size() - 1));
+                    marks.remove(marks.size() - 1);
+                }
+                marks.add(t);
+            }
+        }
+        if (!marks.isEmpty() && keys.length - marks.get(marks.size() - 1) < LEAST_HOP) {
+            marks.remove(marks.size() - 1);
+        }
+        marks.add(keys.length);
+        visits = new int[marks.size()];
+        for (int i = 0; i < marks.size(); i++) {
+            seen.add(new ArrayList<Passed>());
+            int passed = i == 0 ? 0 : marks.get(i - 1);
+            open.add(new Arrival(states[passed].copy(), passed, i, Arrays.copyOf(keys, passed), Arrays.copyOf(yaws, passed), part(passed, marks.get(i), null), states[marks.get(i)], i, passed, 0, 0));
+        }
+        for (Arrival a : open) {
+            seen.get(a.next).add(new Passed(a));
+        }
+    }
+
+    boolean slice() {
+        Arrival next;
+        synchronized (this) {
+            next = take();
+            if (next == null) {
+                return false;
+            }
+            busy++;
+        }
+        long began = System.nanoTime();
+        try {
+            extend(next);
+        } catch (RuntimeException e) {
+            say(String.format(Locale.ROOT, "%d/%d stopped by %s", next.keys.length, next.passed, e));
+        } finally {
+            synchronized (this) {
+                busy--;
+                nanos += System.nanoTime() - began;
+            }
+        }
+        return true;
+    }
+
+    synchronized boolean idle() {
+        return busy == 0;
+    }
+
+    synchronized boolean finished() {
+        return busy == 0 && best() == null;
+    }
+
+    private Arrival best() {
+        Arrival best = null;
+        for (Arrival a : open) {
+            if (visits[a.next] < MOST_VISITS && a.gain() > -BEHIND && (best == null || a.rank() < best.rank())) {
+                best = a;
+            }
+        }
+        return best;
+    }
+
+    private Arrival take() {
+        Arrival next = stopped.getAsBoolean() ? null : best();
+        if (next != null) {
+            open.remove(next);
+            visits[next.next]++;
+            Arrival further = next.look == 0 ? next.further() : null;
+            if (further != null) {
+                open.add(further);
+            }
+        }
+        return next;
+    }
+
+    synchronized boolean meet(FastPlayer p, int[] walkedKeys, float[] walkedYaws) {
+        if (!p.onGround || p.motionY >= PlanReach.BOUNCE) {
+            return false;
+        }
+        for (int i = marks.size() - 2; i >= 0; i--) {
+            int mark = marks.get(i);
+            if (walkedKeys.length - mark + saved[mark] <= MOST_LATE && places.same(p, states[mark])) {
+                Arrival met = new Arrival(p.copy(), mark, i + 1, walkedKeys, walkedYaws, null, p, i + 1, 0, 0, 0);
+                met.met = true;
+                return keep(met);
+            }
+        }
+        return false;
+    }
+
+    private void extend(Arrival a) {
+        if (a.met && a.turn == 0 && a.look == 0 && ahead(a)) {
+            PlanSearch.Given joined = joins.back(a.at.copy(), a.keys, a.yaws, a.passed);
+            say(String.format(Locale.ROOT, "%d/%d met lead %d%s", a.keys.length, a.passed, a.lead, joined == null ? "" : " joins " + joined.keys.length));
+            if (joined != null) {
+                arrived(joined);
+            }
+        }
+        int i = a.next;
+        int j = a.aim(a.turn);
+        PlanSearch.Given rest = a.rest;
+        int reached = a.reached;
+        List<PlanSearch.Given> ways = rest != null && j == reached && !a.old() ? new ArrayList<PlanSearch.Given>() : search(a, rest, reached, j);
+        if (a.look > 0 && ways.isEmpty()) {
+            return;
+        }
+        if (ways.isEmpty() && a.cut && FIRST_LOOK < 1.0 && !stopped.getAsBoolean()) {
+            later(a);
+        }
+        boolean nearby = !ways.isEmpty() || j == reached;
+        if (ways.isEmpty() && rest != null) {
+            ways.add(rest);
+            j = reached;
+        } else if (ways.isEmpty() && j > i) {
+            j = i;
+            ways = search(a, null, reached, j);
+        }
+        if (ways.isEmpty()) {
+            say(String.format(Locale.ROOT, "%d/%d ends", a.keys.length, a.passed));
+            return;
+        }
+        PlanSearch.Given way = ways.get(0);
+        int far = nearby && a.keys.length + way.keys.length <= marks.get(j) - FAR_LEAD ? furthest(way.keys.length, j) : j;
+        if (far > j) {
+            List<PlanSearch.Given> further = search(a, way, j, far, false, MOST_FURTHER);
+            if (!further.isEmpty()) {
+                child(a, further.get(0), far);
+            } else {
+                child(a, way, j);
+            }
+        } else {
+            child(a, way, j);
+        }
+        for (int k = 1; k < ways.size(); k++) {
+            child(a, ways.get(k), j);
+        }
+    }
+
+    private synchronized void later(Arrival a) {
+        open.add(new Arrival(a.at, a.passed, a.next, a.keys, a.yaws, a.rest, a.end, a.reached, a.root, a.turn, a.look + 1));
+    }
+
+    private void child(Arrival a, PlanSearch.Given way, int j) {
+        int i = a.next;
+        int begins = a.keys.length;
+        FastPlayer p = a.at.copy();
+        Movement189 movement = Movement189.on(worlds.apply(begins));
+        int used = 0;
+        boolean there = false;
+        while (used < way.keys.length && !there) {
+            boolean grounded = p.onGround;
+            movement.world(worlds.apply(begins + used));
+            p.yaw = way.yaws[used];
+            movement.tick(p, way.keys[used]);
+            used++;
+            there = j > i && p.onGround && !grounded && p.motionY < PlanReach.BOUNCE && places.same(p, states[marks.get(i)]);
+        }
+        int[] walkedKeys = Arrays.copyOf(a.keys, begins + used);
+        float[] walkedYaws = Arrays.copyOf(a.yaws, begins + used);
+        System.arraycopy(way.keys, 0, walkedKeys, begins, used);
+        System.arraycopy(way.yaws, 0, walkedYaws, begins, used);
+        boolean whole = used == way.keys.length;
+        int passed = marks.get(whole ? j : i);
+        if (passed == keys.length) {
+            arrived(new PlanSearch.Given(walkedKeys, walkedYaws));
+            return;
+        }
+        int next = whole ? j + 1 : i + 1;
+        PlanSearch.Given rest = whole ? null : new PlanSearch.Given(Arrays.copyOfRange(way.keys, used, way.keys.length), Arrays.copyOfRange(way.yaws, used, way.keys.length));
+        if (rest != null && j == marks.size() - 1) {
+            int[] wholeKeys = Arrays.copyOf(a.keys, begins + way.keys.length);
+            float[] wholeYaws = Arrays.copyOf(a.yaws, wholeKeys.length);
+            System.arraycopy(way.keys, 0, wholeKeys, begins, way.keys.length);
+            System.arraycopy(way.yaws, 0, wholeYaws, begins, way.keys.length);
+            arrived(new PlanSearch.Given(wholeKeys, wholeYaws));
+        }
+        FastPlayer end = p.copy();
+        play(movement, end, begins + used, way.keys, way.yaws, used, way.keys.length);
+        Arrival child = new Arrival(p, passed, next, walkedKeys, walkedYaws, rest, end, whole ? next : j, a.root, 0, 0);
+        if (!keep(child)) {
+            return;
+        }
+        PlanSearch.Given joined = ahead(child) ? joins.back(p, walkedKeys, walkedYaws, passed) : null;
+        say(String.format(Locale.ROOT, "%d/%d lead %d%s%s", walkedKeys.length, passed, child.lead, child.behind == 0.0 ? "" : String.format(Locale.ROOT, " less %.1f", child.behind), joined == null ? "" : " joins " + joined.keys.length));
+        if (joined != null) {
+            arrived(joined);
+        }
+    }
+
+    private synchronized boolean ahead(Arrival child) {
+        return saved[child.root] + child.passed - child.keys.length > saved[child.passed];
+    }
+
+    private synchronized boolean keep(Arrival child) {
+        double most = -Double.MAX_VALUE;
+        for (Passed other : seen.get(child.next)) {
+            if (other.ticks - saved[other.root] <= child.keys.length - saved[child.root] && other.whole() >= child.whole() && alike(other.at, child.at)) {
+                return false;
+            }
+            most = Math.max(most, other.whole());
+        }
+        if (child.whole() < most - BEHIND) {
+            return false;
+        }
+        for (Iterator<Arrival> others = open.iterator(); others.hasNext(); ) {
+            Arrival other = others.next();
+            if (other.next == child.next && child.keys.length - saved[child.root] <= other.keys.length - saved[other.root] && child.whole() >= other.whole() && alike(other.at, child.at)) {
+                others.remove();
+            }
+        }
+        seen.get(child.next).add(new Passed(child));
+        open.add(child);
+        return true;
+    }
+
+    private static boolean alike(FastPlayer p, FastPlayer q) {
+        return Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
+    }
+
+    void arrived(PlanSearch.Given route) {
+        Splice splice = Splice.of(keys, yaws, route);
+        if (splice != null) {
+            synchronized (this) {
+                splices.add(splice);
+            }
+            if (!wide(splice)) {
+                beside();
+            }
+            for (int i = 0; i < REGROUPS && !stopped.getAsBoolean(); i++) {
+                List<Splice> used;
+                synchronized (this) {
+                    used = together(true);
+                }
+                PlanSearch.Given way = rows(used);
+                if (way.keys.length >= told() || offered(way) || way.keys.length >= offers.ticks() || used.size() < 2) {
+                    break;
+                }
+                keepApart(used);
+            }
+        }
+        if (route.keys.length < told()) {
+            offered(route);
+        }
+    }
+
+    void given(PlanSearch.Given route) {
+        synchronized (this) {
+            told = Math.min(told, route.keys.length);
+        }
+        arrived(route);
+    }
+
+    private boolean offered(PlanSearch.Given way) {
+        boolean shorter = offers.offer(way.keys, way.yaws);
+        if (shorter) {
+            gained(way.keys.length);
+        }
+        return shorter;
+    }
+
+    private void keepApart(List<Splice> used) {
+        FastPlayer p = states[0].copy();
+        Movement189 movement = Movement189.on(worlds.apply(0));
+        int tick = 0;
+        int old = 0;
+        int off = 0;
+        for (boolean fits = true; fits && off < used.size(); off += fits ? 1 : 0) {
+            Splice s = used.get(off);
+            tick = play(movement, p, tick, keys, yaws, old, s.from);
+            tick = play(movement, p, tick, s.keys, s.yaws, 0, s.keys.length);
+            old = s.to;
+            fits = near(p, states[s.to], SAME_STATE);
+        }
+        off = Math.min(off, used.size() - 1);
+        Splice s = used.get(off);
+        FastPlayer alone = states[s.from].copy();
+        play(movement, alone, s.from, s.keys, s.yaws, 0, s.keys.length);
+        int with = near(alone, states[s.to], SAME_STATE) && off > 0 || off == used.size() - 1 ? off - 1 : off;
+        synchronized (this) {
+            s.ends |= !near(alone, states[s.to], OTHER_STATE);
+            unfit.add(Arrays.asList(used.get(with), used.get(with + 1)));
+            say(String.format(Locale.ROOT, "%d to %d does not fit %d to %d%s", used.get(with + 1).from, used.get(with + 1).to, used.get(with).from, used.get(with).to, s.ends ? ", only ends" : ""));
+        }
+    }
+
+    private int play(Movement189 movement, FastPlayer p, int tick, int[] pressed, float[] turned, int from, int to) {
+        for (int t = from; t < to; t++) {
+            movement.world(worlds.apply(tick + t - from));
+            p.yaw = turned[t];
+            movement.tick(p, pressed[t]);
+        }
+        return tick + to - from;
+    }
+
+    private static boolean near(FastPlayer p, FastPlayer q, double most) {
+        return p.onGround == q.onGround && Math.abs(p.posY - q.posY) < most && Math.abs(p.motionY - q.motionY) < most
+                && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < most && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < most;
+    }
+
+    private synchronized int told() {
+        return told;
+    }
+
+    private synchronized void gained(int ticks) {
+        told = Math.min(told, ticks);
+        note.append(" -> ").append(ticks);
+    }
+
+    private boolean wide(Splice s) {
+        return 2 * (s.to - s.from) > keys.length;
+    }
+
+    private void beside() {
+        List<Splice> used;
+        PlanSearch.Given way;
+        synchronized (this) {
+            used = together(false);
+            way = rows(used);
+            if (way.keys.length >= besideTicks || way.keys.length < told) {
+                return;
+            }
+            besideTicks = way.keys.length;
+        }
+        if (!offers.beside(way.keys, way.yaws)) {
+            synchronized (this) {
+                besideTicks = Integer.MAX_VALUE;
+            }
+            if (used.size() > 1) {
+                keepApart(used);
+            }
+        }
+    }
+
+    private List<Splice> together(boolean all) {
+        splices.sort((a, b) -> Integer.compare(a.to, b.to));
+        Arrays.fill(saved, 0);
+        Splice last = null;
+        for (int i = 0; i < splices.size(); i++) {
+            Splice s = splices.get(i);
+            if (!all && wide(s)) {
+                continue;
+            }
+            s.before = null;
+            s.sum = s.saved();
+            for (int k = 0; k < i && splices.get(k).to <= s.from; k++) {
+                Splice p = splices.get(k);
+                if ((all || !wide(p)) && !p.ends && p.sum + s.saved() > s.sum && !unfit.contains(Arrays.asList(p, s))) {
+                    s.sum = p.sum + s.saved();
+                    s.before = p;
+                }
+            }
+            last = last == null || s.sum > last.sum ? s : last;
+            int since = s.ends ? keys.length : s.to;
+            saved[since] = Math.max(saved[since], s.sum);
+        }
+        for (int t = 1; t <= keys.length; t++) {
+            saved[t] = Math.max(saved[t], saved[t - 1]);
+        }
+        List<Splice> used = new ArrayList<Splice>();
+        for (Splice s = last; s != null; s = s.before) {
+            used.add(0, s);
+        }
+        return used;
+    }
+
+    private PlanSearch.Given rows(List<Splice> used) {
+        int gain = 0;
+        for (Splice s : used) {
+            gain += s.saved();
+        }
+        int[] allKeys = new int[keys.length - gain];
+        float[] allYaws = new float[allKeys.length];
+        int at = 0;
+        int old = 0;
+        for (Splice s : used) {
+            System.arraycopy(keys, old, allKeys, at, s.from - old);
+            System.arraycopy(yaws, old, allYaws, at, s.from - old);
+            at += s.from - old;
+            System.arraycopy(s.keys, 0, allKeys, at, s.keys.length);
+            System.arraycopy(s.yaws, 0, allYaws, at, s.keys.length);
+            at += s.keys.length;
+            old = s.to;
+        }
+        System.arraycopy(keys, old, allKeys, at, keys.length - old);
+        System.arraycopy(yaws, old, allYaws, at, keys.length - old);
+        return new PlanSearch.Given(allKeys, allYaws);
+    }
+
+    private int furthest(int ticks, int j) {
+        int far = j;
+        while (far + 1 < marks.size() && ticks + marks.get(far + 1) - marks.get(j) <= FAR) {
+            far++;
+        }
+        return far;
+    }
+
+    private PlanSearch.Given part(int from, int to, FastPlayer start) {
+        return new PlanSearch.Given(Arrays.copyOfRange(keys, from, to), Arrays.copyOfRange(yaws, from, to), start);
+    }
+
+    private List<PlanSearch.Given> search(Arrival a, PlanSearch.Given rest, int reached, int j) {
+        boolean own = a.span(j) <= OWN_ORDERS;
+        double most = PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
+        if (FIRST_LOOK < 1.0) {
+            return search(a, rest, reached, j, own && a.look == 0, a.look == 0 ? FIRST_LOOK * most : most);
+        }
+        List<PlanSearch.Given> ways = search(a, rest, reached, j, own, most);
+        return ways.isEmpty() && own ? search(a, rest, reached, j, false, most) : ways;
+    }
+
+    private List<PlanSearch.Given> search(Arrival a, PlanSearch.Given rest, int reached, int j, boolean own, double longest) {
+        final List<PlanSearch.Given> ways = new ArrayList<PlanSearch.Given>();
+        int to = marks.get(j);
+        int begins = a.keys.length;
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.threads = 1;
+        c.maxWork = Long.MAX_VALUE;
+        boolean old = a.old() && (rest == null || rest == a.rest);
+        c.maxTicks = to - begins + (old ? -1 : SPARE);
+        List<Object> place = old ? asked(a.at, begins, to, own, a.look) : null;
+        if (c.maxTicks <= 0 || stopped.getAsBoolean()) {
+            return ways;
+        }
+        if (old && !unknown(place)) {
+            a.cut = true;
+            return ways;
+        }
+        c.mapTicks = Math.min(c.maxTicks + AHEAD, WindowRollout.MAX_TICKS);
+        if (rest != null) {
+            c.given.add(j > reached ? rest.then(part(marks.get(reached), to, states[marks.get(reached)])) : rest);
+        }
+        for (Integer from = a.passed; from != null; from = a.passed < to ? hopsBefore.get(from) : null) {
+            c.given.add(part(from, to, states[from]));
+        }
+        int away = rest == null || rest == a.rest && j > reached ? (int) Math.ceil(a.behind) : 0;
+        c.expected = old ? c.maxTicks : away + (rest == null || j <= reached ? to - a.passed : rest.keys.length + to - marks.get(reached));
+        if (!own) {
+            c.leastTicks = Math.max(1, c.expected - (old ? OLD_DEEPEST : DEEPEST));
+        }
+        if (c.leastTicks > WindowRollout.MAX_TICKS) {
+            return ways;
+        }
+        c.ownOrders = own;
+        c.whole = own;
+        c.waterBeside = own;
+        final long began = System.nanoTime();
+        final long beganCpu = RowsReturn.cpu();
+        final double[] last = {Double.NaN};
+        c.cancelled = () -> {
+            double since = (System.nanoTime() - began) / SECOND;
+            double limit = Double.isNaN(last[0]) ? longest : last[0] + QUIET_SHARE * last[0] + QUIET;
+            return stopped.getAsBoolean() || since > limit && (since > WAITS * limit || (RowsReturn.cpu() - beganCpu) / SECOND > limit);
+        };
+        c.onRoute = (k, y) -> {
+            last[0] = (WAITS > 1.0 ? RowsReturn.cpu() - beganCpu : System.nanoTime() - began) / SECOND;
+            ways.add(0, new PlanSearch.Given(k, y));
+        };
+        PlanSearch.Result hit = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c).run();
+        synchronized (this) {
+            work += hit.work;
+        }
+        say(String.format(Locale.ROOT, "%d/%d (%d to %d%s%s in %.1f s of %.1f)", begins, a.passed, hit.keys == null ? 0 : hit.keys.length, to - begins, own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, last[0], (System.nanoTime() - began) / SECOND));
+        if (hit.keys == null) {
+            a.cut |= System.nanoTime() - began > longest * SECOND;
+            return new ArrayList<PlanSearch.Given>();
+        }
+        List<PlanSearch.Given> kept = new ArrayList<PlanSearch.Given>();
+        kept.add(new PlanSearch.Given(hit.keys, hit.yaws));
+        for (PlanSearch.Given way : ways) {
+            if (kept.size() < KEPT_WAYS && way.keys.length > hit.keys.length && way.keys.length <= hit.keys.length + WORSE_WAY) {
+                kept.add(way);
+            }
+        }
+        return kept;
+    }
+
+    private List<Object> asked(FastPlayer at, int from, int to, boolean own, int look) {
+        List<Object> out = new ArrayList<Object>(Arrays.<Object>asList(to - from, own, look));
+        for (FastPlayer p : new FastPlayer[]{at, states[to]}) {
+            for (double v : new double[]{p.posX, p.posY, p.posZ, p.motionX, p.motionZ}) {
+                out.add(Math.round(v * CELL));
+            }
+        }
+        FastWorld before = null;
+        for (int t = from; t < to; t++) {
+            FastWorld now = worlds.apply(t);
+            if (now != before) {
+                out.add(t - from);
+                out.add(now);
+            }
+            before = now;
+        }
+        return out;
+    }
+
+    private boolean unknown(List<Object> place) {
+        synchronized (known) {
+            return known.add(place);
+        }
+    }
+
+    private synchronized void say(String text) {
+        note.append("\n        ").append(text);
+    }
+
+    synchronized long work() {
+        return work;
+    }
+
+    synchronized String note() {
+        return String.format(Locale.ROOT, "beam over %d, %.1f s, %d open, %d splices, now %d:%s", keys.length, nanos / SECOND, open.size(), splices.size(), told, note);
+    }
+
+    private final class Passed {
+        final FastPlayer at;
+        final int ticks;
+        final int root;
+        final double lead;
+
+        Passed(Arrival a) {
+            this.at = a.at;
+            this.ticks = a.keys.length;
+            this.root = a.root;
+            this.lead = a.lead - a.behind;
+        }
+
+        double whole() {
+            return saved[root] + lead;
+        }
+    }
+
+    private final class Arrival {
+        final FastPlayer at;
+        final int passed;
+        final int next;
+        final int[] keys;
+        final float[] yaws;
+        final PlanSearch.Given rest;
+        final int reached;
+        final int lead;
+        final int root;
+        final int turn;
+        final int look;
+        final FastPlayer end;
+        final double behind;
+        final double slack;
+        boolean cut;
+        boolean met;
+
+        Arrival(FastPlayer at, int passed, int next, int[] keys, float[] yaws, PlanSearch.Given rest, FastPlayer end, int reached, int root, int turn, int look) {
+            this.at = at;
+            this.passed = passed;
+            this.next = next;
+            this.keys = keys;
+            this.yaws = yaws;
+            this.rest = rest;
+            this.reached = reached;
+            this.root = root;
+            this.turn = turn;
+            this.look = look;
+            this.end = end;
+            int on = rest == null ? next : reached + 1;
+            this.behind = REAL_LEAD && on < marks.size() ? Math.max(0.0, away(end, marks.get(on)) - away(states[rest == null ? passed : marks.get(reached)], marks.get(on))) : 0.0;
+            this.lead = rest == null ? passed - keys.length : marks.get(reached) - keys.length - rest.keys.length;
+            int to = marks.get(Math.min(next + LOOK, marks.size()) - 1);
+            this.slack = to - passed - RouteChainSeams.quickest(states[passed], states[to]);
+        }
+
+        private double away(FastPlayer p, int mark) {
+            return Math.hypot(states[mark].posX - p.posX, states[mark].posZ - p.posZ) / RUN;
+        }
+
+        boolean old() {
+            return keys.length == passed;
+        }
+
+        int aim(int turn) {
+            int j = Math.min(next + LOOK, marks.size()) - 1;
+            while (j + 1 < marks.size() && span(j + 1) <= REACH[turn]) {
+                j++;
+            }
+            while (j > next && span(j) > LONGEST) {
+                j--;
+            }
+            return rest == null ? j : Math.max(j, reached);
+        }
+
+        Arrival further() {
+            for (int t = turn + 1; t < REACH.length; t++) {
+                if (aim(t) != aim(turn)) {
+                    return new Arrival(at, passed, next, keys, yaws, rest, end, reached, root, t, 0);
+                }
+            }
+            return null;
+        }
+
+        double whole() {
+            return saved[root] + lead - behind;
+        }
+
+        double gain() {
+            return whole() - saved[rest == null ? passed : marks.get(reached)];
+        }
+
+        double rank() {
+            return visits[next] * VISIT + turn * TURN + look * AGAIN - gain() - HOPE * slack;
+        }
+
+        int span(int j) {
+            return rest == null || j <= reached ? marks.get(j) - passed : rest.keys.length + marks.get(j) - marks.get(reached);
+        }
+    }
+
+    static final class Splice {
+        final int from;
+        final int to;
+        final int[] keys;
+        final float[] yaws;
+        boolean ends;
+        int sum;
+        Splice before;
+
+        private Splice(int from, int to, int[] keys, float[] yaws) {
+            this.from = from;
+            this.to = to;
+            this.keys = keys;
+            this.yaws = yaws;
+        }
+
+        static Splice of(int[] keys, float[] yaws, PlanSearch.Given route) {
+            int from = 0;
+            int shorter = Math.min(keys.length, route.keys.length);
+            while (from < shorter && keys[from] == route.keys[from] && yaws[from] == route.yaws[from]) {
+                from++;
+            }
+            int tail = 0;
+            while (tail < shorter - from && keys[keys.length - 1 - tail] == route.keys[route.keys.length - 1 - tail] && yaws[yaws.length - 1 - tail] == route.yaws[route.yaws.length - 1 - tail]) {
+                tail++;
+            }
+            int to = keys.length - tail;
+            Splice s = new Splice(from, to, Arrays.copyOfRange(route.keys, from, route.keys.length - tail), Arrays.copyOfRange(route.yaws, from, route.yaws.length - tail));
+            return s.saved() > 0 && to > from ? s : null;
+        }
+
+        int saved() {
+            return to - from - keys.length;
+        }
+    }
+}

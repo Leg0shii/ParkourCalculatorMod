@@ -25,6 +25,7 @@ final class ChainBench {
         final long t0 = System.nanoTime();
         final StringBuilder steps = new StringBuilder();
         RouteChain.Config c = new RouteChain.Config();
+        c.crowded = () -> Boolean.getBoolean("pkc.chain.crowded");
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
         c.windowWork = Long.getLong("pkc.chain.window", c.windowWork);
         c.greed = Double.parseDouble(System.getProperty("pkc.chain.greed", "" + c.greed));
