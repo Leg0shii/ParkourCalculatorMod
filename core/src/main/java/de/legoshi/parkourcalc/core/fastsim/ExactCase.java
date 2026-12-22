@@ -66,23 +66,28 @@ final class ExactCase {
         highest = Math.max(start.posY, goal.y) + height(start.motionY, horizon, effects.climb);
         double low = Math.max(any.minY(), deepest - 2.0);
         double high = Math.min(any.maxY(), highest + 3.0);
-        double speed = Math.hypot(start.motionX, start.motionZ);
+        double half = ExactStart.half();
+        double speed = ExactStart.speed(start);
         double gapX = gap(start.posX, goal.minX, goal.maxX);
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
         check(stop);
-        length = farthest(speed, low, high, stop);
+        length = farthest(speed, low, high, stop) + half;
+        if (half > 0.0) {
+            out = out.clone();
+            for (int n = 0; n < out.length; n++) out[n] += half;
+        }
         String elsewhere = deepest - 1.0 < ExactWorlds.known(any) ? "below" : sidesTouched(any) ? "side" : "";
         boolean over = highest > any.maxY() - HEAD;
         boolean under = over && elsewhere.isEmpty() && mapped && horizon < (above == null ? above(worlds, start, goal, horizon, stop) : above.getAsInt());
         beyond = !elsewhere.isEmpty() ? elsewhere : over && !under ? "above" : "";
         leavesWorld = !beyond.isEmpty();
-        margin = margin(length, gapX, gapZ);
+        margin = margin(length, Math.max(0.0, gapX - half), Math.max(0.0, gapZ - half)) + half;
         double[] wide = around(margin, low, high);
         long before = System.nanoTime();
         map = mapped ? new ProofMap(worlds, wide, goal, start, stop) : null;
         if (map != null) {
             map.limit(horizon, new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0,
-                    ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ)));
+                    ExactStart.set(start)));
         }
         check(stop);
         mapSeconds = (System.nanoTime() - before) / 1e9;
@@ -103,12 +108,13 @@ final class ExactCase {
     private double farthest(double speed, double low, double high, BooleanSupplier stop) {
         double[] dry = ways(over("stone", 0.6F), speed);
         double[] late = ways(over("stone", 0.6F), Math.max(speed, effects.iceSpeed));
+        double reach = dry[horizon] + ExactStart.half();
         List<int[]> columns = new ArrayList<int[]>();
         for (FastWorld w : worlds) {
-            int x0 = Math.max(w.minX(), (int) Math.floor(Math.min(start.posX - dry[horizon], goal.minX - late[horizon])) - 1);
-            int x1 = Math.min(w.maxX(), (int) Math.floor(Math.max(start.posX + dry[horizon], goal.maxX + late[horizon])) + 1);
-            int z0 = Math.max(w.minZ(), (int) Math.floor(Math.min(start.posZ - dry[horizon], goal.minZ - late[horizon])) - 1);
-            int z1 = Math.min(w.maxZ(), (int) Math.floor(Math.max(start.posZ + dry[horizon], goal.maxZ + late[horizon])) + 1);
+            int x0 = Math.max(w.minX(), (int) Math.floor(Math.min(start.posX - reach, goal.minX - late[horizon])) - 1);
+            int x1 = Math.min(w.maxX(), (int) Math.floor(Math.max(start.posX + reach, goal.maxX + late[horizon])) + 1);
+            int z0 = Math.max(w.minZ(), (int) Math.floor(Math.min(start.posZ - reach, goal.minZ - late[horizon])) - 1);
+            int z1 = Math.min(w.maxZ(), (int) Math.floor(Math.max(start.posZ + reach, goal.maxZ + late[horizon])) + 1);
             for (int x = x0; x <= x1; x++) {
                 check(stop);
                 for (int z = z0; z <= z1; z++) if (slides(w, x, z, low, high, false)) columns.add(new int[] {x, z});
@@ -158,7 +164,7 @@ final class ExactCase {
     }
 
     private double fromStart(int[] at) {
-        return Math.hypot(beside(at[0], start.posX, start.posX), beside(at[1], start.posZ, start.posZ));
+        return Math.max(0.0, Math.hypot(beside(at[0], start.posX, start.posX), beside(at[1], start.posZ, start.posZ)) - ExactStart.half());
     }
 
     private double toGoal(int[] at) {
@@ -175,7 +181,7 @@ final class ExactCase {
         double[] all = {any.minX(), any.minY(), any.minZ(), any.maxX(), any.maxY(), any.maxZ()};
         ProofMap map = new ProofMap(worlds, all, goal, start, stop);
         return map.over(any.maxY() - HEAD, most, new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0,
-                ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ)));
+                ExactStart.set(start)));
     }
 
     private boolean sidesTouched(FastWorld w) {
@@ -321,8 +327,9 @@ final class ExactCase {
     }
 
     ProofNode first(ProofRules rules, boolean box, boolean paired, ExactSetShape shape) {
-        ProofSet at = box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
+        ProofSet at = ExactStart.top != null ? ExactStart.set(shape, box) : box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
                 : ProofSet.point(shape, start.posX, start.posZ, start.motionX, start.motionZ, paired);
-        return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at, null);
+        return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at,
+                ExactStart.top == null ? null : ExactStart.top.tile());
     }
 }

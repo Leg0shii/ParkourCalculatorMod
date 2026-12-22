@@ -82,7 +82,31 @@ public final class ProofMain {
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
         AABB box = p.goal.region();
         ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, ExactCase.GOAL_TOLERANCE);
+        double[] to = numbers("pkc.gate.goal");
+        if (to != null) goal = new ProofSearch.Goal(to[1], to[2], to[3], to[4], to[0], ExactCase.GOAL_TOLERANCE);
+        double[] from = numbers("pkc.gate.start");
+        if (from != null) {
+            if (!"tree".equals(System.getProperty("pkc.proof.decide")) && !"false".equals(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree");
+            ExactStart.top = new ExactStart(from[0], from[1], from[2], from[3], from[4], from[5]);
+            FastWorld world = p.timeline == null ? p.world : p.timeline[0];
+            int whole = Integer.getInteger("pkc.gate.whole", 400);
+            for (int i = 0; p.timeline != null && i <= Math.min(whole, p.timeline.length - 1); i++) {
+                if (p.timeline[i] != world) throw new IllegalArgumentException("a block changes at tick " + i + " of the whole route, the part has no fixed time");
+            }
+            if (!ExactStart.top.plain(world)) throw new IllegalArgumentException("this block top can not be a start");
+            ExactStart.top.stand(start);
+            return new ExactCase(null, world, start, goal, horizon, !"false".equals(System.getProperty("pkc.proof.map")));
+        }
         return new ExactCase(p.timeline, p.world, start, goal, horizon, !"false".equals(System.getProperty("pkc.proof.map")));
+    }
+
+    private static double[] numbers(String name) {
+        String text = System.getProperty(name);
+        if (text == null) return null;
+        String[] parts = text.split(",");
+        double[] out = new double[parts.length];
+        for (int i = 0; i < out.length; i++) out[i] = Double.parseDouble(parts[i]);
+        return out;
     }
 
     private static void say(String format, Object... values) {
