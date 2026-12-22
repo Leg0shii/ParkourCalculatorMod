@@ -24,6 +24,7 @@ final class ExactLandWay {
     double[] most;
     double[] angle;
     int[] modes;
+    double[][] held;
 
     int ticks() {
         return steps.size();
