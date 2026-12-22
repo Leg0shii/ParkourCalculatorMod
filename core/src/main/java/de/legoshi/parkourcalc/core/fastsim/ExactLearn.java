@@ -74,6 +74,8 @@ final class ExactLearn {
     private static final int THIN = Integer.getInteger("pkc.learn.thin", 31);
     private static final boolean UPRIGHT = Boolean.getBoolean("pkc.learn.upright");
     private static final double SNEAKS = 0.1 * Math.sqrt(2.0) * 0.3 * 0.98;
+    private static final double SEAM = 3.0e-5;
+    private static final boolean BOXES = Boolean.getBoolean("pkc.learn.boxes");
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
     private static final double INSIDE = Double.parseDouble(System.getProperty("pkc.learn.inside", "1.0e-7"));
@@ -1027,7 +1029,7 @@ final class ExactLearn {
         }
         List<Edge> out = new ArrayList<Edge>();
         Edge[] before = before(s);
-        for (Map.Entry<String, List<Move>> e : kinds.entrySet()) for (List<Move> near : together(e.getValue())) {
+        for (Map.Entry<String, List<Move>> e : kinds.entrySet()) for (List<Move> near : BOXES ? boxes(e.getValue()) : together(e.getValue())) {
             Spot to = targets.get(e.getKey());
             for (Map.Entry<Bunch, List<Move>> part : parts(before, to, near).entrySet()) {
                 Bunch all = new Bunch(part.getValue());
@@ -1082,6 +1084,61 @@ final class ExactLearn {
     private static boolean arrives(Spot a, Spot b) {
         if (a == null || b == null) return a == b;
         return a.y == b.y && a.vy == b.vy && a.ground == b.ground;
+    }
+
+    private static double[] window(double[] place, double[] next, double[] after, ExactLandStep step) {
+        double[] out = new double[8];
+        System.arraycopy(place, 0, out, 0, 4);
+        for (int axis = 0; axis < 2; axis++) {
+            boolean free = step.free(axis);
+            boolean both = free && !step.crept;
+            int low = 2 * axis;
+            out[4 + low] = both ? Math.max(next[low], after[low]) : free ? after[low] : next[low];
+            out[5 + low] = both ? Math.min(next[low + 1], after[low + 1]) : free ? after[low + 1] : next[low + 1];
+        }
+        return out;
+    }
+
+    private static boolean joins(Bunch a, Bunch b) {
+        double[] one = window(a.place, a.next, a.after, a.step);
+        double[] two = window(b.place, b.next, b.after, b.step);
+        int other = -1;
+        for (int i = 0; i < 8; i += 2) {
+            if (same(one[i], two[i]) && same(one[i + 1], two[i + 1])) continue;
+            if (other >= 0) return false;
+            other = i;
+        }
+        if (other < 0) return true;
+        if (one[other] > two[other + 1] + SEAM || two[other] > one[other + 1] + SEAM) return false;
+        List<Move> all = new ArrayList<Move>(Arrays.asList(a.moves));
+        all.addAll(Arrays.asList(b.moves));
+        Bunch both = new Bunch(all);
+        double[] whole = window(both.place, both.next, both.after, both.step);
+        for (int i = 0; i < 8; i += 2) if (!same(whole[i], Math.min(one[i], two[i])) || !same(whole[i + 1], Math.max(one[i + 1], two[i + 1]))) return false;
+        return true;
+    }
+
+    private static boolean same(double a, double b) {
+        return a == b || Math.abs(a - b) < SEAM || Math.abs(a) > FAR / 2.0 && Math.abs(b) > FAR / 2.0 && a * b > 0.0;
+    }
+
+    private static List<List<Move>> boxes(List<Move> all) {
+        List<Bunch> out = new ArrayList<Bunch>();
+        for (Move m : all) out.add(new Bunch(Collections.singletonList(m)));
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (int i = 0; i < out.size(); i++) for (int k = out.size() - 1; k > i; k--) {
+                if (!joins(out.get(i), out.get(k))) continue;
+                List<Move> both = new ArrayList<Move>(Arrays.asList(out.get(i).moves));
+                both.addAll(Arrays.asList(out.remove(k).moves));
+                out.set(i, new Bunch(both));
+                more = true;
+            }
+        }
+        List<List<Move>> lists = new ArrayList<List<Move>>();
+        for (Bunch b : out) lists.add(Arrays.asList(b.moves));
+        return lists;
     }
 
     private static List<List<Move>> together(List<Move> all) {
