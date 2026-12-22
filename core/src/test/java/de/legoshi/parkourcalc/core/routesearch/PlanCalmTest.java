@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -22,13 +23,13 @@ public class PlanCalmTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
-    private static final BlockKind LEDGE = BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0.75, 0, 0, 1, 1, 1});
     private static final BlockKind SOUL_SAND = BlockKind.of("minecraft:soul_sand", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
     private static final BlockKind LAVA = BlockKind.of("minecraft:lava", 0, 0.6F, new double[0]);
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
+    private static final BlockKind LEDGE = BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0.75, 0, 0, 1, 1, 1});
     private static final double[] RECT = {8.7, 10.3, 0.7, 2.3};
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
@@ -142,7 +143,7 @@ public class PlanCalmTest {
         int[] pressed = new int[120];
         float[] yaws = new float[120];
         FastPlayer p = from.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer[] seen = new FastPlayer[121];
         int n = 0;
         while ((p.posX < until || !p.onGround) && n < pressed.length) {
@@ -179,6 +180,14 @@ public class PlanCalmTest {
         floor(0, 9, STONE);
         floor(3, 5, SOUL_SAND);
         assertCalmsRun(8.0, RUN, p -> false);
+    }
+
+    @Test
+    public void calmsOnTheRulesOfALaterVersion() {
+        world.play(MovementRules.V1_12_2);
+        floor(0, 9, STONE);
+        floor(3, 5, SOUL_SAND);
+        assertCalmsRun(8.0, RUN, p -> p.posX > 6.0 && p.posX < 6.4);
     }
 
     @Test
