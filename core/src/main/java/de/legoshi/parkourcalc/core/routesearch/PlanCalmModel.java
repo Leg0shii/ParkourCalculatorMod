@@ -964,11 +964,16 @@ final class PlanCalmModel {
         }
     }
 
+    double speed(Path path, int i, int t) {
+        return drag[t - 1] * goes(path, i, t - 1) + kick[i][t - 1] + push[i][t];
+    }
+
     void hold(Path path) {
-        held = path.keeps.clone();
-        for (int i = 0; i < 2; i++) {
-            held[i] = path.keeps[i].clone();
-        }
+        hold(path, path.keeps);
+    }
+
+    void hold(Path path, boolean[][] keeps) {
+        held = new boolean[][]{keeps[0].clone(), keeps[1].clone()};
         guarded = new boolean[2][n];
         guard(path);
     }

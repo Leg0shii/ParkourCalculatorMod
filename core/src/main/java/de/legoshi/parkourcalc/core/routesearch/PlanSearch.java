@@ -51,6 +51,7 @@ public final class PlanSearch {
         boolean eager = !"false".equals(System.getProperty("pkc.route.eager"));
         boolean slices;
         public int leastTicks = 1;
+        int mapTicks;
         int spare = -1;
         double dive;
         boolean ways = WAYS;
@@ -682,7 +683,7 @@ public final class PlanSearch {
         if (!map.hasGoal()) {
             return "no ground in the goal";
         }
-        forward = new PlanForward(map, limit - 1, config.cancelled, crew);
+        forward = new PlanForward(map, Math.max(config.mapTicks, limit - 1), config.cancelled, crew);
         firstPossibleTick = forward.seekGoal();
         return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : NO_WAY;
     }
@@ -726,7 +727,8 @@ public final class PlanSearch {
         for (Given g : config.given) {
             if (config.siblings) {
                 resume(g);
-            } else {
+            }
+            if (!config.siblings || g.keys.length < config.leastTicks) {
                 follow(g);
             }
         }
@@ -929,7 +931,7 @@ public final class PlanSearch {
         }
         Root root = new Root(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
         root.alive = first.alive;
-        for (int target = Math.max(1, firstPossibleTick); target < limit && target <= firstPossibleTick + config.extraTicks; target++) {
+        for (int target = Math.max(config.leastTicks, Math.max(1, firstPossibleTick)); target < limit && (config.siblings || target <= firstPossibleTick + config.extraTicks); target++) {
             add(listing(new Level(root, target, 0, lane(order)), 0));
         }
     }
@@ -970,8 +972,9 @@ public final class PlanSearch {
     }
 
     private void resume(Given given) {
-        forward.remaining(given.keys.length);
-        forward.remainingWithoutLadders(given.keys.length);
+        int target = Math.max(given.keys.length, config.leastTicks);
+        forward.remaining(target);
+        forward.remainingWithoutLadders(target);
         Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<Integer> order = new ArrayList<Integer>();
@@ -994,7 +997,7 @@ public final class PlanSearch {
                 Root root = new Root(at, Arrays.copyOf(given.keys, t + 1), Arrays.copyOf(given.yaws, t + 1), ways,
                         (grabs ? map.holding(at, ladder) : map.standing(at, ground)).since(t + 1), null, order);
                 roots.incrementAndGet();
-                opened.add(grabs ? () -> open(root, given.keys.length, 0) : () -> add(listing(new Level(root, given.keys.length, 0, TO_GOAL), 0)));
+                opened.add(grabs ? () -> open(root, target, 0) : () -> add(listing(new Level(root, target, 0, TO_GOAL), 0)));
             }
             last = ladder >= 0 ? ladder : p.onGround ? PlanMap.NONE : last;
         }
