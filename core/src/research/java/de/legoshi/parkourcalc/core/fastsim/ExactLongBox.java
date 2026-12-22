@@ -2,19 +2,44 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 final class ExactLongBox {
 
-    static final int SIDES = 8;
-    static final int NEXT = 8;
-    static final int SPEED = 16;
+    static final int SIDES = Integer.getInteger("pkc.long.sides", 8);
+    static final int QUARTER = SIDES / 4;
+    private static final int LOOP = SIDES - 1;
+    private static final int BACK = SIDES / 2;
+    static final int NEXT = SIDES;
+    static final int SPEED = 2 * SIDES;
     static final double[] LEAD = leads();
     static final int[] COLUMN = columns();
     static final int SIZE = SIDES * (LEAD.length + 1);
-    static final double HALF_ROOT = StrictMath.sqrt(0.5);
-    static final double[] DX = {1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT, 0, HALF_ROOT};
-    static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
+    static final double[] DX = turns(0);
+    static final double[] DZ = turns(-QUARTER);
+    private static final double[][] MIX = mixes();
     static final double PAD = 1.0e-10;
     private static final double GAP = 1.0e-8;
 
     private ExactLongBox() {
+    }
+
+    private static double[] turns(int from) {
+        double[] o = new double[SIDES];
+        for (int d = 0; d < SIDES; d++) {
+            int k = d + from & LOOP;
+            o[d] = k % QUARTER != 0 ? StrictMath.cos(2.0 * StrictMath.PI * k / SIDES) : k == 0 ? 1.0 : k == BACK ? -1.0 : 0.0;
+        }
+        return o;
+    }
+
+    private static double[][] mixes() {
+        java.util.List<double[]> o = new java.util.ArrayList<double[]>();
+        double step = 2.0 * StrictMath.PI / SIDES;
+        for (int a = 1; a <= 3; a++) {
+            for (int b = 1; b <= 3; b++) {
+                if (a + b >= BACK || a > 1 && b > 1) continue;
+                double whole = StrictMath.sin((a + b) * step);
+                o.add(new double[] {a, b, StrictMath.sin(b * step) / whole, StrictMath.sin(a * step) / whole});
+            }
+        }
+        return o.toArray(new double[0][]);
     }
 
     private static double[] leads() {
@@ -68,7 +93,7 @@ final class ExactLongBox {
     }
 
     static boolean empty(double[] a) {
-        for (int c = 0; c < SIZE; c += SIDES) for (int d = c; d < c + SIDES / 2; d++) if (a[d] + a[d + SIDES / 2] < -GAP) return true;
+        for (int c = 0; c < SIZE; c += SIDES) for (int d = c; d < c + BACK; d++) if (a[d] + a[d + BACK] < -GAP) return true;
         return false;
     }
 
@@ -83,13 +108,13 @@ final class ExactLongBox {
     }
 
     private static int side(int axis, double sign) {
-        return axis == 0 ? sign >= 0 ? 0 : 4 : sign >= 0 ? 2 : 6;
+        return axis == 0 ? sign >= 0 ? 0 : BACK : sign >= 0 ? QUARTER : BACK + QUARTER;
     }
 
     static double value(double[] a, int d, double lead) {
         if (lead == 0.0) return a[d];
         if (lead == 1.0) return a[NEXT + d];
-        if (lead < 0.0) return a[d] - lead * a[SPEED + (d + 4 & 7)];
+        if (lead < 0.0) return a[d] - lead * a[SPEED + (d + BACK & LOOP)];
         int n = LEAD.length;
         int hi = 1;
         while (hi < n && LEAD[hi] < lead) hi++;
@@ -100,17 +125,23 @@ final class ExactLongBox {
         double over = a[COLUMN[hi] + d];
         double less = LEAD[hi] - lead;
         double between = (less * under + more * over) / (more + less);
-        return Math.min(best, Math.min(between, over + less * a[SPEED + (d + 4 & 7)]));
+        return Math.min(best, Math.min(between, over + less * a[SPEED + (d + BACK & LOOP)]));
     }
 
     static double support(double[] a, double dx, double dz, double lead, boolean onlySpeed) {
-        double ax = Math.abs(dx);
-        double az = Math.abs(dz);
-        double both = Math.min(ax, az);
         double sum = 0.0;
-        if (ax > both) sum += (ax - both) * one(a, dx > 0 ? 0 : 4, lead, onlySpeed);
-        if (az > both) sum += (az - both) * one(a, dz > 0 ? 2 : 6, lead, onlySpeed);
-        if (both > 0) sum += both / HALF_ROOT * one(a, dx > 0 ? dz > 0 ? 1 : 7 : dz > 0 ? 3 : 5, lead, onlySpeed);
+        if (dz == 0.0) sum = Math.abs(dx) * one(a, dx > 0 ? 0 : BACK, lead, onlySpeed);
+        else if (dx == 0.0) sum = Math.abs(dz) * one(a, dz > 0 ? QUARTER : BACK + QUARTER, lead, onlySpeed);
+        else {
+            int d = dx > 0 ? dz > 0 ? 0 : BACK + QUARTER : dz > 0 ? QUARTER : BACK;
+            while (DX[d + 1 & LOOP] * dz - DZ[d + 1 & LOOP] * dx > 0.0) d++;
+            int e = d + 1 & LOOP;
+            double whole = DX[d] * DZ[e] - DZ[d] * DX[e];
+            double first = (dx * DZ[e] - dz * DX[e]) / whole;
+            double second = (DX[d] * dz - DZ[d] * dx) / whole;
+            if (first > 0.0) sum += first * one(a, d, lead, onlySpeed);
+            if (second > 0.0) sum += second * one(a, e, lead, onlySpeed);
+        }
         return sum + PAD;
     }
 
@@ -154,9 +185,9 @@ final class ExactLongBox {
 
     static void clamp(double[] a, double[] o, double limit) {
         System.arraycopy(a, 0, o, 0, SIDES);
-        for (int d = 0; d < SIDES; d += 2) o[SPEED + d] = Math.max(-limit, Math.min(limit, a[SPEED + d]));
+        for (int d = 0; d < SIDES; d += QUARTER) o[SPEED + d] = Math.max(-limit, Math.min(limit, a[SPEED + d]));
         for (int d = 0; d < SIDES; d++) {
-            if ((d & 1) == 1) o[SPEED + d] = HALF_ROOT * (o[SPEED + side(0, DX[d])] + o[SPEED + side(1, DZ[d])]) + PAD;
+            if (d % QUARTER != 0) o[SPEED + d] = Math.abs(DX[d]) * o[SPEED + side(0, DX[d])] + Math.abs(DZ[d]) * o[SPEED + side(1, DZ[d])] + PAD;
             for (int i = 1; i < LEAD.length; i++) o[COLUMN[i] + d] = o[d] + LEAD[i] * o[SPEED + d] + PAD;
         }
     }
@@ -183,7 +214,7 @@ final class ExactLongBox {
             for (int i = 0; i < n; i++) round(o, COLUMN[i]);
             round(o, SPEED);
             for (int d = 0; d < SIDES; d++) {
-                int b = d + 4 & 7;
+                int b = d + BACK & LOOP;
                 for (int i = 1; i < n; i++) {
                     int c = COLUMN[i - 1];
                     int e = COLUMN[i];
@@ -206,11 +237,10 @@ final class ExactLongBox {
     }
 
     private static void round(double[] a, int c) {
-        for (int d = 1; d < SIDES; d += 2) a[c + d] = Math.min(a[c + d], HALF_ROOT * (a[c + d - 1] + a[c + (d + 1 & 7)]) + PAD);
-        for (int d = 0; d < SIDES; d += 2) {
-            double first = a[c + d + 1] / HALF_ROOT + a[c + (d + 6 & 7)];
-            double second = a[c + (d + 7 & 7)] / HALF_ROOT + a[c + (d + 2 & 7)];
-            a[c + d] = Math.min(a[c + d], Math.min(first, second) + PAD);
+        for (int d = 0; d < SIDES; d++) {
+            double best = a[c + d];
+            for (double[] m : MIX) best = Math.min(best, m[2] * a[c + (d + (int) m[0] & LOOP)] + m[3] * a[c + (d - (int) m[1] & LOOP)] + PAD);
+            a[c + d] = best;
         }
     }
 
@@ -256,7 +286,7 @@ final class ExactLongBox {
             double onlyZ = Math.min(stay + wayZ, go + backX);
             double place = Math.max(Math.max(stay, go), Math.max(onlyX, onlyZ)) + 3.0e-8;
             double speed = keep * (Math.max(0.0, wayX) + Math.max(0.0, wayZ));
-            speed = Math.max(0.0, Math.min(speed, (d & 1) == 0 ? speed : keep * Math.max(a[SPEED + d], Math.max(wayX, wayZ)))) + 1.0e-9;
+            speed = Math.max(0.0, Math.min(speed, d % QUARTER == 0 ? speed : keep * Math.max(a[SPEED + d], Math.max(wayX, wayZ)))) + 1.0e-9;
             o[d] = Math.min(place, most[at + d]);
             o[SPEED + d] = Math.min(speed, most[at + SPEED + d]);
             for (int i = 1; i < LEAD.length; i++) o[COLUMN[i] + d] = Math.min(place + LEAD[i] * speed, most[at + COLUMN[i] + d]);

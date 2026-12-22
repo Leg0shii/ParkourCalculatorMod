@@ -84,10 +84,12 @@ public final class ExactLongMain {
         if (run.finish != null) {
             java.util.ArrayDeque<ExactLong.Place> chain = new java.util.ArrayDeque<ExactLong.Place>();
             for (ExactLong.Place at = run.finish; at != null && chain.size() < 1000; at = at.came) chain.addFirst(at);
+            int q = ExactLongBox.QUARTER;
+            int v = ExactLongBox.SPEED;
             for (ExactLong.Place at : chain) {
                 double[] s = at.set;
-                say("STEP %d y %.4f..%.4f vy %.4f %s x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", at.since, at.low, at.high, at.vy, at.key.ground ? "g" : run.climbs(at) ? "l" : "-", -s[4], s[0], -s[6], s[2],
-                        -s[20], s[16], -s[22], s[18]);
+                say("STEP %d y %.4f..%.4f vy %.4f %s x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", at.since, at.low, at.high, at.vy, at.key.ground ? "g" : run.climbs(at) ? "l" : "-", -s[2 * q], s[0], -s[3 * q], s[q],
+                        -s[v + 2 * q], s[v], -s[v + 3 * q], s[v + q]);
             }
         }
         census(run);

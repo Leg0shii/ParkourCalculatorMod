@@ -329,7 +329,7 @@ final class ExactLong {
 
     private void expand(Worker w, Place from, int now) {
         double fastest = 0.0;
-        for (int d = 0; d < ExactLongBox.SIDES; d += 2) fastest = Math.max(fastest, from.set[ExactLongBox.SPEED + d]);
+        for (int d = 0; d < ExactLongBox.SIDES; d += ExactLongBox.QUARTER) fastest = Math.max(fastest, from.set[ExactLongBox.SPEED + d]);
         ExactLongTape tape = tape(w, from, from.gait, fastest, now);
         if (tape.risky) {
             w.wetNow = w.leftNow = false;
@@ -407,16 +407,17 @@ final class ExactLong {
         }
         ExactLongBox.inflate(set, settings.slop, settings.slip);
         ProofTiles.Tile t = s.tile;
+        final int q = ExactLongBox.QUARTER;
         set[0] = Math.min(set[0], t.x1 + SLACK);
-        set[2] = Math.min(set[2], t.z1 + SLACK);
-        set[4] = Math.min(set[4], SLACK - t.x0);
-        set[6] = Math.min(set[6], SLACK - t.z0);
+        set[q] = Math.min(set[q], t.z1 + SLACK);
+        set[2 * q] = Math.min(set[2 * q], SLACK - t.x0);
+        set[3 * q] = Math.min(set[3 * q], SLACK - t.z0);
         if (s.key.way > 0) {
             int v = ExactLongBox.SPEED;
             set[v] = Math.min(set[v], edge(s, 0, 1) + SLACK);
-            set[v + 2] = Math.min(set[v + 2], edge(s, 1, 1) + SLACK);
-            set[v + 4] = Math.min(set[v + 4], SLACK - edge(s, 0, 0));
-            set[v + 6] = Math.min(set[v + 6], SLACK - edge(s, 1, 0));
+            set[v + q] = Math.min(set[v + q], edge(s, 1, 1) + SLACK);
+            set[v + 2 * q] = Math.min(set[v + 2 * q], SLACK - edge(s, 0, 0));
+            set[v + 3 * q] = Math.min(set[v + 3 * q], SLACK - edge(s, 1, 0));
         }
         s.set = set;
         s.gait = gait;

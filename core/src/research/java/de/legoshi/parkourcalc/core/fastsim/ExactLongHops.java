@@ -160,7 +160,7 @@ final class ExactLongHops {
             for (Map.Entry<ExactLong.Place, Load> e : layer.entrySet()) {
                 double[] set = e.getValue().set;
                 double speed = 0.0;
-                for (int d = 0; d < ExactLongBox.SIDES; d += 2) speed = Math.max(speed, set[ExactLongBox.SPEED + d]);
+                for (int d = 0; d < ExactLongBox.SIDES; d += ExactLongBox.QUARTER) speed = Math.max(speed, set[ExactLongBox.SPEED + d]);
                 ExactLongTape tape = run.tape(w, e.getKey(), e.getValue().gait, speed, 0);
                 if (tape.risky) {
                     unknown.incrementAndGet();
@@ -202,10 +202,10 @@ final class ExactLongHops {
     }
 
     private boolean touch(Map<ProofMap.Pad, Long> found, ExactLong.Place at, double[] set, int gait, int n, boolean ladders, boolean climbs) {
-        double x0 = -set[4];
+        double x0 = -set[2 * ExactLongBox.QUARTER];
         double x1 = set[0];
-        double z0 = -set[6];
-        double z1 = set[2];
+        double z0 = -set[3 * ExactLongBox.QUARTER];
+        double z1 = set[ExactLongBox.QUARTER];
         boolean any = false;
         List<ProofMap.Pad> hit = null;
         for (int x = floor(x0); x <= floor(x1); x++) {

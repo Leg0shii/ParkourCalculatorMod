@@ -234,7 +234,7 @@ final class ExactLongTape {
                 ExactLongBox.clamp(a, o, args[at]);
                 return true;
             case CUT:
-                return ExactLongBox.cut(a, o, column & ~7, column & 1, args[at], args[at + 1]);
+                return ExactLongBox.cut(a, o, column & -ExactLongBox.SIDES, column & 1, args[at], args[at + 1]);
             case GO:
                 ExactLongBox.advance(a, o, args[at], args[at + 1], args[at + 2], args[at + 3]);
                 return true;
@@ -334,7 +334,7 @@ final class ExactLongTape {
                 continue;
             }
             int c = column[i];
-            if (kind[i] == CUT && ExactLongBox.untouched(a, c & ~7, c & 1, args[at[i]], args[at[i] + 1])) {
+            if (kind[i] == CUT && ExactLongBox.untouched(a, c & -ExactLongBox.SIDES, c & 1, args[at[i]], args[at[i] + 1])) {
                 value[i] = a;
                 continue;
             }
