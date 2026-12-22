@@ -848,19 +848,33 @@ final class ExactRivalField {
     }
 
     ExactRivalField trimmed(boolean[] own, int a, double low, double high, boolean runs) {
+        return within(own, 2 + a, low, high, runs);
+    }
+
+    double[] span(boolean[] own, int d) {
+        double[] out = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (int n = 0; n < nodes; n++) {
+            if (!own[n]) continue;
+            out[0] = Math.min(out[0], box[2 * (n * DIM + d)]);
+            out[1] = Math.max(out[1], box[2 * (n * DIM + d) + 1]);
+        }
+        return out;
+    }
+
+    ExactRivalField within(boolean[] own, int d, double low, double high, boolean runs) {
         double[] newBox = box.clone();
         double[] newRows = rows.clone();
         boolean[] shut = new boolean[nodes];
         for (int n = 0; n < nodes; n++) {
             if (!own[n]) continue;
-            int i = 2 * (n * DIM + 2 + a);
+            int i = 2 * (n * DIM + d);
             newBox[i] = Math.max(newBox[i], low);
             newBox[i + 1] = Math.min(newBox[i + 1], high);
             if (newBox[i] <= newBox[i + 1]) continue;
             shut[n] = true;
             newBox[i] = newBox[i + 1];
         }
-        if (runs) for (int e = 0; e < edges; e++) if (own[from[e]]) newRows[(2 * e + a) * ROW + CREEP] = 0.0;
+        if (runs) for (int e = 0; e < edges; e++) if (own[from[e]]) newRows[(2 * e + d - 2) * ROW + CREEP] = 0.0;
         return made(newBox, newRows, shut, more());
     }
 

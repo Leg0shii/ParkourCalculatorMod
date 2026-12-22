@@ -112,6 +112,7 @@ final class ExactRivalTree {
     private long questionNanos;
     boolean probing;
     boolean leaping = true;
+    private static final boolean SHAVES = !"false".equals(System.getProperty("pkc.rival.shaves"));
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int KINDS = 18;
@@ -301,6 +302,12 @@ final class ExactRivalTree {
                         if (both) jobs.add(() -> stops(now, at, level, k, axis));
                     }
                 }
+                if (SHAVES && t > now.tick[0]) for (final int k : kinds(now, level, t)) {
+                    for (int d = 0; d < 8; d++) {
+                        final int side = d;
+                        jobs.add(() -> shave(now, at, level, k, side / 2, side % 2 > 0));
+                    }
+                }
                 boolean leaps = false;
                 for (int e = 0; e < now.edges && !leaps; e++) leaps = now.edgeOpen[e] && now.tick[now.from[e]] == t && !now.ringed(e) && ExactRivalCut.leaps(now, e);
                 if (leaps) jobs.add(() -> aims(now, at));
@@ -351,6 +358,29 @@ final class ExactRivalTree {
         final double low = cut[dead[0] ? dead[1] ? 2 : 1 : 0];
         final double high = cut[dead[2] ? dead[1] ? 1 : 2 : 3];
         return g -> g.trimmed(own, axis, low, high, dead[1]);
+    }
+
+    private Trim shave(ExactRivalField f, int tick, int level, int kind, final int d, boolean top) {
+        final boolean[] own = new boolean[f.nodes];
+        for (int n = 0; n < f.nodes; n++) own[n] = f.nodeOpen[n] && !f.end[n] && f.tick[n] == tick && (int) join.kind(f, n, level) == kind;
+        ExactRivalField child = null;
+        double[] span = f.span(own, d);
+        double low = span[0];
+        double high = span[1];
+        boolean cut = false;
+        for (int i = 0; i < 4 && high - low > (d < 2 ? 0.02 : 0.004); i++) {
+            double part = (i == 0 ? 0.25 : 0.5) * (high - low);
+            double at = top ? high - part : low + part;
+            if (child == null) child = f.with(Collections.singletonList(ExactRivalCut.edges(tick, only(f, tick, level, Collections.singleton(kind), true), "")));
+            if (!dies(joined(child.within(own, d, top ? at : low, top ? high : at, false)))) break;
+            cut = true;
+            if (top) high = at;
+            else low = at;
+        }
+        if (!cut) return null;
+        final double from = low;
+        final double to = high;
+        return g -> g.within(own, d, from, to, false);
     }
 
     private Trim aims(ExactRivalField f, final int tick) {
