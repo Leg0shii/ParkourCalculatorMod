@@ -55,6 +55,8 @@ final class PlanWays {
 
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.route.earlyCatch"));
 
+    private static final int TICK = 1000;
+
     private static PlanDraft earliest(Way way) {
         PlanDraft out = way.waiting.peek();
         for (PlanDraft draft : way.waiting) {
@@ -77,5 +79,24 @@ final class PlanWays {
         if (way != null) {
             way.miss = Math.min(way.miss, miss);
         }
+    }
+
+    synchronized List<PlanDraft> beside(PlanDraft draft, int most) {
+        Way way = taken.get(draft);
+        List<PlanDraft> out = new ArrayList<PlanDraft>();
+        while (way != null && out.size() < most && !way.waiting.isEmpty()) {
+            PlanDraft next = way.waiting.peek();
+            for (PlanDraft other : way.waiting) {
+                next = apart(other, draft) < apart(next, draft) ? other : next;
+            }
+            way.waiting.remove(next);
+            taken.put(next, way);
+            out.add(next);
+        }
+        return out;
+    }
+
+    private static int apart(PlanDraft a, PlanDraft b) {
+        return TICK * Math.abs(a.grab.touch - b.grab.touch) + Math.abs(a.grab.height - b.grab.height);
     }
 }

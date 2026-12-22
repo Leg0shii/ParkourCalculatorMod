@@ -454,10 +454,57 @@ public final class PathOracleCheck {
         out.cause = best.same < to - from ? "model parts at" + around(from + best.same + 1, from, to) : (best.walls ? "walls stop it, " : "") + (best.broken > 0 ? "row" + best.cause : "own keys fit, " + shape(from, to));
         out.say("plan%s", text(best.draft.path, map));
         out.say("%d drafts, own keys same up to %d of %d, broken rows %d worst %.4g, relaxed miss %.4g nearest %.4g %s", drafts.size(), best.same, to - from, best.broken, best.worst, miss, nearest, best.cause);
+        if (best.same == to - from) {
+            out.say("from its own path: free %s, along walls %s, screen's trail %s", fromOwnPath(best.candidate, from, false, ownTrail(best.candidate, from)),
+                    fromOwnPath(best.candidate, from, true, ownTrail(best.candidate, from)), fromOwnPath(best.candidate, from, false, best.candidate.trail));
+        }
         if (!landed.parted.isEmpty()) {
             out.say("%s", landed.parted);
         }
         return false;
+    }
+
+    private double[][] ownTrail(PlanCandidate c, int from) {
+        double[][] trail = new double[c.ticks + 1][];
+        for (int t = 0; t <= c.ticks; t++) {
+            trail[t] = new double[]{states[from + t].posX, states[from + t].posZ};
+        }
+        return trail;
+    }
+
+    private String fromOwnPath(PlanCandidate c, int from, boolean walls, double[][] trail) {
+        WindowRollout rollout = new WindowRollout(states[from], scene);
+        WindowRows rows = new WindowRows(scene, rollout, target(states[from]));
+        rows.margin = 2.0e-5;
+        rows.stepsFromEdge = true;
+        rows.anyMotion = c.grab != null;
+        rows.offset = from;
+        WindowDescent descent = new WindowDescent(rollout, rows, new Landed(from), () -> false);
+        descent.quick = new PlanRelax(WindowRollout.MAX_TICKS);
+        descent.climbing = c.held != null;
+        rollout.realWalls = walls;
+        double[] start = WindowSearch.CIRCLE;
+        if (walls) {
+            start = new double[WindowRollout.MAX_TICKS];
+            for (int t = 0; t < c.ticks; t++) {
+                start[t] = path.yaws[from + t] - WindowRollout.turn(path.keys[from + t]);
+            }
+        }
+        double[] found = descent.relaxQuickly(c.plan, start, walls ? null : trail);
+        if (found == null) {
+            return "none";
+        }
+        double worst = 0.0;
+        String row = "";
+        for (int i = 0; i < rows.count; i++) {
+            if (rows.value[i] > worst) {
+                worst = rows.value[i];
+                FastPlayer p = rollout.states[rows.tick[i]];
+                FastPlayer q = states[from + rows.tick[i]];
+                row = String.format(Locale.ROOT, " tick %d normal %.0f %.0f by %.4f at %.4f %.4f %.4f, own %.4f %.4f", rows.tick[i], rows.normalX[i], rows.normalZ[i], worst, p.posX, p.posY, p.posZ, q.posX, q.posZ);
+            }
+        }
+        return String.format(Locale.ROOT, "%.4g%s", descent.relaxedMiss, row);
     }
 
     private String shape(int from, int to) {

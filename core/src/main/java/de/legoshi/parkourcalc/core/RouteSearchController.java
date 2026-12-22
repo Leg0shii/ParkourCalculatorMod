@@ -2572,9 +2572,9 @@ public final class RouteSearchController {
             runLogPending = false;
             if (!quiet) System.out.println(runLine());
         }
-        if (spent && phase != Phase.RUNNING && (worker == null || !worker.isAlive())) letGo();
         lookEarlier();
         noteRoute();
+        if (spent && phase != Phase.RUNNING && (worker == null || !worker.isAlive())) letGo();
     }
 
     private void noteRoute() {
@@ -2588,7 +2588,7 @@ public final class RouteSearchController {
     }
 
     public int[] bothRoutes() {
-        return phase == Phase.FOUND && mode == Mode.ROUTE && !joinWanted ? join.both(inputData.getRows()) : null;
+        return RouteJoin.SHOWN && phase == Phase.FOUND && mode == Mode.ROUTE && !joinWanted ? join.both(inputData.getRows()) : null;
     }
 
     public void shortenBothRoutes() {

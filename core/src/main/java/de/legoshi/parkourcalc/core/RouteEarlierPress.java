@@ -34,6 +34,7 @@ final class RouteEarlierPress {
     private final IntFunction<Checkpoint> checkpointAt;
     private volatile Run run;
     boolean calms = true;
+    boolean quickCalm;
 
     RouteEarlierPress(MinecraftAccess mc, Simulator simulator, IntFunction<Checkpoint> checkpointAt) {
         this.mc = mc;
@@ -228,7 +229,7 @@ final class RouteEarlierPress {
             WaveRoute tail = search.changed(offer, raw.rows.get(0)).threads(threads);
             calming = tail;
             if (!stopped) {
-                tail.calm(raw.rows);
+                tail.calm(raw.rows, quickCalm);
             }
             calming = null;
             for (List<InputRow> calm : tail.calmChoices) {
