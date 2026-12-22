@@ -397,6 +397,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.OK, header, search.elapsedSeconds());
         if (before == 0) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks));
         panel.row("Turns", turns(from, ticks));
+        if (search.turnedBefore() > 0) panel.row("Before", count(search.turnedBefore()) + " turn differently");
         if (search.pressedAt() >= 0) panel.row("Button", String.format(Locale.ROOT, "Click at tick %d", search.pressedAt() + 1));
         if (settings.routeCalmer && search.pressedAt() < 0 && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {
