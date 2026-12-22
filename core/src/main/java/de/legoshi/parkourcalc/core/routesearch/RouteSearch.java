@@ -80,13 +80,15 @@ public final class RouteSearch {
     private final java.util.ArrayDeque<List<Node>> held = new java.util.ArrayDeque<List<Node>>();
     private boolean lazyProbes;
     private final boolean phased;
+    private final boolean countVisits;
+    private final boolean novelSlotsWanted;
     private final List<Expander> expanders = new ArrayList<Expander>();
     private ExecutorService pool;
     private final InputRow template;
     private final int startRow;
     private final Patches patches;
     private final double floorY;
-    private final CellSet visited = new CellSet();
+    private final CellShards visited = new CellShards();
     private final Set<Long> seenAreas = new HashSet<Long>();
     private final Map<Long, Integer> areaVisits = new HashMap<Long, Integer>();
     private final List<RouteProbe> referenceProbes = new ArrayList<RouteProbe>();
@@ -103,6 +105,9 @@ public final class RouteSearch {
     private List<Node> lastCandidates = Collections.emptyList();
     private double[] candidateScores = new double[0];
     private byte[] candidateMediums = new byte[0];
+    private long[] seqBuffer = new long[0];
+    private long[] spreadBuffer = new long[0];
+    private long[] refBuffer = new long[0];
     private int candidateCount;
     private int layerIndex;
     private int depth;
@@ -152,6 +157,8 @@ public final class RouteSearch {
             traceReference(start, config.reference);
         }
         this.phased = config.phaseShare > 0.0;
+        this.countVisits = config.revisitCost != 0.0;
+        this.novelSlotsWanted = (int) Math.round(config.beamWidth * config.noveltyShare) > 0;
         this.lazyProbes = LAZY_STATES && !CHECK_TWINS && (PICK_UNSORTED || !phased) && referenceProbes.isEmpty()
                 && (int) Math.round(config.beamWidth * config.noveltyShare) <= 0;
         if (goal.reached(probe)) {
@@ -515,6 +522,10 @@ public final class RouteSearch {
             return;
         }
         if (pool == null) pool = Executors.newFixedThreadPool(expanders.size(), DAEMON);
+        if (CALLER_RUNS && tasks.size() > 1) {
+            runWithCaller(tasks);
+            return;
+        }
         try {
             for (Future<Void> f : pool.invokeAll(tasks)) f.get();
         } catch (InterruptedException ex) {
@@ -526,6 +537,77 @@ public final class RouteSearch {
             if (cause instanceof Error) throw (Error) cause;
             throw new IllegalStateException(cause);
         }
+    }
+
+    private void runWithCaller(List<Callable<Void>> tasks) {
+        List<Future<Void>> futures = new ArrayList<Future<Void>>(tasks.size() - 1);
+        Throwable failed = null;
+        try {
+            for (int k = 1; k < tasks.size(); k++) futures.add(pool.submit(tasks.get(k)));
+            tasks.get(0).call();
+        } catch (Throwable ex) {
+            failed = ex;
+        }
+        boolean interrupted = false;
+        for (Future<Void> f : futures) {
+            while (true) {
+                try {
+                    f.get();
+                    break;
+                } catch (InterruptedException ex) {
+                    interrupted = true;
+                } catch (ExecutionException ex) {
+                    if (failed == null) failed = ex.getCause();
+                    break;
+                } catch (java.util.concurrent.CancellationException ex) {
+                    if (failed == null) failed = ex;
+                    break;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+            if (failed == null) failed = new IllegalStateException("interrupted");
+        }
+        if (failed == null) return;
+        if (failed instanceof RuntimeException) throw (RuntimeException) failed;
+        if (failed instanceof Error) throw (Error) failed;
+        throw new IllegalStateException(failed);
+    }
+
+    private interface Part {
+        void run(int part);
+    }
+
+    private void eachPart(final int parts, final Part body) {
+        int workers = PART_CURSOR ? Math.min(parts, expanders.size()) : parts;
+        if (workers <= 1) {
+            for (int k = 0; k < parts; k++) body.run(k);
+            return;
+        }
+        final AtomicInteger cursor = new AtomicInteger();
+        List<Callable<Void>> tasks = new ArrayList<Callable<Void>>(workers);
+        for (int w = 0; w < workers; w++) {
+            if (PART_CURSOR) {
+                tasks.add(new Callable<Void>() {
+                    @Override
+                    public Void call() {
+                        for (int k = cursor.getAndIncrement(); k < parts; k = cursor.getAndIncrement()) body.run(k);
+                        return null;
+                    }
+                });
+            } else {
+                final int part = w;
+                tasks.add(new Callable<Void>() {
+                    @Override
+                    public Void call() {
+                        body.run(part);
+                        return null;
+                    }
+                });
+            }
+        }
+        runAll(tasks);
     }
 
     public Status run(long budgetNanos) {
@@ -586,6 +668,7 @@ public final class RouteSearch {
             return;
         }
         long m0 = System.nanoTime();
+        if (LAYER_PROFILE) lapMark = LAP_CLOCK.getCurrentThreadCpuTime();
         depth++;
         final List<Cands> rows = new ArrayList<Cands>();
         List<Cands> lost = orphaned.remove(depth);
@@ -601,17 +684,6 @@ public final class RouteSearch {
         }
         final long[][] winners = new long[SHARDS][];
         final int[] winnerCounts = new int[SHARDS];
-        List<Callable<Void>> merges = new ArrayList<Callable<Void>>();
-        for (int s = 0; s < SHARDS; s++) {
-            final int shard = s;
-            merges.add(new Callable<Void>() {
-                @Override
-                public Void call() {
-                    winnerCounts[shard] = mergeShard(rows, shard, winners);
-                    return null;
-                }
-            });
-        }
         if (!rows.isEmpty()) {
             List<Callable<Void>> sorts = new ArrayList<Callable<Void>>();
             for (final Cands b : rows) {
@@ -624,7 +696,14 @@ public final class RouteSearch {
                 });
             }
             runAll(sorts);
-            runAll(merges);
+            lap(0);
+            eachPart(SHARDS, new Part() {
+                @Override
+                public void run(int shard) {
+                    winnerCounts[shard] = mergeShard(rows, shard, winners);
+                }
+            });
+            lap(1);
         }
         final int[] offsets = new int[SHARDS + 1];
         for (int s = 0; s < SHARDS; s++) offsets[s + 1] = offsets[s] + winnerCounts[s];
@@ -644,19 +723,29 @@ public final class RouteSearch {
         }
         final double[] scores = candidateScores.length >= total ? candidateScores : new double[total + total / 4];
         final byte[] mediums = candidateMediums.length >= total ? candidateMediums : new byte[scores.length];
-        final long[] seqs = new long[total];
-        final long[] spreads = new long[total];
-        final long[] refs = new long[total];
+        if (seqBuffer.length < total) {
+            seqBuffer = new long[scores.length];
+            spreadBuffer = new long[scores.length];
+            refBuffer = new long[scores.length];
+        }
+        final long[] seqs = seqBuffer;
+        final long[] spreads = spreadBuffer;
+        final long[] refs = refBuffer;
         final int[] phases = phased ? new int[total] : null;
-        List<Callable<Void>> fills = new ArrayList<Callable<Void>>();
-        for (int s = 0; s < SHARDS; s++) {
-            final int shard = s;
-            if (winnerCounts[s] == 0) continue;
-            fills.add(new Callable<Void>() {
+        final int[] shardBest = new int[SHARDS];
+        final int[] shardLadders = new int[SHARDS];
+        final int ladderMedium = Medium.LADDER.ordinal();
+        eachPart(SHARDS, new Part() {
                 @Override
-                public Void call() {
+                public void run(int shard) {
+                    shardBest[shard] = -1;
+                    if (winnerCounts[shard] == 0) return;
                     long[] from = winners[shard];
                     int at = offsets[shard];
+                    int best = -1;
+                    double bestScore = Double.NaN;
+                    long bestSeq = 0L;
+                    int ladders = 0;
                     for (int k = 0; k < winnerCounts[shard]; k++, at++) {
                         long ref = from[k];
                         int i = (int) ref;
@@ -664,17 +753,35 @@ public final class RouteSearch {
                         long[] d = chunk.data;
                         int o = (i & CHUNK_MASK) << 3;
                         if (phases != null) phases[at] = chunk.phases[i & CHUNK_MASK];
-                        scores[at] = Double.longBitsToDouble(d[o + 5]);
-                        mediums[at] = (byte) (d[o + 3] & 15L);
-                        seqs[at] = d[o + 7];
+                        double score = Double.longBitsToDouble(d[o + 5]);
+                        long seq = d[o + 7];
+                        int medium = (int) (d[o + 3] & 15L);
+                        if (best < 0 ? score == score : score < bestScore || (score == bestScore && seq < bestSeq)) {
+                            best = at;
+                            bestScore = score;
+                            bestSeq = seq;
+                        }
+                        if (medium == ladderMedium) ladders++;
+                        scores[at] = score;
+                        mediums[at] = (byte) medium;
+                        seqs[at] = seq;
                         spreads[at] = d[o + 6];
                         refs[at] = ref;
                     }
-                    return null;
+                    shardBest[shard] = best;
+                    shardLadders[shard] = ladders;
                 }
             });
+        int bestAt = -1;
+        int ladderCount = 0;
+        for (int s = 0; s < SHARDS; s++) {
+            ladderCount += shardLadders[s];
+            int b = shardBest[s];
+            if (b < 0) continue;
+            if (bestAt < 0 || scores[b] < scores[bestAt] || (scores[b] == scores[bestAt] && seqs[b] < seqs[bestAt])) bestAt = b;
         }
-        runAll(fills);
+        if (bestAt < 0 || (total > 0 && scores[0] != scores[0])) bestAt = 0;
+        lap(2);
         long s0 = System.nanoTime();
         mergeNanos += s0 - m0;
         candidateScores = scores;
@@ -685,8 +792,9 @@ public final class RouteSearch {
         if (unsorted) {
             lastCandidates = null;
             List<Node> chosen = new ArrayList<Node>();
-            pickUnsorted(scores, seqs, spreads, mediums, refs, phases, total, rows, chosen);
+            pickUnsorted(scores, seqs, spreads, mediums, refs, phases, total, rows, chosen, bestAt, ladderCount);
             release(rows);
+            lap(9);
             finishLayer(null, chosen, s0);
             return;
         }
@@ -733,13 +841,28 @@ public final class RouteSearch {
 
     private void finishLayer(List<Node> candidates, List<Node> chosen, long s1) {
         if (LAZY_STATES) restoreStates(chosen);
+        lap(10);
         double cutoff = Double.NaN;
         Set<Long> areas = new HashSet<Long>();
+        if (chosen.size() >= 512 && expanders.size() > 1) {
+            final List<Node> marked = chosen;
+            eachPart(CellShards.COUNT, new Part() {
+                @Override
+                public void run(int part) {
+                    CellSet set = visited.sets[part];
+                    for (int k = 0, n = marked.size(); k < n; k++) {
+                        Cell c = marked.get(k).cell;
+                        if (c.hash >>> 28 == part) set.add(c);
+                    }
+                }
+            });
+        } else {
+            for (Node n : chosen) visited.add(n.cell);
+        }
         for (Node n : chosen) {
             n.chosen = true;
-            visited.add(n.cell);
-            areas.add(spreadKey(n.probe));
-            seenAreas.add(noveltyKey(n.probe));
+            if (countVisits) areas.add(spreadKey(n.probe));
+            if (novelSlotsWanted) seenAreas.add(noveltyKey(n.probe));
             if (Double.isNaN(cutoff) || n.score > cutoff) cutoff = n.score;
         }
         if (candidates != null) {
@@ -751,12 +874,14 @@ public final class RouteSearch {
             Integer seen = areaVisits.get(area);
             areaVisits.put(area, seen == null ? 1 : seen + 1);
         }
+        lap(11);
         Collections.sort(chosen, BY_SCORE);
         layer = chosen;
         layerIndex = 0;
         layerBest = chosen.isEmpty() ? null : chosen.get(0).probe;
         layerBestScore = chosen.isEmpty() ? Double.NaN : chosen.get(0).score;
         if (candidates != null) sampleReference(candidates, chosen, cutoff);
+        lap(12);
         pickNanos += System.nanoTime() - s1;
     }
 
@@ -831,16 +956,38 @@ public final class RouteSearch {
     }
 
     private void release(List<Cands> rows) {
+        List<Callable<Void>> clears = new ArrayList<Callable<Void>>();
+        for (final Cands b : rows) {
+            clears.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    int used = b.size;
+                    for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
+                        Chunk c = b.chunks[k];
+                        int n = Math.min(CHUNK, used - (k << CHUNK_BITS));
+                        Arrays.fill(c.parents, 0, n, null);
+                        Arrays.fill(c.actions, 0, n, null);
+                        c.heavy = null;
+                    }
+                    return null;
+                }
+            });
+        }
+        if (clears.size() > 1) {
+            runAll(clears);
+        } else {
+            for (Callable<Void> c : clears) {
+                try {
+                    c.call();
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }
+        }
         synchronized (chunkPool) {
             for (Cands b : rows) {
-                int used = b.size;
                 for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
-                    Chunk c = b.chunks[k];
-                    int n = Math.min(CHUNK, used - (k << CHUNK_BITS));
-                    Arrays.fill(c.parents, 0, n, null);
-                    Arrays.fill(c.actions, 0, n, null);
-                    c.heavy = null;
-                    chunkPool.addLast(c);
+                    chunkPool.addLast(b.chunks[k]);
                     b.chunks[k] = null;
                 }
                 b.size = 0;
@@ -864,6 +1011,9 @@ public final class RouteSearch {
         synchronized (chunkPool) {
             chunkPool.clear();
         }
+        seqBuffer = new long[0];
+        spreadBuffer = new long[0];
+        refBuffer = new long[0];
     }
 
     private static Node nodeOf(List<Cands> rows, long ref, int slot) {
@@ -923,83 +1073,31 @@ public final class RouteSearch {
         }
     }
 
-    private void pickUnsorted(final double[] score, final long[] seq, final long[] spread, byte[] medium, long[] refs,
-                              int[] phases, final int total, List<Cands> rows, List<Node> chosen) {
-        int best = 0;
-        int ladders = 0;
-        int ladder = Medium.LADDER.ordinal();
-        for (int i = 0; i < total; i++) {
-            if (score[i] < score[best] || (score[i] == score[best] && seq[i] < seq[best])) best = i;
-            if (medium[i] == ladder) ladders++;
-        }
-        boolean[] taken = null;
-        if (config.climbShare > 0.0 && ladders > 0) {
-            int[] climbers = new int[ladders];
-            int c = 0;
-            for (int i = 0; i < total; i++) {
-                if (medium[i] == ladder) climbers[c++] = i;
-            }
-            sortByScore(climbers, 0, ladders, score, seq);
-            int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.climbShare));
-            Map<Long, Integer> ids = new HashMap<Long, Integer>();
-            int[] groupOf = new int[ladders];
-            int[] sizes = new int[16];
-            int climbGroups = 0;
-            for (int k = 0; k < ladders; k++) {
-                Long key = spread[climbers[k]];
-                Integer id = ids.get(key);
-                if (id == null) {
-                    id = climbGroups++;
-                    ids.put(key, id);
-                    if (climbGroups > sizes.length) sizes = Arrays.copyOf(sizes, sizes.length * 2);
-                }
-                groupOf[k] = id;
-                sizes[id]++;
-            }
-            int[] begin = new int[climbGroups + 1];
-            for (int g = 0; g < climbGroups; g++) begin[g + 1] = begin[g] + sizes[g];
-            int[] fill = Arrays.copyOf(begin, climbGroups);
-            int[] ranked = new int[ladders];
-            for (int k = 0; k < ladders; k++) ranked[fill[groupOf[k]]++] = climbers[k];
-            taken = new boolean[total];
-            for (int round = 0; chosen.size() < limit; round++) {
-                boolean any = false;
-                for (int g = 0; g < climbGroups; g++) {
-                    if (round >= sizes[g]) continue;
-                    any = true;
-                    if (chosen.size() >= limit) break;
-                    int i = ranked[begin[g] + round];
-                    Node n = nodeOf(rows, refs[i], i);
-                    n.chosen = true;
-                    chosen.add(n);
-                    taken[i] = true;
-                }
-                if (!any) break;
-            }
-        }
-        if (phases != null) taken = phasePick(score, seq, phases, refs, total, taken, rows, chosen);
-        long g0 = System.nanoTime();
-        final boolean[] skip = taken;
+    private static final class Grouped {
+        int[] members;
+        int[] starts;
+        int[] order;
+        int[] heads;
+        int groups;
+    }
+
+    private Grouped group(final double[] score, final long[] seq, final long[] spread, final int total, final byte[] medium,
+                          final int only, final boolean[] skip) {
         final int parts = PICK_PARTS;
         final int[][] counts = new int[parts][];
-        List<Callable<Void>> counting = new ArrayList<Callable<Void>>();
-        for (int c = 0; c < parts; c++) {
-            final int part = c;
-            counting.add(new Callable<Void>() {
+        eachPart(parts, new Part() {
                 @Override
-                public Void call() {
+                public void run(int part) {
                     int[] count = new int[parts];
                     int end = (int) ((long) total * (part + 1) / parts);
                     for (int i = (int) ((long) total * part / parts); i < end; i++) {
                         if (skip != null && skip[i]) continue;
+                        if (medium != null && medium[i] != only) continue;
                         count[(int) (spread[i] >>> PICK_SHIFT)]++;
                     }
                     counts[part] = count;
-                    return null;
                 }
             });
-        }
-        runAll(counting);
         final int[] bucketStart = new int[parts + 1];
         int run = 0;
         for (int b = 0; b < parts; b++) {
@@ -1012,36 +1110,29 @@ public final class RouteSearch {
         }
         bucketStart[parts] = run;
         final int[] byBucket = new int[run];
-        List<Callable<Void>> scatter = new ArrayList<Callable<Void>>();
-        for (int c = 0; c < parts; c++) {
-            final int part = c;
-            scatter.add(new Callable<Void>() {
+        eachPart(parts, new Part() {
                 @Override
-                public Void call() {
+                public void run(int part) {
                     int[] at = counts[part];
                     int end = (int) ((long) total * (part + 1) / parts);
                     for (int i = (int) ((long) total * part / parts); i < end; i++) {
                         if (skip != null && skip[i]) continue;
+                        if (medium != null && medium[i] != only) continue;
                         byBucket[at[(int) (spread[i] >>> PICK_SHIFT)]++] = i;
                     }
-                    return null;
                 }
             });
-        }
-        runAll(scatter);
+        lap(4);
         final int[] members = new int[run];
         final int[][] bucketStarts = new int[parts][];
         final int[][] bucketHeads = new int[parts][];
         final int[] bucketGroups = new int[parts];
-        List<Callable<Void>> grouping = new ArrayList<Callable<Void>>();
-        for (int b = 0; b < parts; b++) {
-            final int bucket = b;
-            grouping.add(new Callable<Void>() {
+        eachPart(parts, new Part() {
                 @Override
-                public Void call() {
+                public void run(int bucket) {
                     int from = bucketStart[bucket];
                     int n = bucketStart[bucket + 1] - from;
-                    if (n == 0) return null;
+                    if (n == 0) return;
                     int size = 16;
                     while (size < n * 2) size <<= 1;
                     long[] keys = new long[size];
@@ -1085,37 +1176,91 @@ public final class RouteSearch {
                     bucketStarts[bucket] = begin;
                     bucketHeads[bucket] = heads;
                     bucketGroups[bucket] = groups;
+                }
+            });
+        lap(5);
+        int groups = 0;
+        for (int b = 0; b < parts; b++) groups += bucketGroups[b];
+        int[] starts = new int[groups + 1];
+        int[] headOf = new int[groups];
+        double[] headScore = new double[groups];
+        long[] headSeq = new long[groups];
+        int[] order = new int[groups];
+        int g = 0;
+        for (int b = 0; b < parts; b++) {
+            for (int j = 0; j < bucketGroups[b]; j++, g++) {
+                int h = bucketHeads[b][j];
+                starts[g] = bucketStarts[b][j];
+                headOf[g] = h;
+                headScore[g] = score[h];
+                headSeq[g] = seq[h];
+                order[g] = g;
+            }
+        }
+        starts[groups] = run;
+        sortByScore(order, 0, groups, headScore, headSeq);
+        Grouped out = new Grouped();
+        out.members = members;
+        out.starts = starts;
+        out.order = order;
+        out.heads = headOf;
+        out.groups = groups;
+        return out;
+    }
+
+    private void pickUnsorted(final double[] score, final long[] seq, final long[] spread, byte[] medium, final long[] refs,
+                              int[] phases, final int total, final List<Cands> rows, List<Node> chosen, int best,
+                              int ladders) {
+        int ladder = Medium.LADDER.ordinal();
+        boolean[] taken = null;
+        if (config.climbShare > 0.0 && ladders > 0) {
+            int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.climbShare));
+            taken = new boolean[total];
+            if (limit > chosen.size()) {
+                Grouped climb = group(score, seq, spread, total, medium, ladder, null);
+                int[] climbers = new int[limit - chosen.size()];
+                int climbing = pickRounds(score, seq, climb.members, climb.starts, climb.order, 0, climb.groups, climbers, 0);
+                for (int k = 0; k < climbing; k++) {
+                    int i = climbers[k];
+                    Node n = nodeOf(rows, refs[i], i);
+                    n.chosen = true;
+                    chosen.add(n);
+                    taken[i] = true;
+                }
+            }
+        }
+        if (phases != null) taken = phasePick(score, seq, phases, refs, total, taken, rows, chosen);
+        lap(3);
+        long g0 = System.nanoTime();
+        Grouped all = group(score, seq, spread, total, null, -1, taken);
+        int near = 0;
+        while (near < all.groups && score[all.heads[all.order[near]]] <= score[best] + config.groupMargin) near++;
+        groupNanos += System.nanoTime() - g0;
+        lap(6);
+        final int[] picked = new int[Math.max(0, config.beamWidth - chosen.size())];
+        int count = pickRounds(score, seq, all.members, all.starts, all.order, 0, near, picked, 0);
+        count = pickRounds(score, seq, all.members, all.starts, all.order, near, all.groups, picked, count);
+        lap(7);
+        sortByScore(picked, 0, count, score, seq);
+        final Node[] made = new Node[count];
+        final int making = count;
+        final AtomicInteger cursor = new AtomicInteger();
+        List<Callable<Void>> makers = new ArrayList<Callable<Void>>();
+        for (int w = 0; w < (making < 512 ? 1 : expanders.size()); w++) {
+            makers.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    for (int k0 = cursor.getAndAdd(64); k0 < making; k0 = cursor.getAndAdd(64)) {
+                        int end = Math.min(making, k0 + 64);
+                        for (int k = k0; k < end; k++) made[k] = nodeOf(rows, refs[picked[k]], picked[k]);
+                    }
                     return null;
                 }
             });
         }
-        runAll(grouping);
-        int groups = 0;
-        for (int b = 0; b < parts; b++) groups += bucketGroups[b];
-        int[] starts = new int[groups + 1];
-        final int[] headOf = new int[groups];
-        int g = 0;
-        for (int b = 0; b < parts; b++) {
-            for (int j = 0; j < bucketGroups[b]; j++, g++) {
-                starts[g] = bucketStarts[b][j];
-                headOf[g] = bucketHeads[b][j];
-            }
-        }
-        starts[groups] = run;
-        int[] byHead = Arrays.copyOf(headOf, groups);
-        sortByScore(byHead, 0, groups, score, seq);
-        int[] groupAt = new int[total];
-        for (int k = 0; k < groups; k++) groupAt[headOf[k]] = k;
-        int[] order = new int[groups];
-        for (int k = 0; k < groups; k++) order[k] = groupAt[byHead[k]];
-        int near = 0;
-        while (near < groups && score[headOf[order[near]]] <= score[best] + config.groupMargin) near++;
-        groupNanos += System.nanoTime() - g0;
-        int[] picked = new int[Math.max(0, config.beamWidth - chosen.size())];
-        int count = pickRounds(score, seq, members, starts, order, 0, near, picked, 0);
-        count = pickRounds(score, seq, members, starts, order, near, groups, picked, count);
-        sortByScore(picked, 0, count, score, seq);
-        for (int k = 0; k < count; k++) chosen.add(nodeOf(rows, refs[picked[k]], picked[k]));
+        runAll(makers);
+        for (int k = 0; k < count; k++) chosen.add(made[k]);
+        lap(8);
     }
 
     private boolean[] phasePick(double[] score, long[] seq, int[] phases, long[] refs, int total, boolean[] skip,
@@ -1562,10 +1707,31 @@ public final class RouteSearch {
     private final java.util.concurrent.atomic.LongAdder funnelTicks = new java.util.concurrent.atomic.LongAdder();
     private final java.util.concurrent.atomic.LongAdder funnelHits = new java.util.concurrent.atomic.LongAdder();
 
+    private static final boolean LAYER_PROFILE = Boolean.getBoolean("pkc.route.layerProfile");
+    private static final String[] LAP_NAMES = {"byShard", "shards", "fills", "quota", "scatter", "grouping", "heads", "rounds",
+            "nodes", "release", "restore", "mark", "order"};
+    private static final java.lang.management.ThreadMXBean LAP_CLOCK = java.lang.management.ManagementFactory.getThreadMXBean();
+    private final long[] lapNanos = new long[LAP_NAMES.length];
+    private long lapMark;
+
+    private void lap(int part) {
+        if (!LAYER_PROFILE) return;
+        long now = LAP_CLOCK.getCurrentThreadCpuTime();
+        lapNanos[part] += now - lapMark;
+        lapMark = now;
+    }
+
     public String profile() {
         String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s cands %dk kept %dk held %d MB",
                 expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
                 elapsedNanos / 1e9, mergedIn / 1000, mergedOut / 1000, chunksMade * (CHUNK * 76L) >> 20);
+        if (LAYER_PROFILE) {
+            StringBuilder parts = new StringBuilder(base).append(" | layer end cpu ms of the stepping thread");
+            for (int k = 0; k < LAP_NAMES.length; k++) {
+                parts.append(' ').append(LAP_NAMES[k]).append(' ').append(lapNanos[k] / 1000000L);
+            }
+            base = parts.toString();
+        }
         if (!config.landingValue && !config.goalFunnel) return base;
         String more = String.format(java.util.Locale.ROOT, " landing %.2f cpu s %dk calls %dk dead funnel %d rolls %d ticks %d hits",
                 landingNanos.sum() / 1e9, landingCalls.sum() / 1000, landingDead.sum() / 1000, funnelRolls.sum(),
@@ -1612,6 +1778,8 @@ public final class RouteSearch {
     private static final boolean PRUNE_TWINS = !Boolean.getBoolean("pkc.route.noPrune");
     private static final boolean LAZY_STATES = !Boolean.getBoolean("pkc.route.eagerStates");
     private static final boolean PICK_UNSORTED = !Boolean.getBoolean("pkc.route.sortedPick");
+    private static final boolean CALLER_RUNS = !Boolean.getBoolean("pkc.route.noCallerRuns");
+    private static final boolean PART_CURSOR = !Boolean.getBoolean("pkc.route.taskPerPart");
     private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
     private static final int WET = Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA;
     public static final java.util.concurrent.atomic.AtomicLong TWIN_CHECKS = new java.util.concurrent.atomic.AtomicLong();
@@ -2916,9 +3084,26 @@ public final class RouteSearch {
         return h ^ (h >>> 16);
     }
 
+    private static final class CellShards {
+        static final int COUNT = 16;
+        final CellSet[] sets = new CellSet[COUNT];
+
+        CellShards() {
+            for (int k = 0; k < COUNT; k++) sets[k] = new CellSet();
+        }
+
+        boolean contains(Cell c) {
+            return sets[c.hash >>> 28].contains(c);
+        }
+
+        void add(Cell c) {
+            sets[c.hash >>> 28].add(c);
+        }
+    }
+
     private static final class CellSet {
-        private int[] data = new int[8 * 1024];
-        private long[] seen = new long[1 << 10];
+        private int[] data = new int[8 * 256];
+        private long[] seen = new long[1 << 6];
         private int size;
 
         boolean contains(Cell c) {
