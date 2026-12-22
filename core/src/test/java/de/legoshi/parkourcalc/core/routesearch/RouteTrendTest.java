@@ -64,7 +64,8 @@ public class RouteTrendTest {
         double before = RouteTrend.worth(world, null, from, route.keys, route.yaws);
         assertTrue(trend.note(), even.score < 0.5 * before);
         assertEquals(even.score, RouteTrend.worth(world, null, from, even.keys, even.yaws), 0.0);
-        assertTrue(trend.note(), EvenTurn.stutters(turns(even.yaws)) < EvenTurn.stutters(turns(route.yaws)));
+        int n = route.keys.length;
+        assertTrue(trend.note(), EvenTurn.cost(turns(even.yaws), n) < 0.5 * EvenTurn.cost(turns(route.yaws), n));
         FastPlayer p = from.copy();
         Movement189 movement = new Movement189(world);
         for (int t = 0; t < even.keys.length; t++) {
