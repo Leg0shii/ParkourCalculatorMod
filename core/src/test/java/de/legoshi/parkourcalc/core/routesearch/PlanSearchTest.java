@@ -137,6 +137,14 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void provesAGoalUnderTheStart() {
+        config.proves = true;
+        PlanSearch.Result r = search(on(0, 0, 1.0)).run();
+        assertTrue(r.note, r.found);
+        assertEquals(1, r.ticks);
+    }
+
+    @Test
     public void climbsAStairByTheVeryEdgeOfEveryStep() {
         BlockKind step = BlockKind.of("minecraft:stone_slab", 8, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
         world.set(0, 0, 0, step);
