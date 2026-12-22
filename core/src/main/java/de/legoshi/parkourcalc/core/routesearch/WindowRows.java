@@ -180,6 +180,8 @@ final class WindowRows {
         count++;
     }
 
+    static final boolean HOLDS = !Boolean.getBoolean("pkc.plan.freeClimb");
+
     private void collectTick(WindowPlan plan, int t) {
         boolean end = t == rollout.length;
         boolean stepped = rollout.stepsTo[t - 1] >= 0;
@@ -192,6 +194,13 @@ final class WindowRows {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
+        if (climbing && !end && flown.column != null && t <= flown.release && HOLDS) {
+            FastPlayer p = rollout.states[t];
+            add(t, -1.0, 0.0, flown.column[0] - p.posX);
+            add(t, 1.0, 0.0, p.posX - flown.column[1]);
+            add(t, 0.0, -1.0, flown.column[2] - p.posZ);
+            add(t, 0.0, 1.0, p.posZ - flown.column[3]);
+        }
         if (climbing && !end && t <= flown.kicks.length && flown.kicks[t - 1] && !rollout.states[t].collidedHorizontally) {
             FastPlayer p = rollout.states[t];
             PlanLadder wall = flown.kicked;

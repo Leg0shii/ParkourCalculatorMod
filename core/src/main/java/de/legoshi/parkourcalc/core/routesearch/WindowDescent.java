@@ -541,7 +541,7 @@ final class WindowDescent {
                 return kept;
             }
             boolean follows = trail != null && outer == 0;
-            rollout.ignoreInertia = follows;
+            rollout.ignoreInertia = outer == 0;
             quick.take(rollout);
             rollout.ignoreInertia = false;
             if (follows) {

@@ -78,6 +78,7 @@ final class PlanCandidate {
             c.exit = draft.exits[i];
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
+            c.column = c.climbedTo && !map.ladders[map.held.ladder].wet() ? map.ladders[map.held.ladder].column() : null;
             c.slack = c.climbedTo ? draft.climbs[0].slack - 1 : -1;
             if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
