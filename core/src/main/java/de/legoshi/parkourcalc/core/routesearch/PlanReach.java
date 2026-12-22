@@ -14,7 +14,7 @@ import java.util.Set;
 
 final class PlanReach {
 
-    private static final int TURNING = 5;
+    static final int TURNING = 5;
 
     static final class Leg {
         final int from;
@@ -648,7 +648,7 @@ final class PlanReach {
             }
             PlanCells inside = within(cells, pool.outer);
             if (inside != null) {
-                swim(leg, i, inside, reached(i, inside, y), t, y, vy, limit);
+                swim(leg, i, inside, reached(i, inside), t, y, vy, limit);
                 left = without(left, pool.inner);
             }
         }
@@ -798,12 +798,39 @@ final class PlanReach {
         return known;
     }
 
-    boolean[] reached(int index, PlanCells from, double height) {
+    boolean[] reached(int index, PlanCells from) {
         PlanPool pool = map.pools[index];
-        PlanCells wide = moved(from, from.speed / (1.0 - PlanPool.DRAG) + SWUM, 0.0, height);
+        int radius = (int) Math.floor(from.spill + (from.speed / (1.0 - PlanPool.DRAG) + SWUM) * PlanMap.PER_BLOCK);
+        PlanCells[] near = pool.near(radius, map, grow);
+        boolean[] out = new boolean[near.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = near[i] != null && meets(from, near[i]);
+        }
+        return out;
+    }
+
+    private boolean meets(PlanCells a, PlanCells b) {
+        int low = Math.max(a.low, b.low);
+        int high = Math.min(a.high, b.high);
+        int west = Math.max(a.west, b.west);
+        int east = Math.min(a.east, b.east);
+        for (int z = low; z <= high; z++) {
+            int here = a.row(z);
+            int there = b.row(z);
+            for (int w = west; w <= east; w++) {
+                touched++;
+                if ((a.bits[here + w] & b.bits[there + w]) != 0L) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    boolean[] turnedBack(Leg leg, PlanPool pool) {
         boolean[] out = new boolean[pool.walls.length];
         for (int i = 0; i < out.length; i++) {
-            out[i] = within(wide, map.strips[pool.walls[i]]) != null;
+            out[i] = turnsBack(leg, map.ladders[pool.walls[i]]);
         }
         return out;
     }
