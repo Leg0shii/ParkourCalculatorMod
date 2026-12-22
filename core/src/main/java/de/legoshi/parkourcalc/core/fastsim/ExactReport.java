@@ -8,13 +8,13 @@ final class ExactReport {
     boolean leftRegion;
     boolean stopped;
     boolean found;
-    String unseen = "";
+    ExactCase problem;
     long nodes;
     long made;
     int passes;
     double seconds;
 
     boolean certain() {
-        return !unsupported && !leftRegion && unseen.isEmpty();
+        return !unsupported && !leftRegion && problem.unseen().isEmpty();
     }
 }

@@ -131,7 +131,7 @@ final class ExactRun {
     ExactReport run(long nanos) throws Exception {
         long deadline = System.nanoTime() + nanos;
         ExactReport report = new ExactReport();
-        report.unseen = problem.unseen();
+        report.problem = problem;
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         if (FIELD && problem.map != null && !problem.map.webbed()) {

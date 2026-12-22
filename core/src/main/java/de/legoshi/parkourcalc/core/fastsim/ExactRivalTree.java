@@ -532,7 +532,7 @@ final class ExactRivalTree {
     private List<Leaf> settle(Leaf leaf) {
         boolean true0 = holds(leaf.field);
         List<Leaf> out = close(leaf);
-        if (!true0 || out == null) return out;
+        if (!true0 || out == null || out.isEmpty() && !leaf.step.closed) return out;
         boolean any = false;
         for (Leaf l : out) any |= holds(l.field);
         if (!any) fault(leaf, out.isEmpty() ? " REFUSED WITH THE TRUE ROUTE INSIDE" : " SPLIT LOST THE TRUE ROUTE to" + out.get(0).step.cut.name);
