@@ -423,6 +423,16 @@ final class PlanReach {
             y = nextY;
             vy = falling(vy);
             first = 0.0;
+            touchWalls(leg, cells, t + 1, y, limit);
+        }
+    }
+
+    private void touchWalls(Leg leg, PlanCells cells, int tick, double height, int limit) {
+        for (int i = 0; i < map.ladders.length && leg.climb == null; i++) {
+            PlanCells touching = map.ladders[i].wet() || !map.ladders[i].spans(height) ? null : within(cells, map.strips[i]);
+            if (touching != null) {
+                climb(leg, new Climb(i, tick, 0, tick, rounded(height), NEVER), touching, tick, height, limit);
+            }
         }
     }
 

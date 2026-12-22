@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 final class WindowRollout {
@@ -362,6 +363,43 @@ final class WindowRollout {
             }
         }
     }
+
+    void link(int i, double[] out) {
+        FastPlayer a = states[i];
+        FastPlayer b = states[i + 1];
+        double keepX = Math.abs(a.motionX) < INERTIA ? 0.0 : 1.0;
+        double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
+        double dx = b.posX - a.posX;
+        double dz = b.posZ - a.posZ;
+        boolean walls = realWalls || climbsTo[i] >= 0;
+        boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
+        boolean stopsX = walls && b.collidedHorizontally && b.motionX == 0.0 || slides && Math.abs(dx) >= SLIDE;
+        boolean stopsZ = walls && b.collidedHorizontally && b.motionZ == 0.0 || slides && Math.abs(dz) >= SLIDE;
+        out[0] = stopsX || i == 0 ? 0.0 : (ignoreInertia ? 1.0 : passes(NO_GATES, i, true, a.motionX, keepX)) * dragged(i - 1, true);
+        out[1] = stopsZ || i == 0 ? 0.0 : (ignoreInertia ? 1.0 : passes(NO_GATES, i, false, a.motionZ, keepZ)) * dragged(i - 1, false);
+        out[2] = stopsX ? 0.0 : 1.0;
+        out[3] = stopsZ ? 0.0 : 1.0;
+        out[4] = dx - keepX * a.motionX;
+        out[5] = dz - keepZ * a.motionZ;
+    }
+
+    void places(PlanRelax from) {
+        for (int t = 1; t <= length; t++) {
+            states[t].posX = from.startX[t];
+            states[t].posZ = from.startZ[t];
+        }
+    }
+
+    private double dragged(int i, boolean alongX) {
+        FastPlayer a = states[i];
+        FastPlayer b = states[i + 1];
+        double moved = alongX ? b.posX - a.posX : b.posZ - a.posZ;
+        double motion = alongX ? b.motionX : b.motionZ;
+        boolean hit = (realWalls || climbsTo[i] >= 0) && b.collidedHorizontally && motion == 0.0;
+        return !hit && Math.abs(moved) > 1.0e-4 ? motion / moved : a.onGround ? GROUND_DRAG : AIR_DRAG;
+    }
+
+    private static final List<WindowRows.Gate> NO_GATES = Collections.emptyList();
 
     private double passes(List<WindowRows.Gate> gates, int tick, boolean alongX, double motion, double keep) {
         if (motion == 0.0) {

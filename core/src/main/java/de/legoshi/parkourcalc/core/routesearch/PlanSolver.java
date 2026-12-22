@@ -14,7 +14,9 @@ import java.util.function.BooleanSupplier;
 
 final class PlanSolver {
 
+    private static final double UNSURE = 0.01;
     static final double SCREEN = 0.15;
+    private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
     private static final double MARGIN = 2.0e-5;
     private static final int RELAX_ROUNDS = 25;
@@ -34,12 +36,17 @@ final class PlanSolver {
     private static final double LEAST_PUSH = 3.0e-4;
     private static final double[] BACKS = {2.0, 6.0, 20.0};
     private static final int MOST_PUSHES = 40;
+    private static final double LEAN = 1.0e-3;
     private static final double FAILED = Double.MAX_VALUE;
 
+    private final double goalX;
+    private final double goalZ;
     private final WindowRollout rollout;
     private final WindowRows rows;
     private final WindowDescent descent;
     private final WindowDescent.Replay replay;
+    private final WindowThrift catches = new WindowThrift();
+    private final WindowThrift landings = new WindowThrift();
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
         this.rollout = new WindowRollout(origin, scene);
@@ -47,7 +54,11 @@ final class PlanSolver {
         this.rows.margin = MARGIN;
         this.rows.stepsFromEdge = true;
         this.replay = replay;
+        double[] goal = target.rects.get(0);
+        this.goalX = 0.5 * (goal[0] + goal[1]);
+        this.goalZ = 0.5 * (goal[2] + goal[3]);
         this.descent = new WindowDescent(rollout, rows, replay, spent);
+        this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
     }
 
     long sims() {
@@ -64,8 +75,10 @@ final class PlanSolver {
     }
 
     private void prepare(PlanCandidate c) {
+        rows.anyMotion = c.grab != null;
         descent.hurried = false;
         descent.repeats = c::repeats;
+        descent.thrift = c.grab == null ? landings : catches;
         descent.climbing = c.held != null;
         descent.alongWalls = c.grab == null;
         descent.longest = c.held != null ? c.ticks : WindowRollout.MAX_TICKS;
@@ -76,6 +89,14 @@ final class PlanSolver {
         if (c.held == null && (!descent.play(c.plan, WindowSearch.CIRCLE) || rollout.length != c.ticks)) {
             return false;
         }
+        if (!OLD && c.held == null) {
+            c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
+            c.miss = c.start == null ? FAILED : descent.relaxedMiss;
+            if (c.miss > UNSURE && c.miss < SCREEN) {
+                chaseAgain(c);
+            }
+            return c.miss < SCREEN;
+        }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c));
         if (headings == null) {
             return false;
@@ -84,6 +105,16 @@ final class PlanSolver {
         c.miss = c.start == null ? FAILED : descent.relaxedMiss;
         c.start = c.held == null ? c.start : headings;
         return c.miss < SCREEN;
+    }
+
+    private void chaseAgain(PlanCandidate c) {
+        descent.play(c.plan, WindowSearch.CIRCLE);
+        double[] headings = chase(c, along(c));
+        double[] start = headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
+        if (start != null && descent.relaxedMiss < c.miss) {
+            c.start = start;
+            c.miss = descent.relaxedMiss;
+        }
     }
 
     private double[] pressing(PlanCandidate c) {
@@ -243,6 +274,12 @@ final class PlanSolver {
     private double[] headings(PlanCandidate c, int start) {
         if (start == 0) {
             return c.start.clone();
+        }
+        if (!OLD && c.grab != null && start <= 2) {
+            boolean alongX = c.plan.contact(c.plan.size() - 1).ladder.normalX == 0;
+            double toGoal = alongX ? goalX - c.trail[c.ticks][0] : goalZ - c.trail[c.ticks][1];
+            double wish = LEAN * (start == 1 ? 1.0 : -1.0) * (toGoal < 0.0 ? -1.0 : 1.0);
+            return descent.lean(c.plan, c.start, alongX ? wish : 0.0, alongX ? 0.0 : wish);
         }
         double[] near = start >= PLAIN_STARTS && start % 2 != 0 ? c.nearestHeadings() : null;
         if (near != null) {

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,8 +18,10 @@ final class PlanOrderTree implements PlanReach.Landings {
     static final class Order {
         final List<Integer> contacts;
         final int room;
+        final BitSet[] leaves;
 
-        Order(List<Integer> contacts, int room) {
+        Order(List<Integer> contacts, int room, BitSet[] leaves) {
+            this.leaves = leaves;
             this.contacts = contacts;
             this.room = room;
         }
@@ -28,6 +31,7 @@ final class PlanOrderTree implements PlanReach.Landings {
         final int tick;
         final double bounce;
         final PlanCells cells;
+        final BitSet leaves = new BitSet();
 
         Arrival(int tick, double bounce, PlanCells cells) {
             this.tick = tick;
@@ -59,6 +63,26 @@ final class PlanOrderTree implements PlanReach.Landings {
                 }
             }
             room = ticks.isEmpty() ? before.room : Math.min(before.room, ticks.size());
+        }
+
+        BitSet[] leaves() {
+            int depth = 0;
+            for (Node at = this; at.before != null; at = at.before) {
+                depth++;
+            }
+            BitSet[] out = new BitSet[depth];
+            int last = Integer.MAX_VALUE;
+            for (Node at = this; at.before != null; at = at.before) {
+                BitSet from = new BitSet();
+                for (Arrival a : at.arrivals.values()) {
+                    if (a.tick <= last) {
+                        from.or(a.leaves);
+                    }
+                }
+                out[--depth] = from;
+                last = from.length() - 1;
+            }
+            return out;
         }
 
         List<Integer> contacts() {
@@ -151,7 +175,7 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     private void order(Node node) {
-        orders.add(new Order(node.contacts(), node.room));
+        orders.add(new Order(node.contacts(), node.room, node.leaves()));
         for (Node at = node; at != null && !at.leads; at = at.before) {
             at.leads = true;
         }
@@ -227,15 +251,17 @@ final class PlanOrderTree implements PlanReach.Landings {
         return cells == null ? null : reach.within(cells, tick > target ? null : alive[target - tick][surface]);
     }
 
-    private void arrive(int contact, int tick, double bounce, PlanCells cells) {
+    private void arrive(int contact, int leave, int tick, double bounce, PlanCells cells) {
         Node child = children.computeIfAbsent(contact, k -> new Node(contact, parent));
         long key = tick + TICK_SPAN * Math.round(bounce * BOUNCE_SCALE);
         Arrival known = child.arrivals.get(key);
         if (known == null) {
-            child.arrivals.put(key, new Arrival(tick, bounce, cells));
+            known = new Arrival(tick, bounce, cells);
+            child.arrivals.put(key, known);
         } else {
             known.cells.add(cells);
         }
+        known.leaves.set(leave);
     }
 
     @Override
@@ -249,7 +275,7 @@ final class PlanOrderTree implements PlanReach.Landings {
             return true;
         }
         if (expects(climb)) {
-            arrive(PlanOrders.ladder(climb.ladder), climb.touch, 0.0, cells);
+            arrive(PlanOrders.ladder(climb.ladder), leg.leave, climb.touch, 0.0, cells);
         }
         return false;
     }
@@ -258,7 +284,7 @@ final class PlanOrderTree implements PlanReach.Landings {
     public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
         PlanCells kept = useful(surface, tick, cells);
         if (kept != null) {
-            arrive(surface, tick, bounce, kept);
+            arrive(surface, leg.leave, tick, bounce, kept);
         }
     }
 }

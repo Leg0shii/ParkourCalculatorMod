@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -40,6 +41,7 @@ final class PlanTree implements PlanReach.Landings {
     final List<PlanDraft> grabs = new ArrayList<PlanDraft>();
     boolean cut;
     PlanOrders.Guide guide;
+    BitSet[] leaves;
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final PlanCells[][] direct;
@@ -143,11 +145,16 @@ final class PlanTree implements PlanReach.Landings {
                 }
                 break;
             }
+            if (leaves != null && t < target && (path.size() < leaves.length ? t >= leaves[path.size()].length() : !map.goals[surface])) {
+                break;
+            }
             if (bounce > PlanReach.BOUNCE) {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            reach.leave(surface, t, now, target);
+            if (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t)) {
+                reach.leave(surface, t, now, target);
+            }
             now = useful(surface, t + 1, reach.stay(surface, now));
         }
         follow(landings);
