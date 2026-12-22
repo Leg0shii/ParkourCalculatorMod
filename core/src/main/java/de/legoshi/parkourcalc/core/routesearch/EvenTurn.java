@@ -2,10 +2,13 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
 
+import java.util.Arrays;
+
 public final class EvenTurn {
 
     static final double WORTH = Double.parseDouble(System.getProperty("pkc.route.even", "0.3"));
     static final double SOFT = Double.parseDouble(System.getProperty("pkc.route.evenSoft", "2.0"));
+    static final double UNSEEN = Double.parseDouble(System.getProperty("pkc.route.unseenTurn", "0.5"));
     private static final int PAUSE = WatchScore.SHORT_HOLD_TICKS;
 
     private EvenTurn() {
@@ -36,7 +39,27 @@ public final class EvenTurn {
         pull[n + 1] = 0.0;
     }
 
-    public static double watch(double[] turns) {
+    static double[] seen(double[] turns) {
+        double[] out = turns.clone();
+        int from = 0;
+        for (int t = 1; t <= out.length; t++) {
+            if (t < out.length && Math.signum(out[t]) == Math.signum(out[from])) {
+                continue;
+            }
+            double mass = 0.0;
+            for (int i = from; i < t; i++) {
+                mass += Math.abs(out[i]);
+            }
+            if (mass < UNSEEN) {
+                Arrays.fill(out, from, t, 0.0);
+            }
+            from = t;
+        }
+        return out;
+    }
+
+    public static double watch(double[] given) {
+        double[] turns = seen(given);
         WatchScore score = WatchScore.ofDeltas(turns);
         return score.cost + WatchScore.W_WOBBLE * Math.max(0, stutters(turns) - score.wobbles);
     }

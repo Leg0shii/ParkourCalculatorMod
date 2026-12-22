@@ -226,17 +226,26 @@ public final class RouteTrend {
     }
 
     static double score(double from, double[] yaw, double[][] place) {
-        WatchScore watch = WatchScore.of(from, yaw, path(place));
         double[] turns = new double[yaw.length];
         double before = from;
-        double out = watch.cost;
         for (int t = 0; t < yaw.length; t++) {
             turns[t] = PlanCalm.wrap(yaw[t] - before);
             before = yaw[t];
+        }
+        double[] seen = EvenTurn.seen(turns);
+        double[] facing = new double[yaw.length];
+        before = from;
+        for (int t = 0; t < yaw.length; t++) {
+            before += seen[t];
+            facing[t] = before;
+        }
+        WatchScore watch = WatchScore.of(from, facing, path(place));
+        double out = watch.cost;
+        for (int t = 0; t < yaw.length; t++) {
             out += Math.max(0.0, Math.abs(turns[t]) - FLICK) / FLICK_PER_POINT;
             out += t == 0 ? 0.0 : Math.abs(turns[t] - turns[t - 1]) / JERK_PER_POINT;
         }
-        return out + WatchScore.W_WOBBLE * Math.max(0, EvenTurn.stutters(turns) - watch.wobbles);
+        return out + WatchScore.W_WOBBLE * Math.max(0, EvenTurn.stutters(seen) - watch.wobbles);
     }
 
     private static ForwardPath path(double[][] place) {
