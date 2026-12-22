@@ -55,6 +55,7 @@ public class Movement1122Test {
             assertSame(rules, m.rules());
             assertEquals(rules.speedCut, m.speedCut(), 0.0D);
             assertEquals(rules.sneakProbe, m.sneakProbe(), 0.0D);
+            assertEquals(rules.sprintTicks, m.sprintTicks());
             assertEquals(rules.lowSneak, m.lowSneak());
             assertEquals(rules.foldedYaw, m.foldedYaw());
             assertEquals(rules.bouncyBeds, m.bouncyBeds());

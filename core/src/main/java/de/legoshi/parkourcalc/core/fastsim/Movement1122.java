@@ -22,6 +22,11 @@ public final class Movement1122 extends Movement189 {
     }
 
     @Override
+    int sprintTicks() {
+        return 0;
+    }
+
+    @Override
     boolean lowSneak() {
         return true;
     }

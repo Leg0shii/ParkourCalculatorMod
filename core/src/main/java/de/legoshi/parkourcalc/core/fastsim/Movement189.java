@@ -46,6 +46,10 @@ public class Movement189 implements FastMovement {
         return MovementRules.SNEAK_PROBE_1_8;
     }
 
+    int sprintTicks() {
+        return MovementRules.SPRINT_TICKS_1_8;
+    }
+
     boolean lowSneak() {
         return false;
     }
@@ -185,7 +189,8 @@ public class Movement189 implements FastMovement {
 
     private void sprintMachine(FastPlayer p, int keys) {
         int toggle = p.sprintToggleTimer > 0 ? p.sprintToggleTimer - 1 : 0;
-        int left = p.sprintingTicksLeft;
+        int full = sprintTicks();
+        int left = full == 0 ? 0 : p.sprintingTicksLeft;
         boolean sprinting = p.sprinting;
         if (left > 0) {
             left--;
@@ -206,12 +211,12 @@ public class Movement189 implements FastMovement {
                 toggle = 7;
             } else {
                 sprinting = true;
-                left = 600;
+                left = full;
             }
         }
         if (!sprinting && forward >= 0.8F && sprintKey) {
             sprinting = true;
-            left = 600;
+            left = full;
         }
         if (sprinting && (forward < 0.8F || p.collidedHorizontally)) {
             sprinting = false;
