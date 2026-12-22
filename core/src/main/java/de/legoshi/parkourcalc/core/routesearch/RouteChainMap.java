@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -76,6 +77,11 @@ final class RouteChainMap {
     private static final double UNDER = 5.0;
     private static final double TILE = 30.0;
     private static final double WALKING = 0.3;
+    private static final double FASTEST = 0.6;
+    private static final double RISING = 0.4;
+    private static final double FALLING = 0.08;
+    private static final int SPARE = 60;
+    private static final int ROUND = 16;
 
     final PlanMap map;
     final Node start;
@@ -94,11 +100,52 @@ final class RouteChainMap {
             stands.add(new ArrayList<Node>());
             tile(i);
         }
-        List<Node> open = new ArrayList<Node>();
-        open.add(start);
+        List<Node> ends = ends(goal);
+        List<Node> open = Collections.singletonList(start);
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
-            open = grown(open, threads, stopped);
+            grow(open, threads, stopped);
+            open = nearest(ends);
         }
+    }
+
+    private List<Node> ends(AABB at) {
+        PlanCells cells = new PlanCells(0, map.rows - 1, 0, map.words - 1);
+        cells.bits = map.area(new double[]{at.min.x, at.max.x, at.min.z, at.max.z});
+        List<Node> out = new ArrayList<Node>();
+        for (Node node : nodes) {
+            if (node.stands() && node.height >= at.min.y - PlanReach.SAME && node.height <= at.max.y + PlanReach.SAME && meets(node.cells, cells)) {
+                out.add(node);
+            }
+        }
+        return out;
+    }
+
+    private List<Node> nearest(List<Node> ends) {
+        double[] there = distances(start, true);
+        double most = Double.POSITIVE_INFINITY;
+        for (Node node : ends) {
+            most = Math.min(most, there[node.id] + SPARE);
+        }
+        double least = Double.POSITIVE_INFINITY;
+        for (Node node : nodes) {
+            there[node.id] = node.opened ? Double.POSITIVE_INFINITY : there[node.id] + rest(node);
+            least = Math.min(least, there[node.id]);
+        }
+        List<Node> out = new ArrayList<Node>();
+        for (Node node : nodes) {
+            if (there[node.id] < Double.POSITIVE_INFINITY && there[node.id] <= Math.min(most, least + ROUND)) {
+                out.add(node);
+            }
+        }
+        return out;
+    }
+
+    private double rest(Node node) {
+        double x = Math.max(0.0, Math.max(goal.min.x - node.x, node.x - goal.max.x));
+        double z = Math.max(0.0, Math.max(goal.min.z - node.z, node.z - goal.max.z));
+        double climb = (goal.min.y - node.height) / RISING;
+        double fall = Math.sqrt(Math.max(0.0, node.height - goal.max.y) * 2.0 / FALLING);
+        return Math.max(Math.hypot(x, z) / FASTEST, Math.max(climb, fall));
     }
 
     private static AABB around(FastPlayer origin, List<AABB> places) {
@@ -139,25 +186,18 @@ final class RouteChainMap {
         if (all == null) {
             return;
         }
-        int wide = map.words * 64;
-        boolean[] seen = new boolean[map.rows * wide];
-        for (int z = 0; z < map.rows; z++) {
-            for (int w = 0; w < map.words; w++) {
-                for (long v = all.bits[all.row(z) + w]; v != 0L; v &= v - 1) {
-                    int first = z * wide + w * 64 + Long.numberOfTrailingZeros(v);
-                    if (!seen[first]) {
-                        part(surface, all, first, wide, seen);
-                    }
-                }
+        for (int i = 0; i < all.bits.length; i++) {
+            while (all.bits[i] != 0L) {
+                part(surface, all.bits, i * 64 + Long.numberOfTrailingZeros(all.bits[i]), map.words * 64);
             }
         }
     }
 
-    private void part(int surface, PlanCells all, int first, int wide, boolean[] seen) {
+    private void part(int surface, long[] left, int first, int wide) {
         int[] open = new int[256];
         int n = 0;
         open[n++] = first;
-        seen[first] = true;
+        left[first >> 6] &= ~(1L << first);
         for (int i = 0; i < n; i++) {
             int x = open[i] % wide;
             int z = open[i] / wide;
@@ -165,10 +205,10 @@ final class RouteChainMap {
                 int nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0);
                 int nz = z + (k == 2 ? 1 : k == 3 ? -1 : 0);
                 int at = nz * wide + nx;
-                if (nx < 0 || nz < 0 || nx >= wide || nz >= map.rows || seen[at] || (all.bits[all.row(nz) + (nx >> 6)] >>> nx & 1L) == 0L) {
+                if (nx < 0 || nz < 0 || nx >= wide || nz >= map.rows || (left[at >> 6] >>> at & 1L) == 0L) {
                     continue;
                 }
-                seen[at] = true;
+                left[at >> 6] &= ~(1L << at);
                 if (n == open.length) {
                     open = Arrays.copyOf(open, 2 * n);
                 }
@@ -251,7 +291,7 @@ final class RouteChainMap {
         }
     }
 
-    private List<Node> grown(List<Node> open, int threads, BooleanSupplier stopped) {
+    private void grow(List<Node> open, int threads, BooleanSupplier stopped) {
         List<Seen> seen = new ArrayList<Seen>();
         for (Node node : open) {
             node.opened = true;
@@ -263,8 +303,6 @@ final class RouteChainMap {
                 look(open.get(i), seen.get(i));
             }
         });
-        List<Node> next = new ArrayList<Node>();
-        Set<Node> fresh = new HashSet<Node>();
         for (int i = 0; i < open.size(); i++) {
             work += seen.get(i).work;
             for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
@@ -276,13 +314,7 @@ final class RouteChainMap {
                     e.getKey().opened = false;
                 }
             }
-            for (Node to : open.get(i).hops.keySet()) {
-                if (!to.opened && fresh.add(to)) {
-                    next.add(to);
-                }
-            }
         }
-        return next;
     }
 
     private Node node(long key) {
@@ -432,16 +464,13 @@ final class RouteChainMap {
     }
 
     private void spread(AABB at) {
-        PlanCells cells = new PlanCells(0, map.rows - 1, 0, map.words - 1);
-        cells.bits = map.area(new double[]{at.min.x, at.max.x, at.min.z, at.max.z});
         PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
         for (Node node : nodes) {
             node.left = Double.POSITIVE_INFINITY;
-            if (node.stands() && map.surfaces[node.surface].height >= at.min.y - PlanReach.SAME && map.surfaces[node.surface].height <= at.max.y + PlanReach.SAME
-                    && meets(node.cells, cells)) {
-                node.left = 0.0;
-                queue.add(new double[]{0.0, node.id});
-            }
+        }
+        for (Node node : ends(at)) {
+            node.left = 0.0;
+            queue.add(new double[]{0.0, node.id});
         }
         while (!queue.isEmpty()) {
             double[] top = queue.poll();
