@@ -121,6 +121,16 @@ public final class RouteMemory {
         }
     }
 
+    synchronized void keep(Place place, Route route) {
+        if (places.contains(place) && place.request.landing(route.keys, route.yaws, 0) == route.keys.length) {
+            place.keep(new Route(route.keys.clone(), route.yaws.clone()));
+        }
+    }
+
+    synchronized List<Route> routes(Place place) {
+        return new ArrayList<Route>(place.routes);
+    }
+
     synchronized Route best(Place place) {
         return place.routes.isEmpty() ? null : place.routes.get(0);
     }

@@ -102,7 +102,7 @@ final class RouteAheadCalm {
         if (!out.found) {
             return null;
         }
-        memory.remember(r, out.keys, out.yaws);
+        memory.keep(place, new RouteMemory.Route(out.keys, out.yaws));
         return out;
     }
 
