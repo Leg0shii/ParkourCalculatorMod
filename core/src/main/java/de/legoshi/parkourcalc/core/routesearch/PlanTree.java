@@ -65,7 +65,7 @@ final class PlanTree implements PlanReach.Landings {
     private final long mostWork;
     private final BooleanSupplier stopped;
     static final boolean HAD = !"false".equals(System.getProperty("pkc.plan.hadGrabs"));
-    private static final int SLACK_GRABS = Integer.getInteger("pkc.route.slackGrabs", 16);
+    private static final int SLACK_GRABS = Integer.getInteger("pkc.route.slackGrabs", 64);
     private final PlanReach reach;
     private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
