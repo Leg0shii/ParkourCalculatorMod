@@ -94,6 +94,8 @@ public final class RouteChain {
     private static final double HIGH_GRAB = 2.0;
     private static final long GRAB_AFTER = 200_000L;
     private static final long GRAB_FIRST = 40_000L;
+    private static final long SWIM_MOST = 12_000_000L;
+    private static final int SWIM_TURN = 2;
     private static final long GRAB_WORK = 250_000L;
     private static final long GRAB_NANOS = 1_500_000_000L;
     private static final double GRIP = 0.3;
@@ -102,7 +104,7 @@ public final class RouteChain {
     private static final int MOST_ARRIVALS = 40;
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
-    private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 8);
+    private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_LOOKS = 3;
     private static final int CLOSED = 6;
@@ -379,6 +381,7 @@ public final class RouteChain {
     private boolean mapped;
     private int busy;
     private int turn;
+    private int swam;
     private RouteChainFirst first;
     private int head;
     private boolean rested;
@@ -787,10 +790,25 @@ public final class RouteChain {
         return null;
     }
 
+    private Leg jointSwim() {
+        Leg best = null;
+        for (Leg leg : legs) {
+            boolean open = leg.swims && leg.joint && !leg.busy && !leg.done && !leg.hopeless() && leg.work < SWIM_MOST;
+            if (open && leg.landed == Integer.MAX_VALUE && (best == null || leg.rank() < best.rank())) {
+                best = leg;
+            }
+        }
+        return best;
+    }
+
     private Leg next() {
         Leg landed = landedSwim();
         if (landed != null) {
             return landed;
+        }
+        Leg swim = result.found() || ++swam % SWIM_TURN != 0 ? null : jointSwim();
+        if (swim != null) {
+            return swim;
         }
         Leg newest = result.found() || ++turn % config.newest != 0 ? null : newest();
         if (newest != null) {

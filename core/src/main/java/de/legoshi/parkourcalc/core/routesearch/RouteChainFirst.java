@@ -105,6 +105,8 @@ final class RouteChainFirst {
     private static final int WIDE = 150;
     private static final int BESIDE_WAY = 12;
     private static final double SPEED = 0.2;
+    private static final double RUNNING = 0.26;
+    private static final int WET_THREADS = Integer.getInteger("pkc.route.chainWetThreads", 8);
     private static final double RESTING = -0.0784000015258789;
     private static final double HEIGHT = 1.0e-6;
     private static final double FAR = 3.0;
@@ -151,7 +153,7 @@ final class RouteChainFirst {
         List<RouteChainMap.Node> way = map.way(BESIDE_WAY);
         Set<RouteChainMap.Node> used = new HashSet<RouteChainMap.Node>();
         for (int i = 1; i <= ahead; i++) {
-            RouteChainMap.Node node = anchor(way, map.start.left, i / (ahead + 1.0), 1.0 / (ahead + 1.0), used);
+            RouteChainMap.Node node = anchor(way, map.start.left, i / (ahead + 1.0), 1.0 / (ahead + 1.0), used, config.threads >= WET_THREADS);
             if (node != null) {
                 used.add(node);
                 heads.add(new Head(null, node, standing(main.worldAt(0), origin, node, map, 0.0), (int) (SLOWER * (map.start.left - node.left))));
@@ -172,20 +174,20 @@ final class RouteChainFirst {
                 own.cancelled = main::finished;
                 own.onRoute = (keys, yaws) -> found(at, keys, yaws);
                 RouteChain chain = new RouteChain(main.worldAt(head.since), main.later(head.since), head.root, goal, own);
-                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, SPEED), this, at);
+                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, swims(head.node) ? RUNNING : SPEED), this, at);
                 head.chain = chain;
             }
             return head.chain;
         }
     }
 
-    private static RouteChainMap.Node anchor(List<RouteChainMap.Node> way, double all, double share, double step, Set<RouteChainMap.Node> used) {
+    private static RouteChainMap.Node anchor(List<RouteChainMap.Node> way, double all, double share, double step, Set<RouteChainMap.Node> used, boolean wet) {
         RouteChainMap.Node best = null;
         double most = 0.0;
         for (RouteChainMap.Node node : way) {
             double off = Math.abs(1.0 - node.left / all - share) / step;
             double size = Math.min(node.cells == null ? 0 : node.cells.count(), WIDE) * (1.0 - off);
-            if (off < SWAY && node.stands() && !swims(node) && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
+            if (off < SWAY && node.stands() && (wet || !swims(node)) && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
                 best = node;
                 most = size;
             }
