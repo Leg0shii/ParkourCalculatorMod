@@ -36,6 +36,16 @@ final class PlanWholeGround {
         return way.size() == 1 && way.get(0).held == null && way.get(0).grab == null;
     }
 
+    boolean walk(PlanCandidate c, double[] headings, double[] x, double[] z) {
+        solver.startAt(origin, 0);
+        landed = false;
+        ticks = c.ticks;
+        by = "walk";
+        double[] whole = Arrays.copyOf(headings, WindowRollout.MAX_TICKS);
+        Arrays.fill(whole, c.ticks, whole.length, headings[c.ticks - 1]);
+        return solver.alongEdge(c, whole, x, z);
+    }
+
     boolean land(PlanCandidate c, double[] headings, byte[] eased) {
         solver.startAt(origin, 0);
         double[] screened = c.start;
