@@ -45,7 +45,7 @@ final class PlanTree implements PlanReach.Landings {
     final List<PlanDraft> grabs = new ArrayList<PlanDraft>();
     boolean cut;
     PlanOrders.Guide guide;
-    BitSet[] leaves;
+    PlanLeaves leaves;
     PlanAlive alive;
     PlanWholeTrunks trunks;
     Function<PlanDraft, PlanCandidate> whole;
@@ -194,6 +194,7 @@ final class PlanTree implements PlanReach.Landings {
         found = new ArrayList<Landing>();
         List<Landing> landings = found;
         PlanCells now = cells;
+        BitSet allowed = leaves == null ? null : leaves.from(path.size(), landed);
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
                 PlanCells end = map.goals[surface] && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
@@ -206,14 +207,14 @@ final class PlanTree implements PlanReach.Landings {
                 }
                 break;
             }
-            if (leaves != null && t < target && (path.size() < leaves.length ? t >= leaves[path.size()].length() : !map.goals[surface])) {
+            if (leaves != null && t < target && (leaves.ends(path.size()) ? !map.goals[surface] : t >= allowed.length())) {
                 break;
             }
             if (bounce > PlanReach.BOUNCE) {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            if ((alive == null || alive.leaves(surface, t)) && (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t))) {
+            if ((alive == null || alive.leaves(surface, t)) && (leaves == null || allowed.get(t))) {
                 if (coarse && Arrays.binarySearch(WAITS, t - landed) < 0) {
                     cut = true;
                 } else {
@@ -257,7 +258,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return (guide == null || guide.next(path.size()) == contact) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+        return (guide == null || guide.next(path.size()) == contact) && (leaves == null || leaves.lands(path.size() + 1, tick)) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
     }
 
     @Override
