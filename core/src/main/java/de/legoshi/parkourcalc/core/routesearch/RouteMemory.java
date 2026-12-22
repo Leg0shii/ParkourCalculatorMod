@@ -248,7 +248,7 @@ public final class RouteMemory {
     }
 
     static boolean sameBlocks(Request a, Request b) {
-        AABB goal = a.goal.region();
+        AABB goal = PlanArea.closed(a.goal.region(), a.start);
         int[] low = {edge(a.start.posX, goal.min.x, -1), edge(a.start.posY, goal.min.y, -1), edge(a.start.posZ, goal.min.z, -1)};
         int[] high = {edge(a.start.posX, goal.max.x, 1), edge(a.start.posY, goal.max.y, 1), edge(a.start.posZ, goal.max.z, 1)};
         Map<BlockKind, BlockKind> equal = new IdentityHashMap<BlockKind, BlockKind>();
