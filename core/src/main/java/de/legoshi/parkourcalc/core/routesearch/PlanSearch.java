@@ -824,7 +824,9 @@ public final class PlanSearch {
                     plan(target, level.lane, PlanAlive.Aim.ALL, 0L);
                 }
                 if (target + 1 < limit && target < least + config.extraTicks) {
-                    add(ahead(target + 1));
+                    Task next = ahead(target + 1);
+                    next.lag = waits(first);
+                    add(next);
                 }
             }
         };
