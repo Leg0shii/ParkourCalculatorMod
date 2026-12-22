@@ -199,9 +199,8 @@ final class PlanSolver {
         }
     }
 
-    private static double beamCost(int ticks) {
-        double length = Math.max(1.0, ticks / SHORT_BEAM);
-        return length * length;
+    private static double beamLength(int ticks) {
+        return Math.max(1.0, ticks / SHORT_BEAM);
     }
 
     private static boolean saved(double before, double after) {
@@ -313,10 +312,10 @@ final class PlanSolver {
             }
             circled.tell(before, saved(before, c.miss));
         }
-        if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss)) {
+        if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss, beamLength(c.ticks))) {
             double before = c.miss;
             climb(c, follow(c, pressing(c), FAST_WIDTH, FAST_TURNS));
-            beamed.tell(before, saved(before, c.miss), beamCost(c.ticks));
+            beamed.tell(before, saved(before, c.miss), beamLength(c.ticks) * beamLength(c.ticks));
             if (c.miss < before) {
                 return;
             }
