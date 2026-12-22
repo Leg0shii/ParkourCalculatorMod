@@ -461,6 +461,10 @@ public final class PlanSearch {
     }
 
     public Result run() {
+        if (PlanMedium.holds(origin) && goal.needsGround() && config.mapped == null && config.end == null) {
+            new PlanMedium(this::worldAt, timeline, origin, goal, config, result, () -> limit).run();
+            return result;
+        }
         long began = System.nanoTime();
         List<Thread> helpers = crew();
         String gap;
@@ -596,9 +600,20 @@ public final class PlanSearch {
     }
 
     private void prove() {
-        int ticks = limit;
-        String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), ticks, config.cancelled);
+        String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), limit, config.cancelled);
         result.bound.unseen(unseen);
+        if (unseen.isEmpty()) {
+            PlanForward wide = RouteBound.detours(worldAt(0), origin, goal.region(), limit - 1, map, config.cancelled);
+            if (wide != null) {
+                result.bound.unseen(RouteBound.DETOURS);
+                around(wide);
+                if (stopped() || !result.bound.wasTried(limit)) {
+                    return;
+                }
+                result.bound.unseen("");
+            }
+        }
+        int ticks = limit;
         if (ticks <= forward.limit() && unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
             synchronized (this) {
                 limit = ticks + 1;
@@ -606,6 +621,22 @@ public final class PlanSearch {
             add(listing(new Level(first, ticks, 0, TO_GOAL), 0));
             crewAndLead();
         }
+    }
+
+    private void around(PlanForward wide) {
+        synchronized (this) {
+            map = wide.map;
+            forward = wide;
+            ways = new Ways(map, forward, false, this::abandoned);
+            first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
+            firstPossibleTick = wide.seekGoal();
+            goalFrom = Integer.MAX_VALUE;
+            opened.clear();
+            touches.clear();
+        }
+        result.bound.again();
+        add(ahead(Math.max(1, firstPossibleTick)));
+        crewAndLead();
     }
 
     private Task wading() {

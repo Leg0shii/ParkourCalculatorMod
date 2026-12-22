@@ -30,6 +30,8 @@ public class PlanSearchTest {
 
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
+    private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
     private final PlanSearch.Config config = new PlanSearch.Config();
     private final List<Integer> lengths = new ArrayList<Integer>();
@@ -322,6 +324,32 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertLands(r, 14, 0, 1.0);
         assertTrue(r.ticks <= 26);
+    }
+
+    @Test
+    public void leavesAWebItStartsIn() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(0, 1, 0, WEB);
+        world.set(5, 0, 0, STONE);
+        from.inWeb = true;
+        from.medium = Movement189.MEDIUM_WEB;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(5, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 5, 0, 1.0);
+    }
+
+    @Test
+    public void fliesAroundAWebBesideTheJump() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(4, 2, 0, WEB);
+        world.set(6, 0, 0, STONE);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(6, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 6, 0, 1.0);
     }
 
     @Test

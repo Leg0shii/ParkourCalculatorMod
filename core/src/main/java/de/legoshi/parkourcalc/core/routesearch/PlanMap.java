@@ -36,7 +36,7 @@ final class PlanMap implements Cloneable {
     FastPlayer origin;
     final PlanEffects effects;
     PlanReach.Climb held;
-    private final PlanTimed timed;
+    final PlanTimed timed;
     private final long[][] grips;
     private final FastWorld ground;
     private final BitSet[] present;
@@ -53,6 +53,8 @@ final class PlanMap implements Cloneable {
     final long[] goalCells;
     final boolean[] goals;
     private final double[] ceilings;
+    final int[] low;
+    final int[] high;
     final double goalX;
     final double goalZ;
     final double lowest;
@@ -78,6 +80,10 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, PlanStop stop) {
+        this(first, timed, origin, goal, swims, 0, stop);
+    }
+
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, PlanStop stop) {
         this.timed = timed;
         FastWorld world = timed == null ? first : timed.loose;
         this.ground = world;
@@ -91,10 +97,10 @@ final class PlanMap implements Cloneable {
         double z1 = finite(goal.max.z, origin.posZ);
         goalX = (x0 + x1) / 2.0;
         goalZ = (z0 + z1) / 2.0;
-        int[] low = {WindowScene.floor(Math.min(x0, origin.posX)) - SIDE, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW,
-                WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE};
-        int[] high = {WindowScene.floor(Math.max(x1, origin.posX)) + SIDE, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE,
-                WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE};
+        low = new int[]{WindowScene.floor(Math.min(x0, origin.posX)) - SIDE - wider, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW - wider,
+                WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE - wider};
+        high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
+                WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
         List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), low, high, times, stop);
         cornerX = low[0] - BORDER;
@@ -583,5 +589,27 @@ final class PlanMap implements Cloneable {
 
     private long word(PlanCells cells, long[] mask, int z, int w) {
         return cells.bits[cells.row(z) + w] & (mask == null ? -1L : mask[z * words + w]);
+    }
+
+    boolean outside(PlanMap inner, int surface, PlanCells cells) {
+        double height = surfaces[surface].height;
+        if (height < inner.low[1] || height > inner.high[1] + 1.0) {
+            return cells.count() > 0;
+        }
+        int west = (inner.low[0] - cornerX) * PER_BLOCK;
+        int east = (inner.high[0] + 1 - cornerX) * PER_BLOCK;
+        int north = (inner.low[2] - cornerZ) * PER_BLOCK;
+        int south = (inner.high[2] + 1 - cornerZ) * PER_BLOCK;
+        for (int z = cells.low; z <= cells.high; z++) {
+            for (int w = cells.west; w <= cells.east; w++) {
+                for (long left = cells.bits[cells.row(z) + w]; left != 0L; left &= left - 1L) {
+                    int x = w * Long.SIZE + Long.numberOfTrailingZeros(left);
+                    if (z < north || z >= south || x < west || x >= east) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 }

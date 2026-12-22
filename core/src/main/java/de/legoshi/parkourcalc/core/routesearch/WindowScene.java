@@ -539,8 +539,22 @@ final class WindowScene {
         double top = c.height - c.cell;
         FastWorld out = layer(new BlockKind(c.kind.id, c.kind.meta, c.kind.flags & ~MEDIUM_BLOCKS, c.slip,
                 new double[]{0, Math.min(0.0, top - 0.1), 0, 1, top, 1}), c.cell);
+        if (c.kind.has(BlockKind.SOUL_SAND)) {
+            slowOnlyOnSoulSand(out, c.cell);
+        }
         int under = PlanGrip.cell(c.height);
         return c.slippery() && under != c.cell ? merged(out, slipperyAir(c.slip, under), under) : out;
+    }
+
+    private void slowOnlyOnSoulSand(FastWorld plane, int cell) {
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                BlockKind there = plane.at(x, cell, z);
+                if (!real.at(x, cell, z).has(BlockKind.SOUL_SAND)) {
+                    plane.set(x, cell, z, new BlockKind(there.id, there.meta, there.flags & ~BlockKind.SOUL_SAND, there.slipperiness, there.boxes));
+                }
+            }
+        }
     }
 
     private FastWorld slipperyAir(float slipperiness, int cell) {
