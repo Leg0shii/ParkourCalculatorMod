@@ -74,6 +74,7 @@ final class SeamsBench {
         c.trust = Double.parseDouble(System.getProperty("pkc.seams.trust", "" + c.trust));
         c.alike = Double.parseDouble(System.getProperty("pkc.seams.alike", "" + c.alike));
         c.shared = Double.parseDouble(System.getProperty("pkc.seams.shared", "" + c.shared));
+        c.strides = Double.parseDouble(System.getProperty("pkc.seams.strides", "" + c.strides));
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (k, y) -> steps.append(String.format(Locale.ROOT, " %d at %.1f s", k.length, (System.nanoTime() - t0) / 1e9));
         RouteChainSeams seams = new RouteChainSeams(w0, p.timeline, start, p.goal, c);

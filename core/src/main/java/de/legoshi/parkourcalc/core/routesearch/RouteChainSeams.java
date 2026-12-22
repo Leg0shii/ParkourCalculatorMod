@@ -38,10 +38,12 @@ public final class RouteChainSeams {
         public double alike = 3.0;
         public double shared = 0.1;
         public int others = 4;
-        public double strides = 0.65;
+        public double strides = 0.75;
         public int skips = 8;
         public int strideTicks = 70;
-        public long strideWork = 30_000L;
+        public long strideWork = 40_000L;
+        public long strideFirst = 80_000L;
+        public double crowded = 2.0;
         public int crowd = 6;
         public int rated = 64;
         public long rateNanos = 400_000_000L;
@@ -82,7 +84,9 @@ public final class RouteChainSeams {
     private static final double NEAR_PLACE = 0.03;
     private static final double NEAR_SPEED = 0.003;
     private static final double LEAST_PULL = 1.0e-9;
-    private static final double CARRIED = 2.0;
+    private static final double CARRIED = 0.2;
+    private static final double SLOWEST = 6.0e-5;
+    private static final double BLIND = 4.0;
     private static final double ALIKE_PLACE = 0.25;
     private static final double ALIKE_SPEED = 0.04;
     private static final double[] SHARES = {0.7, 0.4, 0.9};
@@ -227,7 +231,7 @@ public final class RouteChainSeams {
                 return true;
             }
         }
-        Hunt h = take();
+        Hunt h = System.getProperty("pkc.stride") != null ? null : take();
         if (h == null) {
             return false;
         }
@@ -940,8 +944,24 @@ public final class RouteChainSeams {
         return Double.NaN;
     }
 
+    private double left(Stand from, int to) {
+        for (int i = marks.length - 1; i > to; i--) {
+            int mine = first(from.player, i);
+            int other = first(marks[to].player, i);
+            if (mine >= 0 && other >= 0) {
+                int least = marks[to].tick + other;
+                for (Stand stand : stands) {
+                    int there = stand.beside && stand.mark == to ? first(stand.player, i) : UNKNOWN;
+                    least = there < 0 ? least : Math.min(least, stand.tick + there);
+                }
+                return least - from.tick - mine;
+            }
+        }
+        return Double.NaN;
+    }
+
     private double possible(Stand from, int to) {
-        double lost = lost(from, to);
+        double lost = left(from, to);
         int ticks = marks[to].tick - from.tick;
         int first = first(from.player, to);
         return Double.isNaN(lost) ? ticks - (first < 0 ? quickest(from.player, marks[to].player) : first) : lost;
@@ -1037,7 +1057,7 @@ public final class RouteChainSeams {
         Stride next = null;
         double least = Double.MAX_VALUE;
         for (Stride s : strides) {
-            double rank = s.busy ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), s.nanos, better(s.from));
+            double rank = s.busy ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from));
             if (rank < least) {
                 least = rank;
                 next = s;
@@ -1049,7 +1069,11 @@ public final class RouteChainSeams {
             int better = better(stand);
             for (int k = stand.mark + 1; k < marks.length && k <= stand.mark + config.skips && better < config.crowd; k++) {
                 int ticks = marks[k].tick - stand.tick;
-                if (ticks <= 0 || ticks > config.strideTicks || stand.aimed(marks[k].player) || stand.tick > 0 && k < marks.length - 1 && beside(stand.player, marks[k].player)) {
+                String only = System.getProperty("pkc.stride");
+                if (only != null && !only.equals(stand.mark + "," + k)) {
+                    continue;
+                }
+                if (ticks <= 0 || ticks > config.strideTicks || stand.aimed(marks[k].player) || k < marks.length - 2 && beside(marks[k].player, marks[k + 1].player) || stand.tick > 0 && k < marks.length - 1 && beside(stand.player, marks[k].player)) {
                     continue;
                 }
                 double rank = rank(stand, k, possible(stand, k), 0L, better);
@@ -1072,13 +1096,14 @@ public final class RouteChainSeams {
         return next;
     }
 
-    private double rank(Stand from, int to, double spare, long nanos, int better) {
+    private double rank(Stand from, int to, double spare, long used, int better) {
         int ticks = marks[to].tick - from.tick;
         if (spare <= 0.0) {
             return Double.MAX_VALUE / 2.0;
         }
-        double prior = config.firstNanos * Math.max(1.0, (double) ticks / config.quickTicks);
-        return (prior + nanos) * (1.0 + better) / (config.floor * ticks + spare + CARRIED * Math.max(0.0, from.gain));
+        double prior = config.strideFirst * Math.max(1.0, (double) ticks / config.quickTicks);
+        double sure = bound(from.player) == null || steep(from) ? BLIND : 1.0;
+        return (prior + used) * (1.0 + config.crowded * better) * sure / (config.floor * ticks + spare + CARRIED * Math.max(0.0, from.gain));
     }
 
     private void run(Stride s) {
@@ -1248,6 +1273,9 @@ public final class RouteChainSeams {
             }
             long before = search.work();
             search.slice(config.strideWork);
+            if (System.getProperty("pkc.stride") != null) {
+                note("slice " + this + " | " + search.note());
+            }
             long cost = Math.max(1L, search.work() - before);
             used += cost;
             work.addAndGet(cost);
