@@ -680,7 +680,7 @@ final class ExactLearn {
         if (halted()) return OVER;
         tell();
         if (s.edges == null) expand(s);
-        if (rules.unsupported || rules.leftRegion) {
+        if (rules.unsupported || rules.leftRegion || rules.game != ExactBlocksGame.V1_8_9) {
             unsure = true;
             return OVER;
         }
