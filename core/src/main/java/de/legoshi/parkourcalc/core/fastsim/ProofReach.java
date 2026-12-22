@@ -8,29 +8,30 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class ProofReach {
 
     private static final double HEIGHT = 1.8F;
     private static final double STEP = 0.6F;
     private static final double EDGE = 1.0e-6;
+    private static final double SNAP = 1.0e-8;
     private static final double REST = -0.08D * 0.9800000190734863D;
     private static final double CLIMB = (0.2D - 0.08D) * 0.9800000190734863D;
     private static final double SINE = 1.00006;
     private static final double AIR_PUSH = 0.026 * SINE;
-    private static final double RUN_SPEED = 0.13;
     private static final double JUMP_PUSH = 0.2 * SINE;
     private static final double STRAIGHT = 0.98 * SINE;
-    private static final double SPEED_RANGE = 3.0;
     private static final double SLACK = 1.0e-6;
     static final double RUNG = CLIMB;
     private static final double GRAIN = RUNG / 4.0;
     static final double WIDEST = RUNG * Double.parseDouble(System.getProperty("pkc.proof.wide", "1")) - GRAIN;
     private static final int NEVER = 1 << 20;
     private static final double LARGEST_FALL = 3.92;
-    private static final double[] RISES = {0.0, 0.42, 0.7532, 1.00135, 1.1662, 1.2493, 1.2523};
     private static final double[] NOTHING = new double[0];
 
+    private final ExactBlocksEffects effects;
+    private final double fastest;
     private final double[] tops;
     private final double[] peaks;
     private final double[] floors;
@@ -40,6 +41,10 @@ final class ProofReach {
     private final boolean[] iceRows;
     private final boolean[] slimeRows;
     private final boolean[] bounceRows;
+    private static final int MOST_BOUNCES = 24;
+    private final Set<Long> bounces = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Key free;
+    private final double[] bounceTops;
     private final int baseRow;
     private final double goalHeight;
     private final double goalTolerance;
@@ -53,7 +58,7 @@ final class ProofReach {
         final long vy;
         final boolean ground;
         final boolean loose;
-        final double[][] lines;
+        final AtomicReferenceArray<double[]> lines;
         volatile Way[] ways;
 
         Key(double y, double vy, boolean ground, boolean loose, int ticks) {
@@ -61,7 +66,7 @@ final class ProofReach {
             this.y = Double.doubleToLongBits(y + 0.0);
             this.vy = Double.doubleToLongBits(vy + 0.0);
             this.ground = ground;
-            this.lines = new double[ticks + 1][];
+            this.lines = new AtomicReferenceArray<double[]>(ticks + 1);
         }
 
         double height() {
@@ -108,6 +113,12 @@ final class ProofReach {
     }
 
     ProofReach(List<FastWorld> worlds, double[] region, double goalHeight, double goalTolerance, int ticks, ProofMap map) {
+        this(worlds, region, goalHeight, goalTolerance, ticks, map, map == null ? ExactBlocksEffects.NONE : map.effects);
+    }
+
+    ProofReach(List<FastWorld> worlds, double[] region, double goalHeight, double goalTolerance, int ticks, ProofMap map, ExactBlocksEffects effects) {
+        this.effects = effects;
+        fastest = Math.max(3.0, 1.5 * effects.iceSpeed);
         longest = ticks;
         this.map = map;
         this.goalHeight = goalHeight;
@@ -125,7 +136,7 @@ final class ProofReach {
         if (map != null) {
             double[] b = map.bounds();
             lowest = Math.min(b[1], map.lowStart) + HEIGHT - 0.1;
-            if (map.slimes() == 0) highest = Math.max(b[4] + 1.26, map.apex) + HEIGHT + 0.42;
+            if (map.slimes() == 0) highest = Math.max(b[4] + effects.apex + 0.01, map.apex) + HEIGHT + effects.leap;
         }
         for (FastWorld w : worlds) {
             for (int x = floor(region[0]) - 1; x <= floor(region[3]) + 1; x++) {
@@ -145,6 +156,7 @@ final class ProofReach {
             }
         }
         bounceRows = slimeRows.clone();
+        bounceTops = map == null ? null : map.slimeTops();
         if (map != null) {
             Arrays.fill(bounceRows, false);
             for (int row : map.slimeRows()) if (row >= y0 && row <= y1) bounceRows[row - y0] = true;
@@ -158,6 +170,7 @@ final class ProofReach {
         bottoms = array(bottom);
         peaks = map == null ? lifted(tops) : map.peaks(tops);
         climb = climbTable();
+        free = new Key(Double.NaN, 0.0, false, true, longest);
     }
 
     private static double[] lifted(double[] tops) {
@@ -238,7 +251,7 @@ final class ProofReach {
     }
 
     private boolean slimeBelow(double y) {
-        for (int row = 0; row < slimeRows.length && row + baseRow <= y + 1.0; row++) if (slimeRows[row]) return true;
+        for (int row = 0; row < bounceRows.length && row + baseRow <= y + 1.0; row++) if (bounceRows[row]) return true;
         return false;
     }
 
@@ -250,7 +263,7 @@ final class ProofReach {
     private int[] climbTable() {
         int n = tops.length;
         int[] cost = new int[n];
-        for (int i = 0; i < n; i++) cost[i] = tops[i] >= goalHeight - 0.01 ? 0 : NEVER;
+        for (int i = 0; i < n; i++) cost[i] = peaks[i] >= goalHeight - 0.01 ? 0 : NEVER;
         boolean changed = true;
         while (changed) {
             changed = false;
@@ -272,8 +285,8 @@ final class ProofReach {
 
     private int riseTicks(double from, double to) {
         double rise = to - from - EDGE;
-        for (int n = 0; n < RISES.length; n++) if (rise <= RISES[n] + STEP) return n + 1;
-        for (int row = floor(from); row <= floor(to); row++) if (rowAt(ladderRows, row)) return Math.max(1, (int) ((rise - 1.86) / 0.2));
+        for (int n = 0; n < effects.rises.length; n++) if (rise <= effects.rises[n] + STEP + 0.0001) return n + 1;
+        for (int row = floor(from); row <= floor(to); row++) if (rowAt(ladderRows, row)) return Math.max(1, (int) ((rise - effects.apex - STEP - 0.01) / 0.2));
         return NEVER;
     }
 
@@ -286,13 +299,13 @@ final class ProofReach {
     }
 
     private double[] ways(int ticks, Key key) {
-        double[] found = key.lines[ticks];
+        double[] found = key.lines.get(ticks);
         if (found != null) return found;
         found = NOTHING;
         double y = key.height();
-        if (!hopeless(ticks, y, key.speed(), key.loose) && !offMap(ticks, y, key)) {
+        if (key == free || !hopeless(ticks, y, key.speed(), key.loose) && !offMap(ticks, y, key)) {
             List<double[]> lines = new ArrayList<double[]>();
-            if (goalHere(y, key.ground, key.loose)) lines.add(new double[] {0.0, 0.0});
+            if (key == free || goalHere(y, key.ground, key.loose)) lines.add(new double[] {0.0, 0.0});
             if (ticks > 0) {
                 for (Way way : ways(key)) {
                     double[] tail = ways(ticks - 1, way.to);
@@ -304,7 +317,7 @@ final class ProofReach {
             }
             found = envelope(lines);
         }
-        key.lines[ticks] = found;
+        key.lines.set(ticks, found);
         return found;
     }
 
@@ -313,7 +326,12 @@ final class ProofReach {
         if (ways != null) return ways;
         List<Way> out = new ArrayList<Way>();
         double y = key.height();
-        if (key.ground) {
+        if (key == free) {
+            out.add(new Way(free, 0.91F, AIR_PUSH));
+            roam(out, 0.6F * 0.91F);
+            if (any(iceRows)) roam(out, 0.98F * 0.91F);
+            if (any(slimeRows)) roam(out, 0.8F * 0.91F);
+        } else if (key.ground) {
             leave(out, key, 0.6F * 0.91F);
             if (rows(iceRows, y - 1.0, key.loose)) leave(out, key, 0.98F * 0.91F);
             if (rows(slimeRows, y - 1.0, key.loose)) leave(out, key, 0.8F * 0.91F);
@@ -325,20 +343,34 @@ final class ProofReach {
         return ways;
     }
 
+    private static boolean any(boolean[] rows) {
+        for (boolean row : rows) if (row) return true;
+        return false;
+    }
+
+    private void roam(List<Way> out, double keep) {
+        out.add(new Way(free, keep, Math.max(thrust(keep), thrust(keep) * STRAIGHT + JUMP_PUSH)));
+    }
+
     private void leave(List<Way> out, Key key, double keep) {
         collect(out, key, false, keep, thrust(keep));
         collect(out, key, true, keep, Math.max(thrust(keep), thrust(keep) * STRAIGHT + JUMP_PUSH));
     }
 
-    private static double thrust(double keep) {
-        return RUN_SPEED * 0.16277136 / (keep * keep * keep) * SINE;
+    private double thrust(double keep) {
+        return effects.run * 0.16277136 / (keep * keep * keep) * SINE;
     }
 
-    private void collect(final List<Way> out, Key key, boolean jump, final double keep, final double push) {
+    private boolean bounce(double vy) {
+        long speed = Double.doubleToLongBits(vy);
+        return bounces.contains(speed) || bounces.size() < MOST_BOUNCES && (bounces.add(speed) || true);
+    }
+
+    private void collect(final List<Way> out, final Key key, final boolean jump, final double keep, final double push) {
         next(key.height(), key.speed(), key.ground, key.loose, jump, new Sink() {
             @Override
             public void take(double ny, double nvy, boolean nground, boolean nloose) {
-                Key to = state(ny, nvy, nground, nloose);
+                Key to = !jump && nvy > 0.0 && nvy != CLIMB && key.speed() < 0.0 && !bounce(nvy) ? free : state(ny, nvy, nground, nloose);
                 for (Way way : out) {
                     if (way.to != to || way.keep != keep) continue;
                     way.push = Math.max(way.push, push);
@@ -349,7 +381,7 @@ final class ProofReach {
         });
     }
 
-    private static double[] envelope(List<double[]> lines) {
+    private double[] envelope(List<double[]> lines) {
         if (lines.isEmpty()) return NOTHING;
         lines.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(b[1], a[1]));
         List<double[]> hull = new ArrayList<double[]>();
@@ -357,11 +389,11 @@ final class ProofReach {
             if (!hull.isEmpty() && hull.get(hull.size() - 1)[0] == line[0]) continue;
             while (!hull.isEmpty()) {
                 double[] last = hull.get(hull.size() - 1);
-                double begin = hull.size() == 1 ? -SPEED_RANGE : meet(hull.get(hull.size() - 2), last);
+                double begin = hull.size() == 1 ? -fastest : meet(hull.get(hull.size() - 2), last);
                 if (meet(last, line) <= begin) hull.remove(hull.size() - 1);
                 else break;
             }
-            if (hull.isEmpty() || meet(hull.get(hull.size() - 1), line) < SPEED_RANGE) hull.add(line);
+            if (hull.isEmpty() || meet(hull.get(hull.size() - 1), line) < fastest) hull.add(line);
         }
         double[] out = new double[hull.size() * 2];
         for (int i = 0; i < hull.size(); i++) {
@@ -377,7 +409,7 @@ final class ProofReach {
 
     void next(double y, double vy, boolean ground, boolean loose, boolean jump, Sink out) {
         double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
-        if (jump) speed = 0.42F;
+        if (jump) speed = effects.leap;
         move(y, speed, ground, loose, false, out);
         if (speed < 0.0D && rows(ladderRows, y, loose)) {
             if (speed < -0.15D) move(y, -0.15D, ground, loose, true, out);
@@ -386,8 +418,8 @@ final class ProofReach {
     }
 
     private void snap(double y, double vy, boolean ground, boolean loose, Sink out) {
-        double low = Math.floor((y + EDGE) / RUNG);
-        double high = loose ? Math.floor((y + RUNG - EDGE) / RUNG) : low;
+        double low = Math.floor((y + SNAP) / RUNG);
+        double high = loose ? Math.floor((y + RUNG - SNAP) / RUNG) : low;
         for (double rung = low; rung <= high; rung++) out.take(rung * RUNG, vy, ground, true);
     }
 
@@ -395,6 +427,13 @@ final class ProofReach {
         if (held) snap(y, vy, ground, loose, out);
         else out.take(y, vy, ground, loose);
         if (rows(ladderRows, y, loose)) snap(y, CLIMB, ground, loose, out);
+    }
+
+    private void land(double y, double speed, boolean ground, Sink out) {
+        boolean slime = bounceTops == null;
+        for (int i = 0; !slime && i < bounceTops.length; i++) slime = Math.abs(bounceTops[i] - y) <= EDGE;
+        if (slime) settle(y, speed, ground, false, false, out);
+        else emit(y, REST, ground, false, false, out);
     }
 
     private void settle(double y, double speed, boolean ground, boolean loose, boolean held, Sink out) {
@@ -421,13 +460,13 @@ final class ProofReach {
             }
             for (int i = from(tops, y + speed - EDGE); i < tops.length && tops[i] <= y + width + EDGE; i++) {
                 step = true;
-                settle(tops[i], speed, true, false, false, out);
+                land(tops[i], speed, true, out);
             }
         }
         if (step || lip) {
             boolean lands = speed < 0.0D;
             for (int i = from(tops, y + EDGE); i < tops.length && tops[i] <= y + width + STEP + EDGE; i++) {
-                settle(tops[i], speed, lands, false, false, out);
+                land(tops[i], speed, lands, out);
             }
             if (step || floats) settle(y, speed, lands, loose, held || loose || !ground, out);
         }
@@ -496,6 +535,12 @@ final class ProofReach {
             for (Key key : layer) {
                 for (Way way : ways(key)) {
                     if (ways(rest, way.to).length == 0 || !grown.add(way.to)) continue;
+                    if (way.to == free) {
+                        range[0] = Math.min(range[0], baseRow + 2);
+                        range[1] = Math.max(range[1], baseRow + slimeRows.length - 4);
+                        range[2]++;
+                        continue;
+                    }
                     range[0] = Math.min(range[0], way.to.height());
                     range[1] = Math.max(range[1], way.to.height() + (way.to.loose ? RUNG : 0.0));
                     range[2]++;

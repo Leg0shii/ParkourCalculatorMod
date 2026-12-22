@@ -16,6 +16,7 @@ final class ProofLiquids {
     private static final double BASIN_SPEED = 0.6;
     private static final int BASIN_TICKS = 2;
     private final ProofReach reach;
+    private final ProofMap map;
     private final List<Block> blocks = new ArrayList<Block>();
     private final double rise;
 
@@ -37,8 +38,13 @@ final class ProofLiquids {
     }
 
     ProofLiquids(List<FastWorld> worlds, double[] region, ProofSearch.Goal goal, ProofReach reach, FastPlayer start, int horizon, boolean slime) {
+        this(worlds, region, goal, reach, start, horizon, slime, null);
+    }
+
+    ProofLiquids(List<FastWorld> worlds, double[] region, ProofSearch.Goal goal, ProofReach reach, FastPlayer start, int horizon, boolean slime, ProofMap map) {
+        this.map = ExactWater.ON ? map : null;
         this.reach = reach;
-        this.rise = slime ? BOUNCE : Math.max(RISE, start.motionY);
+        this.rise = slime ? BOUNCE : Math.max(ExactBlocksEffects.of(start).climb, start.motionY);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double fastest = speed;
         for (int t = 0; t < horizon; t++) fastest = Math.max(fastest, reach.farthest(t + 1, speed) - reach.farthest(t, speed));
@@ -50,7 +56,7 @@ final class ProofLiquids {
                     for (FastWorld world : worlds) {
                         BlockKind kind = world.at(x, y, z);
                         if (kind.has(BlockKind.WEB)) top = Math.max(top, y + 1.0);
-                        else if (kind.has(BlockKind.WATER | BlockKind.LAVA)) top = Math.max(top, y + WET);
+                        else if (this.map == null && kind.has(BlockKind.WATER | BlockKind.LAVA)) top = Math.max(top, y + WET);
                     }
                     if (top == Double.NEGATIVE_INFINITY) continue;
                     Block block = new Block(x, y, z, top, basin(worlds, x, y, z) && !holds(x, y, z, goal));
@@ -62,7 +68,7 @@ final class ProofLiquids {
     }
 
     int size() {
-        return blocks.size();
+        return map == null ? blocks.size() : blocks.size() + map.pools();
     }
 
     private int back(Block b, ProofSearch.Goal goal, double fastest, int horizon) {
@@ -115,6 +121,10 @@ final class ProofLiquids {
 
     private static double least(Block b, double dx, double dz) {
         return Math.min(dx * (b.x - HALF), dx * (b.x + 1 + HALF)) + Math.min(dz * (b.z - HALF), dz * (b.z + 1 + HALF));
+    }
+
+    boolean possible(ProofNode node, double low, double high, int left) {
+        return map != null && map.wets(node.set, low, high, node.vy, node.ground, left) || possible(node.set, low, high, node.vy, left);
     }
 
     boolean possible(ProofSet set, double low, double high, double vy, int left) {
