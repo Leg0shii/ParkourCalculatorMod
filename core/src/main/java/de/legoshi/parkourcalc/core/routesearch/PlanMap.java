@@ -76,7 +76,7 @@ final class PlanMap implements Cloneable {
     private final int cornerX;
     private final int cornerZ;
     final double[][] blocks;
-    private final boolean slows;
+    final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
     private final double[] floors;
