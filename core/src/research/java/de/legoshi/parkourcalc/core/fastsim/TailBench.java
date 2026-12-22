@@ -42,6 +42,8 @@ final class TailBench {
             tc.twoHopEvery = Integer.getInteger("pkc.tails.every", tc.twoHopEvery);
             tc.layerTries = Integer.getInteger("pkc.tails.tries", tc.layerTries);
             tc.layerShare = Double.parseDouble(System.getProperty("pkc.tails.share", String.valueOf(tc.layerShare)));
+            tc.quietShare = Double.parseDouble(System.getProperty("pkc.tails.quiet", String.valueOf(tc.quietShare)));
+            tc.quietTicks = Long.getLong("pkc.tails.quietTicks", tc.quietTicks);
             TailSearch tails = new TailSearch(beam, start, base, p.timeline, p.goal, build, tc);
             if (r.rows != null) tails.shorterThan(r.rows.size());
             List<InputRow> had = null;

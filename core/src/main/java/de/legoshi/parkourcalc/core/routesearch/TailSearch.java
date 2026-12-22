@@ -33,6 +33,8 @@ public final class TailSearch {
         public int maxTicks = 200;
         public double layerShare = 1.0;
         public long layerFloor = 30_000L;
+        public double quietShare = 0.25;
+        public long quietTicks = 200_000L;
         public double maxMiss = 0.35;
         public Consumer<List<InputRow>> onRoute;
         public BooleanSupplier cancelled = new BooleanSupplier() {
@@ -68,6 +70,7 @@ public final class TailSearch {
     private int aimedDepth = -1;
     private long beamTicks;
     private long credit;
+    private long lastOfferAt;
     private long oneHopWork;
     private long twoHopWork;
     private long aimNanos;
@@ -120,7 +123,8 @@ public final class TailSearch {
         if (!covered || depth == aimedDepth || beam.status() != RouteSearch.Status.RUNNING || depth + 1 >= bound()) return false;
         aimedDepth = depth;
         List<InputRow> had = best;
-        credit = Math.min(0L, credit) + (long) (config.layerShare * Math.max(config.layerFloor, beam.simTicks() - beamTicks));
+        double share = oneHopWork + twoHopWork - lastOfferAt > config.quietTicks ? config.quietShare : config.layerShare;
+        credit = Math.min(0L, credit) + (long) (share * Math.max(config.layerFloor, beam.simTicks() - beamTicks));
         beamTicks = beam.simTicks();
         long began = System.nanoTime();
         FastPlayer[] states = states(depth);
@@ -189,13 +193,16 @@ public final class TailSearch {
             long work = block(states, tails, from, stride, depth, twoHops);
             spent += work;
             credit -= work;
+            boolean near = false;
             for (int i = 0; i < tails.length; i++) {
                 TailAim.Tail t = tails[i];
                 if (t == null || t.miss > config.maxMiss) continue;
+                near = true;
                 List<InputRow> prefix = depth == 0 ? Collections.<InputRow>emptyList() : beam.layerRows((from + i) * stride);
                 offer(new Try(prefix, t, t.miss, depth + t.ticks, order, (twoHops ? "two hops" : "one hop") + " from rank " + (from + i) * stride));
                 if (best == null && t.landed()) land(1);
             }
+            if (near) lastOfferAt = oneHopWork + twoHopWork + spent;
         }
         return spent;
     }
