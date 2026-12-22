@@ -20,6 +20,14 @@ final class FieldSolver {
 
     private static final int WET = 1;
     private static final int TOP = 2;
+    static final int EDGE_WEST = 4;
+    static final int EDGE_EAST = 8;
+    static final int EDGE_NORTH = 16;
+    static final int EDGE_SOUTH = 32;
+    static final int TALL = 64;
+    static final byte EDGE_ALL = (byte) (EDGE_WEST | EDGE_EAST | EDGE_NORTH | EDGE_SOUTH);
+    private static final double JUMP_REACH = 1.2492;
+    private static final double EDGE_REACH = 0.3 - 1.0e-4;
 
     private static final int PASSABLE = 1;
     private static final int HELD = 2;
@@ -27,6 +35,7 @@ final class FieldSolver {
     private static final int LADDER = 8;
     private static final int FOOTING = 16;
     private static final int LEDGE = 32;
+    private static final int RAISED = 64;
     private static final int STRAIGHT = 1 << 1 | 1 << 3 | 1 << 4 | 1 << 6;
 
     private final int sx;
@@ -50,7 +59,23 @@ final class FieldSolver {
     private long[] heap = new long[1 << 14];
     private int size;
 
-    FieldSolver(byte[] kinds, byte[] support, float[] dist, int[] via, int x0, int y0, int z0, int sx, int sy, int sz) {
+    static byte edgesOf(java.util.List<AABB> boxes, int x, int y, int z) {
+        if (boxes == null || boxes.isEmpty()) return EDGE_ALL;
+        int e = 0;
+        double top = Double.NEGATIVE_INFINITY;
+        for (AABB b : boxes) if (b.max.y > top) top = b.max.y;
+        if (top > y + JUMP_REACH) e |= TALL;
+        for (AABB b : boxes) {
+            if (b.max.y < y + 1 - EPS) continue;
+            if (b.min.x - x < EDGE_REACH) e |= EDGE_WEST;
+            if (x + 1 - b.max.x < EDGE_REACH) e |= EDGE_EAST;
+            if (b.min.z - z < EDGE_REACH) e |= EDGE_NORTH;
+            if (z + 1 - b.max.z < EDGE_REACH) e |= EDGE_SOUTH;
+        }
+        return (byte) e;
+    }
+
+    FieldSolver(byte[] kinds, byte[] edges, byte[] support, float[] dist, int[] via, int x0, int y0, int z0, int sx, int sy, int sz) {
         this.sx = sx;
         this.sy = sy;
         this.sz = sz;
@@ -69,11 +94,11 @@ final class FieldSolver {
         offset = new int[]{-sx - 1, -sx, -sx + 1, -1, 1, sx - 1, sx, sx + 1};
         pad = sx + 1;
         wanted = new int[cells + 2 * pad];
-        classify(kinds);
+        classify(kinds, edges);
         for (int c = 0; c < cells; c++) wanted[c + pad] = (airborne[c] & 0xff) * 0x01010101;
     }
 
-    private void classify(byte[] kinds) {
+    private void classify(byte[] kinds, byte[] edges) {
         int px = sx + 2;
         int pl = px * (sz + 2);
         byte[] k = new byte[pl * (sy + 3)];
@@ -83,11 +108,18 @@ final class FieldSolver {
                 System.arraycopy(kinds, (y * sz + z) * sx, k, (y + 1) * pl + (z + 1) * px + 1, sx);
             }
         }
+        byte[] reach = new byte[pl * (sy + 1)];
+        Arrays.fill(reach, (byte) EDGE_ALL);
+        for (int y = 0; y < sy; y++) {
+            for (int z = 0; z < sz; z++) {
+                System.arraycopy(edges, (y * sz + z) * sx, reach, (y + 1) * pl + (z + 1) * px + 1, sx);
+            }
+        }
         byte[] marks = new byte[pl * (sy + 1)];
         for (int p = 0; p < marks.length; p++) {
             byte own = k[p];
             int m = own == WATER || k[p + pl] == WATER || k[p + 2 * pl] == WATER ? WET : 0;
-            if (own != OPEN && own != WATER && own != STEP && (own != CLIMB || k[p + pl] != CLIMB)) m |= TOP;
+            if (own != OPEN && own != WATER && own != STEP && (own != CLIMB || k[p + pl] != CLIMB)) m |= TOP | reach[p];
             marks[p] = (byte) m;
         }
         byte[] pass = new byte[k.length];
@@ -101,11 +133,13 @@ final class FieldSolver {
                     byte head = k[p + pl];
                     int b = p - pl;
                     boolean wet = ((marks[p] | marks[p + 1] | marks[p - 1] | marks[p + px] | marks[p - px]) & WET) != 0;
-                    boolean footing = feet == STEP || (marks[b] & TOP) != 0
-                            || (marks[b + 1] & TOP) != 0 && k[p + 1] != SOLID
-                            || (marks[b - 1] & TOP) != 0 && k[p - 1] != SOLID
-                            || (marks[b + px] & TOP) != 0 && k[p + px] != SOLID
-                            || (marks[b - px] & TOP) != 0 && k[p - px] != SOLID;
+                    int below = (marks[b] & TOP) != 0 ? marks[b] : 0;
+                    int east = (marks[b + 1] & EDGE_WEST) != 0 && k[p + 1] != SOLID ? marks[b + 1] : 0;
+                    int west = (marks[b - 1] & EDGE_EAST) != 0 && k[p - 1] != SOLID ? marks[b - 1] : 0;
+                    int south = (marks[b + px] & EDGE_NORTH) != 0 && k[p + px] != SOLID ? marks[b + px] : 0;
+                    int north = (marks[b - px] & EDGE_SOUTH) != 0 && k[p - px] != SOLID ? marks[b - px] : 0;
+                    boolean footing = feet == STEP || (below | east | west | south | north) != 0;
+                    boolean flat = feet == STEP || low(below) || low(east) || low(west) || low(south) || low(north);
                     boolean held = wet || feet == CLIMB || footing;
                     support[c] = held ? (byte) 1 : (byte) 2;
                     if (feet == SOLID || head == SOLID || head == STEP || feet == STEP && k[p + 2 * pl] == SOLID) continue;
@@ -120,6 +154,7 @@ final class FieldSolver {
                         if (feet == CLIMB) i |= LADDER;
                         if (footing) {
                             i |= FOOTING;
+                            if (!flat && !wet && feet != CLIMB) i |= RAISED;
                             if (feet != STEP && (under == OPEN || under == WATER || under == STEP)) i |= LEDGE;
                         }
                     }
@@ -159,6 +194,10 @@ final class FieldSolver {
         }
     }
 
+    private static boolean low(int mark) {
+        return mark != 0 && (mark & TALL) == 0;
+    }
+
     float solve(AABB goal, DistanceField.Costs costs) {
         int cells = info.length;
         for (int c = 0; c < cells; c++) {
@@ -194,9 +233,10 @@ final class FieldSolver {
             int b = s - c * STATES;
             boolean held = (info[c] & HELD) != 0;
             if (held != (b == GROUNDED)) continue;
+            boolean raised = (info[c] & RAISED) != 0;
             if (c >= layer) {
                 int under = info[c - layer];
-                if ((under & HELD) != 0) {
+                if ((under & HELD) != 0 && (!raised || (under & RAISED) != 0 || solidity[c - layer] == STEP)) {
                     int budget = (under & (SWIM | LADDER)) != 0 ? DistanceField.CLIMBED_OUT : DistanceField.JUMPED;
                     if (held || b == budget) {
                         relax(s, d + ((under & SWIM) != 0 ? swim : (under & LADDER) != 0 ? climb : jump), (c - layer) * STATES + GROUNDED);
@@ -211,6 +251,7 @@ final class FieldSolver {
                 int from = c + offset[i];
                 int kind = info[from];
                 if ((kind & HELD) == 0) {
+                    if (raised) continue;
                     spread(s, d + walkTo[i], from, fresh, i, held ? 1 : b + 1, held ? WALKED_OFF : b + 1);
                 } else if (held || b == ((kind & LEDGE) != 0 ? WALKED_OFF - 1 : WALKED_OFF)) {
                     relax(s, d + ((kind & SWIM) != 0 ? swimTo[i] : walkTo[i]), from * STATES + GROUNDED);

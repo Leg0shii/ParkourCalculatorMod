@@ -29,6 +29,7 @@ public final class DistanceField {
     private static final int WAYPOINT_STEPS = 6;
     private static final double CONTACT = 0.1;
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    private static final int[] SIDE_EDGE = {FieldSolver.EDGE_WEST, FieldSolver.EDGE_EAST, FieldSolver.EDGE_NORTH, FieldSolver.EDGE_SOUTH};
 
     public static final class Costs {
         public double walk = 4.5;
@@ -46,6 +47,7 @@ public final class DistanceField {
     private final int sy;
     private final int sz;
     private final Kind[] kinds;
+    private final byte[] edges;
     private final double[][] targets;
     private final float[] dist;
     private final int[] via;
@@ -66,12 +68,15 @@ public final class DistanceField {
         this.sz = z1 - z0 + 1;
         int cells = sx * sy * sz;
         kinds = new Kind[cells];
+        edges = new byte[cells];
         targets = new double[cells][];
         for (int y = 0; y < sy; y++) {
             for (int z = 0; z < sz; z++) {
                 for (int x = 0; x < sx; x++) {
                     Kind k = grid.kind(x0 + x, y0 + y, z0 + z);
                     kinds[index(x, y, z)] = k == null ? Kind.SOLID : k;
+                    edges[index(x, y, z)] = k == Kind.THIN || k == Kind.CLIMB
+                            ? FieldSolver.edgesOf(grid.boxes(x0 + x, y0 + y, z0 + z), x0 + x, y0 + y, z0 + z) : FieldSolver.EDGE_ALL;
                     if (k == Kind.CLIMB) {
                         double[] t = freeArea(x0 + x, z0 + z, grid.boxes(x0 + x, y0 + y, z0 + z));
                         if (t != null) targets[index(x, y, z)] = t;
@@ -98,6 +103,7 @@ public final class DistanceField {
         this.sy = built.sy;
         this.sz = built.sz;
         this.kinds = built.kinds;
+        this.edges = built.edges;
         this.targets = built.targets;
         this.dist = built.dist;
         this.via = built.via;
@@ -209,7 +215,7 @@ public final class DistanceField {
     private DistanceField solve(AABB goal, Costs costs) {
         byte[] codes = new byte[kinds.length];
         for (int c = 0; c < codes.length; c++) codes[c] = (byte) kinds[c].ordinal();
-        FieldSolver solver = new FieldSolver(codes, support, dist, via, x0, y0, z0, sx, sy, sz);
+        FieldSolver solver = new FieldSolver(codes, edges, support, dist, via, x0, y0, z0, sx, sy, sz);
         return new DistanceField(this, solver.solve(goal, costs));
     }
 
@@ -231,10 +237,17 @@ public final class DistanceField {
 
     private boolean footing(int x, int y, int z) {
         if (kindAt(x, y, z) == Kind.STEP || hasTop(x, y - 1, z)) return true;
-        for (int[] d : SIDES) {
-            if (hasTop(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID) return true;
+        for (int i = 0; i < SIDES.length; i++) {
+            int[] d = SIDES[i];
+            if (hasTop(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID
+                    && (edgeAt(x + d[0], y - 1, z + d[1]) & SIDE_EDGE[i]) != 0) return true;
         }
         return false;
+    }
+
+    private int edgeAt(int x, int y, int z) {
+        if (!inside(x, y, z)) return FieldSolver.EDGE_ALL;
+        return edges[index(x, y, z)];
     }
 
     private boolean hasTop(int x, int y, int z) {
