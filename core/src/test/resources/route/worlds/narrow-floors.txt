@@ -1,0 +1,85 @@
+WITNESS narrow-floors
+WORLD 4093 56 -6 4106 72 7
+TIME 0
+BLOCK 4095 59 -4 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4095 59 -3 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4095 59 -2 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4095 59 -1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4095 59 0 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4095 59 1 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4095 59 2 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4095 59 3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4096 59 -4 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4096 59 -3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4096 59 -2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4096 59 -1 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4096 59 0 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4096 59 1 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4096 59 2 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4096 59 3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4096 59 4 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 4097 59 -3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4097 59 -2 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 4097 59 -1 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4097 59 1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4097 59 2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4097 59 4 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4098 59 -4 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4098 59 -3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4098 59 -1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4098 59 0 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4098 59 1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4098 59 2 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4098 59 3 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4098 59 4 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 4099 59 -4 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4099 59 -3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4099 59 -1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4099 59 0 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4099 59 1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4099 59 2 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 4099 59 4 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4100 59 -4 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4100 59 -3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4100 59 -2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4100 59 -1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4100 59 0 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4100 59 2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4100 59 3 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4100 59 4 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK 4101 59 -4 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4101 59 -3 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4101 59 -1 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4101 59 0 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4101 59 1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4101 59 2 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4101 59 3 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4101 59 4 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4102 59 -4 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4102 59 -3 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4102 59 -2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4102 59 1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4102 59 2 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4102 59 4 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4103 59 -4 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4103 59 -3 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4103 59 -2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4103 59 -1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4103 59 1 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK 4103 59 2 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4103 59 4 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+START posX=4100.16716386488 posY=60.7531999805212 posZ=1.964468478701873 minX=4099.8671638529595 minY=60.7531999805212 minZ=1.664468466780944 maxX=4100.467163876801 maxY=62.55319993283749 maxZ=2.264468490622802 motionX=0.021417120562402248 motionY=0.24813599859094576 motionZ=0.23637166570438292 yaw=-137.4455 onGround=false collidedHorizontally=false collidedVertically=false inWater=false inWeb=false sprinting=false sneaking=true lowBox=false jumpTicks=0 jumpMovementFactor=0.02 fallDistance=0.0 prevSneak=true prevMoveForward=0.3 sprintToggleTimer=0 sprintingTicksLeft=0 speed=0 slowness=0 jumpBoost=0 moveForward=0.3 moveStrafe=-0.3 medium=0 turnCost=0.0 turnRate=0.0
+KEYS 69 -158.02893
+KEYS 69 -156.88467
+KEYS 69 -166.07228
+KEYS 69 -166.28262
+KEYS 69 -166.55034
+KEYS 69 -166.91684
+KEYS 69 -167.40213
+KEYS 69 -168.06343
+KEYS 69 -168.07948
+KEYS 69 -168.07944
+KEYS 69 -168.07701
+KEYS 65 -213.07849
+GOAL 4098.7 4099.4875 0.7 2.3 60.0
+END

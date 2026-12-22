@@ -678,6 +678,7 @@ final class PlanReach {
         double height = map.surfaces[surface].height;
         double distance = cells.speed + map.effects.push(map.surfaces[surface].slipperiness);
         double speed = distance * DRAG * map.surfaces[surface].slipperiness;
+        speed = PlanMovesHovers.lifts(map, surface) ? Math.max(speed, (cells.speed + AIR_PUSH) * DRAG) : speed;
         PlanCells on = standing(cells, surface);
         PlanCells off = on == null ? cells : without(cells, map.support[surface]);
         PlanCells out = on == null ? null : travelled(map.surfaces[surface].bouncy ? slowed(on, 0.0) : on, distance, speed, height, height, height + WindowScene.BODY);

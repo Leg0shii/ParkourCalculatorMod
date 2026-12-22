@@ -21,6 +21,7 @@ final class PlanStartOdds {
     final PlanOdds seconds = new PlanOdds(0.3, HOPELESS, 1.0);
     final PlanOdds over = new PlanOdds(0.02, 0.05, SCREEN, 0.25);
     final PlanOdds floorWalls = new PlanOdds(0.001, 0.01, 0.05);
+    final PlanOdds cornered = new PlanOdds(0.02, 0.05, 0.1);
     final PlanOdds bumped = new PlanOdds(0.02, 0.05, 0.1);
 
     PlanStartOdds() {
