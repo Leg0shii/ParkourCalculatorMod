@@ -670,6 +670,7 @@ public final class RouteSearchController {
             c.freeNanos = EXACT_FREE_NANOS;
             c.nearNanos = EXACT_NEAR_NANOS;
             if (EXACT_OTHERS) c.others = this::otherRoutes;
+            c.beside = this::otherRoutes;
         }
         c.searching = () -> {
             Thread w = worker;

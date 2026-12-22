@@ -53,6 +53,7 @@ public final class ExactLane implements Runnable {
         public int nearMost = 110;
         public int[] freeWide = {18, 30, 45, 70};
         public Supplier<List<List<InputRow>>> others = Collections::emptyList;
+        public Supplier<List<List<InputRow>>> beside = Collections::emptyList;
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
@@ -83,6 +84,7 @@ public final class ExactLane implements Runnable {
     private static final int FREE_LEAST = 5;
     private static final int FREE_PASSES = 3;
     private static final int NEAR_EARLY = 2;
+    private static final int NEAR_MOST = 5;
     private static final double NEAR_WIDE = 0.6;
     private static final double NEAR_TALL = 0.7;
     private static final double NEAR_LOOSE = 0.1;
@@ -425,8 +427,8 @@ public final class ExactLane implements Runnable {
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || ticks() != best || System.nanoTime() - since > config.nearNanos);
         List<List<FastPlayer>> routes = new ArrayList<List<FastPlayer>>();
         routes.add(way.states);
-        for (List<InputRow> rows : config.others.get()) {
-            if (rows == way.rows || rows.size() > best + NEAR_EARLY) continue;
+        for (List<InputRow> rows : config.beside.get()) {
+            if (rows == way.rows || rows.size() > best + NEAR_EARLY || routes.size() >= NEAR_MOST) continue;
             Way other = new Way(rows);
             if (!other.clicks) routes.add(other.states);
         }
