@@ -371,6 +371,9 @@ public final class RouteSearchController {
     private List<Integer> aheadRows;
     private java.util.function.BooleanSupplier busy = () -> false;
     private final RouteEarlierPress earlierPress;
+    private final RouteJoin join = new RouteJoin();
+    private boolean joinWanted;
+    private boolean freesMiddle;
     private boolean earlier = Boolean.getBoolean("pkc.route.earlier");
     private boolean earlierWanted;
     private boolean earlierOpen;
@@ -686,6 +689,7 @@ public final class RouteSearchController {
 
     public void shorten(int first, int last) {
         if (!canShorten()) return;
+        freesMiddle = false;
         ahead.pause();
         warmupCancel.set(true);
         mode = Mode.SHORTEN;
@@ -899,6 +903,10 @@ public final class RouteSearchController {
         for (int i = trimFirst; i <= last; i++) {
             Float pitch = all.get(i).getPitch();
             if (pitch != null) pitchSum += pitch;
+        }
+        if (freesMiddle) {
+            solverState.clearConstraintsInRange(trimFirst + 1, last);
+            freesMiddle = false;
         }
         int m = fresh.size();
         int cut = current - m;
@@ -2543,6 +2551,7 @@ public final class RouteSearchController {
         search = null;
         lastSearch = null;
         joint = null;
+        join.clear();
         endRowId = -1;
         phase = Phase.IDLE;
         mode = Mode.ROUTE;
@@ -2565,6 +2574,28 @@ public final class RouteSearchController {
         }
         if (spent && phase != Phase.RUNNING && (worker == null || !worker.isAlive())) letGo();
         lookEarlier();
+        noteRoute();
+    }
+
+    private void noteRoute() {
+        if (phase == Phase.RUNNING) {
+            joinWanted = true;
+            return;
+        }
+        if (!joinWanted) return;
+        joinWanted = false;
+        if (phase == Phase.FOUND) join.found(inputData.getRows(), insertedAt, foundTicks);
+    }
+
+    public int[] bothRoutes() {
+        return phase == Phase.FOUND && mode == Mode.ROUTE && !joinWanted ? join.both(inputData.getRows()) : null;
+    }
+
+    public void shortenBothRoutes() {
+        int[] both = bothRoutes();
+        if (both == null) return;
+        shorten(both[0], both[1]);
+        freesMiddle = phase == Phase.RUNNING;
     }
 
     private void lookEarlier() {

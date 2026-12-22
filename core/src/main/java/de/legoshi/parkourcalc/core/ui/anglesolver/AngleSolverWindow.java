@@ -195,6 +195,8 @@ public final class AngleSolverWindow implements RenderInterface {
     private static final String ROUTE_FAILED = "No route";
     private static final String ROUTE_FOUND = "Route found";
     private static final String ROUTE_STOPPED = "Stopped";
+    private static final String ROUTE_BOTH = "Shorten both routes";
+    private static final String ROUTE_BOTH_TIP = "Searches the last two routes again as one, with fewer ticks. The landing between them may move, and its constraints are removed.";
     private static final String ROUTE_AGAIN = "Press Route to search again.";
     private static final String ROUTE_ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route again.";
     private static final String ROUTE_TIP = "Searches keys and turns on the real simulation from the last tick to standing on ground inside the End row's constraints, then puts the found ticks in front of End.";
@@ -1119,7 +1121,8 @@ public final class AngleSolverWindow implements RenderInterface {
                 ThemeManager.popTextColor();
             }
         } else if (phase == RouteSearchController.Phase.FOUND) {
-            beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), 3, pad);
+            boolean both = routeSearch.bothRoutes() != null;
+            beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), both ? 5 : 3, pad);
             drawPanelHeader(ROUTE_FOUND, ThemeManager.okColor(), Float.NaN, 0f, false, clock, null, pad, scale);
             int retry = routeSearch.retryTick();
             if (retry > 0) {
@@ -1127,6 +1130,10 @@ public final class AngleSolverWindow implements RenderInterface {
                         routeSearch.foundTicks(), retry, routeSearch.replacedRows()));
             } else {
                 ImGui.text(String.format(Locale.ROOT, "%d ticks added in front of the landing row", routeSearch.foundTicks()));
+            }
+            if (both) {
+                if (Controls.secondaryButton(ROUTE_BOTH)) routeSearch.shortenBothRoutes();
+                TooltipUtil.onHover(ROUTE_BOTH_TIP);
             }
         } else {
             String failure = routeSearch.failure();
