@@ -50,6 +50,9 @@ final class PlanWholeSolver {
     private static final double HURRY = 1.0e-6;
     private static final double FAR = 0.5;
     private static final double LAST = 0.999;
+    private static final double BOOSTED = 0.25;
+    private static final double WEAK = Double.parseDouble(System.getProperty("pkc.whole.weak", "0.95"));
+    private static final int SECTORS = 5;
     private static final double DEPTH = 1.0e-5;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.whole.reach"));
     private static final double SLACK = Double.parseDouble(System.getProperty("pkc.whole.slack", "1e-3"));
@@ -81,6 +84,8 @@ final class PlanWholeSolver {
     private final PlanWholeReach reach = new PlanWholeReach(WindowRollout.MAX_TICKS);
     private final double[][] windows = new double[4][WindowRollout.MAX_TICKS + 1];
     private boolean bounded;
+    private final List<PlanWholeSides.Choice> aims = new ArrayList<PlanWholeSides.Choice>();
+    private final List<PlanWholeSides.Choice> aimed = new ArrayList<PlanWholeSides.Choice>();
     private final List<PlanWholeSides.Choice> forced = new ArrayList<PlanWholeSides.Choice>();
     private final double[] span = new double[4];
     private final double[] around = new double[4 * 64];
@@ -284,7 +289,7 @@ final class PlanWholeSolver {
             z = t == 0 ? start.motionZ : chain.carryZ[t] * z;
             for (Node at = node; at.before != null; at = at.before) {
                 PlanWholeSides.Choice c = at.choice;
-                if (c.rect == null && c.tick == t) {
+                if (c.rect == null && c.aim == null && c.tick == t) {
                     if (c.side < PlanWholeSides.NORTH) {
                         chain.carryX[t] = 0.0;
                         chain.pushX[t] = 0.0;
@@ -435,6 +440,7 @@ final class PlanWholeSolver {
         nodes = 0;
         least = FAILED;
         kept.clear();
+        aimed.clear();
         for (int outer = 0; outer < OUTER; outer++) {
             if (!play()) {
                 return best;
@@ -448,6 +454,8 @@ final class PlanWholeSolver {
             opened(true);
             fixed.clear();
             fixed.addAll(kept);
+            aims.clear();
+            aims.addAll(aimed);
             choose(new Node(null, null));
             collect();
             chain.afresh();
@@ -568,6 +576,34 @@ final class PlanWholeSolver {
             }
         }
         proven = true;
+    }
+
+    private void aim(PlanWholeSides.Choice c) {
+        chain.aim(c.tick, c.aim[0], c.aim[1], chain.radius[c.tick] * Math.cos(c.aim[2]));
+    }
+
+    private PlanWholeSides.Choice[] weak() {
+        int found = -1;
+        double weakest = WEAK;
+        for (int t = 0; t < ticks; t++) {
+            double part = chain.radius[t] > BOOSTED && chain.pushX[t] != 0.0 && chain.pushZ[t] != 0.0 ? Math.hypot(chain.thrustX[t], chain.thrustZ[t]) / chain.radius[t] : 1.0;
+            if (part < weakest) {
+                weakest = part;
+                found = t;
+            }
+        }
+        if (found < 0) {
+            return null;
+        }
+        boolean first = chain.aimLeast[found] == 0.0;
+        double wide = first ? Math.PI / SECTORS : 0.5 * Math.acos(Math.min(1.0, chain.aimLeast[found] / chain.radius[found]));
+        double middle = first ? Math.atan2(chain.thrustZ[found], chain.thrustX[found]) : Math.atan2(chain.aimZ[found], chain.aimX[found]);
+        PlanWholeSides.Choice[] out = new PlanWholeSides.Choice[first ? SECTORS : 2];
+        for (int i = 0; i < out.length; i++) {
+            double at = first ? middle + 2.0 * wide * ((i + 1) / 2) * (i % 2 == 0 ? 1 : -1) : middle + (i == 0 ? wide : -wide);
+            out[i] = new PlanWholeSides.Choice(found, new double[]{Math.cos(at), Math.sin(at), wide});
+        }
+        return out;
     }
 
     private void windows() {
@@ -699,6 +735,15 @@ final class PlanWholeSolver {
         for (PlanWholeSides.Choice c : fixed) {
             pieceAt(c.tick).sides.made.add(c);
         }
+        chain.aimless();
+        for (PlanWholeSides.Choice c : aims) {
+            aim(c);
+        }
+        for (Node at = node; at.before != null; at = at.before) {
+            if (at.choice.aim != null && chain.aimLeast[at.choice.tick] == 0.0) {
+                aim(at.choice);
+            }
+        }
         for (Node at = node; at != null; at = at.before) {
             if (at.choice != null && at.choice.rect != null) {
                 pieceAt(at.choice.tick).sides.made.add(at.choice);
@@ -744,7 +789,14 @@ final class PlanWholeSolver {
             }
         }
         PlanWholeSides.Choice fast = cost > DONE * DONE ? tooFast() : null;
-        if (deepest == null) {
+        PlanWholeSides.Choice[] weak = weak();
+        if (deepest == null && weak == null) {
+            aimed.clear();
+            for (int t = 0; t < ticks; t++) {
+                if (chain.aimLeast[t] != 0.0) {
+                    aimed.add(new PlanWholeSides.Choice(t, new double[]{chain.aimX[t], chain.aimZ[t], Math.acos(Math.min(1.0, chain.aimLeast[t] / chain.radius[t]))}));
+                }
+            }
             least = cost;
             leaf = true;
             kept.clear();
@@ -760,7 +812,7 @@ final class PlanWholeSolver {
         node.cost = cost < FREE * FREE ? 0.0 : cost;
         node.thrustX = Arrays.copyOf(chain.thrustX, ticks);
         node.thrustZ = Arrays.copyOf(chain.thrustZ, ticks);
-        node.children = deepest == null ? new PlanWholeSides.Choice[0] : deepest.children();
+        node.children = deepest != null ? deepest.children() : weak != null ? weak : new PlanWholeSides.Choice[0];
         if (fast != null) {
             node.children = Arrays.copyOf(node.children, node.children.length + 1);
             node.children[node.children.length - 1] = fast;
@@ -822,7 +874,7 @@ final class PlanWholeSolver {
             }
             double length = Math.sqrt(x * x + z * z);
             double heading = Math.toDegrees(Math.atan2(-x, z));
-            if (length < FULL * radius) {
+            if (length < FULL * radius && radius <= BOOSTED) {
                 heading += side * Math.toDegrees(Math.acos(length / radius));
                 same++;
                 if (same > lean / 2) {

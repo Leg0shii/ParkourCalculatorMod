@@ -13,6 +13,7 @@ final class PlanWholeReach {
     final double[][] most;
     private final double[][][] ahead;
     private final int[][] sizes;
+    private final double[] far = new double[2];
     private double[] from = new double[2 * CORNERS];
     private double[] to = new double[2 * CORNERS];
     private int size;
@@ -44,7 +45,9 @@ final class PlanWholeReach {
                 from[2 * i] = keep[j] * from[2 * i] + v;
                 from[2 * i + 1] = v;
             }
-            spread(push[j] * (chain.radius[j] + slack));
+            thrust(chain, axis, j, slack);
+            shift(push[j] * 0.5 * (far[0] + far[1]));
+            spread(push[j] * 0.5 * (far[1] - far[0]));
             clip(1.0, 0.0, high[axis][t] + slack - free[t]);
             clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
             if (chain.slides[j] && keep[j] != 0.0) {
@@ -67,7 +70,9 @@ final class PlanWholeReach {
                 range(axis, j, free[j]);
                 continue;
             }
-            spread(push[j] * (chain.radius[j] + slack));
+            thrust(chain, axis, j, slack);
+            shift(-push[j] * 0.5 * (far[0] + far[1]));
+            spread(push[j] * 0.5 * (far[1] - far[0]));
             for (int i = 0; i < size; i++) {
                 double v = from[2 * i + 1];
                 from[2 * i] -= v;
@@ -82,6 +87,27 @@ final class PlanWholeReach {
             range(axis, j, free[j]);
         }
         return true;
+    }
+
+    private void thrust(PlanWholeChain chain, int axis, int j, double slack) {
+        double r = chain.radius[j];
+        far[0] = -r - slack;
+        far[1] = r + slack;
+        double least = chain.aimLeast[j];
+        if (least != 0.0) {
+            double along = axis == 0 ? chain.aimX[j] : chain.aimZ[j];
+            double across = Math.abs(axis == 0 ? chain.aimZ[j] : chain.aimX[j]);
+            double side = Math.sqrt(Math.max(0.0, r * r - least * least));
+            far[0] = along <= -least / r ? far[0] : least * along - side * across - slack;
+            far[1] = along >= least / r ? far[1] : least * along + side * across + slack;
+        }
+    }
+
+    private void shift(double by) {
+        for (int i = 0; by != 0.0 && i < size; i++) {
+            from[2 * i] += by;
+            from[2 * i + 1] += by;
+        }
     }
 
     private void range(int axis, int t, double free) {

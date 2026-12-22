@@ -27,6 +27,9 @@ final class PlanWholeChain {
     final double[] nearX;
     final double[] nearZ;
     final double[] radius;
+    final double[] aimX;
+    final double[] aimZ;
+    final double[] aimLeast;
     final double[] freeX;
     final double[] freeZ;
     final boolean[] slides;
@@ -72,6 +75,9 @@ final class PlanWholeChain {
         nearX = new double[most];
         nearZ = new double[most];
         radius = new double[most];
+        aimX = new double[most];
+        aimZ = new double[most];
+        aimLeast = new double[most];
         freeX = new double[most + 1];
         freeZ = new double[most + 1];
         slides = new boolean[most];
@@ -138,7 +144,23 @@ final class PlanWholeChain {
 
     double over(int j) {
         double over = Math.sqrt(thrustX[j] * thrustX[j] + thrustZ[j] * thrustZ[j]) - radius[j];
-        return over > 0.0 ? DISK * over * over : 0.0;
+        double sum = over > 0.0 ? DISK * over * over : 0.0;
+        double under = under(j);
+        return under > 0.0 ? sum + DISK * under * under : sum;
+    }
+
+    private double under(int j) {
+        return aimLeast[j] == 0.0 ? 0.0 : aimLeast[j] - aimX[j] * thrustX[j] - aimZ[j] * thrustZ[j];
+    }
+
+    void aimless() {
+        Arrays.fill(aimLeast, 0, n, 0.0);
+    }
+
+    void aim(int j, double x, double z, double least) {
+        aimX[j] = x;
+        aimZ[j] = z;
+        aimLeast[j] = least;
     }
 
     double bound(int t, int side) {
@@ -302,6 +324,14 @@ final class PlanWholeChain {
             double ez = keepZ[j];
             double pullX = bx * (c0 + c1);
             double pullZ = bz * (c2 + c3);
+            double under = under(j);
+            if (under > 0.0) {
+                double weight = 2.0 * DISK * under;
+                pullX -= weight * aimX[j];
+                pullZ -= weight * aimZ[j];
+                gain += weight * aimLeast[j];
+                cost += 0.5 * weight * under;
+            }
             double pull = pullX * pullX + pullZ * pullZ;
             gain -= radius[j] * Math.sqrt(pull);
             cost += pull / (4.0 * DISK);
@@ -327,6 +357,13 @@ final class PlanWholeChain {
                 hxx += wide + more * nx * nx;
                 hxz += more * nx * nz;
                 hzz += wide + more * nz * nz;
+            }
+            if (under > 0.0) {
+                gx -= 2.0 * DISK * under * aimX[j];
+                gz -= 2.0 * DISK * under * aimZ[j];
+                hxx += 2.0 * DISK * aimX[j] * aimX[j];
+                hxz += 2.0 * DISK * aimX[j] * aimZ[j];
+                hzz += 2.0 * DISK * aimZ[j] * aimZ[j];
             }
             double r0 = p00 + p01;
             double r1 = p01 + p11;

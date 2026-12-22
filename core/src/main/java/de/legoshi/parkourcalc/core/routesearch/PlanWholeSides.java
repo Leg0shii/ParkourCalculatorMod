@@ -12,6 +12,12 @@ final class PlanWholeSides {
         final int tick;
         final double[] rect;
         final int side;
+        double[] aim;
+
+        Choice(int tick, double[] aim) {
+            this(tick, null, 0);
+            this.aim = aim;
+        }
 
         Choice(int tick, double[] rect, int side) {
             this.tick = tick;
