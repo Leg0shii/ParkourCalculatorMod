@@ -70,6 +70,7 @@ final class PlanKeysNewton {
     private final double[][] steps;
     private int[] spot = new int[0];
     double after = Double.NaN;
+    double enough = 1.0e-3;
 
     private final class Spots {
         final double[] place = new double[2 * n + 2];
@@ -188,7 +189,7 @@ final class PlanKeysNewton {
                         damping = tries < 2 ? damping : Math.max(1.0e-3, damping) * 10.0;
                     }
                 }
-                if (!gained || drop < 1.0e-3 * cost) {
+                if (!gained || drop < enough * cost) {
                     break;
                 }
             }

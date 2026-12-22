@@ -542,6 +542,9 @@ final class PlanWholeSolver {
             Piece piece = pool.get(i);
             piece.sides.forget();
             piece.rows.collect(piece.plan.plan);
+            if (walled) {
+                piece.sides.stops(piece.rows, piece.rollout.states);
+            }
             keepOnRungs(piece);
             if (i + 1 < count) {
                 goesOn(piece, pool.get(i + 1));
