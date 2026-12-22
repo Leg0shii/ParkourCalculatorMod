@@ -71,10 +71,11 @@ final class ExactLearn {
     private static final double TOUCH = 1.0e-3;
     private static final double LINE = 1.0e-6;
     private static final double ROOM = Double.parseDouble(System.getProperty("pkc.learn.room", "0"));
-    private static final int THIN = Integer.getInteger("pkc.learn.thin", 15);
+    private static final int THIN = Integer.getInteger("pkc.learn.thin", 31);
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
-    private static final double INSIDE = 1.0e-7;
+    private static final double INSIDE = Double.parseDouble(System.getProperty("pkc.learn.inside", "1.0e-7"));
+    private static final boolean TIGHT = !"false".equals(System.getProperty("pkc.learn.tight"));
     private static final double INNER = -1.0e-5;
     private static final double ASIDE = 1.1e-5;
     private static final double STEP = Double.parseDouble(System.getProperty("pkc.learn.step", "0"));
@@ -462,6 +463,7 @@ final class ExactLearn {
         final int[] fixed = new int[6];
         final int[] mixtures = new int[7];
         Edge parent;
+        private volatile double[] speeds;
         volatile boolean closed;
         final AtomicInteger busy = new AtomicInteger();
         int stuck;
@@ -578,10 +580,30 @@ final class ExactLearn {
             return least(rest) >= 0.0;
         }
 
+        double speed(int side) {
+            if (!TIGHT) return side % 2 == 0 ? -FAR : FAR;
+            double[] now = speeds;
+            if (now == null || now[4] != cuts.size()) {
+                now = new double[] {-FAR, FAR, -FAR, FAR, cuts.size()};
+                for (int i = 0; i < 4; i++) {
+                    double[] aim = new double[4];
+                    aim[2 + i / 2] = i % 2 == 0 ? -1.0 : 1.0;
+                    for (double[] row : cuts) {
+                        double most = most(aim, row) + SAME;
+                        now[i] = i % 2 == 0 ? Math.max(now[i], -most) : Math.min(now[i], most);
+                    }
+                }
+                speeds = now;
+            }
+            return now[side];
+        }
+
         synchronized void cut(double[] row) {
+            speeds = null;
             for (double[] o : cuts) if (implies(row, o)) return;
             for (int i = cuts.size() - 1; i >= 0; i--) if (implies(cuts.get(i), row)) cuts.remove(i);
             cuts.add(row);
+            speeds = null;
         }
 
         double most(double[] aim, double[] row) {
@@ -980,7 +1002,7 @@ final class ExactLearn {
                         if (step.unknown) {
                             double[] all = box(plain);
                             speed = new double[] {all[4], all[5], all[6], all[7]};
-                            if (seeks) return;
+                            if (seeks && (THIN & 16) != 0) return;
                         }
                     }
                     if (seeks && (THIN & 1) != 0 && touches(step, box(plain))) return;
@@ -1143,6 +1165,12 @@ final class ExactLearn {
         solver.between(where, t, axis, low + room, high - room);
     }
 
+    private boolean slow(int i) {
+        Bunch b = part[i / 2];
+        int low = 2 * (i % 2);
+        return b.slow(i % 2) && Math.max(b.box[4 + low], path[i / 2].speed(low)) < SLOW && Math.min(b.box[5 + low], path[i / 2].speed(low + 1)) > -SLOW;
+    }
+
     private void fill(int tick, Bunch b) {
         int t = tick - off;
         ExactLandStep step = b.step;
@@ -1166,8 +1194,9 @@ final class ExactLearn {
                 roomy(ExactChainSolver.LAND, t, axis, b.after[low], b.after[high]);
                 continue;
             }
-            double least = b.box[4 + low];
-            double most = b.box[4 + high];
+            double least = Math.max(b.box[4 + low], path[tick].speed(low));
+            double most = Math.min(b.box[4 + high], path[tick].speed(high));
+            boolean slow = b.slow(axis) && least < SLOW && most > -SLOW;
             boolean free = step.free(axis);
             int where = ExactChainSolver.WISH;
             int sides = b.backs >> low & 3;
@@ -1179,8 +1208,8 @@ final class ExactLearn {
                 if (sides == 1) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
                 if (sides == 2) solver.between(ExactChainSolver.HELD, t, axis, 0.0, FAR);
                 solver.crept[i] = true;
-                double back = Math.min(0.0, (b.slow(axis) ? Math.min(least, 0.0) : least) - step.push - 1.0e-6);
-                double forth = Math.max(0.0, (b.slow(axis) ? Math.max(most, 0.0) : most) + step.push + 1.0e-6);
+                double back = Math.min(0.0, (slow ? Math.min(least, 0.0) : least) - step.push - 1.0e-6);
+                double forth = Math.max(0.0, (slow ? Math.max(most, 0.0) : most) + step.push + 1.0e-6);
                 int sign = signs[split] != OPEN ? signs[split] : back == 0.0 ? RIGHT : forth == 0.0 ? LEFT : OPEN;
                 int pull = pulls[split];
                 solver.creep(t, axis, pull == STILL ? -CLOSE : sign == RIGHT ? 0.0 : back, pull == STILL ? CLOSE : sign == LEFT ? 0.0 : forth);
@@ -1199,7 +1228,7 @@ final class ExactLearn {
             if (rest == RESTS) {
                 solver.carry[i] = 0.0;
                 solver.between(ExactChainSolver.SPEED, t, axis, -SLOW, SLOW);
-            } else if (rest == OPEN && !(seeks && (THIN & 4) != 0) && moving[split] == OPEN && b.slow(axis)) {
+            } else if (rest == OPEN && !(seeks && (THIN & 4) != 0) && moving[split] == OPEN && slow) {
                 down = -Math.max(0.0, Math.min(SLOW, most));
                 up = -Math.min(0.0, Math.max(-SLOW, least));
                 if (HULL && !(step.clamp < FAR) && up - down > 1.0e-12) {
@@ -2266,7 +2295,7 @@ final class ExactLearn {
         int best = -1;
         double most = 1.0e-6;
         for (int i = Math.max(2, 2 * base); i < 2 * length; i++) {
-            if (rests[i] == RESTS || moving[i] != OPEN || !part[i / 2].slow(i % 2)) continue;
+            if (rests[i] == RESTS || moving[i] != OPEN || !slow(i)) continue;
             double speed = solver.value[ExactChainSolver.SPEED][i - 2 * off];
             double wrong = Math.min(SLOW - Math.abs(speed), Math.abs(speed + drift(i)));
             if (wrong <= most) continue;
@@ -2313,7 +2342,7 @@ final class ExactLearn {
     }
 
     private Split still(int length) {
-        for (int i = 2 * base; i < 2 * length; i++) if (rests[i] == OPEN && moving[i] == OPEN && part[i / 2].slow(i % 2)) {
+        for (int i = 2 * base; i < 2 * length; i++) if (rests[i] == OPEN && moving[i] == OPEN && slow(i)) {
             Split s = new Split(REST, i, null);
             s.near = 1;
             s.quiet = true;
@@ -2490,7 +2519,7 @@ final class ExactLearn {
         if (best >= 0) return new Split(SIGN, best, null);
         most = 1.0e-9;
         for (int i = 2 * base; i < 2 * length; i++) {
-            if (rests[i] != OPEN || !part[i / 2].slow(i % 2)) continue;
+            if (rests[i] != OPEN || !slow(i)) continue;
             double d = Math.abs(drift(i));
             if (d <= 1.0e-9) continue;
             d = worth(REST, i, d);
@@ -2574,6 +2603,29 @@ final class ExactLearn {
         StringBuilder line = new StringBuilder();
         for (int t = 1; t < count.length; t++) line.append(' ').append(t).append(':').append(count[t][0]).append('/').append(count[t][1]).append('/').append(count[t][2]).append('/').append(count[t][3]).append('/').append(count[t][4]);
         say.accept("  spots/visits/edges/cuts/dead" + line);
+    }
+
+    List<String> busiest(int most) {
+        List<Spot> all = new ArrayList<Spot>();
+        for (Spot s : spots.values()) if (s != null && s.edges != null) all.add(s);
+        all.sort((a, b) -> Long.compare(b.visits, a.visits));
+        List<String> out = new ArrayList<String>();
+        for (Spot s : all.subList(0, Math.min(most, all.size()))) {
+            out.add(String.format(Locale.ROOT, "SPOT tick %d visits %d y %.4f vy %.4f ground %s gait %d tiles %d box %s", s.tick, s.visits, s.y, s.vy, s.ground, s.gait, s.tiles.size(), brief(s.box)));
+            for (Edge e : s.edges) {
+                int[] claims = new int[6];
+                for (double[][] rows : e.later.claims) claims[Math.min(5, rows.length)]++;
+                out.add(String.format(Locale.ROOT, "  EDGE %sto %s push %.4f moves %d cuts %d claims %s options %d fixed %s after %s next %s", e.closed ? "closed " : "", e.to == null ? "goal" : String.format(Locale.ROOT, "y %.4f %s gait %d", e.to.y, e.to.ground, e.to.gait),
+                        e.all.step.push, e.all.moves.length, e.cuts.size(), Arrays.toString(claims), e.later.options.size(), Arrays.toString(e.fixed), brief(e.all.after), brief(e.all.next)));
+            }
+        }
+        return out;
+    }
+
+    private static String brief(double[] of) {
+        StringBuilder out = new StringBuilder();
+        for (double v : of) out.append(String.format(Locale.ROOT, out.length() == 0 ? "%.3f" : " %.3f", v));
+        return out.toString();
     }
 
     String state() {
