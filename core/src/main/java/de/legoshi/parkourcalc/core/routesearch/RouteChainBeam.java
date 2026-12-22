@@ -57,7 +57,7 @@ final class RouteChainBeam {
     private static final double WAITS = Double.parseDouble(System.getProperty("pkc.beam.waits", "5"));
     private static final double WORK = Double.parseDouble(System.getProperty("pkc.beam.work", "3.5e5"));
     private static final double SLOWER = WORK > 0.0 ? 2.0 : 1.0;
-    private static final int PAUSED = Integer.getInteger("pkc.beam.paused", 12);
+    private static final int PAUSED = Integer.getInteger("pkc.beam.paused", 16);
     private static final double OVERRUN = 2.0;
     private static final double RUN = 0.36;
     private static final double VISIT = Double.parseDouble(System.getProperty("pkc.beam.visit", "1.5"));
@@ -70,8 +70,8 @@ final class RouteChainBeam {
     private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
     private static final boolean LED_FIRST = !"false".equals(System.getProperty("pkc.beam.ledFirst"));
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.beam.quick", "1.5"));
+    private static final double QUICK_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.quickAhead", "2.3"));
     private static final int SLOW_LOOK = 2;
-    private static final boolean STEPS = "true".equals(System.getProperty("pkc.beam.stepsFirst"));
     private static final int ASKED_LOOK = 2;
     private static final int ASKED_PATIENCE = 3;
     private static final int SETTLED = -1;
@@ -319,16 +319,6 @@ final class RouteChainBeam {
         int j = a.aim(a.turn);
         PlanSearch.Given rest = a.rest;
         int reached = a.reached;
-        if (stepsFirst(a) && a.look == 0 && j > i) {
-            List<PlanSearch.Given> steps = search(a, null, reached, i);
-            for (PlanSearch.Given step : steps) {
-                child(a, step, i);
-            }
-            if (!steps.isEmpty()) {
-                again(a, a.free(j, true));
-                return;
-            }
-        }
         boolean goesOn = rest != null && j == reached && !a.old();
         List<PlanSearch.Given> ways = goesOn ? new ArrayList<PlanSearch.Given>() : search(a, rest, reached, j);
         if (ways.isEmpty() && !goesOn && !stopped.getAsBoolean()) {
@@ -366,12 +356,8 @@ final class RouteChainBeam {
         }
     }
 
-    private boolean quickFirst(Arrival a) {
-        return QUICK > 0.0 && a.old();
-    }
-
-    private boolean stepsFirst(Arrival a) {
-        return STEPS && LED_FIRST && !a.old() && a.rest == null;
+    private static double brief(Arrival a) {
+        return a.old() ? QUICK : QUICK_AHEAD;
     }
 
     private synchronized void again(Arrival a, boolean own) {
@@ -680,8 +666,11 @@ final class RouteChainBeam {
         boolean own = a.free(j, a.look > 0);
         double most = Math.pow(MORE_PATIENCE, a.level()) * PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
         if (LED_FIRST) {
-            if (!quickFirst(a) || a.look >= SLOW_LOOK) {
+            if (!a.briefly() || a.look >= SLOW_LOOK) {
                 return search(a, rest, reached, j, own && a.look % 2 == 1, most);
+            }
+            if (!a.old()) {
+                return search(a, rest, reached, j, false, j == a.aim(a.turn) ? Math.min(most, QUICK_AHEAD) : most);
             }
             a.shares = own;
             List<PlanSearch.Given> ways = search(a, rest, reached, j, false, Math.min(most, QUICK));
@@ -738,8 +727,9 @@ final class RouteChainBeam {
         c.whole = own;
         c.waterBeside = own;
         int kind = own ? 1 : 0;
-        Look look = a.paused[kind] == null || a.paused[kind].to != to || rest != null ? new Look(to) : a.paused[kind];
-        a.paused[kind] = null;
+        boolean goesOn = a.paused[kind] != null && a.paused[kind].to == to && a.paused[kind].rest == rest;
+        Look look = goesOn ? a.paused[kind] : new Look(to, rest);
+        a.paused[kind] = goesOn ? null : a.paused[kind];
         look.goesOn(longest);
         c.pauses = PAUSED > 0;
         c.cancelled = look;
@@ -767,7 +757,7 @@ final class RouteChainBeam {
                 if (old) {
                     unknown(ends);
                 }
-            } else if (!over && old && PAUSED > 0 && !look.cut && !stopped.getAsBoolean() && pauses()) {
+            } else if (!over && j == a.aim(a.turn) && PAUSED > 0 && !look.cut && !stopped.getAsBoolean() && pauses()) {
                 a.paused[kind] = look;
             }
             return new ArrayList<PlanSearch.Given>();
@@ -813,6 +803,7 @@ final class RouteChainBeam {
 
     private final class Look implements BooleanSupplier, BiConsumer<int[], float[]> {
         final int to;
+        final PlanSearch.Given rest;
         final List<PlanSearch.Given> ways = new ArrayList<PlanSearch.Given>();
         PlanSearch search;
         volatile boolean cut;
@@ -822,7 +813,8 @@ final class RouteChainBeam {
         long began;
         long beganCpu;
 
-        Look(int to) {
+        Look(int to, PlanSearch.Given rest) {
+            this.rest = rest;
             this.to = to;
         }
 
@@ -999,7 +991,7 @@ final class RouteChainBeam {
         }
 
         boolean briefly() {
-            return quickFirst(this) || stepsFirst(this);
+            return brief(this) > 0.0;
         }
 
         int level() {
