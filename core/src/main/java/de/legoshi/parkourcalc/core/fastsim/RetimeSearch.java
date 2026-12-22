@@ -38,6 +38,11 @@ public final class RetimeSearch {
         public float aimAirStep = 2.5f;
         public int aimLead = 2;
         public int aimTries = 6;
+        public boolean subGoal;
+        public int subSpan = 16;
+        public int subSweeps = 2;
+        public long subSims = 400_000L;
+        public int subTries = 4;
         public long budgetNanos = 3_000_000_000L;
         public BooleanSupplier cancelled;
     }
@@ -72,6 +77,7 @@ public final class RetimeSearch {
         int[] allKeys;
         float[] allYaws;
         String how;
+        boolean exact;
     }
 
     private final FastWorld world;
@@ -263,6 +269,9 @@ public final class RetimeSearch {
                     }
                 }
             }
+            if (config.subGoal && best == null) {
+                best = subGoals(near, seen, ref, keys, yaws, phase);
+            }
             String how = best == null ? "" : best.how;
             int tried = 0;
             if (best == null && !aimed.isEmpty()) {
@@ -306,7 +315,7 @@ public final class RetimeSearch {
                     }
                 });
                 for (Plan plan : near) {
-                    if (tried >= config.tries || stopped()) {
+                    if (tried >= config.tries + (config.subGoal ? config.subTries : 0) || stopped()) {
                         break;
                     }
                     long sign = sign(plan.keys, plan.yaws);
@@ -316,6 +325,9 @@ public final class RetimeSearch {
                     tried++;
                     LandRepair.Config c = landing.config(Math.min(config.tryNanos, Math.max(1L, end - System.nanoTime())));
                     c.maxReplays = config.tryReplays;
+                    if (plan.exact) {
+                        c.hold = 0;
+                    }
                     LandRepair.Result fixed = LandRepair.repair(world, worlds, origin, plan.keys, plan.yaws, goal, c);
                     landTicks += fixed.ticksRun;
                     if (fixed.landed && fixed.ticks < n) {
@@ -329,9 +341,10 @@ public final class RetimeSearch {
                     }
                 }
             }
-            result.passes.add(String.format(Locale.ROOT, "retime pass %d: %d to %d%s, sims %d, lander ticks %d, near %d, tried %d",
+            result.passes.add(String.format(Locale.ROOT, "retime pass %d: %d to %d%s, sims %d, lander ticks %d, near %d, tried %d%s",
                     pass + 1, n, best == null ? n : best.ticks, best == null ? "" : " (" + how + ")", sims - simsBefore,
-                    landTicks - landBefore, near.size(), tried));
+                    landTicks - landBefore, near.size(), tried, subNote));
+            subNote.setLength(0);
             if (best == null) {
                 break;
             }
@@ -438,6 +451,332 @@ public final class RetimeSearch {
             }
         }
         return best;
+    }
+
+    private static final float[] SUB_STEPS = {30f, -30f, 8f, -8f, 2f, -2f, 0.5f, -0.5f, 0.125f, -0.125f};
+    private int subHit;
+    private int subTails;
+    private int subLate;
+    private double subBest;
+    private double subDeep;
+    private final StringBuilder subNote = new StringBuilder();
+
+    private Plan subGoals(List<Plan> near, HashSet<Long> seen, FastPlayer[] ref, int[] keys, float[] yaws, int[] phase) {
+        int n = keys.length;
+        int contacts = 0;
+        for (int c = 2; c <= n; c++) {
+            if (contact(ref, phase, c, n)) {
+                contacts++;
+            }
+        }
+        if (contacts == 0) {
+            return null;
+        }
+        long share = Math.max(1L, config.subSims / contacts);
+        HashSet<Long> done = new HashSet<Long>();
+        Plan best = null;
+        for (int c = n; c >= 2 && !stopped(); c--) {
+            if (!contact(ref, phase, c, n)) {
+                continue;
+            }
+            long cap = sims + share;
+            long before = sims;
+            subTails = 0;
+            subLate = 0;
+            subBest = Double.POSITIVE_INFINITY;
+            subDeep = Double.POSITIVE_INFINITY;
+            int a = Math.max(0, c - config.subSpan);
+            for (int d = c - 1; d >= a && sims < cap && !stopped(); d--) {
+                for (int v = 0; v < 2 + 2 * (c - 1 - a) && sims < cap; v++) {
+                    if (v == 1 && !(d > a && phase[d] == GROUND && (keys[d] & JUMP) != 0 && phase[d - 1] == GROUND
+                            && (keys[d - 1] & JUMP) == 0)) {
+                        continue;
+                    }
+                    int m = n - 1;
+                    int[] rk = new int[m];
+                    float[] ry = new float[m];
+                    int[] rp = new int[m];
+                    System.arraycopy(keys, 0, rk, 0, d);
+                    System.arraycopy(yaws, 0, ry, 0, d);
+                    System.arraycopy(phase, 0, rp, 0, d);
+                    System.arraycopy(keys, d + 1, rk, d, n - d - 1);
+                    System.arraycopy(yaws, d + 1, ry, d, n - d - 1);
+                    System.arraycopy(phase, d + 1, rp, d, n - d - 1);
+                    if (v == 1) {
+                        rk[d - 1] |= JUMP;
+                    }
+                    if (v >= 2) {
+                        int u = a + (v - 2) / 2;
+                        if ((rk[u] & FastMovement.W) != 0 && (rk[u] & (FastMovement.S | SNEAK)) == 0) {
+                            continue;
+                        }
+                        rk[u] = FastMovement.W | FastMovement.SPRINT | (rk[u] & JUMP);
+                        if ((v - 2) % 2 == 1) {
+                            if (u + 1 >= m || (rk[u + 1] & FastMovement.W) == 0) {
+                                continue;
+                            }
+                            ry[u] = ry[u + 1] + ((rk[u + 1] & FastMovement.D) != 0 ? 45f : 0f)
+                                    - ((rk[u + 1] & FastMovement.A) != 0 ? 45f : 0f);
+                        }
+                    }
+                    long h = c;
+                    for (int i = a; i < c - 1; i++) {
+                        h = h * 1_000_003L + rk[i];
+                        h = h * 1_000_003L + Float.floatToIntBits(ry[i]);
+                    }
+                    if (!done.add(h)) {
+                        continue;
+                    }
+                    Plan plan = descend(near, seen, ref, rk, ry, rp, a, c, n, cap);
+                    if (plan != null) {
+                        plan.how = "sub goal " + c + " a tick earlier, drop at " + d + (v == 1 ? " with the jump moved" : v >= 2 ? ", run at " + (a + (v - 2) / 2) : "");
+                        if (best == null || plan.ticks < best.ticks) {
+                            best = plan;
+                        }
+                    }
+                }
+            }
+            subNote.append(String.format(Locale.ROOT, " [c%d best %.4f deep %.4f tails %d late %d sims %d]", c, subBest, subDeep, subTails, subLate,
+                    sims - before));
+            if (best != null) {
+                break;
+            }
+        }
+        return best;
+    }
+
+    private static boolean contact(FastPlayer[] ref, int[] phase, int c, int n) {
+        if (c == n) {
+            return true;
+        }
+        return phase[c] != AIR && phase[c] != phase[c - 1];
+    }
+
+    private Plan descend(List<Plan> near, HashSet<Long> seen, FastPlayer[] ref, int[] rk, float[] ry, int[] rp, int a, int c,
+                         int n, long cap) {
+        int w = c - 1 - a;
+        FastPlayer want = ref[c];
+        int wantPhase = phase(want);
+        boolean last = c == n;
+        FastPlayer[] cur = new FastPlayer[w + 1];
+        FastPlayer[] tmp = new FastPlayer[w + 1];
+        cur[0] = ref[a];
+        tmp[0] = ref[a];
+        double score = roll(cur, 0, rk, ry, a, w, want, last);
+        subMissAt = rollMissAt;
+        Plan found = hit(rk, ry, n);
+        int run = FastMovement.W | FastMovement.SPRINT;
+        for (int stage = 0; stage < 2 && found == null; stage++) {
+            boolean deep = stage == 1;
+            if (deep) {
+                if (last || phase(cur[w]) != wantPhase) {
+                    break;
+                }
+                score = deep(near, seen, cur[w], c - 1, rk, ry, rp, n);
+                found = subFound;
+            }
+            for (int sweep = 0; sweep < config.subSweeps && found == null; sweep++) {
+                boolean moved = false;
+                for (int i = w - 1; i >= 0 && found == null && sims < cap; i--) {
+                    int t = a + i;
+                    int repeat = 0;
+                    int moves = 2 * SUB_STEPS.length + 6;
+                    int span = a + w - t;
+                    for (int s = deep ? 4 : 0; s < moves && found == null; s++) {
+                        int oldKey = rk[t];
+                        float oldYaw = ry[t];
+                        int[] saveKeys = null;
+                        float[] saveYaws = null;
+                        if (s < SUB_STEPS.length) {
+                            ry[t] = oldYaw + SUB_STEPS[s];
+                        } else if (s == SUB_STEPS.length) {
+                            rk[t] = run | (oldKey & JUMP);
+                            if ((oldKey & FastMovement.W) != 0) {
+                                ry[t] = oldYaw + ((oldKey & FastMovement.D) != 0 ? 45f : 0f) - ((oldKey & FastMovement.A) != 0 ? 45f : 0f);
+                            }
+                        } else if (s == SUB_STEPS.length + 1) {
+                            rk[t] = run | FastMovement.A | (oldKey & JUMP);
+                            ry[t] = oldYaw + 45f;
+                        } else if (s == SUB_STEPS.length + 2) {
+                            rk[t] = run | FastMovement.D | (oldKey & JUMP);
+                            ry[t] = oldYaw - 45f;
+                        } else {
+                            if (span < 2 || deep) {
+                                break;
+                            }
+                            saveKeys = java.util.Arrays.copyOfRange(rk, t, t + span);
+                            saveYaws = java.util.Arrays.copyOfRange(ry, t, t + span);
+                            int kind = s - SUB_STEPS.length - 3;
+                            for (int j = t; j < t + span; j++) {
+                                if (kind < SUB_STEPS.length) {
+                                    ry[j] += SUB_STEPS[kind];
+                                } else if (kind == SUB_STEPS.length + 2) {
+                                    if ((rk[j] & FastMovement.W) != 0) {
+                                        ry[j] += ((rk[j] & FastMovement.D) != 0 ? 45f : 0f) - ((rk[j] & FastMovement.A) != 0 ? 45f : 0f);
+                                        rk[j] = run | (rk[j] & JUMP);
+                                    }
+                                } else if ((rk[j] & ~JUMP) == run) {
+                                    rk[j] |= kind == SUB_STEPS.length ? FastMovement.A : FastMovement.D;
+                                    ry[j] += kind == SUB_STEPS.length ? 45f : -45f;
+                                }
+                            }
+                        }
+                        if (saveKeys == null && rk[t] == oldKey && ry[t] == oldYaw) {
+                            continue;
+                        }
+                        int at = last ? 0 : i;
+                        tmp[at] = cur[at];
+                        double got = roll(tmp, at, rk, ry, a, w, want, last);
+                        candidates++;
+                        found = hit(rk, ry, n);
+                        if (found != null) {
+                            break;
+                        }
+                        if (deep) {
+                            got = phase(tmp[w]) != wantPhase ? Double.POSITIVE_INFINITY : deep(near, seen, tmp[w], c - 1, rk, ry, rp, n);
+                            found = subFound;
+                            if (found != null) {
+                                break;
+                            }
+                        }
+                        if (got < score - 1.0e-9) {
+                            score = got;
+                            subMissAt = rollMissAt;
+                            System.arraycopy(tmp, at + 1, cur, at + 1, w - at);
+                            moved = true;
+                            boolean step = s < SUB_STEPS.length || s >= SUB_STEPS.length + 3 && s < 2 * SUB_STEPS.length + 3;
+                            if (step && repeat < 6) {
+                                repeat++;
+                                s--;
+                            } else {
+                                repeat = 0;
+                            }
+                        } else {
+                            if (saveKeys != null) {
+                                System.arraycopy(saveKeys, 0, rk, t, span);
+                                System.arraycopy(saveYaws, 0, ry, t, span);
+                            } else {
+                                rk[t] = oldKey;
+                                ry[t] = oldYaw;
+                            }
+                            repeat = 0;
+                        }
+                    }
+                }
+                if (!moved) {
+                    break;
+                }
+            }
+        }
+        if (found == null && last && score < config.nearMiss && subMissAt > a && subMissAt < n) {
+            Plan cut = new Plan();
+            cut.keys = java.util.Arrays.copyOf(rk, subMissAt);
+            cut.yaws = java.util.Arrays.copyOf(ry, subMissAt);
+            cut.ticks = subMissAt;
+            cut.miss = score;
+            cut.how = "sub goal near miss at the goal";
+            cut.exact = true;
+            if (seen.add(sign(cut.keys, cut.yaws))) {
+                near.add(cut);
+            }
+        }
+        return found;
+    }
+
+    private int subMissAt;
+    private int rollMissAt;
+    private Plan subFound;
+
+    private double deep(List<Plan> near, HashSet<Long> seen, FastPlayer at, int from, int[] rk, float[] ry, int[] rp, int n) {
+        Plan plan = replay(at, from, rk, ry, rp);
+        subTails++;
+        subFound = null;
+        if (plan.landed && plan.ticks < n) {
+            subFound = plan;
+            return 0.0;
+        }
+        if (plan.landed) {
+            subLate++;
+        }
+        if (plan.missTicks <= from || plan.missTicks >= n || plan.miss == Double.POSITIVE_INFINITY) {
+            return 1.0e6;
+        }
+        if (plan.miss < config.nearMiss) {
+            Plan cut = new Plan();
+            cut.keys = java.util.Arrays.copyOf(plan.allKeys, plan.missTicks);
+            cut.yaws = java.util.Arrays.copyOf(plan.allYaws, plan.missTicks);
+            cut.ticks = plan.missTicks;
+            cut.miss = plan.miss;
+            cut.how = "sub goal near miss from " + from;
+            cut.exact = true;
+            if (seen.add(sign(cut.keys, cut.yaws))) {
+                near.add(cut);
+            }
+        }
+        if (plan.miss < subDeep) {
+            subDeep = plan.miss;
+        }
+        return plan.miss;
+    }
+
+    private Plan hit(int[] rk, float[] ry, int n) {
+        if (subHit <= 0 || subHit >= n) {
+            return null;
+        }
+        Plan plan = new Plan();
+        plan.keys = java.util.Arrays.copyOf(rk, subHit);
+        plan.yaws = java.util.Arrays.copyOf(ry, subHit);
+        plan.ticks = subHit;
+        plan.landed = true;
+        return plan;
+    }
+
+    private double roll(FastPlayer[] states, int i, int[] rk, float[] ry, int a, int w, FastPlayer want, boolean last) {
+        FastPlayer p = states[i].copy();
+        subHit = 0;
+        rollMissAt = 0;
+        double miss = Double.POSITIVE_INFINITY;
+        for (int k = i; k < w; k++) {
+            double fromX = p.posX;
+            double fromY = p.posY;
+            double fromZ = p.posZ;
+            double fall = p.motionY;
+            p.yaw = ry[a + k];
+            movement.world(WaveYaw.at(world, worlds, a + k));
+            movement.tick(p, rk[a + k]);
+            sims++;
+            states[k + 1] = p.copy();
+            if (subHit == 0 && goal.reached(p)) {
+                subHit = a + k + 1;
+            }
+            double here = Double.POSITIVE_INFINITY;
+            if (p.onGround && Math.abs(p.posY - box.height) < LEVEL) {
+                here = Math.max(LEVEL, flat(p.posX, p.posZ));
+            } else if (fromY >= box.height && p.posY < box.height && fall < 0.0) {
+                here = Math.max(LEVEL, flat(fromX, fromZ));
+            }
+            if (here < miss) {
+                miss = here;
+                rollMissAt = a + k + 1;
+            }
+        }
+        FastPlayer got = states[w];
+        double out;
+        if (last) {
+            out = miss < Double.POSITIVE_INFINITY ? miss : 10.0 + flat(got.posX, got.posZ) + Math.abs(got.posY - box.height);
+        } else {
+            double dx = got.posX - want.posX;
+            double dy = got.posY - want.posY;
+            double dz = got.posZ - want.posZ;
+            double vx = got.motionX - want.motionX;
+            double vz = got.motionZ - want.motionZ;
+            double far = Math.sqrt(dx * dx + dz * dz) + 0.5 * Math.abs(dy) + 2.0 * Math.sqrt(vx * vx + vz * vz);
+            out = phase(got) == phase(want) ? far : 1.0 + Math.sqrt(dx * dx + dz * dz);
+        }
+        if (out < subBest) {
+            subBest = out;
+        }
+        return out;
     }
 
     private Plan drop(FastPlayer[] ref, int[] keys, float[] yaws, int[] phase, int d, int len, boolean jump) {
