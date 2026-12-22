@@ -243,6 +243,29 @@ final class ExactCase {
         return deepest;
     }
 
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, double[] inside) {
+        long begin = System.nanoTime();
+        modes = null;
+        this.world = world;
+        this.start = start.copy();
+        this.goal = goal;
+        this.horizon = horizon;
+        timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
+        worlds = ExactWorlds.distinct(allTimes, world, null, horizon + 1);
+        map = null;
+        mapSeconds = 0.0;
+        effects = ExactBlocksEffects.of(start, world);
+        reach = new ProofReach(worlds, inside, goal.y, GOAL_TOLERANCE, horizon + 2, null, effects);
+        heights = new double[] {inside[1], inside[4], 0.0};
+        liquids = null;
+        region = inside;
+        margin = 0.0;
+        length = 0.0;
+        beyond = "";
+        leavesWorld = false;
+        seconds = (System.nanoTime() - begin) / 1e9;
+    }
+
     int least() {
         if (map == null) return 0;
         int least = NEVER;

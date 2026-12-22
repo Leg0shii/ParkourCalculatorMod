@@ -61,6 +61,7 @@ final class ExactRun {
     boolean prune = !"false".equals(System.getProperty("pkc.proof.prune"));
     Decide decide;
     ProofSearch.Watch watch;
+    double[][] cuts;
     Consumer<String> say;
     BooleanSupplier stopped;
     ProofSearch.Result last;
@@ -152,6 +153,7 @@ final class ExactRun {
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
+            search.cuts = cuts;
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
