@@ -134,7 +134,8 @@ final class PlanReach {
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
     private static final int EARLY_RELEASES = 3;
-    private static final double PEAK = PlanLadder.LIFT + falling(PlanLadder.LIFT) + SAME;
+    static final double CLIMB = falling(0.2);
+    private static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
     private static final int WORDS_PER_TICK = 2000;
 
@@ -597,15 +598,15 @@ final class PlanReach {
         PlanCells cells = from;
         double y = height;
         for (int t = tick; cells != null && t < limit; t++) {
-            boolean ends = !ladder.spans(y + PlanLadder.LIFT);
-            if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(PlanLadder.LIFT), y + PEAK)) {
-                fly(leg.on(held.until(t)), cells, t, y, PlanLadder.LIFT, 0.0, limit);
+            boolean ends = !ladder.spans(y + CLIMB);
+            if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB), y + PEAK)) {
+                fly(leg.on(held.until(t)), cells, t, y, CLIMB, 0.0, limit);
             }
             if (ends) {
                 return;
             }
-            cells = within(crept(cells, y, y + PlanLadder.LIFT, AIR_PUSH, SLIDE), map.strips[held.ladder]);
-            y += PlanLadder.LIFT;
+            cells = within(crept(cells, y, y + CLIMB, AIR_PUSH, SLIDE), map.strips[held.ladder]);
+            y += CLIMB;
         }
     }
 
