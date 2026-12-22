@@ -263,6 +263,7 @@ final class PlanClimbs {
     private final PlanLadder[] ladders;
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final Map<PlanCells[][], PlanCells[][]> wholes = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], PlanCells[][]>());
+    private final Map<PlanCells[][], PlanCells[][]> longer = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], PlanCells[][]>());
     private final Map<Long, Node> nodes = new ConcurrentHashMap<Long, Node>();
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
@@ -367,7 +368,14 @@ final class PlanClimbs {
         return node.id < ticks.length ? ticks[node.id] : null;
     }
 
-    private Ends ends(PlanCells[][] remaining) {
+    PlanCells[][] shorter(PlanCells[][] all, PlanCells[][] first) {
+        longer.put(first, all);
+        return first;
+    }
+
+    private Ends ends(PlanCells[][] table) {
+        PlanCells[][] all = longer.get(table);
+        PlanCells[][] remaining = all == null ? table : all;
         Latest latest = reaches.computeIfAbsent(remaining, k -> new Latest());
         Ends ends = latest.ends;
         if (ends != null && ends.size == size) {

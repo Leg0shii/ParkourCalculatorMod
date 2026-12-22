@@ -94,7 +94,7 @@ final class PlanForward implements PlanReach.Landings {
         return firstGoalTick;
     }
 
-    private static final class Tables {
+    private final class Tables {
         final PlanCells[][] layers;
         final Map<Integer, PlanCells[][]> handed = new ConcurrentHashMap<Integer, PlanCells[][]>();
 
@@ -103,7 +103,7 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         PlanCells[][] upTo(int target) {
-            return target + 1 == layers.length ? layers : handed.computeIfAbsent(target, k -> Arrays.copyOf(layers, k + 1));
+            return target + 1 == layers.length ? layers : handed.computeIfAbsent(target, k -> climbs.shorter(layers, Arrays.copyOf(layers, k + 1)));
         }
     }
 
