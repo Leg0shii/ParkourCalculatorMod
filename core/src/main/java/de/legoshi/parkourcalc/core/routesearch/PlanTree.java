@@ -51,6 +51,8 @@ final class PlanTree implements PlanReach.Landings {
     BitSet[] leaves;
     PlanAlive alive;
     PlanWholeTrunks trunks;
+    Predicate<List<Landing>> stems;
+    int stemmed;
     Function<PlanDraft, PlanCandidate> whole;
     int mostRepeats = Integer.MAX_VALUE;
     boolean coarse;
@@ -176,6 +178,12 @@ final class PlanTree implements PlanReach.Landings {
                 continue;
             }
             if (deadEnds.covers(path, before, landing.tick)) {
+                refused++;
+                path.remove(path.size() - 1);
+                continue;
+            }
+            if (stems != null && path.size() > 1 && stems.test(path)) {
+                stemmed++;
                 refused++;
                 path.remove(path.size() - 1);
                 continue;
