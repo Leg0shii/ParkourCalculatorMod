@@ -36,6 +36,7 @@ final class ExactLearn {
     }
 
     static final double SLOW = 0.005;
+    static boolean flat = Boolean.getBoolean("pkc.learn.flat");
     private static final double SURE = 1.0e-9;
     private static final double HEIGHT = 1.0e-9;
     private static final double SAME = 1.0e-9;
@@ -340,23 +341,24 @@ final class ExactLearn {
     }
 
     private Spot spot(ProofNode n) {
-        String key = n.tick + " " + Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy + 0.0) + " " + n.ground + " " + n.gait;
+        int gait = flat ? 0 : n.gait;
+        String key = n.tick + " " + Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy + 0.0) + " " + n.ground + " " + gait;
         Spot s = spots.get(key);
         if (s != null || spots.containsKey(key)) return s;
         Map<String, ProofNode> tiles = new LinkedHashMap<String, ProofNode>();
         if (n.tick < layers.size()) {
             for (ProofSearch.Entry e : layers.get(n.tick)) {
                 ProofNode m = e.node;
-                if (!e.alive || m.vy != n.vy || m.ground != n.ground || (m.gait & ~n.gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
+                if (!e.alive || m.vy != n.vy || m.ground != n.ground || !flat && (m.gait & ~n.gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
                 ProofTiles.Tile o = rules.tile(m);
                 String at = o.x0 + " " + o.x1 + " " + o.z0 + " " + o.z1;
                 ProofNode same = tiles.get(at);
-                if (same == null) tiles.put(at, new ProofNode(n.tick, n.y, n.vy, n.ground, m.cellX, m.cellZ, n.gait, m.set.copy(), o));
+                if (same == null) tiles.put(at, new ProofNode(n.tick, n.y, n.vy, n.ground, m.cellX, m.cellZ, gait, m.set.copy(), o));
                 else same.set.join(m.set);
             }
         }
         if (!tiles.isEmpty()) {
-            s = new Spot(n.tick, n.y, n.vy, n.ground, n.gait);
+            s = new Spot(n.tick, n.y, n.vy, n.ground, gait);
             s.tiles.addAll(tiles.values());
         }
         spots.put(key, s);
@@ -397,7 +399,7 @@ final class ExactLearn {
                 Spot to = spot(bare);
                 if (to == null) return;
                 Move m = new Move(n, box, tile, bare, step, null, speed);
-                String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + next.gait + " " + m.kind();
+                String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (flat ? 0 : next.gait) + " " + m.kind();
                 targets.put(key, to);
                 kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
             });
