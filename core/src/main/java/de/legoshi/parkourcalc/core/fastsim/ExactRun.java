@@ -44,7 +44,7 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        String[] sets = System.getProperty("pkc.proof.sets", "b1,1").split(",");
+        String[] sets = System.getProperty("pkc.proof.sets", "b1,1,4,p4,p16").split(",");
         String[] nears = System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.004,0.001").split(",");
         String[] wides = System.getProperty("pkc.proof.coarse", "4,1").split(",");
         String[] tiles = System.getProperty("pkc.proof.tiles", "2,2,2,1,1").split(",");

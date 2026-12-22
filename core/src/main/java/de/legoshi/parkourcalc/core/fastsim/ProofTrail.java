@@ -13,7 +13,7 @@ final class ProofTrail {
     private static final double[] DX = {1, 0.5, 0, -0.5, -1, -0.5, 0, 0.5};
     private static final double[] DZ = {0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5};
     private static final double LOOSE = 1.0e-6;
-    private static final int MOST = Integer.getInteger("pkc.proof.meets", 8);
+    private static final int MOST = Integer.getInteger("pkc.proof.meets", 0);
 
     private static final class Mark {
         final double low;
