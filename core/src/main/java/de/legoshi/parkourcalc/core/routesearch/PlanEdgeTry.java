@@ -8,11 +8,14 @@ final class PlanEdgeTry {
 
     enum Verdict { UNKNOWN, CLOSED, OPEN }
 
-    static final double NEAR = 0.01;
+    private static final boolean SURE = Boolean.getBoolean("pkc.route.sureEdges");
+    private static final double NEAR = 0.01;
     static final int TURNS = 6;
     private static final int NODES = 40;
     private static final double ENOUGH = 1.0e-3;
+    private static final double NO_ROOM = -3.0e-4;
     private static final double FAR = -0.03;
+    private static final double FARTHER = -0.3;
 
     private final WindowScene scene;
     private final WindowRollout rollout;
@@ -32,14 +35,23 @@ final class PlanEdgeTry {
         rows.offset = tick;
     }
 
-    Verdict ask(PlanCandidate c) {
+    static boolean asks(PlanCandidate c) {
+        return c.miss < (plain(c) ? PlanSolver.SCREEN : NEAR);
+    }
+
+    private static boolean plain(PlanCandidate c) {
+        return SURE && c.held == null && c.grab == null;
+    }
+
+    Verdict ask(PlanCandidate c, double[] played, byte[] eased) {
         rows.anyMotion = c.grab != null;
-        if (c.start == null || !rollout.play(c.plan, c.start) || rollout.length != c.ticks) {
+        System.arraycopy(eased, 0, rollout.eased, 0, eased.length);
+        if (played == null || !rollout.play(c.plan, played) || rollout.length != c.ticks) {
             return Verdict.UNKNOWN;
         }
         PlanEdge edge = new PlanEdge(Collections.singletonList(new PlanEdge.Part(scene, rollout, rows, c.plan)));
         PlanEdgeSearch search = new PlanEdgeSearch(edge);
-        search.run(NODES, ENOUGH, FAR);
+        search.run(NODES, ENOUGH, plain(c) ? FARTHER : FAR);
         boolean open = search.best != null && search.best.room > 0.0;
         if (open) {
             start = new PlanEdgeStart(edge, search.best);
@@ -48,7 +60,8 @@ final class PlanEdgeTry {
         if (open) {
             return Verdict.OPEN;
         }
-        return search.far || search.best != null || search.nodes >= NODES ? Verdict.UNKNOWN : Verdict.CLOSED;
+        boolean fits = search.best != null && (!plain(c) || search.best.room > NO_ROOM);
+        return search.far || fits || search.nodes >= NODES ? Verdict.UNKNOWN : Verdict.CLOSED;
     }
 
     long work() {

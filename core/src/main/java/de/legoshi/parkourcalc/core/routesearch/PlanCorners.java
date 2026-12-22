@@ -164,7 +164,7 @@ final class PlanCorners {
         while (!asks.isEmpty() && asks.peek().target >= limit) {
             asks.poll();
         }
-        double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        double share = (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         return asks.isEmpty() || !idle && (others < FROM || spent * share >= others) ? null : asks.poll();
     }
 

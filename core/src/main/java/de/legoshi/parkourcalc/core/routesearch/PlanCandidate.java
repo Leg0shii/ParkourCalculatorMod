@@ -62,6 +62,7 @@ final class PlanCandidate {
 
     PlanCandidate(WindowPlan plan, PlanDraft draft, PlanMap map) {
         this.plan = plan;
+        this.draft = draft;
         this.ticks = draft.ticks;
         this.trail = draft.trail;
         this.others = draft.others;
@@ -86,6 +87,9 @@ final class PlanCandidate {
             if (c.kind == null && !grabs) {
                 return null;
             }
+            if (!grabs && !stood.perch) {
+                c.rects = map.standsOn(draft.surfaces[i], c.rects);
+            }
             c.ground = draft.ground[i];
             int middle = PlanVault.middle(draft.floors[i]);
             int under = Math.max(draft.floors[i], middle);
@@ -102,6 +106,9 @@ final class PlanCandidate {
             }
             if (c.lower != null && c.lower.kind == null) {
                 return null;
+            }
+            if (c.lower != null) {
+                c.lower.rects = map.standsOn(under, c.lower.rects);
             }
             c.exit = draft.exits[i];
             c.climbedTo = i == 0 && map.held != null;

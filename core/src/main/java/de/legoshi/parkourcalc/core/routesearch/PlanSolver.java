@@ -188,6 +188,32 @@ final class PlanSolver {
         return c.miss < SCREEN;
     }
 
+    boolean screenAlong(PlanCandidate c, double[][] way) {
+        prepare(c);
+        if (!descent.play(c.plan, WindowSearch.CIRCLE) || rollout.length != c.ticks) {
+            return false;
+        }
+        descent.quick.toGoal = true;
+        double[] start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, way);
+        if (start == null || descent.relaxedMiss >= c.miss) {
+            return false;
+        }
+        c.start = start;
+        c.miss = descent.relaxedMiss;
+        c.trail = way;
+        c.walls = false;
+        c.rough = false;
+        return c.miss < UNSURE;
+    }
+
+    double[][] places() {
+        double[][] out = new double[rollout.length + 1][];
+        for (int t = 0; t <= rollout.length; t++) {
+            out[t] = PlanKin.place(rollout.states[t]);
+        }
+        return out;
+    }
+
     private void overParts(PlanCandidate c) {
         for (double[][] other : c.others) {
             double before = c.miss;
@@ -530,7 +556,8 @@ final class PlanSolver {
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
         }
-        return EDGES && start == 0 && !c.walls && c.miss < PlanEdgeTry.NEAR && atTheEdge(c)
+        return EDGES && start == 0 && !c.walls && PlanEdgeTry.asks(c) && atTheEdge(c, headings)
+                || start == 0 && c.closed && intoWalls(c)
                 || BUMPS && start == 0 && c.held == null && c.miss > UNSURE && bumps(c);
     }
 
@@ -562,8 +589,8 @@ final class PlanSolver {
         return landed;
     }
 
-    private boolean atTheEdge(PlanCandidate c) {
-        PlanEdgeTry.Verdict verdict = edge.ask(c);
+    private boolean atTheEdge(PlanCandidate c, double[] played) {
+        PlanEdgeTry.Verdict verdict = edge.ask(c, played, rollout.eased);
         c.closed = verdict == PlanEdgeTry.Verdict.CLOSED;
         if (verdict != PlanEdgeTry.Verdict.OPEN) {
             return false;
