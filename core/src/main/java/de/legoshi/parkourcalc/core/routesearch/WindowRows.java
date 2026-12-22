@@ -56,6 +56,7 @@ final class WindowRows {
     final List<Gate> gates = new ArrayList<Gate>();
     double margin;
     boolean stepsFromEdge;
+    boolean flightWalls;
     int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
     int offset;
@@ -64,7 +65,7 @@ final class WindowRows {
     final int[] tick = new int[CAPACITY];
     final double[] normalX = new double[CAPACITY];
     final double[] normalZ = new double[CAPACITY];
-    private final boolean[] ofMotion = new boolean[CAPACITY];
+    final boolean[] ofMotion = new boolean[CAPACITY];
 
     private final WindowScene scene;
     private final WindowRollout rollout;
@@ -182,7 +183,7 @@ final class WindowRows {
             }
         } else if (climbing) {
             collectClimb(plan.contact(climb >= 0 ? climb : climbBefore).ladder, t, climb >= 0 || end);
-            if (!end && !stands) {
+            if (!end && !stands && !flightWalls) {
                 return;
             }
         }
@@ -201,7 +202,7 @@ final class WindowRows {
                 : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
-        if ((!rollout.realWalls || stepped) && !climbing) {
+        if ((!rollout.realWalls || stepped) && (!climbing || flightWalls && !end)) {
             gatherObstacles(p, t, end);
         }
         double regionInset = margin + (end ? 0.0 : EDGE);

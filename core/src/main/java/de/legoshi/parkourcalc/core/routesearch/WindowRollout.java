@@ -53,6 +53,7 @@ final class WindowRollout {
     int stopAt = MAX_TICKS;
     boolean realWalls;
     boolean ignoreInertia;
+    int[] held;
     boolean capped;
     long ticks;
 
@@ -178,6 +179,7 @@ final class WindowRollout {
                 keys[t] |= FastMovement.SNEAK;
             }
         }
+        keys[t] = held == null ? keys[t] : keys[t] & (FastMovement.JUMP | FastMovement.SNEAK) | held[t];
         yaws[t] = (float) (heading + ((keys[t] & FastMovement.A) != 0 ? 45.0 : 0.0));
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
