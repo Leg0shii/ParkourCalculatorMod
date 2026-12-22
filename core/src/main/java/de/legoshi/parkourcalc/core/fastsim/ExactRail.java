@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,6 +22,9 @@ final class ExactRail implements ExactLookAhead {
     private static final double AROUND = 4.0;
     private static final double HEIGHT = 1.0e-5;
     private static final double FALL = 1.0e-3;
+    private static final double LINE = 1.0e-6;
+    private static final double LAST = 1.0e3;
+    private static final String LINES = System.getProperty("pkc.rail.lines", "closed");
 
     final ExactCase window;
     private final List<FastPlayer> path;
@@ -96,17 +100,43 @@ final class ExactRail implements ExactLookAhead {
     void lead(ExactLearn walk, int kind, BooleanSupplier stop) {
         Deque<ExactLearn.Spot> open = new ArrayDeque<ExactLearn.Spot>();
         Set<ExactLearn.Spot> seen = Collections.newSetFromMap(new IdentityHashMap<ExactLearn.Spot, Boolean>());
+        List<ExactLearn.Spot> spots = new ArrayList<ExactLearn.Spot>();
         open.add(walk.start);
         while (!open.isEmpty() && !stop.getAsBoolean()) {
             ExactLearn.Spot spot = open.poll();
             if (spot.edges == null) walk.expand(spot);
+            spots.add(spot);
+            for (ExactLearn.Edge edge : spot.edges) if (edge.to != null && seen.add(edge.to)) open.add(edge.to);
+        }
+        Set<ExactLearn.Edge> thin = LINES.equals("any") ? Collections.<ExactLearn.Edge>emptySet() : thin(spots);
+        if (LINES.equals("closed")) for (ExactLearn.Edge edge : thin) edge.closed = true;
+        for (ExactLearn.Spot spot : spots) {
             Map<ExactLearn.Edge, Double> away = new IdentityHashMap<ExactLearn.Edge, Double>();
             for (ExactLearn.Edge edge : spot.edges) {
-                away.put(edge, edge.to == null ? -1.0 : away(edge, kind));
-                if (edge.to != null && seen.add(edge.to)) open.add(edge.to);
+                away.put(edge, edge.to == null ? -1.0 : away(edge, kind) + (thin.contains(edge) ? LAST : 0.0));
             }
             Arrays.sort(spot.edges, Comparator.comparingDouble(away::get));
         }
+    }
+
+    private static Set<ExactLearn.Edge> thin(List<ExactLearn.Spot> spots) {
+        Set<ExactLearn.Edge> thin = Collections.newSetFromMap(new IdentityHashMap<ExactLearn.Edge, Boolean>());
+        for (int i = spots.size() - 1; i >= 0; i--) {
+            for (ExactLearn.Edge edge : spots.get(i).edges) {
+                if (edge.to == null || edge.to.edges == null || edge.to.edges.length == 0) continue;
+                boolean wide = false;
+                for (ExactLearn.Edge next : edge.to.edges) wide |= !thin.contains(next) && !line(edge.all, next.all, 0) && !line(edge.all, next.all, 1);
+                if (!wide) thin.add(edge);
+            }
+        }
+        return thin;
+    }
+
+    private static boolean line(ExactLearn.Bunch now, ExactLearn.Bunch next, int axis) {
+        if (!now.step.free(axis)) return false;
+        double low = Math.max(Math.max(now.next[2 * axis], now.after[2 * axis]), Math.max(next.place[2 * axis], next.box[2 * axis]));
+        double high = Math.min(Math.min(now.next[2 * axis + 1], now.after[2 * axis + 1]), Math.min(next.place[2 * axis + 1], next.box[2 * axis + 1]));
+        return high - low < LINE;
     }
 
     ExactLearn.Order along(int kind) {

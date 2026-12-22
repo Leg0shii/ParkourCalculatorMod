@@ -27,6 +27,7 @@ final class ExactWindow {
     Consumer<String> say;
     List<ExactLand.Move> moves = Collections.emptyList();
     String said = "cut";
+    int reach;
 
     ExactWindow(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, ProofSearch.Goal goal, BooleanSupplier stop) {
         this.timeline = timeline;
@@ -46,6 +47,7 @@ final class ExactWindow {
     void ask(int from, int to, int less, long nanos) throws Exception {
         long until = System.nanoTime() + nanos;
         int joint = near ? joint(to, less) : 0;
+        reach = joint > 0 ? joint : path.size() - 1;
         List<FastPlayer> guide = null;
         if (joint > 0) {
             FastPlayer q = path.get(joint);
