@@ -606,6 +606,8 @@ public class RouteBenchSuite {
         if (name.equals("plancalm")) return (p, budget) -> PlanCalmBench.run(p, budget);
         if (name.equals("plankeys")) return (p, budget) -> PlanKeysBench.run(p);
         if (name.equals("plan")) return (p, budget) -> plan(p, budget);
+        if (name.equals("wholerows")) return (p, budget) -> WholeBench.rows(p);
+        if (name.equals("whole")) return (p, budget) -> WholeBench.search(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("firstland")) return (p, budget) -> firstLand(p, budget);
@@ -622,6 +624,7 @@ public class RouteBenchSuite {
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
         if (name.equals("loose")) return (p, budget) -> loose(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
+        if (name.equals("oracle")) return (p, budget) -> oracle(p);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
         if (name.equals("graftrows")) return (p, budget) -> graftRows(p, budget);
@@ -672,6 +675,23 @@ public class RouteBenchSuite {
             res.found = res.rows != null;
             res.ticks = hit.keys.length;
             res.valid = res.found && p.replays(res.rows);
+        }
+        return res;
+    }
+
+    static Result oracle(final Problem p) throws Exception {
+        Result res = new Result();
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes routes = new de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes(
+                p.label, p.timeline != null ? p.timeline : new FastWorld[]{p.world}, start, p.goal);
+        routes.check("human", p.reference);
+        for (String path : System.getProperty("pkc.oracle.rows", "").split(",")) {
+            if (!path.isEmpty()) {
+                routes.check(path.substring(path.lastIndexOf('/', path.lastIndexOf('/') - 1) + 1), de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.read(path));
+            }
         }
         return res;
     }
