@@ -20,7 +20,7 @@ final class PlanLift {
     static final double HAIR = 1.0e-9;
     private static final double SAME = 1.0e-6;
     private static final double NEAR = 0.35;
-    private static final double LEAST_GAIN = 0.05;
+    private static final double LEAST_GAIN = 0.01;
     private static final double FIRST_REACH = 0.8;
     private static final double AIR_REACH = 0.4;
     private static final int PROBES = 4;
@@ -259,7 +259,7 @@ final class PlanLift {
             out.addAll(sides.perches());
         }
         out.sort(Comparator.comparingDouble(s -> detour(s.rects, start, goal)));
-        return out.subList(0, Math.min(out.size(), MOST_PERCHES));
+        return out.subList(0, Math.min(out.size(), Math.max(MOST_PERCHES, 2 * surfaces.size())));
     }
 
     private static List<Corner> above(List<Corner> corners, List<double[]> from, double reach, double y) {

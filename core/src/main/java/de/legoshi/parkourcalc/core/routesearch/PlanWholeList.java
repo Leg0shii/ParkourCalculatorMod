@@ -15,7 +15,6 @@ final class PlanWholeList {
 
     private static final int TOUCHES = 8;
     private static final int TICKS = 1000;
-    private static final int SPARE = 3;
     private static final int WAITS = 3;
     private static final int AHEAD = 4;
     private static final double SAME_HEIGHTS = 1.0e7;
@@ -23,6 +22,9 @@ final class PlanWholeList {
     final PlanWholePlace start;
     boolean cut;
     int pieces;
+    int atOnce;
+    int spare = 3;
+    boolean more;
     int earliest;
     int least;
     int mostTouches;
@@ -71,7 +73,7 @@ final class PlanWholeList {
 
     private PlanWholeSpread spread(PlanWholePlace from, int ticks) {
         if (from.spread == null || from.spread.limit < ticks) {
-            from.spread = whole.spread(from.map, Math.max(ticks, Math.min(ticks + SPARE, horizon)));
+            from.spread = whole.spread(from.map, Math.max(ticks, Math.min(ticks + spare, horizon)));
         }
         return from.spread;
     }
@@ -124,6 +126,7 @@ final class PlanWholeList {
     }
 
     List<PlanWholePlace.Touch> touches(PlanWholePlace from, int ticks, int touches) {
+        more = false;
         if (!goesOn(from, ticks, touches)) {
             return Collections.emptyList();
         }
@@ -186,8 +189,12 @@ final class PlanWholeList {
             }
             return !open;
         };
-        PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, mostPlans, work(from));
+        PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, atOnce > 0 ? atOnce : mostPlans, work(from));
         cut |= tree.cut;
+        more = atOnce > 0 && tree.cut && !tree.grabs.isEmpty();
+        if (more) {
+            from.searched.remove(ticks * TOUCHES + touches);
+        }
         for (PlanDraft draft : tree.grabs) {
             boolean wet = from.map.ladders[draft.grab.ladder].wet();
             PlanWholePiece piece = new PlanWholePiece(draft, from.map, wet ? draft.path.get(draft.path.size() - 1).cells.height : whole.forward.height(draft.grab));
@@ -204,7 +211,7 @@ final class PlanWholeList {
         }
     }
 
-    private PlanWholePlace at(int touched, double height) {
+    PlanWholePlace at(int touched, double height) {
         int ladder = whole.face(touched);
         return places.computeIfAbsent(Arrays.<Object>asList(ladder, whole.map.ladders[ladder].wet() ? Math.round(height * SAME_HEIGHTS) : height), k -> {
             PlanWholePlace out = new PlanWholePlace(whole.along(ladder, height));
