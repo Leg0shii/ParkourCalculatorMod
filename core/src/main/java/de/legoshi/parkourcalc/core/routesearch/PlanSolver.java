@@ -363,9 +363,9 @@ final class PlanSolver {
         if (start > 1) {
             WindowSearch.disturb(headings, 0, c.ticks, 0.8, START_NOISE, random);
         }
-        headings = descent.relax(c.plan, headings, RELAX_ROUNDS);
+        headings = OLD ? descent.relax(c.plan, headings, RELAX_ROUNDS) : descent.relaxRoughly(c.plan, headings);
         if (headings != null && descent.relaxedMiss <= SCREEN && (start % 2 != 0 || start == 4) && ease(random)) {
-            headings = descent.relax(c.plan, headings, RELAX_ROUNDS);
+            headings = OLD ? descent.relax(c.plan, headings, RELAX_ROUNDS) : descent.relaxRoughly(c.plan, headings);
         }
         return headings == null || descent.relaxedMiss > SCREEN ? null : headings;
     }
