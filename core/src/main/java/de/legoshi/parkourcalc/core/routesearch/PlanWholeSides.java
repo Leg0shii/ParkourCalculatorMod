@@ -14,6 +14,8 @@ final class PlanWholeSides {
         final double[] rect;
         final int side;
         double[] aim;
+        boolean feet;
+        boolean stops;
 
         Choice(int tick, double[] aim) {
             this(tick, null, 0);
@@ -46,6 +48,7 @@ final class PlanWholeSides {
     final boolean[] asked = new boolean[WindowRollout.MAX_TICKS + 1];
     double deepest;
     int deepestTick;
+    private boolean deepestFeet;
     final double[] deepestRect = new double[4];
     final double[] ways = new double[4];
     private final double[] now = new double[4];
@@ -62,6 +65,7 @@ final class PlanWholeSides {
         for (int i = made.size() - 1; i >= 0; i--) {
             Choice c = made.get(i);
             if (c.on(from + t, rects, at)) {
+                c.feet = atFeet;
                 limit(rows, t, p, c, atFeet, box);
                 return true;
             }
@@ -88,6 +92,7 @@ final class PlanWholeSides {
         if (depth > deepest) {
             deepest = depth;
             deepestTick = from + t;
+            deepestFeet = atFeet;
             outside = null;
             System.arraycopy(rects, at, deepestRect, 0, 4);
             System.arraycopy(now, 0, ways, 0, 4);
@@ -178,6 +183,23 @@ final class PlanWholeSides {
         } else {
             box[2] = Math.max(box[2], r[3]);
         }
+        if (c.stops) {
+            FastPlayer from = rows.before(t);
+            boolean alongX = c.side < NORTH;
+            int way = c.side % 2 == 0 ? 1 : -1;
+            double past = way * ((alongX ? from.posX : from.posZ) - r[c.side]);
+            if (t > 1) {
+                rows.add(t - 1, alongX ? way : 0, alongX ? 0 : way, past);
+            }
+            FastPlayer q = c.side < NORTH ? rows.before(t) : p;
+            double at = c.side < NORTH ? q.posZ : q.posX;
+            int across = c.side < NORTH ? 2 : 0;
+            int tick = c.side < NORTH ? t - 1 : t;
+            if (tick > 0) {
+                rows.add(tick, across == 0 ? 1 : 0, across / 2, at - r[across + 1]);
+                rows.add(tick, across == 0 ? -1 : 0, -across / 2, r[across] - at);
+            }
+        }
         if (c.side >= NORTH && atFeet && t > 1 && p.posX > r[0] && p.posX < r[1]) {
             double before = rows.before(t).posZ;
             rows.add(t - 1, 0, c.side == NORTH ? 1 : -1, (c.side == NORTH ? before - r[2] : r[3] - before) + HAIR);
@@ -200,6 +222,7 @@ final class PlanWholeSides {
         Choice[] out = new Choice[4];
         for (int i = 0; i < 4; i++) {
             out[i] = new Choice(tick, rect, order[i]);
+            out[i].feet = deepestFeet;
         }
         return out;
     }

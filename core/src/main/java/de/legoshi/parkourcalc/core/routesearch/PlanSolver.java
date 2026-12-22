@@ -69,6 +69,7 @@ final class PlanSolver {
     private static final int[] TRAIL_LOOKS = {1, 3};
     private final PlanOdds trailed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
@@ -123,12 +124,15 @@ final class PlanSolver {
         if (!OLD && c.held == null) {
             c.start = descent.relaxOnce(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
-            if (c.start != null && c.miss >= SCREEN) {
+            if (c.start != null && (c.miss >= SCREEN || c.grab != null)) {
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
             }
+            if (c.miss > UNSURE) {
+                overParts(c);
+            }
             if (c.miss > UNSURE && c.miss < SCREEN) {
-                c.rough = true;
-                if (c.grab != null) {
+                c.rough = c.grab == null;
+                if (!c.rough) {
                     better(c, chased(c));
                 }
             }
@@ -150,6 +154,22 @@ final class PlanSolver {
         c.miss = c.start == null ? FAILED : descent.relaxedMiss;
         c.start = c.held == null ? c.start : headings;
         return c.miss < SCREEN;
+    }
+
+    private void overParts(PlanCandidate c) {
+        for (double[][] other : c.others) {
+            double before = c.miss;
+            if (before <= UNSURE || !parted.worth(before)) {
+                continue;
+            }
+            double[] start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, other);
+            if (start != null && descent.relaxedMiss < before) {
+                c.start = start;
+                c.miss = descent.relaxedMiss;
+                c.trail = other;
+            }
+            parted.tell(before, saved(before, c.miss));
+        }
     }
 
     private static boolean saved(double before, double after) {
@@ -395,9 +415,7 @@ final class PlanSolver {
         prepare(c);
         if (start == 0 && c.rough) {
             better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
-            if (c.grab == null) {
-                better(c, chased(c));
-            }
+            better(c, chased(c));
         }
         rollout.realWalls = c.walls;
         double[] headings = headings(c, start);
