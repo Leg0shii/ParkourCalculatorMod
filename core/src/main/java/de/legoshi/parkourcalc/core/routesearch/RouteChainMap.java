@@ -582,21 +582,26 @@ final class RouteChainMap {
             for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
                 hop(open.get(i), node(e.getKey()), e.getValue()[0]);
             }
-            for (Map.Entry<Node, Double> e : seen.get(i).bounces.entrySet()) {
-                Hop into = open.get(i).hops.get(e.getKey());
-                if (into != null) {
-                    into.bounce = Math.max(into.bounce, e.getValue());
-                }
-                if (e.getValue() > e.getKey().bounce + HIGHER) {
-                    e.getKey().bounce = e.getValue();
-                    e.getKey().opened = false;
-                }
-            }
+            bounced(open.get(i), seen.get(i).bounces);
             if (swum.get(i) != null) {
                 work += swum.get(i).work;
                 for (Map.Entry<Long, int[]> e : swum.get(i).ticks.entrySet()) {
                     hop(open.get(i), node(e.getKey()), e.getValue()[0], true);
                 }
+                bounced(open.get(i), swum.get(i).bounces);
+            }
+        }
+    }
+
+    private static void bounced(Node from, Map<Node, Double> bounces) {
+        for (Map.Entry<Node, Double> e : bounces.entrySet()) {
+            Hop into = from.hops.get(e.getKey());
+            if (into != null) {
+                into.bounce = Math.max(into.bounce, e.getValue());
+            }
+            if (e.getValue() > e.getKey().bounce + HIGHER) {
+                e.getKey().bounce = e.getValue();
+                e.getKey().opened = false;
             }
         }
     }
@@ -659,6 +664,7 @@ final class RouteChainMap {
             Swum fall = kicked.computeIfAbsent(top[1], this::fall);
             fall.kicks.forEach((key, later) -> open.add(new long[]{tick + later, key}));
             fall.ticks.forEach((key, later) -> seen.at(key, tick + later));
+            fall.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
         }
     }
 
@@ -675,6 +681,7 @@ final class RouteChainMap {
         final Map<Long, Integer> ticks = new HashMap<Long, Integer>();
         final Map<Long, Integer> kicks = new HashMap<Long, Integer>();
         final Map<Integer, Integer> flown = new HashMap<Integer, Integer>();
+        final Map<Node, Double> bounces = new HashMap<Node, Double>();
         final boolean dry;
         long work;
 
@@ -712,7 +719,7 @@ final class RouteChainMap {
                         return true;
                     }
                 }
-                return false;
+                return wet.surfaces[contact].bouncy;
             }
             PlanLadder ladder = wet.ladders[PlanOrders.ladderOf(contact)];
             for (int rung = (int) (ladder.low * RUNG); rung < (ladder.high + 1) * RUNG; rung++) {
@@ -739,6 +746,9 @@ final class RouteChainMap {
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
             for (Node node : leg.climb == null ? new ArrayList<Node>() : stands.get(surface)) {
+                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER && meets(cells, node.cells)) {
+                    bounces.put(node, bounce);
+                }
                 if (ticks.getOrDefault((long) node.id, Integer.MAX_VALUE) > tick && meets(cells, node.cells)) {
                     ticks.put((long) node.id, tick);
                 }
