@@ -44,7 +44,7 @@ final class ExactRun {
     BooleanSupplier stopped;
     ProofSearch.Result last;
     ProofTrail trail;
-    private static final String SHAPES = "16x12x3";
+    private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
     private static final String SPLIT = System.getProperty("pkc.proof.split");
