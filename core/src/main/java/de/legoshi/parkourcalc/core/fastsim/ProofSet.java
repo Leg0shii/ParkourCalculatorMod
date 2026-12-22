@@ -457,7 +457,7 @@ class ProofSet {
             if (!set.tighten(1 << up, 1L << column, up, true)) return null;
         } else if (!set.clip(up, column, top, bottom)) return null;
         if (pair == null) return set;
-        double pad = 8 * ROUNDING * scale();
+        double pad = 32 * ROUNDING * scale();
         if (high < bound[over]) set.pair = shape.pairs().cut(set.pair, axis, column, true, high, pad);
         if (-low < bound[under]) set.pair = shape.pairs().cut(set.pair, axis, column, false, -low, pad);
         if (shape.pairs().meetDiagonal(set.pair, set.bound) && !set.tighten((1 << shape.half) - 1, 0, up)) return null;
