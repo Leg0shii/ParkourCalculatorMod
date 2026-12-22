@@ -186,6 +186,7 @@ public final class RouteSearchController {
     private boolean waveLate = !"false".equals(System.getProperty("pkc.route.waveLate"));
     private boolean shortenLate = !"false".equals(System.getProperty("pkc.route.shortenLate"));
     private boolean waveStream = Boolean.getBoolean("pkc.route.waveStream");
+    private boolean waveAgain = !"false".equals(System.getProperty("pkc.route.waveAgain"));
     private boolean unloopLean = !"false".equals(System.getProperty("pkc.route.unloopLean"));
     private boolean calmYield = !"false".equals(System.getProperty("pkc.route.calmYield"));
     private boolean waveAlone = Boolean.getBoolean("pkc.route.waveAlone");
@@ -2423,9 +2424,9 @@ public final class RouteSearchController {
                     stage("wave [" + lastGuideNote + "]", tw, rows.size(), size(waved));
                     if (stream) {
                         synchronized (laneLock) {
-                            boolean own = waveExhausted && (wavePlain ? plainVersion : laneVersion) == waveOn.get();
+                            boolean own = !waveAgain && waveExhausted && (wavePlain ? plainVersion : laneVersion) == waveOn.get();
                             submit(waved, "wave");
-                            doneOn.set(0, own ? (wavePlain ? plainVersion : laneVersion) : waveOn.get());
+                            doneOn.set(0, own ? (wavePlain ? plainVersion : laneVersion) : waveAgain ? ver : waveOn.get());
                         }
                         continue;
                     }
