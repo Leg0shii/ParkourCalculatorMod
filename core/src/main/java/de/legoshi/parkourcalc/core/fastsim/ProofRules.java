@@ -15,6 +15,7 @@ final class ProofRules {
     Wanted wanted;
     boolean unsupported;
     ProofLiquids liquids;
+    final ExactWater water;
     int horizon;
     boolean leftRegion;
     final ProofRuleLines linesX;
@@ -23,6 +24,8 @@ final class ProofRules {
     final FastPlayer constants;
     private final FastWorld[] timeline;
     private final FastWorld world;
+    final ExactWorldsModes modes;
+    int mode;
     ProofTiles tiles;
 
     ProofRules(FastWorld[] timeline, FastWorld world, double[] region) {
@@ -30,18 +33,41 @@ final class ProofRules {
     }
 
     ProofRules(FastWorld[] timeline, FastWorld world, double[] region, FastPlayer start) {
+        this(timeline, world, region, start, null);
+    }
+
+    ProofRules(FastWorld[] timeline, FastWorld world, double[] region, FastPlayer start, ExactWorldsModes modes) {
+        this.modes = modes;
         this.timeline = timeline;
         this.world = world;
         this.region = region.clone();
         this.constants = start.copy();
         int[] low = {floor(region[0]) - PAD, floor(region[1]) - PAD_Y, floor(region[2]) - PAD};
         int[] high = {floor(region[3]) + PAD, floor(region[4]) + PAD_Y, floor(region[5]) + PAD};
-        List<FastWorld> worlds = ProofRuleLines.distinct(timeline, world);
+        List<FastWorld> worlds = ExactWorlds.distinct(timeline, world, modes == null ? null : modes.others(), Integer.MAX_VALUE);
         ProofRuleLines[] lines = ProofRuleLines.build(worlds, low, high);
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        if (start.inWater || start.inWeb) unsupported = true;
+        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
+        this.tiles.leap = ExactBlocksEffects.leap(constants.jumpBoost);
+        if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
+    }
+
+    private static boolean buried(FastWorld world, FastPlayer p) {
+        for (int x = floor(p.minX) - 1; x <= floor(p.maxX) + 1; x++) {
+            for (int y = floor(p.minY) - 1; y <= floor(p.maxY); y++) {
+                for (int z = floor(p.minZ) - 1; z <= floor(p.maxZ) + 1; z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        double[] b = ProofRuleLines.box(kind, q, x, y, z);
+                        if (p.maxX - b[0] > ProofRuleLines.SAME && b[3] - p.minX > ProofRuleLines.SAME && p.maxY - b[1] > ProofRuleLines.SAME
+                                && b[4] - p.minY > ProofRuleLines.SAME && p.maxZ - b[2] > ProofRuleLines.SAME && b[5] - p.minZ > ProofRuleLines.SAME) return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     int cellX(double x) {
@@ -81,7 +107,11 @@ final class ProofRules {
     }
 
     FastWorld worldAt(int tick) {
-        return timeline == null || timeline.length == 0 ? world : timeline[Math.min(tick, timeline.length - 1)];
+        return modes == null ? ExactWorlds.at(timeline, world, tick) : modes.at(mode, tick);
+    }
+
+    int gait(int gait, int tick) {
+        return modes == null ? gait : ExactWorldsModes.gait(gait, modes.closed(mode, tick));
     }
 
     void step(ProofNode node, Consumer<ProofNode> out) {
