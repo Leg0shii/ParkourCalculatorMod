@@ -47,7 +47,7 @@ final class PlanSolver {
     private static final int PLAIN_STARTS = 10;
     private static final double[] NEAR_NOISE = {0.3, 1.0, 3.0, 10.0};
     private static final double FIRST_PUSH = 0.1;
-    private static final double LEAST_PUSH = 3.0e-4;
+    static final double LEAST_PUSH = 3.0e-4;
     private static final double[] BACKS = {2.0, 6.0, 20.0};
     private static final int MOST_PUSHES = 40;
     private static final double LEAN = 1.0e-3;
@@ -412,11 +412,11 @@ final class PlanSolver {
         return false;
     }
 
-    void push(PlanCandidate c, Pushed pushed) {
+    void push(PlanCandidate c, Pushed pushed, double least) {
         double[] best = played(c.ticks);
         try {
             double step = FIRST_PUSH;
-            for (int i = 0; i < MOST_PUSHES && step > LEAST_PUSH; i++) {
+            for (int i = 0; i < MOST_PUSHES && step > least; i++) {
                 boolean further = gains(c, best, pushed, step);
                 best = further ? played(c.ticks) : best;
                 step *= further ? 2.0 : 0.3;
