@@ -315,6 +315,7 @@ public final class RouteSearch {
                 pool.shutdownNow();
                 pool = null;
             }
+            if (status != Status.RUNNING) dropCandidates();
         }
         return status;
     }
@@ -847,7 +848,17 @@ public final class RouteSearch {
     private Chunk takeChunk() {
         synchronized (chunkPool) {
             Chunk c = chunkPool.pollLast();
-            return c != null ? c : new Chunk();
+            if (c != null) return c;
+            chunksMade++;
+            return new Chunk();
+        }
+    }
+
+    private void dropCandidates() {
+        orphaned.clear();
+        for (Expander e : expanders) e.pending.clear();
+        synchronized (chunkPool) {
+            chunkPool.clear();
         }
     }
 
@@ -1369,6 +1380,7 @@ public final class RouteSearch {
 
     private final Map<Integer, NearMiss> nearMisses = new HashMap<Integer, NearMiss>();
     private final java.util.ArrayDeque<NearMiss> replacedMisses = new java.util.ArrayDeque<NearMiss>();
+    private long chunksMade;
     private long mergedIn;
     private long mergedOut;
     private long expandNanos;
@@ -1387,9 +1399,9 @@ public final class RouteSearch {
     private final java.util.concurrent.atomic.LongAdder funnelHits = new java.util.concurrent.atomic.LongAdder();
 
     public String profile() {
-        String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s cands %dk kept %dk",
+        String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s cands %dk kept %dk held %d MB",
                 expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
-                elapsedNanos / 1e9, mergedIn / 1000, mergedOut / 1000);
+                elapsedNanos / 1e9, mergedIn / 1000, mergedOut / 1000, chunksMade * (CHUNK * 76L) >> 20);
         if (!config.landingValue && !config.goalFunnel) return base;
         String more = String.format(java.util.Locale.ROOT, " landing %.2f cpu s %dk calls %dk dead funnel %d rolls %d ticks %d hits",
                 landingNanos.sum() / 1e9, landingCalls.sum() / 1000, landingDead.sum() / 1000, funnelRolls.sum(),
