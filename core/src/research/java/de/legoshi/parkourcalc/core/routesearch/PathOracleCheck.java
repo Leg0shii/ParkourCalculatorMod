@@ -19,6 +19,7 @@ public final class PathOracleCheck {
     enum Verdict { LANDS, NOT_LANDED, RELAXED_MISS, NO_WINDOW, NOT_LISTED, BOUND_WRONG, NO_GOAL, NO_START, LIST_CUT, WATER, THREW }
 
     private static final double GOAL = 0.12;
+    private static final double PAST_THE_EDGE = 0.31;
     private static final double EDGE = 0.03;
     private static final double SAME = 1.0e-6;
     private static final double BROKEN = 1.0e-7;
@@ -37,6 +38,9 @@ public final class PathOracleCheck {
         double miss = Double.NaN;
         double nearest = Double.NaN;
         int firstPossible = -1;
+        int stuck = -1;
+        int same = -1;
+        String plan = "";
         final StringBuilder text = new StringBuilder();
 
         void say(String format, Object... args) {
@@ -46,28 +50,35 @@ public final class PathOracleCheck {
 
     private final PathOracleMaker.Path path;
     private final FastWorld world;
+    private final WindowScene.Timeline timeline;
     private final FastPlayer[] states;
     private final int ticks;
-    private final RouteGoal goal;
+    private RouteGoal goal;
     private final boolean solves;
     private Answer out = new Answer();
     private PlanMap map;
     private PlanForward forward;
     private WindowScene scene;
+    private boolean turns = Boolean.getBoolean("pkc.oracle.turns");
 
     PathOracleCheck(PathOracleMaker.Path path, boolean solves) {
+        this(path, solves, goal(path.states[path.keys.length], GOAL), t -> path.world);
+    }
+
+    PathOracleCheck(PathOracleMaker.Path path, boolean solves, RouteGoal goal, WindowScene.Timeline timeline) {
         this.path = path;
         this.world = path.world;
+        this.timeline = timeline;
         this.states = path.states;
         this.ticks = path.keys.length;
         this.solves = solves;
-        this.goal = goal(states[ticks]);
+        this.goal = goal;
     }
 
-    static RouteGoal goal(FastPlayer end) {
+    static RouteGoal goal(FastPlayer end, double wide) {
         List<Constraint> cs = new ArrayList<Constraint>();
-        cs.add(Constraint.range(Constraint.Field.X, end.posX - GOAL, end.posX + GOAL, true, true));
-        cs.add(Constraint.range(Constraint.Field.Z, end.posZ - GOAL, end.posZ + GOAL, true, true));
+        cs.add(Constraint.range(Constraint.Field.X, end.posX - wide, end.posX + wide, true, true));
+        cs.add(Constraint.range(Constraint.Field.Z, end.posZ - wide, end.posZ + wide, true, true));
         cs.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, end.posY));
         return new ConstraintGoal(cs, end.posY);
     }
@@ -97,35 +108,22 @@ public final class PathOracleCheck {
             return;
         }
         if (!map.hasGoal()) {
+            goal = goal(states[ticks], PAST_THE_EDGE);
+            map = new PlanMap(world, states[0], goal.region(), false);
+        }
+        if (!map.hasGoal()) {
             out.verdict = Verdict.NO_GOAL;
             out.cause = "goal " + stands(states[ticks]);
             return;
         }
         forward = new PlanForward(map, ticks + 2, () -> false);
         out.firstPossible = forward.seekGoal();
-        FastPlayer low = states[0].copy();
-        FastPlayer high = states[0].copy();
-        for (FastPlayer s : states) {
-            low.posX = Math.min(low.posX, s.posX - 3);
-            low.posY = Math.min(low.posY, s.posY - 3);
-            low.posZ = Math.min(low.posZ, s.posZ - 3);
-            high.posX = Math.max(high.posX, s.posX + 3);
-            high.posY = Math.max(high.posY, s.posY + 3);
-            high.posZ = Math.max(high.posZ, s.posZ + 3);
-        }
-        scene = new WindowScene(t -> world, new FastPlayer[]{low, high});
+        scene = scene();
         PlanMap now = map;
         int from = 0;
         while (true) {
-            int touch = -1;
-            int ladder = PlanMap.NONE;
-            for (int t = from + 1; t < ticks && touch < 0; t++) {
-                int l = WindowScene.holds(states[t]) ? map.ladderUnder(states[t]) : PlanMap.NONE;
-                if (l >= 0 && (now.held == null || now.held.ladder != l)) {
-                    touch = t;
-                    ladder = l;
-                }
-            }
+            int touch = touch(now, from);
+            int ladder = touch < 0 ? PlanMap.NONE : map.ladderUnder(states[touch]);
             if (!part(now, from, touch < 0 ? ticks : touch, ladder)) {
                 break;
             }
@@ -140,7 +138,89 @@ public final class PathOracleCheck {
         }
     }
 
-    private String stands(FastPlayer p) {
+    private int touch(PlanMap now, int from) {
+        for (int t = from + 1; t < ticks; t++) {
+            int l = grips(states[t]) ? map.ladderUnder(states[t]) : PlanMap.NONE;
+            if (l >= 0 && (now.held == null || now.held.ladder != l && !(turns && map.ladders[now.held.ladder].sameColumn(map.ladders[l])))) {
+                return t;
+            }
+        }
+        return -1;
+    }
+
+    private boolean grips(FastPlayer p) {
+        return WindowScene.holds(p) || map.pools.length > 0 && WindowScene.kicked(p);
+    }
+
+    private WindowScene scene() {
+        FastPlayer low = states[0].copy();
+        FastPlayer high = states[0].copy();
+        for (FastPlayer s : states) {
+            low.posX = Math.min(low.posX, s.posX - 3);
+            low.posY = Math.min(low.posY, s.posY - 3);
+            low.posZ = Math.min(low.posZ, s.posZ - 3);
+            high.posX = Math.max(high.posX, s.posX + 3);
+            high.posY = Math.max(high.posY, s.posY + 3);
+            high.posZ = Math.max(high.posZ, s.posZ + 3);
+        }
+        return new WindowScene(timeline, new FastPlayer[]{low, high});
+    }
+
+    List<Answer> everyPart() {
+        List<Answer> parts = new ArrayList<Answer>();
+        turns = true;
+        boolean wet = false;
+        for (FastPlayer s : states) {
+            wet |= s.inWater || (s.medium & Movement189.MEDIUM_WATER) != 0;
+        }
+        scene = scene();
+        for (int from = 0; from < ticks; ) {
+            out = new Answer();
+            parts.add(out);
+            out.from = from;
+            map = new PlanMap(world, states[from], goal.region(), wet);
+            if (!map.hasGoal() || states[from].onGround && map.start < 0) {
+                out.verdict = map.hasGoal() ? Verdict.NO_START : Verdict.NO_GOAL;
+                return parts;
+            }
+            forward = new PlanForward(map, ticks - from + 2, () -> false);
+            int first = forward.seekGoal();
+            int ladder = map.held == null && grips(states[from]) ? map.ladderUnder(states[from]) : PlanMap.NONE;
+            from = onward(ladder < 0 ? map : map.holding(states[from], ladder), from, first, parts);
+        }
+        return parts;
+    }
+
+    private int onward(PlanMap now, int from, int first, List<Answer> parts) {
+        while (true) {
+            int touch = touch(now, from);
+            int ladder = touch < 0 ? PlanMap.NONE : map.ladderUnder(states[touch]);
+            boolean lands = false;
+            try {
+                lands = part(now, from, touch < 0 ? ticks : touch, ladder);
+            } catch (RuntimeException e) {
+                out.verdict = Verdict.THREW;
+                out.cause = e + " at " + Arrays.asList(e.getStackTrace()).subList(0, Math.min(3, e.getStackTrace().length));
+            }
+            out.firstPossible = first;
+            if (!lands && out.stuck >= 0) {
+                int next = out.stuck;
+                while (next < ticks && !states[next].onGround && !grips(states[next])) {
+                    next++;
+                }
+                return next;
+            }
+            if (touch < 0) {
+                return ticks;
+            }
+            now = map.holding(states[touch], ladder);
+            from = touch;
+            out = new Answer();
+            parts.add(out);
+        }
+    }
+
+    String stands(FastPlayer p) {
         int[] at = under(p);
         BlockKind kind = at == null ? null : world.at(at[0], at[1], at[2]);
         return kind == null ? "nothing" : kind.id.replace("minecraft:", "");
@@ -163,7 +243,7 @@ public final class PathOracleCheck {
         return null;
     }
 
-    private String event(int t, int from) {
+    String event(int t, int from) {
         FastPlayer a = states[t - 1];
         FastPlayer b = states[t];
         String wall = b.collidedHorizontally ? " wall" : "";
@@ -301,6 +381,8 @@ public final class PathOracleCheck {
                 next++;
             }
             out.cause = (only.deepest == 0 ? "first " : "after ") + around(next + 1, from + only.reached, to);
+            out.stuck = next + 1;
+            out.plan = only.text;
             out.say("deepest%s, stuck before %d", only.text, next + 1);
             return false;
         }
@@ -326,6 +408,7 @@ public final class PathOracleCheck {
         }
         fits.sort((a, b) -> a.same != b.same ? Integer.compare(b.same, a.same) : Double.compare(a.worst, b.worst));
         Fit best = fits.get(0);
+        out.same = best.same;
         double miss = Double.MAX_VALUE;
         double nearest = Double.MAX_VALUE;
         Landed landed = new Landed(from);
@@ -344,10 +427,13 @@ public final class PathOracleCheck {
             }
             nearest = Math.min(nearest, c.nearest());
             if (landed.any) {
+                out.miss = miss;
+                out.plan = text(fit.draft.path, map);
                 return true;
             }
         }
         out.miss = miss;
+        out.plan = text(best.draft.path, map);
         out.nearest = nearest;
         if (!solves && miss < RELAXED) {
             return true;
@@ -444,8 +530,9 @@ public final class PathOracleCheck {
             FastPlayer p = states[from].copy();
             for (int i = 0; i < rollout.length; i++) {
                 p.yaw = rollout.yaws[i];
+                movement.world(timeline.at(from + i));
                 movement.tick(p, rollout.keys[i]);
-                if (reach.reached(p) || of.grab != null && WindowScene.holds(p) && i + 1 >= of.ticks) {
+                if (reach.reached(p) || of.grab != null && grips(p) && i + 1 >= of.ticks) {
                     any = true;
                     return true;
                 }

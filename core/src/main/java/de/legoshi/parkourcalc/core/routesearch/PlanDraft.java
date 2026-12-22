@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class PlanDraft {
@@ -17,6 +18,7 @@ final class PlanDraft {
     PlanReach.Climb[] climbs;
     double[][] anchors;
     double[][] trail;
+    final List<double[][]> others = new ArrayList<double[][]>();
     boolean climbsAgain;
     int room;
     private PlanCells end;
@@ -42,7 +44,6 @@ final class PlanDraft {
         floors = new int[n];
         climbs = new PlanReach.Climb[n];
         anchors = new double[n][];
-        double[][] placed = new double[ticks + 1][];
         for (int i = 0; i < n; i++) {
             PlanTree.Landing in = i < before ? null : path.get(i - before);
             PlanTree.Landing out = i + 1 < n ? path.get(i + 1 - before) : null;
@@ -67,18 +68,44 @@ final class PlanDraft {
             x = at[0];
             z = at[1];
         }
-        double[] at = {map.goalX, map.goalZ};
-        PlanCells cells = end;
-        for (int t = ticks; t >= 0; t--) {
-            at = map.nearest(cells, null, at[0], at[1]);
-            placed[t] = new double[]{at[0], at[1], cells.height};
-            cells = cells.before;
+        for (int part = 0; part < parts(map); part++) {
+            others.add(trail(map, part));
         }
-        if (surfaces[n - 1] < 0) {
-            placed[ticks] = map.ladders[grab.ladder].pressed(placed[ticks]);
-        }
-        trail = placed;
+        trail = trail(map, PlanMap.NONE);
+        others.removeIf(other -> Arrays.deepEquals(other, trail));
         end = null;
         path.replaceAll(PlanTree.Landing::bare);
+    }
+
+    private int parts(PlanMap map) {
+        int out = 0;
+        for (int i = 0; i + 1 < surfaces.length; i++) {
+            out = Math.max(out, map.parts[surfaces[i]].length);
+        }
+        return out;
+    }
+
+    private double[][] trail(PlanMap map, int part) {
+        double[][] out = new double[ticks + 1][];
+        double[] at = {map.goalX, map.goalZ};
+        PlanCells cells = end;
+        int contact = surfaces.length - 1;
+        int landed = ticks - ground[contact];
+        for (int t = ticks; t >= 0; t--) {
+            while (contact > 0 && t < landed) {
+                contact--;
+                landed = contact == 0 ? 0 : path.get(contact - surfaces.length + path.size()).tick;
+            }
+            long[][] parts = part < 0 || contact == surfaces.length - 1 ? null : map.parts[surfaces[contact]];
+            boolean within = parts != null && part < parts.length && t < landed + ground[contact];
+            double[] inside = within ? map.nearest(cells, parts[part], at[0], at[1]) : null;
+            at = inside == null ? map.nearest(cells, null, at[0], at[1]) : inside;
+            out[t] = new double[]{at[0], at[1], cells.height};
+            cells = cells.before;
+        }
+        if (surfaces[surfaces.length - 1] < 0) {
+            out[ticks] = map.ladders[grab.ladder].pressed(out[ticks]);
+        }
+        return out;
     }
 }

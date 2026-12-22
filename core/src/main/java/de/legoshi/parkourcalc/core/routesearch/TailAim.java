@@ -135,7 +135,7 @@ public final class TailAim {
     public TailAim(FastWorld world, FastWorld[] timeline, AABB region) {
         this.world = world;
         this.timeline = timeline;
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
         this.goal = new Box(region.min.x, region.max.x, region.min.z, region.max.z, region.min.y);
         this.target = goal;
         this.boxes = boxes();

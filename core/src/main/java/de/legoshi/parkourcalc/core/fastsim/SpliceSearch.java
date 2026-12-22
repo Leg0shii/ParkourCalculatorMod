@@ -284,7 +284,7 @@ public final class SpliceSearch {
                         public void run() {
                             ThreadMXBean bean = ManagementFactory.getThreadMXBean();
                             long c0 = bean.getCurrentThreadCpuTime();
-                            Movement189 movement = new Movement189(world);
+                            Movement189 movement = Movement189.on(world);
                             Work work = new Work();
                             for (int w = cursor.getAndIncrement(); w < windows.size(); w = cursor.getAndIncrement()) {
                                 if (stopped()) {
@@ -370,7 +370,7 @@ public final class SpliceSearch {
     private FastPlayer[] trace(int[] keys, float[] yaws) {
         int n = keys.length;
         FastPlayer[] out = new FastPlayer[n + 1];
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         out[0] = p.copy();
         boolean landed = false;
