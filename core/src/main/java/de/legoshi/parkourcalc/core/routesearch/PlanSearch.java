@@ -269,6 +269,7 @@ public final class PlanSearch {
     private static final int MOST_FURTHER = 60;
     private static final long SCREEN_SHARE = 600L;
     private static final long LIST_SHARE = 6L;
+    private static final double UNLIKELY = Double.parseDouble(System.getProperty("pkc.plan.unlikely", "4"));
     private static final double LAG_RANK = Double.parseDouble(System.getProperty("pkc.plan.lagRank", "8"));
     private static final int SAME_AGAIN = 1;
     private static final int MOST_AGAIN = 24;
@@ -1214,7 +1215,9 @@ public final class PlanSearch {
         for (int turn = 0; turn < config.mostStarts && level.left < wanted; turn++) {
             for (PlanCandidate c : next) {
                 if (c.starts() + turn < config.mostStarts && level.left < wanted && starts.pays(c, c.starts() + turn)) {
-                    add(attempt(level, round, c));
+                    Task task = attempt(level, round, c);
+                    task.dive -= c.miss < config.eagerMiss ? 0.0 : UNLIKELY;
+                    add(task);
                     level.left++;
                 }
             }
