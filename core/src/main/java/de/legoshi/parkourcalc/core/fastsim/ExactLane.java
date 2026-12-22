@@ -38,6 +38,7 @@ public final class ExactLane implements Runnable {
         public boolean climbs = true;
         public int tailFirst = 20;
         public int tailsOver = QUICK_TICKS;
+        public String decides = System.getProperty("pkc.route.exactDecide", ExactDuel.WALK);
         public long tailNanos = Long.getLong("pkc.route.exactTailMs", 0L) * 1_000_000L;
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
@@ -322,12 +323,12 @@ public final class ExactLane implements Runnable {
             return ExactRun.Decide.UNKNOWN;
         }
         boolean known = !problem.leavesWorld && covers(problem.region);
-        ExactLandDecide end = new ExactLandDecide(problem, stop, config.tailNanos);
+        ExactDuel end = new ExactDuel(problem, stop, config.tailNanos, config.decides);
         ExactReport report = run(problem, stop, end).run(Math.max(1L, config.tailNanos - (System.nanoTime() - since)));
         double seconds = (System.nanoTime() - since) / 1.0e9;
-        if (!end.found.isEmpty()) {
-            boolean taken = open(end.found, askedFrom, at);
-            note("last %d in %d%s %.2fs", horizon + 1, end.found.size(), taken ? "" : " but not taken", seconds);
+        if (!end.found().isEmpty()) {
+            boolean taken = open(end.found(), askedFrom, at);
+            note("last %d in %d%s %.2fs", horizon + 1, end.found().size(), taken ? "" : " but not taken", seconds);
             return taken ? ExactRun.Decide.FOUND : ExactRun.Decide.UNKNOWN;
         }
         boolean no = report.refused >= horizon;
@@ -336,7 +337,7 @@ public final class ExactLane implements Runnable {
         return no ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;
     }
 
-    private ExactRun run(ExactCase problem, BooleanSupplier stop, ExactLandDecide end) {
+    private ExactRun run(ExactCase problem, BooleanSupplier stop, ExactDuel end) {
         ExactRun run = new ExactRun(problem);
         run.threads = config.searching.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
         run.stopped = stop;
@@ -371,13 +372,13 @@ public final class ExactLane implements Runnable {
             return;
         }
         hopeless = Math.max(hopeless, Math.min(horizon, problem.least()) - 1);
-        ExactLandDecide end = config.door == null || problem.modes != null ? null : new ExactLandDecide(problem, stop, nanos);
+        ExactDuel end = config.door == null || problem.modes != null ? null : new ExactDuel(problem, stop, nanos, config.decides);
         ExactRun run = run(problem, stop, end);
         long left = nanos - (System.nanoTime() - since);
         ExactReport report = run.run(Math.max(1L, left));
         double seconds = (System.nanoTime() - since) / 1.0e9;
-        if (end != null && !end.found.isEmpty()) {
-            note("%d found%s %.2fs %d", horizon, open(end.found, 0, start) ? "" : " but not taken", seconds, report.nodes);
+        if (end != null && !end.found().isEmpty()) {
+            note("%d found%s %.2fs %d", horizon, open(end.found(), 0, start) ? "" : " but not taken", seconds, report.nodes);
             if (overtaken(horizon)) return;
         }
         if (report.refused >= horizon && !known) {
