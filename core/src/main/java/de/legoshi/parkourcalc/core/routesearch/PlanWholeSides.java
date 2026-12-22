@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 final class PlanWholeSides {
@@ -26,7 +27,7 @@ final class PlanWholeSides {
         }
 
         private boolean on(int tick, double[] rects, int at) {
-            return this.tick == tick && rect[0] == rects[at] && rect[1] == rects[at + 1] && rect[2] == rects[at + 2] && rect[3] == rects[at + 3];
+            return this.tick == tick && side != STAND && rect[0] == rects[at] && rect[1] == rects[at + 1] && rect[2] == rects[at + 2] && rect[3] == rects[at + 3];
         }
     }
 
@@ -34,6 +35,7 @@ final class PlanWholeSides {
     static final int EAST = 1;
     static final int NORTH = 2;
     static final int SOUTH = 3;
+    static final int STAND = 4;
     private static final double HAIR = 1.0e-9;
 
     boolean open;
@@ -45,10 +47,13 @@ final class PlanWholeSides {
     final double[] deepestRect = new double[4];
     final double[] ways = new double[4];
     private final double[] now = new double[4];
+    final PlanWholeStands stands = new PlanWholeStands();
+    private PlanWholeStands.Union outside;
 
     void forget() {
-        deepest = 0.0;
+        deepest = -Double.MAX_VALUE;
         Arrays.fill(asked, false);
+        stands.forget();
     }
 
     boolean takes(WindowRows rows, int t, FastPlayer p, double[] rects, int at, boolean atFeet, double[] box) {
@@ -70,10 +75,34 @@ final class PlanWholeSides {
         if (depth > deepest) {
             deepest = depth;
             deepestTick = from + t;
+            outside = null;
             System.arraycopy(rects, at, deepestRect, 0, 4);
             System.arraycopy(now, 0, ways, 0, 4);
         }
         return true;
+    }
+
+    List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset) {
+        if (rects.size() < 2) {
+            return rects;
+        }
+        for (int i = made.size() - 1; i >= 0; i--) {
+            Choice c = made.get(i);
+            if (c.side == STAND && c.tick == from + t) {
+                return Collections.singletonList(c.rect);
+            }
+        }
+        if (!open) {
+            return rects;
+        }
+        PlanWholeStands.Union union = stands.of(t, rects);
+        double out = union.outside(p.posX, p.posZ, inset);
+        if (out > deepest) {
+            deepest = out;
+            deepestTick = from + t;
+            outside = union;
+        }
+        return union.hull;
     }
 
     List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
@@ -150,6 +179,9 @@ final class PlanWholeSides {
         int tick = deepestTick;
         double[] rect = deepestRect.clone();
         final double[] ways = this.ways.clone();
+        if (outside != null) {
+            return outside.children(tick);
+        }
         Integer[] order = {WEST, EAST, NORTH, SOUTH};
         Arrays.sort(order, (a, b) -> Double.compare(ways[a], ways[b]));
         Choice[] out = new Choice[4];

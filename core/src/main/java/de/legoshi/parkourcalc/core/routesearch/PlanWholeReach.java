@@ -6,6 +6,7 @@ final class PlanWholeReach {
 
     private static final int CORNERS = 256;
     private static final double FAR = 1.0e4;
+    private static final double ROOM = 1.0e-7;
 
     final double[][] low;
     final double[][] high;
@@ -25,6 +26,15 @@ final class PlanWholeReach {
         most = new double[2][ticks + 1];
         ahead = new double[2][ticks + 1][2 * CORNERS];
         sizes = new int[2][ticks + 1];
+    }
+
+    boolean shut(int axis, int ticks) {
+        for (int t = 1; t <= ticks; t++) {
+            if (low[axis][t] + ROOM > high[axis][t]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     boolean run(PlanWholeChain chain, int axis, double slack) {
@@ -210,6 +220,7 @@ final class PlanWholeReach {
         if (corners < 3) {
             return;
         }
+        int at = -1;
         for (int i = 0; i < corners && size > 0; i++) {
             int k = i + 1 == corners ? 0 : i + 1;
             double dx = shape[2 * k] - shape[2 * i];
@@ -217,8 +228,37 @@ final class PlanWholeReach {
             if (Math.abs(dx) + Math.abs(dv) < 1.0e-12) {
                 continue;
             }
-            clip(dv, -dx, dv * shape[2 * i] - dx * shape[2 * i + 1] + 1.0e-12);
+            at = furthest(at, dv, -dx);
+            double limit = dv * shape[2 * i] - dx * shape[2 * i + 1] + 1.0e-12;
+            if (dv * from[2 * at] - dx * from[2 * at + 1] > limit) {
+                clip(dv, -dx, limit);
+                at = Math.min(at, size - 1);
+            }
         }
+    }
+
+    private int furthest(int near, double x, double v) {
+        if (near < 0) {
+            int out = 0;
+            for (int i = 1; i < size; i++) {
+                out = x * from[2 * i] + v * from[2 * i + 1] > x * from[2 * out] + v * from[2 * out + 1] ? i : out;
+            }
+            return out;
+        }
+        int out = near;
+        double most = x * from[2 * out] + v * from[2 * out + 1];
+        for (int way = 1; way >= -1; way -= 2) {
+            for (int tries = 0; tries < size; tries++) {
+                int next = out + way == size ? 0 : out + way < 0 ? size - 1 : out + way;
+                double here = x * from[2 * next] + v * from[2 * next + 1];
+                if (here < most || here == most && way < 0) {
+                    break;
+                }
+                out = next;
+                most = here;
+            }
+        }
+        return out;
     }
 
     void open(int ticks) {

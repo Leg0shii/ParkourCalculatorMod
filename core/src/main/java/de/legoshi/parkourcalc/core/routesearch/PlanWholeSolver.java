@@ -54,6 +54,9 @@ final class PlanWholeSolver {
     private static final double WEAK = Double.parseDouble(System.getProperty("pkc.whole.weak", "0.95"));
     private static final int SECTORS = 5;
     private static final double DEPTH = 1.0e-5;
+    private static final double TIGHT = 2.0e-5;
+    private static final double ROOM = 1.0e-7;
+    private static final double SHIFT = 2.0e-3;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.whole.reach"));
     private static final double SLACK = Double.parseDouble(System.getProperty("pkc.whole.slack", "1e-3"));
     private static final int FORCINGS = Integer.getInteger("pkc.whole.forcings", 6);
@@ -90,6 +93,7 @@ final class PlanWholeSolver {
     private final List<PlanWholeSides.Choice> aimed = new ArrayList<PlanWholeSides.Choice>();
     private final List<PlanWholeSides.Choice> forced = new ArrayList<PlanWholeSides.Choice>();
     private final double[] span = new double[4];
+    private final double[] stood = new double[4];
     private final double[] around = new double[4 * 64];
     long reaches;
     long shut;
@@ -482,6 +486,7 @@ final class PlanWholeSolver {
 
     double relax(double most) {
         double best = FAILED;
+        proven = false;
         nodes = 0;
         least = FAILED;
         kept.clear();
@@ -522,6 +527,7 @@ final class PlanWholeSolver {
                 limits();
                 windows();
                 if (!forces(root)) {
+                    proven = true;
                     opened(false);
                     return best;
                 }
@@ -664,6 +670,7 @@ final class PlanWholeSolver {
         }
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
+            piece.sides.stands.keep();
             for (int t = 1; t < piece.plan.ticks && piece.from + t <= ticks; t++) {
                 hull(piece, piece.from + t, piece.rollout.standsOn[t]);
                 hull(piece, piece.from + t, piece.rollout.stepsTo[t - 1]);
@@ -705,7 +712,7 @@ final class PlanWholeSolver {
             for (int axis = 0; axis < 2; axis++) {
                 if (stale[axis]) {
                     reaches++;
-                    if (!reach.run(chain, axis, SLACK)) {
+                    if (reach.shut(axis, ticks) || !reach.run(chain, axis, SLACK)) {
                         shut++;
                         return false;
                     }
@@ -729,6 +736,13 @@ final class PlanWholeSolver {
     }
 
     private void tighten(PlanWholeSides.Choice c) {
+        if (c.side == PlanWholeSides.STAND) {
+            for (int axis = 0; axis < 2; axis++) {
+                reach.low[axis][c.tick] = Math.max(reach.low[axis][c.tick], c.rect[2 * axis]);
+                reach.high[axis][c.tick] = Math.min(reach.high[axis][c.tick], c.rect[2 * axis + 1]);
+            }
+            return;
+        }
         int axis = c.side / 2;
         if (c.side % 2 == 0) {
             reach.high[axis][c.tick] = Math.min(reach.high[axis][c.tick], c.rect[c.side]);
@@ -743,6 +757,9 @@ final class PlanWholeSolver {
         span[1] = reach.most[0][at];
         span[2] = reach.least[1][at];
         span[3] = reach.most[1][at];
+        if (!stands(piece, t, stale)) {
+            return false;
+        }
         int found = piece.rows.within(piece.plan.plan, t, span, around);
         for (int k = 0; k < found; k++) {
             double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
@@ -763,6 +780,30 @@ final class PlanWholeSolver {
                 piece.sides.made.add(c);
                 tighten(c);
                 stale[only / 2] = true;
+            }
+        }
+        return true;
+    }
+
+    private boolean stands(Piece piece, int t, boolean[] stale) {
+        int at = piece.from + t;
+        System.arraycopy(span, 0, stood, 0, 4);
+        for (int axis = 0; axis < 2; axis++) {
+            stood[2 * axis] = Math.max(stood[2 * axis], reach.low[axis][at] + ROOM);
+            stood[2 * axis + 1] = Math.min(stood[2 * axis + 1], reach.high[axis][at] - ROOM);
+        }
+        double[] before = {stood[0], stood[1], stood[2], stood[3]};
+        if (!piece.sides.stands.within(t, stood)) {
+            return false;
+        }
+        for (int axis = 0; axis < 2; axis++) {
+            if (stood[2 * axis] > before[2 * axis] + SHIFT) {
+                reach.low[axis][at] = Math.max(reach.low[axis][at], stood[2 * axis]);
+                stale[axis] = true;
+            }
+            if (stood[2 * axis + 1] < before[2 * axis + 1] - SHIFT) {
+                reach.high[axis][at] = Math.min(reach.high[axis][at], stood[2 * axis + 1]);
+                stale[axis] = true;
             }
         }
         return true;
@@ -812,7 +853,7 @@ final class PlanWholeSolver {
         if (Boolean.getBoolean("pkc.whole.tree")) {
             StringBuilder b = new StringBuilder("node " + Math.sqrt(cost));
             for (Node a = node; a.before != null; a = a.before) {
-                b.append(" ").append(a.choice.tick).append("WENS".charAt(a.choice.side)).append(a.choice.rect == null ? "fast" : String.format("%.2f/%.2f/%.2f/%.2f", a.choice.rect[0] % 100, a.choice.rect[1] % 100, a.choice.rect[2] % 100, a.choice.rect[3] % 100));
+                b.append(" ").append(a.choice.tick).append("WENSo".charAt(a.choice.side)).append(a.choice.rect == null ? "fast" : String.format("%.2f/%.2f/%.2f/%.2f", a.choice.rect[0] % 100, a.choice.rect[1] % 100, a.choice.rect[2] % 100, a.choice.rect[3] % 100));
             }
             for (int i = 0; i < count; i++) {
                 b.append(" | deep ").append(pool.get(i).sides.deepest).append("@").append(pool.get(i).sides.deepestTick);
@@ -831,9 +872,10 @@ final class PlanWholeSolver {
             return;
         }
         PlanWholeSides deepest = null;
+        double near = cost > TIGHT * TIGHT ? -Math.sqrt(cost) - 2.0 * MARGIN : DEPTH;
         for (int i = 0; i < count; i++) {
             PlanWholeSides sides = pool.get(i).sides;
-            if (sides.deepest > DEPTH && (deepest == null || sides.deepest > deepest.deepest)) {
+            if (sides.deepest > near && (deepest == null || sides.deepest > deepest.deepest)) {
                 deepest = sides;
             }
         }
@@ -861,12 +903,31 @@ final class PlanWholeSolver {
         node.cost = cost < FREE * FREE ? 0.0 : cost;
         node.thrustX = Arrays.copyOf(chain.thrustX, ticks);
         node.thrustZ = Arrays.copyOf(chain.thrustZ, ticks);
-        node.children = deepest != null ? deepest.children() : weak != null ? weak : new PlanWholeSides.Choice[0];
+        node.children = deepest != null ? reachable(deepest.children()) : weak != null ? weak : new PlanWholeSides.Choice[0];
         if (fast != null) {
             node.children = Arrays.copyOf(node.children, node.children.length + 1);
             node.children[node.children.length - 1] = fast;
         }
         open.add(node);
+    }
+
+    private PlanWholeSides.Choice[] reachable(PlanWholeSides.Choice[] choices) {
+        if (!bounded) {
+            return choices;
+        }
+        int kept = 0;
+        for (PlanWholeSides.Choice c : choices) {
+            double west = reach.least[0][c.tick];
+            double east = reach.most[0][c.tick];
+            double north = reach.least[1][c.tick];
+            double south = reach.most[1][c.tick];
+            boolean fits = c.side == PlanWholeSides.STAND ? west <= c.rect[1] && east >= c.rect[0] && north <= c.rect[3] && south >= c.rect[2]
+                    : PlanWholeSides.fits(c.side, c.rect, west, east, north, south);
+            if (fits) {
+                choices[kept++] = c;
+            }
+        }
+        return Arrays.copyOf(choices, kept);
     }
 
     private double settle(double[] holds) {
@@ -947,7 +1008,7 @@ final class PlanWholeSolver {
         return play() ? collect() : FAILED;
     }
 
-    private double[] all() {
+    double[] all() {
         double[] out = new double[ticks];
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
@@ -1162,7 +1223,7 @@ final class PlanWholeSolver {
                 out.append(String.format(java.util.Locale.ROOT, "\n%d %.4f %.4f %.4f u %.4f/%.4f", t, p.posX, p.posY, p.posZ, t < ticks ? Math.hypot(chain.thrustX[t], chain.thrustZ[t]) : 0.0, t < ticks ? chain.radius[t] : 0.0));
                 for (PlanWholeSides.Choice c : kept) {
                     if (c.tick == t) {
-                        out.append(" ").append("WENS".charAt(c.side)).append(java.util.Arrays.toString(c.rect));
+                        out.append(" ").append("WENSo".charAt(c.side)).append(java.util.Arrays.toString(c.rect));
                     }
                 }
             }

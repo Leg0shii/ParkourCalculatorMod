@@ -294,7 +294,7 @@ final class WindowRows {
         }
         int gatheredCount = obstacleCount;
         if (chosen != null && support != null) {
-            support = chosen.standing(t, support, obstacles, obstacleCount);
+            support = chosen.stands(t, rollout.states[t], chosen.standing(t, support, obstacles, obstacleCount), margin + EDGE);
         }
         obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
