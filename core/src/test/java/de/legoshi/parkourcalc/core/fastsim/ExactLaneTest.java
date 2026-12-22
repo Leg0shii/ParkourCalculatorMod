@@ -173,6 +173,30 @@ public class ExactLaneTest {
     }
 
     @Test
+    public void pressesInReachAreAskedToo() {
+        List<InputRow> rows = shortest();
+        world.set(6, 1, 1, kind("stone_button", 1));
+        world.set(5, 1, 1, kind("stone", 0, 0, 0, 0, 1, 1, 1));
+        world.set(4, 1, 1, kind("iron_trapdoor", 0, PressedBlocks.box(kind("iron_trapdoor", 0), false, false)));
+        world.set(4, 1, 2, kind("stone", 0, 0, 0, 0, 1, 1, 1));
+        ExactLane.Config config = new ExactLane.Config();
+        config.presses = true;
+        assertNotNull(ExactWorldsPresses.modes(null, world, start, new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, 1.0, ExactCase.GOAL_TOLERANCE), rows.size() + 12));
+        ExactLane lane = lane(goal, rows, config);
+        lane.run();
+        assertEquals(lane.note(), ExactVerdict.State.SETTLED, lane.verdict().state);
+        world.set(6, 1, 1, kind("lever", 1));
+        config.memory = new ExactMemory();
+        ExactLane lever = lane(goal, rows, config);
+        lever.run();
+        assertEquals(lever.note(), ExactVerdict.State.NOT_COVERED, lever.verdict().state);
+    }
+
+    private static BlockKind kind(String name, int meta, double... boxes) {
+        return BlockKind.of("minecraft:" + name, meta, 0.6F, boxes);
+    }
+
+    @Test
     public void remembersARefusalUntilTheWorldChanges() {
         List<InputRow> rows = shortest();
         ExactLane.Config config = new ExactLane.Config();

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -38,6 +39,8 @@ public final class ExactLane implements Runnable {
         public BooleanSupplier memoryFull = () -> false;
         public Runnable changed = () -> { };
         public Door door;
+        public boolean presses;
+        public Predicate<List<InputRow>> landed = rows -> false;
         public ExactMemory memory = new ExactMemory();
     }
 
@@ -47,6 +50,8 @@ public final class ExactLane implements Runnable {
     private static final int STEP = 3;
     private static final int STEP_MOST = 24;
     private static final int REACH = 8;
+    private static final int CLICKS_AROUND = 16;
+    private static final int PRESSED = 8;
     private static final int HUNGER_MOST = 60;
     private static final double QUICK_SECONDS = 0.25;
     private static final double SLOW_SECONDS = 4.0;
@@ -127,7 +132,7 @@ public final class ExactLane implements Runnable {
             why = e instanceof IllegalStateException ? e.getMessage() : String.valueOf(e.getCause() == null ? e : e.getCause());
         }
         List<InputRow> rows = route.get();
-        if (rows != null && refused > 0) config.memory.along(world, timeline, replay(rows), goal);
+        if (rows != null && refused > 0 && !config.presses) config.memory.along(world, timeline, replay(rows), goal);
         say(end, end == ExactVerdict.State.SPENT && why.isEmpty() ? "time is over" : why);
     }
 
@@ -197,7 +202,7 @@ public final class ExactLane implements Runnable {
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
         ExactCase problem;
         try {
-            problem = new ExactCase(timeline, world, start, target(), horizon, true, null, stop, () -> above(stop));
+            problem = new ExactCase(timeline, world, start, target(), horizon, true, modes(horizon), stop, () -> above(stop));
         } catch (CancellationException e) {
             note("%d %s in the setup %.2fs", horizon, full ? "too big" : "cut", (System.nanoTime() - since) / 1.0e9);
             if (!glance || full) unfinished(horizon);
@@ -216,7 +221,7 @@ public final class ExactLane implements Runnable {
         run.threads = config.searching.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
         run.stopped = stop;
         run.watch = new Load();
-        ExactLandDecide end = config.door == null ? null : new ExactLandDecide(problem, stop, nanos);
+        ExactLandDecide end = config.door == null || problem.modes != null ? null : new ExactLandDecide(problem, stop, nanos);
         run.decide = end;
         if (end != null) run.passes = run.passes.stream().filter(pass -> !pass.paired).collect(Collectors.toList());
         long left = nanos - (System.nanoTime() - since);
@@ -322,7 +327,30 @@ public final class ExactLane implements Runnable {
         return way;
     }
 
+    private ExactWorldsModes modes(int horizon) {
+        if (!config.presses) return null;
+        if (clicks(horizon)) throw new IllegalStateException("levers, doors by hand or a button that is already pressed");
+        return ExactWorldsPresses.modes(timeline, world, start, target(), horizon);
+    }
+
+    private boolean clicks(int horizon) {
+        int around = Math.max(CLICKS_AROUND, horizon);
+        int[] low = {floor(Math.min(start.posX, goal.min.x)) - around, floor(Math.min(start.posY, goal.min.y)) - around, floor(Math.min(start.posZ, goal.min.z)) - around};
+        int[] high = {floor(Math.max(start.posX, goal.max.x)) + around, floor(Math.max(start.posY, goal.max.y)) + around, floor(Math.max(start.posZ, goal.max.z)) + around};
+        if (PressedBlocks.findAll(world, low, high).size() > PressedBlocks.find(world, low, high).size()) return true;
+        for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
+            for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
+                for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.id.endsWith("_button") && (kind.meta & PRESSED) != 0) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     boolean arrives(List<InputRow> rows) {
+        if (config.landed.test(rows)) return true;
         List<FastPlayer> way = replay(rows);
         FastPlayer p = way.get(way.size() - 1);
         return p.onGround && Math.abs(p.posY - height) <= SAME_HEIGHT && p.posX >= goal.min.x && p.posX <= goal.max.x && p.posZ >= goal.min.z && p.posZ <= goal.max.z;
