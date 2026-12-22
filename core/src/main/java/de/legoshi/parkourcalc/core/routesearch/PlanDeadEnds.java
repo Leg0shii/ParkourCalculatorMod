@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 class PlanDeadEnds {
 
+    private static final boolean SLACKS = !"false".equals(System.getProperty("pkc.route.slackKeys"));
     private static final int WITNESSES = Integer.getInteger("pkc.route.witnesses", 8);
 
     private final Map<Integer, Map<List<Object>, Integer>> openings = new ConcurrentHashMap<Integer, Map<List<Object>, Integer>>();
@@ -31,7 +32,7 @@ class PlanDeadEnds {
         int last = draft.path.size() - 1;
         PlanReach.Leg leg = draft.path.get(last).leg;
         List<Object> out = new ArrayList<Object>(opening(draft.path.subList(0, last), Integer.MAX_VALUE - 1));
-        out.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, leg.grab.enter, leg.climb == null ? PlanMap.NONE : leg.climb.release, leg.climb == null ? PlanMap.NONE : leg.climb.turn, leg.climb == null ? PlanMap.NONE : leg.climb.slack));
+        out.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, leg.grab.enter, leg.climb == null ? PlanMap.NONE : leg.climb.release, leg.climb == null ? PlanMap.NONE : leg.climb.turn, SLACKS && leg.climb != null ? leg.climb.slack : PlanMap.NONE));
         return out;
     }
 
@@ -68,7 +69,7 @@ class PlanDeadEnds {
             out[n++] = landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.release;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.turn;
-            out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.slack;
+            out[n++] = SLACKS && landing.leg.climb != null ? landing.leg.climb.slack : PlanMap.NONE;
             if (landing.tick > tick + 1) {
                 break;
             }
