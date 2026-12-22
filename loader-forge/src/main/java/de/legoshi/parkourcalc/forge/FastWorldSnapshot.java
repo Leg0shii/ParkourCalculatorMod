@@ -39,24 +39,44 @@ final class FastWorldSnapshot {
     static FastWorld take(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<BlockPatch> patches) {
         World world = simWorld();
         if (world == null) return null;
-        Runnable restore = patches == null || patches.isEmpty() ? null : BlockOverridePlacer.place(world, patches);
-        try {
-            FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
-            //? if >=1.12
-            out.play(MovementRules.V1_12_2);
-            List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
-            Map<IBlockState, BlockKind> seen = new IdentityHashMap<IBlockState, BlockKind>();
-            for (int y = minY; y <= maxY; y++) {
+        FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
+        //? if >=1.12
+        out.play(MovementRules.V1_12_2);
+        List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
+        Map<IBlockState, BlockKind> seen = new IdentityHashMap<IBlockState, BlockKind>();
+        for (int y = minY; y <= maxY; y++) {
+            BlockOverridePlacer.PLACING.lock();
+            try {
                 for (int z = minZ; z <= maxZ; z++) {
                     for (int x = minX; x <= maxX; x++) {
                         BlockKind kind = kind(world, x, y, z, boxes, seen);
                         if (kind != null) out.set(x, y, z, kind);
                     }
                 }
+            } finally {
+                BlockOverridePlacer.PLACING.unlock();
             }
+        }
+        Runnable restore = patches == null || patches.isEmpty() ? null : BlockOverridePlacer.place(world, patches);
+        if (restore == null) return out;
+        try {
+            for (BlockPatch p : patches) rescan(world, out, p, boxes, seen);
             return out;
         } finally {
-            if (restore != null) restore.run();
+            restore.run();
+        }
+    }
+
+    private static void rescan(World world, FastWorld out, BlockPatch p, List<AxisAlignedBB> boxes,
+            Map<IBlockState, BlockKind> seen) {
+        for (int y = p.y - 1; y <= p.y + 1; y++) {
+            for (int z = p.z - 1; z <= p.z + 1; z++) {
+                for (int x = p.x - 1; x <= p.x + 1; x++) {
+                    if (!out.contains(x, y, z)) continue;
+                    BlockKind kind = kind(world, x, y, z, boxes, seen);
+                    out.set(x, y, z, kind != null ? kind : BlockKind.EMPTY);
+                }
+            }
         }
     }
 
