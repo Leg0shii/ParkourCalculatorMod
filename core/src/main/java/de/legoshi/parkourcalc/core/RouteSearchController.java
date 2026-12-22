@@ -119,6 +119,7 @@ public final class RouteSearchController {
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final boolean RETRY_PLAN_WAITS = !"false".equals(System.getProperty("pkc.route.retryPlanWaits"));
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
+    private static final boolean KEEP_LATER = !"false".equals(System.getProperty("pkc.route.keepLater"));
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
     private static final long FEWER_NANOS = Long.getLong("pkc.route.fewerMs", 0L) * 1_000_000L;
@@ -390,6 +391,7 @@ public final class RouteSearchController {
     private boolean backHeld;
     private int backTicks;
     private boolean backCalm;
+    private boolean keptShown;
     private boolean earlier = Boolean.getBoolean("pkc.route.earlier");
     private boolean earlierWanted;
     private boolean earlierOpen;
@@ -1394,11 +1396,12 @@ public final class RouteSearchController {
         final Thread thread;
         volatile RowsBack.Fit fit;
 
-        BackJob(RowsBack back, RouteFeed.Candidate candidate, ConstraintGoal goal, java.util.function.BooleanSupplier stopped) {
+        BackJob(RowsBack back, RouteFeed.Candidate candidate, ConstraintGoal goal, java.util.function.BooleanSupplier stopped,
+                java.util.function.BooleanSupplier patient) {
             this.candidate = candidate;
             List<List<InputRow>> choices = new ArrayList<List<InputRow>>(candidate.choices);
             if (!candidate.same) choices.add(candidate.plain);
-            thread = new Thread(() -> fit = back.fit(choices, goal::reached, stopped), "pkc-route-back");
+            thread = new Thread(() -> fit = back.fit(choices, goal::reached, stopped, patient), "pkc-route-back");
             thread.setDaemon(true);
             thread.start();
         }
@@ -1412,7 +1415,9 @@ public final class RouteSearchController {
             RouteFeed.Candidate c = feed.take();
             if (c != null && (fast == null || liveTicks == 0 && c.plain.size() > spanCap)) return c;
             if (c != null) back.start(fast);
-            if (c != null) backJob = new BackJob(back, c, goal, () -> rowsBack != back);
+            if (c == null) return null;
+            final boolean keeps = KEEP_LATER && backHeld && c.plain.size() < liveTicks;
+            backJob = new BackJob(back, c, goal, () -> rowsBack != back, () -> keeps && !portfolioStopped && !feed.waiting());
             return null;
         }
         if (job.thread.isAlive()) return null;
@@ -1423,7 +1428,9 @@ public final class RouteSearchController {
     }
 
     private boolean losesReturn(RouteFeed.Candidate c) {
-        return rowsBack != null && c.same && backHeld && (backFit == null || backCalm && !backFit.calm());
+        if (rowsBack == null || !backHeld) return false;
+        if (c.plain.size() < liveTicks) return KEEP_LATER && backFit == null;
+        return c.same && (backFit == null || backCalm && !backFit.calm());
     }
 
     private void steerBack(List<InputRow> rows, int first) {
@@ -1442,6 +1449,7 @@ public final class RouteSearchController {
         backJob = null;
         backFit = null;
         backHeld = false;
+        keptShown = false;
         backTicks = 0;
     }
 
@@ -4066,11 +4074,20 @@ public final class RouteSearchController {
         RowsBack.Fit fit = backFit;
         List<InputRow> rows = fit != null && verify(fit.rows) == null ? fit.rows : null;
         if (rows == null) backFit = null;
-        if (losesReturn(c)) {
+        boolean loses = losesReturn(c);
+        keptShown = loses && c.plain.size() < liveTicks;
+        if (loses && !keptShown) {
             feed.verified(c, null);
             return null;
         }
         if (rows == null) rows = firstPassing(c, this::verify);
+        if (keptShown && rows != null) {
+            feed.verified(c, rows);
+            feed.keeps(liveRows, liveSource);
+            stage("kept, the rows after End need it", System.nanoTime(), liveTicks, liveTicks);
+            return null;
+        }
+        keptShown = false;
         if (rows == null) calmNote += " | route verify failed";
         feed.verified(c, rows);
         return rows;
@@ -4105,7 +4122,7 @@ public final class RouteSearchController {
         if (tasSignature() != rowsSignature) return;
         List<InputRow> rows = verified(c);
         if (rows == null) {
-            refused(c);
+            if (!keptShown) refused(c);
             return;
         }
         List<InputRow> copies = new ArrayList<InputRow>(rows.size());
@@ -4284,6 +4301,8 @@ public final class RouteSearchController {
         if (rows == null) return;
         long tr = System.nanoTime();
         replaceTrim(rows);
+        liveRows = rows;
+        liveSource = c.source;
         feed.shown(rows.size());
         if (firstInsertNanos == 0L) firstInsertNanos = tr;
         stage(current == trimFrom ? "insert" : "replace", tr, current, rows.size());
