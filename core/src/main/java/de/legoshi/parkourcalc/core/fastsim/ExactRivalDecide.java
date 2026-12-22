@@ -20,6 +20,8 @@ final class ExactRivalDecide implements ExactRun.Decide {
     int failed;
     int faults;
     double[][] truth;
+    ExactRivalField rest;
+    List<ExactRivalPlace> places;
     boolean probing;
     private boolean thinned;
 
@@ -53,6 +55,8 @@ final class ExactRivalDecide implements ExactRun.Decide {
         failed = tree.failed;
         faults += tree.faults;
         tell("%s", tree.state());
+        rest = tree.thin;
+        places = rival.places;
         if (!found.isEmpty()) return FOUND;
         if (!rival.unsure && tree.thin != null) {
             int gone = 0;
@@ -62,8 +66,9 @@ final class ExactRivalDecide implements ExactRun.Decide {
                 rival.entries.get(at).alive = false;
                 gone++;
             }
-            thinned = gone > 0;
-            tell("RIVAL thinned %d of %d places", gone, rival.entries.size());
+            int cut = !probing ? 0 : ExactTrim.trim(tree.thin, rival.entries, problem.start.posX, problem.start.posZ);
+            thinned = gone > 0 || cut > 0;
+            tell("RIVAL thinned %d of %d places, %d made smaller", gone, rival.entries.size(), cut);
         }
         return tree.refused() && !rival.unsure && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
     }
@@ -111,6 +116,20 @@ final class ExactRivalDecide implements ExactRun.Decide {
         return wrong;
     }
 
+    private static double ends(ExactLandStep step, double[] p) {
+        double[] far = new double[2];
+        for (int a = 0; a < 2; a++) {
+            double low = step.next[2 * a];
+            double high = step.next[2 * a + 1];
+            if (step.free(a)) {
+                low = Math.max(low, step.after[2 * a]);
+                high = Math.min(high, step.after[2 * a + 1]);
+            }
+            far[a] = off(p[a] + p[2 + a], low, high);
+        }
+        return Math.max(0.0, Math.hypot(far[0], far[1]) - step.push);
+    }
+
     private ExactLandWay way(ProofRules rules, List<double[]> states, List<ExactRivalPlace> places) {
         ExactLandWay way = new ExactLandWay();
         FastPlayer start = problem.start;
@@ -146,6 +165,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
                     ExactLandStep step = ExactLandSet.step(next.set);
                     if (step == null || step.unknown) step = ExactLandWay.step(rules, from, bare);
                     double wrong = off(step, p, q) - 1.0e-7 * step.push;
+                    if (q == null) wrong += ends(step, p);
                     if (q != null && !next.set.contains(q[0], q[1], q[2], q[3], SAME)) wrong += SAME;
                     if (wrong >= score[0]) return;
                     score[0] = wrong;

@@ -28,7 +28,11 @@ final class ExactBackField implements ExactLookAhead {
     private static final int JUMP = 1;
     private static final int GRIP = 6;
     private static final int FLY = 7;
-    private static final int KINDS = 8;
+    private static final int SWIM = 8;
+    private static final int KINDS = 9;
+    private static final double SWIM_PUSH = 0.02001;
+    private static final double SWIM_KEEP = 0.8001;
+    private static final boolean SWIMS = !"false".equals(System.getProperty("pkc.back.swims"));
     private static final double[] KEEPS = {0.5461, 0.7281, 0.8919};
 
     final ProofMap map;
@@ -45,6 +49,7 @@ final class ExactBackField implements ExactLookAhead {
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 60);
     private final double fastest;
+    private final boolean swims;
     private final List<FastWorld> worlds;
     final int[] soils;
     private final double[][] flat = new double[KINDS][];
@@ -98,6 +103,8 @@ final class ExactBackField implements ExactLookAhead {
         }
         series(FLY, AIR, AIR_KEEP);
         series(GRIP, 0.0, AIR_KEEP);
+        swims = SWIMS && worlds.get(0).rules() == MovementRules.V1_8_9;
+        series(SWIM, SWIM_PUSH + (swims && flows() ? ExactWater.FLOW + 1.0e-4 : 0.0), SWIM_KEEP);
         for (int kind = 0; kind < KINDS; kind++) {
             pulls[kind] = new Pull[horizon + 1];
             pushes[kind] = new Push[2 * horizon + 2];
@@ -145,7 +152,7 @@ final class ExactBackField implements ExactLookAhead {
             ProofMap.Pad p = pads[i];
             int[] found = new int[pads.length];
             int count = 0;
-            for (int j = 0; !p.web && !p.goal && !p.pool && j < pads.length; j++) {
+            for (int j = 0; !p.web && !p.goal && j < pads.length; j++) {
                 ProofMap.Pad w = pads[j];
                 if (!w.web || w.low > p.high + ROOM || w.high < Math.min(p.low, p.foot) - ROOM) continue;
                 double past = map.past() + ROOM;
@@ -159,6 +166,27 @@ final class ExactBackField implements ExactLookAhead {
     private void leads(int i, ProofNode node, boolean trips, long[] masks) {
         if (pads[i].web) map.caught(pads[i], node, trips, masks);
         else map.ways(spots[i], node, trips, masks);
+    }
+
+    private boolean flows() {
+        ExactWater water = new ExactWater(worlds);
+        for (ProofMap.Pad p : pads) {
+            if (!p.pool) continue;
+            int[] from = {(int) Math.floor(p.x0) - 1, (int) Math.floor(p.low) - 1, (int) Math.floor(p.z0) - 1};
+            int[] to = {(int) Math.floor(p.x1) + 1, (int) Math.floor(p.high) + 3, (int) Math.floor(p.z1) + 1};
+            for (FastWorld world : worlds) if (water.flowing(world, from[0], from[1], from[2], to[0], to[1], to[2])) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean swims() {
+        return swims;
+    }
+
+    private int kind(int i, boolean walk) {
+        if (pads[i].ladder) return GRIP;
+        return pads[i].pool ? SWIM : 2 * soils[i] + (walk ? WALK : JUMP);
     }
 
     private void series(int kind, double first, double keep) {
@@ -271,7 +299,7 @@ final class ExactBackField implements ExactLookAhead {
         Way[][] ways = new Way[pads.length][];
         long[] masks = new long[2];
         for (int i = 0; i < pads.length; i++) {
-            if (pads[i].goal || pads[i].pool) continue;
+            if (pads[i].goal || pads[i].pool && !swims) continue;
             List<Way> own = new ArrayList<Way>();
             for (int j = 0; j < pads.length; j++) {
                 if (!map.close(pads[i], pads[j], horizon - pads[i].fromStart - pads[j].toGoal)) continue;
@@ -302,7 +330,7 @@ final class ExactBackField implements ExactLookAhead {
                     needs[i][k] = nothing;
                     continue;
                 }
-                if (pads[i].pool) {
+                if (pads[i].pool && !swims) {
                     if (k >= pads[i].toGoal) needs[i][k] = nothing;
                     continue;
                 }
@@ -327,7 +355,7 @@ final class ExactBackField implements ExactLookAhead {
                         }
                         for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
                             options++;
-                            if (made(i, pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, grip, made)) join(i, k, made);
+                            if (made(i, kind(i, walk), n, w.to, then, grip, made)) join(i, k, made);
                         }
                     }
                 }
@@ -683,7 +711,7 @@ final class ExactBackField implements ExactLookAhead {
         for (int i = 0; i < pads.length; i++) {
             if (pads[i].toGoal > ticksLeft) break;
             if ((pads[i].touch() || pads[i].goal) && ProofMap.holds(pads[i], node, -look.place[4], look.place[0], -look.place[6], look.place[2])) {
-                if (pads[i].goal || pads[i].pool || needs[i][ticksLeft] != null && meets(first, needs[i][ticksLeft]) && chain.ends(first, i, ticksLeft)) return true;
+                if (pads[i].goal || pads[i].pool && !swims || needs[i][ticksLeft] != null && meets(first, needs[i][ticksLeft]) && chain.ends(first, i, ticksLeft)) return true;
             }
             int most = ticksLeft - pads[i].toGoal;
             if (most < 1) continue;
@@ -735,7 +763,7 @@ final class ExactBackField implements ExactLookAhead {
             ProofMap.Pad p = pads[i];
             if (p.toGoal > ticksLeft) break;
             if (ProofMap.holds(p, node, x0, x1, z0, z1)) {
-                if (p.goal || p.pool) return false;
+                if (p.goal || p.pool && (!swims || needs[i][ticksLeft] != null && meets(look, needs[i][ticksLeft]))) return false;
                 if ((p.ladder || p.web) && needs[i][ticksLeft] != null && meets(look, needs[i][ticksLeft])) return CHAIN > 0 && unlinked(node, look, soil, trips, ticksLeft);
             }
             int most = ticksLeft - p.toGoal;

@@ -19,11 +19,13 @@ final class ExactRivalRun {
     private ExactRivalRun() {
     }
 
-    private static void write(String file, ExactRivalField f, ExactRival rival) throws Exception {
+    private static void write(String file, ExactRivalField rest, List<ExactRivalPlace> places) throws Exception {
+        ExactRivalField f = rest.compact();
         Stored s = new Stored();
         s.parts = new Object[] {f.box, f.tick, f.end, f.from, f.to, f.rows, f.push, f.clamp, f.soft, f.lift};
-        s.places.add(new ArrayList<ExactRivalPlace>(rival.places));
-        s.unsure = rival.unsure;
+        ArrayList<ExactRivalPlace> own = new ArrayList<ExactRivalPlace>();
+        for (int n = 0; n < f.nodes; n++) own.add(places.get(f.origin[n]));
+        s.places.add(own);
         try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(new java.io.FileOutputStream(file))) {
             out.writeObject(s);
         }
@@ -52,8 +54,9 @@ final class ExactRivalRun {
         final ExactCase problem = ProofMain.problem(ProofMain.load(), horizon);
         final String route = System.getProperty("pkc.rival.route");
         final int threads = Integer.getInteger("pkc.rival.threads", 2);
-        if (file == null) {
+        if (file == null || !new File(file).exists()) {
             ExactRivalDecide decide = new ExactRivalDecide(problem, () -> false, (long) (1.0e9 * seconds));
+            decide.probing = Boolean.getBoolean("pkc.rival.probing");
             decide.say = System.out::println;
             if (route != null) decide.truth = states(problem, route);
             ExactRun run = new ExactRun(problem);
@@ -62,37 +65,16 @@ final class ExactRivalRun {
             run.decide = decide;
             ExactReport report = run.run((long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.rival.all", "150"))));
             System.out.println(String.format(Locale.ROOT, "RIVAL VERDICT %d %s certain %s", horizon, report.refused == horizon ? "REFUSED" + (decide.faults > 0 || route != null ? " WRONG" : "") : decide.found.isEmpty() ? "OPEN" : "FOUND", report.certain()));
+            if (file != null && report.refused != horizon && decide.rest != null && decide.rest.openEdges() > 0) write(file, decide.rest, decide.places);
             for (ExactLand.Move m : decide.found) System.out.println("ROW " + m.keys + " " + m.yaw);
             return;
         }
-        final ExactRivalField[] field = new ExactRivalField[1];
         final Stored stored;
-        if (file == null || !new File(file).exists()) {
-            stored = new Stored();
-            ExactRun run = new ExactRun(problem);
-            run.threads = threads;
-            run.say = System.out::println;
-            run.decide = (trail, open, left) -> {
-                ExactRival rival = new ExactRival(problem);
-                field[0] = rival.graph(open);
-                stored.places.add(rival.places);
-                stored.unsure = rival.unsure;
-                if (file != null) write(file, field[0], rival);
-                return ExactRun.Decide.UNKNOWN;
-            };
-            ExactReport report = run.run(150000000000L);
-            if (field[0] == null) {
-                System.out.println("NO GRAPH refused " + (report.refused == horizon));
-                return;
-            }
-        } else {
-            try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.FileInputStream(file))) {
-                stored = (Stored) in.readObject();
-            }
-            Object[] p = stored.parts;
-            field[0] = ExactRival.made((double[]) p[0], (int[]) p[1], (boolean[]) p[2], (int[]) p[3], (int[]) p[4], (double[]) p[5], (double[]) p[6], (double[]) p[7], (boolean[]) p[8], (double[]) p[9]);
+        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.FileInputStream(file))) {
+            stored = (Stored) in.readObject();
         }
-        ExactRivalField f = field[0];
+        Object[] p = stored.parts;
+        ExactRivalField f = ExactRival.made((double[]) p[0], (int[]) p[1], (boolean[]) p[2], (int[]) p[3], (int[]) p[4], (double[]) p[5], (double[]) p[6], (double[]) p[7], (boolean[]) p[8], (double[]) p[9]);
         System.out.println(String.format(Locale.ROOT, "GRAPH nodes %d edges %d open nodes %d edges %d unsure %s", f.nodes, f.edges, f.openNodes(), f.openEdges(), stored.unsure));
         if (seconds <= 0) return;
         ExactRivalTree tree = new ExactRivalTree(stored.places.get(0), seconds);
