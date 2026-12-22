@@ -109,6 +109,30 @@ public class WaveRouteTest {
     }
 
     @Test
+    public void retimeDropsTheWaitAndTheImprovePipelineIsNotLonger() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> first = route(world, start, goal).run(WaveRoute.NO_BOUND, 2, BUDGET);
+        assertNotNull(first);
+        List<InputRow> slow = new ArrayList<InputRow>();
+        for (int i = 0; i < 5; i++) {
+            slow.add(new InputRow());
+        }
+        slow.addAll(first);
+        WaveRoute route = new WaveRoute(world, start, goal, null, null);
+        List<InputRow> timed = route.retime(slow, BUDGET);
+        assertNotNull(route.retimeNote, timed);
+        assertTrue(route.retimeNote, timed.size() < slow.size());
+        assertTrue(route.lands(timed));
+        List<InputRow> improved = route.improve(slow, 2, BUDGET);
+        assertNotNull(route.improveNote, improved);
+        assertTrue(route.improveNote, improved.size() <= timed.size());
+        assertTrue(reaches(world, start, goal, improved));
+        assertTrue(route.lands(improved));
+    }
+
+    @Test
     public void theGuidedSearchCutsTheWaitOutOfASlowRoute() throws Exception {
         FastWorld world = step();
         Checkpoint start = start(world, 0f);
