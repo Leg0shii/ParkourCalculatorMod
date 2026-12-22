@@ -151,6 +151,8 @@ final class PlanMap implements Cloneable {
         return hangs.computeIfAbsent(Math.round(height * SAME_HANG) * MOTIONS + Math.round(motion * SAME_HANG), k -> new PlanHangs(height, motion));
     }
 
+    final PlanFlights.Shelf flights = new PlanFlights.Shelf();
+
     PlanMap holding(FastPlayer player, int ladder) {
         try {
             PlanMap out = (PlanMap) clone();

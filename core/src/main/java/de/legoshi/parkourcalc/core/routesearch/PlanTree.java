@@ -90,6 +90,14 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     void grow() {
+        try {
+            listed();
+        } finally {
+            reach.done();
+        }
+    }
+
+    private void listed() {
         wants = alive == null ? new PlanWants(map, remaining, target, climbs) : alive.wants();
         if (map.origin.onGround) {
             descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
