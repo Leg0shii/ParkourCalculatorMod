@@ -40,7 +40,7 @@ final class PlanMap implements Cloneable {
     private final long[][] grips;
     private final FastWorld ground;
     private final BitSet[] present;
-    private PlanCells anywhere;
+    PlanCells anywhere;
     final PlanSurface[] surfaces;
     final PlanLift[] lifts;
     final PlanLadder[] ladders;
