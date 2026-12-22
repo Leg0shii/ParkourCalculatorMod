@@ -103,6 +103,35 @@ public class RouteAheadTest {
     }
 
     @Test
+    public void aStartWithoutARouteMakesRoomForTheNext() throws InterruptedException {
+        FastWorld closed = world();
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 4; z++) {
+                for (int y = 1; y <= 5; y++) {
+                    if (Math.abs(x) == 3 || z == -3 || z == 4) {
+                        closed.set(x, y, z, STONE);
+                    }
+                }
+            }
+        }
+        assertFalse(ahead.fruitless());
+        assertTrue(ahead.prepare(request(closed, 0.5), () -> true, 200_000L));
+        long end = System.nanoTime() + 20_000_000_000L;
+        while (!ahead.fruitless() && System.nanoTime() < end) {
+            Thread.sleep(5L);
+        }
+        assertTrue(ahead.fruitless());
+        assertFalse(memory.startsAt(0.5, 1.0, 0.5));
+        assertTrue(ahead.prepare(request(world(), 0.5), () -> true, 200_000L));
+        while (memory.recall(request(world(), 0.5)) == null && System.nanoTime() < end) {
+            Thread.sleep(5L);
+        }
+        assertFalse(ahead.fruitless());
+        FastPlayer from = request(world(), 0.5).start;
+        assertTrue(memory.startsAt(from.posX, from.posY, from.posZ));
+    }
+
+    @Test
     public void aBlockInTheWayDropsTheRoute() throws InterruptedException {
         press(request(world(), 0.5));
         int open = ticks();

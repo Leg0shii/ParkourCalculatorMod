@@ -45,6 +45,7 @@ final class WindowRollout {
 
     final FastPlayer[] states = new FastPlayer[MAX_TICKS + 1];
     final int[] standsOn = new int[MAX_TICKS];
+    final int[] gripsOn = new int[MAX_TICKS];
     final int[] landsLowOn = new int[MAX_TICKS];
     final int[] stepsTo = new int[MAX_TICKS];
     final PlanHop[] hops = new PlanHop[MAX_TICKS];
@@ -183,6 +184,7 @@ final class WindowRollout {
         WindowContact contact = plan.contact(at);
         boolean leaves = ground && left == 1 && at != last;
         boolean steps = leaves && contact.exit == WindowContact.Exit.STEP;
+        gripsOn[t] = ground ? at : NONE;
         standsOn[t] = ground && (!leaves || steps) ? at : NONE;
         landsLowOn[t] = NONE;
         stepsTo[t] = NONE;
@@ -357,6 +359,9 @@ final class WindowRollout {
         if (next.ceiling != null && !contact.slippery()) {
             return realWalls ? next.ceiling.real : next.ceiling.phantom;
         }
+        if (next.ceiling != null && !realWalls && contact.roofed != null) {
+            return contact.roofed;
+        }
         return realWalls && contact.exit == WindowContact.Exit.JUMP ? scene.real : contact.open;
     }
 
@@ -528,7 +533,8 @@ final class WindowRollout {
         if (ignoreInertia) {
             return 1.0;
         }
-        for (WindowRows.Gate g : gates) {
+        for (int i = 0; i < gates.size(); i++) {
+            WindowRows.Gate g = gates.get(i);
             if (g.tick == tick && g.alongX == alongX) {
                 return g.sign == 0 ? 0.0 : 1.0;
             }

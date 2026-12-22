@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.Arrays;
+
 final class WindowMath {
 
     static final class Rows {
@@ -27,6 +29,9 @@ final class WindowMath {
     private static final int ACTIVE_ROUNDS = 12;
     private static final double ACTIVE_EDGE = 1.0e-13;
     private static final double FLOPS_PER_TICK = 1000.0;
+
+    private double[][] triangle = new double[0][0];
+    private double[][] square = new double[0][0];
 
     private double flops;
 
@@ -144,10 +149,23 @@ final class WindowMath {
         return cholesky(hessian, right, damping);
     }
 
+    double[][] square(int n) {
+        if (square.length < n) {
+            square = new double[n + 8][n + 8];
+        }
+        for (int i = 0; i < n; i++) {
+            Arrays.fill(square[i], 0, n, 0.0);
+        }
+        return square;
+    }
+
     double[] cholesky(double[][] matrix, double[] right, double damping) {
         int n = right.length;
         flops += (double) n * n * n / 6.0;
-        double[][] upper = new double[n][n];
+        if (triangle.length < n) {
+            triangle = new double[n + 8][n + 8];
+        }
+        double[][] upper = triangle;
         for (int i = 0; i < n; i++) {
             double[] row = matrix[i];
             for (int j = 0; j <= i; j++) {

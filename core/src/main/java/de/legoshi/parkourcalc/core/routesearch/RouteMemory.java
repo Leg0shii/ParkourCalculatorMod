@@ -85,9 +85,20 @@ public final class RouteMemory {
         final Request request;
         final List<Route> routes = new ArrayList<Route>();
         RouteAheadSearch search;
+        private int calmTicks;
+        private int calmSteps;
 
         Place(Request request) {
             this.request = request;
+        }
+
+        synchronized int calmStep(int ticks) {
+            return ticks == calmTicks ? calmSteps : 0;
+        }
+
+        synchronized void calmed(int ticks) {
+            calmSteps = calmStep(ticks) + 1;
+            calmTicks = ticks;
         }
 
         void keep(Route route) {
@@ -118,6 +129,30 @@ public final class RouteMemory {
         if (ticks > 0) {
             place(request).keep(new Route(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks)));
         }
+    }
+
+    synchronized void keep(Place place, Route route) {
+        if (places.contains(place) && place.request.landing(route.keys, route.yaws, 0) == route.keys.length) {
+            place.keep(new Route(route.keys.clone(), route.yaws.clone()));
+        }
+    }
+
+    synchronized List<Route> routes(Place place) {
+        return new ArrayList<Route>(place.routes);
+    }
+
+    public synchronized boolean startsAt(double x, double y, double z) {
+        for (Place place : places) {
+            FastPlayer p = place.request.start;
+            if (!place.routes.isEmpty() && p.posX == x && p.posY == y && p.posZ == z) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    synchronized Route best(Place place) {
+        return place.routes.isEmpty() ? null : place.routes.get(0);
     }
 
     public synchronized Route recall(Request request) {

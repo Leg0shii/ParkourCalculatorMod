@@ -51,7 +51,7 @@ public final class RouteBound {
             changes = timeline[t] != seen && differs(world, timeline[t], low, high);
             seen = timeline[t];
         }
-        out.append(changes ? ", blocks change" : "");
+        out.append(changes ? ", blocks change" : "").append(new PlanEffects(origin).any ? ", movement effects" : "");
         return out.toString();
     }
 
@@ -63,12 +63,13 @@ public final class RouteBound {
 
     private static int leastByWater(FastWorld world, int[] low, int[] high, FastPlayer origin, AABB goal) {
         double least = Integer.MAX_VALUE;
+        double fastest = new PlanEffects(origin).fastest(FASTEST);
         for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
             for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
                 for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
                     if ((world.at(x, y, z).flags & BlockKind.WATER) != 0) {
-                        double to = Math.hypot(gap(origin.posX, origin.posX, x), gap(origin.posZ, origin.posZ, z)) / FASTEST;
-                        double on = Math.hypot(gap(goal.min.x, goal.max.x, x), gap(goal.min.z, goal.max.z, z)) / FASTEST;
+                        double to = Math.hypot(gap(origin.posX, origin.posX, x), gap(origin.posZ, origin.posZ, z)) / fastest;
+                        double on = Math.hypot(gap(goal.min.x, goal.max.x, x), gap(goal.min.z, goal.max.z, z)) / fastest;
                         least = Math.min(least, Math.max(to, falling(origin.posY - y - 1.0)) + Math.max(on, (goal.min.y - y - 1.0) / RISING));
                     }
                 }
