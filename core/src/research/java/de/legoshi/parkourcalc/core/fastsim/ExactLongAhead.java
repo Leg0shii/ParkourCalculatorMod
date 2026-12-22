@@ -130,10 +130,7 @@ final class ExactLongAhead {
         int bit = Math.min(LAST, n);
         boolean jump = (w.jump[k] >>> bit & 1L) != 0;
         if (!jump && (w.walk[k] >>> bit & 1L) == 0) return false;
-        double[][] then = field.needs[w.pad[k]][left - n];
-        if (then == null) return false;
-        int kind = p.key.ground ? 2 * p.soil + (jump ? 1 : 0) : FLY;
-        for (double[] one : then) if (field.lands(look, kind, n, w.pad[k], one)) return true;
-        return false;
+        double[] then = field.needs[w.pad[k]][left - n];
+        return then != null && field.lands(look, p.key.ground ? 2 * p.soil + (jump ? 1 : 0) : FLY, n, w.pad[k], then);
     }
 }
