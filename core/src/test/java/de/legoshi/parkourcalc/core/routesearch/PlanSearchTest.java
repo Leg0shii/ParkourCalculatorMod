@@ -288,6 +288,24 @@ public class PlanSearchTest {
         assertTrue(landed > 50);
     }
 
+    @Test
+    public void slipsPastACornerInsteadOfWaitingBehindIt() {
+        for (int x = 0; x <= 1; x++) {
+            world.set(x, 0, 0, STONE);
+            world.set(x, 0, 1, STONE);
+        }
+        for (int y = 1; y <= 3; y++) {
+            world.set(0, y, 1, STONE);
+        }
+        world.set(-2, 0, 3, STONE);
+        new Movement189(world).setPosition(from, 1.45, 1.0, 0.5);
+        from.motionZ = 0.3;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(-2, 3, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(16, r.ticks);
+        assertLands(r, -2, 3, 1.0);
+    }
+
     private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
