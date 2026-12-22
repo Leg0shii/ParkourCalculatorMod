@@ -209,7 +209,7 @@ final class PlanCorners {
             List<PlanCandidate> way = Collections.singletonList(plan);
             boolean begun = solver.begin(way);
             boolean open = begun && solver.relax(POSSIBLE) < POSSIBLE;
-            answers.put(path, new Answer(plan.ticks, !open && (!begun || waits())));
+            answers.put(path, new Answer(plan.ticks, !open && (!begun || solver.proven)));
             double[] headings = open ? solver.all() : null;
             byte[] eased = open ? solver.eased() : null;
             boolean walked = open && (solver.landAtOnce(LANDINGS) || ground.walk(plan, headings, solver.pathX, solver.pathZ));
@@ -220,7 +220,7 @@ final class PlanCorners {
             if (open && !landed && LATER > 0) {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
-            boolean refused = !open && (!begun || waits());
+            boolean refused = !open && (!begun || solver.proven);
             if (begun && refused && SLOWLY > 0 && Math.hypot(root.start.motionX, root.start.motionZ) < STANDING) {
                 putSlowly(plan, root);
             }
