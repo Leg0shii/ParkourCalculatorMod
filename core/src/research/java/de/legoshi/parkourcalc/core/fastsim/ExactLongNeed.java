@@ -15,16 +15,17 @@ final class ExactLongNeed {
 
     static final int NEVER = ExactLong.NEVER;
     private static final int TICKS = 140;
-    private static final double SIDE = 0.45;
+    private static final double SIDE = Double.parseDouble(System.getProperty("pkc.long.side", "0.9"));
+    private static final double WIDE = 1.0 + 2 * ProofRuleLines.HALF;
     private static final double RUNG = (0.2D - 0.08D) * 0.9800000190734863D / 2.0;
     private static final double HALF = ProofRuleLines.HALF;
     private static final double HEIGHT = 1.8F;
     private static final double STEP = 0.6F;
     private static final double EPS = 1.0e-6;
-    private static final double[] LIFTS = {0.0, 0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0, 4.0};
+    private static final double[] LIFTS = {0.0, 0.2, 0.45, 0.8, 1.4, 4.0};
     private static final double FALL = 0.1;
     private static final double FAR = 24.0;
-    private static final int GROUP = 8;
+    private static final int GROUP = 4;
     private static final double CREDIT = 11.2;
     private static final int STAND = 0;
     private static final int BLIP = 1;
@@ -145,6 +146,8 @@ final class ExactLongNeed {
     private final int[] soonest = new int[2 * (int) FAR + 4];
     private final int[] icySoonest = new int[2 * (int) FAR + 4];
     private final Chain smack;
+    private final int[] plain = new int[2 * (int) FAR + 4];
+    private final boolean[] icy;
     private int[] coarse;
     private int gx;
     private int gz;
@@ -159,8 +162,11 @@ final class ExactLongNeed {
     private final int wz;
     private final double[] drop = new double[2 * (int) FAR + 4];
     int settled;
+    final java.util.concurrent.atomic.LongAdder asked = new java.util.concurrent.atomic.LongAdder();
+    java.util.function.Consumer<String> say;
 
-    ExactLongNeed(FastWorld[] worlds, FastPlayer constants, ProofSearch.Goal goal, int limit) {
+    ExactLongNeed(FastWorld[] worlds, FastPlayer constants, ProofSearch.Goal goal, int limit, java.util.function.Consumer<String> say) {
+        this.say = say;
         this.limit = limit;
         double leap = (double) 0.42F + (constants.jumpBoost > 0 ? (double) ((float) constants.jumpBoost * 0.1F) : 0.0);
         jump = new Chain(leap, Double.NaN);
@@ -182,8 +188,16 @@ final class ExactLongNeed {
         columnNeed = new int[columns.length];
         columnMost = new int[columns.length];
         for (int d = 0; d < soonest.length; d++) while (soonest[d] < slick.at.length - 1 && Math.max(slick.at[soonest[d]], Math.max(rung.at[soonest[d]], air.at[soonest[d]])) < d) soonest[d]++;
+        for (int d = 0; d < plain.length; d++) while (plain[d] < stand.at.length - 1 && Math.max(stand.at[plain[d]], rung.at[plain[d]]) < d) plain[d]++;
+        icy = new boolean[columns.length];
+        for (int i = 0; i < columns.length; i++) if (columns[i] != null) for (Spot s : columns[i]) icy[i] |= s.slick;
         for (int d = 0; d < icySoonest.length; d++) while (icySoonest[d] < icyAir.at.length - 1 && Math.max(icyAir.at[icySoonest[d]], icyStand.at[icySoonest[d]]) < d) icySoonest[d]++;
         drops();
+        if (say != null) {
+            int[] kinds = new int[5];
+            for (Spot p : spots) kinds[p.kind]++;
+            say.accept("spots stand " + kinds[STAND] + " blip " + kinds[BLIP] + " bounce " + kinds[BOUNCE] + " rungs " + kinds[RUNGS] + " wet " + kinds[SWIM]);
+        }
         settle(goal);
         for (int i = 0; i < columnNeed.length; i++) {
             columnNeed[i] = NEVER;
@@ -446,6 +460,7 @@ final class ExactLongNeed {
                     settled += now.size();
                 }
                 buckets.set(need, null);
+                if (say != null && need % 20 == 0) say.accept("need " + need + " settled " + settled + " of " + spots.size() + " asked " + asked.sum());
             }
         } catch (Exception e) {
             throw new IllegalStateException(e);
@@ -465,26 +480,30 @@ final class ExactLongNeed {
     }
 
     private void pull(Spot q, int level, List<Spot> out) {
-        int a0 = Math.max(0, cell(q.x0 - FAR - 1.0, cx));
+        int a0 = Math.max(0, cell(q.x0 - FAR - WIDE, cx));
         int a1 = Math.min(nx - 1, cell(q.x1 + FAR, cx));
-        int c0 = Math.max(0, cell(q.z0 - FAR - 1.0, cz));
+        int c0 = Math.max(0, cell(q.z0 - FAR - WIDE, cz));
         int c1 = Math.min(nz - 1, cell(q.z1 + FAR, cz));
         double base = q.kind == BLIP ? q.low - q.speed : q.low;
+        double under = q.kind == RUNGS || q.kind == SWIM ? q.high : base;
         for (int a = a0; a <= a1; a++) {
-            double dx = Math.max(0.0, Math.max((a + cx) * SIDE - q.x1, q.x0 - (a + cx) * SIDE - 1.0));
+            double dx = Math.max(0.0, Math.max((a + cx) * SIDE - q.x1, q.x0 - (a + cx) * SIDE - WIDE));
             for (int c = c0; c <= c1; c++) {
                 Spot[] here = columns[a * nz + c];
                 if (here == null || columnMost[a * nz + c] <= level) continue;
-                double dz = Math.max(0.0, Math.max((c + cz) * SIDE - q.z1, q.z0 - (c + cz) * SIDE - 1.0));
+                double dz = Math.max(0.0, Math.max((c + cz) * SIDE - q.z1, q.z0 - (c + cz) * SIDE - WIDE));
                 int away = (int) Math.sqrt(dx * dx + dz * dz);
-                if (columnMost[a * nz + c] <= level + Math.max(0, soonest[away] - 1)) continue;
+                int early = level + Math.max(0, (icy[a * nz + c] ? soonest : plain)[away] - 1);
+                if (columnMost[a * nz + c] <= early) continue;
                 double least = base + drop[away];
                 for (Spot p : here) {
                     if (p.kind != BOUNCE && p.high < least) break;
                     int own = p.need;
-                    if (own <= level || own == level + 1 && p.kind != BLIP) continue;
+                    if (own <= early || own == level + 1 && p.kind != BLIP) continue;
+                    if (!p.slick && p.low > under + EPS && own <= level + slide.below(under - p.low)) continue;
                     int most = Math.min(own, limit + 1) - level;
-                    if (p.kind != RUNGS && slick.at[Math.min(slick.at.length - 1, most)] < q.gap(p.x0, p.x1, p.z0, p.z1)) continue;
+                    if ((p.slick ? slick : stand).when(q.gap(p.x0, p.x1, p.z0, p.z1)) - 1 >= most) continue;
+                    asked.increment();
                     int t = time(p, q, most);
                     if (t >= most) continue;
                     synchronized (p) {
@@ -576,8 +595,11 @@ final class ExactLongNeed {
             for (int k = 1; k < most && k <= TICKS; k++) if (low + chain.y[k] >= q.low - EPS && reach.at[k + pending] >= gap) return k;
             return most;
         }
-        if (low + chain.top < level - EPS) return most;
-        for (int k = 2; k < most && k <= TICKS; k++) if (low + chain.y[k - 1] >= level - EPS && reach.at[k + pending - 1] >= gap) return k;
+        int m = 1;
+        if (q.kind == BLIP || q.kind == BOUNCE) while (m < TICKS && -walk.v[m] < q.speed - EPS) m++;
+        double from = level - walk.y[m - 1];
+        if (low + chain.top < from - EPS) return most;
+        for (int k = 1; k + m < most && k + m <= TICKS; k++) if (low + chain.y[k] >= from - EPS && reach.at[k + m + pending - 1] >= gap) return k + m;
         return most;
     }
 
@@ -607,18 +629,18 @@ final class ExactLongNeed {
         double[] rect = {t.x0, t.x1, t.z0, t.z1};
         Spot p = new Spot(ground ? STAND : RUNGS, t.x0, t.x1, t.z0, t.z1, low, high, 0, ground ? -1 : 0, ground && slippery(rect, low, high));
         if (ice) p.reach = ground ? icyStand : icyAir;
-        int a0 = Math.max(0, cell(t.x0 - FAR - 1.0, cx)) / GROUP;
+        int a0 = Math.max(0, cell(t.x0 - FAR - WIDE, cx)) / GROUP;
         int a1 = Math.min(nx - 1, cell(t.x1 + FAR, cx)) / GROUP;
-        int c0 = Math.max(0, cell(t.z0 - FAR - 1.0, cz)) / GROUP;
+        int c0 = Math.max(0, cell(t.z0 - FAR - WIDE, cz)) / GROUP;
         int c1 = Math.min(nz - 1, cell(t.z1 + FAR, cz)) / GROUP;
         long[] order = new long[Math.max(0, (a1 - a0 + 1) * (c1 - c0 + 1))];
         int count = 0;
         for (int a = a0; a <= a1; a++) {
-            double dx = apart(t.x0, t.x1, (a * GROUP + cx) * SIDE, ((a + 1) * GROUP + cx) * SIDE + 1.0);
+            double dx = apart(t.x0, t.x1, (a * GROUP + cx) * SIDE, ((a + 1) * GROUP + cx) * SIDE + WIDE);
             for (int c = c0; c <= c1; c++) {
                 int least = coarse[a * gz + c];
                 if (least >= NEVER) continue;
-                double dz = apart(t.z0, t.z1, (c * GROUP + cz) * SIDE, ((c + 1) * GROUP + cz) * SIDE + 1.0);
+                double dz = apart(t.z0, t.z1, (c * GROUP + cz) * SIDE, ((c + 1) * GROUP + cz) * SIDE + WIDE);
                 order[count++] = (long) (least + early(Math.sqrt(dx * dx + dz * dz), ice)) << 32 | a * gz + c;
             }
         }
@@ -627,11 +649,11 @@ final class ExactLongNeed {
         for (int i = 0; i < count && (int) (order[i] >>> 32) < best; i++) {
             int group = (int) order[i];
             for (int a = group / gz * GROUP; a < Math.min(nx, (group / gz + 1) * GROUP); a++) {
-                double dx = apart(t.x0, t.x1, (a + cx) * SIDE, (a + cx) * SIDE + 1.0);
+                double dx = apart(t.x0, t.x1, (a + cx) * SIDE, (a + cx) * SIDE + WIDE);
                 for (int c = group % gz * GROUP; c < Math.min(nz, (group % gz + 1) * GROUP); c++) {
                     Spot[] here = columns[a * nz + c];
                     if (here == null || columnNeed[a * nz + c] >= best) continue;
-                    double dz = apart(t.z0, t.z1, (c + cz) * SIDE, (c + cz) * SIDE + 1.0);
+                    double dz = apart(t.z0, t.z1, (c + cz) * SIDE, (c + cz) * SIDE + WIDE);
                     int early = early(Math.sqrt(dx * dx + dz * dz), ice);
                     if (columnNeed[a * nz + c] + early >= best) continue;
                     for (Spot q : here) if (q.need + early < best) best = Math.min(best, q.need + left(p, q, chain, vy, ground, best - q.need));

@@ -27,7 +27,7 @@ public final class ExactLongMain {
         Follow follow = new Follow(System.getProperty("pkc.proof.route") != null ? ProofMain.route(p, System.getProperty("pkc.proof.route")) : ProofMain.path(p, Math.max(p.target, 1)));
         run.watch = follow;
         long before = System.nanoTime();
-        ExactLongNeed need = new ExactLongNeed(run.all, start, goal, horizon);
+        ExactLongNeed need = new ExactLongNeed(run.all, start, goal, horizon, System.out::println);
         say("NEED spots %d settled %d from start %d seconds %.1f", need.size(), need.settled, need.of(point(start), start.posY, start.posY, start.motionY, start.onGround, false), (System.nanoTime() - before) / 1e9);
         StringBuilder left = new StringBuilder("LEFT tick/need");
         int wrong = 0;
