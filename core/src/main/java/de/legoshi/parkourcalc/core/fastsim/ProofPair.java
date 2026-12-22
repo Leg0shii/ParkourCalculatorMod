@@ -6,7 +6,7 @@ final class ProofPair {
 
     static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.proofset.pair", "false"));
 
-    private static final int[] PICKS = picks(System.getProperty("pkc.proofset.picks", "-3 -2 -1 0 1 2 3 4 6 8 11 15"));
+    private static final int[] PICKS = picks(System.getProperty("pkc.proofset.picks", "-2 -1 0 1 2 3 4 5 6 7 8 9 10 11 15"));
     private static final int N = PICKS.length;
     private static final int STILL = still();
     private static final int A = ProofSet.ANGLES;
@@ -23,6 +23,7 @@ final class ProofPair {
         String[] parts = text.trim().split(" +");
         int[] picks = new int[parts.length];
         for (int k = 0; k < picks.length; k++) picks[k] = Math.min(ProofSet.COUNT - 1, ProofSet.ZERO + Integer.parseInt(parts[k]));
+        if (picks[picks.length - 1] != ProofSet.COUNT - 1) throw new IllegalArgumentException("the last lead is the limit of the air drag");
         return picks;
     }
 

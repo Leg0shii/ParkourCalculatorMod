@@ -5,7 +5,7 @@ class ProofSet {
     static final int X = 0;
     static final int Z = 1;
 
-    static final int ANGLES = 32;
+    static final int ANGLES = Integer.getInteger("pkc.proofset.angles", 32);
     static final double AIR_KEEP = 0.91F;
     static final double[] LEADS = leads(Integer.getInteger("pkc.proofset.back", 12), Integer.getInteger("pkc.proofset.air", 12));
     static final int COUNT = LEADS.length;
@@ -24,6 +24,7 @@ class ProofSet {
     static final double WORTH = Double.parseDouble(System.getProperty("pkc.proofset.worth", "1e-7"));
     private static final double ROUNDING = 1e-15;
     private static final double HOLLOW = 1e-12;
+    private static final double MEETING = 1e-10;
 
     static {
         double[] quarter = new double[ANGLES / 4 + 1];
@@ -82,6 +83,20 @@ class ProofSet {
     }
 
     static ProofSet point(double x, double z, double vx, double vz) {
+        return point(x, z, vx, vz, ProofPair.ON);
+    }
+
+    boolean isPaired() {
+        return pair != null;
+    }
+
+    ProofSet paired() {
+        ProofSet set = copy();
+        if (set.pair == null) set.pair = ProofPair.product(set.bound);
+        return set;
+    }
+
+    private static ProofSet point(double x, double z, double vx, double vz, boolean paired) {
         double[] h = new double[ANGLES * WIDTH];
         double pad = ROUNDING * (1 + Math.abs(x) + Math.abs(z) + 12 * (Math.abs(vx) + Math.abs(vz)));
         for (int p = 0; p < ANGLES; p++) {
@@ -92,7 +107,7 @@ class ProofSet {
             h[row + SPEED] = speed + ROUNDING * Math.abs(speed);
         }
         ProofSet set = new ProofSet(h);
-        if (ProofPair.ON) set.pair = ProofPair.product(h);
+        if (paired) set.pair = ProofPair.product(h);
         return set;
     }
 
@@ -221,8 +236,37 @@ class ProofSet {
                 grew = true;
             }
         }
-        if (pair != null && ProofPair.join(pair, other.pair)) grew = true;
+        if (pair != null && ProofPair.join(pair, other.pair == null ? ProofPair.product(theirs) : other.pair)) grew = true;
         return grew;
+    }
+
+    boolean meets(ProofSet other) {
+        double tolerance = MEETING * scale();
+        double[] theirs = other.bound;
+        for (int p = 0; p < ANGLES; p++) {
+            int row = p * WIDTH;
+            int back = (p + HALF) % ANGLES * WIDTH;
+            for (int k = 0; k < WIDTH; k++) if (bound[row + k] + theirs[back + k] < -tolerance) return false;
+        }
+        return true;
+    }
+
+    ProofSet meet(ProofSet other) {
+        ProofSet set = copy();
+        double tolerance = MEETING * scale();
+        boolean less = false;
+        for (int i = 0; i < bound.length; i++) {
+            double value = other.bound[i] + tolerance;
+            if (value >= set.bound[i]) continue;
+            set.bound[i] = value;
+            less = true;
+        }
+        if (!less) return set;
+        if (set.empty() || !set.tighten((1 << HALF) - 1, (1L << WIDTH) - 1, 0)) return null;
+        if (pair == null) return set;
+        if (ProofPair.meetDiagonal(set.pair, set.bound) && !set.tighten((1 << HALF) - 1, 0, 0)) return null;
+        ProofPair.takeDiagonal(set.pair, set.bound);
+        return set;
     }
 
     ProofSet stopSlow(double limit) {
@@ -519,7 +563,7 @@ class ProofSet {
     ProofSet advance(double stopX, double stopZ, double keepX, double keepZ) {
         boolean freeX = Double.isNaN(stopX);
         boolean freeZ = Double.isNaN(stopZ);
-        if (!freeX && !freeZ) return point(stopX, stopZ, 0, 0);
+        if (!freeX && !freeZ) return point(stopX, stopZ, 0, 0, pair != null);
         if (freeX && freeZ) {
             ProofSet set = advanceBoth(keepX);
             if (keepX != keepZ) set.meetUneven(this, keepX, keepZ);
