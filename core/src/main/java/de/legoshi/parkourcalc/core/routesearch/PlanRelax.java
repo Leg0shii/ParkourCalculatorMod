@@ -20,6 +20,7 @@ final class PlanRelax {
     private static final int SURE_PASS = 2;
     private static final double REFUSED = 0.09;
     private static final double[] FINE = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
+    private static final double[] MIDDLE = {0.3, 0.03, 0.003};
     private static final double[] SHORT = {0.1, 0.01};
     private static final double[] ALONG_LIMITS = {OPEN, 0.44, 0.34, 0.29, 0.28, 0.27, 0.27, 0.255};
     private static final double[] LIMITS = {OPEN, 0.51, 0.45, 0.40, 0.305, 0.265, 0.265, 0.25};
@@ -42,6 +43,7 @@ final class PlanRelax {
     private double[] stages = FINE;
     private double[] limits = LIMITS;
     private boolean givesUp;
+    boolean toGoal;
     final double[] carryX;
     final double[] carryZ;
     final double[] pushX;
@@ -173,6 +175,9 @@ final class PlanRelax {
     }
 
     void mayGiveUp(boolean on, boolean alongTrail) {
+        if (stages != SHORT) {
+            stages = toGoal && alongTrail ? MIDDLE : FINE;
+        }
         givesUp = on;
         limits = alongTrail ? ALONG_LIMITS : LIMITS;
     }
