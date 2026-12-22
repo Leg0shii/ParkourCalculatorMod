@@ -1,11 +1,14 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import de.legoshi.parkourcalc.core.McVersion;
+
 public final class MovementRules {
 
     public static final double HALF_WIDTH = 0.3F;
     public static final double WIDTH = 0.6F;
     public static final double HEIGHT = 1.8F;
     public static final double LOW_HEIGHT = 1.65F;
+    public static final float CROUCH_HEIGHT = 1.5F;
     public static final double STEP_HEIGHT = 0.6F;
     public static final double GRAVITY = 0.08D;
     public static final double FALL_DRAG = 0.9800000190734863D;
@@ -32,6 +35,7 @@ public final class MovementRules {
             false, false, false, false, false, false);
     public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT,
             true, true, true, true, true, true);
+    public static final MovementRules V26_3 = new MovementRules();
 
     public final String version;
     public final double speedCut;
@@ -42,6 +46,13 @@ public final class MovementRules {
     public final boolean hatchLadders;
     public final boolean openLiquidEdge;
     public final boolean facedFlow;
+    public final boolean joinedCut;
+    public final boolean wideTable;
+    public final boolean airTap;
+    public final boolean lateSneak;
+    public final boolean carriedPosition;
+    public final boolean refusesFluids;
+    public final double sneakHeight;
 
     private MovementRules(String version, double speedCut, double sneakProbe, boolean lowSneak, boolean foldedYaw,
                           boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge, boolean facedFlow) {
@@ -54,15 +65,43 @@ public final class MovementRules {
         this.hatchLadders = hatchLadders;
         this.openLiquidEdge = openLiquidEdge;
         this.facedFlow = facedFlow;
+        this.joinedCut = false;
+        this.wideTable = false;
+        this.airTap = false;
+        this.lateSneak = false;
+        this.carriedPosition = false;
+        this.refusesFluids = false;
+        this.sneakHeight = lowSneak ? LOW_HEIGHT : HEIGHT;
+    }
+
+    private MovementRules() {
+        this.version = "26.3";
+        this.speedCut = SPEED_CUT_1_12;
+        this.sneakProbe = STEP_HEIGHT;
+        this.lowSneak = true;
+        this.foldedYaw = true;
+        this.bouncyBeds = true;
+        this.hatchLadders = true;
+        this.openLiquidEdge = true;
+        this.facedFlow = true;
+        this.joinedCut = true;
+        this.wideTable = true;
+        this.airTap = true;
+        this.lateSneak = true;
+        this.carriedPosition = true;
+        this.refusesFluids = true;
+        this.sneakHeight = CROUCH_HEIGHT;
     }
 
     public static MovementRules forVersion(String mcVersion) {
         if (V1_8_9.version.equals(mcVersion)) return V1_8_9;
         if (V1_12_2.version.equals(mcVersion)) return V1_12_2;
+        if (McVersion.isYearVersioned(mcVersion)) return V26_3;
         return null;
     }
 
     public Movement189 movement(FastWorld world) {
+        if (this == V26_3) return Newest.movement(world);
         return this == V1_12_2 ? Later.movement(world) : new Movement189(world);
     }
 
@@ -70,6 +109,13 @@ public final class MovementRules {
 
         private static Movement189 movement(FastWorld world) {
             return new Movement1122(world);
+        }
+    }
+
+    private static final class Newest {
+
+        private static Movement189 movement(FastWorld world) {
+            return new Movement263(world);
         }
     }
 }
