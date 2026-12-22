@@ -26,6 +26,7 @@ final class WindowDescent {
     private static final int RELAX_OUTER = 3;
     private static final int LEAN_OUTER = 2;
     private static final double RELAX_AGAIN = 0.01;
+    private static final double RELAX_LOST = 0.2;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
@@ -478,7 +479,7 @@ final class WindowDescent {
     double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
         double[] first = relaxOnce(plan, headings, trail);
         double miss = relaxedMiss;
-        if (first == null || miss <= RELAX_AGAIN) {
+        if (first == null || miss <= RELAX_AGAIN || trail == null && miss > RELAX_LOST) {
             return first;
         }
         quick.hurry(true);
