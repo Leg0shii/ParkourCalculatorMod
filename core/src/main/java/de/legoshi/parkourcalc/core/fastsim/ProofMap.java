@@ -1118,6 +1118,7 @@ final class ProofMap {
                 int way = distance(gap(p, m.x0, m.x1, m.z0, m.z1) - overrun);
                 p.toGoal = Math.min(p.toGoal, webWays[i][1] + Math.max(way, down > 0.0 ? falls(p.ladder ? SLIP : DROP, down, 0.0) : rising(m.y - BODY - p.high)));
             }
+            if (webs.length > 0) p.toWater = p.toGoal;
         }
     }
 
