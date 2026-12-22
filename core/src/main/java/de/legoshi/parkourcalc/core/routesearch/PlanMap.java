@@ -62,6 +62,8 @@ final class PlanMap implements Cloneable {
     final boolean[] goals;
     private final double[] ceilings;
     final int[] low;
+    final int spring;
+    final int springsFrom;
     final int[] high;
     final double goalX;
     final double goalZ;
@@ -94,10 +96,10 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, PlanStop stop) {
-        this(first, timed, origin, goal, swims, wider, wider, stop);
+        this(first, timed, origin, goal, swims, wider, wider, false, stop);
     }
 
-    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, PlanStop stop) {
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, boolean springs, PlanStop stop) {
         this.timed = timed;
         FastWorld world = timed == null ? first : timed.loose;
         this.ground = world;
@@ -117,10 +119,12 @@ final class PlanMap implements Cloneable {
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
         int[] near = low.clone();
-        low[1] = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY));
+        spring = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY));
+        low[1] = springs ? spring : low[1];
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
         List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), world, low, high, times, stop);
-        stands.removeIf(s -> !s.bouncy && s.height < near[1]);
+        List<PlanSurface> deep = PlanSprings.below(stands, near[1]);
+        stands.removeIf(s -> s.height <= near[1]);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
@@ -133,6 +137,8 @@ final class PlanMap implements Cloneable {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
             stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));
         }
+        springsFrom = stands.size();
+        stands.addAll(deep);
         surfaces = stands.toArray(new PlanSurface[0]);
         for (int s = 0; s < surfaces.length; s++) {
             standing.add(shared(s) ? new HashMap<List<double[]>, List<double[]>>() : null);
