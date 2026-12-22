@@ -42,6 +42,7 @@ public final class PlanSearch {
         public int mostStarts = 200;
         public int rounds = 7;
         public int mostTouches = 3;
+        public boolean spreadTouches = !"false".equals(System.getProperty("pkc.route.spreadTouches"));
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -147,6 +148,7 @@ public final class PlanSearch {
     private static final int VARIANT_RANK = 1;
     private static final int MOST_VARIANT_RANK = 8;
     private static final int SPARE_CLIMB_RANK = 3;
+    private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final int TO_GOAL = 0;
@@ -590,14 +592,21 @@ public final class PlanSearch {
                     boolean ok = solver.attempt(candidate, candidate.nextStart());
                     if (replay.touch != null) {
                         Touch plain = replay.touch;
-                        boolean leads = touched(level, candidate, plain);
+                        boolean leads = touched(level, candidate, plain, 0);
                         if (map.ladders[plain.ladder].wet()) {
                             level.root.kicked(new PlanReach.Climb(plain.ladder, 0, 0, plain.keys.length, PlanPool.height(plain.player.posY), PlanReach.NEVER));
                         }
                         if (leads) {
-                            push(solver, replay, candidate);
+                            push(solver, replay, candidate, 1.0);
                             if (replay.touch != null && replay.touch != plain) {
-                                touched(level, candidate, replay.touch);
+                                touched(level, candidate, replay.touch, 0);
+                            }
+                        } else if (config.spreadTouches && !map.ladders[plain.ladder].wet() && candidate.touches.get() == 1) {
+                            for (double way = -1.0; way <= 1.0; way += 2.0) {
+                                replay.touch = plain;
+                                for (Touch further : push(solver, replay, candidate, way)) {
+                                    touched(level, candidate, further, SPREAD_RANK);
+                                }
                             }
                         }
                     }
@@ -644,7 +653,7 @@ public final class PlanSearch {
         }
     }
 
-    private boolean touched(Level level, PlanCandidate candidate, Touch touch) {
+    private boolean touched(Level level, PlanCandidate candidate, Touch touch, int later) {
         Root root = level.root;
         FastPlayer player = touch.player;
         List<Object> place = Arrays.<Object>asList(touch.ladder, root.offset + touch.keys.length, Math.round(player.posY * PLACES),
@@ -657,14 +666,17 @@ public final class PlanSearch {
         roots.incrementAndGet();
         PlanLadder wall = map.ladders[touch.ladder];
         next.kick = wall.wet() ? firstKicks.add(map, wall, player, next.offset) : null;
-        open(next, level.target, level.extra);
+        open(next, level.target, level.extra + later);
         return next.kick != null && !next.kick.behind;
     }
 
-    private void push(PlanSolver solver, final Replay replay, PlanCandidate candidate) {
+    private List<Touch> push(PlanSolver solver, final Replay replay, PlanCandidate candidate, double way) {
         final PlanLadder ladder = map.ladders[replay.touch.ladder];
         final double[] ahead = PlanKicks.ahead(map, ladder, replay.touch.player);
+        ahead[0] *= way;
+        ahead[1] *= way;
         final Touch[] best = {replay.touch};
+        final List<Touch> all = new ArrayList<Touch>();
         solver.push(candidate, new PlanSolver.Pushed() {
             private double got(Touch t) {
                 return PlanKicks.reach(ahead, t.player);
@@ -680,10 +692,14 @@ public final class PlanSearch {
             public boolean gained() {
                 boolean better = replay.touch != null && got(replay.touch) > got(best[0]);
                 best[0] = better ? replay.touch : best[0];
+                if (better) {
+                    all.add(replay.touch);
+                }
                 return better;
             }
         });
         replay.touch = best[0];
+        return all;
     }
 
     private static int[] joined(int[] a, int[] b) {
