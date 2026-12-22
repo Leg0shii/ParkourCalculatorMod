@@ -49,8 +49,8 @@ final class PlanKeysBench {
                     drafts += r.drafts;
                     boolean valid = r.found && p.replays(wave.rows(r.keys, r.yaws));
                     rates[seed] = valid ? PlanCalm.rate(start.yaw, r.yaws) : 999.0;
-                    out.append(String.format(Locale.ROOT, " %.0f(%.0f/%.0f)", rates[seed], valid ? PlanCalmBench.most(start.yaw, r.yaws) : 0.0,
-                            valid ? PlanCalmBench.sum(start.yaw, r.yaws) : 0.0));
+                    out.append(String.format(Locale.ROOT, " %.0f(%.0f/%.0f/%.1f)", rates[seed], valid ? PlanCalmBench.most(start.yaw, r.yaws) : 0.0,
+                            valid ? PlanCalmBench.sum(start.yaw, r.yaws) : 0.0, valid ? TurnSmooth.watch(start.yaw, r.yaws) : 0.0));
                     for (int m = 0; seed > 0 && m < MARKS.length; m++) {
                         double at = 400.0;
                         for (PlanCalm.Result q = r; q != null; q = q.before) {

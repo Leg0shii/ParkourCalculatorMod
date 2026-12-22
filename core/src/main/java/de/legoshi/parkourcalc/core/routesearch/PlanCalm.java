@@ -43,9 +43,9 @@ public final class PlanCalm {
     private static final double[] SET_COST = {0, 0, 0, 0.9, 0.9, 1.2, 1.2, 1.2, 0.9};
     private static final double SWAP = 3.0;
     private static final double SOFT = 1.0;
-    private static final double KNEE = 30.0;
+    private static final double KNEE = 45.0;
     private static final double STEEP = 0.1;
-    private static final double BAR = 44.0;
+    private static final double BAR = 58.0;
     private static final double WILD = 2.0;
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
