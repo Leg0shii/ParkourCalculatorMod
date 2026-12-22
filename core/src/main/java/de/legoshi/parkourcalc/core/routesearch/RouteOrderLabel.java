@@ -18,6 +18,18 @@ final class RouteOrderLabel {
         }
     }
 
+    static final class Turn {
+        final int tick;
+        final double[] block;
+        final int side;
+
+        Turn(int tick, double[] block, int side) {
+            this.tick = tick;
+            this.block = block;
+            this.side = side;
+        }
+    }
+
     final RouteOrderLabel before;
     final int surface;
     final int tick;
@@ -34,6 +46,7 @@ final class RouteOrderLabel {
     boolean sprints = true;
     boolean follows;
     List<Bump> bumps = Collections.emptyList();
+    List<Turn> turns = Collections.emptyList();
     double miss;
     double[] ahead;
     double left;
@@ -50,8 +63,9 @@ final class RouteOrderLabel {
         this.ends = ends;
     }
 
-    RouteOrderLabel bumping(List<Bump> walls) {
-        bumps = walls;
+    RouteOrderLabel like(RouteOrderLabel o) {
+        bumps = o.bumps;
+        turns = o.turns;
         return this;
     }
 
@@ -71,6 +85,10 @@ final class RouteOrderLabel {
     double moves(RouteOrderLabel along, int axis) {
         double[] at = axis == 0 ? along.x : along.z;
         return drag * (at[tick] - at[tick - 1]);
+    }
+
+    double differs(RouteOrderLabel o) {
+        return Math.hypot(x[tick] - o.x[o.tick], z[tick] - o.z[o.tick]) + RouteOrderFlight.AHEAD * Math.hypot(moveX - o.moveX, moveZ - o.moveZ);
     }
 
     double speed() {

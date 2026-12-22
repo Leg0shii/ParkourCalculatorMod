@@ -8,15 +8,17 @@ final class RouteOrderDual {
     static final int STEP = 4;
     private static final int KINDS = 8;
     private static final double OPEN = 1.0e9;
-    private static final double STIFF = 1000.0;
+    double stiff = 1000.0;
     private static final double SMOOTH = 1.0e-3;
     private static final double SMOOTHEST = 0.03;
+    private static final double SOFT = 1000.0;
+    private static final double HARDER = 5.0;
     private static final double SETTLED = 1.0e-4;
     private static final double ARMIJO = 1.0e-4;
-    private static final int ROUNDS = 40;
+    int most = 40;
+    private static final int SWAPS = 12;
     private static final int HALVES = 20;
     private static final double SHORTER = 0.4;
-    private static final double EDGE = 1.0e-12;
 
     int n;
     final double[] push;
@@ -28,11 +30,15 @@ final class RouteOrderDual {
     final double[] thrustX;
     final double[] thrustZ;
     private final double[] haltX;
+    final int[] wayX;
+    final int[] wayZ;
     final boolean[] stillX;
     final boolean[] stillZ;
     private final double[] haltZ;
     final double[] leanX;
     final double[] leanZ;
+    private final double[] setX;
+    private final double[] setZ;
     private final double[] pullX;
     private final double[] pullZ;
     private final double[] bound;
@@ -50,13 +56,34 @@ final class RouteOrderDual {
     private double[] step = new double[16];
     private int[] open = new int[16];
     private boolean[] moves = new boolean[16];
-    private final double[] spare;
-    private double[][] lever = new double[16][];
-    private double[][] bend = new double[16][16];
-    private double[][] root = new double[16][16];
+    private final double[] forceX;
+    private final double[] forceZ;
     private boolean[] solid = new boolean[16];
     private double smooth;
+    boolean fresh = true;
+    double hopeless = Double.POSITIVE_INFINITY;
     long rounds;
+    String broken() {
+        int worst = -1;
+        double most = 0.0;
+        for (int i = 0; i < rows; i++) {
+            double over = at(i) - limit[i];
+            worst = over > most ? i : worst;
+            most = Math.max(most, over);
+        }
+        return worst < 0 ? "none" : String.format(java.util.Locale.ROOT, "row %d side %d %s limit %.3f over %.4f", tick[worst], side[worst], moves[worst] ? "step" : "", limit[worst], most);
+    }
+    private final int[] first;
+    private int[] after = new int[16];
+    private int[] order = new int[16];
+    private double[][] gain = new double[16][5];
+    private final double[] giveX;
+    private final double[] giveZ;
+    private final double[] giveBoth;
+    private final double[] driveX;
+    private final double[] driveZ;
+    private final double[] heldX;
+    private final double[] heldZ;
 
     RouteOrderDual(int most) {
         push = new double[most + 1];
@@ -68,35 +95,49 @@ final class RouteOrderDual {
         thrustX = new double[most + 1];
         thrustZ = new double[most + 1];
         haltX = new double[most + 1];
+        wayX = new int[most + 1];
+        wayZ = new int[most + 1];
         stillX = new boolean[most + 1];
         stillZ = new boolean[most + 1];
         haltZ = new double[most + 1];
         leanX = new double[most + 1];
         leanZ = new double[most + 1];
+        setX = new double[most + 1];
+        setZ = new double[most + 1];
         pullX = new double[most + 1];
         pullZ = new double[most + 1];
         end = new double[most + 1];
         endZ = new double[most + 1];
         speed = new double[most + 1];
-        spare = new double[most + 1];
+        first = new int[most + 2];
+        giveX = new double[most + 1];
+        giveZ = new double[most + 1];
+        giveBoth = new double[most + 1];
+        driveX = new double[most + 1];
+        driveZ = new double[most + 1];
+        heldX = new double[most + 2];
+        heldZ = new double[most + 2];
+        forceX = new double[most + 2];
+        forceZ = new double[most + 2];
         bound = new double[KINDS * (most + 1)];
         rowOf = new int[KINDS * (most + 1)];
     }
 
     void begin(int ticks) {
         n = ticks;
-        rows = 0;
-        Arrays.fill(bound, 0, KINDS * (n + 1), OPEN);
-        Arrays.fill(rowOf, 0, KINDS * (n + 1), -1);
+        open();
         Arrays.fill(leanX, 0.0);
         Arrays.fill(leanZ, 0.0);
+        Arrays.fill(setX, 0.0);
+        Arrays.fill(setZ, 0.0);
         Arrays.fill(haltX, Double.NaN);
         Arrays.fill(stillX, false);
         Arrays.fill(stillZ, false);
         Arrays.fill(haltZ, Double.NaN);
     }
 
-    void halt(boolean alongX, int at, double wall) {
+    void halt(boolean alongX, int at, double wall, int way) {
+        (alongX ? wayX : wayZ)[at] = way;
         (alongX ? haltX : haltZ)[at] = wall;
     }
 
@@ -130,29 +171,27 @@ final class RouteOrderDual {
         moves[rows] = steps;
         limit[rows] = most;
         price[rows] = 0.0;
-        lever[rows] = lever[rows] == null || lever[rows].length < push.length ? new double[push.length] : lever[rows];
-        lift(rows);
         rows++;
     }
 
-    private void lift(int i) {
-        boolean alongX = side[i] < 2;
-        double[] halt = alongX ? haltX : haltZ;
-        boolean[] still = alongX ? stillX : stillZ;
-        levers(tick[i], lever[i], null, halt, still);
-        if (moves[i] && Double.isNaN(halt[tick[i] - 1])) {
-            levers(tick[i] - 1, spare, null, halt, still);
-            for (int j = 0; j < tick[i] - 1; j++) {
-                lever[i][j] -= spare[j];
-            }
+    void open() {
+        rows = 0;
+        fresh = true;
+        Arrays.fill(bound, 0, KINDS * (n + 1), OPEN);
+        Arrays.fill(rowOf, 0, KINDS * (n + 1), -1);
+    }
+
+    void clear(int at, int which) {
+        int key = KINDS * at + which;
+        bound[key] = OPEN;
+        if (rowOf[key] >= 0) {
+            limit[rowOf[key]] = OPEN;
+            price[rowOf[key]] = 0.0;
         }
     }
 
-    void still(boolean alongX, int at) {
-        (alongX ? stillX : stillZ)[at] = true;
-        for (int i = 0; i < rows; i++) {
-            lift(i);
-        }
+    void still(boolean alongX, int at, boolean yes) {
+        (alongX ? stillX : stillZ)[at] = yes;
     }
 
     private void grow() {
@@ -166,9 +205,9 @@ final class RouteOrderDual {
         slope = new double[wide];
         step = new double[wide];
         open = new int[wide];
-        lever = Arrays.copyOf(lever, wide);
-        bend = new double[wide][wide];
-        root = new double[wide][wide];
+        after = new int[wide];
+        order = new int[wide];
+        gain = new double[wide][5];
         solid = new boolean[wide];
     }
 
@@ -195,9 +234,32 @@ final class RouteOrderDual {
     }
 
     void pin(int at) {
+        setX[at] = push[at] * thrustX[at];
+        setZ[at] = push[at] * thrustZ[at];
+        fix(at, setX[at], freeX, haltX, stillX);
+        fix(at, setZ[at], freeZ, haltZ, stillZ);
         push[at] = 0.0;
-        for (int i = 0; i < rows; i++) {
-            lever[i][at] = 0.0;
+    }
+
+    void pinned() {
+        for (int t = 0; t < n; t++) {
+            if (setX[t] != 0.0 || setZ[t] != 0.0) {
+                fix(t, setX[t], freeX, haltX, stillX);
+                fix(t, setZ[t], freeZ, haltZ, stillZ);
+            }
+        }
+    }
+
+    private void fix(int at, double moved, double[] places, double[] halt, boolean[] still) {
+        double speed = moved;
+        double sum = moved;
+        for (int t = at + 1; t <= n; t++) {
+            places[t] += sum;
+            if (t == n || !Double.isNaN(halt[t])) {
+                return;
+            }
+            speed = still[t] ? 0.0 : drag[t - 1] * speed;
+            sum += speed;
         }
     }
 
@@ -210,8 +272,18 @@ final class RouteOrderDual {
         for (int j = 0; j < n; j++) {
             endZ[j] += ahead * drag[n - 1] * speed[j];
         }
-        smooth = SMOOTHEST;
-        climb(wishX, wishZ);
+        if (fresh) {
+            double hard = stiff;
+            stiff = Math.min(stiff, SOFT);
+            smooth = SMOOTHEST;
+            climb(wishX, wishZ);
+            smooth = SMOOTH;
+            for (stiff = SOFT; stiff < hard; stiff *= HARDER) {
+                climb(wishX, wishZ);
+            }
+            stiff = hard;
+        }
+        fresh = false;
         smooth = SMOOTH;
         climb(wishX, wishZ);
         follow();
@@ -224,20 +296,22 @@ final class RouteOrderDual {
     }
 
     private void climb(double wishX, double wishZ) {
+        Arrays.fill(next, 0, rows, 0.0);
+        double base = value(next, wishX, wishZ);
         double now = value(price, wishX, wishZ);
-        for (int round = 0; round < ROUNDS; round++) {
+        for (int round = 0; round < most; round++) {
             rounds++;
             follow();
             int free = 0;
             double worst = 0.0;
             for (int i = 0; i < rows; i++) {
-                slope[i] = limit[i] - at(i) + price[i] / (2.0 * STIFF);
+                slope[i] = limit[i] - at(i) + price[i] / (2.0 * stiff);
                 if (price[i] > 0.0 || slope[i] < 0.0) {
                     open[free++] = i;
                     worst = Math.max(worst, Math.abs(slope[i]));
                 }
             }
-            if (worst < SETTLED) {
+            if (worst < SETTLED || base - now > stiff * hopeless) {
                 return;
             }
             newton(free);
@@ -266,25 +340,40 @@ final class RouteOrderDual {
         }
     }
 
-    private double value(double[] prices, double wishX, double wishZ) {
-        for (int j = 0; j < n; j++) {
-            pullX[j] = wishX * end[j] + push[j] * leanX[j];
-            pullZ[j] = wishZ * endZ[j] + push[j] * leanZ[j];
+    private void pulls(double[] force, double[] out, double[] halt, boolean[] still) {
+        double place = 0.0;
+        double speed = 0.0;
+        for (int j = n - 1; j >= 0; j--) {
+            boolean halted = j + 1 < n && !Double.isNaN(halt[j + 1]);
+            place = force[j + 1] + (halted ? 0.0 : place);
+            speed = place + (j + 1 >= n || halted || still[j + 1] ? 0.0 : drag[j] * speed);
+            out[j] = speed;
         }
+    }
+
+    private double value(double[] prices, double wishX, double wishZ) {
         double sum = 0.0;
+        Arrays.fill(forceX, 0, n + 2, 0.0);
+        Arrays.fill(forceZ, 0, n + 2, 0.0);
         for (int i = 0; i < rows; i++) {
             double p = prices[i];
             if (p == 0.0) {
                 continue;
             }
             double signed = (side[i] & 1) == 0 ? -p : p;
-            double[] pull = side[i] < 2 ? pullX : pullZ;
-            double[] by = lever[i];
-            for (int j = 0; j < tick[i]; j++) {
-                pull[j] -= signed * by[j];
+            boolean alongX = side[i] < 2;
+            double[] force = alongX ? forceX : forceZ;
+            force[tick[i]] -= signed;
+            if (moves[i] && Double.isNaN((alongX ? haltX : haltZ)[tick[i] - 1])) {
+                force[tick[i] - 1] += signed;
             }
-            double start = from(i, side[i] < 2 ? freeX : freeZ);
-            sum += p * limit[i] - signed * start + p * p / (4.0 * STIFF);
+            sum += p * limit[i] - signed * from(i, alongX ? freeX : freeZ) + p * p / (4.0 * stiff);
+        }
+        pulls(forceX, pullX, haltX, stillX);
+        pulls(forceZ, pullZ, haltZ, stillZ);
+        for (int j = 0; j < n; j++) {
+            pullX[j] = push[j] * pullX[j] + wishX * end[j] + push[j] * leanX[j];
+            pullZ[j] = push[j] * pullZ[j] + wishZ * endZ[j] + push[j] * leanZ[j];
         }
         for (int j = 0; j < n; j++) {
             double length = Math.sqrt(pullX[j] * pullX[j] + pullZ[j] * pullZ[j] + smooth * smooth * push[j] * push[j]);
@@ -331,113 +420,239 @@ final class RouteOrderDual {
         }
     }
 
+    private boolean halts(int i) {
+        return !Double.isNaN((side[i] < 2 ? haltX : haltZ)[tick[i] - 1]);
+    }
+
     private void newton(int free) {
-        for (int a = 0; a < free; a++) {
-            Arrays.fill(bend[a], 0, a + 1, 0.0);
-            bend[a][a] = 1.0 / (2.0 * STIFF);
-        }
+        Arrays.fill(first, 0, n + 1, -1);
         for (int a = 0; a < free; a++) {
             int i = open[a];
-            boolean alongX = side[i] < 2;
-            double sign = (side[i] & 1) == 0 ? -1.0 : 1.0;
-            double[] by = lever[i];
-            for (int b = 0; b <= a; b++) {
-                int k = open[b];
-                boolean same = side[k] < 2 == alongX;
-                double both = (side[k] & 1) == 0 ? -sign : sign;
-                double[] other = lever[k];
-                double sum = 0.0;
-                for (int j = Math.min(tick[i], tick[k]) - 1; j >= 0; j--) {
-                    double length = Math.sqrt(pullX[j] * pullX[j] + pullZ[j] * pullZ[j] + smooth * smooth * push[j] * push[j]);
-                    if (length == 0.0) {
-                        continue;
-                    }
-                    double turn = same ? 1.0 - (alongX ? thrustX[j] * thrustX[j] : thrustZ[j] * thrustZ[j]) : -thrustX[j] * thrustZ[j];
-                    sum += by[j] * other[j] * turn / length;
-                }
-                bend[a][b] += both * sum;
-            }
-        }
-        int held = 0;
-        for (int a = 0; a < free; a++) {
             solid[a] = false;
+            after[a] = first[tick[i]];
+            first[tick[i]] = a;
         }
-        while (true) {
-            if (!face(free)) {
-                break;
-            }
-            int before = held;
-            for (int a = 0; a < free; a++) {
-                if (!solid[a] && price[open[a]] + step[a] < 0.0) {
-                    solid[a] = true;
-                    held++;
-                }
-            }
-            if (held == before) {
-                double fall = 0.0;
-                for (int a = 0; a < free; a++) {
-                    fall += slope[open[a]] * step[a];
-                }
-                if (fall < 0.0) {
-                    return;
-                }
-                break;
-            }
+        for (int j = 0; j < n; j++) {
+            double length = Math.sqrt(pullX[j] * pullX[j] + pullZ[j] * pullZ[j] + smooth * smooth * push[j] * push[j]);
+            double much = length == 0.0 ? 0.0 : push[j] * push[j] / length;
+            giveX[j] = much * (1.0 - thrustX[j] * thrustX[j]);
+            giveZ[j] = much * (1.0 - thrustZ[j] * thrustZ[j]);
+            giveBoth[j] = -much * thrustX[j] * thrustZ[j];
         }
+        Arrays.fill(driveX, 0, n, 0.0);
+        Arrays.fill(driveZ, 0, n, 0.0);
+        for (int swap = 0; swap < SWAPS; swap++) {
+            sweep(free);
+            if (settled(free)) {
+                return;
+            }
+            drive(free);
+        }
+        Arrays.fill(solid, 0, free, false);
+        Arrays.fill(driveX, 0, n, 0.0);
+        Arrays.fill(driveZ, 0, n, 0.0);
+        sweep(free);
+    }
+
+    private boolean settled(int free) {
+        boolean held = false;
         for (int a = 0; a < free; a++) {
-            step[a] = -slope[open[a]] / bend[a][a];
+            held |= solid[a] || price[open[a]] + step[a] < 0.0;
+        }
+        if (!held) {
+            return true;
+        }
+        Arrays.fill(heldX, 0, n + 2, 0.0);
+        Arrays.fill(heldZ, 0, n + 2, 0.0);
+        for (int a = 0; a < free; a++) {
+            force(open[a], -step[a], side[open[a]] < 2 ? heldX : heldZ);
+        }
+        respond();
+        double x = 0.0;
+        double z = 0.0;
+        double u = 0.0;
+        double w = 0.0;
+        boolean same = true;
+        for (int j = 0; j < n; j++) {
+            boolean fromX = !Double.isNaN(haltX[j]);
+            boolean fromZ = !Double.isNaN(haltZ[j]);
+            u = (j == 0 || fromX || stillX[j] ? 0.0 : drag[j - 1] * u) + driveX[j];
+            w = (j == 0 || fromZ || stillZ[j] ? 0.0 : drag[j - 1] * w) + driveZ[j];
+            x = (fromX ? 0.0 : x) + u;
+            z = (fromZ ? 0.0 : z) + w;
+            for (int a = first[j + 1]; a >= 0; a = after[a]) {
+                int i = open[a];
+                boolean before = solid[a];
+                if (before) {
+                    double at = side[i] < 2 ? moves[i] ? u : x : moves[i] ? w : z;
+                    solid[a] = slope[i] + ((side[i] & 1) == 0 ? -at : at) + step[a] / (2.0 * stiff) >= 0.0;
+                } else {
+                    solid[a] = price[i] + step[a] < 0.0;
+                }
+                same &= before == solid[a];
+            }
+        }
+        return same;
+    }
+
+    private void drive(int free) {
+        Arrays.fill(heldX, 0, n + 2, 0.0);
+        Arrays.fill(heldZ, 0, n + 2, 0.0);
+        for (int a = 0; a < free; a++) {
+            if (solid[a]) {
+                int i = open[a];
+                force(i, price[i], side[i] < 2 ? heldX : heldZ);
+            }
+        }
+        respond();
+    }
+
+    private void respond() {
+        pulls(heldX, driveX, haltX, stillX);
+        pulls(heldZ, driveZ, haltZ, stillZ);
+        for (int j = 0; j < n; j++) {
+            double x = giveX[j] * driveX[j] + giveBoth[j] * driveZ[j];
+            driveZ[j] = giveBoth[j] * driveX[j] + giveZ[j] * driveZ[j];
+            driveX[j] = x;
         }
     }
 
-    private boolean face(int free) {
-        for (int a = 0; a < free; a++) {
-            if (solid[a]) {
-                step[a] = -price[open[a]];
-                continue;
+    private void sweep(int free) {
+        double loose = 1.0 / (2.0 * stiff);
+        double x = 0.0;
+        double z = 0.0;
+        double u = 0.0;
+        double w = 0.0;
+        double xx = 0.0;
+        double xu = 0.0;
+        double uu = 0.0;
+        double zz = 0.0;
+        double zw = 0.0;
+        double ww = 0.0;
+        double xz = 0.0;
+        double xw = 0.0;
+        double uz = 0.0;
+        double uw = 0.0;
+        for (int j = 0; j < n; j++) {
+            boolean fromX = !Double.isNaN(haltX[j]);
+            boolean fromZ = !Double.isNaN(haltZ[j]);
+            double onX = j == 0 || fromX || stillX[j] ? 0.0 : drag[j - 1];
+            double onZ = j == 0 || fromZ || stillZ[j] ? 0.0 : drag[j - 1];
+            if (fromX) {
+                x = 0.0;
+                xx = 0.0;
+                xu = 0.0;
+                xz = 0.0;
+                xw = 0.0;
             }
-            step[a] = -slope[open[a]];
-            for (int b = 0; b < free; b++) {
-                step[a] += solid[b] ? bend[Math.max(a, b)][Math.min(a, b)] * price[open[b]] : 0.0;
+            if (fromZ) {
+                z = 0.0;
+                zz = 0.0;
+                zw = 0.0;
+                xz = 0.0;
+                uz = 0.0;
             }
-        }
-        for (int a = 0; a < free; a++) {
-            if (solid[a]) {
-                continue;
-            }
-            for (int b = 0; b <= a; b++) {
-                if (solid[b]) {
+            u = onX * u + driveX[j];
+            w = onZ * w + driveZ[j];
+            x += u;
+            z += w;
+            uu = onX * onX * uu + giveX[j];
+            ww = onZ * onZ * ww + giveZ[j];
+            uw = onX * onZ * uw + giveBoth[j];
+            xu *= onX;
+            zw *= onZ;
+            xw *= onZ;
+            uz *= onX;
+            xx += 2.0 * xu + uu;
+            zz += 2.0 * zw + ww;
+            xz += xw + uz + uw;
+            xu += uu;
+            zw += ww;
+            xw += uw;
+            uz += uw;
+            for (int a = first[j + 1]; a >= 0; a = after[a]) {
+                if (solid[a]) {
                     continue;
                 }
-                double sum = bend[a][b];
-                for (int c = 0; c < b; c++) {
-                    sum -= solid[c] ? 0.0 : root[a][c] * root[b][c];
-                }
-                if (a == b) {
-                    if (sum <= EDGE) {
-                        return false;
-                    }
-                    root[a][a] = Math.sqrt(sum);
-                } else {
-                    root[a][b] = sum / root[b][b];
-                }
+                int i = open[a];
+                boolean alongX = side[i] < 2;
+                double sign = (side[i] & 1) == 0 ? -1.0 : 1.0;
+                double gx = alongX ? moves[i] ? xu : xx : moves[i] ? xw : xz;
+                double gu = alongX ? moves[i] ? uu : xu : moves[i] ? uw : uz;
+                double gz = alongX ? moves[i] ? uz : xz : moves[i] ? zw : zz;
+                double gw = alongX ? moves[i] ? uw : xw : moves[i] ? ww : zw;
+                double whole = (alongX ? moves[i] ? gu : gx : moves[i] ? gw : gz) + loose;
+                double told = alongX ? moves[i] ? u : x : moves[i] ? w : z;
+                double off = (-sign * slope[i] - told) / whole;
+                told(a, off, gx / whole, gu / whole, gz / whole, gw / whole);
+                x += gx * off;
+                u += gu * off;
+                z += gz * off;
+                w += gw * off;
+                xx -= gx * gx / whole;
+                xu -= gx * gu / whole;
+                uu -= gu * gu / whole;
+                zz -= gz * gz / whole;
+                zw -= gz * gw / whole;
+                ww -= gw * gw / whole;
+                xz -= gx * gz / whole;
+                xw -= gx * gw / whole;
+                uz -= gu * gz / whole;
+                uw -= gu * gw / whole;
             }
         }
-        for (int a = 0; a < free; a++) {
-            if (!solid[a]) {
-                for (int c = 0; c < a; c++) {
-                    step[a] -= solid[c] ? 0.0 : root[a][c] * step[c];
-                }
-                step[a] /= root[a][a];
+        back(free);
+    }
+
+    private void told(int a, double off, double x, double u, double z, double w) {
+        double[] row = gain[a];
+        row[0] = off;
+        row[1] = x;
+        row[2] = u;
+        row[3] = z;
+        row[4] = w;
+    }
+
+    private void back(int free) {
+        double x = 0.0;
+        double u = 0.0;
+        double z = 0.0;
+        double w = 0.0;
+        for (int j = n - 1; j >= 0; j--) {
+            int count = 0;
+            for (int a = first[j + 1]; a >= 0; a = after[a]) {
+                order[count++] = a;
             }
-        }
-        for (int a = free - 1; a >= 0; a--) {
-            if (!solid[a]) {
-                for (int c = a + 1; c < free; c++) {
-                    step[a] -= solid[c] ? 0.0 : root[c][a] * step[c];
+            for (int k = count - 1; k >= 0; k--) {
+                int a = order[k];
+                int i = open[a];
+                if (solid[a]) {
+                    step[a] = -price[i];
+                    continue;
                 }
-                step[a] /= root[a][a];
+                double[] row = gain[a];
+                double much = row[0] - row[1] * x - row[2] * u - row[3] * z - row[4] * w;
+                step[a] = (side[i] & 1) == 0 ? -much : much;
+                boolean alongX = side[i] < 2;
+                x += alongX && !moves[i] ? much : 0.0;
+                u += alongX && moves[i] ? much : 0.0;
+                z += !alongX && !moves[i] ? much : 0.0;
+                w += !alongX && moves[i] ? much : 0.0;
             }
+            boolean fromX = !Double.isNaN(haltX[j]);
+            boolean fromZ = !Double.isNaN(haltZ[j]);
+            u = j == 0 || fromX || stillX[j] ? 0.0 : drag[j - 1] * (x + u);
+            w = j == 0 || fromZ || stillZ[j] ? 0.0 : drag[j - 1] * (z + w);
+            x = fromX ? 0.0 : x;
+            z = fromZ ? 0.0 : z;
         }
-        return true;
+    }
+
+    private void force(int i, double much, double[] force) {
+        double signed = (side[i] & 1) == 0 ? -much : much;
+        force[tick[i]] -= signed;
+        if (moves[i] && !halts(i)) {
+            force[tick[i] - 1] += signed;
+        }
     }
 }
