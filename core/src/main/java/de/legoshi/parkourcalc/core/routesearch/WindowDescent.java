@@ -38,6 +38,10 @@ final class WindowDescent {
     private static final int LEAN_OUTER = 2;
     private static final double RELAX_AGAIN = 0.01;
     private static final double RELAX_LOST = 0.2;
+    private static final int MORE = 3;
+    private static final double RELAX_NEAR = 1.0e-3;
+    private static final double RELAX_CLOSE = 0.1;
+    private static final double RELAX_GAIN = 0.8;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
@@ -574,6 +578,23 @@ final class WindowDescent {
     PlanRelax quick;
 
     double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
+        double[] best = relaxTwice(plan, headings, trail);
+        double miss = relaxedMiss;
+        for (int more = 0; more < MORE && best != null && miss > RELAX_NEAR && miss < RELAX_CLOSE; more++) {
+            quick.hurry(true);
+            double[] next = relaxOnce(plan, best, null);
+            quick.hurry(false);
+            if (next == null || relaxedMiss > RELAX_GAIN * miss) {
+                break;
+            }
+            miss = relaxedMiss;
+            best = next;
+        }
+        relaxedMiss = miss;
+        return best;
+    }
+
+    private double[] relaxTwice(WindowPlan plan, double[] headings, double[][] trail) {
         double[] first = relaxOnce(plan, headings, trail);
         double miss = relaxedMiss;
         if (first == null || miss <= RELAX_AGAIN || trail == null && miss > RELAX_LOST) {
@@ -606,7 +627,7 @@ final class WindowDescent {
             if (quick.sameChain() && outer > 0) {
                 break;
             }
-            Arrays.fill(quick.weight, 0.0);
+            quick.afresh();
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
             rows.until = Integer.MAX_VALUE;
             relaxedMiss = Math.sqrt(cost);
@@ -629,7 +650,7 @@ final class WindowDescent {
                 return null;
             }
             quick.take(rollout);
-            Arrays.fill(quick.weight, 0.0);
+            quick.afresh();
             quick.lean(plan, rows, rollout, x, z);
             now = quick.headings(headings);
         }
@@ -649,7 +670,7 @@ final class WindowDescent {
         int dead = last + 1;
         while (dead - open > 1) {
             int t = dead > last ? last : (open + dead) >>> 1;
-            Arrays.fill(quick.weight, 0.0);
+            quick.afresh();
             rollout.places(quick);
             boolean refused = quick.settle(plan, rows, rollout, t, most * most) > most * most;
             if (!refused && t == last) {
