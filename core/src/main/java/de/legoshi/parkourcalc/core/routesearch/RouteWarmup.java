@@ -20,8 +20,6 @@ public final class RouteWarmup {
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
-
-
     private static final BlockKind LIP = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.5, 0, 0, 1, 1, 1});
     private static final BlockKind[] CLUTTER = {
             STONE, LADDER, SLAB, WATER,
@@ -36,6 +34,7 @@ public final class RouteWarmup {
             BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0.4375, 0, 0, 0.5625, 1, 1, 0, 0, 0.4375, 1, 1, 0.5625})};
 
     private enum Course { HOPS, FALL, GAP, LADDER, WATER, LINE }
+
     private static final Course[] FIRST = {Course.HOPS, Course.FALL, Course.GAP, Course.LADDER, Course.WATER};
     private static final Course[] AGAIN = {Course.LINE, Course.FALL, Course.GAP, Course.LADDER, Course.WATER};
 
