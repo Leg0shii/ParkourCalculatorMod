@@ -398,7 +398,7 @@ final class ProofSearch {
                     int left = horizon - node.tick;
                     ProofNode cut = null;
                     if (map == null || map.alive(node.set, from, to, node.vy, node.ground, left)) {
-                        double[] lines = left > EARLY && node.set instanceof ProofBox ? null : reach.ways(left, from, to, node.vy, node.ground);
+                        double[] lines = left > EARLY && (trail != null || node.set instanceof ProofBox) ? null : reach.ways(left, from, to, node.vy, node.ground);
                         cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
                     }
                     if (cut != null && dead(cut, from, to, left)) {
