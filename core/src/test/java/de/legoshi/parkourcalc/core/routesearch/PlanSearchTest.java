@@ -307,6 +307,24 @@ public class PlanSearchTest {
         assertLands(r, -2, 3, 1.0);
     }
 
+    @Test
+    public void runsIntoTheEdgeOfALowCeilingToDropBelowIt() {
+        for (int z = -1; z <= 5; z++) {
+            world.set(0, z <= 0 ? 0 : -1, z, STONE);
+            world.set(0, z <= 1 ? 3 : 2, z, STONE);
+            for (int y = -1; y <= 3; y++) {
+                world.set(-1, y, z, STONE);
+                world.set(1, y, z, STONE);
+            }
+        }
+        new Movement189(world).setPosition(from, 0.4, 1.0, 0.606);
+        from.motionZ = 0.226;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 2, 0.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(7, r.ticks);
+        assertLands(r, 0, 2, 0.0);
+    }
+
     private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
