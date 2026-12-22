@@ -109,7 +109,9 @@ final class PlanWholeList {
         Boolean known = from.shared.goesOn.get(key);
         if (known == null) {
             known = from == start || anyGoesOn(from, ticks, touches);
-            from.shared.goesOn.put(key, known);
+            if (known || !stopped.getAsBoolean()) {
+                from.shared.goesOn.put(key, known);
+            }
         }
         return known;
     }
