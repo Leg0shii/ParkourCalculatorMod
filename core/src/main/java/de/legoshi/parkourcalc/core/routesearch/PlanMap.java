@@ -31,6 +31,7 @@ final class PlanMap implements Cloneable {
     private static final double ROUNDING = 1.0e-12;
     private static final double START_REACH = 0.75;
     private static final double START_SPILL = 1.0;
+    private static final double POINT_SPILL = Double.parseDouble(System.getProperty("pkc.plan.pointSpill", "1.4143"));
     private static final double START_AREA = 0.05;
     private static final double CARRIED = 1.0;
     private static final double KICKED_SPEED = 0.26;
@@ -642,7 +643,7 @@ final class PlanMap implements Cloneable {
         PlanCells out = new PlanCells(z, z, x >> 6, x >> 6);
         out.bits[0] = 1L << x;
         out.speed = Math.hypot(origin.motionX, origin.motionZ);
-        out.spill = START_SPILL;
+        out.spill = POINT_SPILL;
         out.height = origin.posY;
         out.drift = slows ? null : PlanDrift.at(origin.posX, origin.posZ, origin.motionX, origin.motionZ);
         return out;
