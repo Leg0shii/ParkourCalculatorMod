@@ -50,6 +50,9 @@ final class ChainBench {
             res.found = true;
             res.best = at;
             steps.append(String.format(Locale.ROOT, " [%d at %.1f s]", keys.length, at));
+            if (System.getProperty("pkc.chain.out") != null) {
+                SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out").replace("{label}", p.label) + "." + keys.length), keys, yaws);
+            }
         };
         RouteChain.Result hit = new RouteChain(w0, p.timeline, start, p.goal, c).run();
         res.total = (System.nanoTime() - t0) / 1e9;

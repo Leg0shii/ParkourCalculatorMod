@@ -622,6 +622,7 @@ public class RouteBenchSuite {
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
         if (name.equals("loose")) return (p, budget) -> loose(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
+        if (name.equals("seams")) return (p, budget) -> SeamsBench.run(p, budget);
         if (name.equals("chain")) return (p, budget) -> ChainBench.run(p, budget);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);

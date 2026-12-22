@@ -1,0 +1,606 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.LandRepair;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+
+public final class RouteChainSeams {
+
+    public static final class Config {
+        public int threads = 1;
+        public long maxWork = Long.MAX_VALUE;
+        public long firstWork = 50_000L;
+        public long firstNanos = 60_000_000L;
+        public int shortest = 6;
+        public int longest = 60;
+        public int apart = 5;
+        public int quickTicks = 14;
+        public double floor = 0.05;
+        public double sized = 1.0;
+        public double trust = 0.5;
+        public double alike = 3.0;
+        public double shared = 0.5;
+        public double[] descents = {};
+        public int leastSlack = 5;
+        public BooleanSupplier cancelled = () -> false;
+        public BiConsumer<int[], float[]> onRoute;
+    }
+
+    public static final class Result {
+        public int[] keys;
+        public float[] yaws;
+        public long work;
+        public String note = "";
+    }
+
+    private static final int FIRST_JOINT = 2;
+    private static final double RUN = 0.36;
+    private static final double RISE = 0.2;
+    private static final double GRAVITY = 0.08;
+    private static final double DRAG = 0.98;
+    private static final double WIDE = 1.0e6;
+    private static final long REPAIR_REPLAYS = 400L;
+    private static final long REPAIR_NANOS = 500_000_000L;
+    private static final double PRIOR = 0.3;
+    private static final double MILLION = 1.0e6;
+
+    private final FastWorld world;
+    private final FastWorld[] worlds;
+    private final FastPlayer origin;
+    private final RouteGoal goal;
+    private final WaveSearch.Goal reach;
+    private final Config config;
+    private final AtomicLong work = new AtomicLong();
+    private final StringBuilder note = new StringBuilder();
+    private final long began = System.nanoTime();
+    private List<Hunt> hunts = new ArrayList<Hunt>();
+    private Route best;
+    private int busy;
+    private Throwable failure;
+
+    public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
+        this.world = world;
+        this.worlds = worlds;
+        this.origin = origin.copy();
+        this.goal = goal;
+        this.reach = WaveRoute.reach(goal);
+        this.config = config;
+    }
+
+    private static final class Route {
+        final int[] keys;
+        final float[] yaws;
+        final FastPlayer[] states;
+
+        Route(int[] keys, float[] yaws, FastPlayer[] states) {
+            this.keys = keys;
+            this.yaws = yaws;
+            this.states = states;
+        }
+
+        int ticks() {
+            return keys.length;
+        }
+    }
+
+    public Result improve(int[] keys, float[] yaws) {
+        boolean lands = add(keys, yaws);
+        PlanLoose.together(config.threads, () -> {
+            while (slice()) {
+                Thread.yield();
+            }
+        });
+        if (failure != null) {
+            throw new IllegalStateException("seam search failed", failure);
+        }
+        Result result = new Result();
+        synchronized (this) {
+            result.keys = best == null ? keys : best.keys.clone();
+            result.yaws = best == null ? yaws : best.yaws.clone();
+            result.work = work.get();
+            for (Hunt h : hunts) {
+                note("left " + h);
+            }
+            result.note = lands || best != null ? note.toString() : "does not land";
+        }
+        return result;
+    }
+
+    public synchronized boolean add(int[] keys, float[] yaws) {
+        Route route = play(keys, yaws);
+        if (route == null || best != null && route.ticks() >= best.ticks()) {
+            return false;
+        }
+        best = route;
+        hunts = plan(new ArrayList<Hunt>());
+        notifyAll();
+        return true;
+    }
+
+    public synchronized int ticks() {
+        return best == null ? Integer.MAX_VALUE : best.ticks();
+    }
+
+    public boolean slice() {
+        Hunt h = take();
+        if (h == null) {
+            return false;
+        }
+        PlanSearch.Result hit = null;
+        Throwable problem = null;
+        try {
+            hit = h.slice();
+        } catch (RuntimeException | Error e) {
+            problem = e;
+        }
+        finished(h, hit, problem);
+        return true;
+    }
+
+    private synchronized Hunt take() {
+        while (failure == null && !config.cancelled.getAsBoolean() && work.get() < config.maxWork) {
+            Hunt next = null;
+            for (Hunt h : hunts) {
+                if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
+                    next = h;
+                }
+            }
+            if (next != null) {
+                next.busy = true;
+                busy++;
+                return next;
+            }
+            if (busy == 0) {
+                return null;
+            }
+            try {
+                wait(20L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private void finished(Hunt h, PlanSearch.Result hit, Throwable problem) {
+        Route from;
+        int at;
+        synchronized (this) {
+            from = best;
+            at = h.from;
+        }
+        Route shorter = problem == null && hit != null && hit.found && !h.lost ? joined(h, hit, from, at) : null;
+        synchronized (this) {
+            busy--;
+            h.busy = false;
+            if (problem != null) {
+                failure = problem;
+            } else if (shorter != null && best != from && !h.lost && shorter.ticks() >= best.ticks()) {
+                shorter = joined(h, hit, best, h.from);
+            }
+            if (shorter != null && shorter.ticks() < best.ticks()) {
+                int saved = best.ticks() - shorter.ticks();
+                note(String.format(Locale.ROOT, "-> %d by %s at %d", shorter.ticks(), h, hit.keys.length));
+                adopt(h, shorter, saved);
+            } else if (hit != null && hit.found) {
+                note(String.format(Locale.ROOT, "no join of %s at %d", h, hit.keys.length));
+                if (h.moved) {
+                    h.lost = true;
+                    hunts = plan(hunts);
+                }
+            }
+            notifyAll();
+        }
+    }
+
+    private void adopt(Hunt by, Route shorter, int saved) {
+        int end = by.to;
+        int start = by.from;
+        best = shorter;
+        for (Hunt h : hunts) {
+            if (h.from <= start && h.to >= end) {
+                h.to -= saved;
+                h.shorterThan(h.to - h.from);
+                h.moved = true;
+            } else if (h.from >= end) {
+                h.from -= saved;
+                h.to -= saved;
+                h.moved = true;
+            } else if (h.to <= start) {
+                h.moved = true;
+            } else {
+                h.lost = true;
+            }
+        }
+        hunts = plan(hunts);
+        if (config.onRoute != null) {
+            config.onRoute.accept(best.keys.clone(), best.yaws.clone());
+        }
+    }
+
+    private List<Hunt> plan(List<Hunt> known) {
+        List<Hunt> next = new ArrayList<Hunt>();
+        Set<List<Integer>> have = new HashSet<List<Integer>>();
+        for (Hunt h : known) {
+            if (!h.lost && h.to > h.from && h.to <= best.ticks() && (h.done || h.opened) && have.add(Arrays.asList(h.from, h.to))) {
+                next.add(h);
+            }
+        }
+        List<Integer> joints = joints();
+        for (int i = 0; i < joints.size(); i++) {
+            for (int j = i + 1; j < joints.size(); j++) {
+                int from = joints.get(i);
+                int to = joints.get(j);
+                boolean whole = to == best.ticks();
+                if (to - from >= config.shortest && to - from <= config.longest && (whole || best.states[to].onGround) && have.add(Arrays.asList(from, to))) {
+                    next.add(new Hunt(from, to));
+                }
+            }
+        }
+        return next;
+    }
+
+    private List<Integer> joints() {
+        List<Integer> joints = new ArrayList<Integer>();
+        joints.add(0);
+        int last = 0;
+        for (int t = FIRST_JOINT + 1; t < best.ticks(); t++) {
+            FastPlayer a = best.states[t - 1];
+            FastPlayer b = best.states[t];
+            boolean lands = b.onGround && !a.onGround && !b.inWater && (b.medium & ~Movement189.MEDIUM_LADDER) == 0;
+            boolean grabs = !b.onGround && WindowScene.holds(b) && !WindowScene.holds(a);
+            if ((lands || grabs) && t - last >= config.apart) {
+                joints.add(t);
+                last = t;
+            }
+        }
+        joints.add(best.ticks());
+        return joints;
+    }
+
+    private Route joined(Hunt h, PlanSearch.Result hit, Route route, int from) {
+        int ticks = hit.keys.length;
+        if (h.tail != null && !h.moved) {
+            Route whole = play(joined(route.keys, from, hit.keys, h.tail.landedKeys), joined(route.yaws, from, hit.yaws, h.tail.landedYaws));
+            if (whole != null) {
+                return whole;
+            }
+        }
+        int to = h.to;
+        if (to > route.ticks() || ticks >= to - from) {
+            return null;
+        }
+        int[] rest = Arrays.copyOfRange(route.keys, to, route.ticks());
+        float[] turns = Arrays.copyOfRange(route.yaws, to, route.ticks());
+        int[] keys = joined(route.keys, from, hit.keys, rest);
+        float[] yaws = joined(route.yaws, from, hit.yaws, turns);
+        Route plain = play(keys, yaws);
+        if (plain != null) {
+            return plain;
+        }
+        return repaired(route, from, keys, yaws);
+    }
+
+    private Route repaired(Route route, int from, int[] keys, float[] yaws) {
+        LandRepair.Config c = new LandRepair.Config();
+        double[] rect = goalRect();
+        c.x0 = rect[0];
+        c.x1 = rect[1];
+        c.z0 = rect[2];
+        c.z1 = rect[3];
+        c.height = goal.region().min.y;
+        c.maxReplays = REPAIR_REPLAYS;
+        c.budgetNanos = REPAIR_NANOS;
+        c.cancelled = config.cancelled;
+        FastWorld[] later = later(from);
+        LandRepair.Result r = LandRepair.repair(later == null ? world : later[0], later, route.states[from], Arrays.copyOfRange(keys, from, keys.length),
+                Arrays.copyOfRange(yaws, from, yaws.length), reach, c);
+        work.addAndGet(r.ticksRun);
+        return r.landed ? play(joined(keys, from, r.keys, new int[0]), joined(yaws, from, r.yaws, new float[0])) : null;
+    }
+
+    private static int[] joined(int[] head, int from, int[] middle, int[] tail) {
+        int[] out = Arrays.copyOf(head, from + middle.length + tail.length);
+        System.arraycopy(middle, 0, out, from, middle.length);
+        System.arraycopy(tail, 0, out, from + middle.length, tail.length);
+        return out;
+    }
+
+    private static float[] joined(float[] head, int from, float[] middle, float[] tail) {
+        float[] out = Arrays.copyOf(head, from + middle.length + tail.length);
+        System.arraycopy(middle, 0, out, from, middle.length);
+        System.arraycopy(tail, 0, out, from + middle.length, tail.length);
+        return out;
+    }
+
+    private FastWorld[] later(int tick) {
+        return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(tick, worlds.length - 1), worlds.length);
+    }
+
+    private double[] goalRect() {
+        AABB r = goal.region();
+        return new double[]{finite(r.min.x, -WIDE), finite(r.max.x, WIDE), finite(r.min.z, -WIDE), finite(r.max.z, WIDE)};
+    }
+
+    private static double finite(double v, double other) {
+        return Double.isNaN(v) || Double.isInfinite(v) ? other : v;
+    }
+
+    private static double quickest(FastPlayer a, FastPlayer b) {
+        double run = Math.hypot(b.posX - a.posX, b.posZ - a.posZ) / RUN;
+        double up = b.posY - a.posY;
+        if (up >= 0.0) {
+            return Math.max(run, up / RISE);
+        }
+        int fall = 0;
+        double speed = 0.0;
+        for (double y = up; y < 0.0; fall++) {
+            speed = (speed + GRAVITY) * DRAG;
+            y += speed;
+        }
+        return Math.max(run, fall);
+    }
+
+    private final class Turn {
+        final PlanSearch search;
+        final WindowTail tail;
+        final String name;
+
+        Turn(PlanSearch search, WindowTail tail, String name) {
+            this.name = name;
+            this.search = search;
+            this.tail = tail;
+        }
+    }
+
+    private final class Hunt {
+        int from;
+        int to;
+        double possible;
+        boolean opened;
+        boolean busy;
+        boolean done;
+        boolean moved;
+        boolean lost;
+        long used;
+        long nanos;
+        long sunk;
+        int next;
+        PlanForward mapped;
+        WindowTail tail;
+        String name = "";
+        List<Turn> turns = new ArrayList<Turn>();
+
+        Hunt(int from, int to) {
+            this.from = from;
+            this.to = to;
+            this.possible = quickest(best.states[from], best.states[to]);
+        }
+
+        double rank() {
+            double lost = Math.pow(Math.max(config.floor, (to - from - possible) / (to - from)), config.trust);
+            double beside = 0.0;
+            double opens = config.firstNanos * Math.max(1.0, (double) (to - from) / config.quickTicks) * PRIOR;
+            double weight = PRIOR;
+            for (Hunt h : hunts) {
+                double both = h == this ? 0.0 : Math.min(to, h.to) - Math.max(from, h.from);
+                if (both > 0.0 && h.sunk > 0L) {
+                    double alike = Math.pow(both / (Math.max(to, h.to) - Math.min(from, h.from)), config.alike);
+                    beside += alike * (h.nanos - h.sunk);
+                    opens += alike * h.sunk;
+                    weight += alike;
+                }
+            }
+            return (Math.max(nanos - sunk, sunk > 0L ? config.firstNanos : opens / weight) + config.shared * beside) / lost;
+        }
+
+        void shorterThan(int ticks) {
+            for (Turn turn : turns) {
+                turn.search.shorterThan(ticks);
+            }
+        }
+
+        PlanSearch.Result slice() {
+            long t0 = System.nanoTime();
+            if (!opened) {
+                Route route;
+                synchronized (RouteChainSeams.this) {
+                    opened = true;
+                    route = best;
+                    if (lost) {
+                        done = true;
+                        return null;
+                    }
+                }
+                open(route);
+            }
+            PlanSearch.Result hit = null;
+            if (!turns.isEmpty()) {
+                Turn turn = turns.get(next++ % turns.size());
+                long before = turn.search.work() + mapped.work() + (turn.tail == null ? 0L : turn.tail.ticks);
+                hit = turn.search.slice(Math.max(config.firstWork, used / turns.size()));
+                spend(turn.search.work() + mapped.work() + (turn.tail == null ? 0L : turn.tail.ticks) - before);
+                tail = turn.tail;
+                name = turn.name;
+                if (!hit.found && turn.search.idle()) {
+                    turns.remove(turn);
+                }
+            }
+            done = turns.isEmpty();
+            nanos += System.nanoTime() - t0;
+            sunk = sunk == 0L ? nanos : sunk;
+            if (done) {
+                note("done " + this);
+            }
+            return hit;
+        }
+
+        private void spend(long cost) {
+            used += Math.max(1L, cost);
+            work.addAndGet(cost);
+        }
+
+        private void open(Route route) {
+            int ticks = to - from;
+            boolean whole = to == route.ticks();
+            WindowTail first = whole ? null : tail(route);
+            WindowRows.Target target = whole ? null : first.target(to - 1);
+            if (!whole && target == null) {
+                return;
+            }
+            RouteGoal aim = goal;
+            if (!whole) {
+                double[] rect = target.rects.get(0);
+                double height = route.states[to].posY;
+                FastPlayer last = route.states[to - 1];
+                aim = new Joint(new AABB(new Vec3dCore(Math.min(rect[0], last.posX), height, Math.min(rect[2], last.posZ)),
+                        new Vec3dCore(Math.max(rect[1], last.posX), height, Math.max(rect[3], last.posZ))));
+            }
+            PlanSearch.Config plain = plain(ticks);
+            FastPlayer start = route.states[from];
+            mapped = PlanSearch.mapped(worldAt(from), later(from), start, aim, plain);
+            if (mapped == null) {
+                return;
+            }
+            possible = mapped.firstGoalTick;
+            spend(mapped.work());
+            if (possible >= ticks) {
+                return;
+            }
+            double slack = ticks - possible;
+            for (int i = slack < config.leastSlack ? config.descents.length : 0; i < config.descents.length; i++) {
+                PlanSearch.Config c = wide(ticks, (int) Math.round(possible + config.descents[i] * slack));
+                turns.add(turn(route, c, aim, target, i == 0 ? first : null));
+            }
+            turns.add(turn(route, plain, aim, target, turns.isEmpty() ? first : null));
+        }
+
+        private Turn turn(Route route, PlanSearch.Config c, RouteGoal aim, WindowRows.Target target, WindowTail known) {
+            WindowTail own = target == null ? null : known == null ? tail(route) : known;
+            c.mapped = mapped;
+            c.end = target == null ? null : new Into(own, target, from);
+            return new Turn(new PlanSearch(worldAt(from), later(from), route.states[from], aim, c), own, c.coarse ? "to " + c.leastTicks : "all");
+        }
+
+        private WindowTail tail(Route route) {
+            return new WindowTail(world, worlds, route.states[to], Arrays.copyOfRange(route.keys, to, route.ticks()),
+                    Arrays.copyOfRange(route.yaws, to, route.ticks()), reach, goalRect(), goal.region().min.y, config.cancelled);
+        }
+
+        private PlanSearch.Config plain(int ticks) {
+            PlanSearch.Config c = new PlanSearch.Config();
+            c.threads = 1;
+            c.eager = true;
+            c.slices = true;
+            c.maxTicks = ticks - 1;
+            c.cancelled = config.cancelled;
+            return c;
+        }
+
+        private PlanSearch.Config wide(int ticks, int target) {
+            PlanSearch.Config c = plain(ticks);
+            c.leastTicks = Math.min(target, ticks - 1);
+            c.listWork = 100_000L;
+            c.eagerMiss = 0.15;
+            c.byOrder = false;
+            c.dive = 0.1;
+            c.ways = true;
+            c.spread = 1.0;
+            c.mostRepeats = 0;
+            c.coarse = true;
+            c.mostAlike = 6;
+            return c;
+        }
+
+        @Override
+        public String toString() {
+            return String.format(Locale.ROOT, "%d-%d %s (%.0f of %d) %.1fM %.1f s%s", from, to, name, possible, to - from, used / MILLION, nanos / 1.0e9, moved ? " moved" : "");
+        }
+    }
+
+    private FastWorld worldAt(int tick) {
+        return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
+    }
+
+    private synchronized void note(String text) {
+        note.append(String.format(Locale.ROOT, "%n %6.1f s %s", (System.nanoTime() - began) / 1.0e9, text));
+    }
+
+    private static final class Joint implements RouteGoal {
+        private final AABB region;
+
+        Joint(AABB region) {
+            this.region = region;
+        }
+
+        @Override
+        public boolean reached(RouteProbe probe) {
+            return false;
+        }
+
+        @Override
+        public boolean needsGround() {
+            return true;
+        }
+
+        @Override
+        public AABB region() {
+            return region;
+        }
+    }
+
+    private static final class Into implements PlanSearch.End {
+        private final WindowTail tail;
+        private final WindowRows.Target target;
+        private final int offset;
+
+        Into(WindowTail tail, WindowRows.Target target, int offset) {
+            this.tail = tail;
+            this.target = target;
+            this.offset = offset;
+        }
+
+        @Override
+        public WindowRows.Target target() {
+            return target;
+        }
+
+        @Override
+        public synchronized boolean finish(FastPlayer player, int tick) {
+            return tail.finish(player, offset + tick);
+        }
+    }
+
+    private Route play(int[] keys, float[] yaws) {
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = origin.copy();
+        List<FastPlayer> states = new ArrayList<FastPlayer>();
+        states.add(p.copy());
+        for (int i = 0; i < keys.length; i++) {
+            p.yaw = yaws[i];
+            movement.world(worldAt(i));
+            movement.tick(p, keys[i]);
+            work.incrementAndGet();
+            states.add(p.copy());
+            if (reach.reached(p)) {
+                return new Route(Arrays.copyOf(keys, i + 1), Arrays.copyOf(yaws, i + 1), states.toArray(new FastPlayer[0]));
+            }
+        }
+        return null;
+    }
+}
