@@ -112,6 +112,7 @@ public final class RouteSearchController {
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
     private static final long PLAN_WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
+    private static final boolean RETRY_PLAN_WAITS = !"false".equals(System.getProperty("pkc.route.retryPlanWaits"));
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
     private static final String PLAN_TASK = "plan";
     private static final String LOOSE_TASK = "loose";
@@ -164,6 +165,7 @@ public final class RouteSearchController {
 
     private int endRowId = -1;
     private boolean startsInAir;
+    private volatile boolean endInAir;
     private volatile RouteLander lander;
     private volatile RetryProbe probe;
     private volatile List<InputRow> seedRows;
@@ -1547,6 +1549,7 @@ public final class RouteSearchController {
             StringBuffer note = new StringBuffer();
             long t0 = System.nanoTime();
             try {
+                while (RETRY_PLAN_WAITS && !endInAir && carriedPlanRuns() && tailsWanted(run)) Thread.sleep(TAIL_POLL_MILLIS);
                 frontPlan(run, f, template, g, note);
             } catch (Throwable e) {
                 note.append(" failed: ").append(e);
@@ -1558,6 +1561,11 @@ public final class RouteSearchController {
         });
         t.setDaemon(true);
         t.start();
+    }
+
+    private boolean carriedPlanRuns() {
+        Object carried = carriedRun;
+        return carried != null && planRun == carried;
     }
 
     private String nextFront(Object run, java.util.Queue<String> queue) {
@@ -4230,6 +4238,7 @@ public final class RouteSearchController {
                 seedSource = p.source;
                 retryRow = p.foundRow;
                 seedRows = p.foundRows;
+                endInAir = startsInAir;
                 startsInAir = false;
                 carryPlan(p.foundRow);
                 startAt(p.foundRow, p.foundCp, Long.MAX_VALUE, p.foundFast);

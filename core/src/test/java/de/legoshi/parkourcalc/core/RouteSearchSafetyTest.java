@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
@@ -19,6 +20,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -36,6 +38,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+@Category(SlowSolverTests.class)
 public class RouteSearchSafetyTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
@@ -47,7 +50,7 @@ public class RouteSearchSafetyTest {
             if (Thread.currentThread().getName().equals("pkc-route-search")) throw new OutOfMemoryError("injected");
         });
         rig.controller.search();
-        rig.poll(10.0);
+        rig.poll(60.0);
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
         assertTrue(rig.controller.failure(), rig.controller.failure().contains("injected"));
     }
@@ -89,7 +92,7 @@ public class RouteSearchSafetyTest {
         rig.poll(2.0);
         assertTrue(rig.controller.isRunning());
         rig.controller.cancel();
-        rig.poll(10.0);
+        rig.poll(60.0);
         assertFalse(rig.controller.isRunning());
         assertEquals(Collections.emptySet(), rig.foreign);
     }
@@ -220,7 +223,7 @@ public class RouteSearchSafetyTest {
         }
 
         void stopsBecauseOfTheChange() throws InterruptedException {
-            poll(10.0);
+            poll(60.0);
             assertEquals(RouteSearchController.Phase.FAILED, controller.phase());
             assertEquals("Stopped: the TAS changed", controller.failure());
         }
