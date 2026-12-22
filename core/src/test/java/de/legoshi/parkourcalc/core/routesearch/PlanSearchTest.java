@@ -424,6 +424,40 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void walksALittleSofterIntoTheCornerOfABlock() {
+        world.set(0, 0, 0, STONE);
+        new Movement189(world).setPosition(from, 1.0583, 1.0, 1.21047);
+        from.motionX = 0.151;
+        from.motionZ = -0.005;
+        for (int x = 2; x <= 7; x++) {
+            for (int z = 2; z <= 7; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        FastPlayer p = new FastPlayer();
+        p.copyFrom(from);
+        Movement189 movement = new Movement189(world);
+        int run = FastMovement.W | FastMovement.SPRINT;
+        for (int i = 0; i < 14; i++) {
+            p.yaw = i == 0 ? -45.36F : i <= 2 ? -40.35F : 2.79F;
+            movement.tick(p, i < 2 ? run : i == 2 ? run | FastMovement.JUMP : run | FastMovement.A);
+        }
+        assertTrue(p.onGround);
+        for (int x = 2; x <= 7; x++) {
+            for (int z = 2; z <= 7; z++) {
+                boolean under = p.posX > x - 0.3 && p.posX < x + 1.3 && p.posZ > z - 0.3 && p.posZ < z + 1.3;
+                if (!under) {
+                    world.set(x, 0, z, AIR);
+                }
+            }
+        }
+        config.maxTicks = 14;
+        PlanSearch.Result r = new PlanSearch(world, null, from, at(p), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(14, r.ticks);
+    }
+
+    @Test
     public void landsAfterAWallStopsTheFall() {
         for (int y = -2; y <= 8; y++) {
             for (int z = -1; z <= 1; z++) {
