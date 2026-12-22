@@ -147,7 +147,18 @@ public final class ExactAttack {
             boolean beside = c.liquids != null && c.liquids.beside(point, q.posY, q.posY, q.motionY, q.motionY, last - t);
             if (!beside && c.map != null && !c.map.alive(point, q.posY, q.posY, q.motionY, q.onGround, last - t)) fault = "MAP CALLS IT DEAD: " + (last - t) + " ticks left";
             else if (!wet && !search.alive(node, c.reach.ways(last - t, q.posY, q.posY, q.motionY, q.onGround))) fault = "REACH CALLS IT DEAD: " + (last - t) + " ticks left";
-            for (ExactLookAhead a : ahead) if ((!wet || a.swims()) && fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
+            for (ExactLookAhead a : ahead) {
+                if (fault != null || (a.swims() ? beside : wet)) continue;
+                if (a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
+                node.low -= 0.3 * random.nextDouble();
+                node.high += 0.3 * random.nextDouble();
+                node.slow -= 0.2 * random.nextDouble();
+                node.fast += 0.2 * random.nextDouble();
+                if (fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS A RANGE DEAD: " + (last - t) + " ticks left";
+                node.low = node.high = q.posY;
+                node.slow = node.fast = q.motionY;
+            }
+            if (wet) count("wet states asked");
         }
         if (fault != null) return fault;
         fault = walled(c, path);
