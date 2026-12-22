@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import org.junit.Test;
 
@@ -42,6 +43,20 @@ public class RouteLookTest {
         RouteLook west = RouteLook.along(walk(-0.3, 0.0));
         assertEquals(0.0, west.cost(facing(90.0)), 0.0);
         assertEquals(west.cost(facing(170.0)), west.cost(facing(10.0)), 1.0e-6);
+    }
+
+    @Test
+    public void itCostsWhatTheScoreTakesForLookingAway() {
+        FastPlayer[] slow = walk(0.0, 0.11);
+        double[][] place = new double[2][TICKS + 1];
+        for (int t = 0; t <= TICKS; t++) {
+            place[1][t] = slow[t].posZ;
+        }
+        double[] yaw = new double[TICKS];
+        Arrays.fill(yaw, 120.0);
+        double away = WatchScore.of(120.0, yaw, RouteTrend.path(place)).offHeadingDeg;
+        assertTrue(away > 0.0);
+        assertEquals(RouteLook.WORTH * away / WatchScore.OFF_HEADING_PER_POINT_DEG, RouteLook.along(slow).cost(facing(120.0)), 1.0e-6);
     }
 
     @Test

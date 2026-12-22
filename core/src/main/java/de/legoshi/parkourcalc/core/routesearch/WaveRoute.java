@@ -66,10 +66,11 @@ public final class WaveRoute {
     private static final int EVEN_STEPS = 5;
     private static final double EVEN_WORTH = 0.98;
     private static final double EVEN_ENOUGH = 6.0;
-    private static final long AGAIN_NANOS = Long.getLong("pkc.route.calmAgainMs", 4500L) * 1_000_000L;
+    private static final long AGAIN_NANOS = Long.getLong("pkc.route.calmAgainMs", 3000L) * 1_000_000L;
     private static final boolean AGAIN_WARM = Boolean.parseBoolean(System.getProperty("pkc.route.calmAgainWarm", "true"));
     private static final int AGAIN_FROM = 10;
-    private static final int AGAIN_STILL = 2;
+    private static final double AGAIN_ROUGH = 8.0;
+    private static final long AGAIN_TICK_NANOS = 30_000_000L;
     private static final int SHELF = Integer.getInteger("pkc.route.shelf", 4);
     private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
@@ -717,14 +718,15 @@ public final class WaveRoute {
     private PlanCalm.Result again(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
         PlanCalm.Result best = known;
         long end = System.nanoTime() + AGAIN_NANOS;
+        long look = Math.min(PLAN_CALM_NANOS, AGAIN_TICK_NANOS * keys.length);
         int still = 0;
-        for (int run = AGAIN_FROM; shelf != null && still < AGAIN_STILL && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
+        for (int run = AGAIN_FROM; shelf != null && still < (shelf.least() > AGAIN_ROUGH ? 2 : 1) && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
             double before = shelf.least();
             List<RouteShelf.Route> kept = shelf.best();
             boolean on = AGAIN_WARM && (run - AGAIN_FROM) % 2 == 0 && !kept.isEmpty();
             int[] fromKeys = on ? kept.get(0).keys : keys;
             float[] fromYaws = on ? kept.get(0).yaws : yaws;
-            PlanCalm.Result next = plannedCalm(fromKeys, fromYaws, Math.min(PLAN_CALM_NANOS, end - System.nanoTime()), on, run, threads, note);
+            PlanCalm.Result next = plannedCalm(fromKeys, fromYaws, Math.min(look, end - System.nanoTime()), on, run, threads, note);
             note.append(String.format(Locale.ROOT, "again score %.2f to %.2f", before, shelf.least()));
             best = next != null && next.cost < best.cost ? next : best;
             still = shelf.least() < SETTLED * before ? 0 : still + 1;
@@ -735,7 +737,8 @@ public final class WaveRoute {
     private PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result plan, StringBuilder note) {
         RouteSiblings.Config config = new RouteSiblings.Config();
         config.threads = Math.max(1, threads);
-        config.nanos = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
+        long most = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
+        config.nanos = Math.max(most / 2, most - AGAIN_NANOS);
         config.cancelled = () -> cancelled;
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();

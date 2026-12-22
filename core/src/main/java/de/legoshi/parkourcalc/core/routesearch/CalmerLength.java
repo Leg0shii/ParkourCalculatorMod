@@ -38,7 +38,8 @@ public final class CalmerLength {
     private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 1);
     private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", "2.5"));
     private static final double WORTH_A_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShare", "0.75"));
-    private static final double SMALLER_TURN = 8.0;
+    private static final double SMALLER_TURN = 6.0;
+    private static final double SAME_SUM = 1.05;
     private static final double FIRST_SHARE = 0.7;
     private static final double EDGE = 0.01;
     private static final double HELPED = 5.0;
@@ -73,7 +74,7 @@ public final class CalmerLength {
         if (turns[2] > MOST_TURN + EDGE || turns[3] >= shortest[3]) {
             return false;
         }
-        return turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= shortest[1]
+        return turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= SAME_SUM * shortest[1]
                 || turns[1] <= WORTH_A_TICK * shortest[1];
     }
 
