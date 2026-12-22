@@ -318,6 +318,25 @@ final class PlanClimbs {
         return node == null ? Double.NaN : node.exact;
     }
 
+    interface Next {
+        boolean goesOn(Node node, int ticks);
+    }
+
+    boolean leads(int ladder, int height, int ticks, Next next) {
+        Node node = nodes.get(key(ladder, height));
+        for (int i = 0; node != null && i < node.count; i++) {
+            for (int word = 0; word < PlanTicks.WORDS; word++) {
+                for (long left = node.delays[i][word]; left != 0L; left &= left - 1L) {
+                    int after = ticks - 64 * word - Long.numberOfTrailingZeros(left);
+                    if (after > 0 && next.goesOn(node.links[i], after)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     static long key(PlanReach.Climb climb) {
         return key(climb.ladder, climb.height);
     }
