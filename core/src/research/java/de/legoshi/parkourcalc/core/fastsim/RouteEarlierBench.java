@@ -155,6 +155,18 @@ public final class RouteEarlierBench {
                     RouteBenchSuite.saveRows(System.getProperty("pkc.earlier.out", "/tmp") + "/" + segment[0] + "-swap" + back + "." + k.length, rows);
                 }
             }
+            if (offer != null) {
+                System.out.println("SKIP " + segment[0] + " " + search.skipped(offer) + " places");
+                WaveRoute tail = search.changed(offer, new InputRow());
+                List<InputRow> raw = tail.rows(offer.keys, offer.yaws);
+                double[] was0 = tail.turns(raw);
+                for (boolean quick : new boolean[]{true, false}) {
+                    long t0 = System.nanoTime();
+                    tail.threads(4).calm(raw, quick);
+                    List<InputRow> calm = tail.calmChoices.isEmpty() ? raw : tail.calmChoices.get(0);
+                    System.out.println(String.format(Locale.ROOT, "CALM %s quick %b %s to %s, %d to %d ticks, %.1f s, lands %b", segment[0], quick, Arrays.toString(was0), Arrays.toString(tail.turns(calm)), raw.size(), calm.size(), (System.nanoTime() - t0) / 1.0e9, tail.lands(calm)));
+                }
+            }
             System.out.println(String.format(Locale.ROOT, "SWAP %s back %d%s%s | %.1f s | %s", segment[0], back, offer == null ? " nothing" : said.toString(), lands,
                     (System.nanoTime() - began) / 1.0e9, search.note().replace('\n', ' ')));
         }

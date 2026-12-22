@@ -26,12 +26,14 @@ final class RouteEarlierPress {
     private static final int OLDER_ROWS = Integer.getInteger("pkc.route.earlierRows", 80);
     private static final int LEAST_ROWS = 10;
     private static final int PLACE_STEP = 4;
-    private static final long NANOS = (long) (Double.parseDouble(System.getProperty("pkc.route.earlierSeconds", "30")) * 1.0e9);
+    private static final long QUIET_NANOS = (long) (Double.parseDouble(System.getProperty("pkc.route.earlierSeconds", "30")) * 1.0e9);
+    private static final long MOST_NANOS = (long) (Double.parseDouble(System.getProperty("pkc.route.earlierMostSeconds", "120")) * 1.0e9);
 
     private final MinecraftAccess mc;
     private final Simulator simulator;
     private final IntFunction<Checkpoint> checkpointAt;
     private volatile Run run;
+    boolean calms = true;
 
     RouteEarlierPress(MinecraftAccess mc, Simulator simulator, IntFunction<Checkpoint> checkpointAt) {
         this.mc = mc;
@@ -73,6 +75,10 @@ final class RouteEarlierPress {
         Run now = run;
         if (now != null) {
             now.stopped = true;
+            WaveRoute calming = now.calming;
+            if (calming != null) {
+                calming.cancel();
+            }
         }
     }
 
@@ -171,8 +177,11 @@ final class RouteEarlierPress {
         final Map<Integer, FastRoute.Start> starts = new TreeMap<Integer, FastRoute.Start>();
         AABB region;
         volatile Found found;
+        volatile RouteEarlier.Offer made;
+        volatile WaveRoute calming;
         volatile boolean stopped;
         volatile String note = "";
+        private volatile long gainedAt;
         private int sooner;
 
         Run(List<InputRow> rows, int routeRow, ConstraintGoal goal, RouteSearch.Patches patches, int threads, Consumer<RouteEarlier.Offer> onOffer) {
@@ -201,11 +210,32 @@ final class RouteEarlierPress {
                         note = search.brief();
                     }
                     if (search.covers()) {
+                        calm(search);
                         return;
                     }
                 }
             } catch (RuntimeException | Error e) {
                 note = sooner > 0 ? note : "failed: " + e;
+            }
+        }
+
+        private void calm(RouteEarlier search) {
+            Found raw = found;
+            RouteEarlier.Offer offer = made;
+            if (raw == null || offer == null || stopped || !calms) {
+                return;
+            }
+            WaveRoute tail = search.changed(offer, raw.rows.get(0)).threads(threads);
+            calming = tail;
+            if (!stopped) {
+                tail.calm(raw.rows);
+            }
+            calming = null;
+            for (List<InputRow> calm : tail.calmChoices) {
+                if (!stopped && calm.size() == raw.rows.size() && tail.lands(calm)) {
+                    found = new Found(raw.startRow, new ArrayList<InputRow>(calm));
+                    return;
+                }
             }
         }
 
@@ -231,26 +261,30 @@ final class RouteEarlierPress {
             final long began = System.nanoTime();
             RouteEarlier.Config c = new RouteEarlier.Config();
             c.threads = threads;
-            c.cancelled = () -> stopped || System.nanoTime() - began > NANOS;
+            gainedAt = began;
+            c.cancelled = () -> stopped || System.nanoTime() - gainedAt > QUIET_NANOS || System.nanoTime() - began > MOST_NANOS;
             RouteEarlier[] search = new RouteEarlier[1];
             int older = routeRow - course.first;
             c.onOffer = made -> {
                 List<InputRow> whole = build.rows(search[0].keys(made), search[0].yaws(made));
                 if (whole != null && build.lands(whole)) {
-                    offered(made, whole.subList(older - made.rowsBack, whole.size()));
+                    offered(made, whole.subList(older - made.rowsBack, whole.size()), search[0].skipped(made));
                 }
             };
             search[0] = new RouteEarlier(worlds, start, keys, yaws, older, goal, c);
             return search[0];
         }
 
-        private synchronized void offered(RouteEarlier.Offer made, List<InputRow> changed) {
+        private synchronized void offered(RouteEarlier.Offer made, List<InputRow> changed, int skipped) {
             if (made.sooner <= sooner || stopped) {
                 return;
             }
             sooner = made.sooner;
+            gainedAt = System.nanoTime();
+            this.made = made;
             found = new Found(routeRow - made.rowsBack, new ArrayList<InputRow>(changed));
-            note = "arrives " + made.sooner + (made.sooner == 1 ? " tick" : " ticks") + " sooner when it starts at row " + (routeRow - made.rowsBack + 1);
+            note = "arrives " + made.sooner + (made.sooner == 1 ? " tick" : " ticks") + " sooner when it starts at row " + (routeRow - made.rowsBack + 1)
+                    + (skipped == 0 ? "" : ", without " + skipped + " of the old landings");
             if (onOffer != null) {
                 onOffer.accept(made);
             }
