@@ -85,10 +85,20 @@ public final class RouteMemory {
         final Request request;
         final List<Route> routes = new ArrayList<Route>();
         RouteAheadSearch search;
-        volatile int calmed;
+        private int calmTicks;
+        private int calmSteps;
 
         Place(Request request) {
             this.request = request;
+        }
+
+        synchronized int calmStep(int ticks) {
+            return ticks == calmTicks ? calmSteps : 0;
+        }
+
+        synchronized void calmed(int ticks) {
+            calmSteps = calmStep(ticks) + 1;
+            calmTicks = ticks;
         }
 
         void keep(Route route) {

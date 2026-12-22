@@ -84,7 +84,7 @@ public final class RouteAhead {
         ahead = place;
         place.search.run(THREADS, Thread.MIN_PRIORITY, WORK, null);
         if (CALM && calm == null) {
-            calm = new RouteAheadCalm(memory, place);
+            calm = new RouteAheadCalm(memory, place, THREADS);
             calm.start();
         }
         return true;
