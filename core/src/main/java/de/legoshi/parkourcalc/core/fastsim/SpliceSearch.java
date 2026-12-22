@@ -679,26 +679,8 @@ public final class SpliceSearch {
 
     private Layer select(FastPlayer[] kids, int[] parent, int[] key, float[] yaw, final double[] full, final double[] flat,
                          final double[] prog, final double[] route, int count, List<Join> pool, int layer, Work work) {
-        Integer[] byFull = new Integer[count];
-        Integer[] byFlat = new Integer[count];
-        for (int i = 0; i < count; i++) {
-            byFull[i] = i;
-            byFlat[i] = i;
-        }
-        Arrays.sort(byFull, new Comparator<Integer>() {
-            @Override
-            public int compare(Integer x, Integer y) {
-                int c = Double.compare(full[x], full[y]);
-                return c != 0 ? c : Integer.compare(x, y);
-            }
-        });
-        Arrays.sort(byFlat, new Comparator<Integer>() {
-            @Override
-            public int compare(Integer x, Integer y) {
-                int c = Double.compare(flat[x], flat[y]);
-                return c != 0 ? c : Integer.compare(x, y);
-            }
-        });
+        int[] byFull = order(full, count);
+        int[] byFlat = order(flat, count);
         int[] slot = new int[count];
         Arrays.fill(slot, -1);
         Layer out = new Layer();
@@ -708,28 +690,14 @@ public final class SpliceSearch {
         out.key = new int[keep];
         out.yaw = new float[keep];
         if (route != null) {
-            Integer[] byRoute = byFull.clone();
-            Arrays.sort(byRoute, new Comparator<Integer>() {
-                @Override
-                public int compare(Integer x, Integer y) {
-                    int c = Double.compare(route[x], route[y]);
-                    return c != 0 ? c : Integer.compare(x, y);
-                }
-            });
+            int[] byRoute = order(route, count);
             int share = (int) (keep * routePart);
             for (int i = 0; i < count && out.size < share; i++) {
                 take(out, slot, byRoute[i], kids, parent, key, yaw);
             }
         }
         if (prog != null) {
-            Integer[] byProg = byFull.clone();
-            Arrays.sort(byProg, new Comparator<Integer>() {
-                @Override
-                public int compare(Integer x, Integer y) {
-                    int c = Double.compare(prog[x], prog[y]);
-                    return c != 0 ? c : Integer.compare(x, y);
-                }
-            });
+            int[] byProg = order(prog, count);
             int share = out.size + (int) (keep * fieldPart);
             for (int i = 0; i < count && out.size < share; i++) {
                 take(out, slot, byProg[i], kids, parent, key, yaw);
@@ -745,6 +713,17 @@ public final class SpliceSearch {
         for (int i = 0; i < count && out.size < keep; i++) {
             take(out, slot, byFull[i], kids, parent, key, yaw);
         }
+        thin(pool, layer);
+        join(out, slot, pool, layer, kids, parent, key, yaw);
+        for (int i = 0; i < count; i++) {
+            if (slot[i] < 0) {
+                work.spare.add(kids[i]);
+            }
+        }
+        return out;
+    }
+
+    private void thin(List<Join> pool, int layer) {
         int kept = 0;
         for (Join j : pool) {
             if (j.layer == layer && j.node >= 0) {
@@ -769,6 +748,9 @@ public final class SpliceSearch {
                 mine.get(i).node = -1;
             }
         }
+    }
+
+    private static void join(Layer out, int[] slot, List<Join> pool, int layer, FastPlayer[] kids, int[] parent, int[] key, float[] yaw) {
         for (Join j : pool) {
             if (j.layer != layer || j.node < 0) {
                 continue;
@@ -785,12 +767,35 @@ public final class SpliceSearch {
             }
             j.node = slot[j.node];
         }
+    }
+
+    static int[] order(double[] value, int count) {
+        int[] from = new int[count];
         for (int i = 0; i < count; i++) {
-            if (slot[i] < 0) {
-                work.spare.add(kids[i]);
+            from[i] = i;
+        }
+        int[] to = new int[count];
+        for (int width = 1; width < count; width *= 2) {
+            for (int low = 0; low < count; low += 2 * width) {
+                merge(value, from, to, low, Math.min(low + width, count), Math.min(low + 2 * width, count));
+            }
+            int[] swap = from;
+            from = to;
+            to = swap;
+        }
+        return from;
+    }
+
+    private static void merge(double[] value, int[] from, int[] to, int low, int middle, int high) {
+        int left = low;
+        int right = middle;
+        for (int i = low; i < high; i++) {
+            if (left < middle && (right >= high || Double.compare(value[from[left]], value[from[right]]) <= 0)) {
+                to[i] = from[left++];
+            } else {
+                to[i] = from[right++];
             }
         }
-        return out;
     }
 
     private static void take(Layer out, int[] slot, int i, FastPlayer[] kids, int[] parent, int[] key, float[] yaw) {

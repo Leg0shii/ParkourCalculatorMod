@@ -31,6 +31,10 @@ final class PlanOdds {
         }
     }
 
+    void gain(double miss) {
+        gained[band(miss)]++;
+    }
+
     private int band(double miss) {
         int k = 0;
         while (k < below.length && miss >= below[k]) {

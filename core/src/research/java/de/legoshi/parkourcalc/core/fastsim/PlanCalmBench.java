@@ -45,7 +45,30 @@ final class PlanCalmBench {
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
         c.maxWork = 1_000_000_000L;
         c.cancelled = () -> System.nanoTime() - began > budget;
+        final int most = Integer.getInteger("pkc.calm.siblings", 0);
+        c.siblings = most > 0;
+        String given = System.getProperty("pkc.calm.given");
+        if (given != null) {
+            int[][] keys = new int[1][];
+            float[] yaws = load(given, keys);
+            unround(p, start, world, keys[0], yaws);
+            c.given.add(new PlanSearch.Given(keys[0], yaws));
+            c.ownOrders = !Boolean.getBoolean("pkc.calm.givenOnly");
+        }
+        int only = Integer.getInteger("pkc.calm.only", 0);
+        if (only > 0) {
+            c.leastTicks = only;
+            c.maxTicks = only;
+        }
+        final List<Sibling> siblings = new ArrayList<Sibling>();
         c.onRoute = (keys, yaws) -> {
+            if (most > 0) {
+                if (!siblings.isEmpty() && siblings.get(0).keys.length > keys.length) {
+                    siblings.clear();
+                }
+                siblings.add(new Sibling(keys, yaws, (System.nanoTime() - began) / 1e9));
+                return;
+            }
             try {
                 save(Paths.get(out + "-" + keys.length + ".route"), keys, yaws);
             } catch (IOException e) {
@@ -54,9 +77,54 @@ final class PlanCalmBench {
             res.note += " " + keys.length + String.format(Locale.ROOT, "@%.1f", (System.nanoTime() - began) / 1e9);
         };
         PlanSearch.Result hit = new PlanSearch(world, p.timeline, start, p.goal, c).run();
+        try {
+            compare(p, start, world, siblings, most, out);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
         res.found = hit.found;
         res.ticks = hit.ticks;
         res.valid = true;
+    }
+
+    private static final class Sibling {
+        final int[] keys;
+        final float[] yaws;
+        final double at;
+
+        Sibling(int[] keys, float[] yaws, double at) {
+            this.keys = keys;
+            this.yaws = yaws;
+            this.at = at;
+        }
+    }
+
+    private static void compare(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, List<Sibling> all, int most, String out) throws IOException {
+        if (most == 0) {
+            return;
+        }
+        WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        List<double[]> paths = new ArrayList<double[]>();
+        int place = 0;
+        for (Sibling s : all) {
+            double[] path = wave.path(wave.rows(s.keys, s.yaws));
+            double gap = Double.MAX_VALUE;
+            for (double[] other : paths) {
+                gap = Math.min(gap, WaveRoute.gap(path, other));
+            }
+            if (gap < 0.05 || paths.size() >= most) {
+                continue;
+            }
+            paths.add(path);
+            PlanCalm.Config c = new PlanCalm.Config();
+            c.nanos = Long.getLong("pkc.calm.ms", 700L) * 1_000_000L;
+            c.threads = Integer.getInteger("pkc.calm.threads", 2);
+            PlanCalm.Result r = wave.planCalm(s.keys, s.yaws, c);
+            System.out.printf(Locale.ROOT, "SIB %s %d ticks #%d at %.1f gap %.2f: %b rate %.0f sum %.0f most %.0f watch %.1f%n", p.label, s.keys.length, place, s.at,
+                    paths.size() == 1 ? 0.0 : gap, r.found, PlanCalm.rate(start.yaw, r.yaws), sum(start.yaw, r.yaws), most(start.yaw, r.yaws), TurnSmooth.watch(start.yaw, r.yaws));
+            save(Paths.get(out + "-s" + place++ + ".route"), s.keys, s.yaws);
+        }
+        System.out.printf(Locale.ROOT, "SIB %s routes %d apart %d%n", p.label, all.size(), paths.size());
     }
 
     static void save(Path path, int[] keys, float[] yaws) throws IOException {
@@ -67,8 +135,13 @@ final class PlanCalmBench {
         Files.write(path, out.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void show(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, String path) throws Exception {
-        List<String> lines = new ArrayList<String>(Files.readAllLines(Paths.get(path), StandardCharsets.UTF_8));
+    private static float[] load(String path, int[][] pressed) {
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(Paths.get(path), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
         int[] keys = new int[lines.size()];
         float[] yaws = new float[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -76,6 +149,14 @@ final class PlanCalmBench {
             keys[i] = Integer.parseInt(f[0]);
             yaws[i] = Float.parseFloat(f[1]);
         }
+        pressed[0] = keys;
+        return yaws;
+    }
+
+    private static void show(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, String path) throws Exception {
+        int[][] pressed = new int[1][];
+        float[] yaws = load(path, pressed);
+        int[] keys = pressed[0];
         unround(p, start, world, keys, yaws);
         if (Boolean.getBoolean("pkc.calm.dump")) {
             dump(p, start, world, keys, yaws);
@@ -103,12 +184,12 @@ final class PlanCalmBench {
                         sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
                         TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), wave.calmNote);
                 if (rows != null && !quick) {
-                    int[] pressed = new int[after.length];
-                    wave.played(rows, pressed, after);
+                    int[] held = new int[after.length];
+                    wave.played(rows, held, after);
                     if (Boolean.getBoolean("pkc.calm.dump")) {
-                        dump(p, start, world, pressed, after);
+                        dump(p, start, world, held, after);
                     }
-                    save(Paths.get(path + ".full"), pressed, after);
+                    save(Paths.get(path + ".full"), held, after);
                 }
             }
             return;
