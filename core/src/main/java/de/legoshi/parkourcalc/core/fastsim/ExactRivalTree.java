@@ -102,7 +102,7 @@ final class ExactRivalTree {
     Consumer<String> say;
     BooleanSupplier stop = () -> false;
     Lander lander;
-    boolean found;
+    volatile boolean found;
     int failed;
     private final java.util.Set<String> tried = new java.util.HashSet<String>();
     ExactRivalField thin;
@@ -276,43 +276,108 @@ final class ExactRivalTree {
         for (Thread t : crew) t.join();
     }
 
+    private static final class Parts {
+        final ArrayDeque<ExactRivalField> stack = new ArrayDeque<ExactRivalField>();
+        final List<ExactRivalField> small = new ArrayList<ExactRivalField>();
+        int busy;
+        int many;
+        int dead;
+    }
+
     private ExactRivalField halves(ExactRivalField f, int threads) throws InterruptedException {
-        long end = begin + (long) ((probing ? 1.0 : HALVES) * (deadline - begin));
+        final long end = begin + (long) ((probing ? 1.0 : HALVES) * (deadline - begin));
         boolean pure = holds(f);
-        ArrayDeque<ExactRivalField> stack = new ArrayDeque<ExactRivalField>();
-        List<ExactRivalField> small = new ArrayList<ExactRivalField>();
-        stack.add(f);
-        int many = 0;
-        int dead = 0;
-        until = end;
-        while (!stack.isEmpty() && System.nanoTime() < end && !over()) {
-            ExactRivalField own = stack.pollLast();
-            List<ExactRivalField> parts = split(own);
-            if (parts == null) {
-                if (probing || !settled(own, end, threads)) small.add(own);
-                if (found) return f;
-                continue;
-            }
-            for (ExactRivalField part : parts) {
-                many++;
-                if (part.openEdges() > 0) part = probe(part, threads);
-                if (part.openEdges() > 0) part = cases(part, threads);
-                if (part.openEdges() == 0) dead++;
-                else stack.add(part);
-            }
-            if (many % 20 < 2) tell("HALVES asked %d dead %d waiting %d small %d at %.1f s, last %d ways %s", many, dead, stack.size(), small.size(), seconds(), own.openEdges(), asked());
+        final Parts all = new Parts();
+        all.stack.add(f);
+        final int most = Math.max(1, threads);
+        Thread[] crew = new Thread[most];
+        for (int c = 0; c < most; c++) {
+            crew[c] = new Thread(() -> part(all, end, most), "exact rival half " + c);
+            crew[c].setDaemon(true);
+            crew[c].start();
         }
-        until = 0;
-        small.addAll(stack);
+        for (Thread c : crew) c.join();
+        if (found) return f;
+        all.small.addAll(all.stack);
         boolean[] kept = new boolean[f.edges];
-        for (ExactRivalField own : small) for (int e = 0; e < f.edges; e++) kept[e] |= own.edgeOpen[e];
+        for (ExactRivalField own : all.small) for (int e = 0; e < f.edges; e++) kept[e] |= own.edgeOpen[e];
         ExactRivalField out = f.along(kept);
-        tell("HALVES asked %d dead %d left %d open %d of %d at %.1f s %s", many, dead, small.size(), out.openEdges(), f.openEdges(), seconds(), asked());
+        tell("HALVES asked %d dead %d left %d open %d of %d at %.1f s %s", all.many, all.dead, all.small.size(), out.openEdges(), f.openEdges(), seconds(), asked());
         if (pure && !holds(out)) {
             faults++;
             tell("FAULT HALVES closed the true route");
         }
         return out;
+    }
+
+    private void part(Parts all, long end, int threads) {
+        ExactRivalTree own = new ExactRivalTree(places, (deadline - System.nanoTime()) / 1.0e9);
+        own.stop = this::over;
+        own.truth = truth;
+        own.say = say;
+        own.probing = probing;
+        own.until = end;
+        while (true) {
+            ExactRivalField now;
+            int share;
+            synchronized (all) {
+                while (all.stack.isEmpty() && all.busy > 0 && !found && !over() && System.nanoTime() < end) {
+                    try {
+                        all.wait(100);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                if (all.stack.isEmpty() || found || over() || System.nanoTime() >= end) break;
+                now = all.stack.pollLast();
+                all.small.add(now);
+                all.busy++;
+                share = Math.max(1, threads / Math.min(threads, all.busy + all.stack.size()));
+            }
+            List<ExactRivalField> left = new ArrayList<ExactRivalField>();
+            boolean done = false;
+            boolean small = false;
+            int many = 0;
+            int dead = 0;
+            try {
+                List<ExactRivalField> parts = split(now);
+                if (parts == null) {
+                    small = true;
+                    if (probing || !settled(now, end, share)) left.add(now);
+                } else {
+                    for (ExactRivalField part : parts) {
+                        many++;
+                        if (part.openEdges() > 0) part = own.probe(part, share);
+                        if (part.openEdges() > 0) part = own.cases(part, share);
+                        if (part.openEdges() == 0) dead++;
+                        else left.add(part);
+                    }
+                }
+                done = true;
+            } catch (Throwable e) {
+                tell("ERROR %s at %s", e, java.util.Arrays.toString(java.util.Arrays.copyOf(e.getStackTrace(), 4)));
+            }
+            synchronized (all) {
+                all.busy--;
+                if (done) {
+                    if (small) all.small.addAll(left);
+                    else all.stack.addAll(left);
+                    all.small.remove(now);
+                    all.many += many;
+                    all.dead += dead;
+                }
+                if (all.many % 20 < 2) tell("HALVES asked %d dead %d waiting %d small %d busy %d at %.1f s, last %d ways", all.many, all.dead, all.stack.size(), all.small.size(), all.busy, seconds(), now.openEdges());
+                all.notifyAll();
+            }
+        }
+        synchronized (this) {
+            questions += own.questions;
+            questionRounds += own.questionRounds;
+            questionEdges += own.questionEdges;
+            questionNanos += own.questionNanos;
+            faults += own.faults;
+            spared.addAndGet(own.spared.get());
+        }
     }
 
     private boolean settled(ExactRivalField f, long end, int threads) throws InterruptedException {
@@ -322,10 +387,12 @@ final class ExactRivalTree {
         tree.stop = this::over;
         tree.truth = truth;
         tree.run(f, threads);
-        failed += tree.failed;
-        faults += tree.faults;
-        found |= tree.found;
-        if (tree.chain != null) chain = tree.chain;
+        synchronized (this) {
+            failed += tree.failed;
+            faults += tree.faults;
+            found |= tree.found;
+            if (tree.chain != null) chain = tree.chain;
+        }
         return tree.refused();
     }
 
