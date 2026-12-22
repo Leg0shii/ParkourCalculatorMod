@@ -16,8 +16,8 @@ final class ExactLandWay {
     final List<ExactLandStep> steps = new ArrayList<ExactLandStep>();
     int[][] rests;
     int[][] slides;
-    int[] modes;
     double[][] held;
+    int[] modes;
 
     int ticks() {
         return steps.size();
