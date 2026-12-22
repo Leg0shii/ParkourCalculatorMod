@@ -413,13 +413,14 @@ public final class PlanSearch {
         if (!goal.needsGround()) {
             return "goal in the air";
         }
-        if ((origin.medium & ~Movement189.MEDIUM_LADDER) != 0 || origin.inWater || origin.inWeb) {
+        boolean swims = origin.inWater || (origin.medium & Movement189.MEDIUM_WATER) != 0;
+        if ((origin.medium & ~(Movement189.MEDIUM_LADDER | Movement189.MEDIUM_WATER)) != 0 || origin.inWeb) {
             return "start in a medium";
         }
         if (origin.speed != 0 || origin.slowness != 0 || origin.jumpBoost != 0) {
             return "movement effect";
         }
-        String dry = plan(false);
+        String dry = swims ? NO_WAY : plan(false);
         if (!dry.equals(NO_WAY)) {
             return dry;
         }
