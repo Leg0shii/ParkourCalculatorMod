@@ -69,6 +69,7 @@ final class PlanLeaps {
     static final int SHARE = Integer.getInteger("pkc.route.leapShare", 1);
     static final boolean CATCHES = SHARE > 0 && !"false".equals(System.getProperty("pkc.route.leapCatches"));
     static final boolean HELD = CATCHES && !"false".equals(System.getProperty("pkc.route.leapHeld"));
+    static final long AFTER = Long.getLong("pkc.route.leapAfterMillis", 1000L) * 1_000_000L;
     static final int HELD_ROUNDS = 1;
     static final int CLIMB_SHARE = Integer.getInteger("pkc.route.leapClimbShare", 3);
     static final int MOST_CATCHES = 60;
