@@ -29,6 +29,9 @@ final class PlanSolver {
     private static final double CHASE_TURN = 0.7;
     private static final double CHASE_GAIN = 0.95;
     private static final double STANDSTILL = 0.05;
+    private static final double BLOCKED = 1.0e-5;
+    private static final boolean LETS_GO_BESIDE = !"false".equals(System.getProperty("pkc.plan.letsGoBeside"));
+    private static final boolean STEERS_TURNS = !"false".equals(System.getProperty("pkc.plan.steersTurns"));
     private static final int FOLLOW_TURNS = 24;
     private static final int[] LOOKS = {6, 4, 5};
     private static final double FINISHED = 0.1;
@@ -110,6 +113,7 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
+        rows.wallsAfterClimb = c.blocked;
         descent.hurried = false;
         Arrays.fill(rollout.eased, (byte) 0);
         descent.repeats = c::repeats;
@@ -324,15 +328,24 @@ final class PlanSolver {
         }
     }
 
+    private static PlanLadder face(PlanCandidate c, int tick) {
+        return STEERS_TURNS && c.held.beside >= 0 && tick >= c.held.turn ? c.beside : c.ladder;
+    }
+
+    private static int holdsUntil(PlanCandidate c, int tick, int end) {
+        return STEERS_TURNS && c.held.beside >= 0 && tick < c.held.turn ? Math.min(c.held.turn, end) : end;
+    }
+
     private double[] steered(PlanCandidate c) {
         double[] out = new double[WindowRollout.MAX_TICKS];
-        boolean alongZ = c.ladder.normalX != 0;
-        double[] side = c.ladder.tangent();
         rollout.begin(c.plan);
         for (int t = 0; t < c.ticks; t++) {
             FastPlayer p = rollout.player();
             boolean holds = t < c.held.release;
-            int ahead = Math.min(STEER_AHEAD, (holds ? c.held.release : c.ticks) - t);
+            PlanLadder face = face(c, t);
+            boolean alongZ = face.normalX != 0;
+            double[] side = face.tangent();
+            int ahead = Math.min(STEER_AHEAD, (holds ? holdsUntil(c, t, c.held.release) : c.ticks) - t);
             double coast = 0.0;
             double gain = 0.0;
             for (int k = 0; k < ahead; k++) {
@@ -351,8 +364,8 @@ final class PlanSolver {
             if (holds) {
                 double part = Math.max(-MOST_ASIDE, Math.min(MOST_ASIDE, (alongZ ? dz : dx) / gain));
                 double press = Math.sqrt(1.0 - part * part);
-                dx = alongZ ? c.ladder.normalX * press : part;
-                dz = alongZ ? part : c.ladder.normalZ * press;
+                dx = alongZ ? face.normalX * press : part;
+                dz = alongZ ? part : face.normalZ * press;
             }
             out[t] = Math.toDegrees(Math.atan2(-dx, dz));
             if (!rollout.step(c.plan, out[t])) {
@@ -365,22 +378,23 @@ final class PlanSolver {
 
     private double[] looking(PlanCandidate c, double[][] trail, int look, int firstEnd) {
         double[] out = new double[WindowRollout.MAX_TICKS];
-        boolean alongZ = c.ladder.normalX != 0;
-        double[] side = c.ladder.tangent();
         rollout.begin(c.plan);
         for (int t = 0; t < c.ticks; t++) {
             FastPlayer p = rollout.player();
             boolean holds = t < c.held.release;
-            int ahead = Math.min(look, (holds ? firstEnd : c.ticks) - t);
+            PlanLadder face = face(c, t);
+            boolean alongZ = face.normalX != 0;
+            double[] side = face.tangent();
+            int ahead = Math.min(look, (holds ? holdsUntil(c, t, firstEnd) : c.ticks) - t);
             double coast = coast(p.onGround ? GROUND_DRAG : PlanReach.DRAG, ahead);
             double[] at = trail[t + ahead];
             double dx = at[0] - p.posX - coast * p.motionX;
             double dz = at[1] - p.posZ - coast * p.motionZ;
             if (holds) {
-                double part = beside(alongZ ? dz : dx, ahead, alongZ ? p.posZ : p.posX, alongZ ? p.motionZ : p.motionX, side, c.held.release - t);
+                double part = beside(alongZ ? dz : dx, ahead, alongZ ? p.posZ : p.posX, alongZ ? p.motionZ : p.motionX, side, holdsUntil(c, t, c.held.release) - t);
                 double press = Math.sqrt(1.0 - part * part);
-                dx = alongZ ? c.ladder.normalX * press : part;
-                dz = alongZ ? part : c.ladder.normalZ * press;
+                dx = alongZ ? face.normalX * press : part;
+                dz = alongZ ? part : face.normalZ * press;
             }
             out[t] = Math.toDegrees(Math.atan2(-dx, dz));
             if (!rollout.step(c.plan, out[t])) {
@@ -457,6 +471,7 @@ final class PlanSolver {
             c.paid.run();
             return true;
         }
+        c.blocked ^= LETS_GO_BESIDE && descent.worst < BLOCKED && c.held != null && c.grab == null && !c.ladder.wet();
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
         }

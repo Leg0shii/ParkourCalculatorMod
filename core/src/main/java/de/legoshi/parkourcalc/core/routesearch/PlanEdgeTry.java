@@ -45,7 +45,10 @@ final class PlanEdgeTry {
             start = new PlanEdgeStart(edge, search.best);
         }
         solved += edge.work();
-        return open ? Verdict.OPEN : search.nodes >= NODES ? Verdict.UNKNOWN : Verdict.CLOSED;
+        if (open) {
+            return Verdict.OPEN;
+        }
+        return search.far || search.best != null || search.nodes >= NODES ? Verdict.UNKNOWN : Verdict.CLOSED;
     }
 
     long work() {

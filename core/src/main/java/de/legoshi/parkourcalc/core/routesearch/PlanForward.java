@@ -330,7 +330,7 @@ final class PlanForward implements PlanReach.Landings {
         for (Drops from : fresh) {
             if (!from.fallen) {
                 fly(tick, Math.min(limit, tick + AHEAD));
-                together();
+                together(limit - tick);
                 break;
             }
         }
@@ -370,7 +370,7 @@ final class PlanForward implements PlanReach.Landings {
         return reach.within(a, b) != null;
     }
 
-    private void together() {
+    private void together(int left) {
         List<Drops> fresh = new ArrayList<Drops>();
         for (Drops from : open) {
             if (!from.fallen) {
@@ -379,17 +379,17 @@ final class PlanForward implements PlanReach.Landings {
         }
         crew.each(fresh.size(), () -> i -> {
             if (!stopped.getAsBoolean()) {
-                fresh.get(i).fall();
+                fresh.get(i).fall(left);
             }
         });
         List<PlanFalls.Fall> falls = new ArrayList<PlanFalls.Fall>();
         for (Drops from : fresh) {
             falls.addAll(from.falls);
         }
-        List<List<PlanFalls.Fall>> alike = PlanFalls.alike(falls);
+        List<PlanFalls.Group> alike = PlanFalls.alike(falls);
         ConcurrentLinkedQueue<PlanFalls> fallen = new ConcurrentLinkedQueue<PlanFalls>();
         crew.each(alike.size(), () -> {
-            PlanFalls together = new PlanFalls(map, limit);
+            PlanFalls together = new PlanFalls(map, left);
             fallen.add(together);
             return i -> {
                 if (!stopped.getAsBoolean()) {
@@ -400,10 +400,13 @@ final class PlanForward implements PlanReach.Landings {
         for (PlanFalls together : fallen) {
             extraWork += together.work();
         }
-        crew.each(fresh.size(), () -> i -> {
-            if (!stopped.getAsBoolean()) {
-                fresh.get(i).dive();
-            }
+        crew.each(fresh.size(), () -> {
+            PlanFalls.Shores shores = new PlanFalls.Shores(map, left);
+            return i -> {
+                if (!stopped.getAsBoolean()) {
+                    fresh.get(i).dive(shores);
+                }
+            };
         });
         for (Drops from : fresh) {
             from.all.sort(Comparator.<Drop>comparingInt(d -> d.ticks).thenComparingInt(d -> d.surface).thenComparingDouble(d -> d.bounce));
@@ -442,20 +445,24 @@ final class PlanForward implements PlanReach.Landings {
             this.height = height;
         }
 
-        void fall() {
+        void fall(int left) {
             fallen = true;
             for (double from : map.ladders[climb.ladder].wet() ? PlanPool.edges(climb.height) : new double[]{height}) {
                 PlanReach fall = new PlanReach(map, this, false);
-                fall.climb(climb, from, limit);
+                fall.climb(climb, from, left);
                 reaches.add(fall);
             }
         }
 
-        void dive() {
+        void dive(PlanFalls.Shores shores) {
             for (PlanFalls.Fall fall : falls) {
-                fall.dive(limit);
+                fall.dive(shores);
             }
             falls.clear();
+            shores.hand((wall, at, ticks) -> {
+                PlanReach.Climb kicked = new PlanReach.Climb(wall, 0, 0, 0, at, PlanReach.NEVER);
+                PlanTicks.join(links.computeIfAbsent(PlanClimbs.key(kicked), k -> new Link(kicked, PlanPool.level(at))).ticks, ticks);
+            });
             for (PlanReach fall : reaches) {
                 work += fall.work();
             }
@@ -500,7 +507,7 @@ final class PlanForward implements PlanReach.Landings {
             if (!TOGETHER) {
                 return false;
             }
-            falls.add(new PlanFalls.Fall(reach, leg, cells, tick, height, motion, this));
+            falls.add(new PlanFalls.Fall(map, leg, cells, tick, height, motion, this));
             return true;
         }
 
