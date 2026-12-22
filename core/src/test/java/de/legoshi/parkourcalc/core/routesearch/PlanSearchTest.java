@@ -86,6 +86,26 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void resumesAKnownRouteAtTheSameLength() {
+        PlanSearch.Result known = search(on(9, 1, 2.0)).run();
+        PlanSearch siblings = search(on(9, 1, 2.0));
+        lengths.clear();
+        config.siblings = true;
+        config.ownOrders = false;
+        config.leastTicks = known.ticks;
+        config.maxTicks = known.ticks;
+        config.maxWork = 3_000_000L;
+        config.given.add(new PlanSearch.Given(known.keys, known.yaws));
+        PlanSearch.Result last = siblings.run();
+        assertTrue(last.note, last.found);
+        assertLands(last, 9, 1, 2.0);
+        assertTrue("" + lengths, lengths.size() > 1);
+        for (int ticks : lengths) {
+            assertEquals(known.ticks, ticks);
+        }
+    }
+
+    @Test
     public void findsNothingBelowTheIncumbent() {
         PlanSearch.Result free = search(on(6, 0, 1.0)).run();
         assertTrue(free.note, free.found);
