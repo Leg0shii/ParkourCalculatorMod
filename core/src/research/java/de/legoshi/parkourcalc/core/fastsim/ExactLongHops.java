@@ -80,7 +80,7 @@ final class ExactLongHops {
     private void measure(ExactLong.Worker w, ProofMap.Pad p) {
         Map<ProofMap.Pad, Long> found = new IdentityHashMap<ProofMap.Pad, Long>();
         final Map<ExactLong.Place, Load> first = new IdentityHashMap<ExactLong.Place, Load>();
-        run.standing(p.x0 - overrun, p.x1 + overrun, p.z0 - overrun, p.z1 + overrun, p.low, p.high, (place, at) -> {
+        run.standing(p.x0 - overrun, p.x1 + overrun, p.z0 - overrun, p.z1 + overrun, p.foot, p.high, (place, at) -> {
             double[] set = ExactLongBox.around(at[0] - EDGE, at[1] + EDGE, at[2] - EDGE, at[3] + EDGE, 0.0, 0.0, 0.0, 0.0);
             for (int d = 0; d < ExactLongBox.SIDES; d++) {
                 set[ExactLongBox.SPEED + d] = fastest + EDGE;
@@ -152,7 +152,7 @@ final class ExactLongHops {
                 for (ProofMap.Pad p : here) {
                     if (p.touch() ? !ladders : !at.key.ground) continue;
                     double wide = wide(p);
-                    if (p.low > at.high + EDGE || p.high < at.low - EDGE || p.x0 > x1 + wide || p.x1 < x0 - wide || p.z0 > z1 + wide || p.z1 < z0 - wide) continue;
+                    if (p.foot > at.high + EDGE || p.high < at.low - EDGE || p.x0 > x1 + wide || p.x1 < x0 - wide || p.z0 > z1 + wide || p.z1 < z0 - wide) continue;
                     any = true;
                     Long old = found.get(p);
                     found.put(p, (old == null ? 0L : old) | 1L << n);
