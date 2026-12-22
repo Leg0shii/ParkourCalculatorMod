@@ -199,9 +199,11 @@ final class WindowRows {
             }
             climbing = false;
         } else if (climbing && flown.climbedTo) {
-            if (!end && !stands) {
+            boolean leaves = !end && !stands && climb < 0 && rollout.states[t].onGround;
+            if (!end && !stands && !leaves) {
                 return;
             }
+            climbing = !leaves;
         } else if (climbing) {
             collectClimb(plan.contact(climb >= 0 ? climb : climbBefore).ladder, t, climb >= 0 || end);
             if (!end && !stands) {
@@ -224,6 +226,11 @@ final class WindowRows {
         if (!end && flown != null && flown.climbedTo && flown.endsAtGrab && t >= flown.ladder.since) {
             region = Collections.singletonList(flown.ladder.cell);
         }
+        boolean backOn = t == 1 && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
+                && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
+        if (backOn) {
+            region = plan.contact(rollout.standsOn[0]).rects;
+        }
         if (!end && region == null && bounced(plan, t)) {
             region = plan.contact(rollout.standsOn[t - 1]).bounces;
         }
@@ -236,14 +243,15 @@ final class WindowRows {
                 obstacle(flown.ladder.cell, false);
             }
         }
-        double regionInset = margin + (end ? 0.0 : EDGE);
+        double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
-        if (!allowed(support, region, regionInset, nearX, nearZ) && !nearest(support, region, regionInset, p.posX, p.posZ)) {
+        if (!allowed(support, region, regionInset, nearX, nearZ) && !alongSide(support, region, regionInset, p, end)
+                && !nearest(support, region, regionInset, p.posX, p.posZ)) {
             add(t, 1, 0, UNREACHABLE);
             return;
         }
-        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped);
+        addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
     }
 
     private boolean bounced(WindowPlan plan, int t) {
@@ -419,6 +427,33 @@ final class WindowRows {
                 return false;
             }
         }
+        return true;
+    }
+
+    private boolean alongSide(List<double[]> support, List<double[]> region, double regionInset, FastPlayer p, boolean end) {
+        boolean stuckX = p.motionX == 0.0;
+        if (end || support == null || !p.collidedHorizontally || stuckX == (p.motionZ == 0.0) || inside(support, p.posX, p.posZ, margin + EDGE)) {
+            return false;
+        }
+        double inset = margin + EDGE + HAIR;
+        double best = FAR;
+        double found = 0.0;
+        for (double[] r : support) {
+            double low = (stuckX ? r[2] : r[0]) + inset;
+            double high = (stuckX ? r[3] : r[1]) - inset;
+            double at = stuckX ? p.posZ : p.posX;
+            double to = Math.max(low, Math.min(high, at));
+            if (low <= high && Math.abs(to - at) < best
+                    && allowed(support, region, regionInset, stuckX ? p.posX : to, stuckX ? to : p.posZ)) {
+                best = Math.abs(to - at);
+                found = to;
+            }
+        }
+        if (best == FAR) {
+            return false;
+        }
+        nearX = stuckX ? p.posX : found;
+        nearZ = stuckX ? found : p.posZ;
         return true;
     }
 
