@@ -16,10 +16,18 @@ final class PlanWholeList {
     private static final int TOUCHES = 8;
     private static final int TICKS = 1000;
     private static final int SPARE = 3;
+    private static final int WAITS = 3;
+    private static final int AHEAD = 4;
+    private static final double SAME_HEIGHTS = 1.0e7;
 
     final PlanWholePlace start;
     boolean cut;
     int pieces;
+    int earliest;
+    int least;
+    int mostTouches;
+    int mostTicks;
+    int latest = Integer.MAX_VALUE;
     private final PlanWholeMap whole;
     private final int mostPlans;
     private final long startWork;
@@ -40,6 +48,7 @@ final class PlanWholeList {
 
     void upTo(int ticks) {
         horizon = Math.max(horizon, ticks);
+        whole.upTo(horizon);
     }
 
     List<PlanWholePiece> ends(PlanWholePlace from, int ticks) {
@@ -57,7 +66,7 @@ final class PlanWholeList {
     }
 
     private boolean endsAt(PlanWholePlace from, int ticks) {
-        return from == start || PlanTicks.has(spread(from, ticks).goals, ticks);
+        return from == start || from.wet >= 0 ? from == start || goesOn(from, ticks, 0) : PlanTicks.has(spread(from, ticks).goals, ticks);
     }
 
     private PlanWholeSpread spread(PlanWholePlace from, int ticks) {
@@ -82,6 +91,9 @@ final class PlanWholeList {
     }
 
     boolean goesOn(PlanWholePlace from, int ticks, int touches) {
+        if (from.wet >= 0) {
+            return ticks > 0 && whole.goesOn(from.wet, PlanPool.height(from.map.origin.posY), ticks, touches);
+        }
         if (touches == 0) {
             return endsAt(from, ticks);
         }
@@ -115,18 +127,53 @@ final class PlanWholeList {
         if (!goesOn(from, ticks, touches)) {
             return Collections.emptyList();
         }
-        search(from, ticks, touches);
+        if (from == start && latest != Integer.MAX_VALUE) {
+            searchAhead(ticks);
+        } else {
+            search(from, ticks, ticks, ticks, touches, touches);
+        }
         List<PlanWholePlace.Touch> out = new ArrayList<PlanWholePlace.Touch>();
         for (Map.Entry<PlanWholePlace.Touch, List<PlanWholePiece>> e : from.ways.entrySet()) {
-            if (!e.getValue().isEmpty() && e.getKey().tick < ticks && goesOn(e.getKey().place, ticks - e.getKey().tick, touches - 1)) {
+            if (!e.getValue().isEmpty() && e.getKey().tick < ticks && (from != start || e.getKey().tick >= earliest && e.getKey().tick <= latest) && goesOn(e.getKey().place, ticks - e.getKey().tick, touches - 1)) {
                 out.add(e.getKey());
             }
         }
         return out;
     }
 
-    private void search(PlanWholePlace from, int ticks, int touches) {
-        if (stopped.getAsBoolean() || !from.searched.add(ticks * TOUCHES + touches)) {
+    int firstTouch(int ticks) {
+        upTo(ticks);
+        least = ticks;
+        earliest = 0;
+        for (latest = WAITS; latest < ticks && !stopped.getAsBoolean(); latest += WAITS) {
+            searchAhead(ticks);
+            if (!start.ways.isEmpty()) {
+                return start.ways.keySet().stream().mapToInt(touch -> touch.tick).min().getAsInt();
+            }
+        }
+        return ticks;
+    }
+
+    private void searchAhead(int ticks) {
+        int low = least + (ticks - least) / AHEAD * AHEAD;
+        int high = Math.min(low + AHEAD - 1, mostTicks);
+        upTo(high);
+        search(start, Math.min(low, latest), low, high, 1, mostTouches);
+    }
+
+    private boolean goesOn(PlanWholePlace from, int low, int high, int fewest, int most) {
+        for (int ticks = high; ticks >= low; ticks--) {
+            for (int touches = fewest; touches <= most; touches++) {
+                if (goesOn(from, ticks, touches)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void search(PlanWholePlace from, int last, int low, int ticks, int fewest, int touches) {
+        if (stopped.getAsBoolean() || !from.searched.add((last * TICKS + ticks) * TOUCHES + touches)) {
             return;
         }
         Map<Long, Boolean> wanted = new HashMap<Long, Boolean>();
@@ -134,7 +181,7 @@ final class PlanWholeList {
             long key = PlanClimbs.key(grab) * TICKS + grab.touch;
             Boolean open = wanted.get(key);
             if (open == null) {
-                open = !from.listed.contains(key) && !whole.refuses(from.map, grab) && goesOn(at(grab.ladder, whole.forward.height(grab)), ticks - grab.touch, touches - 1);
+                open = grab.touch <= last && !from.listed.contains(key) && !whole.refuses(from.map, grab) && goesOn(at(grab.ladder, whole.forward.height(grab)), low - grab.touch, ticks - grab.touch, fewest - 1, touches - 1);
                 wanted.put(key, open);
             }
             return !open;
@@ -142,7 +189,8 @@ final class PlanWholeList {
         PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, mostPlans, work(from));
         cut |= tree.cut;
         for (PlanDraft draft : tree.grabs) {
-            PlanWholePiece piece = new PlanWholePiece(draft, from.map, whole.forward.height(draft.grab));
+            boolean wet = from.map.ladders[draft.grab.ladder].wet();
+            PlanWholePiece piece = new PlanWholePiece(draft, from.map, wet ? draft.path.get(draft.path.size() - 1).cells.height : whole.forward.height(draft.grab));
             from.add(piece, at(piece.ladder, piece.height));
             pieces++;
         }
@@ -156,9 +204,11 @@ final class PlanWholeList {
         }
     }
 
-    private PlanWholePlace at(int ladder, double height) {
-        return places.computeIfAbsent(Arrays.<Object>asList(ladder, height), k -> {
+    private PlanWholePlace at(int touched, double height) {
+        int ladder = whole.face(touched);
+        return places.computeIfAbsent(Arrays.<Object>asList(ladder, whole.map.ladders[ladder].wet() ? Math.round(height * SAME_HEIGHTS) : height), k -> {
             PlanWholePlace out = new PlanWholePlace(whole.along(ladder, height));
+            out.wet = out.map.ladders[ladder].wet() ? ladder : PlanMap.NONE;
             out.trunks = whole.trunks == null || whole.tails == null ? null : whole.trunks.later(whole.tails, out.map.origin);
             return out;
         });

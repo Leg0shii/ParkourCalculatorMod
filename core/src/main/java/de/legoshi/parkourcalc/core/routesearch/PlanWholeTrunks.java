@@ -40,6 +40,7 @@ final class PlanWholeTrunks {
     private Map<List<Object>, PlanWholeSolver.Hint> hints = new ConcurrentHashMap<List<Object>, PlanWholeSolver.Hint>();
     private Set<List<Object>> doubtful = ConcurrentHashMap.newKeySet();
     private int[] like;
+    int[] faces;
     private int start;
     private PlanWholeTails tails;
     private FastPlayer from;
@@ -60,6 +61,7 @@ final class PlanWholeTrunks {
     PlanWholeTrunks later(PlanWholeTails tails, FastPlayer from) {
         PlanWholeTrunks out = new PlanWholeTrunks(solver, possible, stopped);
         out.like = like;
+        out.faces = faces;
         out.start = PlanMap.NONE;
         out.tails = tails;
         out.from = from;
@@ -138,6 +140,23 @@ final class PlanWholeTrunks {
         for (int i = 0, n = 6; i < kept.size() && kept.get(i).surface >= 0; i++, n += 9) {
             out.set(n, like[kept.get(i).surface]);
         }
+        return faces == null ? out : wet(kept, out);
+    }
+
+    private List<Object> wet(List<PlanTree.Landing> kept, List<Object> out) {
+        int n = 9 * kept.size();
+        for (int i = 0; i < kept.size(); i++) {
+            PlanReach.Leg leg = kept.get(i).leg;
+            if (leg.grab != null) {
+                out.set(9 * i + 3, faces[leg.grab.ladder]);
+            }
+            for (PlanReach.Climb climb : new PlanReach.Climb[]{leg.climb, leg.grab}) {
+                if (climb != null) {
+                    out.set(n, faces[climb.ladder]);
+                    n += 9;
+                }
+            }
+        }
         return out;
     }
 
@@ -147,7 +166,7 @@ final class PlanWholeTrunks {
             List<Object> key = plain(piece.path);
             key.add(piece.ticks);
             if (piece.held != null) {
-                key.addAll(Arrays.<Object>asList(piece.held.ladder, piece.trail[0][2]));
+                key.addAll(Arrays.<Object>asList(faces == null ? piece.held.ladder : faces[piece.held.ladder], piece.held.presses, piece.held.kicks, piece.trail[0][2], piece.held.release, piece.held.turn, piece.held.slack));
             }
             known = same.computeIfAbsent(key, k -> same.size());
             kinds.put(piece, known);
@@ -186,7 +205,7 @@ final class PlanWholeTrunks {
             return false;
         }
         List<Object> trunk = plain(path.subList(0, path.size() - 1));
-        trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, leg.grab.ladder, leg.grab.enter));
+        trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, faces == null ? leg.grab.ladder : faces[leg.grab.ladder], leg.grab.enter));
         return refuses(trunk, path.subList(0, path.size() - 1), path, leg.grab.enter, way);
     }
 

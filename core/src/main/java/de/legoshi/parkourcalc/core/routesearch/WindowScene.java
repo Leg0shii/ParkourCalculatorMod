@@ -36,6 +36,7 @@ final class WindowScene {
     final FastWorld real;
     final FastWorld empty;
     private final Timeline timeline;
+    final WindowShuts shuts;
     private final PlanTimed timed;
     private final Map<List<Object>, FastWorld[]> planes = new HashMap<List<Object>, FastWorld[]>();
     private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
@@ -68,6 +69,7 @@ final class WindowScene {
         maxZ = floor(z1) + MARGIN;
         empty = blank();
         real = blank();
+        shuts = WindowShuts.of(timeline, timed == null ? null : timed.loose, new int[]{minX, minY, minZ}, new int[]{maxX, maxY, maxZ});
         FastWorld world = timed == null ? at(0) : timed.loose;
         for (int y = minY; y <= maxY; y++) {
             for (int z = minZ; z <= maxZ; z++) {
@@ -404,9 +406,9 @@ final class WindowScene {
 
     private FastWorld bareRungs(PlanLadder l) {
         FastWorld out = empty.copy();
-        for (int y = l.low; y <= l.high; y++) {
+        for (int y = l.floored() ? l.low - 1 : l.low; y <= l.high; y++) {
             BlockKind own = real.at(l.x, y, l.z);
-            BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
+            BlockKind bare = y < l.low ? own : new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
             for (int x = l.x - LADDER_SPREAD; x <= l.x + LADDER_SPREAD; x++) {
                 for (int z = l.z - LADDER_SPREAD; z <= l.z + LADDER_SPREAD; z++) {
                     out.set(x, y, z, bare);
