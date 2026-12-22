@@ -538,8 +538,8 @@ final class ProofMap {
         for (Pad p : pads) {
             if (p.touch()) continue;
             TreeSet<Double> found = new TreeSet<Double>();
-            for (Pad q : near.around(p, overrun, p.low - STEP - 3.92, p.low)) {
-                if (q.touch() || q == p || q.low >= p.low - EDGE || q.low < p.low - STEP - 3.92 || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
+            for (Pad q : near.around(p, past, p.low - STEP - 3.92, p.low)) {
+                if (q.touch() || q == p || q.low >= p.low - EDGE || q.low < p.low - STEP - 3.92 || gap(p, q.x0, q.x1, q.z0, q.z1) > past) continue;
                 found.add(q.low);
             }
             p.near = new double[found.size()];
@@ -554,7 +554,7 @@ final class ProofMap {
             p.trips = false;
             if (p.touch()) continue;
             if (p.near.length > 0) p.foot = p.low - STEP - EDGE;
-            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= overrun) p.foot = begin.posY;
+            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= past) p.foot = begin.posY;
         }
         around.bound();
         boolean more = true;
@@ -628,8 +628,8 @@ final class ProofMap {
             for (Pad p : pads) {
                 if (p.touch()) continue;
                 double reach = p.low + SAG;
-                for (Pad q : around.around(p, overrun, p.high, reach)) {
-                    if (q.touch() || q.low > reach || q.high <= p.high + EDGE || p.high >= reach || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
+                for (Pad q : around.around(p, past, p.high, reach)) {
+                    if (q.touch() || q.low > reach || q.high <= p.high + EDGE || p.high >= reach || gap(p, q.x0, q.x1, q.z0, q.z1) > past) continue;
                     p.high = Math.min(q.high, reach);
                     more = true;
                 }
