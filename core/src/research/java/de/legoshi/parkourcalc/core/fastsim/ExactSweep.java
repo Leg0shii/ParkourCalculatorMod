@@ -14,6 +14,7 @@ public final class ExactSweep {
     private static final int OVERLAP = Integer.getInteger("pkc.sweep.overlap", 10);
     private static final int MOST = Integer.getInteger("pkc.sweep.most", 130);
     private static final double END = 3.0;
+    private static final int LESS = Integer.getInteger("pkc.sweep.less", 1);
 
     private final ExactPieces pieces;
     private final Path file;
@@ -59,7 +60,7 @@ public final class ExactSweep {
         double left = (deadline - begin) / 1e9;
         pieces.searchSeconds = Math.min(limit, left);
         pieces.learnSeconds = pieces.searchSeconds;
-        ExactPieces.Answer a = pieces.ask(now, at, stop.goal, ticks, path.subList(Math.max(0, stop.tick - ticks - 1), stop.tick + 1));
+        ExactPieces.Answer a = pieces.ask(now, at, stop.goal, ticks, path.subList(Math.max(0, stop.tick - ticks - LESS), stop.tick + 1));
         double seconds = (System.nanoTime() - begin) / 1e9;
         String verdict = a.moves != null ? "LANDS" : a.refused ? a.unseen ? "REFUSED-EDGE" : "REFUSED" : "OPEN";
         List<String> found = null;
@@ -113,7 +114,7 @@ public final class ExactSweep {
             if (!real(k)) continue;
             ExactPieces.Stop stop = stops.get(k);
             if (stop.tick - at > MOST || late()) break;
-            ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - 1, " FAR");
+            ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - LESS, " FAR");
             if (a.verdict.startsWith("REFUSED")) return false;
             if (a.rows == null) break;
             whole = joined(rows, at, a.rows);
@@ -132,7 +133,8 @@ public final class ExactSweep {
         for (int w = 0; w < windows.length && !late(); w++) {
             if (w > 0 && windows[w - 1] >= stop.tick) return false;
             int at = Math.max(0, stop.tick - (int) windows[w]);
-            ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - 1, "ASK");
+            ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - LESS, "ASK");
+            if (a.rows != null && LESS <= 0) continue;
             if (a.rows != null) return onward(i, at, a.rows);
             if (a.verdict.equals("OPEN")) return false;
         }
@@ -152,7 +154,7 @@ public final class ExactSweep {
             StringBuilder line = new StringBuilder("STOP " + stop.tick);
             for (double w : windows) {
                 int at = Math.max(0, stop.tick - (int) w);
-                ExactSweepNotes.Note n = notes.known(ExactSweepNotes.key(path.get(at), at, stop.goal, stop.tick - at - 1), 0.0);
+                ExactSweepNotes.Note n = notes.known(ExactSweepNotes.key(path.get(at), at, stop.goal, stop.tick - at - LESS), 0.0);
                 if (n != null) line.append(' ').append(stop.tick - at).append(' ').append(n.verdict);
                 if (at == 0) break;
             }

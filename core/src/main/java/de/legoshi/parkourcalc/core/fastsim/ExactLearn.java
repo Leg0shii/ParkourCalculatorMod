@@ -11,11 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-<<<<<<< HEAD
 import java.util.Random;
-=======
 import java.util.Set;
->>>>>>> origin/feature/route-exact-search
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -56,14 +53,11 @@ final class ExactLearn {
     private static final double SIDE = 3.0;
     private static final int MOST_TESTS = 60;
     private static final int MOST_ROWS = 24;
-<<<<<<< HEAD
+    private static final int MOST_LINES = 8;
     private static final int RUN = Integer.getInteger("pkc.learn.run", 100);
     private static final double LIKED = 0.8;
     private static final double NEAR = 0.1;
     private static final double BESIDE = 0.2;
-=======
-    private static final int MOST_LINES = 8;
->>>>>>> origin/feature/route-exact-search
     private static final int TRIES = 6;
     private static final int SIDES = 16;
     private static final double[] LEADS = {0.0, 1.0, 1.91, 2.7381, 3.4917, 4.8014, 6.4354, 8.3, 11.0, Double.POSITIVE_INFINITY};
@@ -475,7 +469,7 @@ final class ExactLearn {
     private int reached;
     private long stay;
     private long restarts;
-    private boolean again;
+    private boolean restart;
     int widest;
     boolean unsure;
     long deadline;
@@ -753,18 +747,14 @@ final class ExactLearn {
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
         int early = settle();
-<<<<<<< HEAD
         solver.margin = margin;
         if (early == OVER) return early;
-        if (dice == null) return visit(start, 0, new ArrayList<double[]>());
+        if (dice == null) return visit(start, 0, all());
         while (true) {
             stay = visits + RUN * luby(++restarts);
-            again = false;
-            int end = visit(start, 0, new ArrayList<double[]>());
-            if (end != OVER || !again) return end;
-            Arrays.fill(rests, OPEN);
-            Arrays.fill(signs, OPEN);
-            Arrays.fill(slides, OPEN);
+            restart = false;
+            int end = visit(start, 0, all());
+            if (end != OVER || !restart) return end;
             picks.clear();
         }
     }
@@ -810,10 +800,6 @@ final class ExactLearn {
             s.likedTo = 0;
         }
         reached = Math.max(reached, sofar);
-=======
-        if (early != OVER) return visit(start, 0, all());
-        return early;
->>>>>>> origin/feature/route-exact-search
     }
 
     private int settle() {
@@ -879,7 +865,7 @@ final class ExactLearn {
         deepest = Math.max(deepest, t);
         if (halted()) return OVER;
         if (dice != null && visits > stay) {
-            again = true;
+            restart = true;
             return OVER;
         }
         tell();
@@ -888,21 +874,15 @@ final class ExactLearn {
             unsure = true;
             return OVER;
         }
-<<<<<<< HEAD
-        for (Edge e : order(s)) {
-            if (e.closed) continue;
-            int sofar = reached;
-            reached = t + 1;
-            int end = step(e, t, reasons);
-            like(s, e, end, sofar);
-            if (end != DEAD) return end;
-=======
         Set<Edge> done = Collections.newSetFromMap(new IdentityHashMap<Edge, Boolean>());
         while (true) {
             boolean again = false;
-            for (Edge e : s.edges) {
+            for (Edge e : order(s)) {
                 if (e.closed || e.within(done)) continue;
+                int sofar = reached;
+                reached = t + 1;
                 int end = step(e, t, reasons);
+                like(s, e, end, sofar);
                 if (end == JUMP && jump == t) {
                     again = true;
                     break;
@@ -911,7 +891,6 @@ final class ExactLearn {
                 done.add(e);
             }
             if (!again) return DEAD;
->>>>>>> origin/feature/route-exact-search
         }
     }
 
@@ -1242,6 +1221,11 @@ final class ExactLearn {
         ExactLandWay way = hand(length);
         if (lander != null && !lander.lands(way)) {
             failed++;
+            if (dice != null) {
+                for (Spot o : spots.values()) if (o != null) o.liked = null;
+                restart = true;
+                return OVER;
+            }
             blame = new BitSet();
             blame.set(0, levels.size());
             return DEAD;
@@ -1280,42 +1264,6 @@ final class ExactLearn {
             most = d;
             best = i;
         }
-<<<<<<< HEAD
-        if (best < 0) {
-            for (int i = 2 * base; i < 2 * length; i++) {
-                double limit = part[i / 2].step.clamp;
-                if (slides[i] != OPEN || !(limit < FAR) || part[i / 2].speed != null) continue;
-                double drift = solver.value[ExactChainSolver.DRIFT][i - 2 * off];
-                double move = solver.value[ExactChainSolver.MOVE][i - 2 * off];
-                double off = Math.min(Math.abs(drift), drift < 0.0 ? limit - move : limit + move);
-                if (off <= most) continue;
-                most = off;
-                best = i;
-            }
-            if (best >= 0) {
-                splits[3]++;
-                for (int slide : SLIDES) {
-                    slides[best] = slide;
-                    int end = solve(length) ? DEAD : FREE;
-                    if (end == DEAD) own.add(reason(length));
-                    else end = choose(length, own);
-                    if (end != DEAD) return end;
-                }
-                slides[best] = OPEN;
-                return DEAD;
-            }
-            if (base > 0) return FREE;
-            ExactLandWay way = hand(length);
-            if (lander != null && !lander.lands(way)) {
-                failed++;
-                if (dice == null) return DEAD;
-                for (Spot o : spots.values()) if (o != null) o.liked = null;
-                again = true;
-                return OVER;
-            }
-            found = way;
-            return FREE;
-=======
         if (best >= 0) return new Split(REST, best, null);
         for (int i = 2 * base; i < 2 * length; i++) {
             double limit = part[i / 2].step.clamp;
@@ -1326,7 +1274,6 @@ final class ExactLearn {
             if (off <= most) continue;
             most = off;
             best = i;
->>>>>>> origin/feature/route-exact-search
         }
         return best < 0 ? null : new Split(SLIDE, best, null);
     }
