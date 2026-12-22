@@ -111,11 +111,13 @@ final class ExactRivalTree {
     private long questionEdges;
     private long questionNanos;
     boolean probing;
-    private int[] front;
-    private static final boolean SHAVES = !"false".equals(System.getProperty("pkc.rival.shaves"));
+    private static final boolean SHAVES = Boolean.getBoolean("pkc.rival.shaves");
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int SORTS = 8;
+    private static final int PATIENCE = Integer.getInteger("pkc.rival.patience", 60);
+    private static final double PAYS = Double.parseDouble(System.getProperty("pkc.rival.pays", "0.004"));
+    private int[] front;
     private static final double FRONTS = Double.parseDouble(System.getProperty("pkc.rival.fronts", "0.4"));
     private static final int MOST_FRONT = Integer.getInteger("pkc.rival.frontMost", 300);
     private static final int FRONT = Integer.getInteger("pkc.rival.front", 8);
@@ -281,9 +283,10 @@ final class ExactRivalTree {
                 int last = 0;
                 int tries = 0;
                 int gone = 0;
+                int vain = 0;
                 for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
                 boolean[] seen = new boolean[last + 1];
-                while (f.openEdges() > 0) {
+                while (f.openEdges() > 0 && vain < PATIENCE) {
                     int t = narrow(f, level, seen);
                     if (t < 0) break;
                     seen[t] = true;
@@ -337,6 +340,7 @@ final class ExactRivalTree {
                         if (f.edgeOpen[e] && !kept[e]) fell++;
                     }
                     gone += fell;
+                    vain = fell > PAYS * f.openEdges() ? 0 : vain + asked.get();
                     if (fell == 0) continue;
                     f = f.along(kept);
                     if (pure && !holds(f)) {

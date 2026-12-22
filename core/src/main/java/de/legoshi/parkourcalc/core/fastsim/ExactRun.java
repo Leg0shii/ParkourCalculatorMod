@@ -78,8 +78,8 @@ final class ExactRun {
     private static final double WORTH_LATE = 0.9;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
-    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 600);
-    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "1.0"));
+    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 20000);
+    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "0.6"));
     private static final int SECTORS = Integer.getInteger("pkc.proof.sectors", 8);
     private static final double THIN_LATE = Double.parseDouble(System.getProperty("pkc.proof.thinLate", "0.4"));
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
@@ -260,7 +260,7 @@ final class ExactRun {
             }
             if (EARLY && decide != null && !pass.rough() && (soon || late && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
-                if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3, false) != Decide.UNKNOWN) break;
+                if (decided(report, r, soon ? (long) (SOON_SHARE * left) : trail.size() > PAIRED_MOST ? left : left / 3, false) != Decide.UNKNOWN) break;
             }
             r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
