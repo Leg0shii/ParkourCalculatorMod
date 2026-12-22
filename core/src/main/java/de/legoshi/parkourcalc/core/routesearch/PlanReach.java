@@ -1120,7 +1120,7 @@ final class PlanReach {
     }
 
     PlanCells under(PlanCells cells, double y, double feet) {
-        return without(within(cells, map.free(y, feet + WindowScene.BODY)), map.free(y, feet + WindowScene.BODY + LID));
+        return cells == null ? null : without(within(cells, map.free(y, feet + WindowScene.BODY)), map.free(y, feet + WindowScene.BODY + LID));
     }
 
     PlanCells landing(PlanCells cells, int surface, double y, double distance, double speed) {

@@ -17,6 +17,7 @@ final class PlanClimbs {
         final int ladder;
         final int height;
         final boolean wet;
+        double exact = Double.NaN;
         private final Map<Node, long[]> next = new HashMap<Node, long[]>();
         private Node[] links = new Node[4];
         private long[][] delays = new long[4][];
@@ -230,6 +231,11 @@ final class PlanClimbs {
             nodes.put(key(climb), known);
         }
         return known;
+    }
+
+    synchronized double exact(PlanReach.Climb climb) {
+        Node node = nodes.get(key(climb));
+        return node == null ? Double.NaN : node.exact;
     }
 
     static long key(PlanReach.Climb climb) {
