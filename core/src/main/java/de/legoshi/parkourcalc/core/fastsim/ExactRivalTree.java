@@ -115,6 +115,8 @@ final class ExactRivalTree {
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int SORTS = 8;
+    private static final int PATIENCE = Integer.getInteger("pkc.rival.patience", 60);
+    private static final double PAYS = Double.parseDouble(System.getProperty("pkc.rival.pays", "0.004"));
     private static final int BROAD = Integer.getInteger("pkc.rival.broad", 900);
     private static final double DUG = Double.parseDouble(System.getProperty("pkc.rival.dug", "1"));
     private static final int KINDS = 17;
@@ -233,9 +235,10 @@ final class ExactRivalTree {
                 int last = 0;
                 int tries = 0;
                 int gone = 0;
+                int vain = 0;
                 for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
                 boolean[] seen = new boolean[last + 1];
-                while (f.openEdges() > 0) {
+                while (f.openEdges() > 0 && vain < PATIENCE) {
                     int t = narrow(f, level, seen);
                     if (t < 0) break;
                     seen[t] = true;
@@ -287,6 +290,7 @@ final class ExactRivalTree {
                         if (f.edgeOpen[e] && !kept[e]) fell++;
                     }
                     gone += fell;
+                    vain = fell > PAYS * f.openEdges() ? 0 : vain + asked.get();
                     if (fell == 0) continue;
                     f = f.along(kept);
                     if (pure && !holds(f)) {
