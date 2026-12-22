@@ -61,8 +61,8 @@ public final class RouteWindow implements RenderInterface {
     }
 
     public static final String TITLE = "Route";
-    public static final String WINDOW_ID = TITLE + "###route_window";
-    private static final float WIN_W = 320f;
+    public static final String WINDOW_ID = "###route_window";
+    private static final float WIN_W = 350f;
     private static final String TICKS = "Ticks";
     private static final String GOAL = "Goal";
     private static final String IMPROVE = "Improve";
@@ -203,7 +203,7 @@ public final class RouteWindow implements RenderInterface {
         Phase phase = host.phase();
         String clock = String.format(Locale.ROOT, "%.1fs", host.elapsedSeconds());
         String warning = host.warning();
-        int rows = warning == null ? 3 : 5;
+        int rows = warning == null ? 4 : 6;
         if (running()) {
             AngleSolverWindow.beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), rows, pad);
             AngleSolverWindow.drawPanelHeader(runningHeader(), ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);

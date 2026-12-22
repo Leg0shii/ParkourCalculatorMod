@@ -201,7 +201,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     }
 
     private String change() {
-        return String.format(Locale.ROOT, "%d → %d ticks", before, ticksNow());
+        return String.format(Locale.ROOT, "%d to %d ticks", before, ticksNow());
     }
 
     @Override
