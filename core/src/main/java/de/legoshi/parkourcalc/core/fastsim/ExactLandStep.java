@@ -20,8 +20,22 @@ final class ExactLandStep {
     double clamp = FAR;
     boolean crept;
     boolean unknown;
+    boolean web;
     final double[] past = {-FAR, FAR, -FAR, FAR};
     int backs = 15;
+
+    void lose() {
+        unknown = true;
+        web = false;
+    }
+
+    boolean lost() {
+        return unknown && !web;
+    }
+
+    double share(int axis) {
+        return web && free(axis) ? ExactBlocks.WEB_WALK : 1.0;
+    }
 
     ExactLandStep copy() {
         ExactLandStep out = new ExactLandStep();
@@ -35,6 +49,7 @@ final class ExactLandStep {
         out.clamp = clamp;
         out.crept = crept;
         out.unknown = unknown;
+        out.web = web;
         System.arraycopy(past, 0, out.past, 0, 4);
         out.backs = backs;
         return out;

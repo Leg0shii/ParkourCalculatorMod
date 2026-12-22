@@ -180,7 +180,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
                     } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || ExactRivalPlace.flags(next) != place.flags || !place.meets(rules.tile(next))) return;
                     seen[0]++;
                     ExactLandStep step = ExactLandSet.step(next.set);
-                    if (step == null || step.unknown) step = ExactLandWay.step(rules, from, bare);
+                    if (step == null || step.lost()) step = ExactLandWay.step(rules, from, bare);
                     double wrong = off(step, p, q) - 1.0e-7 * step.push;
                     if (q == null) wrong += ends(step, p);
                     if (q != null && !next.set.contains(q[0], q[1], q[2], q[3], SAME)) wrong += SAME;
