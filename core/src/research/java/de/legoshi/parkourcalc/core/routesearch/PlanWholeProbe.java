@@ -14,6 +14,9 @@ import java.util.Locale;
 
 public final class PlanWholeProbe {
 
+    public static int[] foundKeys;
+    public static float[] foundYaws;
+
     private PlanWholeProbe() {
     }
 
@@ -44,6 +47,10 @@ public final class PlanWholeProbe {
         }
         if (!contacts.isEmpty() && contacts.get(0)[0] < 0 && contacts.get(0)[1] <= 1) {
             contacts.remove(0);
+        }
+        if (Integer.getInteger("pkc.whole.order", 0) > 0) {
+            shorten(world, worlds, origin, goal, map, forward, PlanOrders.order(contacts), n);
+            return;
         }
         StringBuilder text = new StringBuilder("contacts");
         for (int[] c : contacts) {
@@ -141,6 +148,118 @@ public final class PlanWholeProbe {
         }
         solver.known = Boolean.getBoolean("pkc.whole.known") ? known : null;
         combine(pieces, maps, new ArrayList<PlanCandidate>(), scene, single, solver, landed, new int[]{24}, 0);
+    }
+
+    private static void shorten(FastWorld world, java.util.function.IntFunction<FastWorld> worlds, FastPlayer origin, RouteGoal goal, PlanMap map, PlanForward forward, List<Integer> order, int n) {
+        FastPlayer low = origin.copy();
+        FastPlayer high = origin.copy();
+        AABB r = goal.region();
+        low.posX = Math.min(low.posX, r.min.x);
+        low.posY = Math.min(low.posY, r.min.y);
+        low.posZ = Math.min(low.posZ, r.min.z);
+        high.posX = Math.max(high.posX, r.max.x);
+        high.posY = Math.max(high.posY, r.max.y);
+        high.posZ = Math.max(high.posZ, r.max.z);
+        WindowScene scene = new WindowScene(worlds::apply, new FastPlayer[]{low, high});
+        Movement189 replay = new Movement189(world);
+        WaveSearch.Goal reach = WaveRoute.reach(goal);
+        PlanWholeSolver solver = new PlanWholeSolver(scene, new WindowRows.Target(PlanWhole.rect(goal, origin)), origin, (k, y) -> {
+            FastPlayer q = origin.copy();
+            for (int i = 0; i < k.length; i++) {
+                q.yaw = y[i];
+                replay.world(worlds.apply(i));
+                replay.tick(q, k[i]);
+                if (reach.reached(q)) {
+                    foundKeys = java.util.Arrays.copyOf(k, i + 1);
+                    foundYaws = java.util.Arrays.copyOf(y, i + 1);
+                    return true;
+                }
+            }
+            return false;
+        });
+        PlanWholeMap whole = new PlanWholeMap(map, forward, () -> false);
+        int first = 0;
+        while (order.get(first) >= 0) {
+            first++;
+        }
+        long began = System.nanoTime();
+        int from = Integer.getInteger("pkc.whole.order", 0);
+        java.util.Map<Object, Double> alone = new java.util.HashMap<Object, Double>();
+        for (int ticks = from; ticks <= n; ticks++) {
+            PlanTree tree = whole.tree(map, ticks, new PlanOrders.Guide(order, 0), new java.util.HashSet<List<Object>>(), 200000, 400_000_000L);
+            long listed = System.nanoTime();
+            int fits = 0;
+            int ways = 0;
+            int open = 0;
+            boolean lands = false;
+            List<Object[]> found = new ArrayList<Object[]>();
+            java.util.Map<Object, PlanMap> maps = new java.util.HashMap<Object, PlanMap>();
+            java.util.Map<Object, List<PlanCandidate>> rests = new java.util.HashMap<Object, List<PlanCandidate>>();
+            for (PlanDraft d : tree.grabs) {
+                Object key = java.util.Arrays.<Object>asList(d.grab.ladder, d.trail[d.ticks][2], ticks - d.ticks);
+                Object place = java.util.Arrays.<Object>asList(d.grab.ladder, d.trail[d.ticks][2]);
+                PlanMap at = maps.computeIfAbsent(place, k -> whole.along(d.grab.ladder, d.trail[d.ticks][2]));
+                int depth = first + 1;
+                List<PlanCandidate> rest = rests.get(key);
+                if (rest == null) {
+                    rest = new ArrayList<PlanCandidate>();
+                    PlanTree later = whole.tree(at, ticks - d.ticks, new PlanOrders.Guide(order, depth), new java.util.HashSet<List<Object>>(), 20000, 2_000_000L);
+                    for (PlanDraft l : later.plans) {
+                        WindowPlan plan = PlanCandidate.plan(l, at, scene);
+                        if (plan != null) {
+                            rest.add(new PlanCandidate(plan, l, at));
+                        }
+                    }
+                    rests.put(key, rest);
+                }
+                if (rest.isEmpty()) {
+                    continue;
+                }
+                WindowPlan plan = PlanCandidate.plan(d, map, scene);
+                if (plan == null) {
+                    continue;
+                }
+                PlanCandidate head = new PlanCandidate(plan, d, map);
+                Double miss = alone.computeIfAbsent(PlanDeadEnds.whole(d.path), k -> solver.begin(Collections.singletonList(head)) ? solver.relax(1.0e-3) : 1.0);
+                if (miss > 1.0e-3) {
+                    continue;
+                }
+                fits++;
+                for (PlanCandidate l : rest) {
+                    ways++;
+                    List<PlanCandidate> way = java.util.Arrays.asList(head, l);
+                    double both = solver.begin(way) ? solver.relax(1.0e-3) : 1.0;
+                    if (both < 1.0e-3) {
+                        open++;
+                        found.add(new Object[]{both, way});
+                    }
+                }
+            }
+            long relaxed = System.nanoTime();
+            found.sort(java.util.Comparator.comparingDouble(o -> (Double) o[0]));
+            int tries = 0;
+            for (Object[] o : found) {
+                if (tries++ > 40 || lands) {
+                    break;
+                }
+                @SuppressWarnings("unchecked") List<PlanCandidate> way = (List<PlanCandidate>) o[1];
+                solver.begin(way);
+                solver.relax();
+                String shape = tries <= Integer.getInteger("pkc.whole.shapes", 0) ? solver.describe(false) : "";
+                lands = solver.land(40);
+                if (tries < 5 || lands) {
+                    System.out.println(String.format(Locale.ROOT, "   %d miss %.2e worst %.2e%s | %s %s", ticks, (Double) o[0], solver.worst, lands ? " LANDS" : "", way.get(0).plan.text(), way.get(1).plan.text()));
+                }
+                if (!shape.isEmpty()) {
+                    System.out.println(shape + "exact" + solver.trace() + "\n" + solver.describe(true));
+                }
+            }
+            System.out.println(String.format(Locale.ROOT, "ORDER %d: %d touches, %d fit, %d ways, %d open, lands %b | %.2f s in all, land %.2f, alone %d", ticks, tree.grabs.size(), fits, ways, open, lands,
+                    1.0e-9 * (System.nanoTime() - began), 1.0e-9 * (System.nanoTime() - relaxed), alone.size()));
+            if (lands || System.nanoTime() - began > 20_000_000_000L) {
+                return;
+            }
+        }
     }
 
     private static void combine(List<List<PlanDraft>> pieces, List<PlanMap> maps, List<PlanCandidate> chosen, WindowScene scene, PlanSolver single, PlanWholeSolver solver, int[] landed, int[] left, int offset) {

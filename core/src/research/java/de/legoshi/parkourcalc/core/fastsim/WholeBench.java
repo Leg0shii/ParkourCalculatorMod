@@ -30,8 +30,17 @@ final class WholeBench {
             yaws[i] = sim.player().yaw;
             sim.tick();
         }
-        PlanWholeProbe.explain(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start(p), p.goal, keys, yaws);
-        return new RouteBenchSuite.Result();
+        FastWorld world = p.timeline != null ? p.timeline[0] : p.world;
+        PlanWholeProbe.explain(world, p.timeline, start(p), p.goal, keys, yaws);
+        RouteBenchSuite.Result out = new RouteBenchSuite.Result();
+        if (PlanWholeProbe.foundKeys != null) {
+            out.rows = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(PlanWholeProbe.foundKeys, PlanWholeProbe.foundYaws);
+            out.found = out.rows != null;
+            out.ticks = PlanWholeProbe.foundKeys.length;
+            out.valid = out.found && p.replays(out.rows);
+            System.out.println("replayed " + out.valid);
+        }
+        return out;
     }
 
     static RouteBenchSuite.Result search(RouteBenchSuite.Problem p, long budget) {
