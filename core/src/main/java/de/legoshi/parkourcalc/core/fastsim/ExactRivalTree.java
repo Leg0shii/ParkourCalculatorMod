@@ -111,6 +111,7 @@ final class ExactRivalTree {
     private long questionEdges;
     private long questionNanos;
     boolean probing;
+    boolean leaping = true;
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int KINDS = 18;
@@ -171,7 +172,7 @@ final class ExactRivalTree {
         boolean[] mixed = new boolean[f.nodes];
         for (int e = 0; e < f.edges; e++) {
             ExactRivalPlace to = places.get(f.to[e]);
-            if (!f.soft[e] && !to.goal && places.get(f.from[e]).ground && to.vy > 0.2 && f.push[e] > 0.25) f.jump[e] = ExactRivalCut.JUMP;
+            if (leaping && !f.soft[e] && !to.goal && places.get(f.from[e]).ground && to.vy > 0.2 && f.push[e] > 0.25) f.jump[e] = ExactRivalCut.JUMP;
             else mixed[f.to[e]] = true;
         }
         for (int e = 0; e < f.edges; e++) if (f.from[e] > 0 && !mixed[f.from[e]] && f.jump[e] == 0) f.jump[e] = ExactRivalCut.LEAPT;

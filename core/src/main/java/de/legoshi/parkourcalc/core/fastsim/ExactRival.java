@@ -42,7 +42,7 @@ final class ExactRival {
     private ProofRules rules;
     private static final double NEAR = 1.0e-7;
     private static final double TIGHT = 1.0e-6;
-    private static final double RUNG = 0.15;
+    private static final double RUNG = 0.15000000596046448;
     boolean unsure;
     int crept;
     private final boolean wet;
@@ -302,7 +302,6 @@ final class ExactRival {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
             unsure |= sneak.unknown && (step != null || !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node)));
             step = sneak.unknown ? null : sneak;
-            unsure |= step == null && !bare(from.entry, own);
             if (node.ground && node.y <= from.entry.high + LOOSE) top = top(from.entry.node.tick, node.y, own);
         }
         double[] ends = step == null || step.crept ? box(ExactLandSet.inner(node.set)) : null;
@@ -339,25 +338,33 @@ final class ExactRival {
             row[r + ExactRivalField.NEXT_HIGH] = high;
             row[r + ExactRivalField.CREEP] = own[4 + 2 * a] < SLOW && own[5 + 2 * a] > -SLOW ? SLOW : 0;
         }
-        links.add(new int[] {from.id, to});
-        rows.add(row);
-        moves.add(step == null ? new double[] {crawl(from.entry.node), Double.POSITIVE_INFINITY} : new double[] {step.push, step.clamp});
-        softs.add(step == null || step.crept);
-        lifts.add(lift.clone());
+        int rungs = step == null ? rungs(from.entry, own) : 0;
+        for (int limited = rungs / 2; limited < (rungs > 0 ? 2 : 1); limited++) {
+            links.add(new int[] {from.id, to});
+            rows.add(row.clone());
+            moves.add(step == null ? new double[] {crawl(from.entry.node), limited > 0 ? RUNG : Double.POSITIVE_INFINITY} : new double[] {step.push, step.clamp});
+            softs.add(step == null || step.crept);
+            lifts.add(lift.clone());
+        }
     }
 
-    private boolean bare(ProofSearch.Entry from, double[] own) {
+    private int rungs(ProofSearch.Entry from, double[] own) {
         double push = crawl(from.node) + SLOW;
         double most = 0;
         for (int i = 4; i < 8; i++) most = Math.max(most, Math.abs(own[i]));
-        if (most + push < RUNG) return true;
+        if (most + push < RUNG) return 0;
         FastWorld world = rules.worldAt(from.node.tick);
+        int cells = 0;
+        int ladders = 0;
         for (int x = ProofRules.floor(own[0] + originX - NEAR); x <= ProofRules.floor(own[1] + originX + NEAR); x++) {
             for (int z = ProofRules.floor(own[2] + originZ - NEAR); z <= ProofRules.floor(own[3] + originZ + NEAR); z++) {
-                for (int y = ProofRules.floor(from.low - NEAR); y <= ProofRules.floor(from.high + NEAR); y++) if (world.at(x, y, z).has(BlockKind.LADDER)) return false;
+                for (int y = ProofRules.floor(from.low - NEAR); y <= ProofRules.floor(from.high + NEAR); y++) {
+                    cells++;
+                    if (world.at(x, y, z).has(BlockKind.LADDER)) ladders++;
+                }
             }
         }
-        return true;
+        return ladders == 0 ? 0 : ladders < cells ? 1 : 2;
     }
 
     private double[] top(int tick, double y, double[] own) {
