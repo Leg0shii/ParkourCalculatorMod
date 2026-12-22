@@ -28,7 +28,7 @@ final class FastRoute {
 
     static final int MARGIN = 24;
     static final int ABOVE = 16;
-    static final int BELOW = 24;
+    static final int BELOW = Integer.getInteger("pkc.route.below", Boolean.getBoolean("pkc.route.exact") ? 48 : 24);
     private static final double PART = 1.0e-9;
     private static final long MOST_CELLS = 32_000_000L;
     private static final int MOST_SIDE = 1024;
