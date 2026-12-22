@@ -652,6 +652,8 @@ public final class PlanSearch {
             result.bound.again(second(), limit, this::stopped);
             if (result.bound.triedUnder(limit)) {
                 prove();
+            } else if (!stopped()) {
+                onRims();
             }
         }
     }
@@ -679,6 +681,9 @@ public final class PlanSearch {
                 result.bound.again(second(), limit, this::stopped);
                 result.bound.unseen("");
             }
+            if (!onRims()) {
+                return;
+            }
         }
         int ticks = limit;
         if (ticks <= forward.limit() && unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
@@ -703,6 +708,20 @@ public final class PlanSearch {
         };
         task.whole = true;
         return task;
+    }
+
+    private boolean onRims() {
+        PlanForward rims = PlanRim.ON ? PlanRim.ways(map, limit - 1, this::stopped) : null;
+        if (rims != null) {
+            result.bound.unseen(PlanRim.UNSEEN);
+            around(rims);
+            if (stopped() || !result.bound.wasTried(limit)) {
+                return false;
+            }
+            result.bound.again(second(), limit, this::stopped);
+            result.bound.unseen("");
+        }
+        return !stopped();
     }
 
     private void around(PlanForward wide) {
