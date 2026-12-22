@@ -6,11 +6,14 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
 
 final class PlanSurface {
 
@@ -45,9 +48,23 @@ final class PlanSurface {
         return out;
     }
 
-    static List<PlanSurface> collect(FastWorld world, int[] low, int[] high) {
+    static List<PlanSurface> collect(List<FastWorld> versions, int[] low, int[] high, Map<double[], BitSet> times, PlanStop stop) {
         Map<List<Comparable<?>>, List<double[]>> byKind = new TreeMap<List<Comparable<?>>, List<double[]>>(PlanSurface::compare);
+        Map<List<Object>, double[]> known = new HashMap<List<Object>, double[]>();
+        for (int v = 0; v < versions.size(); v++) {
+            collect(versions.get(v), low, high, (key, rect) -> byKind.computeIfAbsent(key, k -> new ArrayList<double[]>()).add(rect), known, times, versions.size() > 1 ? v : -1, stop);
+        }
+        List<PlanSurface> out = new ArrayList<PlanSurface>();
+        for (Map.Entry<List<Comparable<?>>, List<double[]>> e : byKind.entrySet()) {
+            split(e.getKey(), e.getValue(), out);
+        }
+        return out;
+    }
+
+    private static void collect(FastWorld world, int[] low, int[] high, BiConsumer<List<Comparable<?>>, double[]> to,
+                                Map<List<Object>, double[]> known, Map<double[], BitSet> times, int version, PlanStop stop) {
         for (int x = low[0]; x <= high[0]; x++) {
+            stop.check();
             for (int z = low[2]; z <= high[2]; z++) {
                 for (int y = low[1]; y <= high[1]; y++) {
                     BlockKind kind = world.at(x, y, z);
@@ -58,18 +75,22 @@ final class PlanSurface {
                         double top = y + kind.boxes[q * 6 + 4];
                         double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
                         if (standable(world, rect, top)) {
-                            List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, kind.slipperiness, kind.has(BlockKind.SLIME));
-                            byKind.computeIfAbsent(key, k -> new ArrayList<double[]>()).add(rect);
+                            for (float slip : PlanGrip.around(world, x, y, top, z)) {
+                                List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, kind.has(BlockKind.SLIME));
+                                double[] own = rect.clone();
+                                double[] same = version < 0 ? null : known.putIfAbsent(Arrays.<Object>asList(key, rect[0], rect[1], rect[2], rect[3]), own);
+                                if (same == null) {
+                                    to.accept(key, own);
+                                }
+                                if (version >= 0) {
+                                    times.computeIfAbsent(same == null ? own : same, k -> new BitSet()).set(version);
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        List<PlanSurface> out = new ArrayList<PlanSurface>();
-        for (Map.Entry<List<Comparable<?>>, List<double[]>> e : byKind.entrySet()) {
-            split(e.getKey(), e.getValue(), out);
-        }
-        return out;
     }
 
     @SuppressWarnings("unchecked")

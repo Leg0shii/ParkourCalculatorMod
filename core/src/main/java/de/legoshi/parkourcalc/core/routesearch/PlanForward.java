@@ -9,23 +9,30 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 
 final class PlanForward implements PlanReach.Landings {
 
     private static final double BOUNCES = 1000.0;
     private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.route.fallsTogether"));
-    private static final int FALLS_PER_THREAD = 4;
-    private static final double FASTEST = 0.5;
-    private static final double CLIMBING = 0.12;
+    private static final int AHEAD = 8;
 
     final PlanMap map;
     volatile int firstGoalTick = PlanMap.NONE;
     private final PlanReach reach;
     final int limit;
-    private final int threads;
+    private final Fallen shared;
+    private final boolean[] stands;
+    private final boolean[] holds;
+    private final PlanMap falling;
+    private final int furthest;
+    private final PlanCrew crew;
+    private final ConcurrentLinkedQueue<Walk> walks = new ConcurrentLinkedQueue<Walk>();
+    private final List<Walk> resting = new ArrayList<Walk>();
+    private final List<List<PlanReach.Flight>> flights = new ArrayList<List<PlanReach.Flight>>();
+    private volatile Tables around;
+    private volatile Tables straight;
     private final PlanCells[][] nodes;
     private final PlanBackward backward;
     private final PlanBackward direct;
@@ -37,31 +44,26 @@ final class PlanForward implements PlanReach.Landings {
     private final List<Drops> open = new ArrayList<Drops>();
     private final Map<Integer, Map<List<Number>, PlanCells>> bounces = new HashMap<Integer, Map<List<Number>, PlanCells>>();
     private final BooleanSupplier stopped;
-    private final Fallen shared;
-    private final boolean[] stands;
-    private final boolean[] holds;
-    private final PlanMap falling;
-    private final int furthest;
     private long extraWork;
     private double speed;
     private int next;
 
     PlanForward(PlanMap map, int limit, BooleanSupplier stopped) {
-        this(map, limit, stopped, 1);
+        this(map, limit, stopped, new PlanCrew(null));
     }
 
-    PlanForward(PlanMap map, int limit, BooleanSupplier stopped, int threads) {
-        this(map, limit, stopped, threads, null, null, null);
+    PlanForward(PlanMap map, int limit, BooleanSupplier stopped, PlanCrew crew) {
+        this(map, limit, stopped, crew, null, null, null);
     }
 
-    PlanForward(PlanMap map, int limit, BooleanSupplier stopped, int threads, Fallen fallen, boolean[] stands, boolean[] holds) {
+    PlanForward(PlanMap map, int limit, BooleanSupplier stopped, PlanCrew crew, Fallen fallen, boolean[] stands, boolean[] holds) {
         this.shared = fallen;
         this.stands = stands;
         this.holds = holds;
         this.falling = fallen == null ? map : fallen.map;
         this.furthest = fallen == null ? limit : fallen.limit;
         this.map = map;
-        this.threads = threads;
+        this.crew = crew;
         this.stopped = stopped;
         this.limit = limit;
         this.climbs = new PlanClimbs(map);
@@ -71,15 +73,24 @@ final class PlanForward implements PlanReach.Landings {
         this.wading = new PlanBackward(map, backward);
         this.none = new PlanClimbs(map);
         this.nodes = new PlanCells[limit + 1][map.surfaces.length];
+        for (int t = 0; t <= limit; t++) {
+            flights.add(new ArrayList<PlanReach.Flight>());
+        }
+        reach.aloft = new ArrayList<PlanReach.Flight>();
         if (map.start >= 0) {
             nodes[0][map.start] = map.origin();
         } else if (!map.origin.onGround) {
             reach.start(limit);
+            launch(reach);
         }
     }
 
     synchronized long work() {
-        return extraWork + reach.work() + backward.work() + direct.work() + wading.work();
+        long out = extraWork + reach.work() + backward.work() + direct.work() + wading.work();
+        for (Walk walk : resting) {
+            out += walk.reach.work();
+        }
+        return out;
     }
 
     int seekGoal() {
@@ -94,9 +105,22 @@ final class PlanForward implements PlanReach.Landings {
         return nodes[tick];
     }
 
-    synchronized PlanCells[][] remaining(int target) {
-        advance(target + PlanBackward.SPARE_TICKS);
-        return backward.upTo(target, speed, nodes, climbs);
+    private static final class Tables {
+        final PlanCells[][] layers;
+        final Map<Integer, PlanCells[][]> handed = new ConcurrentHashMap<Integer, PlanCells[][]>();
+
+        Tables(PlanCells[][] layers) {
+            this.layers = layers;
+        }
+
+        PlanCells[][] upTo(int target) {
+            return target + 1 == layers.length ? layers : handed.computeIfAbsent(target, k -> Arrays.copyOf(layers, k + 1));
+        }
+    }
+
+    PlanCells[][] remaining(int target) {
+        Tables known = around;
+        return known != null && known.layers.length > target ? known.upTo(target) : grown(target);
     }
 
     synchronized PlanCells[][] remainingByWater(int target) {
@@ -106,21 +130,42 @@ final class PlanForward implements PlanReach.Landings {
         return out;
     }
 
-    synchronized PlanCells[][] remainingWithoutLadders(int target) {
+    PlanCells[][] remainingWithoutLadders(int target) {
         if (map.ladders.length == 0) {
             return remaining(target);
         }
-        advance(target + PlanBackward.SPARE_TICKS);
-        return direct.upTo(target, speed, nodes, none);
+        Tables known = straight;
+        return known != null && known.layers.length > target ? known.upTo(target) : straight(target);
+    }
+
+    private synchronized PlanCells[][] grown(int target) {
+        if (around == null || around.layers.length <= target) {
+            advance(target + PlanBackward.SPARE_TICKS);
+            around = new Tables(backward.upTo(target, speed, nodes, climbs));
+        }
+        return around.upTo(target);
+    }
+
+    private synchronized PlanCells[][] straight(int target) {
+        if (straight == null || straight.layers.length <= target) {
+            advance(target + PlanBackward.SPARE_TICKS);
+            straight = new Tables(direct.upTo(target, speed, nodes, none));
+        }
+        return straight.upTo(target);
     }
 
     private synchronized void advance(int target) {
         for (; next <= Math.min(target, limit); next++) {
+            if (next > 0) {
+                fly(next - 1, next);
+            }
             arrive(next);
             for (Map.Entry<List<Number>, PlanCells> e : bounces.getOrDefault(next, Collections.<List<Number>, PlanCells>emptyMap()).entrySet()) {
                 reach.bounce(e.getKey().get(0).intValue(), next, e.getValue(), e.getKey().get(1).doubleValue(), limit);
             }
+            launch(reach);
             bounces.remove(next);
+            List<Integer> on = new ArrayList<Integer>();
             for (int s = 0; s < map.surfaces.length; s++) {
                 PlanCells cells = nodes[next][s];
                 if (cells == null) {
@@ -135,20 +180,141 @@ final class PlanForward implements PlanReach.Landings {
                 }
                 if (next == 0 && s == map.start && map.origin.motionY > PlanReach.BOUNCE) {
                     reach.bounce(s, 0, cells, map.origin.motionY, limit);
+                    launch(reach);
                     continue;
                 }
-                merge(s, next + 1, reach.stay(s, cells));
-                reach.leave(s, next, cells, limit);
+                on.add(s);
+            }
+            leave(on, next);
+        }
+    }
+
+    private static final class Told {
+        final PlanReach.Leg leg;
+        final PlanReach.Climb climb;
+        final double height;
+        final int surface;
+        final int tick;
+        final PlanCells cells;
+        final double bounce;
+
+        Told(PlanReach.Leg leg, PlanReach.Climb climb, double height, int surface, int tick, PlanCells cells, double bounce) {
+            this.leg = leg;
+            this.climb = climb;
+            this.height = height;
+            this.surface = surface;
+            this.tick = tick;
+            this.cells = cells;
+            this.bounce = bounce;
+        }
+    }
+
+    private final class Walk implements PlanReach.Landings {
+        final PlanReach reach = new PlanReach(map, this, false);
+        List<Told> told;
+
+        Walk() {
+            reach.aloft = new ArrayList<PlanReach.Flight>();
+        }
+
+        List<Told> leave(int surface, int tick) {
+            told = new ArrayList<Told>();
+            PlanCells cells = nodes[tick][surface];
+            told.add(new Told(null, null, 0.0, surface, tick + 1, reach.stay(surface, cells), 0.0));
+            reach.leave(surface, tick, cells, limit);
+            return told;
+        }
+
+        List<Told> fly(PlanReach.Flight flight, int to) {
+            told = new ArrayList<Told>();
+            while (flight.tick < to && reach.flies(flight)) {
+                reach.step(flight);
+            }
+            return told;
+        }
+
+        @Override
+        public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+            told.add(new Told(leg, climb, cells.height, PlanMap.NONE, climb.touch, null, 0.0));
+            return false;
+        }
+
+        @Override
+        public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            told.add(new Told(leg, null, 0.0, surface, tick, cells, bounce));
+        }
+    }
+
+    private void launch(PlanReach from) {
+        for (PlanReach.Flight flight : from.aloft) {
+            if (reach.flies(flight)) {
+                flights.get(flight.tick).add(flight);
+            }
+        }
+        from.aloft.clear();
+    }
+
+    private void fly(int from, int to) {
+        List<PlanReach.Flight> now = new ArrayList<PlanReach.Flight>();
+        for (int t = from; t < to; t++) {
+            now.addAll(flights.set(t, new ArrayList<PlanReach.Flight>()));
+        }
+        walk(now.size(), (walk, i) -> walk.fly(now.get(i), to));
+        for (PlanReach.Flight flight : now) {
+            if (reach.flies(flight)) {
+                flights.get(flight.tick).add(flight);
+            }
+        }
+    }
+
+    private void leave(List<Integer> on, int tick) {
+        walk(on.size(), (walk, i) -> walk.leave(on.get(i), tick));
+    }
+
+    private interface Step {
+        List<Told> by(Walk walk, int piece);
+    }
+
+    private void walk(int pieces, Step step) {
+        List<List<Told>> told = new ArrayList<List<Told>>(Collections.<List<Told>>nCopies(pieces, null));
+        walks.addAll(resting);
+        ConcurrentLinkedQueue<Walk> out = new ConcurrentLinkedQueue<Walk>();
+        crew.each(pieces, () -> {
+            Walk known = walks.poll();
+            Walk walk = known == null ? new Walk() : known;
+            out.add(walk);
+            return i -> told.set(i, step.by(walk, i));
+        });
+        resting.clear();
+        resting.addAll(walks);
+        resting.addAll(out);
+        walks.clear();
+        for (Walk walk : out) {
+            launch(walk.reach);
+        }
+        for (List<Told> each : told) {
+            for (Told t : each) {
+                if (t.climb != null) {
+                    touched(t.leg, t.climb, t.height);
+                } else if (t.leg == null) {
+                    merge(t.surface, t.tick, t.cells);
+                } else {
+                    settle(t.surface, t.tick, t.cells, t.bounce);
+                }
             }
         }
     }
 
     @Override
     public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+        touched(leg, climb, cells.height);
+        return false;
+    }
+
+    private void touched(PlanReach.Leg leg, PlanReach.Climb climb, double height) {
         climbs.grabbed(leg, climb);
         arrived.add(climbs.node(climb), climb.touch);
-        open(climb, cells.height);
-        return false;
+        open(climb, height);
     }
 
     private void open(PlanReach.Climb climb, double height) {
@@ -168,7 +334,8 @@ final class PlanForward implements PlanReach.Landings {
             }
         }
         for (Drops from : fresh) {
-            if (!from.fallen) {
+            if (!from.fallen && !from.known()) {
+                fly(tick, Math.min(limit, tick + AHEAD));
                 together();
                 break;
             }
@@ -176,6 +343,7 @@ final class PlanForward implements PlanReach.Landings {
         for (Drops from : fresh) {
             from.tell();
         }
+        Map<Integer, List<PlanCells>> settling = new LinkedHashMap<Integer, List<PlanCells>>();
         for (int i = 0; i < open.size() && !stopped.getAsBoolean(); i++) {
             Drops from = open.get(i);
             if (!arrived.has(from.node, tick)) {
@@ -183,30 +351,29 @@ final class PlanForward implements PlanReach.Landings {
             }
             for (Drop drop : from.all) {
                 if (tick + drop.ticks <= limit && (stands == null || stands[drop.surface])) {
-                    settle(drop.surface, tick + drop.ticks, drop.cells, drop.bounce, true);
+                    rebound(drop.surface, tick + drop.ticks, drop.cells, drop.bounce);
+                    settling.computeIfAbsent((tick + drop.ticks) * map.surfaces.length + drop.surface, k -> new ArrayList<PlanCells>()).add(drop.cells);
                 }
             }
             arrived.pass(from.node, tick);
         }
+        List<Map.Entry<Integer, List<PlanCells>>> places = new ArrayList<Map.Entry<Integer, List<PlanCells>>>(settling.entrySet());
+        crew.each(places.size(), () -> i -> {
+            int place = places.get(i).getKey();
+            PlanCells[] at = nodes[place / map.surfaces.length];
+            int surface = place % map.surfaces.length;
+            for (PlanCells cells : places.get(i).getValue()) {
+                if (at[surface] == null) {
+                    at[surface] = cells.copy();
+                } else {
+                    at[surface].add(cells);
+                }
+            }
+        });
     }
 
     synchronized boolean meets(PlanCells a, PlanCells b) {
         return reach.within(a, b) != null;
-    }
-
-    synchronized int leastByLadder(double[] goal, double lowest) {
-        int least = map.ladders.length == 0 ? Integer.MAX_VALUE : next;
-        for (Drops at : open) {
-            int tick = arrived.first(at.node);
-            if (tick >= 0) {
-                double[] from = map.ladders[at.node.ladder].column();
-                double x = Math.max(0.0, Math.max(goal[0] - from[1], from[0] - goal[1]));
-                double z = Math.max(0.0, Math.max(goal[2] - from[3], from[2] - goal[3]));
-                double rise = lowest - PlanPool.level(at.node.height);
-                least = Math.min(least, tick + (int) Math.max(Math.hypot(x, z) / FASTEST, rise / CLIMBING));
-            }
-        }
-        return least;
     }
 
     private void together() {
@@ -216,57 +383,39 @@ final class PlanForward implements PlanReach.Landings {
                 fresh.add(from);
             }
         }
-        AtomicInteger at = new AtomicInteger();
-        beside(() -> {
-            for (int i = at.getAndIncrement(); i < fresh.size() && !stopped.getAsBoolean(); i = at.getAndIncrement()) {
+        crew.each(fresh.size(), () -> i -> {
+            if (!stopped.getAsBoolean()) {
                 fresh.get(i).fall();
             }
-        }, fresh.size() / FALLS_PER_THREAD);
+        });
         List<PlanFalls.Fall> falls = new ArrayList<PlanFalls.Fall>();
         for (Drops from : fresh) {
             falls.addAll(from.falls);
-            from.falls.clear();
         }
         List<List<PlanFalls.Fall>> alike = PlanFalls.alike(falls);
-        AtomicInteger group = new AtomicInteger();
-        AtomicLong fallen = new AtomicLong();
-        beside(() -> {
+        ConcurrentLinkedQueue<PlanFalls> fallen = new ConcurrentLinkedQueue<PlanFalls>();
+        crew.each(alike.size(), () -> {
             PlanFalls together = new PlanFalls(falling, furthest);
-            for (int i = group.getAndIncrement(); i < alike.size() && !stopped.getAsBoolean(); i = group.getAndIncrement()) {
-                together.fall(alike.get(i));
+            fallen.add(together);
+            return i -> {
+                if (!stopped.getAsBoolean()) {
+                    together.fall(alike.get(i));
+                }
+            };
+        });
+        for (PlanFalls together : fallen) {
+            extraWork += together.work();
+        }
+        crew.each(fresh.size(), () -> i -> {
+            if (!stopped.getAsBoolean()) {
+                fresh.get(i).dive();
             }
-            fallen.addAndGet(together.work());
-        }, alike.size());
-        extraWork += fallen.get();
+        });
         for (Drops from : fresh) {
             from.all.sort(Comparator.<Drop>comparingInt(d -> d.ticks).thenComparingInt(d -> d.surface).thenComparingDouble(d -> d.bounce));
             if (shared != null && !stopped.getAsBoolean()) {
                 shared.known.put(PlanClimbs.key(from.climb), from);
             }
-        }
-    }
-
-    private void beside(Runnable falls, int most) {
-        List<Thread> crew = new ArrayList<Thread>();
-        for (int i = 1; i < Math.min(threads, most); i++) {
-            Thread helper = new Thread(falls, "pkc-route-map-" + i);
-            helper.setDaemon(true);
-            helper.start();
-            crew.add(helper);
-        }
-        falls.run();
-        boolean interrupted = false;
-        for (Thread helper : crew) {
-            while (helper.isAlive()) {
-                try {
-                    helper.join();
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                }
-            }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
         }
     }
 
@@ -302,6 +451,7 @@ final class PlanForward implements PlanReach.Landings {
         private final Map<Long, Link> links = new LinkedHashMap<Long, Link>();
         private final PlanReach.Climb climb;
         private final double height;
+        private final List<PlanReach> reaches = new ArrayList<PlanReach>();
         private boolean fallen;
         private boolean told;
         private long work;
@@ -327,8 +477,19 @@ final class PlanForward implements PlanReach.Landings {
             for (double from : map.ladders[climb.ladder].wet() ? PlanPool.edges(climb.height) : new double[]{height}) {
                 PlanReach fall = new PlanReach(falling, this, false);
                 fall.climb(climb, from, furthest);
+                reaches.add(fall);
+            }
+        }
+
+        void dive() {
+            for (PlanFalls.Fall fall : falls) {
+                fall.dive(furthest);
+            }
+            falls.clear();
+            for (PlanReach fall : reaches) {
                 work += fall.work();
             }
+            reaches.clear();
         }
 
         void tell() {
@@ -336,7 +497,7 @@ final class PlanForward implements PlanReach.Landings {
             extraWork += work;
             for (Drop drop : all) {
                 if (stands == null || stands[drop.surface]) {
-                    climbs.landed(node, drop.surface, drop.ticks);
+                    climbs.landed(node, drop.surface, drop.ticks, drop.cells);
                 }
             }
             for (Link link : links.values()) {
@@ -359,11 +520,11 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         @Override
-        public boolean falls(PlanReach.Leg leg, PlanCells cells, int tick, double height) {
-            if (!TOGETHER || map.pools.length > 0) {
+        public boolean falls(PlanReach reach, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion) {
+            if (!TOGETHER) {
                 return false;
             }
-            falls.add(new PlanFalls.Fall(leg, cells, tick, height, this));
+            falls.add(new PlanFalls.Fall(reach, leg, cells, tick, height, motion, this));
             return true;
         }
 
@@ -392,13 +553,18 @@ final class PlanForward implements PlanReach.Landings {
 
     @Override
     public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-        settle(surface, tick, cells, bounce, false);
+        settle(surface, tick, cells, bounce);
     }
 
-    private void settle(int surface, int tick, PlanCells cells, double bounce, boolean shared) {
-        if (tick > limit || stopped.getAsBoolean()) {
+    private void settle(int surface, int tick, PlanCells cells, double bounce) {
+        if (tick > limit || !map.landsAt(surface, tick) || stopped.getAsBoolean()) {
             return;
         }
+        rebound(surface, tick, cells, bounce);
+        merge(surface, tick, cells);
+    }
+
+    private void rebound(int surface, int tick, PlanCells cells, double bounce) {
         if (bounce > 0.0 && tick < limit) {
             Map<List<Number>, PlanCells> later = bounces.computeIfAbsent(tick, k -> new LinkedHashMap<List<Number>, PlanCells>());
             PlanCells known = later.putIfAbsent(Arrays.<Number>asList(surface, Math.round(bounce * BOUNCES) / BOUNCES), cells.copy());
@@ -406,11 +572,10 @@ final class PlanForward implements PlanReach.Landings {
                 known.add(cells);
             }
         }
-        merge(surface, tick, shared && nodes[tick][surface] == null ? cells.copy() : cells);
     }
 
     private void merge(int surface, int tick, PlanCells cells) {
-        if (cells == null || tick > limit) {
+        if (cells == null || tick > limit || !map.landsAt(surface, tick)) {
             return;
         }
         if (nodes[tick][surface] == null) {

@@ -184,7 +184,8 @@ public final class RouteChain {
             c.spread = 1.0;
             c.mostRepeats = 0;
             c.coarse = true;
-            c.mostAlike = 6;
+            c.mostAlike = 2;
+            c.byEntry = true;
             c.mapped = mapped;
             c.harvest = (player, keys, yaws) -> harvested(this, player, keys, yaws);
             c.cancelled = RouteChain.this::over;

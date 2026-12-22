@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -24,6 +25,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -40,8 +42,15 @@ public final class WaveRoute {
     private static final int HOLD = 0;
     private static final int TURN = 1;
     private static final int LOCKED = 2;
+    private static final long TURN_SEED = 7L;
+    private static final int TURN_TRIES = 12000;
+    private static final int TURN_RESTART = 500;
+    private static final int TURN_MOVES = 3;
+    private static final int TURN_PAIR = 3;
+    private static final int[] TURN_STEPS = {1, 1, 2, 3, 5, 8, 20, 60, 150};
+    private static final int TURN_CELLS = 300;
+    private static final double TURN_DRIFT = 1.0e-3;
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
-    private static final int NUDGES = 3;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
     private static final double UNRANKED = 1.0e6;
@@ -616,14 +625,15 @@ public final class WaveRoute {
     public volatile int quickCap = QUICK_CAP;
     public volatile long quickNanos = QUICK_NANOS;
     private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
-    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 2000L) * 1_000_000L;
+    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1500L) * 1_000_000L;
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 2);
     private static final long SEEDS_APART = 1000L;
-    private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "5.0"));
+    private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "2.0"));
     private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 6000L) * 1_000_000L;
     private static final double SETTLED = 0.97;
-    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 1200L) * 1_000_000L;
+    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
+    private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile String guideNote = "";
@@ -633,9 +643,9 @@ public final class WaveRoute {
         return calm(rows, false);
     }
 
-    private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, StringBuilder note) {
+    private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, int workers, StringBuilder note) {
         PlanCalm.Config config = new PlanCalm.Config();
-        config.threads = Math.max(1, threads);
+        config.threads = Math.max(1, workers);
         config.nanos = nanos;
         config.seed = SEEDS_APART * start;
         config.warmth = warm ? PlanCalm.WARM : config.warmth;
@@ -646,6 +656,32 @@ public final class WaveRoute {
         note.append(String.format(Locale.ROOT, " | plan found=%b rate=%.0f to %.0f %s in %.1fs | ", plan.found, PlanCalm.rate(from, yaws),
                 PlanCalm.rate(from, plan.yaws), plan.note, (System.nanoTime() - began) / 1e9));
         return plan.found ? plan : null;
+    }
+
+    private PlanCalm.Result settled(PlanCalm.Result first, long nanos, int rounds, int seed, StringBuilder note) {
+        PlanCalm.Result best = first;
+        for (int round = 0; best != null && !cancelled && round < rounds; round++) {
+            PlanCalm.Result calmer = plannedCalm(best.keys, best.yaws, nanos, true, seed, threads, note);
+            boolean settled = calmer == null || calmer.cost > SETTLED * best.cost;
+            best = calmer != null && calmer.cost < best.cost ? calmer : best;
+            if (settled) {
+                break;
+            }
+        }
+        return best;
+    }
+
+    private PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result plan, StringBuilder note) {
+        RouteSiblings.Config config = new RouteSiblings.Config();
+        config.threads = Math.max(1, threads);
+        config.nanos = SIBLING_NANOS;
+        config.cancelled = () -> cancelled;
+        RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
+        long began = System.nanoTime();
+        PlanCalm.Result best = siblings.calmest(keys, yaws, plan);
+        note.append(String.format(Locale.ROOT, " | siblings rate %.0f to %.0f in %.1fs: %s", plan == null ? -1.0 : plan.cost, best == null ? -1.0 : best.cost,
+                (System.nanoTime() - began) / 1e9, siblings.note()));
+        return best;
     }
 
     public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
@@ -769,19 +805,21 @@ public final class WaveRoute {
         note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
         boolean tracks = false;
         if (PLAN_CALM && !cancelled) {
-            for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled && !tracks; from++) {
-                PlanCalm.Result next = plannedCalm(idleKeys, yaws, planNanos, false, from, note);
-                for (int round = 0; next != null && !cancelled && round < (quick ? 1 : ROUNDS); round++) {
-                    PlanCalm.Result calmer = plannedCalm(next.keys, next.yaws, planNanos / 2, true, from, note);
-                    boolean settled = calmer == null || calmer.cost > SETTLED * next.cost;
-                    next = calmer != null && calmer.cost < next.cost ? calmer : next;
-                    if (settled) {
+            boolean sought = quick || SIBLING_NANOS <= 0L;
+            for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
+                PlanCalm.Result next = plannedCalm(idleKeys, yaws, planNanos, false, from, threads, note);
+                next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
+                plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
+                if (!sought && !cancelled) {
+                    sought = true;
+                    PlanCalm.Result calmer = calmest(idleKeys, yaws, plan, note);
+                    if (calmer != plan) {
+                        plan = settled(calmer, planNanos / 2, ROUNDS, 0, note);
                         break;
                     }
                 }
-                plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
-                tracks = !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
             }
+            tracks = !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
         }
         if (!cancelled && (plan == null || tracks)) {
             TurnTrack.Config config = new TurnTrack.Config();
@@ -910,13 +948,71 @@ public final class WaveRoute {
 
     public List<InputRow> rows(int[] keys, float[] yaws) {
         float startYaw = origin().yaw;
-        for (int mode = HOLD; mode <= LOCKED; mode++) {
+        for (int mode = HOLD; mode <= TURN; mode++) {
             List<InputRow> rows = build(keys, yaws, startYaw, mode);
             if (lands(rows)) {
                 return rows;
             }
         }
+        return lands(build(keys, yaws, startYaw, LOCKED)) ? settledTurns(keys, yaws, startYaw) : null;
+    }
+
+    private List<InputRow> settledTurns(int[] keys, float[] yaws, float startYaw) {
+        double[] wanted = path(build(keys, yaws, startYaw, LOCKED));
+        Random random = new Random(TURN_SEED);
+        int[] cells = new int[yaws.length];
+        int depth = 0;
+        double drift = 0.0;
+        for (int i = 0; i < TURN_TRIES && !cancelled; i++) {
+            boolean fresh = i % TURN_RESTART == 0;
+            int[] tried = fresh ? new int[yaws.length] : nudged(cells, depth, random);
+            float[] moved = yaws.clone();
+            for (int k = 0; k < moved.length; k++) {
+                moved[k] = tried[k] == 0 ? yaws[k] : (float) (yaws[k] + tried[k] * FacingTurn.CELL);
+            }
+            List<InputRow> rows = build(keys, moved, startYaw, TURN);
+            if (lands(rows)) {
+                return rows;
+            }
+            double[] path = path(rows);
+            int reached = follows(path, wanted);
+            double off = 0.0;
+            for (int k = 0; k < 3 * reached; k++) {
+                off = Math.max(off, Math.abs(path[k] - wanted[k]));
+            }
+            if (fresh || reached > depth || reached == depth && off <= drift) {
+                depth = reached;
+                drift = off;
+                cells = tried;
+            }
+        }
         return null;
+    }
+
+    private static int[] nudged(int[] cells, int depth, Random random) {
+        int[] out = cells.clone();
+        int range = Math.min(depth + 1, out.length);
+        for (int k = random.nextInt(TURN_MOVES) + 1; k > 0; k--) {
+            int at = random.nextInt(range);
+            int step = TURN_STEPS[random.nextInt(TURN_STEPS.length)] * (random.nextBoolean() ? 1 : -1);
+            nudge(out, at, step);
+            if (random.nextBoolean()) {
+                nudge(out, Math.max(0, at - 1 - random.nextInt(TURN_PAIR)), -step);
+            }
+        }
+        return out;
+    }
+
+    private static void nudge(int[] cells, int at, int step) {
+        cells[at] = Math.max(-TURN_CELLS, Math.min(TURN_CELLS, cells[at] + step));
+    }
+
+    private static int follows(double[] path, double[] wanted) {
+        int i = 0;
+        while (i < path.length && Math.abs(path[i] - wanted[i]) < TURN_DRIFT) {
+            i++;
+        }
+        return i / 3;
     }
 
     public boolean lands(List<InputRow> rows) {
@@ -1018,41 +1114,13 @@ public final class WaveRoute {
                 row.setYaw(Float.valueOf(yaws[i]));
                 row.setYawLocked(true);
             } else if (mode == TURN || (k & MOVE_KEYS) != 0) {
-                float delta = turn(facing, yaws[i]);
+                float delta = FacingTurn.to(facing, yaws[i]);
                 row.setYaw(delta == 0f ? null : Float.valueOf(delta));
                 facing += delta;
             }
             rows.add(row);
         }
         return rows;
-    }
-
-    private static float turn(float facing, float target) {
-        double want = target;
-        while (want - facing > 180.0) {
-            want -= 360.0;
-        }
-        while (want - facing < -180.0) {
-            want += 360.0;
-        }
-        float goalYaw = (float) want;
-        float delta = (float) (want - facing);
-        if (facing + delta == goalYaw) {
-            return delta;
-        }
-        float up = delta;
-        float down = delta;
-        for (int i = 0; i < NUDGES; i++) {
-            up = Math.nextUp(up);
-            if (facing + up == goalYaw) {
-                return up;
-            }
-            down = Math.nextAfter(down, Double.NEGATIVE_INFINITY);
-            if (facing + down == goalYaw) {
-                return down;
-            }
-        }
-        return delta;
     }
 
     public volatile String windowNote = "";
@@ -1119,6 +1187,13 @@ public final class WaveRoute {
     public boolean swapResting(List<InputRow> rows) {
         ContactSwap swap = swapLane;
         return swap != null && swapSeen == rows && swap.resting();
+    }
+
+    public void swapThreads(int threads) {
+        ContactSwap swap = swapLane;
+        if (swap != null) {
+            swap.threads(threads);
+        }
     }
 
     public String swapNote() {
@@ -1708,7 +1783,10 @@ public final class WaveRoute {
                 float[] jy = new float[joined.size()];
                 played(joined, jk, jy);
                 List<InputRow> plain = rows(jk, jy);
-                found = plain != null && plain.size() == joined.size() ? plain : joined;
+                if (plain == null) {
+                    continue;
+                }
+                found = plain;
                 note.append(String.format(Locale.ROOT, " %d>%d hop at %d/%.1fM", n, found.size(), d, used[0] / 1e6));
             }
         }

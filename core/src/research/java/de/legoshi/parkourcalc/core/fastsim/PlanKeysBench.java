@@ -35,6 +35,7 @@ final class PlanKeysBench {
                 double[] rates = new double[seeds];
                 double[] early = new double[MARKS.length];
                 long drafts = 0;
+                double spent = 0.0;
                 StringBuilder out = new StringBuilder();
                 PlanCalm.Result least = null;
                 for (int seed = 0; seed < seeds; seed++) {
@@ -47,10 +48,11 @@ final class PlanKeysBench {
                     PlanCalm.Result r = wave.planCalm(keys, yaws, c);
                     double took = (System.nanoTime() - began) / 1e9;
                     drafts += r.drafts;
+                    spent += took;
                     boolean valid = r.found && p.replays(wave.rows(r.keys, r.yaws));
                     rates[seed] = valid ? PlanCalm.rate(start.yaw, r.yaws) : 999.0;
-                    out.append(String.format(Locale.ROOT, " %.0f(%.0f/%.0f)", rates[seed], valid ? PlanCalmBench.most(start.yaw, r.yaws) : 0.0,
-                            valid ? PlanCalmBench.sum(start.yaw, r.yaws) : 0.0));
+                    out.append(String.format(Locale.ROOT, " %.0f(%.0f/%.0f/%.1f)", rates[seed], valid ? PlanCalmBench.most(start.yaw, r.yaws) : 0.0,
+                            valid ? PlanCalmBench.sum(start.yaw, r.yaws) : 0.0, valid ? TurnSmooth.watch(start.yaw, r.yaws) : 0.0));
                     for (int m = 0; seed > 0 && m < MARKS.length; m++) {
                         double at = 400.0;
                         for (PlanCalm.Result q = r; q != null; q = q.before) {
@@ -63,6 +65,9 @@ final class PlanKeysBench {
                     }
                     if (Boolean.getBoolean("pkc.calm.notes")) {
                         System.out.println("NOTE " + seed + String.format(Locale.ROOT, " %.2f s ", took) + r.note);
+                    }
+                    if (valid && Boolean.getBoolean("pkc.calm.every")) {
+                        show(String.format(Locale.ROOT, "EACH %.0f", rates[seed]), r, start.yaw);
                     }
                     if (valid && (least == null || rates[seed] < PlanCalm.rate(start.yaw, least.yaws))) {
                         least = r;
@@ -78,19 +83,22 @@ final class PlanKeysBench {
                 for (int m = 0; m < MARKS.length; m++) {
                     marks.append(String.format(Locale.ROOT, " %.1f:%.0f", MARKS[m], early[m] / (seeds - 1)));
                 }
-                System.out.println(String.format(Locale.ROOT, "KEYS %-14s cold %.0f | mean %.0f median %.0f worst %.0f best %.0f | mean at%s | drafts %dk |%s", Paths.get(path).getFileName(),
-                        rates[0], mean, sorted[(sorted.length - 1) / 2], sorted[sorted.length - 1], sorted[0], marks, drafts / 1000 / seeds, out));
+                System.out.println(String.format(Locale.ROOT, "KEYS %-14s cold %.0f | mean %.0f median %.0f worst %.0f best %.0f | mean at%s | took %.2f s drafts %dk |%s", Paths.get(path).getFileName(),
+                        rates[0], mean, sorted[(sorted.length - 1) / 2], sorted[sorted.length - 1], sorted[0], marks, spent / seeds, drafts / 1000 / seeds, out));
                 if (least != null && Boolean.getBoolean("pkc.calm.show")) {
-                    StringBuilder b = new StringBuilder("BEST");
-                    float before = start.yaw;
-                    for (int t = 0; t < least.yaws.length; t++) {
-                        b.append(' ').append(PlanCalmBench.names(least.keys[t]).replace("R", "")).append(String.format(Locale.ROOT, "%+.0f", PlanCalmBench.wrap(least.yaws[t] - before)));
-                        before = least.yaws[t];
-                    }
-                    System.out.println(b);
+                    show("BEST", least, start.yaw);
                 }
             }
         }
         return new RouteBenchSuite.Result();
+    }
+
+    private static void show(String name, PlanCalm.Result r, float before) {
+        StringBuilder b = new StringBuilder(name);
+        for (int t = 0; t < r.yaws.length; t++) {
+            b.append(' ').append(PlanCalmBench.names(r.keys[t]).replace("R", "")).append(String.format(Locale.ROOT, "%+.0f", PlanCalmBench.wrap(r.yaws[t] - before)));
+            before = r.yaws[t];
+        }
+        System.out.println(b);
     }
 }

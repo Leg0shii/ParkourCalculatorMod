@@ -10,7 +10,7 @@ final class PlanVault {
 
     static boolean fits(PlanMap map, int from, int onto) {
         double up = map.surfaces[onto].height - map.surfaces[from].height;
-        return !map.surfaces[onto].perch && !map.surfaces[from].bouncy && up > PlanReach.JUMP && up <= PlanReach.STEP;
+        return !map.surfaces[onto].perch && !map.surfaces[from].bouncy && up > map.effects.jump && up <= PlanReach.STEP;
     }
 
     static PlanCells forward(PlanReach reach, int from, int onto, PlanCells cells) {
@@ -40,7 +40,7 @@ final class PlanVault {
     }
 
     private static double push(PlanMap map, int from) {
-        return PlanReach.push(map.surfaces[from].slipperiness) + PlanReach.SPRINT_JUMP;
+        return map.effects.push(map.surfaces[from].slipperiness) + PlanReach.SPRINT_JUMP;
     }
 
     static void apply(WindowContact from, double height) {

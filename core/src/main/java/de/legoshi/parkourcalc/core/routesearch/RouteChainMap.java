@@ -349,7 +349,7 @@ final class RouteChainMap {
             }
         } else {
             double height = Math.min(node.height + 0.5 / RUNG, map.ladders[node.ladder].high);
-            reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map.lowest), PlanReach.NEVER), height, LONGEST);
+            reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map), PlanReach.NEVER), height, LONGEST);
         }
         seen.work += reach.work();
     }
@@ -459,7 +459,7 @@ final class RouteChainMap {
         }
         PlanMap window = map.window(player, goal, stands, holds);
         window.lowest = map.lowest;
-        PlanForward forward = new PlanForward(window, ticks, stopped, 1, fallen, stands, holds);
+        PlanForward forward = new PlanForward(window, ticks, stopped, new PlanCrew(null), window.pools.length > 0 == map.pools.length > 0 ? fallen : null, stands, holds);
         Set<Node> known = new HashSet<Node>();
         int enough = ticks;
         for (int tick = 0; tick <= enough && !stopped.getAsBoolean(); tick++) {
