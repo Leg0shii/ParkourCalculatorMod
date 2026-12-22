@@ -15,6 +15,7 @@ import java.util.Map;
 final class RouteJointScript {
 
     static final double HALF = MovementRules.HALF_WIDTH;
+    private static final double JUMP_RISE = 0.42;
     private static final double SAME = 1.0e-7;
     static final double SNEAK_PART = Math.sqrt(2.0) * MovementRules.INPUT_SCALE * MovementRules.SNEAK_SCALE;
     private static final double W_PART = MovementRules.INPUT_SCALE;
@@ -28,6 +29,7 @@ final class RouteJointScript {
         boolean stands;
         boolean bumps;
         boolean climbs;
+        boolean slips;
         boolean ladder;
         boolean bounces;
         boolean rises;
@@ -66,12 +68,16 @@ final class RouteJointScript {
             if (climbs) {
                 out.append('a').append((int) cellAfter[0]).append(',').append((int) cellAfter[2]);
             }
+            if (slips) {
+                out.append('e');
+            }
             if (bounces) {
                 out.append('o').append((int) slime[0]).append(',').append((int) slime[2]);
             }
         }
 
         final Map<Long, double[][]> sweep = new HashMap<Long, double[][]>();
+        final Map<Long, double[][]> edges = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> still = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> tops = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> ends = new HashMap<Long, double[][]>();
@@ -289,6 +295,8 @@ final class RouteJointScript {
         s.jump = b.onGround && (keys & FastMovement.JUMP) != 0 && b.jumpTicks == 0 && !p.onGround;
         s.bumps = p.collidedVertically && !p.onGround;
         s.ladder = (p.medium & Movement189.MEDIUM_LADDER) != 0;
+        s.slips = s.bumps && s.jump && !roofed(w, b, p.posY + MovementRules.HEIGHT);
+        s.bumps &= !s.slips;
         s.bounces = p.onGround && p.motionY > 0.1;
         double wideX = p.posX - b.posX;
         double wideZ = p.posZ - b.posZ;
@@ -342,6 +350,15 @@ final class RouteJointScript {
         return s;
     }
 
+    private static boolean roofed(FastWorld w, FastPlayer b, double at) {
+        for (double[] box : boxes(w, floor(b.posX), floor(b.posZ), at - 0.1, at + 0.1)) {
+            if (Math.abs(box[1] - at) < SAME && b.posX > box[0] - HALF && b.posX < box[3] + HALF && b.posZ > box[2] - HALF && b.posZ < box[5] + HALF) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean held(FastWorld w, FastPlayer b) {
         for (double[] box : boxes(w, floor(b.posX), floor(b.posZ), b.posY - 0.1, b.posY + 0.1)) {
             if (Math.abs(box[4] - b.posY) < SAME && b.posX > box[0] - HALF && b.posX < box[3] + HALF && b.posZ > box[2] - HALF && b.posZ < box[5] + HALF) {
@@ -380,6 +397,10 @@ final class RouteJointScript {
             }
         }
         return 0;
+    }
+
+    boolean rungs(Step s, int tick) {
+        return at(tick).at((int) s.cell[0], floor(s.from), (int) s.cell[2]).has(BlockKind.LADDER);
     }
 
     static double[] cell(double x, double z) {
@@ -432,6 +453,10 @@ final class RouteJointScript {
         return around(s, s.ends, 4, x, z, tick);
     }
 
+    double[][] edges(Step s, double x, double z, int tick) {
+        return around(s, s.edges, s.to > s.from + SAME ? 4 : 5, x, z, tick);
+    }
+
     private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {
         int cx = floor(x);
         int cz = floor(z);
@@ -454,6 +479,13 @@ final class RouteJointScript {
                     out.add(wide(b));
                 }
             }
+            if (what == 0 && s.slips && s.to <= s.from + SAME) {
+                for (double[] b : boxes(w, cx, cz, high - 0.1, high + JUMP_RISE)) {
+                    if (b[1] > high - SAME && b[1] < high + JUMP_RISE) {
+                        out.add(wide(b));
+                    }
+                }
+            }
             if (what == 0 && !s.ladder) {
                 int y = floor(s.from);
                 for (int x = cx - 2; x <= cx + 2; x++) {
@@ -464,6 +496,13 @@ final class RouteJointScript {
                     }
                 }
             }
+        } else if (what == 5) {
+            for (double[] b : boxes(w, cx, cz, high - 0.1, high + JUMP_RISE)) {
+                if (b[1] > high - SAME && b[1] < high + JUMP_RISE) {
+                    out.add(wide(b));
+                }
+            }
+            return joined(out).toArray(new double[0][]);
         } else {
             double at = what == 2 ? s.floor : what == 4 ? s.to : s.to + MovementRules.HEIGHT;
             for (double[] b : boxes(w, cx, cz, at - 0.1, at + 0.1)) {

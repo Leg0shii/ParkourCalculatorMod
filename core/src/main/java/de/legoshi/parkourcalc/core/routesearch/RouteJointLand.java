@@ -89,6 +89,10 @@ final class RouteJointLand {
         }
     }
 
+    RouteJointPlan plan() {
+        return plan;
+    }
+
     private void write(int t) {
         RouteJointScript.Step s = plan.steps[t];
         double degrees = Math.toDegrees(heading[t]);
@@ -108,7 +112,8 @@ final class RouteJointLand {
         if (idle[t]) {
             keys[t] = 0;
         }
-        yaws[t] = (float) degrees;
+        double last = t == 0 ? plan.script.start.yaw : yaws[t - 1];
+        yaws[t] = (float) (last + Math.IEEEremainder(degrees - last, 360.0));
     }
 
     private double follow() {
