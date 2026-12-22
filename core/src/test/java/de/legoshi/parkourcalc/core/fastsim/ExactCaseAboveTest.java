@@ -69,4 +69,20 @@ public class ExactCaseAboveTest {
         assertTrue(bound + " against " + (best + down), bound <= best + down);
         assertTrue("bound " + bound, bound > down + 10);
     }
+
+    @Test
+    public void aWebCountsOnlyFromTheTickAWayThroughItCanBeBack() {
+        FastWorld near = floor();
+        near.set(-1, 1, -1, BlockKind.of("minecraft:web", 0, 0.6F, new double[0]));
+        FastWorld far = floor();
+        far.set(11, 1, 11, BlockKind.of("minecraft:web", 0, 0.6F, new double[0]));
+        assertTrue("near " + above(near), above(near) < 12);
+        assertTrue("far " + above(far), above(far) > 20 && above(far) < ProofMap.NEVER);
+    }
+
+    @Test
+    public void nothingIsUnknownUnderTheBottomOfTheOldWorld() {
+        assertEquals(Double.NEGATIVE_INFINITY, ExactWorlds.known(floor()), 0.0);
+        assertEquals(3.0, ExactWorlds.known(new FastWorld(0, 3, 0, 1, 9, 1)), 0.0);
+    }
 }

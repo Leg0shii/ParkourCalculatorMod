@@ -12,13 +12,40 @@ final class WindowSides {
     static final class Side {
         private final int edge;
         private final double at;
+        private final Side also;
 
-        private Side(int edge, double at) {
-            this.edge = edge;
-            this.at = at;
+        Side(int edge, double at) {
+            this(edge, at, null);
         }
 
-        void hit(FastWorld world, FastPlayer p, double fromX, double fromZ) {
+        Side(int edge, double at, Side also) {
+            this.edge = edge;
+            this.at = at;
+            this.also = also;
+        }
+
+        void stops(FastWorld world, FastPlayer p, double fromX, double fromZ) {
+            hits(true, world, p, fromX, fromZ);
+            hits(false, world, p, fromX, fromZ);
+        }
+
+        private void hits(boolean alongX, FastWorld world, FastPlayer p, double fromX, double fromZ) {
+            for (Side side = this; side != null; side = side.also) {
+                if (side.edge < 2 == alongX) {
+                    side.hit(world, p, fromX, fromZ);
+                }
+            }
+        }
+
+        private boolean opens(double[] obstacles, int at, FastPlayer p, boolean anywhere) {
+            return Math.abs(obstacles[at + edge] - this.at) < SAME && (anywhere || past(edge < 2 ? p.posX : p.posZ) <= SAME) || also != null && also.opens(obstacles, at, p, anywhere);
+        }
+
+        private double past(double place) {
+            return edge % 2 == 0 ? place - this.at : this.at - place;
+        }
+
+        private void hit(FastWorld world, FastPlayer p, double fromX, double fromZ) {
             boolean alongX = edge < 2;
             double from = alongX ? fromX : fromZ;
             double to = alongX ? p.posX : p.posZ;
@@ -66,7 +93,17 @@ final class WindowSides {
     private static final int[] BOUND = {1, 0, 3, 2};
     private final List<Side> found = new ArrayList<Side>();
     boolean recording;
+    boolean relaxed;
     Side passed;
+
+    static Side joined(int edge, double at, Side also) {
+        for (Side s = also; s != null; s = s.also) {
+            if (s.edge == edge && Math.abs(s.at - at) < SAME) {
+                return also;
+            }
+        }
+        return new Side(edge, at, also);
+    }
 
     List<Side> touched(WindowRows rows, WindowPlan plan) {
         found.clear();
@@ -104,13 +141,13 @@ final class WindowSides {
         }
     }
 
-    int without(double[] obstacles, boolean[] atFeet, int count) {
+    int without(double[] obstacles, boolean[] atFeet, int count, FastPlayer p, boolean stopped) {
         if (passed == null) {
             return count;
         }
         int kept = 0;
         for (int i = 0; i < count; i++) {
-            if (obstacles[i * 4 + passed.edge] != passed.at) {
+            if (!passed.opens(obstacles, i * 4, p, relaxed || !stopped)) {
                 System.arraycopy(obstacles, i * 4, obstacles, kept * 4, 4);
                 atFeet[kept++] = atFeet[i];
             }

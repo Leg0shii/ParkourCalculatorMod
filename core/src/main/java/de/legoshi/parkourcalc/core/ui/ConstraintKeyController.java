@@ -30,6 +30,11 @@ public final class ConstraintKeyController {
     private final Settings settings;
     private final Consumer<String> hudMessage;
     private IntPredicate heightRow;
+    private GoalRow goalRow;
+
+    public interface GoalRow {
+        int rowForMark(Set<Integer> selectedRows);
+    }
 
     public ConstraintKeyController(MinecraftAccess mc, AngleSolverState state, SelectionManager selection,
                                    ConstraintSelection constraintSelection, Runnable onChanged,
@@ -50,6 +55,10 @@ public final class ConstraintKeyController {
         this.heightRow = heightRow;
     }
 
+    public void setGoalRow(GoalRow goalRow) {
+        this.goalRow = goalRow;
+    }
+
     private double height(int tick, double surfaceY) {
         return heightRow != null && heightRow.test(tick) ? surfaceY : Double.NaN;
     }
@@ -60,7 +69,9 @@ public final class ConstraintKeyController {
         if (look == null || look.face == null) return;
         Face face = look.face;
         Vec3dCore hit = look.hitVec;
-        int tick = selectedTick();
+        boolean marks = !remove && hit != null && (face == Face.POS_Y || ConstraintDeriver.isSide(face));
+        int goal = marks && goalRow != null ? goalRow.rowForMark(selection.getSelectedRows()) : -1;
+        int tick = goal >= 0 ? goal : selectedTick();
         if (tick < 0) return;
         int bx = look.x, by = look.y, bz = look.z;
         AABB cobweb = mc.getCobwebContactBox(bx, by, bz);

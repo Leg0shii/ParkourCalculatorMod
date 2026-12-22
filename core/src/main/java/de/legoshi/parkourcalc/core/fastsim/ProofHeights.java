@@ -10,6 +10,7 @@ final class ProofHeights {
     static final double SAME = 2.0e-9;
     private static final double INSIDE = 5.0e-9;
     private static final double HEIGHT = 1.8F;
+    private static final double LOW = 1.65F;
     private static final double STEP = 0.6F;
     private static final double BELOW = 0.20000000298023224D;
     private static final double SKIN = 0.001D;
@@ -21,6 +22,7 @@ final class ProofHeights {
     private static final double AIR = 0.1D;
     private static final double WIDE = 1.2D;
     private static final double SINK = 0.2D;
+    private static final double BESIDE = ProofRuleLines.HALF + 0.05;
 
     private final TreeSet<Double> tops = new TreeSet<Double>();
     private final TreeSet<Double> bottoms = new TreeSet<Double>();
@@ -34,13 +36,20 @@ final class ProofHeights {
     private final int base;
     private boolean ladder;
     private boolean liquid;
+    private boolean water;
+    private boolean lava;
+    private boolean walled;
     private boolean slime;
     private boolean web;
     private boolean soul;
+    private final ExactBlocksGame game;
+    private final double[] bodies;
 
-    ProofHeights(FastWorld world, ProofSet set, double low, double high, double slow, double fast, boolean ground, double leap) {
+    ProofHeights(FastWorld world, ProofSet set, double low, double high, double slow, double fast, boolean ground, ExactBlocksEffects effects) {
         this.ground = ground;
-        this.leap = leap;
+        this.leap = effects.leap;
+        this.game = effects.game;
+        bodies = game.lowSneak ? new double[] {HEIGHT, LOW} : new double[] {HEIGHT};
         this.slow = Math.min(slow, 0.0);
         int y0 = floor(low + this.slow - 1.0) - 2;
         int y1 = floor(high + HEIGHT + Math.max(Math.max(fast, STEP), leap)) + 2;
@@ -58,9 +67,11 @@ final class ProofHeights {
             for (int z = z0; z <= z1; z++) {
                 for (int y = y0; y <= y1; y++) {
                     BlockKind kind = world.at(x, y, z);
-                    ladder |= kind.has(BlockKind.LADDER);
+                    ladder |= game.grips(kind);
                     liquid |= kind.has(BlockKind.WATER | BlockKind.LAVA);
-                    slime |= kind.has(BlockKind.SLIME);
+                    water |= kind.has(BlockKind.WATER);
+                    lava |= kind.has(BlockKind.LAVA);
+                    slime |= game.bounces(kind);
                     web |= kind.has(BlockKind.WEB);
                     soul |= kind.has(BlockKind.SOUL_SAND);
                     for (int i = 0; i < kind.boxCount; i++) boxes.add(ProofRuleLines.box(kind, i, x, y, z));
@@ -73,6 +84,8 @@ final class ProofHeights {
             if (!goesOn(b, 4, 1)) tops.add(b[4]);
             if (!goesOn(b, 1, 4)) bottoms.add(b[1]);
         }
+        double quick = Math.max(Math.abs(slow), Math.abs(fast));
+        walled = beside(set, low - quick - 0.1, high + quick + 0.1);
         base = y0 - ROWS;
         change = ground || web || soul || !ladder && !liquid && !slime ? null : changes(world, x0, x1, z0, z1, y1 + ROWS);
     }
@@ -92,7 +105,7 @@ final class ProofHeights {
                 BlockKind before = world.at(x, base - 1, z);
                 for (int i = 0; i < out.length; i++) {
                     BlockKind kind = world.at(x, base + i, z);
-                    out[i] |= liquid ? kind != before : ((kind.flags ^ before.flags) & (BlockKind.LADDER | BlockKind.SLIME)) != 0;
+                    out[i] |= liquid || game.hatchLadders ? kind != before : ((kind.flags ^ before.flags) & (BlockKind.LADDER | BlockKind.SLIME)) != 0;
                     before = kind;
                 }
             }
@@ -116,7 +129,10 @@ final class ProofHeights {
     }
 
     boolean fixed(double y, double byV) {
-        return byV == 0.0 && (near(stops, y) || near(roofs, y + HEIGHT));
+        if (byV != 0.0) return false;
+        if (near(stops, y)) return true;
+        for (double body : bodies) if (near(roofs, y + body)) return true;
+        return false;
     }
 
     boolean grazes(ProofTiles.Tile t, double y) {
@@ -125,7 +141,8 @@ final class ProofHeights {
             if (t.x0 + half < b[0] - SAME || t.x1 - half > b[3] + SAME || t.z0 + half < b[2] - SAME || t.z1 - half > b[5] + SAME) continue;
             if (t.x1 - t.x0 < SAME && (Math.abs(t.x0 + half - b[0]) < SAME || Math.abs(t.x1 - half - b[3]) < SAME)) continue;
             if (t.z1 - t.z0 < SAME && (Math.abs(t.z0 + half - b[2]) < SAME || Math.abs(t.z1 - half - b[5]) < SAME)) continue;
-            if (b[4] > y && b[4] < y + 2.0 * INSIDE || b[1] < y + HEIGHT && b[1] > y + HEIGHT - 2.0 * INSIDE) return true;
+            if (b[4] > y && b[4] < y + 2.0 * INSIDE) return true;
+            for (double body : bodies) if (b[1] < y + body && b[1] > y + body - 2.0 * INSIDE) return true;
         }
         return false;
     }
@@ -156,7 +173,7 @@ final class ProofHeights {
     }
 
     List<double[]> parts(double low, double high, double vy, ExactHeights.Pulls pulls) {
-        double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
+        double speed = game.cut(vy);
         double[] moves = {0.0, speed};
         if (ladder && speed < -0.15D) moves = joined(moves, new double[] {-0.15D});
         if (steps(low, high)) moves = joined(moves, new double[] {STEP});
@@ -165,8 +182,7 @@ final class ProofHeights {
         TreeSet<Double> found = new TreeSet<Double>();
         for (double move : moves) levels(found, move, low, high);
         if (ground) {
-            add(found, tops, -1.0, low, high);
-            add(found, bottoms, HEIGHT - 1.0, low, high);
+            edges(found, low, high);
         }
         if (liquid && pulls != null) {
             TreeSet<Double> more = new TreeSet<Double>();
@@ -180,6 +196,11 @@ final class ProofHeights {
             found.addAll(more);
         }
         return parts(found, low, high);
+    }
+
+    private void edges(TreeSet<Double> found, double low, double high) {
+        add(found, tops, -game.sneakProbe, low, high);
+        for (double body : bodies) add(found, bottoms, body - game.sneakProbe, low, high);
     }
 
     private static List<double[]> parts(TreeSet<Double> found, double low, double high) {
@@ -199,6 +220,28 @@ final class ProofHeights {
         return ladder;
     }
 
+    boolean water() {
+        return water;
+    }
+
+    boolean lava() {
+        return lava;
+    }
+
+    boolean walled() {
+        return walled;
+    }
+
+    private boolean beside(ProofSet set, double least, double most) {
+        double[] low = {-Math.max(set.support(-1, 0, 0), set.support(-1, 0, 1)), -Math.max(set.support(0, -1, 0), set.support(0, -1, 1))};
+        double[] high = {Math.max(set.support(1, 0, 0), set.support(1, 0, 1)), Math.max(set.support(0, 1, 0), set.support(0, 1, 1))};
+        for (double[] b : boxes) {
+            if (b[4] <= least || b[1] >= most + HEIGHT) continue;
+            if (b[0] < high[0] + BESIDE && b[3] > low[0] - BESIDE && b[2] < high[1] + BESIDE && b[5] > low[1] - BESIDE) return true;
+        }
+        return false;
+    }
+
     boolean web() {
         return web;
     }
@@ -209,8 +252,8 @@ final class ProofHeights {
 
     double[] bends() {
         TreeSet<Double> found = new TreeSet<Double>();
-        found.add(-0.005D);
-        found.add(0.005D);
+        found.add(-game.speedCut);
+        found.add(game.speedCut);
         if (ladder) found.add(-0.15D);
         if (slime) found.add(-0.1D);
         return sorted(found);
@@ -226,8 +269,7 @@ final class ProofHeights {
         if (steps(low, high)) levels(found, STEP, low, high);
         if (ground) {
             levels(found, leap, low, high);
-            add(found, tops, -1.0, low, high);
-            add(found, bottoms, HEIGHT - 1.0, low, high);
+            edges(found, low, high);
         }
         if (ladder && speed < -0.15D) levels(found, -0.15D, low, high);
         if (web) {
@@ -246,7 +288,7 @@ final class ProofHeights {
 
     private void levels(TreeSet<Double> found, double move, double low, double high) {
         add(found, tops, move, low, high);
-        add(found, bottoms, move + HEIGHT, low, high);
+        for (double body : bodies) add(found, bottoms, move + body, low, high);
         boolean medium = liquid || web || soul;
         if (ladder || medium || ground) whole(found, move, low, high);
         if (slime) whole(found, move - BELOW, low, high);
@@ -254,7 +296,7 @@ final class ProofHeights {
         if (!medium) return;
         for (double inset : !liquid ? THIN : web || soul ? BOTH : LIQUID) {
             whole(found, move + inset, low, high);
-            whole(found, move + HEIGHT - inset, low, high);
+            for (double body : bodies) whole(found, move + body - inset, low, high);
         }
     }
 

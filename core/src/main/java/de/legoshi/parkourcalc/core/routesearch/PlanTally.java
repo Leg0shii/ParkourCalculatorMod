@@ -61,6 +61,11 @@ public final class PlanTally {
             }
             out.append(String.format(Locale.ROOT, "OWN %d: listed %d in %d orders, passed %d in %d, tries %d in %d (most %d), landed %d in %d%n", e.getKey(), sum[LISTED], orders[LISTED],
                     sum[PASSED], orders[PASSED], sum[TRIED], orders[TRIED], most, sum[LANDED], orders[LANDED]));
+            if (Boolean.getBoolean("pkc.tally.orders")) {
+                for (Map.Entry<List<Integer>, Row> o : e.getValue().entrySet()) {
+                    out.append("   ORDER ").append(o.getKey()).append(' ').append(java.util.Arrays.toString(o.getValue().counts)).append(String.format(" %.4f %.4f%n", Math.min(9, o.getValue().screened), Math.min(9, o.getValue().tried)));
+                }
+            }
         }
         for (int g = 0; g < given.size(); g++) {
             List<Integer> order = PlanOrders.order(given.get(g));

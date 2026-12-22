@@ -22,6 +22,15 @@ final class PlanTicks {
         return tick >= 0 && tick < MOST && (bits[tick >> 6] >> tick & 1L) != 0L;
     }
 
+    static long[] since(int tick) {
+        long[] out = none();
+        for (int i = 0; tick >= 0 && i < WORDS; i++) {
+            int from = tick - 64 * i;
+            out[i] = from >= 64 ? 0L : -1L << Math.max(0, from);
+        }
+        return out;
+    }
+
     static void age(long[] bits, boolean fresh) {
         for (int i = WORDS - 1; i > 0; i--) {
             bits[i] = bits[i] << 1 | bits[i - 1] >>> 63;
@@ -31,6 +40,16 @@ final class PlanTicks {
 
     static boolean meet(long[] a, long[] b) {
         return (a[0] & b[0]) != 0L || (a[1] & b[1]) != 0L || (a[2] & b[2]) != 0L;
+    }
+
+    static int last(long[] a, long[] b) {
+        for (int i = WORDS - 1; i >= 0; i--) {
+            long both = a[i] & b[i];
+            if (both != 0L) {
+                return 64 * i + 63 - Long.numberOfLeadingZeros(both);
+            }
+        }
+        return -1;
     }
 
     static int first(long[] bits) {
@@ -49,6 +68,21 @@ final class PlanTicks {
             to[i] |= from[i];
         }
         return fresh;
+    }
+
+    static long upTo(int tick) {
+        return tick < 0 ? 0L : tick >= 63 ? -1L : (2L << tick) - 1L;
+    }
+
+    static void addLater(long[] to, int at, long bits, int ticks) {
+        int word = ticks >> 6;
+        int shift = ticks & 63;
+        if (word < WORDS) {
+            to[at + word] |= bits << shift;
+        }
+        if (shift > 0 && word + 1 < WORDS) {
+            to[at + word + 1] |= bits >>> 64 - shift;
+        }
     }
 
     static void addLater(long[] to, long[] bits, int ticks) {
