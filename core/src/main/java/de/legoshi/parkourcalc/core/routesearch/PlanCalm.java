@@ -258,9 +258,20 @@ public final class PlanCalm {
         return out;
     }
 
+    static final boolean SEE = Boolean.getBoolean("k.see");
+    static final double HK = Double.parseDouble(System.getProperty("k.hk", "1"));
+
+    private double watch(double[] yaw) {
+        float[] now = new float[n];
+        for (int t = 0; t < n; t++) {
+            now[t] = (float) yaw[t];
+        }
+        return TurnSmooth.watch(origin.yaw, now);
+    }
+
     private void judge(Draft at) {
         model.run(at.yaw, at.set, at.path);
-        at.total = turns(at.yaw) + held(at);
+        at.total = turns(at.yaw) + HK * held(at) + (SEE ? WATCH * watch(at.yaw) : 0.0);
     }
 
     private double held(Draft at) {
@@ -511,7 +522,7 @@ public final class PlanCalm {
                 next.set[t] = set;
             }
             double bar = now.worth(LAST_PRICE) - WORTH_IT;
-            if (refine(next, QUICK, ROUGH_STEPS, bar - held(next)) && next.worth(LAST_PRICE) < bar) {
+            if (refine(next, QUICK, ROUGH_STEPS, bar - HK * held(next)) && next.worth(LAST_PRICE) < bar) {
                 now = next;
                 since = 0;
             }
@@ -572,7 +583,7 @@ public final class PlanCalm {
                 model.freeze(now.path.place);
                 judge(now);
             }
-            if (!refine(next, QUICK, ROUGH_STEPS, now.worth(price) + EARLY * heat - held(next))) {
+            if (!refine(next, QUICK, ROUGH_STEPS, now.worth(price) + EARLY * heat - HK * held(next))) {
                 continue;
             }
             double gain = now.worth(price) - next.worth(price);
