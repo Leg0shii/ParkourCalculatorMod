@@ -19,6 +19,7 @@ final class ExactLand {
     private static final double WALK = 0.1;
     private static final double WALK_AIR = 0.02F;
     private static final int MOST_CHOICES = 400;
+    private static final double NEXT_TO = 1.0e-3;
     private static final double LEVEL = 1.0e-9;
     private static final double TOUCH = 2.0e-5;
     private static final double CLOSE = 1.0e-6;
@@ -337,11 +338,11 @@ final class ExactLand {
         double uz = pushZ[0];
         if (!step.free(0) || !step.free(1)) {
             double r = radius[t];
-            if (!step.free(0) && step.free(1)) ux = against(step.stop[0] - p.posX - rested(p.motionX), r, uz);
-            else if (!step.free(1) && step.free(0)) uz = against(step.stop[1] - p.posZ - rested(p.motionZ), r, ux);
+            if (!step.free(0) && step.free(1)) ux = against(needed(step, 0, p.posX, p.motionX), r, uz);
+            else if (!step.free(1) && step.free(0)) uz = against(needed(step, 1, p.posZ, p.motionZ), r, ux);
             else {
-                ux = Math.copySign(r, step.stop[0] - p.posX - p.motionX);
-                uz = Math.copySign(r, step.stop[1] - p.posZ - p.motionZ);
+                ux = Math.copySign(r, needed(step, 0, p.posX, p.motionX));
+                uz = Math.copySign(r, needed(step, 1, p.posZ, p.motionZ));
             }
         }
         double size = Math.hypot(ux, uz);
@@ -394,8 +395,12 @@ final class ExactLand {
         return out;
     }
 
-    private static double rested(double speed) {
-        return Math.abs(speed) < SLOW ? 0.0 : speed;
+    private static double needed(ExactLandStep step, int axis, double place, double speed) {
+        double stop = step.stop[axis];
+        double off = stop - place - (Math.abs(speed) < SLOW ? 0.0 : speed);
+        if (Math.abs(step.next[2 * axis] - stop) < NEXT_TO) return Math.max(off, Double.MIN_VALUE);
+        if (Math.abs(step.next[2 * axis + 1] - stop) < NEXT_TO) return Math.min(off, -Double.MIN_VALUE);
+        return off;
     }
 
     private static double against(double needed, double r, double along) {
