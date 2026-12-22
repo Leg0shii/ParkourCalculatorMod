@@ -223,7 +223,7 @@ final class PlanCalmModel {
         return (SETS[set] & W) != 0 && !sneaks[t] && !blocked[t];
     }
 
-    private void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
+    void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
         boolean fast = !wet[t] && (ground[t] ? sprintsAfter(t, set) : sprintBefore);
         double size = set == STILL ? 0.0 : pace[t] * (fast ? FAST : 1.0) * length(set, sneaks[t]);
         double rad = Math.toRadians(yaw);
