@@ -789,7 +789,7 @@ public final class WaveRoute {
             PlanForward known = lately;
             lately = null;
             int crew = Math.max(1, threads / 2);
-            threads -= crew;
+            threads = Math.max(1, threads - crew);
             CalmerLength.Config config = new CalmerLength.Config();
             config.threads = crew;
             config.steadyNanos = BESIDE_STEADY_NANOS;
@@ -844,8 +844,17 @@ public final class WaveRoute {
             }
             List<InputRow> plain = calm == null ? null : calmRows(calm.keys, calm.yaws);
             List<InputRow> turned = even == null ? null : calmRows(even.keys, even.yaws);
-            return turned == null || plain != null && worth(plain) <= worth(turned) ? plain : turned;
+            if (turned == null || plain == null) {
+                return turned == null ? plain : turned;
+            }
+            boolean wild = turns(turned)[2] > CalmerLength.MOST_TURN;
+            boolean alike = turns(plain)[2] > CalmerLength.MOST_TURN == wild;
+            return alike ? worth(plain) <= worth(turned) ? plain : turned : wild ? plain : turned;
         }
+    }
+
+    private static boolean flicks(FastPlayer origin, float[] yaws) {
+        return CalmerLength.largest(origin.yaw, yaws) > CalmerLength.MOST_TURN;
     }
 
     private void regain(int all) {
@@ -866,7 +875,7 @@ public final class WaveRoute {
     private void lengthen(List<List<InputRow>> found) {
         List<InputRow> shown = found.get(0);
         LongerBeside running = beside;
-        if (running != null && !cancelled) {
+        if (running != null) {
             double[] turned = turns(shown);
             if (!CalmerLength.calm(turned)) {
                 offer(running.longer, running.rows(), shown, turned);
@@ -1154,7 +1163,7 @@ public final class WaveRoute {
             plan = windowCalm(idleKeys, yaws, quick, note);
         } else if (PLAN_CALM && !cancelled) {
             PlanCalm.Result before = quick ? null : known(origin, keys.length);
-            if (LONGER_BESIDE && !quick && threads > 1 && seeksCalmerLength && shelf != null && !CalmerLength.calm(shelf.least())) {
+            if (LONGER_BESIDE && !quick && seeksCalmerLength && shelf != null && !CalmerLength.calm(shelf.least()) && (threads > 1 || flicks(origin, before == null ? yaws : before.yaws))) {
                 beside = new LongerBeside(before, idleKeys, yaws);
             }
             boolean sought = quick || SIBLING_NANOS <= 0L;
