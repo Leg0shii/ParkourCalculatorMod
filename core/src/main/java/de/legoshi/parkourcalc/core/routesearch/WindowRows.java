@@ -27,6 +27,7 @@ final class WindowRows {
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double GATE_SPEED = 0.00525;
+    static final double REST_SPEED = 0.0049;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
     private static final double EDGE_STEP = 0.52;
@@ -133,7 +134,12 @@ final class WindowRows {
         count = 0;
         for (Gate g : gates) {
             if (g.tick >= 1 && g.tick < Math.min(rollout.length, until)) {
-                addMotion(g.tick, g.alongX, -g.sign, GATE_SPEED);
+                if (g.sign == 0) {
+                    addMotion(g.tick, g.alongX, 1, -REST_SPEED);
+                    addMotion(g.tick, g.alongX, -1, -REST_SPEED);
+                } else {
+                    addMotion(g.tick, g.alongX, -g.sign, GATE_SPEED);
+                }
             }
         }
         if (target.motion != null && !anyMotion && until >= rollout.length) {
@@ -199,6 +205,12 @@ final class WindowRows {
             double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
             add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
         }
+        if (climbing && !end && flown.beside != null && flown.climbedTo && (t == flown.turn || t == flown.release && t > flown.turn)) {
+            FastPlayer p = rollout.states[t];
+            PlanLadder face = flown.beside;
+            double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
+            add(t, -face.normalX, -face.normalZ, left + HAIR);
+        }
         if (climbing && (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab)) {
             boolean floats = !end && flown.climbedTo && flown.ladder.wet() && t > flown.release + 1;
             if (!floats) {
@@ -247,7 +259,7 @@ final class WindowRows {
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
         sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
-        if ((!rollout.realWalls || stepped) && !climbing) {
+        if ((!rollout.realWalls || stepped) && !climbing || climbing && stands) {
             gatherObstacles(p, t, end);
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
                 obstacle(flown.ladder.cell, false);

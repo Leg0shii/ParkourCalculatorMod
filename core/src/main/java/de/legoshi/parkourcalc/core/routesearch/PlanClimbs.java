@@ -180,7 +180,11 @@ final class PlanClimbs {
     }
 
     static long key(PlanReach.Climb climb) {
-        return (long) climb.ladder << 32 | climb.height & 0xFFFFFFFFL;
+        return key(climb.ladder, climb.height);
+    }
+
+    static long key(int ladder, int height) {
+        return (long) ladder << 32 | height & 0xFFFFFFFFL;
     }
 
     synchronized void grabbed(PlanReach.Leg leg, PlanReach.Climb climb) {
@@ -208,9 +212,17 @@ final class PlanClimbs {
         }
     }
 
-    synchronized boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
-        Node node = nodes.get(key(climb));
-        return node != null && PlanTicks.has(ends(remaining).ticks[node.id], target - climb.touch);
+    boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
+        long[] ticks = arrivals(climb.ladder, climb.height, remaining);
+        return ticks != null && PlanTicks.has(ticks, target - climb.touch);
+    }
+
+    synchronized long[] arrivals(int ladder, int height, PlanCells[][] remaining) {
+        Node node = nodes.get(key(ladder, height));
+        if (node == null) {
+            return null;
+        }
+        return ends(remaining).ticks[node.id];
     }
 
     private Ends ends(PlanCells[][] remaining) {
