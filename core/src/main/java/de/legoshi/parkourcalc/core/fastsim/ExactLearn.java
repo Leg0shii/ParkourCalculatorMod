@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -48,6 +49,10 @@ final class ExactLearn {
     private static final double SIDE = 3.0;
     private static final int MOST_TESTS = 60;
     private static final int MOST_ROWS = 24;
+    private static final int RUN = Integer.getInteger("pkc.learn.run", 100);
+    private static final double LIKED = 0.8;
+    private static final double NEAR = 0.1;
+    private static final double BESIDE = 0.2;
     private static final int TRIES = 6;
     private static final int SIDES = 16;
     private static final double[] LEADS = {0.0, 1.0, 1.91, 2.7381, 3.4917, 4.8014, 6.4354, 8.3, 11.0, Double.POSITIVE_INFINITY};
@@ -211,6 +216,8 @@ final class ExactLearn {
         final int gait;
         final List<ProofNode> tiles = new ArrayList<ProofNode>();
         Edge[] edges;
+        Edge liked;
+        int likedTo;
         int visits;
         double[][] rows;
         double[] box;
@@ -259,6 +266,7 @@ final class ExactLearn {
         final List<double[][]> dead = new ArrayList<double[][]>();
         final List<double[]> cuts = new ArrayList<double[]>();
         boolean closed;
+        int known;
 
         Edge(Spot to, Bunch all) {
             this.to = to;
@@ -349,6 +357,10 @@ final class ExactLearn {
     long lost;
     long failed;
     int deepest;
+    private int reached;
+    private long stay;
+    private long restarts;
+    private boolean again;
     int widest;
     boolean unsure;
     long deadline;
@@ -356,6 +368,9 @@ final class ExactLearn {
     Consumer<String> say;
     Judge judge;
     Lander lander;
+    double margin;
+    Random dice;
+    List<FastPlayer> guide;
     ExactLandWay found;
     private long told;
 
@@ -611,8 +626,62 @@ final class ExactLearn {
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
         int early = settle();
-        if (early != OVER) return visit(start, 0, new ArrayList<double[]>());
-        return early;
+        solver.margin = margin;
+        if (early == OVER) return early;
+        if (dice == null) return visit(start, 0, new ArrayList<double[]>());
+        while (true) {
+            stay = visits + RUN * luby(++restarts);
+            again = false;
+            int end = visit(start, 0, new ArrayList<double[]>());
+            if (end != OVER || !again) return end;
+            Arrays.fill(rests, OPEN);
+            Arrays.fill(signs, OPEN);
+            Arrays.fill(slides, OPEN);
+            picks.clear();
+        }
+    }
+
+    static long luby(long i) {
+        int k = 1;
+        while ((1L << k) - 1 < i) k++;
+        return (1L << k) - 1 == i ? 1L << k - 1 : luby(i - (1L << k - 1) + 1);
+    }
+
+    private Edge[] order(Spot s) {
+        if (dice == null) return s.edges;
+        final Map<Edge, Double> rank = new IdentityHashMap<Edge, Double>();
+        for (Edge e : s.edges) {
+            double at = dice.nextDouble() * (1.0 + e.cuts.size() + e.dead.size()) * (known(e) ? NEAR : 1.0);
+            rank.put(e, e.to == null ? -1.0 : e == s.liked && dice.nextDouble() < LIKED ? -0.5 : at);
+        }
+        Edge[] out = s.edges.clone();
+        Arrays.sort(out, (a, b) -> Double.compare(rank.get(a), rank.get(b)));
+        return out;
+    }
+
+    private boolean known(Edge e) {
+        if (guide == null || e.to == null) return false;
+        if (e.known == 0) {
+            e.known = 1;
+            for (int k = e.to.tick; k < guide.size() && k < e.to.tick + guide.size() - problem.horizon; k++) {
+                FastPlayer q = guide.get(k);
+                if (Math.abs(e.to.y - q.posY) > HEIGHT || Math.abs(e.to.vy - q.motionY) > HEIGHT || e.to.ground != q.onGround) continue;
+                double[] to = e.all.after;
+                if (q.posX > to[0] - BESIDE && q.posX < to[1] + BESIDE && q.posZ > to[2] - BESIDE && q.posZ < to[3] + BESIDE) e.known = 2;
+            }
+        }
+        return e.known == 2;
+    }
+
+    private void like(Spot s, Edge e, int end, int sofar) {
+        if (end != DEAD && reached >= s.likedTo) {
+            s.likedTo = reached;
+            s.liked = e;
+        } else if (end == DEAD && s.liked == e) {
+            s.liked = null;
+            s.likedTo = 0;
+        }
+        reached = Math.max(reached, sofar);
     }
 
     private int settle() {
@@ -669,15 +738,22 @@ final class ExactLearn {
         s.visits++;
         deepest = Math.max(deepest, t);
         if (halted()) return OVER;
+        if (dice != null && visits > stay) {
+            again = true;
+            return OVER;
+        }
         tell();
         if (s.edges == null) expand(s);
         if (rules.unsupported || rules.leftRegion || problem.modes != null) {
             unsure = true;
             return OVER;
         }
-        for (Edge e : s.edges) {
+        for (Edge e : order(s)) {
             if (e.closed) continue;
+            int sofar = reached;
+            reached = t + 1;
             int end = step(e, t, reasons);
+            like(s, e, end, sofar);
             if (end != DEAD) return end;
         }
         return DEAD;
@@ -890,7 +966,10 @@ final class ExactLearn {
             ExactLandWay way = hand(length);
             if (lander != null && !lander.lands(way)) {
                 failed++;
-                return DEAD;
+                if (dice == null) return DEAD;
+                for (Spot o : spots.values()) if (o != null) o.liked = null;
+                again = true;
+                return OVER;
             }
             found = way;
             return FREE;
