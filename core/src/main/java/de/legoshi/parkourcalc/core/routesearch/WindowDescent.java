@@ -605,6 +605,10 @@ final class WindowDescent {
 
     private static final double[] LATENESS = Boolean.getBoolean("pkc.route.noLate") ? new double[0] : new double[]{0.2, 0.0};
     private static final double CORNER_LOST = 0.4;
+    private static final boolean SWEEPS = !"false".equals(System.getProperty("pkc.route.sweeps"));
+    private static final int MOST_SWEEPS = 2;
+    private static final double SWEEP_LOST = 3.0;
+    private static final double SWEEP_GAIN = 0.95;
 
     double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
         rows.corners = false;
@@ -616,6 +620,14 @@ final class WindowDescent {
                 miss = relaxedMiss;
                 best = other;
             }
+        }
+        for (int again = 0; SWEEPS && again < MOST_SWEEPS && best != null && miss > RELAX_AGAIN && miss < SWEEP_LOST; again++) {
+            double[] other = passOtherwise(plan, headings, miss);
+            if (other == null) {
+                break;
+            }
+            miss = relaxedMiss;
+            best = other;
         }
         for (int more = 0; more < MORE && best != null && miss > RELAX_NEAR && miss < RELAX_CLOSE; more++) {
             quick.hurry(true);
@@ -652,6 +664,36 @@ final class WindowDescent {
         }
         quick.hurry(false);
         rows.lateness = 1.0;
+        rows.until = Integer.MAX_VALUE;
+        relaxedMiss = Math.sqrt(least);
+        return best;
+    }
+
+    private double[] passOtherwise(WindowPlan plan, double[] headings, double miss) {
+        double[] best = null;
+        double least = SWEEP_GAIN * miss * SWEEP_GAIN * miss;
+        quick.keep();
+        quick.hurry(true);
+        for (int way = 0; way < 2 && play(plan, headings); way++) {
+            quick.take(rollout);
+            quick.asKept();
+            rollout.places(quick);
+            if (way == 0) {
+                rows.collect(plan);
+                quick.keepSides(rows, rollout);
+            }
+            rows.sweep(plan, way == 0);
+            rows.collect(plan);
+            if (!quick.otherSides(rows, rollout)) {
+                continue;
+            }
+            double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
+            if (cost < least) {
+                least = cost;
+                best = quick.headings(headings);
+            }
+        }
+        quick.hurry(false);
         rows.until = Integer.MAX_VALUE;
         relaxedMiss = Math.sqrt(least);
         return best;
