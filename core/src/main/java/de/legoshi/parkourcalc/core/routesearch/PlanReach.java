@@ -1313,7 +1313,7 @@ final class PlanReach {
             return;
         }
         for (PlanLift lift : map.lifts) {
-            PlanCells out = landings.wants(lift.onto, t + 1) && lift.fits(map.surfaces, y, nextY) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
+            PlanCells out = lift.fits(map.surfaces, y, nextY) && landings.wants(lift.onto, t + 1) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
             if (out != null) {
                 landings.land(leg.over(lift.floor), lift.onto, t + 1, out, 0.0);
             }
