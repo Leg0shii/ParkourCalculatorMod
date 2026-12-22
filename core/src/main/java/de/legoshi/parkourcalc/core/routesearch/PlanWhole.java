@@ -80,7 +80,8 @@ public final class PlanWhole {
     private final RouteGoal goal;
     private final Config config;
     private final Result result = new Result();
-    private final Map<List<PlanCandidate>, Boolean> chained = new HashMap<List<PlanCandidate>, Boolean>();
+    private final Map<List<PlanCandidate>, Double> doubtful = new HashMap<List<PlanCandidate>, Double>();
+    private final Map<List<Integer>, Double> misses = new HashMap<List<Integer>, Double>();
     private List<Way> lastOpen = new ArrayList<Way>();
     private final BooleanSupplier stopped;
     private boolean prepared;
@@ -90,6 +91,7 @@ public final class PlanWhole {
     private volatile int limit = Integer.MAX_VALUE;
     private PlanMap map;
     private PlanWholeTrunks trunks;
+    private PlanWholeTails tails;
     private PlanWholeList list;
     private WindowScene scene;
     private PlanWholeSolver solver;
@@ -121,16 +123,20 @@ public final class PlanWhole {
             return "no way in the map";
         }
         PlanWholeMap whole = new PlanWholeMap(map, forward, stopped);
-        list = new PlanWholeList(whole, config.mostPlans, config.listWork, config.laterWork, stopped);
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         solver.stops = config.walls;
         trunks = new PlanWholeTrunks(solver, config.possible, stopped);
+        trunks.over(map, scene);
         whole.trunks = trunks;
-        whole.whole = draft -> {
-            WindowPlan plan = PlanCandidate.plan(draft, map, scene);
-            return plan == null ? null : new PlanCandidate(plan, draft, map);
+        tails = config.walls || changes() ? null : new PlanWholeTails(scene, new WindowRows.Target(rect(goal, origin)), origin);
+        whole.held = (draft, from) -> {
+            WindowPlan plan = PlanCandidate.plan(draft, from, scene);
+            return plan == null ? null : new PlanCandidate(plan, draft, from);
         };
+        whole.whole = draft -> whole.held.apply(draft, map);
+        whole.tails = tails;
+        list = new PlanWholeList(whole, config.mostPlans, config.listWork, config.laterWork, stopped);
         ground = new PlanWholeGround(scene, origin, new WindowRows.Target(rect(goal, origin)), this::lands, stopped);
         return null;
     }
@@ -246,7 +252,7 @@ public final class PlanWhole {
                 if (config.cancelled.getAsBoolean()) {
                     return;
                 }
-                List<PlanCandidate> way = with(before, piece);
+                List<PlanCandidate> way = alone(from, piece) ? with(before, piece) : null;
                 if (way == null) {
                     continue;
                 }
@@ -267,11 +273,23 @@ public final class PlanWhole {
         List<PlanWholePiece> ends = list.ends(from, ticks);
         listed += System.nanoTime() - began;
         for (PlanWholePiece piece : ends) {
-            List<PlanCandidate> way = with(before, piece);
+            List<PlanCandidate> way = alone(from, piece) ? with(before, piece) : null;
             if (way != null && !config.cancelled.getAsBoolean()) {
                 weigh(way, open, tried);
             }
         }
+    }
+
+    private boolean alone(PlanWholePlace from, PlanWholePiece piece) {
+        if (tails != null && from != list.start && !piece.alone) {
+            PlanCandidate own = piece.candidate(scene);
+            piece.alone = own == null || from.trunks.fits(own);
+            if (!piece.alone) {
+                piece.bury();
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<PlanCandidate> with(List<PlanCandidate> before, PlanWholePiece piece) {
@@ -295,12 +313,7 @@ public final class PlanWhole {
     }
 
     private boolean chains(List<PlanCandidate> way) {
-        Boolean known = chained.get(way);
-        if (known == null) {
-            known = relaxed(way) < config.possible;
-            chained.put(way, known);
-        }
-        return known;
+        return relaxed(way) < config.possible;
     }
 
     private void weigh(List<PlanCandidate> way, List<Way> open, int[] tried) {
@@ -312,11 +325,27 @@ public final class PlanWhole {
     }
 
     private double relaxed(List<PlanCandidate> way) {
+        List<Integer> kinds = new ArrayList<Integer>();
+        for (PlanCandidate piece : way) {
+            kinds.add(trunks.kind(piece));
+        }
+        Double known = misses.get(kinds);
+        known = known == null ? doubtful.get(way) : known;
+        if (known != null) {
+            return known;
+        }
         long began = System.nanoTime();
         relaxes++;
         double miss = solver.begin(way) ? solver.relax(config.possible) : Double.MAX_VALUE;
         solved += System.nanoTime() - began;
         unsettled += miss >= config.possible && !solver.proven ? 1 : 0;
+        if (!config.cancelled.getAsBoolean()) {
+            if (miss < config.possible || solver.proven) {
+                misses.put(kinds, miss);
+            } else {
+                doubtful.put(way, miss);
+            }
+        }
         if (Boolean.getBoolean("pkc.whole.each")) {
             System.out.println("EACH " + way.size() + " " + solver.ticks() + " nodes " + solver.nodes + " us " + (System.nanoTime() - began) / 1000L + " miss " + miss + " " + way.get(way.size() - 1).plan.text());
         }
@@ -339,6 +368,15 @@ public final class PlanWhole {
                     shorterThan(result.ticks);
                     config.onRoute.accept(result.keys, result.yaws);
                 }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean changes() {
+        for (int t = 1; timeline != null && t < timeline.length; t++) {
+            if (timeline[t] != timeline[0]) {
                 return true;
             }
         }
