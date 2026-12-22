@@ -64,6 +64,7 @@ final class WindowRollout {
     float[] givenYaws;
     int stopAt = MAX_TICKS;
     boolean realWalls;
+    PlanWholeWorlds whole;
     WindowSides.Side stop;
     boolean ignoreInertia;
     boolean capped;
@@ -378,6 +379,11 @@ final class WindowRollout {
             }
             return realWalls ? scene.real : scene.empty;
         }
+        boolean apart = whole != null && whole.covers(contact);
+        if (apart && t < contact.release) {
+            return whole.at(contact, t);
+        }
+        boolean climbed = contact.climbedTo && !apart;
         if (contact.climbedTo && contact.endsAtGrab) {
             return contact.flooded == null ? scene.real : t < contact.ladder.since ? contact.drained : contact.flooded;
         }
@@ -389,12 +395,12 @@ final class WindowRollout {
         }
         WindowContact support = support(contact);
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
-            return contact.climbedTo ? support.planeOverReal : realWalls ? support.planeInReal : support.plane;
+            return climbed ? support.planeOverReal : realWalls ? support.planeInReal : support.plane;
         }
         if (contact.ceiling != null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
             return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
         }
-        return realWalls || contact.climbedTo ? scene.real : scene.empty;
+        return apart ? whole.at(contact, t) : realWalls || climbed ? scene.real : scene.empty;
     }
 
     void chain(List<WindowRows.Gate> gates, WindowChain chain) {

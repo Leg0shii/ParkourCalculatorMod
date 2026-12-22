@@ -606,6 +606,8 @@ public class RouteBenchSuite {
         if (name.equals("plancalm")) return (p, budget) -> PlanCalmBench.run(p, budget);
         if (name.equals("plankeys")) return (p, budget) -> PlanKeysBench.run(p);
         if (name.equals("plan")) return (p, budget) -> plan(p, budget);
+        if (name.equals("wholerows")) return (p, budget) -> WholeBench.rows(p);
+        if (name.equals("whole")) return (p, budget) -> WholeBench.search(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("firstland")) return (p, budget) -> firstLand(p, budget);

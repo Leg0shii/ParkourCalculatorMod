@@ -79,6 +79,7 @@ final class WindowRows {
     final double[] lead = new double[CAPACITY];
     double[] ahead;
     final WindowSides sides = new WindowSides();
+    PlanWholeSides chosen;
     double reached;
 
     private final WindowScene scene;
@@ -105,6 +106,8 @@ final class WindowRows {
     private long seen;
     private List<double[]> footing;
     private double sunk;
+    private double lowest;
+    private double highest;
     private double nearX;
     private double nearZ;
 
@@ -176,6 +179,10 @@ final class WindowRows {
         }
     }
 
+    FastPlayer before(int t) {
+        return rollout.states[t - 1];
+    }
+
     private void getAhead(int t) {
         FastPlayer p = rollout.states[t];
         FastPlayer before = rollout.states[t - 1];
@@ -194,7 +201,7 @@ final class WindowRows {
         lead[count - 1] = 1.0;
     }
 
-    private void add(int t, double nx, double nz, double violation) {
+    void add(int t, double nx, double nz, double violation) {
         if (count >= CAPACITY) {
             return;
         }
@@ -260,6 +267,8 @@ final class WindowRows {
                 return;
             }
             climbing = false;
+        } else if (climbing && rollout.whole != null && rollout.whole.covers(flown) && t > flown.release) {
+            climbing = false;
         } else if (climbing && flown.climbedTo) {
             boolean leaves = !end && !stands && climb < 0 && rollout.states[t].onGround;
             if (!end && !stands && !leaves) {
@@ -307,7 +316,14 @@ final class WindowRows {
         boolean shut = !end && region != null && p.collidedHorizontally && !inside(region, p.posX, p.posZ, 0.0);
         if ((!rollout.realWalls || stepped || shut) && !climbing || climbing && stands) {
             gatherObstacles(p, t, end);
+            if (chosen != null) {
+                chosen.asked[t] = true;
+            }
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
+                own();
+                obstacle(flown.ladder.cell, false);
+            }
+            if (chosen != null && !end && climb >= 0 && beforeLadder(flown, t)) {
                 own();
                 obstacle(flown.ladder.cell, false);
             }
@@ -320,6 +336,11 @@ final class WindowRows {
         }
         keepOut(foreign);
         keepOut(webs);
+        int gatheredCount = obstacleCount;
+        if (chosen != null && support != null) {
+            support = chosen.stands(t, rollout.states[t], chosen.standing(t, support, obstacles, obstacleCount), margin + EDGE);
+        }
+        obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
@@ -336,6 +357,7 @@ final class WindowRows {
                 keepAbove();
             }
         }
+        obstacleCount = chosen != null && chosen.open ? gatheredCount : obstacleCount;
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         if (sides.passed != null) {
             own();
@@ -344,6 +366,14 @@ final class WindowRows {
             keepOut(webs);
         }
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped || rollout.hops[t - 1] != null);
+    }
+
+    private boolean beforeLadder(WindowContact flown, int t) {
+        if (!flown.grabsBare() || flown.ladder.wet() || (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) != 0) {
+            return false;
+        }
+        int feet = WindowScene.floor(rollout.states[t].posY);
+        return feet >= flown.ladder.plan.low && feet <= flown.ladder.plan.high;
     }
 
     private boolean bounced(WindowPlan plan, int t) {
@@ -476,7 +506,30 @@ final class WindowRows {
         obstacleCount = kept;
     }
 
-    private void gatherObstacles(FastPlayer p, int t, boolean end) {
+    int within(WindowPlan plan, int t, double[] span, double[] out) {
+        boolean end = t == rollout.length;
+        FastPlayer p = rollout.states[t];
+        heights(p, t, end, !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE);
+        double low = lowest;
+        double high = highest;
+        Around around = around(scene.at(offset + Math.min(t, rollout.length - 1)), WindowScene.floor(span[0]) - 1, WindowScene.floor(span[1]) + 1,
+                WindowScene.floor(span[2]) - 1, WindowScene.floor(span[3]) + 1, WindowScene.floor(low) - 1, WindowScene.floor(high));
+        seen++;
+        int found = 0;
+        for (int k = 0; k < around.count && 4 * found < out.length; k++) {
+            int same = around.same[k];
+            if (around.bottom[k] < high && around.top[k] > low && around.seen[same] != seen) {
+                around.seen[same] = seen;
+                double[] r = around.rects;
+                if (r[4 * k] < span[1] && r[4 * k + 1] > span[0] && r[4 * k + 2] < span[3] && r[4 * k + 3] > span[2]) {
+                    System.arraycopy(r, 4 * k, out, 4 * found++, 4);
+                }
+            }
+        }
+        return found;
+    }
+
+    private void heights(FastPlayer p, int t, boolean end, double sunk) {
         double low = p.posY;
         double high = p.posY;
         if (!end && rollout.stepsTo[t] < 0) {
@@ -492,8 +545,14 @@ final class WindowRows {
                 high = Math.max(high, p.posY + (p.onGround ? Movement189.jumpMotion(p.jumpBoost) : p.motionY));
             }
         }
-        high += WindowScene.BODY - 1.0e-6;
-        low = Math.min(low, sunk) + 1.0e-7;
+        highest = high + WindowScene.BODY - 1.0e-6;
+        lowest = Math.min(low, sunk) + 1.0e-7;
+    }
+
+    private void gatherObstacles(FastPlayer p, int t, boolean end) {
+        heights(p, t, end, sunk);
+        double low = lowest;
+        double high = highest;
         FastWorld world = scene.at(offset + Math.min(t, rollout.length - 1));
         double lifted = walksOver(world, t) ? STEP : 0.0;
         int west = WindowScene.floor(p.posX - REACH);
@@ -887,6 +946,9 @@ final class WindowRows {
         narrow(box, support, EDGE);
         narrow(box, region, regionEdge);
         for (int i = 0; i < obstacleCount; i++) {
+            if (chosen != null && chosen.takes(this, t, p, obstacles, 4 * i, atFeet[i] && !stepped, box)) {
+                continue;
+            }
             double west = obstacles[i * 4] - nearX;
             double east = nearX - obstacles[i * 4 + 1];
             double north = obstacles[i * 4 + 2] - nearZ;
