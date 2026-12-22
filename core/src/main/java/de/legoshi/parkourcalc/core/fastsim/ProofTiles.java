@@ -13,7 +13,7 @@ final class ProofTiles {
     static final double LIMIT = Double.parseDouble(System.getProperty("pkc.proof.tile", "2"));
     private static final double HALF = ProofRuleLines.HALF;
     private static final double HEIGHT = 1.8F;
-    private static final double LEAP = 0.42F;
+    double leap = 0.42F;
     private static final double EDGE = 1.0e-7;
     private static final double TIE = 1.0e-9;
     private static final double CONTACT = 2.0e-11;
@@ -149,6 +149,7 @@ final class ProofTiles {
 
     ProofTiles(ProofTiles from, double limit) {
         this.limit = limit;
+        leap = from.leap;
         worlds = from.worlds;
         low = from.low;
         high = from.high;
@@ -290,7 +291,7 @@ final class ProofTiles {
         Partition found = known.get(state);
         if (found != null) return found;
         double least = ground ? y - 1.0 : y + Math.min(vy, 0.0);
-        double most = y + HEIGHT + (ground ? LEAP : Math.max(vy, 0.0));
+        double most = y + HEIGHT + (ground ? leap : Math.max(vy, 0.0));
         String shape = ground + " " + upper(levels, least) + " " + upper(levels, y + EDGE) + " " + upper(levels, y - EDGE) + " " + upper(levels, y + HEIGHT - EDGE) + " " + upper(levels, y + HEIGHT + EDGE)
                 + " " + upper(levels, most) + " " + floor(y);
         synchronized (this) {
