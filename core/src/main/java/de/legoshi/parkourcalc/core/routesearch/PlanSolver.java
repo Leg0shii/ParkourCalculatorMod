@@ -16,6 +16,7 @@ final class PlanSolver {
     private static final int PATIENT_PASSES = 2;
     static final double SCREEN = 0.15;
     private static final double BEHIND = 0.14;
+    private static final boolean BUMPS = !"false".equals(System.getProperty("pkc.plan.bumps"));
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
@@ -63,6 +64,8 @@ final class PlanSolver {
     private final PlanOdds[] looked = new PlanOdds[LOOKS.length];
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
+    private final PlanOdds lined = new PlanOdds(0.3, 0.6, 1.2, FAILED);
+    private final PlanOdds bumped = new PlanOdds(0.02, 0.05, 0.1);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
         this.rollout = new WindowRollout(origin, scene);
@@ -114,6 +117,11 @@ final class PlanSolver {
         if (!OLD && c.held == null) {
             c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
+            if (PlanStraight.ON && c.grab == null && c.miss >= SCREEN && lined.worth(c.miss)) {
+                double before = c.miss;
+                better(c, descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, PlanStraight.trail(c)));
+                lined.tell(before, c.miss < SCREEN);
+            }
             if (c.miss > UNSURE && c.miss < SCREEN) {
                 c.chase = c.grab == null;
                 if (!c.chase) {
@@ -370,7 +378,17 @@ final class PlanSolver {
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
         }
-        return false;
+        return start == 0 && BUMPS && c.held == null && c.miss > UNSURE && bumps(c);
+    }
+
+    private boolean bumps(PlanCandidate c) {
+        if (!bumped.worth(c.miss)) {
+            return false;
+        }
+        Arrays.fill(rollout.eased, (byte) 0);
+        boolean lands = descent.solveAlongWalls(c.plan, along(c), SOLVE_ROUNDS) && replay.gained();
+        bumped.tell(c.miss, lands);
+        return lands;
     }
 
     void push(PlanCandidate c, Pushed pushed, double least) {
