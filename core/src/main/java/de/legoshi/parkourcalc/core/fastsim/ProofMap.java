@@ -212,9 +212,9 @@ final class ProofMap {
 
     ProofMap(List<FastWorld> worlds, double[] region, ProofSearch.Goal goal, FastPlayer start, BooleanSupplier stop) {
         this.stop = stop;
-        begin = start;
         effects = ExactBlocksEffects.of(start, worlds.get(0));
         jump = arc(effects.leap, effects.game.speedCut);
+        begin = start;
         boolean ice = false;
         double top = region[4];
         for (int x = floor(region[0]); x <= floor(region[3]); x++) {
@@ -300,6 +300,9 @@ final class ProofMap {
         if (x0 > x1 + EDGE || z0 > z1 + EDGE) return null;
         Pad g = new Pad(x0, x1, z0, z1, p.low, p.high, false, p.slime);
         g.near = p.near;
+        g.foot = p.foot;
+        g.trips = p.trips;
+        g.kind = p.kind;
         g.toGoal = 0;
         g.goal = true;
         return g;
@@ -490,50 +493,59 @@ final class ProofMap {
         for (Pad p : pads) {
             p.foot = p.low;
             p.trips = false;
-            if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= overrun) p.foot = Math.max(p.low - STEP, begin.posY);
+            if (p.touch()) continue;
+            if (p.near.length > 0) p.foot = p.low - STEP - EDGE;
+            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= overrun) p.foot = begin.posY;
         }
         around.bound();
         boolean more = true;
         while (more) {
             more = false;
             for (Pad p : pads) {
-                if (p.touch() || p.foot <= p.low - STEP) continue;
-                for (Pad q : around.around(p, overrun, p.low - STEP - 3.92, p.low)) {
-                    if (q.touch() || q == p || q.foot >= p.low - EDGE || q.high < p.low - STEP - EDGE || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
-                    double foot = Math.max(p.low - STEP, q.foot);
-                    if (foot >= p.foot - EDGE) continue;
-                    p.foot = foot;
+                if (p.touch() || p.foot < p.low) continue;
+                for (Pad q : around.around(p, past + walked[1], p.low, p.low + STEP + EDGE)) {
+                    if (q.foot >= p.low - EDGE || q.touch() || gap(p, q.x0, q.x1, q.z0, q.z1) > past + walked[1]) continue;
+                    p.foot = p.low - STEP - EDGE;
                     more = true;
+                    break;
                 }
             }
         }
         for (Pad p : pads) {
             if (p.touch()) continue;
-            for (Pad q : around.around(p, overrun, p.foot, p.high + STEP + EDGE)) {
-                if (!steps(q, p.foot, p.high) || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
+            p.trips = under(p.x0, p.x1, p.z0, p.z1, p.foot, p.high, past + walked[1]);
+            if (p.trips) continue;
+            for (Pad q : around.around(p, past + walked[1], p.foot, p.high + STEP + EDGE)) {
+                if (q == p || q.goal || !above(q, p.foot, p.high) || gap(p, q.x0, q.x1, q.z0, q.z1) > past + walked[1]) continue;
                 p.trips = true;
                 break;
             }
         }
     }
 
-    private static boolean steps(Pad q, double low, double high) {
-        return q.foot < q.low - EDGE && above(q, low, high);
-    }
-
     private static boolean above(Pad q, double low, double high) {
         return !q.touch() && q.low > low + EDGE && q.low <= high + STEP + EDGE;
     }
 
+    private boolean under(double x0, double x1, double z0, double z1, double low, double high, double away) {
+        for (Head h : heads) if (brushed(h, low, high) && gap(h, x0, x1, z0, z1) <= away) return true;
+        return false;
+    }
+
+    private boolean brushed(Head h, double low, double high) {
+        return h.y >= low - EDGE && h.y <= high + jump[1] + EDGE;
+    }
+
     private boolean trips(double low, double high) {
+        for (Head h : heads) if (brushed(h, low, high)) return true;
         for (Pad q : pads) if (above(q, low, high)) return true;
         return false;
     }
 
     boolean trips(ProofNode node, double x0, double x1, double z0, double z1) {
         if (!node.ground) return false;
-        for (Pad q : pads) if (above(q, node.low, node.high) && gap(q, x0, x1, z0, z1) <= overrun + EDGE) return true;
-        return false;
+        for (Pad q : pads) if (above(q, node.low, node.high) && gap(q, x0, x1, z0, z1) <= walked[1] + EDGE) return true;
+        return under(x0, x1, z0, z1, node.low, node.high, walked[1] + EDGE);
     }
 
     private void lift() {
@@ -1240,8 +1252,8 @@ final class ProofMap {
         final double vy;
         final boolean ground;
         double[] arc;
-        boolean trips;
         double[] under;
+        boolean trips;
         long[] ways;
         long[] falls;
         Hit[] hits = CLEAR;

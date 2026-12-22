@@ -406,7 +406,7 @@ final class ExactLand {
     }
 
     private static double against(double needed, double r, double along) {
-        return Math.copySign(Math.max(Math.abs(needed) * 1.01 + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
+        return Math.copySign(Math.max(Math.abs(needed) + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
     }
 
     private void side(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {
