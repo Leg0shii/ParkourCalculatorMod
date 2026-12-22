@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 public final class PlanSearch {
 
@@ -463,6 +464,9 @@ public final class PlanSearch {
     private PlanForward forward;
     private WindowScene scene;
     private static final int REFUSED_RANK = Integer.getInteger("pkc.route.cornerRank", 12);
+    private static final boolean LISTS_STEMS = !"false".equals(System.getProperty("pkc.route.stemList"));
+    private static final int STEMMED_RANK = Integer.getInteger("pkc.route.stemRank", 30);
+    private static final boolean STEMS_BY_LADDERS = "true".equals(System.getProperty("pkc.route.stemLadders"));
     private PlanCorners corners;
     private PlanCatchCorners catches;
     private PlanCorners offLadder;
@@ -1336,7 +1340,7 @@ public final class PlanSearch {
                 }
                 if (round == 0 && root == wading) {
                     wade(level.target + 1);
-                } else if (round == 0 && root == first && !level.all && !tree.plans.isEmpty()) {
+                } else if (round == 0 && root == first && !level.all && (tree.stemmed > 0 || !tree.plans.isEmpty())) {
                     goalFrom(level.target);
                 }
                 listed = tree.work();
@@ -1346,6 +1350,7 @@ public final class PlanSearch {
                     return;
                 }
                 share(level, round, tree);
+                stemmed(level, tree);
                 if (round == 0 && !level.all && root.guide == null) {
                     everything(level, tree.late);
                 }
@@ -1490,6 +1495,7 @@ public final class PlanSearch {
         tree.kept = root.offset == 0 ? kept : null;
         tree.catches = root.ways.catches;
         tree.leaves = level.leaves;
+        tree.stems = stems(level);
         tree.coarse = config.coarse && round == 0;
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
@@ -1545,6 +1551,25 @@ public final class PlanSearch {
         for (Level at : columns.values()) {
             further(at, round);
         }
+    }
+
+    private Predicate<List<PlanTree.Landing>> stems(Level level) {
+        Root root = level.root;
+        boolean ground = root.offset == 0 && root.map.held == null && !root.ways.beside && root.kick == null && (STEMS_BY_LADDERS || root.map.ladders.length == 0);
+        return LISTS_STEMS && REFUSED_RANK > 0 && corners != null && ground && !level.late && !level.all ? corners::refusesLastStem : null;
+    }
+
+    private void stemmed(Level level, PlanTree tree) {
+        if (tree.stemmed == 0) {
+            return;
+        }
+        Level late = new Level(level.root, level.target, level.extra + STEMMED_RANK, level.lane, level.aim);
+        late.late = true;
+        late.leaves = level.leaves;
+        for (PlanDraft draft : tree.plans) {
+            late.shared.add(PlanDeadEnds.whole(draft.path));
+        }
+        add(listing(late, 0));
     }
 
     private boolean nearCatch(PlanReach.Climb grab) {
