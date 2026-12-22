@@ -14,6 +14,7 @@ final class ProofRules {
 
     Wanted wanted;
     boolean branches = Boolean.getBoolean("pkc.proof.branches");
+    int sectors = Integer.getInteger("pkc.proof.sectors", 0);
     boolean unsupported;
     ProofLiquids liquids;
     final ExactWater water;
