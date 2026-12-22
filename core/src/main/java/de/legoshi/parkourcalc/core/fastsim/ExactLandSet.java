@@ -170,6 +170,13 @@ final class ExactLandSet extends ProofSet {
         return with(after, next);
     }
 
+    ExactLandSet slowed(ProofSet after) {
+        ExactLandStep next = step.copy();
+        next.web = !step.unknown && !moved;
+        next.unknown = true;
+        return with(after, next);
+    }
+
     @Override
     ProofSet cutPlace(int axis, double low, double high) {
         ExactLandStep next = step.copy();

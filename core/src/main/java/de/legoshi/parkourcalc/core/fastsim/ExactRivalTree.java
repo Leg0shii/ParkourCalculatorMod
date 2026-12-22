@@ -612,13 +612,14 @@ final class ExactRivalTree {
             double raw = o[a] - f.rows[r + ExactRivalField.SHIFT];
             if (raw < f.rows[r + ExactRivalField.NEXT_LOW] - NEAR || raw > f.rows[r + ExactRivalField.NEXT_HIGH] + NEAR) return false;
             double v = Math.abs(s[2 + a]) < f.rows[r + ExactRivalField.CREEP] ? 0 : s[2 + a];
+            double way = (raw - s[a]) / f.rows[r + ExactRivalField.GAIN];
             int mode = f.mode[2 * e + a];
-            if (mode == ExactRivalCut.TOP && raw - s[a] < f.clamp[e] - NEAR || mode == ExactRivalCut.BOTTOM && raw - s[a] > NEAR - f.clamp[e]) return false;
-            if (raw - s[a] >= f.clamp[e] - NEAR || raw - s[a] <= -f.clamp[e] + NEAR) {
+            if (mode == ExactRivalCut.TOP && way < f.clamp[e] - NEAR || mode == ExactRivalCut.BOTTOM && way > NEAR - f.clamp[e]) return false;
+            if (way >= f.clamp[e] - NEAR || way <= -f.clamp[e] + NEAR) {
                 free = false;
                 continue;
             }
-            u[a] = raw - s[a] - v;
+            u[a] = way - v;
             if (Math.abs(u[a]) > f.push[e] + NEAR) return false;
         }
         if (!free) return true;

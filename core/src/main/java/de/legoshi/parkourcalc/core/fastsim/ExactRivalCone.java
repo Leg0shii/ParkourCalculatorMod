@@ -300,7 +300,7 @@ final class ExactRivalCone {
             }
             double gain = field.loose(e, a) ? variant >> a & 1 : field.rows[r + ExactRivalField.GAIN];
             double[] raw = w.clone();
-            if (field.soft[e]) for (int i = 0; i < size; i++) raw[i] *= gain;
+            if (field.soft[e] || gain > 0.0 && gain < 1.0) for (int i = 0; i < size; i++) raw[i] *= gain;
             raw[place] += 1;
             double low = field.rows[r + ExactRivalField.NEXT_LOW];
             double high = field.rows[r + ExactRivalField.NEXT_HIGH];

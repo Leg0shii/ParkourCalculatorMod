@@ -79,10 +79,10 @@ final class ExactLandWay {
     }
 
     static boolean plain(ProofRules rules, ProofNode from, ProofNode next) {
-        return plain(rules, from, next, Math.min(from.y, next.y), Math.max(from.y, next.y));
+        return plain(rules, from, next, false, Math.min(from.y, next.y), Math.max(from.y, next.y));
     }
 
-    static boolean plain(ProofRules rules, ProofNode from, ProofNode next, double bottom, double top) {
+    static boolean plain(ProofRules rules, ProofNode from, ProofNode next, boolean webs, double bottom, double top) {
         double[] low = new double[2];
         double[] high = new double[2];
         for (int axis = 0; axis < 2; axis++) {
@@ -94,7 +94,7 @@ final class ExactLandWay {
             for (int z = ProofRules.floor(low[1]); z <= ProofRules.floor(high[1]); z++) {
                 for (int y = ProofRules.floor(bottom) - 1; y <= ProofRules.floor(top + 1.9); y++) {
                     BlockKind kind = world.at(x, y, z);
-                    if (kind.has(BlockKind.SOUL_SAND) || kind.has(BlockKind.WEB) || kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) return false;
+                    if (kind.has(BlockKind.SOUL_SAND) || !webs && kind.has(BlockKind.WEB) || kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) return false;
                 }
             }
         }

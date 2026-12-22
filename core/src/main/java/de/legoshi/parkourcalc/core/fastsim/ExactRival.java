@@ -46,13 +46,11 @@ final class ExactRival {
     private static final double RUNG = 0.15000000596046448;
     boolean unsure;
     int crept;
-    private final boolean wet;
 
     ExactRival(ExactCase problem) {
         this.problem = problem;
         originX = problem.start.posX;
         originZ = problem.start.posZ;
-        wet = problem.liquids != null || problem.map == null || problem.map.webbed();
     }
 
     private static double[] bounds(ProofSet set) {
@@ -298,8 +296,8 @@ final class ExactRival {
         double[] top = null;
         double[] row = new double[2 * ExactRivalField.ROW];
         ExactLandStep step = ExactLandSet.step(node.set);
-        if (wet && !unsure) unsure = !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node), Math.min(from.entry.low, node.y - from.entry.high + from.entry.low), Math.max(from.entry.high, node.y + from.entry.high - from.entry.low));
-        if (step == null || step.unknown) {
+        boolean web = step != null && step.web;
+        if (step == null || step.lost()) {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
             unsure |= sneak.unknown && (step != null || !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node)));
             step = sneak.unknown ? null : sneak;
@@ -313,7 +311,7 @@ final class ExactRival {
             boolean free = !flat && (step == null || step.free(a));
             if (flat) crept++;
             row[r + ExactRivalField.HOLD] = free ? 1 : 0;
-            row[r + ExactRivalField.GAIN] = free ? 1 : 0;
+            row[r + ExactRivalField.GAIN] = free ? web ? ExactBlocks.WEB_WALK : 1 : 0;
             row[r + ExactRivalField.SHIFT] = free ? 0 : flat ? 0.5 * (ends[2 * a] + ends[2 * a + 1]) : step.stop[a] - origin;
             row[r + ExactRivalField.KEEP] = !free ? 0 : step == null ? drag(from.entry.node) : step.keep[a];
             row[r + ExactRivalField.PLACE_LOW] = Math.max(own[2 * a], step == null ? Double.NEGATIVE_INFINITY : step.place[2 * a] - origin);
