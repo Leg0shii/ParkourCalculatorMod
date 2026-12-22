@@ -23,6 +23,7 @@ final class ExactLandWay {
     double[] least;
     double[] most;
     double[] angle;
+    int[] modes;
 
     int ticks() {
         return steps.size();
@@ -52,6 +53,10 @@ final class ExactLandWay {
 
     double limit(int t) {
         return steps.get(t).clamp;
+    }
+
+    FastWorld world(ProofRules rules, int tick) {
+        return modes == null ? rules.worldAt(tick) : rules.modes.at(modes[tick], tick);
     }
 
     static ProofNode wrapped(ProofNode n) {

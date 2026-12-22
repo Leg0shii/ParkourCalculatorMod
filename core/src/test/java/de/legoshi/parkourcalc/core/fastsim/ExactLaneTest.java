@@ -1,0 +1,125 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+public class ExactLaneTest {
+
+    private final FastWorld world = new FastWorld(-40, -40, -40, 40, 40, 40);
+    private final FastPlayer start = new FastPlayer();
+    private final AABB goal = box(2.0, 3.0);
+
+    private static AABB box(double from, double to) {
+        return new AABB(new Vec3dCore(0.2, 1.0, from), new Vec3dCore(0.8, 1.0, to));
+    }
+
+    @Before
+    public void aPlayerAtRestOnAFloor() {
+        for (int x = -30; x <= 30; x++) {
+            for (int z = -30; z <= 30; z++) world.set(x, 0, z, BlockKind.of("minecraft:stone", 0, 0.6F, new double[] {0, 0, 0, 1, 1, 1}));
+        }
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        start.motionY = -0.0784000015258789;
+    }
+
+    private static List<InputRow> walk(int ticks, int waits) {
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < ticks + waits; i++) {
+            InputRow row = new InputRow();
+            if (i >= waits) {
+                row.setKeyActive(InputRow.Key.W, true);
+                row.setKeyActive(InputRow.Key.A, true);
+                row.setKeyActive(InputRow.Key.SPRINT, true);
+            }
+            row.setYaw(45.0F);
+            row.setYawLocked(true);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private ExactLane lane(AABB to, List<InputRow> rows, ExactLane.Config config) {
+        config.nanos = 20_000_000_000L;
+        config.firstNanos = config.nanos;
+        return new ExactLane(world, null, start, to, () -> rows, config);
+    }
+
+    private List<InputRow> shortest() {
+        ExactLane probe = lane(goal, walk(1, 0), new ExactLane.Config());
+        probe.run();
+        for (int ticks = 1; ticks < 20; ticks++) {
+            if (probe.arrives(walk(ticks, 0))) return walk(ticks, 0);
+        }
+        return null;
+    }
+
+    @Test
+    public void settlesTheShortestWalkAndKeepsAPlainBoundForALongerOne() {
+        List<InputRow> rows = shortest();
+        assertNotNull(rows);
+        ExactLane lane = lane(goal, rows, new ExactLane.Config());
+        lane.run();
+        ExactVerdict v = lane.verdict();
+        assertFalse(lane.note(), v.overtaken(rows.size()));
+        ExactLane late = lane(goal, walk(rows.size(), 4), new ExactLane.Config());
+        late.run();
+        ExactVerdict w = late.verdict();
+        assertEquals(late.note(), ExactVerdict.State.OPEN, w.state);
+        assertFalse(late.note(), w.shortest(rows.size() + 4));
+        assertTrue(late.note(), w.atLeast() <= rows.size());
+        assertEquals(lane.note(), ExactVerdict.State.SETTLED, v.state);
+        assertTrue(lane.note(), v.shortest(rows.size()));
+    }
+
+    @Test
+    public void saysWhichGoalsItDoesNotCover() {
+        ExactLane.Config config = new ExactLane.Config();
+        ExactLane open = lane(new AABB(new Vec3dCore(0.2, 1.0, 2.0), new Vec3dCore(0.8, 1.0, Double.POSITIVE_INFINITY)), walk(9, 0), config);
+        open.run();
+        assertEquals(open.note(), ExactVerdict.State.NOT_COVERED, open.verdict().state);
+        world.set(0, 1, 2, BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[] {0, 0, 0, 1, 0.5, 1}));
+        ExactLane steps = lane(new AABB(new Vec3dCore(0.2, 1.0, 2.0), new Vec3dCore(0.8, 1.5, 3.0)), walk(9, 0), config);
+        steps.run();
+        assertEquals(steps.note(), ExactVerdict.State.NOT_COVERED, steps.verdict().state);
+        start.speed = 1;
+        ExactLane effects = lane(goal, walk(9, 0), config);
+        effects.run();
+        assertEquals(effects.note(), ExactVerdict.State.NOT_COVERED, effects.verdict().state);
+    }
+
+    @Test
+    public void aCancelledLaneClaimsNothing() {
+        ExactLane lane = lane(goal, walk(9, 0), new ExactLane.Config());
+        lane.cancel();
+        lane.run();
+        assertEquals(0, lane.verdict().refused);
+        assertEquals(ExactVerdict.State.SPENT, lane.verdict().state);
+    }
+
+    @Test
+    public void aStopStaysAStop() {
+        AtomicBoolean reason = new AtomicBoolean(true);
+        ExactLane.Halt halt = new ExactLane.Halt(reason::get);
+        assertTrue(halt.getAsBoolean());
+        reason.set(false);
+        assertTrue(halt.getAsBoolean());
+    }
+
+    @Test
+    public void looksAtOneTickLessFirst() {
+        assertEquals(29, lane(goal, walk(1, 0), new ExactLane.Config()).next(30));
+    }
+}

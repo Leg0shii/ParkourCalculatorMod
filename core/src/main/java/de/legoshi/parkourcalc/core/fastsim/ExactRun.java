@@ -58,12 +58,16 @@ final class ExactRun {
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
-    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
-    private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 3000);
+    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
+    private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
+    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
+    private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
+    private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
+    private static final int SPLIT_PRESSES = 4000;
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
-    static final boolean FIELD = !"false".equals(System.getProperty("pkc.proof.field"));
+    static final boolean FIELD = Boolean.getBoolean("pkc.proof.field");
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     ExactRun(ExactCase problem) {
@@ -71,8 +75,8 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.005,0.004,0.004"),
-                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
+        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.01,0.005,0.004,0.004"),
+                System.getProperty("pkc.proof.coarse", "4,1,0.25,0.25,0.06"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
     }
 
     private static List<Pass> passes(String set, String near, String coarse, String tile, String form) {
@@ -124,7 +128,8 @@ final class ExactRun {
         Pass same = null;
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
-            if (pass.paired && trail != null && trail.size() > PAIRED_MOST && decide == null) break;
+            if (pass.paired && trail != null && trail.size() > PAIRED_MOST) break;
+            if (problem.modes != null) problem.modes.width = trail == null || trail.size() > SPLIT_PRESSES ? problem.horizon + 2 : 1;
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
@@ -190,15 +195,9 @@ final class ExactRun {
             }
             tell("KEPT %s", trail.kept);
             if (decide != null && i + 1 == passes.size()) {
-                int verdict = decide.decide(trail, r.layers, deadline - System.nanoTime());
-                tell("DECIDED %d", verdict);
-                if (verdict == Decide.REFUSED) {
-                    report.open = null;
-                    if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
-                }
+                decided(report, r, deadline - System.nanoTime());
                 break;
             }
-            r.layers.clear();
             boolean late = pass.sets > 1;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
             if (late && same != pass) again = AGAIN;
@@ -207,11 +206,31 @@ final class ExactRun {
             if (again > 0 && shrunk && i > 0 && i < passes.size()) {
                 again--;
                 i--;
+                r.layers.clear();
                 continue;
             }
+            boolean soon = !late && i + 1 < passes.size() && passes.get(i + 1).sets > 1 && trail.size() <= SOON_MOST;
+            if (EARLY && decide != null && (soon || late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST)) {
+                long left = deadline - System.nanoTime();
+                if (decided(report, r, soon ? left / 5 : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
+            }
+            r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;
+    }
+
+    private int decided(ExactReport report, ProofSearch.Result r, long nanos) throws Exception {
+        long begin = System.nanoTime();
+        int verdict = decide.decide(trail, r.layers, nanos);
+        report.seconds += (System.nanoTime() - begin) / 1e9;
+        report.found = verdict == Decide.FOUND;
+        tell("DECIDED %s seconds %.2f", verdict == Decide.FOUND ? "found" : verdict == Decide.REFUSED ? "refused" : "unknown", (System.nanoTime() - begin) / 1e9);
+        if (verdict == Decide.REFUSED) {
+            report.open = null;
+            if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
+        }
+        return verdict;
     }
 
     static boolean pulled(ExactBack back, List<List<ProofSearch.Entry>> layers, boolean unsupported) {

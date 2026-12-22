@@ -5,7 +5,10 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
+import de.legoshi.parkourcalc.core.fastsim.ExactLane;
+import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
@@ -145,6 +148,7 @@ public final class RouteSearchController {
     private static final long ARCHIVE_BYTES_PER_ENTRY = 700L;
     private static final long ARCHIVE_MOST_BYTES = 1_500_000_000L;
     private static final long HEAP_POLL_NANOS = 500_000_000L;
+    private static final double HEAP_EXACT_SHARE = 0.7;
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
@@ -196,11 +200,17 @@ public final class RouteSearchController {
     private volatile boolean switchPending;
     private volatile boolean probing;
     private final Object laneLock = new Object();
+    private final Object exactLock = new Object();
     private List<InputRow> laneBest;
     private int laneVersion;
     private volatile int laneBestTicks;
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
+    private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
+    private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
+    private volatile ExactLane exact;
+    private volatile ExactVerdict exactVerdict;
+    private volatile String exactNote = "";
     private volatile boolean planCovers;
     private volatile boolean laneStop;
     private volatile RouteSearch racePartner;
@@ -394,6 +404,10 @@ public final class RouteSearchController {
     private java.util.function.BooleanSupplier pressesButtons = () -> false;
     private IntFunction<Float> pitchAt = row -> 0f;
     private RoutePress buttonPress;
+    private PressJob pressJob;
+    private static final int NOT_YET = 1_000_000;
+    private List<BlockOverride> oldPress = Collections.emptyList();
+    private boolean fewer;
     private List<BlockOverride> searchOverrides = Collections.emptyList();
     private List<BlockOverride> pressBlocks = Collections.emptyList();
     private int pressedAt = -1;
@@ -516,8 +530,14 @@ public final class RouteSearchController {
         Float pitch = pitchAt.apply(searchEnd);
         buttonPress = new RoutePress(base, timeline, planStart(f, template), g,
                 worlds -> new WaveRoute(worlds[0], f.start, g, at, template).timeline(worlds), searchEnd,
-                pitch == null ? 0f : pitch, Math.max(1, workerCount() / PRESS_SHARE), MAX_TICKS, () -> feed.ticks());
+                pitch == null ? 0f : pitch, Math.max(1, workerCount() / PRESS_SHARE), MAX_TICKS, this::pressLimit);
         buttonPress.start();
+    }
+
+    private int pressLimit() {
+        int shown = feed.ticks();
+        if (spanCap == Integer.MAX_VALUE) return shown;
+        return shown > 0 ? Math.min(shown, spanCap + 1) : spanCap + 1;
     }
 
     private void stopPress() {
@@ -529,9 +549,19 @@ public final class RouteSearchController {
         RoutePress p = buttonPress;
         if (p == null) return false;
         boolean running = p.running();
-        RoutePress.Found found = p.take();
-        if (found != null && !changed) showPress(found);
-        if (running) return true;
+        RoutePress.Found found = pressJob == null ? p.take() : null;
+        RowsBack back = rowsBack;
+        if (found != null && back != null) {
+            pressJob = new PressJob(back, fast, found, goal, () -> rowsBack != back);
+        } else if (found != null && !changed) {
+            showPress(found, null);
+        }
+        PressJob job = pressJob;
+        if (job != null && !job.thread.isAlive()) {
+            pressJob = null;
+            if (!changed) showPress(job.found, job.fit);
+        }
+        if (running || pressJob != null || p.waiting()) return true;
         pressNote = p.note();
         stage("press [" + pressNote + "]", System.nanoTime(), 0, pressedAt < 0 ? 0 : liveTicks);
         buttonPress = null;
@@ -542,7 +572,21 @@ public final class RouteSearchController {
         return false;
     }
 
-    private void showPress(RoutePress.Found found) {
+    private static final class PressJob {
+        final RoutePress.Found found;
+        final Thread thread;
+        volatile RowsBack.Fit fit;
+
+        PressJob(RowsBack back, FastRoute from, RoutePress.Found found, ConstraintGoal goal, java.util.function.BooleanSupplier stopped) {
+            this.found = found;
+            thread = new Thread(() -> fit = found.after(back, from).fit(Collections.singletonList(found.rows), goal::reached, stopped), "pkc-route-back");
+            thread.setDaemon(true);
+            thread.start();
+        }
+    }
+
+    private void showPress(RoutePress.Found found, RowsBack.Fit fit) {
+        if (found.rows.size() > spanCap || backHeld && (fit == null || found.rows.size() == liveTicks && backCalm && !fit.calm())) return;
         if (liveTicks > 0 && (pressedAt >= 0 ? found.rows.size() > liveTicks : found.rows.size() >= liveTicks)) return;
         final BlockOverrides blocks = new BlockOverrides();
         List<BlockOverride> all = new ArrayList<BlockOverride>(searchOverrides);
@@ -558,6 +602,8 @@ public final class RouteSearchController {
         if (failed != null) return;
         dropPress();
         place(found.rows, "button");
+        backFit = fit;
+        steerBack(found.rows, searchEnd);
         pressBlocks = found.blocks;
         pressedAt = found.click;
         List<BlockOverride> live = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
@@ -574,6 +620,84 @@ public final class RouteSearchController {
         inputData.getBlockOverrides().replaceAll(live);
         pressBlocks = Collections.emptyList();
         pressedAt = -1;
+    }
+
+    private void startExact(InputRow template, final List<InputRow> first) {
+        if (!ExactLane.ON || pressesButtons.getAsBoolean()) return;
+        try {
+            openExact(template, first);
+        } catch (RuntimeException e) {
+            exactNote = "not started: " + e;
+        }
+    }
+
+    private void openExact(InputRow template, final List<InputRow> first) {
+        final FastRoute f = fast;
+        final RouteFeed own = feed;
+        FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        ExactLane.Config c = new ExactLane.Config();
+        int total = workerCount();
+        c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
+        c.stopped = () -> feed != own;
+        c.searching = () -> {
+            Thread w = worker;
+            return w != null && w.isAlive() && !portfolioStopped;
+        };
+        c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
+        final ExactLane lane = new ExactLane(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal.region(), () -> {
+            List<InputRow> best = own.best();
+            return best == null ? first : best;
+        }, c);
+        synchronized (exactLock) {
+            if (portfolioStopped || feed != own) return;
+            exact = lane;
+        }
+        crew.thread(RouteCrew.Rank.REST, "pkc-route-exact", () -> {
+            try {
+                lane.run();
+            } finally {
+                synchronized (exactLock) {
+                    if (exact == lane) {
+                        exactVerdict = lane.verdict();
+                        exactNote = lane.note();
+                        exact = null;
+                    }
+                }
+            }
+        }).start();
+    }
+
+    private void stopExact() {
+        ExactLane lane = exact;
+        if (lane != null) lane.cancel();
+    }
+
+    private void forgetExact() {
+        synchronized (exactLock) {
+            stopExact();
+            exact = null;
+            exactVerdict = null;
+            exactNote = "";
+        }
+    }
+
+    ExactVerdict exactVerdict() {
+        ExactLane lane = exact;
+        return lane != null ? lane.verdict() : exactVerdict;
+    }
+
+    String exactNote() {
+        ExactLane lane = exact;
+        return lane != null ? lane.note() : exactNote;
+    }
+
+    boolean checksLength() {
+        return exact != null;
+    }
+
+    boolean shortestPossible(int ticks) {
+        ExactVerdict v = exactVerdict();
+        return v != null && v.state == ExactVerdict.State.SETTLED && v.shortest(ticks);
     }
 
     boolean lookingForCalmer() {
@@ -954,14 +1078,18 @@ public final class RouteSearchController {
     private String trimRefusal(int first, int last) {
         if (first < 0 || last >= inputData.size() || last <= first) return "Pick at least two ticks from Start to End";
         if (isEnd(last) || (endRowId >= 0 && endIndex() >= first && endIndex() <= last)) return "There is a goal without a route between Start and End";
-        return rowsRefusal(first, last);
+        return rowsRefusal(first, last, false);
     }
 
-    private String rowsRefusal(int first, int last) {
+    private String rowsRefusal(int first, int last, boolean presses) {
         InputRow template = inputData.get(first);
         for (int i = first; i <= last; i++) {
             InputRow r = inputData.get(i);
-            if (r.isKeyActive(InputRow.Key.LEFT_CLICK) || r.isKeyActive(InputRow.Key.RIGHT_CLICK)
+            boolean button = r.isKeyActive(InputRow.Key.RIGHT_CLICK) && pressesIn(i, i);
+            if (button && !presses) {
+                return String.format(Locale.ROOT, "Tick %d presses a button. Set Buttons to Press, or leave that tick out", i + 1);
+            }
+            if (r.isKeyActive(InputRow.Key.LEFT_CLICK) || !button && r.isKeyActive(InputRow.Key.RIGHT_CLICK)
                     || r.isKeyActive(InputRow.Key.CLOSE_INVENTORY)) {
                 return String.format(Locale.ROOT, "Tick %d has a click in it. Set Start after it or End before it", i + 1);
             }
@@ -1328,6 +1456,43 @@ public final class RouteSearchController {
         if (phase == Phase.RUNNING) rememberAfter(first, last + 1, searchPatches);
     }
 
+    boolean pressesIn(int first, int last) {
+        return !pressedIn(Math.max(0, first), Math.min(last, inputData.size() - 1)).isEmpty();
+    }
+
+    void improvePress(int first, int last) {
+        fewer = true;
+        searchSpan(first, last);
+        fewer = false;
+    }
+
+    private List<BlockOverride> pressedIn(int first, int last) {
+        List<BlockOverride> out = new ArrayList<BlockOverride>();
+        if (inputData.getBlockOverrides() == null) return out;
+        for (BlockOverride o : inputData.getBlockOverrides().all()) {
+            if (o.endTick == BlockOverride.NO_END || !PressedBlocks.isHatch(o.block)) continue;
+            for (int i = Math.max(first, o.startTick - 2); i <= Math.min(last, o.startTick - 1); i++) {
+                if (inputData.get(i).isKeyActive(InputRow.Key.RIGHT_CLICK)) {
+                    out.add(o);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private List<BlockOverride> beforeOld(List<BlockOverride> live) {
+        List<BlockOverride> out = new ArrayList<BlockOverride>(live.size());
+        for (BlockOverride o : live) out.add(oldPress.contains(o) ? o.withTicks(NOT_YET, NOT_YET) : o);
+        return out;
+    }
+
+    private List<BlockOverride> withoutOld(List<BlockOverride> live) {
+        List<BlockOverride> out = new ArrayList<BlockOverride>(live);
+        out.removeAll(oldPress);
+        return out;
+    }
+
     private void leaveSpan() {
         spanFirst = -1;
         forgetAfter();
@@ -1379,6 +1544,7 @@ public final class RouteSearchController {
         shareAtStart = heapShare.getAsDouble();
         joint = null;
         boolean span = spanFirst >= 0;
+        oldPress = span ? pressedIn(spanFirst, spanFirst + spanRows - 1) : Collections.<BlockOverride>emptyList();
         String refused = span ? spanRefusal(spanFirst, spanFirst + spanRows - 1) : null;
         if (refused != null) {
             fail(refused);
@@ -1408,12 +1574,13 @@ public final class RouteSearchController {
         }
         startsInAir = inAir(from);
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
-        searchPatches = span ? frozenPatches(live -> shifted(live, spanFirst, spanFirst + spanRows - 1, MAX_TICKS)) : frozenPatches();
+        searchPatches = span ? frozenPatches(live -> shifted(beforeOld(live), spanFirst, spanFirst + spanRows - 1, MAX_TICKS)) : frozenPatches();
         List<BlockOverride> live = inputData.getBlockOverrides() == null ? Collections.<BlockOverride>emptyList()
                 : new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
-        searchOverrides = span ? shifted(live, spanFirst, spanFirst + spanRows - 1, MAX_TICKS) : live;
+        searchOverrides = span ? shifted(beforeOld(live), spanFirst, spanFirst + spanRows - 1, MAX_TICKS) : live;
         stopPress();
         buttonPress = null;
+        pressJob = null;
         pressBlocks = Collections.emptyList();
         pressedAt = -1;
         pressNote = "";
@@ -1498,7 +1665,7 @@ public final class RouteSearchController {
     private String spanRefusal(int first, int last) {
         if (last + 1 >= inputData.size()) return "End has to be a tick after Start";
         if (endRowId >= 0 && endIndex() >= first && endIndex() <= last) return "An unsearched goal lies between Start and End";
-        return last < first ? null : rowsRefusal(first, last);
+        return last < first ? null : rowsRefusal(first, last, pressesButtons.getAsBoolean());
     }
 
     private ConstraintGoal spanGoal(Checkpoint cp) {
@@ -1511,9 +1678,12 @@ public final class RouteSearchController {
         if (!place && spanRows == 0) return null;
         trimEndYaw = end.yaw;
         spanCurrent = spanRows;
-        if (place && (spanRows == 0 || !own.reached(end))) return own;
+        if (place && (spanRows == 0 || !own.reached(end))) {
+            if (fewer) spanCap = spanRows - 1;
+            return own;
+        }
         ConstraintGoal g = trimGoal(spanFirst + spanRows, end);
-        if (g != null && g.reached(end)) spanCap = spanRows;
+        if (g != null && g.reached(end)) spanCap = fewer ? spanRows - 1 : spanRows;
         return g;
     }
 
@@ -1540,6 +1710,20 @@ public final class RouteSearchController {
             if (pitch != null) sum += pitch;
         }
         return sum;
+    }
+
+    private double pitchMoved(int first, int count, List<InputRow> fresh) {
+        Float at = pitchAt.apply(first);
+        double from = at == null ? 0.0 : at;
+        return pitchAfter(from, inputData.getRows().subList(first, first + count)) - pitchAfter(from, fresh);
+    }
+
+    private static double pitchAfter(double pitch, List<InputRow> rows) {
+        double now = pitch;
+        for (InputRow row : rows) {
+            if (row.getPitch() != null) now = row.isPitchLocked() ? row.getPitch() : now + row.getPitch();
+        }
+        return now;
     }
 
     private void keepLater(int next, float newYaw, double pitchSum) {
@@ -1633,13 +1817,19 @@ public final class RouteSearchController {
         forgetAfter();
         if (!RowsBack.ON || !fastModel || next >= inputData.size() || isClosing(next)) return;
         Checkpoint end = checkpointAt.apply(next);
-        RowsBack back = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches);
+        RouteSearch.Patches was = frozenPatches();
+        RouteSearch.Patches stays = oldPress.isEmpty() ? was : frozenPatches(this::beforeOld);
+        RowsBack back = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches, was, stays);
         rowsBack = back;
     }
 
     private void keepAfterSpan(int e, List<InputRow> rows, double pitchSum) {
         if (spanFirst < 0) return;
         keepLater(e + rows.size(), played(rows, searchStart, searchPatches, e).yaw, pitchSum);
+        if (!oldPress.isEmpty()) {
+            inputData.getBlockOverrides().replaceAll(withoutOld(inputData.getBlockOverrides().all()));
+            oldPress = Collections.emptyList();
+        }
         shiftOverrides(e, e + spanCurrent - 1, rows.size());
         spanCurrent = rows.size();
     }
@@ -3100,6 +3290,7 @@ public final class RouteSearchController {
         settleLonger();
         settlePath();
         noteResult();
+        if (exact != null && phase != Phase.RUNNING && resultIsOld()) stopExact();
         lookAhead();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;
@@ -3192,9 +3383,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | thread seconds: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | exact: %s | thread seconds: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), crew.ledger());
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), exactNote(), crew.ledger());
     }
 
     private void pollRun() {
@@ -3249,6 +3440,7 @@ public final class RouteSearchController {
 
     private void stopPortfolio() {
         portfolioStopped = true;
+        stopExact();
         RouteSearch m = portfolioMember;
         if (m != null) m.cancel();
         RouteSearch n = racePartner;
@@ -3687,6 +3879,10 @@ public final class RouteSearchController {
                 RouteBound proven = routeBound;
                 if (STOP_PROVEN && proven != null && proven.shortest(rows.size())) {
                     stage("shortest for the known moves", System.nanoTime(), rows.size(), rows.size());
+                    break;
+                }
+                if (EXACT_STOPS && shortestPossible(rows.size())) {
+                    stage("shortest possible", System.nanoTime(), rows.size(), rows.size());
                     break;
                 }
                 WaveRoute swaps = swapping;
@@ -4189,6 +4385,7 @@ public final class RouteSearchController {
     }
 
     private void resetOffers(int ceiling) {
+        forgetExact();
         pathChoice = null;
         longerJob = null;
         feed.stop(false);
@@ -4300,7 +4497,7 @@ public final class RouteSearchController {
         for (InputRow r : rows) copies.add(r.copy());
         List<InputRow> all = inputData.getRows();
         int e = searchEnd;
-        double pitchSum = spanFirst >= 0 ? pitchOf(e, spanCurrent) : 0.0;
+        double pitchSum = spanFirst >= 0 ? pitchMoved(e, spanCurrent, copies) : 0.0;
         if (liveTicks == 0) {
             putFirst(e, copies);
             insertedAt = e;
@@ -4666,6 +4863,7 @@ public final class RouteSearchController {
             openLanes(found, seed != null ? seedSource : landedFirst != null ? firstFrom : current == s ? "p0"
                     : winner == 0 ? "p0 narrow" : "p" + winner);
             watch = watchLanes();
+            startExact(template, null);
             if (SimTrace.ON && !quiet) traceFirst();
             SimTrace.enter(null);
             if (portfolio) {
@@ -4821,11 +5019,13 @@ public final class RouteSearchController {
     private void trimWorker(List<InputRow> human, FastRoute f, int index, RouteSearch.Patches patches, ConstraintGoal g,
                             InputRow template, final Vec3dCore from) {
         List<InputRow> best = human;
+        startExact(template, human);
         try {
             field = mc.runOnServerThread(() -> DistanceField.build(worldGrid(), from, g.region(), FIELD_MARGIN, FIELD_BELOW,
                     new DistanceField.Costs()));
             if (rowsPlan && !portfolioStopped && planTrim(template, human, f)) return;
             if (feed.best() != null) best = feed.best();
+            if (provenEnough(best)) return;
             long deadline = System.nanoTime() + TRIM_NANOS;
             long left = deadline - System.nanoTime();
             if (!portfolioStopped && left > 0) {
@@ -4869,6 +5069,10 @@ public final class RouteSearchController {
         }
     }
 
+    private boolean provenEnough(List<InputRow> rows) {
+        return EXACT_STOPS && shortestPossible(rows.size());
+    }
+
     private boolean planTrim(final InputRow template, final List<InputRow> old, FastRoute f) throws InterruptedException {
         final long until = System.nanoTime() + TRIM_PLAN_NANOS;
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
@@ -4877,7 +5081,7 @@ public final class RouteSearchController {
         RowsPlan.Config c = new RowsPlan.Config();
         c.threads = Math.max(1, workerCount() - swapThreads);
         c.shortest = () -> feed.ticks();
-        c.cancelled = () -> portfolioStopped || System.nanoTime() > until;
+        c.cancelled = () -> portfolioStopped || System.nanoTime() > until || provenEnough(feed.best() == null ? old : feed.best());
         c.onRoute = rows -> feed.found(rows, "plan");
         RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal, waveOn(template), c);
         swapping = swaps;
@@ -4899,7 +5103,7 @@ public final class RouteSearchController {
                 calmNote += " | plan search stopped: " + e;
             }
             long planOver = System.nanoTime();
-            while (!plan.shortest() && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
+            while (!plan.shortest() && !provenEnough(feed.best() == null ? old : feed.best()) && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
                     && System.nanoTime() - planOver < TRIM_SWAP_NANOS) {
                 beside.join(20L);
             }
@@ -5182,7 +5386,7 @@ public final class RouteSearchController {
         }
         List<InputRow> copies = new ArrayList<InputRow>(found.size());
         for (InputRow r : found) copies.add(r.copy());
-        double pitchSum = spanFirst >= 0 ? pitchOf(e, spanCurrent) : 0.0;
+        double pitchSum = spanFirst >= 0 ? pitchMoved(e, spanCurrent, copies) : 0.0;
         putFirst(e, copies);
         insertedAt = e;
         keepAfterSpan(e, copies, pitchSum);
