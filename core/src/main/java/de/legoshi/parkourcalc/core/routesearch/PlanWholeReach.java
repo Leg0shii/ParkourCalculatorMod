@@ -8,6 +8,7 @@ final class PlanWholeReach {
     private static final int FEW = 200;
     private static final double FAR = 1.0e4;
     private static final double ROOM = 1.0e-7;
+    private static final double TOUCHING = 1.0e-9;
 
     final double[][] low;
     final double[][] high;
@@ -15,6 +16,8 @@ final class PlanWholeReach {
     final double[][] most;
     private final double[][][] ahead;
     private final int[][] sizes;
+    private final double[][] above;
+    private final double[][] below;
     private final double[] far = new double[2];
     private double[] from = new double[2 * CORNERS];
     private double[] to = new double[2 * CORNERS];
@@ -27,6 +30,8 @@ final class PlanWholeReach {
         most = new double[2][ticks + 1];
         ahead = new double[2][ticks + 1][128];
         sizes = new int[2][ticks + 1];
+        above = new double[2][ticks + 1];
+        below = new double[2][ticks + 1];
     }
 
     boolean shut(int axis, int ticks) {
@@ -60,13 +65,14 @@ final class PlanWholeReach {
             thrust(chain, axis, j, slack);
             shift(push[j] * 0.5 * (far[0] + far[1]));
             spread(wide + push[j] * 0.5 * (far[1] - far[0]));
-            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
-            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
+            above[axis][t] = 0.0;
+            below[axis][t] = 0.0;
             if (chain.slides[j] && keep[j] != 0.0) {
                 double step = free[t] - free[j];
-                clip(0.0, 1.0, PlanWholeChain.SLIDE + slack - step);
-                clip(0.0, -1.0, PlanWholeChain.SLIDE + slack + step);
+                slow(axis, t, -PlanWholeChain.SLIDE - step, PlanWholeChain.SLIDE - step);
             }
+            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
+            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
             if (size == 0) {
                 return false;
             }
@@ -79,11 +85,16 @@ final class PlanWholeReach {
         range(axis, n, free[n]);
         for (int t = n; t > 1; t--) {
             int j = t - 1;
-            if (carry[j] == 0.0 || keep[j] == 0.0) {
+            boolean slowed = above[axis][t] > 0.0 || below[axis][t] > 0.0;
+            if (carry[j] == 0.0 || keep[j] == 0.0 || slowed && size > FEW / 2) {
                 size = sizes[axis][j];
                 System.arraycopy(ahead[axis][j], 0, from, 0, 2 * size);
                 range(axis, j, free[j]);
                 continue;
+            }
+            if (slowed) {
+                double step = free[t] - free[j];
+                hurry(axis, t, -PlanWholeChain.SLIDE - step, PlanWholeChain.SLIDE - step);
             }
             thrust(chain, axis, j, slack);
             shift(-push[j] * 0.5 * (far[0] + far[1]));
@@ -123,6 +134,89 @@ final class PlanWholeReach {
             from[2 * i] += by;
             from[2 * i + 1] += by;
         }
+    }
+
+    private void slow(int axis, int t, double low, double high) {
+        double a = Double.MAX_VALUE;
+        double b = -Double.MAX_VALUE;
+        for (int i = 0; i < size; i++) {
+            a = Math.min(a, from[2 * i + 1]);
+            b = Math.max(b, from[2 * i + 1]);
+        }
+        above[axis][t] = Math.max(0.0, b - high);
+        below[axis][t] = Math.max(0.0, low - a);
+        if (b <= high && a >= low) {
+            return;
+        }
+        int out = 0;
+        for (int i = 0; i < size; i++) {
+            int k = i + 1 == size ? 0 : i + 1;
+            double x = from[2 * i];
+            double v = from[2 * i + 1];
+            double held = Math.max(low, Math.min(high, v));
+            to[2 * out] = x + held - v;
+            to[2 * out++ + 1] = held;
+            double nextX = from[2 * k];
+            double nextV = from[2 * k + 1];
+            for (int side = 0; side < 2; side++) {
+                double limit = side == 0 ? low : high;
+                if (v < limit != nextV < limit) {
+                    to[2 * out] = x + (limit - v) / (nextV - v) * (nextX - x);
+                    to[2 * out++ + 1] = limit;
+                }
+            }
+        }
+        swap(out);
+        wrap();
+    }
+
+    private void hurry(int axis, int t, double low, double high) {
+        clip(0.0, 1.0, high + TOUCHING);
+        clip(0.0, -1.0, TOUCHING - low);
+        int out = size;
+        System.arraycopy(from, 0, to, 0, 2 * size);
+        for (int i = 0; i < size; i++) {
+            double v = from[2 * i + 1];
+            double more = v >= high - TOUCHING ? above[axis][t] : v <= low + TOUCHING ? -below[axis][t] : 0.0;
+            if (more != 0.0) {
+                to[2 * out] = from[2 * i] + more;
+                to[2 * out++ + 1] = v + more;
+            }
+        }
+        swap(out);
+        wrap();
+    }
+
+    private void wrap() {
+        for (int i = 1; i < size; i++) {
+            double x = from[2 * i];
+            double v = from[2 * i + 1];
+            int k = i - 1;
+            for (; k >= 0 && (from[2 * k] > x || from[2 * k] == x && from[2 * k + 1] > v); k--) {
+                from[2 * k + 2] = from[2 * k];
+                from[2 * k + 3] = from[2 * k + 1];
+            }
+            from[2 * k + 2] = x;
+            from[2 * k + 3] = v;
+        }
+        int out = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            int start = out;
+            for (int i = 0; i < size; i++) {
+                int k = pass == 0 ? i : size - 1 - i;
+                while (out >= start + 2 && !left(out - 2, out - 1, from[2 * k], from[2 * k + 1])) {
+                    out--;
+                }
+                to[2 * out] = from[2 * k];
+                to[2 * out++ + 1] = from[2 * k + 1];
+            }
+            out = Math.max(1, out - 1);
+        }
+        swap(out);
+    }
+
+    private boolean left(int a, int b, double x, double v) {
+        return (to[2 * b] - to[2 * a]) * (v - to[2 * a + 1]) - (to[2 * b + 1] - to[2 * a + 1]) * (x - to[2 * a]) > 0.0;
     }
 
     private double collapse() {
