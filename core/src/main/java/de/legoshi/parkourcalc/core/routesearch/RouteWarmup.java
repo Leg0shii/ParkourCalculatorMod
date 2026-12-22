@@ -10,9 +10,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class RouteWarmup {
 
-    public static final long DEFAULT_NANOS = Long.getLong("pkc.route.warmupMs", 4000L) * 1_000_000L;
+    public static final long DEFAULT_NANOS = Long.getLong("pkc.route.warmupMs", 8000L) * 1_000_000L;
     private static final long SLICE_NANOS = 100_000_000L;
-    private static final long IMPROVE_NANOS = 500_000_000L;
+    private static final long COURSE_NANOS = 800_000_000L;
+    private static final long IMPROVE_NANOS = 1_500_000_000L;
+    private static final int NARROW_BEAM = 100;
     private static final boolean LOG = Boolean.getBoolean("pkc.route.warmupLog");
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
@@ -20,7 +22,7 @@ public final class RouteWarmup {
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
 
-    private static final BlockKind LIP = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.2, 0, 0, 1, 1, 1});
+    private static final BlockKind LIP = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.5, 0, 0, 1, 1, 1});
     private static final BlockKind[] CLUTTER = {
             STONE, LADDER, SLAB, WATER,
             BlockKind.of("minecraft:oak_stairs", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1, 0.5, 0.5, 0, 1, 1, 1}),
@@ -33,7 +35,9 @@ public final class RouteWarmup {
             BlockKind.of("minecraft:skull", 1, 0.6F, new double[]{0.25, 0, 0.25, 0.75, 0.5, 0.75}),
             BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0.4375, 0, 0, 0.5625, 1, 1, 0, 0, 0.4375, 1, 1, 0.5625})};
 
-    private enum Course { HOPS, FALL, GAP, LADDER, WATER }
+    private enum Course { HOPS, FALL, GAP, LADDER, WATER, LINE }
+    private static final Course[] FIRST = {Course.HOPS, Course.FALL, Course.GAP, Course.LADDER, Course.WATER};
+    private static final Course[] AGAIN = {Course.LINE, Course.FALL, Course.GAP, Course.LADDER, Course.WATER};
 
     private RouteWarmup() {
     }
@@ -69,13 +73,12 @@ public final class RouteWarmup {
     private static int courses(ThreadGroup group, long budgetNanos, int threads, AtomicBoolean cancel) {
         long end = System.nanoTime() + budgetNanos;
         int found = 0;
-        Course[] all = Course.values();
         for (int round = 0; end - System.nanoTime() > SLICE_NANOS && !cancel.get(); round++) {
-            Course course = all[round % all.length];
-            long share = (end - System.nanoTime()) / Math.max(1, all.length - round);
-            long improve = Math.min(IMPROVE_NANOS, share / 2);
+            Course course = round < FIRST.length ? FIRST[round] : AGAIN[(round - FIRST.length) % AGAIN.length];
+            long share = Math.min(COURSE_NANOS, budgetNanos / FIRST.length);
+            long improve = course == Course.LINE ? IMPROVE_NANOS : share / 2;
             RouteWarmupPress press = press(group, course, threads);
-            if (press.run(Math.min(end, System.nanoTime() + share), improve, cancel)) found++;
+            if (press.run(Math.min(end, System.nanoTime() + share), improve, end, cancel)) found++;
             if (LOG) System.out.println("WARM " + course + " " + press.describe());
         }
         return found;
@@ -86,31 +89,32 @@ public final class RouteWarmup {
         clutter(world);
         fill(world, -2, 1, -2, 1, 1, 2, STONE);
         Vec3dCore start = new Vec3dCore(0.5, 2.0, 0.5);
+        int beam = course == Course.HOPS || course == Course.GAP || course == Course.LINE ? 0 : NARROW_BEAM;
         switch (course) {
             case LADDER:
                 fill(world, 5, 1, 0, 5, 5, 0, STONE);
                 fill(world, 4, 2, 0, 4, 5, 0, LADDER);
                 fill(world, 12, 3, 0, 12, 3, 1, STONE);
-                return new RouteWarmupPress(group, world, start, top(12, 3, 0, 0.3), threads);
+                return new RouteWarmupPress(group, world, start, top(12, 3, 0, 0.3), threads, beam);
             case WATER:
                 fill(world, 4, 1, 0, 4, 5, 1, WATER);
                 fill(world, 5, 5, 0, 5, 5, 1, STONE);
                 fill(world, 12, 3, 0, 12, 3, 1, STONE);
-                return new RouteWarmupPress(group, world, start, top(12, 3, 0, 0.3), threads);
+                return new RouteWarmupPress(group, world, start, top(12, 3, 0, 0.3), threads, beam);
             case GAP:
-                fill(world, 3, 1, 0, 4, 2, 1, STONE);
-                fill(world, 11, 0, -1, 11, 0, 0, STONE);
-                return new RouteWarmupPress(group, world, start, top(11, 0, -1, 0.3), threads);
             case FALL:
-                fill(world, -2, 1, -2, 1, 1, 2, BlockKind.EMPTY);
-                fill(world, 2, 2, 0, 2, 2, 0, LIP);
-                return new RouteWarmupPress(group, world, start.add(0.0, 6.0, 0.0),
-                        new AABB(new Vec3dCore(1.95, 3.0, 0.1), new Vec3dCore(2.4, 3.0, 0.9)), threads);
+                fill(world, 3, 1, 0, 4, 2, 1, STONE);
+                fill(world, 10, 0, -1, 10, 0, 0, LIP);
+                return new RouteWarmupPress(group, world, course == Course.FALL ? start.add(0.0, 1.5, 0.0) : start,
+                        new AABB(new Vec3dCore(10.2, 1.0, -1.3), new Vec3dCore(11.3, 1.0, 1.3)), threads, beam);
+            case LINE:
+                fill(world, 0, 1, 5, 0, 1, 6, STONE);
+                return new RouteWarmupPress(group, world, start, top(0, 1, 6, 0.3), threads, beam);
             default:
                 fill(world, 4, 1, 0, 5, 1, 1, STONE);
                 fill(world, 8, 2, 2, 9, 2, 3, SLAB);
                 fill(world, 12, 2, 1, 13, 2, 2, STONE);
-                return new RouteWarmupPress(group, world, start, top(12, 2, 1, 0.3), threads);
+                return new RouteWarmupPress(group, world, start, top(12, 2, 1, 0.3), threads, beam);
         }
     }
 

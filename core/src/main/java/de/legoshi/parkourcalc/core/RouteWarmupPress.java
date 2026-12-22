@@ -33,7 +33,8 @@ public final class RouteWarmupPress {
     private int ticks;
     private long drainNanos;
 
-    public RouteWarmupPress(ThreadGroup group, FastWorld world, Vec3dCore start, AABB goal, int threads) {
+    public RouteWarmupPress(ThreadGroup group, FastWorld world, Vec3dCore start, AABB goal, int threads,
+                            final int beam) {
         this.group = group;
         final InputData inputs = new InputData();
         for (int i = 0; i < LEAD_ROWS; i++) inputs.getRows().add(new InputRow());
@@ -53,11 +54,18 @@ public final class RouteWarmupPress {
         controller = new RouteSearchController(inputs, state, sim, new Blocks(world, sim),
                 row -> row >= 0 && row <= LEAD_ROWS ? checkpoints[row] : null, () -> { }, row -> { });
         controller.setFastThreads(threads);
+        if (beam > 0) {
+            controller.setTuning(config -> {
+                config.beamWidth = beam;
+                config.landingValue = true;
+                config.goalFunnel = true;
+            });
+        }
         controller.addEnd();
         state.setFootprint(controller.endIndex(), goal.min.x, goal.max.x, goal.min.z, goal.max.z, goal.max.y);
     }
 
-    public boolean run(long firstEnd, long improveNanos, AtomicBoolean cancel) {
+    public boolean run(long firstEnd, long improveNanos, long hardEnd, AtomicBoolean cancel) {
         long t0 = System.nanoTime();
         long end = firstEnd;
         controller.search();
@@ -68,7 +76,7 @@ public final class RouteWarmupPress {
                 int live = controller.isRunning() ? controller.improvingTicks() : controller.foundTicks();
                 if (live > 0 && ticks == 0) {
                     firstSeconds = (System.nanoTime() - t0) / 1.0e9;
-                    end = System.nanoTime() + improveNanos;
+                    end = Math.min(hardEnd, System.nanoTime() + improveNanos);
                 }
                 if (live > 0) ticks = live;
                 Thread.sleep(POLL_MILLIS);
