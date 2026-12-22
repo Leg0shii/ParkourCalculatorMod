@@ -71,6 +71,8 @@ public final class RouteChainSeams {
 
     private static final int FIRST_JOINT = 2;
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
+    private static final int[] WALK_REACH = {0, 45, 60, 0};
+    private static final double[] WALK_PATIENCE = {1.0, 1.0, 1.5, 2.5};
     private static final double RUN = 0.36;
     private static final double RISE = 0.2;
     private static final double GRAVITY = 0.08;
@@ -148,6 +150,8 @@ public final class RouteChainSeams {
     private int walkedTicks = Integer.MAX_VALUE;
     private int walking;
     private boolean walkEnds;
+    private int walkKind;
+    private int barren;
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -253,11 +257,15 @@ public final class RouteChainSeams {
         return best == null ? Integer.MAX_VALUE : best.ticks();
     }
 
+    private boolean walkDue() {
+        return best.ticks() >= config.leastWalk && (walkedFrom == null || barren < WALK_REACH.length || best.ticks() < walkedTicks);
+    }
+
     private boolean walks() {
         Route route;
         int number;
         synchronized (this) {
-            if (!WALKS || best == null || walking == 0 && (best.ticks() < config.leastWalk || walkedFrom == best || best.ticks() > walkedTicks - config.walkGain) || config.cancelled.getAsBoolean()) {
+            if (!WALKS || best == null || walking == 0 && !walkDue() || config.cancelled.getAsBoolean()) {
                 return false;
             }
             number = walking;
@@ -266,6 +274,7 @@ public final class RouteChainSeams {
             }
             walking++;
             if (number == 0) {
+                walkKind = walkedFrom == null || best.ticks() <= walkedTicks - config.walkGain ? 0 : (walkKind + 1) % WALK_REACH.length;
                 walkedFrom = best;
                 walkedTicks = best.ticks();
                 walkEnds = false;
@@ -305,23 +314,34 @@ public final class RouteChainSeams {
         return top == null ? landing(p) : new Landing(new AABB(new Vec3dCore(Math.min(top[0], p.posX), p.posY, Math.min(top[2], p.posZ)), new Vec3dCore(Math.max(top[1], p.posX), p.posY, Math.max(top[3], p.posZ))));
     }
 
-    private void walkAgain(Route route) {
+    private void walkAgain(Route first) {
         PlanMap known = map();
-        RouteChainWalk walk = new RouteChainWalk(this::worldAt, this::later, goal, t -> top(route, t), (a, b) -> Math.abs(a.posY - b.posY) < SAME_HEIGHT && known.surfaceUnder(a) == known.surfaceUnder(b),
-                Math.max(1, (int) (config.walkShare * config.threads)), config.cancelled, (at, keys, yaws, onto) -> joins(route, at, keys, yaws, onto), route.states, route.keys, route.yaws);
-        PlanSearch.Given found = null;
-        try {
-            found = walk.run();
-        } catch (IllegalStateException e) {
-            note("walk again stopped by " + e.getMessage());
-        }
-        work.addAndGet(walk.work());
-        note("walk again over " + route.ticks() + ":" + walk.note());
-        if (found != null) {
-            tell(found.keys, found.yaws);
+        Route route = first;
+        int from = 0;
+        while (from < route.ticks() && !config.cancelled.getAsBoolean()) {
+            Route over = route;
+            RouteChainWalk walk = new RouteChainWalk(this::worldAt, this::later, goal, t -> top(over, t), (a, b) -> Math.abs(a.posY - b.posY) < SAME_HEIGHT && known.surfaceUnder(a) == known.surfaceUnder(b),
+                    Math.max(1, (int) (config.walkShare * config.threads)), config.cancelled, (at, keys, yaws, onto) -> joins(over, at, keys, yaws, onto), WALK_REACH[walkKind], WALK_PATIENCE[walkKind],
+                    route.states, route.keys, route.yaws);
+            PlanSearch.Given found = null;
+            try {
+                found = walk.run(from);
+            } catch (IllegalStateException e) {
+                note("walk again stopped by " + e.getMessage());
+            }
+            work.addAndGet(walk.work());
+            note("walk again (" + walkKind + ") over " + route.ticks() + ":" + walk.note());
+            if (found != null) {
+                tell(found.keys, found.yaws);
+            }
+            synchronized (this) {
+                from = walk.stuck() == 0 ? Integer.MAX_VALUE : walk.stuck() - route.ticks() + best.ticks();
+                route = best;
+            }
         }
         synchronized (this) {
-            walkedTicks = Math.min(walkedTicks, best.ticks());
+            barren = best.ticks() < first.ticks() ? 0 : barren + 1;
+            walkedTicks = best.ticks();
         }
     }
 
