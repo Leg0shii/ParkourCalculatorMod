@@ -4,7 +4,7 @@ final class ProofNode {
 
     static final int CONTACT = 1;
     static final int SLOW = 2;
-    private static final int FLAGS = CONTACT | SLOW;
+    static final int FLAGS = CONTACT | SLOW;
 
     final int tick;
     final double y;
