@@ -149,7 +149,7 @@ final class PlanSurface {
                     double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
                     if (standable(loose, rect, top)) {
                         for (float slip : PlanGrip.around(world, x, y, top, z)) {
-                            List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, PlanGrip.springs(kind, slip));
+                            List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, PlanGrip.springs(top, slip));
                             out.add(new AbstractMap.SimpleEntry<List<Comparable<?>>, double[]>(key, rect.clone()));
                         }
                     }

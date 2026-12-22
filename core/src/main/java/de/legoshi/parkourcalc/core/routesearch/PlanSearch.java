@@ -43,6 +43,7 @@ public final class PlanSearch {
     private static final int FIRST_WAYS = 40;
     private static final int NEAR_TICKS = Integer.getInteger("pkc.route.nearTicks", 0);
     private static final String NO_WAY = "no way in the map";
+    private static final int[] DEEPER = {0, 8};
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -73,6 +74,7 @@ public final class PlanSearch {
         List<PlanKept.Contact> shifted;
         int shiftedWide;
         boolean shiftedOpen;
+        PlanGuide guide;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -493,6 +495,7 @@ public final class PlanSearch {
     private volatile int longestTried;
     private volatile PlanMap map;
     private PlanTimed timed;
+    private int deeper;
     private PlanKept kept;
     private Root first;
     private volatile Root wading;
@@ -653,13 +656,17 @@ public final class PlanSearch {
         if ((origin.medium & ~(Movement189.MEDIUM_LADDER | Movement189.MEDIUM_WATER)) != 0 || origin.inWeb) {
             return "start in a medium";
         }
-        String dry = swims ? NO_WAY : plan(false);
-        if (!dry.equals(NO_WAY)) {
-            return dry;
+        String gap = NO_WAY;
+        for (int i = 0; i < DEEPER.length && gap.equals(NO_WAY); i++) {
+            deeper = DEEPER[i];
+            gap = swims ? NO_WAY : plan(false);
+            if (gap.equals(NO_WAY)) {
+                gap = plan(true);
+                mostWork = Math.max(mostWork, config.waterWork);
+                crewUntil = Math.max(crewUntil, config.waterWork);
+            }
         }
-        mostWork = Math.max(mostWork, config.waterWork);
-        crewUntil = Math.max(crewUntil, config.waterWork);
-        return plan(true);
+        return gap;
     }
 
     static PlanForward mapped(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
@@ -673,7 +680,7 @@ public final class PlanSearch {
 
     private PlanMap drawn(boolean swims) {
         try {
-            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, new PlanStop(config.cancelled));
+            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, 0, deeper, new PlanStop(config.cancelled));
         } catch (CancellationException e) {
             return null;
         }
@@ -1879,6 +1886,9 @@ public final class PlanSearch {
                 PlanCandidate candidate = plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null) {
                     candidate.draft = draft;
+                    if (config.guide != null && kept.from(level.root.offset) instanceof PlanShifted) {
+                        config.guide.lead(candidate, level.root.offset, ((PlanShifted) kept.from(level.root.offset)).first());
+                    }
                 }
                 boolean passes = candidate != null && solver.screen(candidate);
                 if (candidate != null) {

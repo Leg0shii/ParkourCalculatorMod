@@ -243,6 +243,7 @@ final class PlanCalmBench {
         c.rounds = Integer.getInteger("pkc.calm.rounds", c.rounds);
         c.threads = Integer.getInteger("pkc.calm.threads", 4);
         c.seed = Long.getLong("pkc.calm.seed", 0L);
+        c.flickOnly = Boolean.getBoolean("pkc.calm.flick");
         long began = System.nanoTime();
         WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
         PlanCalm.Result r = wave.planCalm(keys, yaws, c);
@@ -254,7 +255,7 @@ final class PlanCalmBench {
             if (Boolean.getBoolean("pkc.calm.dump")) {
                 dump(p, start, world, r.keys, r.yaws);
             }
-            save(Paths.get(path + ".calm"), r.keys, r.yaws);
+            save(Paths.get(System.getProperty("pkc.calm.save", path + ".calm")), r.keys, r.yaws);
         }
     }
 

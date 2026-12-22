@@ -20,13 +20,12 @@ final class PlanLift {
     static final double HAIR = 1.0e-9;
     private static final double SAME = 1.0e-6;
     private static final double NEAR = 0.35;
-    private static final double LEAST_GAIN = 0.01;
     private static final double FIRST_REACH = 0.8;
     private static final double AIR_REACH = 0.4;
     private static final int PROBES = 4;
     private static final int ROUNDS = 2;
     private static final double FASTEST_FALL = 4.0;
-    private static final int MOST_PERCHES = 80;
+    private static final int MOST_PERCHES = 400;
 
     final int floor;
     final int onto;
@@ -380,9 +379,9 @@ final class PlanLift {
 
     private static Sides rest(Floors floors, List<double[]> from, double reach, double y, double nextY, boolean corners) {
         Sides sides = new Sides(y);
-        for (int i : floors.between(nextY, y - LEAST_GAIN)) {
+        for (int i : floors.between(nextY, y - SAME)) {
             for (double[] b : floors.beside[i]) {
-                if (b[5] <= y - LEAST_GAIN && near(from, b, reach)) {
+                if (b[5] <= y - SAME && near(from, b, reach)) {
                     sides.add(new double[]{b[0], b[1], b[2], b[3]}, i);
                 }
             }
