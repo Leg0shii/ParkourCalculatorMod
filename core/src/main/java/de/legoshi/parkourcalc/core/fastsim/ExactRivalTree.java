@@ -116,6 +116,7 @@ final class ExactRivalTree {
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int SORTS = 8;
     private static final int PATIENCE = Integer.getInteger("pkc.rival.patience", 60);
+    private static final boolean WHOLE = Boolean.getBoolean("pkc.rival.whole");
     private static final int HALF_PATIENCE = Integer.getInteger("pkc.rival.halfPatience", 15);
     private static final double ALIVE = Double.parseDouble(System.getProperty("pkc.rival.alive", "0.5"));
     private final java.util.Set<Long> alive = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -223,7 +224,7 @@ final class ExactRivalTree {
         for (int e = 0; e < f.edges; e++) if (f.from[e] > 0 && !mixed[f.from[e]] && f.jump[e] == 0) f.jump[e] = ExactRivalCut.LEAPT;
         root = new Step(null, null, true);
         int asked = f.openEdges();
-        if (asked > 0 && (probing || PROBE > 0) && whole(f)) {
+        if (asked > 0 && WHOLE && (probing || PROBE > 0) && whole(f)) {
             root.closed = true;
             thin = f;
             return;
