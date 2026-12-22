@@ -11,6 +11,7 @@ final class PlanSolver {
 
     private static final boolean HELD_HURRY = !"false".equals(System.getProperty("pkc.plan.heldHurry"));
     private static final boolean HELD_ENDS = !"false".equals(System.getProperty("pkc.plan.heldEnds"));
+    private static final boolean FIRMLY = !"false".equals(System.getProperty("pkc.route.firmly"));
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.plan.walks"));
     private static final double STROLL = 0.87;
     private static final double UNSURE = 0.01;
@@ -100,6 +101,7 @@ final class PlanSolver {
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5, 0.8, 2.0);
+    private final PlanOdds firm = new PlanOdds(0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds pressed = new PlanOdds(0.001, 0.01, 0.05);
     private final PlanOdds seconds = new PlanOdds(0.3, HOPELESS, 1.0);
     private final PlanPress press;
@@ -185,6 +187,11 @@ final class PlanSolver {
             if (c.start != null && c.miss >= SCREEN && c.miss < (STEERS_INTO_WALLS ? FAILED : WALLED) && walled.worth(c.miss)) {
                 walled.tell(c.miss, false);
                 alongWalls(c);
+            }
+            if (FIRMLY && c.start != null && c.miss >= SCREEN && firm.worth(c.miss)) {
+                double before = c.miss;
+                better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail));
+                firm.tell(before, saved(before, c.miss));
             }
             return c.miss < SCREEN;
         }
