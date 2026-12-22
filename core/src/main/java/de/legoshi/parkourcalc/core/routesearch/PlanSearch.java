@@ -308,6 +308,10 @@ public final class PlanSearch {
     private static final int NEAR_STARTS = 4;
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
+    private static final double LEAST_SPREAD = Double.parseDouble(System.getProperty("pkc.plan.leastSpread", "0.02"));
+    private static final int ROUND_RANK = 1000;
+    private static final boolean SOONER = !"false".equals(System.getProperty("pkc.plan.sooner"));
+    private static final double SOON_MISS = 0.01;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final int TO_GOAL = 0;
     private static final int BY_LADDER = 1;
@@ -457,6 +461,10 @@ public final class PlanSearch {
     }
 
     public Result run() {
+        if (PlanMedium.holds(origin) && goal.needsGround() && config.mapped == null && config.end == null) {
+            new PlanMedium(this::worldAt, timeline, origin, goal, config, result, () -> limit).run();
+            return result;
+        }
         long began = System.nanoTime();
         List<Thread> helpers = crew();
         String gap;
@@ -775,7 +783,7 @@ public final class PlanSearch {
     }
 
     private static double place(Task t) {
-        return t.level.rank - t.dive + 1000 * t.round + LAG_RANK * (t.lag + t.level.lag + t.level.root.lag);
+        return t.level.rank - t.dive + ROUND_RANK * t.round + LAG_RANK * (t.lag + t.level.lag + t.level.root.lag);
     }
 
     private Task next() {
@@ -1317,6 +1325,7 @@ public final class PlanSearch {
                 if (c.starts() + turn < config.mostStarts && level.left < wanted && starts.pays(c, c.starts() + turn)) {
                     Task task = attempt(level, round, c);
                     task.dive -= c.miss < config.eagerMiss ? 0.0 : UNLIKELY;
+                    task.dive += SOONER && c.held != null && c.grab == null && c.miss < SOON_MISS ? ROUND_RANK * round : 0.0;
                     add(task);
                     level.left++;
                 }
@@ -1362,14 +1371,14 @@ public final class PlanSearch {
                     level.root.kicked(new PlanReach.Climb(plain.ladder, 0, 0, plain.keys.length, PlanPool.height(plain.player.posY), PlanReach.NEVER));
                 }
                 if (leads) {
-                    push(solver, replay, candidate, 1.0);
+                    push(solver, replay, candidate, 1.0, PlanSolver.LEAST_PUSH);
                     if (replay.touch != null && replay.touch != plain) {
                         touched(level, candidate, replay.touch, 0);
                     }
                 } else if (config.spreadTouches && !map.ladders[plain.ladder].wet() && candidate.touches.get() == 1) {
                     for (double way = -1.0; way <= 1.0; way += 2.0) {
                         replay.touch = plain;
-                        for (Touch further : push(solver, replay, candidate, way)) {
+                        for (Touch further : push(solver, replay, candidate, way, LEAST_SPREAD)) {
                             touched(level, candidate, further, SPREAD_RANK);
                         }
                     }
@@ -1532,7 +1541,7 @@ public final class PlanSearch {
         return wall.normalX != 0 ? new double[]{0.0, way} : new double[]{way, 0.0};
     }
 
-    private List<Touch> push(PlanSolver solver, final Replay replay, PlanCandidate candidate, double way) {
+    private List<Touch> push(PlanSolver solver, final Replay replay, PlanCandidate candidate, double way, double least) {
         final PlanLadder ladder = map.ladders[replay.touch.ladder];
         final double[] ahead = PlanKicks.ahead(map, ladder, replay.touch.player);
         ahead[0] *= way;
@@ -1559,7 +1568,7 @@ public final class PlanSearch {
                 }
                 return better;
             }
-        });
+        }, least);
         replay.touch = best[0];
         return all;
     }
