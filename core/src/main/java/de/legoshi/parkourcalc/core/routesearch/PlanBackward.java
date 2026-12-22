@@ -31,6 +31,7 @@ final class PlanBackward {
         }
     }
 
+    private static final boolean LIDS = !"false".equals(System.getProperty("pkc.route.lids"));
     private static final double SPARE_SPILL = 2.0;
     static final int SPARE_TICKS = 6;
 
@@ -44,7 +45,8 @@ final class PlanBackward {
     private final Map<Integer, PlanCells[][]> handed = new HashMap<Integer, PlanCells[][]>();
     private PlanClimbs climbs;
     private PlanClimbs.Ends ends;
-    private boolean[] climbing;
+    private int[][] climbing;
+    private final Map<List<Object>, PlanCells> grabs = new HashMap<List<Object>, PlanCells>();
     private PlanCells[][] standing;
     private int horizon = -1;
     private double groundSpeed;
@@ -83,6 +85,7 @@ final class PlanBackward {
         layers.clear();
         handed.clear();
         flights.clear();
+        grabs.clear();
         ordered.clear();
         airSpeed = 0.0;
         for (PlanSurface s : map.surfaces) {
@@ -160,8 +163,14 @@ final class PlanBackward {
         if (s.bouncy) {
             return spare(possible.copy());
         }
-        if (climbing[surface]) {
-            return spare(possible.copy());
+        PlanCells grabbing = null;
+        for (int i = 0; climbing[surface] != null && i < map.ladders.length; i++) {
+            if (climbing[surface][i] > 0) {
+                if (!PlanClimbs.PLACES || map.ladders[i].wet()) {
+                    return spare(possible.copy());
+                }
+                grabbing = joined(grabbing, grabs(s, i, climbing[surface][i]));
+            }
         }
         double distance = groundSpeed + map.effects.push(s.slipperiness);
         PlanCells out = s.perch ? null : before(later[surface], distance);
@@ -174,10 +183,26 @@ final class PlanBackward {
                 }
             }
         }
+        out = joined(out, s.perch ? null : PlanVault.twiceBackward(reach, surface, layers, groundSpeed));
         out = joined(out, flight(surface, true).now[0]);
         PlanCells walked = flight(surface, false).now[0];
         out = joined(out, s.perch ? walked : reach.without(walked, map.solid[surface]));
-        return reach.within(out == null ? null : reach.gripping(surface, out), possible);
+        PlanCells all = joined(out, grabbing);
+        return reach.within(all == null ? null : reach.gripping(surface, all), possible);
+    }
+
+    private PlanCells grabs(PlanSurface from, int ladder, int ticks) {
+        return grabs.computeIfAbsent(Arrays.<Object>asList(from.slipperiness, ladder, ticks), k -> {
+            double moved = groundSpeed + map.effects.push(from.slipperiness) + PlanReach.SPRINT_JUMP;
+            double kept = moved * PlanReach.DRAG * from.slipperiness;
+            double far = moved;
+            for (int t = 1; t < ticks; t++) {
+                moved = kept + PlanReach.AIR_PUSH;
+                kept = moved * PlanReach.DRAG;
+                far += moved;
+            }
+            return before(spare(map.strip(ladder, 0.0)), far);
+        });
     }
 
     private PlanCells airborne(Flight f, int i, PlanCells[] later) {
@@ -196,7 +221,8 @@ final class PlanBackward {
         for (Flight fall : f.bumps[i]) {
             double feet = fall.from[0];
             PlanCells under = before(reach.within(fall.later[0], map.free(feet, feet + WindowScene.BODY)), f.distance[i]);
-            out = joined(out, reach.within(under, map.free(y, feet + WindowScene.BODY)));
+            boolean bumps = LIDS && feet > y + 2.0 * PlanReach.SAME;
+            out = joined(out, bumps ? reach.under(under, y, feet) : reach.within(under, map.free(y, feet + WindowScene.BODY)));
         }
         return out;
     }

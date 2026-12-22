@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
 
@@ -21,9 +22,15 @@ public final class RouteBound {
     private static final int SPARE = 2;
     private static final double FASTEST = 0.5;
     private static final double RISING = 0.35;
+    private static final double RUNNING = 0.36;
+    private static final int AROUND = 8;
+    static final String DETOURS = ", detours outside the searched blocks";
+    private static final double MOST_PER_TICK = 1.0;
 
     private static final class Length {
         final List<DoubleSupplier> climbs = new ArrayList<DoubleSupplier>();
+        int settled;
+        int whole;
         boolean cut;
         double nearest = Double.MAX_VALUE;
     }
@@ -35,8 +42,9 @@ public final class RouteBound {
     private int known;
 
     static String unseen(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, int ticks, BooleanSupplier stopped) {
-        int[] low = {edge(origin.posX, goal.min.x, -1), edge(origin.posY, goal.min.y, -1), edge(origin.posZ, goal.min.z, -1)};
-        int[] high = {edge(origin.posX, goal.max.x, 1), edge(origin.posY, goal.max.y, 1), edge(origin.posZ, goal.max.z, 1)};
+        AABB area = PlanArea.closed(goal, origin);
+        int[] low = {edge(origin.posX, area.min.x, -1), edge(origin.posY, area.min.y, -1), edge(origin.posZ, area.min.z, -1)};
+        int[] high = {edge(origin.posX, area.max.x, 1), edge(origin.posY, area.max.y, 1), edge(origin.posZ, area.max.z, 1)};
         StringBuilder out = new StringBuilder();
         if (leastByWater(world, low, high, origin, goal) - SPARE < ticks) {
             PlanMap wet = new PlanMap(world, origin, goal, true);
@@ -56,8 +64,9 @@ public final class RouteBound {
     }
 
     static int leastByWater(FastWorld world, FastPlayer origin, AABB goal) {
-        int[] low = {edge(origin.posX, goal.min.x, -1), edge(origin.posY, goal.min.y, -1), edge(origin.posZ, goal.min.z, -1)};
-        int[] high = {edge(origin.posX, goal.max.x, 1), edge(origin.posY, goal.max.y, 1), edge(origin.posZ, goal.max.z, 1)};
+        AABB area = PlanArea.closed(goal, origin);
+        int[] low = {edge(origin.posX, area.min.x, -1), edge(origin.posY, area.min.y, -1), edge(origin.posZ, area.min.z, -1)};
+        int[] high = {edge(origin.posX, area.max.x, 1), edge(origin.posY, area.max.y, 1), edge(origin.posZ, area.max.z, 1)};
         return leastByWater(world, low, high, origin, goal);
     }
 
@@ -76,6 +85,60 @@ public final class RouteBound {
             }
         }
         return (int) least;
+    }
+
+    static PlanForward detours(FastWorld world, FastPlayer origin, AABB goal, int ticks, PlanMap map, BooleanSupplier stopped) {
+        if (leastOutside(world, map, origin, goal, false) > ticks) {
+            return null;
+        }
+        PlanForward ways;
+        try {
+            ways = new PlanForward(new PlanMap(world, map.timed, origin, goal, false, AROUND, new PlanStop(stopped)), ticks, stopped);
+        } catch (CancellationException e) {
+            return null;
+        }
+        return leastOutside(world, map, origin, goal, true) <= ticks || strays(ways, ticks, map) ? ways : null;
+    }
+
+    private static boolean strays(PlanForward ways, int ticks, PlanMap map) {
+        for (PlanCells[] left : ways.remaining(ticks)) {
+            for (int s = 0; left != null && s < left.length; s++) {
+                if (left[s] != null && ways.map.outside(map, s, left[s])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int leastOutside(FastWorld world, PlanMap map, FastPlayer origin, AABB goal, boolean ladders) {
+        double least = Integer.MAX_VALUE;
+        double running = new PlanEffects(origin).fastest(RUNNING);
+        int[] low = map.low;
+        int[] high = map.high;
+        for (int z = Math.max(low[2] - AROUND, world.minZ()); z <= Math.min(high[2] + AROUND, world.maxZ()); z++) {
+            for (int x = Math.max(low[0] - AROUND, world.minX()); x <= Math.min(high[0] + AROUND, world.maxX()); x++) {
+                double way = Math.hypot(gap(origin.posX, origin.posX, x), gap(origin.posZ, origin.posZ, z)) + Math.hypot(gap(goal.min.x, goal.max.x, x), gap(goal.min.z, goal.max.z, z));
+                if (way / running >= least) {
+                    continue;
+                }
+                boolean beside = x < low[0] || x > high[0] || z < low[2] || z > high[2];
+                for (int y = Math.max(low[1] - AROUND, world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
+                    if ((beside || y < low[1]) && (ladders ? (world.at(x, y, z).flags & BlockKind.LADDER) != 0 : world.at(x, y, z).boxes.length > 0)) {
+                        double falls = falling(origin.posY - y - 1.0);
+                        double rises = Math.max(0.0, (goal.min.y - y - 1.0) / RISING);
+                        least = Math.min(least, Math.max(way / running, falls + rises));
+                    }
+                }
+            }
+        }
+        return (int) least;
+    }
+
+    static boolean outOfReach(FastPlayer origin, AABB goal, int ticks) {
+        double x = Math.max(0.0, Math.max(goal.min.x - origin.posX, origin.posX - goal.max.x));
+        double z = Math.max(0.0, Math.max(goal.min.z - origin.posZ, origin.posZ - goal.max.z));
+        return Math.max(Math.hypot(x, z), goal.min.y - origin.posY) > ticks * MOST_PER_TICK;
     }
 
     private static double gap(double from, double to, int block) {
@@ -131,6 +194,42 @@ public final class RouteBound {
         length.nearest = miss > NO_ROOM ? Math.min(length.nearest, miss) : length.nearest;
     }
 
+    void again(PlanWhole whole, int under, BooleanSupplier stopped) {
+        if (!settles(under)) {
+            return;
+        }
+        for (int ticks = first; ticks < under && !stopped.getAsBoolean(); ticks++) {
+            int before;
+            synchronized (this) {
+                before = length(ticks).climbs.size();
+            }
+            PlanWhole.Misses misses = whole.misses(ticks, stopped);
+            boolean settled = misses.finished && !misses.cut && misses.unsettled == 0 && misses.open.isEmpty();
+            synchronized (this) {
+                length(ticks).settled = settled ? before : length(ticks).settled;
+                length(ticks).whole = misses.open.size();
+                length(ticks).cut |= !settled && misses.open.isEmpty();
+            }
+        }
+    }
+
+    private synchronized boolean settles(int under) {
+        for (Map.Entry<Integer, Length> e : lengths.entrySet()) {
+            if (e.getKey() < under && (e.getValue().cut || e.getValue().nearest < CLOSE)) {
+                return false;
+            }
+        }
+        return first >= 0;
+    }
+
+    synchronized void again() {
+        tried = 0;
+    }
+
+    synchronized boolean wasTried(int ticks) {
+        return tried >= ticks;
+    }
+
     synchronized void tried(int under) {
         tried = Math.max(tried, under);
     }
@@ -181,14 +280,15 @@ public final class RouteBound {
             }
             int climbs = 0;
             double climbed = Double.MAX_VALUE;
-            for (DoubleSupplier climb : length.climbs) {
+            for (DoubleSupplier climb : length.climbs.subList(length.settled, length.climbs.size())) {
                 double miss = climb.getAsDouble();
                 climbs += miss < CLOSE ? 1 : 0;
                 climbed = Math.min(climbed, miss);
             }
-            if ((climbs > 0 || length.cut || length.nearest < CLOSE)) {
+            if (climbs > 0 || length.whole > 0 || length.cut || length.nearest < CLOSE) {
                 out.append(", ").append(e.getKey()).append(':');
                 out.append(climbs > 0 ? String.format(Locale.ROOT, " %d of %d ladder plans, nearest %.4f", climbs, length.climbs.size(), climbed) : "");
+                out.append(length.whole > 0 ? String.format(Locale.ROOT, " %d whole plans", length.whole) : "");
                 out.append(length.cut ? " list cut" : "");
                 out.append(length.nearest < CLOSE ? String.format(Locale.ROOT, " miss %.4f", length.nearest) : "");
             }

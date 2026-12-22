@@ -30,7 +30,7 @@ final class PlanFalls {
             this.tick = tick;
             this.height = height;
             this.to = to;
-            this.hash = Arrays.asList(cells.low, cells.high, cells.west, cells.east, cells.speed, cells.spill, cells.drift, motion, pool, Arrays.hashCode(cells.bits)).hashCode();
+            this.hash = 31 * Arrays.asList(motion, pool).hashCode() + cells.hash();
         }
 
         @Override
@@ -44,10 +44,7 @@ final class PlanFalls {
                 return false;
             }
             Fall o = (Fall) other;
-            PlanCells a = cells;
-            PlanCells b = o.cells;
-            return motion == o.motion && pool == o.pool && (a == b || a.low == b.low && a.high == b.high && a.west == b.west && a.east == b.east && a.speed == b.speed && a.spill == b.spill
-                    && a.drift == b.drift && Arrays.equals(a.bits, b.bits));
+            return motion == o.motion && pool == o.pool && cells.same(o.cells);
         }
 
         void dive(int limit) {
@@ -77,6 +74,7 @@ final class PlanFalls {
 
     private final PlanMap map;
     private final PlanReach reach;
+    private final PlanAcross across;
     private final int limit;
     private List<Fall> falls;
 
@@ -84,10 +82,11 @@ final class PlanFalls {
         this.map = map;
         this.limit = limit;
         this.reach = new PlanReach(map, null, false);
+        this.across = new PlanAcross(map);
     }
 
     long work() {
-        return reach.work();
+        return reach.work() + across.work();
     }
 
     static List<List<Fall>> alike(List<Fall> falls) {
@@ -113,7 +112,7 @@ final class PlanFalls {
         double vy = motion;
         int first = from;
         for (int n = ticks; cells != null; n++) {
-            while (first < to && (!lasts(y[first], vy) || falls.get(first).tick + n >= limit && to - first == 1)) {
+            while (first < to && (!lasts(falls.get(first), y[first], vy) || falls.get(first).tick + n >= limit && to - first == 1)) {
                 first++;
             }
             if (first == to) {
@@ -128,6 +127,12 @@ final class PlanFalls {
                 }
                 return;
             }
+            for (int i = 0; i < map.ladders.length; i++) {
+                PlanCells inside = reach.meetsLadder(falls.get(first).leg, cells, i, y[first], y[to - 1]) ? reach.within(cells, map.columns[i]) : null;
+                if (inside != null) {
+                    hold(i, first, to, y, inside, n, vy);
+                }
+            }
             cells = dive(first, to, y, cells, n, vy);
             if (cells == null) {
                 return;
@@ -140,8 +145,27 @@ final class PlanFalls {
         }
     }
 
-    private boolean lasts(double y, double vy) {
-        return vy > 0.0 || y >= map.lowest - PlanReach.DEPTH;
+    private void hold(int ladder, int from, int to, double[] y, PlanCells inside, int ticks, double vy) {
+        for (int at = from; at < to; ) {
+            int same = PlanReach.roughly(y[at], map);
+            int end = at + 1;
+            while (end < to && PlanReach.roughly(y[end], map) == same) {
+                end++;
+            }
+            double height = PlanReach.rough(y[at], map);
+            if (map.ladders[ladder].spans(height)) {
+                for (PlanAcross.Catch caught : across.catches(falls.get(at).leg, ladder, inside, height, vy, limit - ticks)) {
+                    for (int i = at; i < end; i++) {
+                        falls.get(i).to.catches(caught, falls.get(i).tick + ticks, limit);
+                    }
+                }
+            }
+            at = end;
+        }
+    }
+
+    private boolean lasts(Fall fall, double y, double vy) {
+        return vy > 0.0 || y >= reach.deepest(fall.leg);
     }
 
     private boolean same(double y, double other, double vy) {
@@ -227,7 +251,7 @@ final class PlanFalls {
     private void land(int from, int to, int surface, int ticks, PlanCells cells, double bounce) {
         for (int i = from; i < to; i++) {
             Fall fall = falls.get(i);
-            if (fall.tick + ticks <= limit) {
+            if (fall.tick + ticks <= limit && !fall.leg.climb.across) {
                 fall.to.land(fall.leg, surface, fall.tick + ticks, cells.copy(), bounce);
             }
         }

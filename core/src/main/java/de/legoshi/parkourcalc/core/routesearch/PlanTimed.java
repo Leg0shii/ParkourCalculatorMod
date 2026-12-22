@@ -29,13 +29,14 @@ final class PlanTimed {
             return null;
         }
         double[] here = {origin.posX, origin.posY, origin.posZ};
-        double[] from = {goal.min.x, goal.min.y, goal.min.z};
-        double[] to = {goal.max.x, goal.max.y, goal.max.z};
+        AABB area = PlanArea.closed(goal, origin);
+        double[] from = {area.min.x, area.min.y, area.min.z};
+        double[] to = {area.max.x, area.max.y, area.max.z};
         int[] low = new int[3];
         int[] high = new int[3];
         for (int i = 0; i < 3; i++) {
-            low[i] = WindowScene.floor(Math.min(here[i], finite(from[i], here[i]))) - REACH;
-            high[i] = WindowScene.floor(Math.max(here[i], finite(to[i], here[i]))) + REACH;
+            low[i] = WindowScene.floor(Math.min(here[i], from[i])) - REACH;
+            high[i] = WindowScene.floor(Math.max(here[i], to[i])) + REACH;
         }
         List<FastWorld> versions = new ArrayList<FastWorld>();
         List<Integer> since = new ArrayList<Integer>();
@@ -60,9 +61,6 @@ final class PlanTimed {
         return loose == null ? null : new PlanTimed(loose, versions, since);
     }
 
-    private static double finite(double v, double other) {
-        return Double.isNaN(v) || Double.isInfinite(v) ? other : v;
-    }
 
     private static List<int[]> changed(FastWorld a, FastWorld b, int[] low, int[] high) {
         List<int[]> out = new ArrayList<int[]>();
