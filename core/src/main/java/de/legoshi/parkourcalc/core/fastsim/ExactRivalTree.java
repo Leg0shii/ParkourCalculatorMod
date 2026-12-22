@@ -116,6 +116,9 @@ final class ExactRivalTree {
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int SORTS = 8;
     private static final int PATIENCE = Integer.getInteger("pkc.rival.patience", 60);
+    private static final double ALIVE = Double.parseDouble(System.getProperty("pkc.rival.alive", "0.5"));
+    private final java.util.Set<Long> alive = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicInteger spared = new java.util.concurrent.atomic.AtomicInteger();
     private static final double PAYS = Double.parseDouble(System.getProperty("pkc.rival.pays", "0.004"));
     private static final int BROAD = Integer.getInteger("pkc.rival.broad", 900);
     private static final double DUG = Double.parseDouble(System.getProperty("pkc.rival.dug", "1"));
@@ -236,6 +239,7 @@ final class ExactRivalTree {
                 int tries = 0;
                 int gone = 0;
                 int vain = 0;
+                alive.clear();
                 for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
                 boolean[] seen = new boolean[last + 1];
                 while (f.openEdges() > 0 && vain < PATIENCE) {
@@ -268,9 +272,13 @@ final class ExactRivalTree {
                                     for (int e = 0; e < all.edges; e++) some |= rest[e] && all.edgeOpen[e] && !dead[e];
                                 }
                                 if (!some) continue;
+                                if (alive.contains(spot(at, k))) {
+                                    spared.incrementAndGet();
+                                    continue;
+                                }
                                 asked.incrementAndGet();
                                 ExactRivalField child = all.with(Collections.singletonList(ExactRivalCut.edges(at, only(all, at, own, one, true), "")));
-                                if (!dies(child)) continue;
+                                if (!dies(child, own)) continue;
                                 boolean[] more = rest.clone();
                                 if (child.openEdges() > 0) whole.spare(child, more);
                                 synchronized (dead) {
@@ -477,11 +485,32 @@ final class ExactRivalTree {
         return shut;
     }
 
+    private static long spot(int tick, int kind) {
+        return ((long) tick << 32) + kind;
+    }
+
+    private void lives(ExactRivalField j, ExactRivalCone cone, int level) {
+        java.util.Map<Long, Double> mass = new java.util.HashMap<Long, Double>();
+        double[] flow = cone.flow();
+        double all = 0;
+        for (int e = 0; e < j.edges; e++) {
+            if (!j.edgeOpen[e]) continue;
+            if (j.from[e] == 0) all += flow[5 * e];
+            mass.merge(spot(j.tick[j.from[e]], (int) join.kind(j, j.from[e], level)), flow[5 * e], Double::sum);
+        }
+        for (java.util.Map.Entry<Long, Double> m : mass.entrySet()) if (m.getValue() > ALIVE * all) alive.add(m.getKey());
+    }
+
     private boolean dies(ExactRivalField j) {
+        return dies(j, -1);
+    }
+
+    private boolean dies(ExactRivalField j, int level) {
         if (j.openEdges() == 0) return true;
         long since = System.nanoTime();
         ExactRivalCone cone = new ExactRivalCone(j, null);
         boolean out = dies(j, cone);
+        if (!out && level >= 0 && ALIVE < 1) lives(j, cone, level);
         synchronized (this) {
             questions++;
             questionRounds += cone.rounds;
@@ -506,7 +535,7 @@ final class ExactRivalTree {
 
     private String asked() {
         double n = Math.max(1, questions);
-        return String.format(Locale.ROOT, "questions %d rounds %.1f edges %.0f ms %.1f", questions, questionRounds / n, questionEdges / n, questionNanos / n / 1.0e6);
+        return String.format(Locale.ROOT, "questions %d spared %d rounds %.1f edges %.0f ms %.1f", questions, spared.get(), questionRounds / n, questionEdges / n, questionNanos / n / 1.0e6);
     }
 
     private boolean over() {
