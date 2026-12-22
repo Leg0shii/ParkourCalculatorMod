@@ -6,6 +6,8 @@ import java.util.Locale;
 
 final class ExactLandHunt {
 
+    private static final double COUNT = Double.parseDouble(System.getProperty("pkc.land.count", "0"));
+
     private ExactLandHunt() {
     }
 
@@ -23,6 +25,7 @@ final class ExactLandHunt {
         decide.say = System.out::println;
         if (duel.tree != null) duel.tree.say = System.out::println;
         decide.before = learn -> {
+            if (routes == null && COUNT != 0.0) learn.order = new ExactLandCount(learn, COUNT);
             if (known == null) return;
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
