@@ -599,6 +599,7 @@ public class RouteBenchSuite {
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("beamrace")) return (p, budget) -> beamRace(p, budget);
+        if (name.equals("ladder")) return (p, budget) -> widthLadder(p, budget);
         if (name.equals("anchor")) return (p, budget) -> anchorLand(p, budget);
         if (name.equals("staged")) return (p, budget) -> staged(p, budget);
         if (name.equals("trimrows")) return (p, budget) -> trimRows(p, budget);
@@ -1078,6 +1079,94 @@ public class RouteBenchSuite {
         r.note += " profile " + s.profile();
         if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + lander.trail();
         lander.close();
+        r.total = (System.nanoTime() - t0) / 1e9;
+        if (rows == null) return r;
+        r.found = true;
+        r.ticks = rows.size();
+        r.rows = rows;
+        r.valid = p.replays(rows);
+        lastRows = rows;
+        return r;
+    }
+
+    static Result widthLadder(final Problem p, long budget) throws Exception {
+        Result r = new Result();
+        long t0 = System.nanoTime();
+        boolean cpuBudget = Boolean.getBoolean("pkc.suite.cpuBudget");
+        long end = t0 + (cpuBudget ? budget * 8 : budget);
+        long cpuEnd = cpuBudget ? cpuNanos() + budget * Math.max(1, p.threads) : Long.MAX_VALUE;
+        String[] widths = System.getProperty("pkc.ladder.widths", "100,300,1000").split(",");
+        String[] caps = System.getProperty("pkc.ladder.caps", "1.5,4,10").split(",");
+        String ranked = System.getProperty("pkc.ladder.cfg", "landingValue=true;goalFunnel=true");
+        boolean fallback = !Boolean.getBoolean("pkc.ladder.noFallback");
+        long simsTotal = 0L;
+        long expandedTotal = 0L;
+        List<InputRow> rows = null;
+        StringBuilder note = new StringBuilder();
+        String stage = "none";
+        for (int i = 0; i <= widths.length && rows == null; i++) {
+            boolean last = i == widths.length;
+            if (last && !fallback) break;
+            RouteSearchConfig c = baseConfig(p);
+            long cap = Long.MAX_VALUE;
+            String label = "w" + c.beamWidth + "default";
+            if (!last) {
+                RouteOfflineProbe.applyCfg(c, ranked);
+                c.maxTicks = Integer.getInteger("pkc.ladder.maxTicks", 80);
+                c.beamWidth = Integer.parseInt(widths[i].trim());
+                cap = (long) (Double.parseDouble(caps[Math.min(i, caps.length - 1)].trim()) * 1e6);
+                label = "w" + c.beamWidth;
+            }
+            if (c.nearMisses <= 0) c.nearMisses = 200;
+            c.nearMissRadius = Double.parseDouble(System.getProperty("pkc.suite.missRadius", "0.5"));
+            RouteSearch s = p.search(p.start, p.startRow, c);
+            de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                    p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+            de.legoshi.parkourcalc.core.routesearch.RouteLander lander = new de.legoshi.parkourcalc.core.routesearch.RouteLander(w,
+                    Integer.getInteger("pkc.suite.landers", 2));
+            String how = "";
+            RouteSearch.Status st = RouteSearch.Status.RUNNING;
+            while (System.nanoTime() < end && (cpuEnd == Long.MAX_VALUE || cpuNanos() < cpuEnd) && s.simTicks() < cap) {
+                st = s.run(Math.min(last ? 200_000_000L : 30_000_000L, Math.max(1L, end - System.nanoTime())));
+                lander.offer(s.nearMisses());
+                List<InputRow> landed = lander.best();
+                if (landed != null && (rows == null || landed.size() < rows.size())) {
+                    rows = landed;
+                    how = "lander";
+                }
+                if (st == RouteSearch.Status.FOUND) {
+                    if (rows == null || s.rows().size() < rows.size()) {
+                        rows = s.rows();
+                        how = "beam";
+                    }
+                    break;
+                }
+                if (st != RouteSearch.Status.RUNNING || rows != null) break;
+            }
+            if (rows == null && st == RouteSearch.Status.RUNNING && !last) {
+                long wait = System.nanoTime() + (long) (Double.parseDouble(System.getProperty("pkc.ladder.landWait", "0.3")) * 1e9);
+                while (System.nanoTime() < wait && lander.best() == null) Thread.sleep(10L);
+                if (lander.best() != null) {
+                    rows = lander.best();
+                    how = "lander late";
+                }
+            }
+            s.cancel();
+            s.run(1_000_000L);
+            simsTotal += s.simTicks();
+            expandedTotal += s.expanded();
+            note.append(String.format(Locale.ROOT, " [%s %s depth %d sims %.2fM expanded %.1fk tries %d misses %d %s%s]", label,
+                    rows != null ? "FOUND " + rows.size() + " by " + how : st == RouteSearch.Status.RUNNING ? "capped" : "ended " + st,
+                    s.depth(), s.simTicks() / 1e6, s.expanded() / 1e3, lander.tries(), s.nearMisses().size(),
+                    last || Boolean.getBoolean("pkc.ladder.profile") ? "profile " + s.profile() : "", ""));
+            if (rows != null) {
+                stage = label;
+                r.first = (System.nanoTime() - t0) / 1e9;
+                r.best = r.first;
+            }
+            lander.close();
+        }
+        r.note = "stage " + stage + String.format(Locale.ROOT, " total %.2fM sims", simsTotal / 1e6) + note;
         r.total = (System.nanoTime() - t0) / 1e9;
         if (rows == null) return r;
         r.found = true;
@@ -1583,7 +1672,7 @@ public class RouteBenchSuite {
         RouteSearchConfig c = baseConfig(p);
         if (Boolean.getBoolean("pkc.suite.ref")) {
             try {
-                c.reference = loadRows(System.getProperty("pkc.suite.rows"));
+                c.reference = "human".equals(System.getProperty("pkc.suite.rows")) ? p.reference : loadRows(System.getProperty("pkc.suite.rows"));
             } catch (java.io.IOException e) {
                 throw new IllegalStateException(e);
             }

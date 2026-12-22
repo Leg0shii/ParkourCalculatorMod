@@ -82,6 +82,14 @@ public final class RouteSearchConfig {
     public double landingDeadCost = 10.0;
     public boolean goalFunnel = false;
     public int funnelTicks = 30;
+    public boolean landingGoalArea = false;
+    public double landingLiveCap = 0.0;
+    public boolean takeoffValue = false;
+    public int takeoffTicks = 8;
+    public double takeoffTie = 0.02;
+    public double takeoffSlack = 0.2;
+    public double takeoffSteerCost = 1.0;
+    public double takeoffMinSpeed = 0.03;
 
     public List<Set<Key>> keyCombos() {
         List<Set<Key>> combos = new ArrayList<Set<Key>>();
