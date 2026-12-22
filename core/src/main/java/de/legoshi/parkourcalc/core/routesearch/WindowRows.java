@@ -206,6 +206,20 @@ final class WindowRows {
         count++;
     }
 
+    private void keepOut(List<double[]> rects) {
+        if (rects == null || rects.isEmpty()) {
+            return;
+        }
+        own();
+        for (double[] rect : rects) {
+            obstacle(rect, false);
+        }
+    }
+
+    private static boolean staysDry(WindowContact contact) {
+        return !contact.climbedTo && contact.ladder == null;
+    }
+
     private void collectTick(WindowPlan plan, int t) {
         boolean end = t == rollout.length;
         boolean stepped = rollout.stepsTo[t - 1] >= 0;
@@ -217,7 +231,7 @@ final class WindowRows {
         boolean climbing = climb >= 0 || climbBefore >= 0;
         boolean lost = !end && !stepped && losesJump(t - 1);
         List<double[]> foreign = end || rollout.gripsOn[t] < 0 ? null : plan.contact(rollout.gripsOn[t]).foreign;
-        List<double[]> webs = end || rollout.states[t].onGround ? Collections.<double[]>emptyList() : PlanWebs.around(scene.at(offset + t), rollout.states[t]);
+        List<double[]> webs = end ? Collections.<double[]>emptyList() : PlanWebs.around(scene.at(offset + t), rollout.states[t], !climbing && staysDry(plan.contact(rollout.heads[t])));
         if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
             return;
         }
@@ -301,16 +315,8 @@ final class WindowRows {
                 keepAbove();
             }
         }
-        if (foreign != null) {
-            own();
-            for (double[] rect : foreign) {
-                obstacle(rect, false);
-            }
-        }
-        for (double[] rect : webs) {
-            own();
-            obstacle(rect, false);
-        }
+        keepOut(foreign);
+        keepOut(webs);
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
@@ -331,6 +337,8 @@ final class WindowRows {
         if (sides.passed != null) {
             own();
             obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
+            keepOut(foreign);
+            keepOut(webs);
         }
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped || rollout.hops[t - 1] != null);
     }

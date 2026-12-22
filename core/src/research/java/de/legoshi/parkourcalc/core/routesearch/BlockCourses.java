@@ -14,12 +14,13 @@ import java.util.Random;
 final class BlockCourses {
 
     static final class Course {
-        final String name;
+        String name;
         final FastWorld world = new FastWorld(-6, -6, -8, 24, 12, 8);
         final FastPlayer start = new FastPlayer();
         ConstraintGoal goal;
         FastWorld[] timeline;
         double[] target;
+        int foot;
 
         Course(String name) {
             this.name = name;
@@ -135,6 +136,10 @@ final class BlockCourses {
     }
 
     static Course mixed(int seed) {
+        return mixed(seed, 2, 5);
+    }
+
+    private static Course mixed(int seed, int least, int most) {
         Random random = new Random(seed);
         BlockKind[] kinds = {STONE, STONE, STONE, kind("packed_ice", 0, 0.98F, 0, 0, 0, 1, 1, 1), kind("ice", 0, 0.98F, 0, 0, 0, 1, 1, 1),
                 box("soul_sand", 0, 0, 0, 0, 1, 0.875, 1), box("stone_slab", 0, 0, 0, 0, 1, 0.5, 1), box("fence", 0, 0.375, 0, 0.375, 0.625, 1.5, 0.625),
@@ -147,7 +152,7 @@ final class BlockCourses {
         int x = 2;
         int y = 0;
         int z = 0;
-        for (int n = 2 + random.nextInt(4); n > 0; n--) {
+        for (int n = least + random.nextInt(most - least + 1); n > 0; n--) {
             BlockKind next = kinds[random.nextInt(kinds.length)];
             int level = y + random.nextInt(4) / 3 - random.nextInt(4) / 3;
             double rise = level + next.boxes[4] - top;
@@ -169,21 +174,23 @@ final class BlockCourses {
             }
             x += length - 1;
             top = y + next.boxes[4];
+            out.foot = y;
         }
         return out.to(x, top, z);
     }
 
     static Course wild(int seed) {
-        Course out = mixed(seed);
+        Course out = mixed(seed, 1, 2);
         Random random = new Random(seed * 31L + 7L);
         int x = (int) Math.floor(out.target[0]);
         int z = (int) Math.floor(out.target[2]);
         double y = out.target[1];
         int kind = random.nextInt(4);
+        out.name = Arrays.asList("effects-", "ladder-", "water-", "late-").get(kind) + seed;
         if (kind == 0) {
             out.effects(random.nextInt(3), 0, random.nextInt(3));
         } else if (kind == 1) {
-            int foot = (int) Math.floor(y - 1.0e-6);
+            int foot = (int) Math.ceil(y - 1.0e-6) - 1;
             int at = x + 2 + random.nextInt(3);
             int height = 3 + random.nextInt(3);
             for (int up = 0; up < height; up++) {
@@ -191,7 +198,7 @@ final class BlockCourses {
             }
             out.to(at + 1, foot + height, z);
         } else if (kind == 2) {
-            int foot = (int) Math.floor(y - 1.0e-6);
+            int foot = (int) Math.ceil(y - 1.0e-6) - 1;
             for (int i = x + 1; i <= x + 4; i++) {
                 for (int side = -1; side <= 1; side++) {
                     out.put(i, foot - 1, z + side, STONE).put(i, foot, z + side, Math.abs(side) == 1 || i == x + 4 ? STONE : WATER);
@@ -200,13 +207,13 @@ final class BlockCourses {
             out.put(x + 7, foot, z, STONE).to(x + 7, foot + 1.0, z);
         } else {
             FastWorld late = out.world.copy();
-            BlockKind goal = out.world.at(x, (int) Math.floor(y - 1.0e-6), z);
+            BlockKind goal = out.world.at(x, out.foot, z);
             int tick = 20 + random.nextInt(30);
-            out.world.set(x, (int) Math.floor(y - 1.0e-6), z, AIR);
+            out.world.set(x, out.foot, z, AIR);
             out.timeline = new FastWorld[tick + 1];
             Arrays.fill(out.timeline, out.world);
             out.timeline[tick] = late;
-            late.set(x, (int) Math.floor(y - 1.0e-6), z, goal);
+            late.set(x, out.foot, z, goal);
         }
         return out;
     }
