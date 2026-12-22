@@ -339,8 +339,8 @@ final class ProofMap {
         return out;
     }
 
-    private static boolean told(Pad p, double[] f) {
-        return p.x0 >= f[0] && p.x1 <= f[1] && p.z0 >= f[2] && p.z1 <= f[3] && p.low >= f[4] - EDGE && p.high <= f[4] + EDGE;
+    private boolean told(Pad p, double[] f) {
+        return p.x0 - past >= f[0] && p.x1 + past <= f[1] && p.z0 - past >= f[2] && p.z1 + past <= f[3] && p.low >= f[4] - EDGE && p.high <= f[4] + EDGE;
     }
 
     private static List<Pad> bySpeed(List<Pad> all) {

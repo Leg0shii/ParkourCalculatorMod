@@ -9,7 +9,7 @@ import java.util.Locale;
 
 public final class ExactLongGates {
 
-    private static final double RIM = 0.31;
+    private static final double RIM = 1.1;
 
     private ExactLongGates() {
     }
@@ -82,7 +82,7 @@ public final class ExactLongGates {
             ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ExactStart.set(start));
             table = new ExactBackField(known).dead(first, limit) ? " table refuses" : " table open";
         }
-        System.out.println(String.format(Locale.ROOT, "GATE tick %d %s goal %.0f %.1f %.0f limit %d least %s%s tops %d of %d in %.1f s", tick, ban == null ? "none" : String.format(Locale.ROOT, "%.0f %.1f %.0f", ban[0] + 0.31, ban[4], ban[2] + 0.31), (goal.minX + goal.maxX) / 2 - 0.5, goal.y, (goal.minZ + goal.maxZ) / 2 - 0.5, limit,
+        System.out.println(String.format(Locale.ROOT, "GATE tick %d %s goal %.0f %.1f %.0f limit %d least %s%s tops %d of %d in %.1f s", tick, ban == null ? "none" : String.format(Locale.ROOT, "%.0f %.1f %.0f", ban[0] + RIM, ban[4], ban[2] + RIM), (goal.minX + goal.maxX) / 2 - 0.5, goal.y, (goal.minZ + goal.maxZ) / 2 - 0.5, limit,
                 least >= ProofMap.NEVER ? "over" : least, table, known.map.useful().length, known.map.size(), (System.nanoTime() - begin) / 1e9));
     }
 }

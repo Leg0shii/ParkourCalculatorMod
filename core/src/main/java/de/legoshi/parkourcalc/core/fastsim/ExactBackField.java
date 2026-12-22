@@ -58,6 +58,7 @@ final class ExactBackField implements ExactLookAhead {
     final ProofMap.Pad[] pads;
     private final int[] spots;
     private final int[][] soaks;
+    private final boolean[] easy;
     final int horizon;
     final double seconds;
     long options;
@@ -170,6 +171,7 @@ final class ExactBackField implements ExactLookAhead {
         failures = memories(pads.length, horizon + 1);
         arrivals = memories(pads.length, horizon + 1);
         floors = new double[pads.length][];
+        easy = new boolean[pads.length];
         ends = new double[pads.length][SIDES];
         soils = new int[pads.length];
         grips = new double[pads.length][][];
@@ -449,10 +451,19 @@ final class ExactBackField implements ExactLookAhead {
                 continue;
             }
             needs[i][k] = needs[i][k - 1];
+            if (easy(i, k)) continue;
             for (int w : soaks[i]) if (needs[w][k] != null) join(i, k, needs[w][k]);
             taken += take(i, k, made, null);
         }
         return taken;
+    }
+
+    private boolean easy(int i, int k) {
+        if (easy[i]) return true;
+        double[] need = needs[i][k];
+        if (need == null || pads[i].pool || pads[i].web) return false;
+        for (int r = 0; r < need.length; r++) if (need[r] > floors[i][r / COUNT]) return false;
+        return easy[i] = true;
     }
 
     private long take(int i, int k, double[] made, Set<Long> good) {
