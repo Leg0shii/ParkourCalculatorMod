@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -103,7 +104,7 @@ final class RouteChainMap {
     private static final double POOL_BELOW = 24.0;
     private static final int SWIM_GAIN = 12;
     private static final long HIGHEST = 1_000_000L;
-    private static final int KICK_STEP = 3;
+    private static final int KICK_STEP = 10;
     private static final double KICKED = 0.25;
     private static final double SAME_KICK = 0.2;
     private static final int LATER_KICK = 8;
@@ -118,7 +119,7 @@ final class RouteChainMap {
     private final Map<Long, Node> grips = new HashMap<Long, Node>();
     private final AABB goal;
     private AABB aimed;
-    private List<Node> aims;
+    List<Node> aims;
     private long work;
     private int parts;
     private PlanMap wet;
@@ -156,14 +157,15 @@ final class RouteChainMap {
     }
 
     private boolean bathes(Node node) {
-        if (wet == null || !node.stands()) {
+        boolean flies = node == start && map.start < 0;
+        if (wet == null || !node.stands() && !flies) {
             return false;
         }
         for (PlanPool pool : wet.pools) {
             if (node.height > pool.low - POOL_ABOVE && node.height < pool.high + POOL_BELOW && pool.walls.length > 0) {
                 double x = Math.max(pool.west, Math.min(pool.east + 1.0, node.x));
                 double z = Math.max(pool.north, Math.min(pool.south + 1.0, node.z));
-                double[] at = map.nearest(node.cells, null, x, z);
+                double[] at = flies ? new double[]{node.x, node.z} : map.nearest(node.cells, null, x, z);
                 if (Math.hypot(at[0] - Math.max(pool.west, Math.min(pool.east + 1.0, at[0])), at[1] - Math.max(pool.north, Math.min(pool.south + 1.0, at[1]))) < POOL_NEAR) {
                     return true;
                 }
@@ -468,7 +470,11 @@ final class RouteChainMap {
     private void swim(Node node, Seen seen) {
         Swum first = new Swum(true);
         PlanReach reach = new PlanReach(wet, first, false);
-        reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
+        if (node.stands()) {
+            reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
+        } else {
+            reach.start(LONGEST);
+        }
         first.work = reach.work();
         seen.work += first.work;
         Map<Long, Integer> least = new HashMap<Long, Integer>();
@@ -743,15 +749,14 @@ final class RouteChainMap {
                 }
             }
         }
-        Map<Integer, Hop> swims = new HashMap<Integer, Hop>();
-        for (Hop hop : from.hops.values()) {
-            if (hop.swims && hop.to.stands() && hop.to.left < Double.POSITIVE_INFINITY && !known.contains(hop.to)) {
-                swims.merge(hop.to.surface, hop, (a, b) -> a.ticks + a.to.left <= b.ticks + b.to.left ? a : b);
+        Map<Integer, Reached> swims = new HashMap<Integer, Reached>();
+        for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
+            Node to = swim.getKey();
+            if (to.stands() && to.left < Double.POSITIVE_INFINITY && !known.contains(to)) {
+                swims.merge(to.surface, new Reached(to, swim.getValue(), 1.0, true), (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
             }
         }
-        for (Hop hop : swims.values()) {
-            out.add(new Reached(hop.to, hop.ticks, 1.0, true));
-        }
+        out.addAll(swims.values());
         return nearer(from, out);
     }
 
@@ -928,6 +933,26 @@ final class RouteChainMap {
                     out[next.id] = top[0] + hop.ticks;
                     queue.add(new double[]{out[next.id], next.id});
                 }
+            }
+        }
+        return out;
+    }
+
+    Map<Node, Integer> swimsTo(Node from) {
+        Map<Node, Integer> out = new HashMap<Node, Integer>();
+        PriorityQueue<Map.Entry<Node, Integer>> open = new PriorityQueue<Map.Entry<Node, Integer>>((a, b) -> Integer.compare(a.getValue(), b.getValue()));
+        for (Hop hop : from.hops.values()) {
+            if (hop.swims) {
+                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, hop.ticks));
+            }
+        }
+        while (!open.isEmpty()) {
+            Map.Entry<Node, Integer> top = open.poll();
+            if (top.getValue() > RouteChainSwim.MOST_TICKS || out.putIfAbsent(top.getKey(), top.getValue()) != null || top.getKey().stands()) {
+                continue;
+            }
+            for (Hop hop : top.getKey().hops.values()) {
+                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, top.getValue() + hop.ticks));
             }
         }
         return out;

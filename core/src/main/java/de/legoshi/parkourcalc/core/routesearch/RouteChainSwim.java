@@ -11,6 +11,8 @@ final class RouteChainSwim {
     static final int MOST_TICKS = 72;
     static final long SLICE = 100_000L;
     static final long JOINS = 100_000L;
+    static final long SHORTENS = 1_500_000L;
+    static final double SECOND = 25.0;
     static final double ELSEWHERE = 150.0;
     static final int RUN_UP = 8;
     static final int ALONE = 2;

@@ -19,6 +19,13 @@ public final class SwimProbe {
         for (RouteChainMap.Hop h : from.hops.values()) {
             hop = h.swims && h.to.stands() && (hop == null || map.cost(h) + h.to.left < map.cost(hop) + hop.to.left) ? h : hop;
         }
+        for (RouteChainMap.Node end : map.aims) {
+            StringBuilder way = new StringBuilder("WAY " + map.name(from));
+            for (RouteChainMap.Hop h : map.between(map.start, end)) {
+                way.append(" > ").append(h.swims ? "swim " : "").append(map.name(h.to)).append(" +").append(h.ticks);
+            }
+            System.out.println(way);
+        }
         if (hop == null) {
             System.out.println("PROBE no swim from " + map.name(from));
             return;
