@@ -505,6 +505,32 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void goesOnAfterAWallItCannotAvoid() {
+        for (int x = -1; x <= 7; x++) {
+            for (int z = -1; z <= 4; z++) {
+                boolean way = x == 0 && z >= 0 && z <= 3 || z == 3 && x >= 0 && x <= 6;
+                world.set(x, 0, z, STONE);
+                world.set(x, 1, z, way ? AIR : STONE);
+                world.set(x, 2, z, way ? AIR : STONE);
+                world.set(x, 3, z, x == 0 && z == 0 ? AIR : STONE);
+            }
+        }
+        new Movement189(world).setPosition(from, 0.40172, 1.96637, 0.66832);
+        from.motionX = 0.0001;
+        from.motionY = -0.2305;
+        from.motionZ = 0.2113;
+        from.onGround = false;
+        from.sprinting = true;
+        from.moveForward = 0.98F;
+        from.jumpMovementFactor = 0.026F;
+        config.cancelled = () -> !lengths.isEmpty();
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(5, 3, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 5, 3, 1.0);
+    }
+
+    @Test
     public void standsOnTheRimOfASlimeBlockLikeOnStone() {
         world.set(0, 0, 0, SLIME);
         world.set(5, 0, 0, STONE);
