@@ -12,6 +12,8 @@ final class ExactHeights {
     private static final double STILL = 0.005D;
     private static final double SOFT = -0.1D;
     private static final double[] NONE = {};
+    private static final double[] ONCE = {0.0};
+    private static final double[] SLICES = slices();
     private static final double[] LIFTS = {0.0D, ExactWater.SWIM};
     private static final double[] GAINS = {0.800000011920929D, 0.5D};
     private static final double RISE = 0.6000000238418579D - 0.02D;
@@ -22,6 +24,7 @@ final class ExactHeights {
     private static final double FAR = 8.0;
     private static final double STRETCH = 100.0;
     private static final int LISTED = 24;
+    private static final double SLICE = 0.02D;
     private static final int CORNERS = Integer.getInteger("pkc.heights.corners", 8);
 
     private final double[] y;
@@ -38,11 +41,25 @@ final class ExactHeights {
         final ExactHeights shape;
         final double y;
         final double v;
+        final boolean soft;
 
         Piece(ExactHeights shape, double y, double v) {
+            this(shape, y, v, false);
+        }
+
+        private Piece(ExactHeights shape, double y, double v, boolean soft) {
             this.shape = shape;
             this.y = y;
             this.v = v;
+            this.soft = soft;
+        }
+
+        double[] turns() {
+            return soft ? new double[] {v - shape.slowest(), v - shape.fastest()} : ONCE;
+        }
+
+        private Piece softened() {
+            return new Piece(shape, y, v, true);
         }
 
         private Piece(ExactHeights shape) {
@@ -50,7 +67,7 @@ final class ExactHeights {
         }
 
         private Piece within(ExactHeights part) {
-            return new Piece(part, middle(part.y) + y - middle(shape.y), middle(part.v) + v - middle(shape.v));
+            return new Piece(part, middle(part.y) + y - middle(shape.y), middle(part.v) + v - middle(shape.v), soft);
         }
 
         private static double middle(double[] a) {
@@ -571,6 +588,12 @@ final class ExactHeights {
         return split(part, 1.0, byV, cuts);
     }
 
+    private static double[] slices() {
+        double[] out = new double[(int) Math.round(-SOFT / SLICE) - 1];
+        for (int i = 0; i < out.length; i++) out[i] = SOFT + (i + 1) * SLICE;
+        return out;
+    }
+
     private List<Piece> bands(ProofHeights heights) {
         double[] bends = heights.bends();
         List<Piece> bands = split(new Piece(this), 0.0, 1.0, bends);
@@ -578,8 +601,12 @@ final class ExactHeights {
         List<Piece> out = new ArrayList<Piece>();
         for (Piece band : bands) {
             double[] all = band.shape.speeds;
-            if (band.v < SOFT || band.v > -heights.still() || all == null || band.shape.width(0.0, 1.0) == 0.0) {
+            if (band.v < SOFT || band.v > -heights.still() || band.shape.width(0.0, 1.0) == 0.0) {
                 out.add(band);
+                continue;
+            }
+            if (all == null || all.length > LISTED) {
+                for (Piece slice : split(band, 0.0, 1.0, SLICES)) out.add(slice.softened());
                 continue;
             }
             for (double speed : all) {
@@ -594,13 +621,13 @@ final class ExactHeights {
         return piece.y != piece.shape.y[0] && piece.shape.width(1.0, 0.0) < SLIVER;
     }
 
-    static ExactHeights after(Piece from, double outY, double outV, boolean level, boolean ground, double byV, double keepV, boolean every) {
+    static ExactHeights after(Piece from, double outY, double outV, boolean level, boolean ground, double byV, double keepV) {
         if (from.shape.exact() && from.y == from.shape.y[0] && from.v == from.shape.v[0]) return point(outY, outV);
         double plus = level ? outY : outY - from.y - byV * from.v;
         double drop = outV - keepV * from.v;
         double[] next = {outV};
         if (keepV != 0.0) {
-            next = nexts(from.shape.speeds, keepV, drop, every);
+            next = nexts(from.shape.speeds, keepV, drop);
         }
         if (from.shape.width(0.0, 1.0) == 0.0 && from.v == from.shape.v[0]) {
             keepV = 0.0;
@@ -612,8 +639,8 @@ final class ExactHeights {
         return own.join(from.shape.step(false, 1.0, byV, outY - from.y - byV * from.v, keepV, drop, next));
     }
 
-    private static double[] nexts(double[] speeds, double keepV, double drop, boolean every) {
-        if (speeds == null || !every && speeds.length > LISTED) return null;
+    private static double[] nexts(double[] speeds, double keepV, double drop) {
+        if (speeds == null || speeds.length > LISTED) return null;
         double[] out = new double[speeds.length];
         for (int i = 0; i < out.length; i++) out[i] = keepV * speeds[i] + drop;
         Arrays.sort(out);
