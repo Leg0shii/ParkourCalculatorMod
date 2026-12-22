@@ -33,7 +33,7 @@ public final class ExactCheckTest {
         n.ground = p.onGround;
         n.gait = (p.collidedHorizontally ? 1 : 0) + (p.jumpMovementFactor == 0.02F ? 2 : 0);
         n.tile = new double[] {-1.0e9, 1.0e9, -1.0e9, 1.0e9};
-        n.rows = ExactCheckWrite.rows(ProofSet.point(p.posX, p.posZ, p.motionX, p.motionZ));
+        n.rows = ExactCheckWrite.rows(ProofSet.point(p.posX, p.posZ, p.motionX, p.motionZ), ExactCheckWrite.SHAPE);
         return n;
     }
 
@@ -49,7 +49,7 @@ public final class ExactCheckTest {
             FastWorld world = w.times[0];
             ExactCheckFile file = new ExactCheckFile();
             file.horizon = 2;
-            file.directions = ExactCheckWrite.directions();
+            file.directions = ExactCheckWrite.directions(ExactCheckWrite.SHAPE);
             ExactCheck check = new ExactCheck(w.times, w.start, new double[] {0, 1, 0, 1}, 0.0, 1.0e-4, file);
             Movement189 model = new Movement189(world);
             for (int walk = 0; walk < 12 && lost < 6; walk++) {
@@ -98,16 +98,20 @@ public final class ExactCheckTest {
             ExactAttackWitness w = maker.next();
             if (w == null || !w.lands()) continue;
             ExactCheckFile file = null;
+            ProofReach other = null;
             int horizon = w.ticks() - 1;
             for (; horizon > 0 && file == null; horizon--) {
                 ExactCheckWrite write = new ExactCheckWrite(w.times.length == 1 ? null : w.times, w.times[0], w.start, w.goal(), horizon);
                 file = write.write(2_000_000_000L, 1);
+                other = write.problem.reach;
             }
             if (file == null || file.nodes() < 3) {
                 count.merge("no certificate", 1, Integer::sum);
                 continue;
             }
             ExactCheck check = new ExactCheck(w.times, w.start, ExactCheck.goal(w.goal()), w.goal().y, w.goal().tolerance, file);
+            final ProofReach same = other;
+            check.hint = (left, low, high, vy, ground) -> java.util.Arrays.toString(same.ways(left, low, high, vy, ground));
             check.check(1, System.nanoTime() + 5_000_000_000L);
             String verdict = check.verdict();
             count.merge(verdict.startsWith("CONFIRMED") ? "CONFIRMED" : "not confirmed", 1, Integer::sum);

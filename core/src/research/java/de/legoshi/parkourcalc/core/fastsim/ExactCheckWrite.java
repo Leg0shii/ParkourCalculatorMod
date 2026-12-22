@@ -10,6 +10,7 @@ import java.util.Map;
 final class ExactCheckWrite {
 
     private static final double ROOM = 1.0e-6;
+    static final ExactSetShape SHAPE = ExactSetShape.of(16, 2, 3);
 
     final ExactCase problem;
     String said = "";
@@ -19,34 +20,36 @@ final class ExactCheckWrite {
         problem = new ExactCase(times, world, start, wide, horizon, false);
     }
 
-    static double[] directions() {
-        double[] out = new double[4 * ProofSet.ANGLES * ProofSet.WIDTH];
+    static double[] directions(ExactSetShape shape) {
+        double[] out = new double[4 * shape.angles * (shape.count + 1)];
         int n = 0;
-        for (int p = 0; p < ProofSet.ANGLES; p++) {
-            for (int k = 0; k < ProofSet.WIDTH; k++) {
-                double place = k == ProofSet.SPEED ? 0.0 : 1.0;
-                double lead = k == ProofSet.SPEED ? 1.0 : ProofSet.LEADS[k];
-                out[n++] = place * ProofSet.PX[p];
-                out[n++] = place * ProofSet.PZ[p];
-                out[n++] = lead * ProofSet.PX[p];
-                out[n++] = lead * ProofSet.PZ[p];
+        for (int p = 0; p < shape.angles; p++) {
+            for (int k = 0; k <= shape.count; k++) {
+                double place = k == shape.count ? 0.0 : 1.0;
+                double lead = k == shape.count ? 1.0 : shape.leads[k];
+                out[n++] = place * shape.px[p];
+                out[n++] = place * shape.pz[p];
+                out[n++] = lead * shape.px[p];
+                out[n++] = lead * shape.pz[p];
             }
         }
         return out;
     }
 
-    static double[] rows(ProofSet set) {
-        double[] out = new double[ProofSet.ANGLES * ProofSet.WIDTH];
+    static double[] rows(ProofSet set, ExactSetShape shape) {
+        double[] out = new double[shape.angles * (shape.count + 1)];
+        boolean box = set instanceof ProofBox;
         int n = 0;
-        for (int p = 0; p < ProofSet.ANGLES; p++) {
-            for (int k = 0; k < ProofSet.WIDTH; k++) {
-                out[n++] = k == ProofSet.SPEED ? set.supportSpeed(ProofSet.PX[p], ProofSet.PZ[p]) : set.support(ProofSet.PX[p], ProofSet.PZ[p], ProofSet.LEADS[k]);
+        for (int p = 0; p < shape.angles; p++) {
+            for (int k = 0; k <= shape.count; k++) {
+                if (box && (p % (shape.angles / 8) != 0 || k < shape.count && shape.leads[k] != 0.0 && shape.leads[k] != 1.0)) out[n++] = ExactCheckRows.NONE;
+                else out[n++] = k == shape.count ? set.supportSpeed(shape.px[p], shape.pz[p]) : set.support(shape.px[p], shape.pz[p], shape.leads[k]);
             }
         }
         return out;
     }
 
-    static ExactCheckFile.Node node(ProofSearch.Entry e, ProofRules rules) {
+    static ExactCheckFile.Node node(ProofSearch.Entry e, ProofRules rules, ExactSetShape shape) {
         ExactCheckFile.Node n = new ExactCheckFile.Node();
         ProofTiles.Tile tile = rules.tile(e.node);
         n.low = e.low;
@@ -57,7 +60,7 @@ final class ExactCheckWrite {
         n.alive = e.alive;
         n.tile = new double[] {tile.x0, tile.x1, tile.z0, tile.z1};
         for (int i = 0; i < 4; i++) n.tile[i] = Math.max(-1.0e9, Math.min(1.0e9, n.tile[i]));
-        n.rows = rows(e.node.set);
+        n.rows = rows(e.node.set, shape);
         return n;
     }
 
@@ -65,7 +68,7 @@ final class ExactCheckWrite {
         long deadline = System.nanoTime() + nanos;
         ExactCheckFile file = new ExactCheckFile();
         file.horizon = problem.horizon;
-        file.directions = directions();
+        file.directions = directions(SHAPE);
         ProofRules rules = problem.rules();
         List<ExactRun.Pass> plan = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : ExactRun.passes()) if (!pass.paired) plan.add(pass);
@@ -84,7 +87,7 @@ final class ExactCheckWrite {
             search.tiles = pass.tile == ProofTiles.LIMIT ? rules.tiles : new ProofTiles(rules.tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = true;
-            ProofSearch.Result r = search.run(problem.first(rules, pass.box, false));
+            ProofSearch.Result r = search.run(problem.first(rules, pass.box, false, SHAPE));
             text.append(String.format(Locale.ROOT, " %s%d:%d nodes%s", pass.box ? "b" : "", pass.sets, r.nodes, r.goal == null ? "" : " open"));
             said = text.toString();
             if (r.stopped || search.unsupported || search.leftRegion) {
@@ -96,7 +99,7 @@ final class ExactCheckWrite {
             List<List<ExactCheckFile.Node>> out = new ArrayList<List<ExactCheckFile.Node>>();
             for (List<ProofSearch.Entry> layer : layers) {
                 List<ExactCheckFile.Node> nodes = new ArrayList<ExactCheckFile.Node>();
-                for (ProofSearch.Entry e : layer) nodes.add(node(e, rules));
+                for (ProofSearch.Entry e : layer) nodes.add(node(e, rules, SHAPE));
                 out.add(nodes);
             }
             file.passes.add(out);

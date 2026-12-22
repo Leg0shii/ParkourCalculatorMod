@@ -12,7 +12,7 @@ final class ExactCheckReach {
     static final double WIDE = (0.2 - 0.08) * 0.9800000190734863;
     private static final double STEP = WIDE / 4.0;
     private static final double TINY = 1.0e-7;
-    private static final double FAST = 3.0;
+    private static final double FAST = 12.0;
     private static final double[] NONE = new double[0];
 
     private static final class State {
@@ -192,7 +192,7 @@ final class ExactCheckReach {
             if (!keep.isEmpty() && keep.get(keep.size() - 1)[0] == line[0]) continue;
             while (!keep.isEmpty()) {
                 double[] last = keep.get(keep.size() - 1);
-                double begin = keep.size() == 1 ? 0.0 : meet(keep.get(keep.size() - 2), last);
+                double begin = keep.size() == 1 ? -FAST : meet(keep.get(keep.size() - 2), last);
                 if (meet(last, line) <= begin) keep.remove(keep.size() - 1);
                 else break;
             }

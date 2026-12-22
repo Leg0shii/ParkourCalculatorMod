@@ -164,7 +164,7 @@ public final class ExactAttack {
             public void layer(int tick, Collection<ProofSearch.Entry> entries) {
                 if (tick == 0) pass[0]++;
                 if (lost[0] >= 0 || tick > last) return;
-                String found = missing(path.get(tick), entries);
+                String found = missing(rules, path.get(tick), entries);
                 if (found == null) return;
                 lost[0] = tick;
                 lost[1] = pass[0];
@@ -195,9 +195,9 @@ public final class ExactAttack {
         search.wide = ProofReach.WIDEST * pass.coarse;
         search.tiles = pass.tile == ProofTiles.LIMIT ? rules.tiles : new ProofTiles(rules.tiles, pass.tile);
         search.through = true;
-        ProofSearch.Result r = search.run(c.first(rules, false, pass.paired));
+        ProofSearch.Result r = search.run(c.first(rules, false, pass.paired, pass.shape));
         if (r.stopped) return null;
-        for (int t = 0; t < r.layers.size(); t++) if (missing(path.get(t), r.layers.get(t)) != null) return "PATH LOST BEFORE THE PULL: tick " + t;
+        for (int t = 0; t < r.layers.size(); t++) if (missing(c.rules(), path.get(t), r.layers.get(t)) != null) return "PATH LOST BEFORE THE PULL: tick " + t;
         java.lang.reflect.Constructor<?> made = Class.forName("de.legoshi.parkourcalc.core.fastsim." + back).getDeclaredConstructor(ProofRules.class, ProofSearch.Goal.class);
         made.setAccessible(true);
         Object puller = made.newInstance(c.rules(), c.goal);
@@ -207,7 +207,7 @@ public final class ExactAttack {
         for (int t = r.layers.size() - 1; t >= 0; t--) {
             List<ProofSearch.Entry> alive = new ArrayList<ProofSearch.Entry>();
             for (ProofSearch.Entry e : r.layers.get(t)) if (e.alive) alive.add(e);
-            String found = missing(path.get(t), alive);
+            String found = missing(c.rules(), path.get(t), alive);
             if (found != null) return "PULLED AWAY" + found + ": " + (path.size() - 1 - t) + " ticks left, paired " + pass.paired + " sets " + pass.sets + (search.unsupported ? " unsupported" : "");
         }
         count("pulled back");
@@ -226,7 +226,7 @@ public final class ExactAttack {
         return out;
     }
 
-    private static String missing(FastPlayer q, Collection<ProofSearch.Entry> entries) {
+    private static String missing(ProofRules rules, FastPlayer q, Collection<ProofSearch.Entry> entries) {
         boolean height = false;
         boolean speed = false;
         boolean gait = false;
@@ -235,7 +235,7 @@ public final class ExactAttack {
             height = true;
             if (e.node.vy != q.motionY) continue;
             speed = true;
-            if (!e.node.carries(q)) continue;
+            if (!ExactGaitMatch.matches(rules, e.node.gait, q)) continue;
             gait = true;
             if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, TOLERANCE)) return null;
         }

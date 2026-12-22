@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class ExactCheck {
 
     static final double SINE = 1.00006;
+    private static final double AIR = (double) (float) ((double) 0.02F + (double) 0.02F * 0.3D);
     private static final double LADDER = (double) 0.15F;
     private static final double SNEAK = 0.3 * 0.98 * Math.sqrt(2.0);
     private static final double SAME = 1.0e-9;
@@ -22,7 +23,7 @@ final class ExactCheck {
     static double pace(double keep, boolean sprint) {
         double speed = 0.10000000149011612;
         if (sprint) speed *= 1.30000001192092896;
-        return speed * 0.16277136 / (keep * keep * keep) * (1.0 + 1.0e-7);
+        return speed * 0.16277136 / (keep * keep * keep);
     }
 
     static double leap(double run) {
@@ -38,6 +39,11 @@ final class ExactCheck {
     private final ExactCheckReach reach;
     private final Map<String, Integer> faults = new TreeMap<String, Integer>();
     private final List<String> shown = new ArrayList<String>();
+    interface Hint {
+        String of(int left, double low, double high, double vy, boolean ground);
+    }
+
+    Hint hint;
     FastPlayer probe;
     boolean probed;
     boolean loud;
@@ -179,31 +185,40 @@ final class ExactCheck {
         double most(double l0, double l1, double b0, double b1, double enough) {
             double[] l = {l0, l1};
             double[] b = {b0, b1};
+            if (!partial) return most(l, b, new double[] {1.0, 1.0}, null, enough);
+            double least = Double.POSITIVE_INFINITY;
+            for (int pull = 3; pull >= 0 && least > enough; pull--) {
+                double[] mu = {(pull & 1) != 0 ? l0 : 0.0, (pull & 2) != 0 ? l1 : 0.0};
+                if ((l0 == 0.0 || !Double.isNaN(stop[0])) && (pull & 1) != 0 || (l1 == 0.0 || !Double.isNaN(stop[1])) && (pull & 2) != 0) continue;
+                double worst = ExactCheckRows.NOTHING;
+                for (int way = 0; way < 4 && worst < least; way++) worst = Math.max(worst, most(l, b, new double[] {way & 1, way >> 1}, mu, enough));
+                least = Math.min(least, worst);
+            }
+            return least;
+        }
+
+        private double most(double[] l, double[] b, double[] share, double[] mu, double enough) {
             double best = ExactCheckRows.NOTHING;
-            int ways = partial ? 4 : 1;
-            for (int way = 0; way < ways; way++) {
-                double[] share = {partial ? way & 1 : 1.0, partial ? way >> 1 : 1.0};
-                double fixed = 0.0;
-                double[] onPlace = new double[2];
-                double[] onMove = new double[2];
-                for (int i = 0; i < 2; i++) {
-                    if (!Double.isNaN(stop[i])) {
-                        fixed += l[i] * stop[i];
-                        continue;
-                    }
-                    onPlace[i] = l[i];
-                    onMove[i] = (still ? 0.0 : share[i] * l[i]) + keep * b[i];
+            double fixed = 0.0;
+            double[] onPlace = new double[2];
+            double[] onMove = new double[2];
+            for (int i = 0; i < 2; i++) {
+                if (!Double.isNaN(stop[i])) {
+                    fixed += l[i] * stop[i];
+                    continue;
                 }
-                for (int mode = 0; mode < 36; mode++) {
-                    int zero = mode % 4;
-                    int cx = mode / 4 % 3;
-                    int cz = mode / 12;
-                    if (!ladder && cx + cz > 0) break;
-                    if (!possible(0, (zero & 1) != 0, cx) || !possible(1, (zero & 2) != 0, cz)) continue;
-                    if ((zero & 1) != 0 && onMove[0] == 0.0 && cx == 0 && Double.isNaN(stop[0]) || (zero & 2) != 0 && onMove[1] == 0.0 && cz == 0 && Double.isNaN(stop[1])) continue;
-                    best = Math.max(best, tightest(fixed, onPlace, onMove, share, zero, cx, cz, enough));
-                    if (enough > -FAR && best > enough) return best;
-                }
+                onPlace[i] = l[i];
+                onMove[i] = (still ? 0.0 : share[i] * l[i]) + keep * b[i];
+            }
+            for (int mode = 0; mode < 36; mode++) {
+                int zero = mode % 4;
+                int cx = mode / 4 % 3;
+                int cz = mode / 12;
+                if (!ladder && cx + cz > 0) break;
+                if (!possible(0, (zero & 1) != 0, cx) || !possible(1, (zero & 2) != 0, cz)) continue;
+                if (mu == null && ((zero & 1) != 0 && onMove[0] == 0.0 && cx == 0 && Double.isNaN(stop[0]) || (zero & 2) != 0 && onMove[1] == 0.0 && cz == 0 && Double.isNaN(stop[1]))) continue;
+                best = Math.max(best, mu != null ? value(fixed, onPlace, onMove, share, zero, cx, cz, mu, enough) : tightest(fixed, onPlace, onMove, share, zero, cx, cz, enough));
+                if (enough > -FAR && best > enough) return best;
             }
             return best;
         }
@@ -502,7 +517,7 @@ final class ExactCheck {
                 boolean jump = (mode & 1) != 0;
                 boolean sneak = (mode & 2) != 0;
                 if (jump && !node.ground) continue;
-                double stroll = node.ground ? pace(keep, false) : slow ? (double) 0.02F : 0.026;
+                double stroll = node.ground ? pace(keep, false) : slow ? (double) 0.02F : AIR;
                 double sprint = node.ground && !contact ? pace(keep, true) : stroll;
                 double push = sneak ? stroll * SNEAK : jump && !contact ? Math.max(sprint, leap(sprint)) : sprint;
                 push = push * SINE + SAME;
@@ -709,7 +724,42 @@ final class ExactCheck {
             return true;
         }
 
+        private boolean narrowed(Outcome o) {
+            double[] lines = reach.lines(left, o.low, o.high, o.vy, o.ground);
+            if (lines.length == 0) return false;
+            for (int round = 0; round < 4; round++) {
+                int i = round % 2;
+                for (int side = -1; side <= 1; side += 2) {
+                    double need = side > 0 ? goal[2 * i] : -goal[2 * i + 1];
+                    double fast = o.most(0.0, 0.0, i == 0 ? side : 0.0, i == 0 ? 0.0 : side, -FAR);
+                    if (fast == ExactCheckRows.NOTHING) return false;
+                    double far = 0.0;
+                    for (int k = 0; k < lines.length; k += 2) far = Math.max(far, Math.max(0.0, lines[k] * fast) + lines[k + 1]);
+                    double least = need - far - SAME;
+                    if (!Double.isNaN(o.stop[i])) {
+                        if (side * o.stop[i] < least) return false;
+                        continue;
+                    }
+                    if (side > 0 ? o.next[2 * i] >= least : -o.next[2 * i + 1] >= least) continue;
+                    if (side > 0) o.next[2 * i] = least;
+                    else o.next[2 * i + 1] = -least;
+                    if (o.next[2 * i] > o.next[2 * i + 1]) return false;
+                    double low = -o.most(i == 0 ? -1.0 : 0.0, i == 0 ? 0.0 : -1.0, 0.0, 0.0, -FAR);
+                    double high = o.most(i == 0 ? 1.0 : 0.0, i == 0 ? 0.0 : 1.0, 0.0, 0.0, -FAR);
+                    if (low > high + SAME) return false;
+                    o.place[2 * i] = Math.max(o.place[2 * i], Math.max(low, o.next[2 * i]));
+                    o.place[2 * i + 1] = Math.min(o.place[2 * i + 1], Math.min(high, o.next[2 * i + 1]));
+                    if (o.place[2 * i] > o.place[2 * i + 1] + SAME) return false;
+                }
+            }
+            return true;
+        }
+
         private void settle(Outcome o, List<ExactCheckFile.Node> near) {
+            if (!narrowed(o)) {
+                gone++;
+                return;
+            }
             boolean kept = false;
             String close = "";
             double least = Double.POSITIVE_INFINITY;
@@ -742,13 +792,30 @@ final class ExactCheck {
                 fault("ALIVE", "a kept node follows, " + describe(o));
                 return;
             }
-            fault("NOT COVERED" + (near.isEmpty() ? " no set there" : ""), describe(o) + close);
+            fault("NOT COVERED" + (near.isEmpty() ? " no set there" : least < 1.0 ? " 1e" + (int) Math.floor(Math.log10(least)) : " no tile"), describe(o) + close + (hint == null || shown.size() > 6 ? "" : why(o, near)));
+        }
+
+        private String why(Outcome o, List<ExactCheckFile.Node> near) {
+            StringBuilder text = new StringBuilder();
+            text.append("\n      own lines ").append(Arrays.toString(reach.lines(left, o.low, o.high, o.vy, o.ground))).append("\n      search    ").append(hint.of(left, o.low, o.high, o.vy, o.ground));
+            for (ExactCheckFile.Node n : near) {
+                text.append("\n      node gait ").append(n.gait).append(" y ").append(n.low).append("..").append(n.high).append(" tile ").append(Arrays.toString(n.tile)).append(" alive ").append(n.alive);
+                if (n.tile[0] > o.place[0] + THIN || n.tile[1] < o.place[1] - THIN || n.tile[2] > o.place[2] + THIN || n.tile[3] < o.place[3] - THIN) continue;
+                double[] d = file.directions;
+                for (int j = 0; j < n.rows.length; j++) {
+                    if (n.rows[j] >= ExactCheckRows.NONE) continue;
+                    double most = o.most(d[4 * j], d[4 * j + 1], d[4 * j + 2], d[4 * j + 3], -FAR);
+                    if (most > n.rows[j] + LOOSE) text.append(String.format(java.util.Locale.ROOT, "\n        row %.4f %.4f %.4f %.4f is %.9f here %.9f", d[4 * j], d[4 * j + 1], d[4 * j + 2], d[4 * j + 3], n.rows[j], most));
+                }
+            }
+            return text.toString();
         }
 
         private double over(Outcome o, ExactCheckFile.Node n, double least) {
             double worst = 0.0;
             double[] d = file.directions;
             for (int j = 0; j < n.rows.length; j++) {
+                if (n.rows[j] >= ExactCheckRows.NONE) continue;
                 double most = o.most(d[4 * j], d[4 * j + 1], d[4 * j + 2], d[4 * j + 3], n.rows[j] + LOOSE);
                 if (most == ExactCheckRows.NOTHING) return 0.0;
                 worst = Math.max(worst, most - n.rows[j]);

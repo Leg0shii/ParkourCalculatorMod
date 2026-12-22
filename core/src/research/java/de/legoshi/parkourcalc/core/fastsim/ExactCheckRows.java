@@ -5,6 +5,7 @@ import java.util.Arrays;
 final class ExactCheckRows {
 
     static final double NOTHING = Double.NEGATIVE_INFINITY;
+    static final double NONE = 1.0e8;
     private static final double EPS = 1.0e-11;
 
     final double[] n;
@@ -16,10 +17,16 @@ final class ExactCheckRows {
     private final double[] weight = new double[4];
 
     ExactCheckRows(double[] directions, double[] values, double[]... boxes) {
-        int own = values.length;
-        n = Arrays.copyOf(directions, 4 * (own + 8 * boxes.length));
-        h = Arrays.copyOf(values, own + 8 * boxes.length);
-        int m = own;
+        int own = 0;
+        for (double v : values) if (v < NONE) own++;
+        n = new double[4 * (own + 8 * boxes.length)];
+        h = new double[own + 8 * boxes.length];
+        int m = 0;
+        for (int j = 0; j < values.length; j++) {
+            if (values[j] >= NONE) continue;
+            System.arraycopy(directions, 4 * j, n, 4 * m, 4);
+            h[m++] = values[j];
+        }
         for (double[] box : boxes) {
             for (int i = 0; i < 8; i++, m++) {
                 n[4 * m + i / 2] = i % 2 == 0 ? -1.0 : 1.0;

@@ -244,7 +244,7 @@ public final class ProofContainment {
     }
 
     private static boolean cell(ProofRules rules, ProofNode n, FastPlayer p) {
-        return rules.inTile(n, p) && n.carries(p);
+        return rules.inTile(n, p) && ExactGaitMatch.matches(rules, n.gait, p);
     }
 
     private static boolean holds(ProofRules rules, ProofNode n, FastPlayer p) {
