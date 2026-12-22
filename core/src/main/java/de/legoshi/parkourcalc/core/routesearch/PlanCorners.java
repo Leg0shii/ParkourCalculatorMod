@@ -207,7 +207,8 @@ final class PlanCorners {
             answers.put(path, new Answer(plan.ticks, !open && (!begun || solver.proven)));
             double[] headings = open ? solver.all() : null;
             byte[] eased = open ? solver.eased() : null;
-            boolean landed = open && (solver.land(LANDINGS) || ground.land(plan, headings, eased));
+            boolean walked = open && (solver.landAtOnce(LANDINGS) || ground.walk(plan, headings, solver.pathX, solver.pathZ));
+            boolean landed = walked || open && !plan.closed && (solver.land(LANDINGS) || ground.land(plan, headings, eased));
             nanos.addAndGet(System.nanoTime() - began);
             works.addAndGet(work() - workBefore);
             tell(open, landed);
@@ -325,7 +326,7 @@ final class PlanCorners {
         while (!standing.isEmpty() && standing.peek().target >= limit) {
             standing.poll();
         }
-        double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        double share = (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         boolean none = asks.isEmpty() && later.isEmpty();
         boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
         if (none && !slow || !idle && (others < FROM || spent * share >= others)) {
