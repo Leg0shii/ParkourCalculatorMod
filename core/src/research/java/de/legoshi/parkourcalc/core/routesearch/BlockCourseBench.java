@@ -19,6 +19,7 @@ public final class BlockCourseBench {
 
     private static final int WIDTH = Integer.getInteger("pkc.blocks.width", 12000);
     private static final int MOST_TICKS = 70;
+    private static final boolean TRACE = Boolean.getBoolean("pkc.blocks.trace");
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.blocks.seconds", "8"));
     private static final int[] AIR_KEYS = {FastMovement.W | FastMovement.SPRINT, 0, FastMovement.W | FastMovement.SNEAK};
 
@@ -65,6 +66,10 @@ public final class BlockCourseBench {
         try {
             PlanSearch.Result r = new PlanSearch(c.world, c.timeline, c.start.copy(), c.goal, config).run();
             ticks = r.found ? r.ticks : 0;
+            if (TRACE) {
+                System.out.println(c.name + " " + r.note);
+                trace(c, r.found ? r.keys : new int[0], r.yaws);
+            }
             String broken = r.found && !lands(c, r.keys, r.yaws) ? " DOES NOT REPLAY" : "";
             plan = r.found ? String.format(Locale.ROOT, "%d at %.2f s%s", r.ticks, at[1], broken) : r.covered ? "nothing" : r.note;
         } catch (RuntimeException e) {
@@ -73,6 +78,28 @@ public final class BlockCourseBench {
         int wide = Boolean.getBoolean("pkc.blocks.planOnly") ? -1 : beam(c);
         String verdict = wide < 0 ? "" : wide == 0 ? ticks == 0 ? "both nothing" : "ok, beam nothing" : ticks == 0 ? "MISSING" : ticks > wide ? "LONGER" : ticks < wide ? "ok, shorter" : "ok";
         return String.format(Locale.ROOT, "%-15s beam %3d plan %-34s %s", c.name, wide, plan, verdict);
+    }
+
+    private static void trace(BlockCourses.Course c, int[] keys, float[] yaws) {
+        State at = new State(c.start.copy(), null, 0);
+        Movement189 movement = new Movement189(c.world);
+        for (int i = 0; i < keys.length; i++) {
+            FastPlayer p = at.player.copy();
+            p.yaw = yaws[i];
+            movement.world(c.at(i));
+            movement.tick(p, keys[i]);
+            at = new State(p, at, keys[i]);
+        }
+        told(c, at);
+    }
+
+    private static void told(BlockCourses.Course c, State last) {
+        StringBuilder out = new StringBuilder(c.name);
+        for (State s = last; s.before != null; s = s.before) {
+            out.insert(c.name.length(), String.format(Locale.ROOT, "%n  x %.3f y %.3f z %.3f vx %.4f %s%s", s.player.posX, s.player.posY, s.player.posZ, s.player.motionX,
+                    s.player.onGround ? "ground" : "air", (s.keys & FastMovement.JUMP) != 0 ? " jump" : ""));
+        }
+        System.out.println(out);
     }
 
     static boolean lands(BlockCourses.Course c, int[] keys, float[] yaws) {
@@ -109,6 +136,9 @@ public final class BlockCourseBench {
                         p.yaw = -90.0F + turn * 7.5F;
                         movement.tick(p, keys);
                         if (reached(c, p)) {
+                            if (TRACE) {
+                                told(c, new State(p, s, keys));
+                            }
                             return t + 1;
                         }
                         if (p.posY < Math.min(c.target[1], 0.0) - 2.0) {

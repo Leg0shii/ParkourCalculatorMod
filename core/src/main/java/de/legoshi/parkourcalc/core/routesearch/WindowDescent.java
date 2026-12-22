@@ -42,6 +42,9 @@ final class WindowDescent {
     private static final int LEAN_OUTER = 2;
     private static final double RELAX_AGAIN = 0.01;
     private static final double RELAX_LOST = 0.2;
+    private static final double RELAX_MISSED = 0.17;
+    private static final double RELAX_ASKED = 0.25;
+    private static final double RELAX_HOPELESS = 0.4;
     private static final int MORE = 3;
     private static final double RELAX_NEAR = 1.0e-3;
     private static final double RELAX_CLOSE = 0.1;
@@ -626,7 +629,7 @@ final class WindowDescent {
     private double[] relaxTwice(WindowPlan plan, double[] headings, double[][] trail) {
         double[] first = relaxOnce(plan, headings, trail);
         double miss = relaxedMiss;
-        if (first == null || miss <= RELAX_AGAIN || trail == null && miss > RELAX_LOST) {
+        if (first == null || miss <= RELAX_AGAIN || (trail == null ? miss > RELAX_LOST : missesForSure(miss))) {
             return first;
         }
         quick.hurry(true);
@@ -639,9 +642,16 @@ final class WindowDescent {
         return first;
     }
 
+    private boolean slipped;
+
+    private boolean missesForSure(double miss) {
+        return !slipped && (miss > RELAX_MISSED && miss < RELAX_ASKED || miss > RELAX_HOPELESS);
+    }
+
     private double[] relaxOnce(WindowPlan plan, double[] headings, double[][] trail) {
         double[] kept = null;
         double[] now = headings;
+        slipped = false;
         for (int outer = 0; outer < RELAX_OUTER; outer++) {
             if (!play(plan, now)) {
                 return kept;
@@ -657,6 +667,7 @@ final class WindowDescent {
                 break;
             }
             quick.afresh();
+            quick.mayGiveUp(outer == 0, trail != null);
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
             rows.until = Integer.MAX_VALUE;
             relaxedMiss = Math.sqrt(cost);
@@ -666,6 +677,7 @@ final class WindowDescent {
                 shares[j] = Math.min(1.0, Math.hypot(quick.thrustX[j], quick.thrustZ[j]) / Math.max(1.0e-9, quick.radius[j]));
             }
             if (cost > RELAX_FAR) {
+                slipped = outer > 0;
                 break;
             }
         }

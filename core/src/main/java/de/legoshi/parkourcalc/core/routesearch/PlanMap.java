@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,8 @@ final class PlanMap implements Cloneable {
     final PlanEffects effects;
     PlanReach.Climb held;
     private final PlanTimed timed;
+    private final long[][] grips;
+    private final FastWorld ground;
     private final BitSet[] present;
     final PlanSurface[] surfaces;
     final PlanLift[] lifts;
@@ -70,12 +73,13 @@ final class PlanMap implements Cloneable {
     private final Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
 
     PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
-        this(world, null, origin, goal, swims);
+        this(world, null, origin, goal, swims, PlanStop.NEVER);
     }
 
-    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims) {
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, PlanStop stop) {
         this.timed = timed;
         FastWorld world = timed == null ? first : timed.loose;
+        this.ground = world;
         this.origin = origin;
         effects = new PlanEffects(origin);
         double x0 = finite(goal.min.x, origin.posX);
@@ -91,21 +95,22 @@ final class PlanMap implements Cloneable {
         int[] high = {WindowScene.floor(Math.max(x1, origin.posX)) + SIDE, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE};
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
-        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), low, high, times);
+        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), low, high, times, stop);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
         blocks = blocks(world, low, high);
         slows = slows(world, low, high);
+        stop.check();
         stands.addAll(PlanLift.perches(stands, blocks, effects.jump));
-        if (origin.onGround && under(stands, origin) < 0) {
+        if (origin.onGround && under(stands, origin, world) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
             stands.add(PlanSurface.perch(origin.posY, NONE, Collections.singletonList(here)));
         }
         surfaces = stands.toArray(new PlanSurface[0]);
         present = timed == null ? null : present(surfaces, times);
-        lifts = PlanLift.collect(surfaces);
+        lifts = PlanLift.collect(surfaces, stop);
         floors = Arrays.stream(surfaces).mapToDouble(s -> s.height).sorted().toArray();
         bottoms = heights(4);
         tops = heights(5);
@@ -145,6 +150,7 @@ final class PlanMap implements Cloneable {
         fill(goalCells, new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z}, true);
         double deepest = Double.MAX_VALUE;
         for (int i = 0; i < surfaces.length; i++) {
+            stop.check();
             PlanSurface s = surfaces[i];
             deepest = Math.min(deepest, s.height);
             for (double[] rect : s.rects) {
@@ -154,8 +160,9 @@ final class PlanMap implements Cloneable {
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
         }
         lowest = deepest;
-        hops = PlanHop.collect(this);
-        int ground = origin.onGround ? under(stands, origin) : NONE;
+        grips = grips(world, low, high);
+        hops = PlanHop.collect(this, stop);
+        int ground = origin.onGround ? under(stands, origin, world) : NONE;
         start = origin.onGround && ground < 0 ? surfaces.length - 1 : ground;
         int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
         held = ladder < 0 ? null : grip(origin, ladder);
@@ -173,6 +180,33 @@ final class PlanMap implements Cloneable {
             }
         }
         return out;
+    }
+
+    private long[][] grips(FastWorld world, int[] low, int[] high) {
+        long[][] out = new long[surfaces.length][];
+        Map<Integer, Map<Float, long[]>> levels = new HashMap<Integer, Map<Float, long[]>>();
+        for (int s = 0; timed == null && s < surfaces.length; s++) {
+            Map<Float, long[]> level = levels.computeIfAbsent(PlanGrip.cell(surfaces[s].height), cell -> level(world, cell, low, high));
+            out[s] = surfaces[s].perch ? null : level.get(surfaces[s].slipperiness);
+        }
+        return out;
+    }
+
+    private Map<Float, long[]> level(FastWorld world, int cell, int[] low, int[] high) {
+        Map<Float, long[]> out = new HashMap<Float, long[]>();
+        if (!PlanGrip.mixed(world, cell, low, high, BORDER)) {
+            return out;
+        }
+        for (int x = low[0] - BORDER; x <= high[0] + BORDER; x++) {
+            for (int z = low[2] - BORDER; z <= high[2] + BORDER; z++) {
+                fill(out.computeIfAbsent(world.at(x, cell, z).slipperiness, k -> new long[size()]), new double[]{x, x + 1.0, z, z + 1.0}, true);
+            }
+        }
+        return out;
+    }
+
+    long[] grip(int surface) {
+        return grips[surface];
     }
 
     boolean landsAt(int surface, int tick) {
@@ -209,7 +243,7 @@ final class PlanMap implements Cloneable {
     }
 
     int surfaceUnder(FastPlayer player) {
-        int out = under(Arrays.asList(surfaces), player);
+        int out = under(Arrays.asList(surfaces), player, ground);
         for (int i = 0; i < surfaces.length && out < 0; i++) {
             if (surfaces[i].perch && Math.abs(surfaces[i].height - player.posY) < PERCH_REACH) {
                 for (double[] rect : surfaces[i].rects) {
@@ -303,7 +337,8 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
-    private static int under(List<PlanSurface> surfaces, FastPlayer p) {
+    private static int under(List<PlanSurface> surfaces, FastPlayer p, FastWorld world) {
+        float slip = PlanGrip.under(world, WindowScene.floor(p.posX), p.posY, WindowScene.floor(p.posZ));
         int found = NONE;
         double best = START_REACH;
         for (int i = 0; i < surfaces.size(); i++) {
@@ -311,7 +346,7 @@ final class PlanMap implements Cloneable {
                 continue;
             }
             for (double[] rect : surfaces.get(i).rects) {
-                double d = WindowScene.distance(rect, p.posX, p.posZ);
+                double d = WindowScene.distance(rect, p.posX, p.posZ) + (surfaces.get(i).slipperiness == slip ? 0.0 : SAME);
                 if (d < best) {
                     best = d;
                     found = i;
