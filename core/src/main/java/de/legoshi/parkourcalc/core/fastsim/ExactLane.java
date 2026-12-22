@@ -41,6 +41,7 @@ public final class ExactLane implements Runnable {
     private static final double PATIENCE = 10.0;
     private static final long BOX_BYTES = 400L;
     private static final long SET_BYTES = 8L * ProofSet.ANGLES * ProofSet.WIDTH + BOX_BYTES;
+    private static final long PAIR_BYTES = SET_BYTES + 8L * ProofPair.product(new double[ProofSet.ANGLES * ProofSet.WIDTH]).length;
     private static final double BESIDE = 0.3 + 1.0e-6;
     private static final double SAME_HEIGHT = ExactCase.GOAL_TOLERANCE;
     private static final int NONE = Integer.MAX_VALUE;
@@ -153,23 +154,32 @@ public final class ExactLane implements Runnable {
         if (top <= refused) return 0;
         if (top == best - 1 && best <= GLANCE_MOST && glanced > top) return top;
         int limit = Math.min(top, cut - 1);
-        if (limit <= refused) return refused + 1;
+        if (limit <= refused) return top - refused <= STEP ? top : refused + 1;
         return Math.min(limit, Math.max(refused, hopeless) + step);
     }
 
     private void put(int horizon, long nanos, boolean glance) throws Exception {
         long since = System.nanoTime();
-        ExactCase problem = new ExactCase(timeline, world, start, new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE), horizon, true);
-        if (!covers(problem.region)) {
-            ceiling = horizon;
-            note("%d: leaves the known blocks", horizon);
+        full = false;
+        BooleanSupplier stop = new Halt(() -> over() || full || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
+        ExactCase problem;
+        try {
+            problem = new ExactCase(timeline, world, start, new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE), horizon, true, stop);
+        } catch (CancellationException e) {
+            note("%d cut in the setup %.2fs", horizon, (System.nanoTime() - since) / 1.0e9);
+            if (!glance) unfinished(horizon);
+            return;
+        }
+        if (problem.leavesWorld || !covers(problem.region)) {
+            ceiling = Math.min(ceiling, horizon);
+            step = Math.max(1, step / 2);
+            note("%d leaves the known blocks", horizon);
             return;
         }
         hopeless = Math.max(hopeless, Math.min(horizon, problem.least()) - 1);
-        full = false;
         ExactRun run = new ExactRun(problem);
         run.threads = config.threads;
-        run.stopped = new Halt(() -> over() || full || late() || overtaken(horizon));
+        run.stopped = stop;
         run.watch = new Load();
         long left = nanos - (System.nanoTime() - since);
         ExactReport report = run.run(Math.max(1L, left));
@@ -187,8 +197,14 @@ public final class ExactLane implements Runnable {
         String state = full ? "too big" : report.stopped ? "cut" : report.open == null ? "not covered" : "open";
         note("%d %s%s %.2fs %d", horizon, state, report.open == null ? "" : " at " + report.open.ticks(), seconds, report.nodes);
         say(ExactVerdict.State.ASKING, "");
-        if (glance && report.stopped || overtaken(horizon)) return;
-        if (full || !report.stopped || horizon >= cut) {
+        if (glance && report.stopped) return;
+        if (!report.stopped) ceiling = Math.min(ceiling, horizon);
+        else unfinished(horizon);
+    }
+
+    private void unfinished(int horizon) {
+        if (overtaken(horizon)) return;
+        if (full || horizon >= cut) {
             ceiling = Math.min(ceiling, horizon);
         } else {
             cut = horizon;
@@ -255,7 +271,7 @@ public final class ExactLane implements Runnable {
         @Override
         public void layer(int tick, Collection<ProofSearch.Entry> entries) {
             if (tick == 0) bytes = 0L;
-            for (ProofSearch.Entry e : entries) bytes += e.node.set instanceof ProofBox ? BOX_BYTES : SET_BYTES;
+            for (ProofSearch.Entry e : entries) bytes += e.node.set instanceof ProofBox ? BOX_BYTES : e.node.set.isPaired() ? PAIR_BYTES : SET_BYTES;
             if (bytes > config.bytes || config.memoryFull.getAsBoolean()) full = true;
         }
     }
