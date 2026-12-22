@@ -55,6 +55,7 @@ public final class RouteSearchController {
     private static final int WAVE_LANE_THREADS = 16;
     private static final int NARROW_BEAM = 1000;
     private static final int STAGED_LANDERS = 2;
+    private static final int STAGED_SHARE = Math.max(1, Integer.getInteger("pkc.route.stagedShare", 2));
     private static final long PROBE_MAX_ROW_NANOS = 64_000_000_000L;
     private static final long PROBE_FIRST_PASS_NANOS = 2_000_000_000L;
     private static final int MEMBER_LANE_THREADS = 10;
@@ -1594,7 +1595,7 @@ public final class RouteSearchController {
         final FastRoute f = fast;
         final DistanceField base = field;
         if (f == null || base == null || !stagedEnabled) return;
-        final int share = Math.max(1, workerCount() / 3);
+        final int[] lane = {Math.max(1, workerCount() / 3)};
         StagedRoute.Setup setup = new StagedRoute.Setup() {
             @Override
             public RouteSearchConfig config(DistanceField stageField) {
@@ -1605,7 +1606,7 @@ public final class RouteSearchController {
 
             @Override
             public List<Simulator> workers() {
-                return f.workers(share);
+                return f.workers(lane[0]);
             }
 
             @Override
@@ -1622,6 +1623,8 @@ public final class RouteSearchController {
             stagedNote = "no ladder or floating water on the way";
             return;
         }
+        if (st.onPath()) lane[0] = Math.max(1, workerCount() / STAGED_SHARE);
+        final int share = lane[0];
         staged = st;
         stagedShare = share;
         final int count = st.stages();

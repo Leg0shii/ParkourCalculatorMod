@@ -421,6 +421,45 @@ public final class DistanceField {
         return out;
     }
 
+    public List<int[]> anchorsBeside(RouteProbe p) {
+        List<int[]> out = new ArrayList<int[]>();
+        int s = bestState(p);
+        if (s < 0) return out;
+        int layer = sx * sz;
+        java.util.Set<Long> seen = new java.util.HashSet<Long>();
+        int first = s / STATES;
+        for (int[] near : climbsBeside(first % sx, first / layer, (first / sx) % sz)) seen.add(anchorKey(near));
+        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+            int c = s / STATES;
+            if (c == first) continue;
+            for (int[] near : climbsBeside(c % sx, c / layer, (c / sx) % sz)) {
+                if (!seen.add(anchorKey(near))) continue;
+                int x = near[1];
+                int z = near[3];
+                int low = near[2];
+                int high = near[2];
+                while (kindAt(x, low - 1, z) == Kind.CLIMB) low--;
+                while (kindAt(x, high + 1, z) == Kind.CLIMB) high++;
+                out.add(new int[]{ANCHOR_LADDER, x + x0, z + z0, low + y0, high + y0 + 1});
+            }
+        }
+        return out;
+    }
+
+    private List<int[]> climbsBeside(int x, int y, int z) {
+        List<int[]> out = new ArrayList<int[]>();
+        if (kindAt(x, y, z) == Kind.CLIMB) out.add(new int[]{ANCHOR_LADDER, x, y, z});
+        if (inside(x, y - 1, z) && kindAt(x, y - 1, z) == Kind.CLIMB) out.add(new int[]{ANCHOR_LADDER, x, y - 1, z});
+        for (int[] d : SIDES) {
+            if (inside(x + d[0], y, z + d[1]) && kindAt(x + d[0], y, z + d[1]) == Kind.CLIMB) {
+                out.add(new int[]{ANCHOR_LADDER, x + d[0], y, z + d[1]});
+            } else if (inside(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y - 1, z + d[1]) == Kind.CLIMB) {
+                out.add(new int[]{ANCHOR_LADDER, x + d[0], y - 1, z + d[1]});
+            }
+        }
+        return out;
+    }
+
     private long anchorKey(int[] anchor) {
         if (anchor == null) return -1L;
         return ((long) (anchor[3] * sx + anchor[1]) << 1) | anchor[0];

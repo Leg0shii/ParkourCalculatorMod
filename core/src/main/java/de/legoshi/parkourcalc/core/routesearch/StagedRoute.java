@@ -37,6 +37,8 @@ public final class StagedRoute {
     private static final int SETTLE_FAST = Integer.getInteger("pkc.route.stagedSettleFast", 6);
     private static final long SETTLE_RETRY = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedSettleRetry", "1")) * 1e6);
     private static final long LADDER_SLICE_NANOS = 30_000_000L;
+    private static final boolean FAIR = !"false".equals(System.getProperty("pkc.route.stagedFair"));
+    private static final boolean BESIDE = !"false".equals(System.getProperty("pkc.route.stagedBeside"));
     private static final long LADDER_WAIT_NANOS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedLadderWait", "0.3")) * 1e9);
 
     private static int[] widths(String spec) {
@@ -83,6 +85,7 @@ public final class StagedRoute {
     private final Setup setup;
     private final int landers;
     private final List<int[]> anchors;
+    private final boolean beside;
     private final List<List<int[]>> plans = new ArrayList<List<int[]>>();
     private final StringBuilder note = new StringBuilder();
     private final List<String> trail = new ArrayList<String>();
@@ -110,7 +113,9 @@ public final class StagedRoute {
         this.setup = setup;
         this.landers = landers;
         sim.restoreCheckpoint(start);
-        this.anchors = field == null ? new ArrayList<int[]>() : field.anchors(RouteProbe.read(sim));
+        List<int[]> onPath = field == null ? new ArrayList<int[]>() : field.anchors(RouteProbe.read(sim));
+        this.beside = onPath.isEmpty() && field != null && BESIDE;
+        this.anchors = beside ? field.anchorsBeside(RouteProbe.read(sim)) : onPath;
         if (!anchors.isEmpty()) {
             plans.add(anchors);
         }
@@ -125,6 +130,10 @@ public final class StagedRoute {
 
     public int stage() {
         return stage;
+    }
+
+    public boolean onPath() {
+        return !beside && !anchors.isEmpty();
     }
 
     public String note() {
@@ -174,8 +183,8 @@ public final class StagedRoute {
                         break;
                     }
                 }
-                Plan plan = running[turn++ % running.length];
-                if (plan.dead) {
+                Plan plan = FAIR ? least(running) : running[turn++ % running.length];
+                if (plan == null || plan.dead) {
                     continue;
                 }
                 List<InputRow> rows = plan.step();
@@ -193,6 +202,27 @@ public final class StagedRoute {
             }
             search = null;
         }
+    }
+
+    private static Plan least(Plan[] running) {
+        Plan pick = null;
+        Plan idle = null;
+        for (Plan plan : running) {
+            if (plan.dead) {
+                continue;
+            }
+            if (plan.waited) {
+                plan.waited = false;
+                if (idle == null || plan.spent() < idle.spent()) {
+                    idle = plan;
+                }
+                continue;
+            }
+            if (pick == null || plan.spent() < pick.spent()) {
+                pick = plan;
+            }
+        }
+        return pick != null ? pick : idle;
     }
 
     private static RouteGoal target(int[] anchor, boolean loose) {
@@ -316,6 +346,12 @@ public final class StagedRoute {
         private DistanceField toward;
         private int towardIndex = -1;
         private List<InputRow> backup;
+        private long spent;
+        private boolean waited;
+
+        long spent() {
+            return spent + running();
+        }
 
         Plan(int id, List<int[]> targets, long began, long end) {
             this.id = id;
@@ -339,6 +375,8 @@ public final class StagedRoute {
                 stage = Math.max(stage, index);
             }
             leg.step();
+            waited = leg.idle;
+            leg.idle = false;
             if (leg.rows == null && leg.over && backup != null && !cancelled) {
                 leg.rows = backup;
                 leg.how = "kept the slow catch";
@@ -419,6 +457,7 @@ public final class StagedRoute {
         private void closeLeg() {
             String label = plans.size() > 1 ? "plan " + (id + 1) + " " : "";
             String tried = leg.lander.trail().toString();
+            spent += leg.used();
             String line = leg.close();
             synchronized (note) {
                 note.append(String.format(Locale.ROOT, "%s%sstage %d of %d %s at %.1fs %s", note.length() == 0 ? "" : ", ",
@@ -451,6 +490,7 @@ public final class StagedRoute {
         private int rung;
         private long waitUntil;
         private boolean built;
+        private boolean idle;
         private int live = MEMBERS.length;
         private boolean over;
 
@@ -513,6 +553,7 @@ public final class StagedRoute {
             }
             if (waitUntil != 0L) {
                 if (lander.waiting() > 0 && System.nanoTime() < waitUntil) {
+                    idle = true;
                     try {
                         Thread.sleep(5L);
                     } catch (InterruptedException e) {
