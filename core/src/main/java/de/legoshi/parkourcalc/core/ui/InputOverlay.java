@@ -323,7 +323,9 @@ public final class InputOverlay {
         if (routeSearch == null || !routeSearch.canAddEnd()) return;
         openSolverForRoute.run();
         int end = routeSearch.addEnd();
-        if (end >= 0) selection.selectOnly(end + 1);
+        if (end < 0) return;
+        selection.selectOnly(end + 1);
+        selection.requestScrollIntoView();
     }
 
     public void setAngleSolver(AngleSolverTable angleSolver) {

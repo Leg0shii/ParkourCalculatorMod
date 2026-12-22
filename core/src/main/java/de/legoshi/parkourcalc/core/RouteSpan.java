@@ -85,6 +85,11 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     }
 
     @Override
+    public boolean canAddEndRow() {
+        return search.canAddEnd();
+    }
+
+    @Override
     public void addEndRow() {
         addEnd.run();
         int end = search.endIndex();
