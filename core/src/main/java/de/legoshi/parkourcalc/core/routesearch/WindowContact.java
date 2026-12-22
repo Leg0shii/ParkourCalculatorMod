@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
 import java.util.ArrayList;
@@ -89,9 +90,12 @@ final class WindowContact implements Cloneable {
     final double height;
     final double x;
     final double z;
-    final List<double[]> rects = new ArrayList<double[]>();
+    List<double[]> rects = new ArrayList<double[]>();
     final List<double[]> bounces = new ArrayList<double[]>();
     BlockKind kind;
+    float slip = PlanGrip.PLAIN;
+    List<double[]> foreign;
+    FastWorld roofed;
     int cell;
     int ground;
     Exit exit = Exit.END;
@@ -106,17 +110,23 @@ final class WindowContact implements Cloneable {
     boolean climbedTo;
     int release;
     int slack = -1;
+    int slipAt = -1;
     boolean[] jumps = new boolean[0];
     boolean[] kicks = new boolean[0];
     PlanLadder kicked;
     PlanLadder grip;
     PlanLadder beside;
+    PlanLadder[] sides;
     int turn = Integer.MAX_VALUE;
     FastWorld drained;
     FastWorld flooded;
     double bumpHeight = Double.NaN;
     double bumpMotion;
     PlanHop hop;
+    long brushed;
+    boolean passes;
+    double[] rung;
+    FastWorld rungs;
 
     WindowContact(double x, double height, double z) {
         this.x = x;
@@ -140,8 +150,22 @@ final class WindowContact implements Cloneable {
         return !Double.isNaN(bumpHeight);
     }
 
+    boolean brushes(int tick) {
+        return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
+    }
+
+    PlanLadder fallsPast(FastPlayer p) {
+        for (int i = -1; sides != null && i < sides.length; i++) {
+            PlanLadder ladder = i < 0 ? beside : sides[i];
+            if (ladder != null && !ladder.wet() && ladder.covers(p)) {
+                return ladder;
+            }
+        }
+        return null;
+    }
+
     boolean slippery() {
-        return kind.slipperiness != 0.6F;
+        return slip != PlanGrip.PLAIN;
     }
 
     WindowContact copy() {

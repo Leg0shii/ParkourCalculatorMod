@@ -15,14 +15,14 @@ final class PlanWants {
     private final double[] floor;
 
     PlanWants(PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs) {
-        this(map, remaining, remaining, target, climbs);
+        this(map, remaining, remaining, target, climbs, Integer.MAX_VALUE);
     }
 
-    PlanWants(PlanMap map, PlanCells[][] behind, PlanCells[][] remaining, int target, PlanClimbs climbs) {
+    PlanWants(PlanMap map, PlanCells[][] behind, PlanCells[][] remaining, int target, PlanClimbs climbs, int until) {
         this.remaining = remaining;
         this.target = target;
         this.lastSurface = new int[map.surfaces.length];
-        this.lastLadder = climbs == null ? new int[map.ladders.length] : climbs.latest(behind, target, map.ladders.length);
+        this.lastLadder = climbs == null ? new int[map.ladders.length] : climbs.latest(behind, target, map.ladders.length, until);
         if (climbs == null) {
             Arrays.fill(lastLadder, -1);
         }

@@ -76,7 +76,7 @@ final class OrderBench {
         }
     }
 
-    private static int bit(String name) {
+    static int bit(String name) {
         return name.equals("W") ? FastMovement.W : name.equals("A") ? FastMovement.A : name.equals("S") ? FastMovement.S : name.equals("D") ? FastMovement.D
                 : name.equals("SPRINT") ? FastMovement.SPRINT : name.equals("SNEAK") ? FastMovement.SNEAK : name.equals("JUMP") ? FastMovement.JUMP : 0;
     }

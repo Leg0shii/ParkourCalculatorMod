@@ -1,7 +1,10 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.ButtonRay;
+import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.FastParityRun;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -11,6 +14,7 @@ import de.legoshi.parkourcalc.core.fastsim.RouteBenchSuite;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
@@ -76,8 +80,15 @@ public final class ControllerBench {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
             if (!only.isEmpty() && !only.equals(f[0])) continue;
+            boolean same = Boolean.getBoolean("pkc.ctl.same");
+            Rig rig = null;
             for (int i = 0; i < presses; i++) {
-                Rig rig = new Rig(tas, base, overrides, f, threads);
+                if (rig == null || !same) {
+                    rig = new Rig(tas, base, overrides, f, threads);
+                } else {
+                    rig.undo();
+                }
+                if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
                 if (i == 0 && warmup) {
                     how = "after warm-up";
@@ -88,10 +99,38 @@ public final class ControllerBench {
                     System.out.println(String.format(Locale.ROOT, "WARMUP %.1f s", (System.nanoTime() - t) / 1e9));
                 }
                 press(rig, f[0], how, seconds, threads);
+                if (f.length > 8) joint(rig, f, seconds, threads);
             }
         }
         System.exit(0);
     }
+
+    private static void joint(Rig rig, String[] f, double seconds, int threads) throws Exception {
+        int first = rig.controller.insertedAt();
+        rig.forget(first);
+        System.out.println("  after press 1: " + rig.inputs.size() + " rows, route at row " + first);
+        rig.goal = new String[]{f[0], f[1], f[2], f[8], f[9], f[10], f[11], f[12]};
+        rig.end();
+        press(rig, f[0] + "-second", "warm", seconds, threads);
+        first = Math.min(first, rig.controller.insertedAt());
+        rig.forget(first);
+        int last = rig.inputs.size() - 2;
+        System.out.println("  after press 2: " + rig.inputs.size() + " rows, route at row " + rig.controller.insertedAt() + ", both " + (last - first + 1) + " ticks");
+        StringBuilder empty = new StringBuilder();
+        for (int i = first; i <= last; i++) {
+            boolean any = false;
+            for (InputRow.Key k : InputRow.Key.values()) any |= rig.inputs.get(i).isKeyActive(k);
+            if (!any) empty.append(' ').append(i - first);
+        }
+        System.out.println("  ticks without keys:" + empty);
+        System.out.println("  both " + turns(rig.inputs.getRows(), first, last - first + 1) + " | End row turns " + rig.inputs.get(last + 1).getYaw());
+        rig.across = new int[]{first, last};
+        press(rig, f[0] + "-across", "warm", seconds, threads);
+        rig.across = null;
+    }
+
+    private static final int TAIL = Integer.getInteger("pkc.ctl.tail", 0);
+    private static final int SHORTEN = Integer.getInteger("pkc.ctl.shorten", 0);
 
     private static boolean alive(String name) {
         for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals(name)) return true;
@@ -110,7 +149,18 @@ public final class ControllerBench {
         Meter meter = new Meter();
         meter.start();
         long t0 = System.nanoTime();
-        c.search();
+        if (rig.across != null) {
+            c.shorten(rig.across[0], rig.across[1]);
+        } else if (SHORTEN > 0) {
+            int from = rig.before.size() - SHORTEN - 1;
+            if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, rig.before.size() - 2);
+            else c.shortenSpan(from, rig.before.size() - 2);
+        } else if (Boolean.getBoolean("pkc.ctl.span")) {
+            int from = c.endIndex() > 0 && c.isBlankLanding(c.endIndex() - 1) ? c.endIndex() - 1 : c.endIndex();
+            c.searchSpan(from, c.endIndex() - 1);
+        } else {
+            c.search();
+        }
         long pressNanos = System.nanoTime() - t0;
         StringBuilder trail = new StringBuilder();
         Map<Integer, List<InputRow>> kept = new TreeMap<Integer, List<InputRow>>();
@@ -134,6 +184,7 @@ public final class ControllerBench {
                     firstTicks = live;
                     firstAt = at;
                     first = meter.snapshot(t0);
+                    System.out.println("  first turns: " + turns(rig.inputs.getRows(), c.insertedAt(), live));
                 }
                 trail.append(String.format(Locale.ROOT, "%s%.1fs %d (%s)", last == 0 ? "" : " > ", at, live, c.liveSource()));
                 last = live;
@@ -168,7 +219,12 @@ public final class ControllerBench {
         double total = (System.nanoTime() - t0) / 1e9;
         Snapshot end = meter.snapshot(t0);
         meter.close();
-        boolean valid = last > 0 && rig.lands(c.insertedAt(), last);
+        for (int i = 0; i < 200 && CalmerLength.ON && c.pathChoice() == null; i++) {
+            Thread.sleep(10L);
+            c.poll();
+        }
+        if (c.pathChoice() != null) swaps(rig, c);
+        boolean valid = last > 0 && rig.lands(c.insertedAt(), last) && rig.sameAfterSaving(c.insertedAt(), last);
         System.out.println(String.format(Locale.ROOT, "CTL %s %s threads %d | first %s | final %s | total %.1f s%s, real %.1f s | %s%s", name, how, threads,
                 last == 0 ? "none" : String.format(Locale.ROOT, "%.2f s %d ticks", firstAt, firstTicks),
                 last == 0 ? "none" : String.format(Locale.ROOT, "%d ticks at %.1f s", last, finalAt), total, stopped ? " (stopped)" : "",
@@ -178,6 +234,8 @@ public final class ControllerBench {
         for (Map.Entry<Integer, List<InputRow>> e : kept.entrySet()) {
             Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
         }
+        if (TAIL > 0 && last > 0) System.out.println("  " + rig.afterwards(c.insertedAt(), last));
+        if (c.pressedAt() >= 0) System.out.println("  " + rig.click(c.pressedAt()));
         System.out.println("  routes: " + (last == 0 ? "-" : trail.toString()));
         if (last > 0) System.out.println("  turns: " + turns(rig.inputs.getRows(), c.insertedAt(), last));
         System.out.println(String.format(Locale.ROOT, "  press blocks the client %.0f ms, longest poll %.0f ms, found at %.2f s, inserted at %.2f s | world reads %dk state strings, %dk snapshot cells | start %s",
@@ -189,10 +247,29 @@ public final class ControllerBench {
         if (Boolean.getBoolean("pkc.ctl.log")) System.out.println("  " + c.runLine());
     }
 
+    private static void swaps(Rig rig, RouteSearchController c) {
+        RouteSearchController.PathChoice choice = c.pathChoice();
+        int at = c.insertedAt();
+        int rows = rig.inputs.size();
+        String before = rig.absolute(at, new ArrayList<InputRow>(rig.inputs.getRows().subList(at, rows)));
+        for (int path = 1; path >= 0; path--) {
+            c.showPath(path);
+            int ticks = choice.ticks(path);
+            System.out.println(String.format(Locale.ROOT, "  path %d: %d ticks, largest %.0f sum %.0f, lands %b, rows %d (were %d), turns %s", path, ticks,
+                    choice.largest(path), choice.turned(path), rig.lands(at, ticks), rig.inputs.size(), rows, turns(rig.inputs.getRows(), at, ticks)));
+            if (TAIL > 0) System.out.println("    " + rig.afterwards(at, ticks) + ", ticks back " + c.ticksBack());
+        }
+        System.out.println("  back to the same rows: " + before.equals(rig.absolute(at, new ArrayList<InputRow>(rig.inputs.getRows().subList(at, rig.inputs.size())))));
+    }
+
     private static String turns(List<InputRow> rows, int from, int count) {
         double sum = 0.0;
         double largest = 0.0;
         int hard = 0;
+        int turning = 0;
+        StringBuilder each = new StringBuilder();
+        float[] yaws = new float[count];
+        double at = 0.0;
         Double facing = null;
         for (int i = 0; i < from + count; i++) {
             InputRow row = rows.get(i);
@@ -207,11 +284,15 @@ public final class ControllerBench {
                 if (facing != null) facing += turn;
             }
             if (i < from) continue;
+            at += turn;
+            each.append(String.format(Locale.ROOT, " %.1f", turn));
+            yaws[i - from] = (float) at;
             sum += Math.abs(turn);
             largest = Math.max(largest, Math.abs(turn));
             if (Math.abs(turn) > 20.0) hard++;
+            if (Math.abs(turn) > 0.02) turning++;
         }
-        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d", largest, sum, hard);
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d, watch %.1f", largest, sum, hard, turning, count, TurnSmooth.watch(0f, yaws)) + " | each" + each;
     }
 
     private static void stacks() {
@@ -408,9 +489,34 @@ public final class ControllerBench {
         final RouteSearchController controller;
         final WorldAccess access;
         final String parity;
+        final List<InputRow> before = new ArrayList<InputRow>();
+        String[] goal;
+        int[] across;
+        double[] tail;
+
+        double[] ground(int from) {
+            checkpoint(from - 1);
+            model.restoreCheckpoint(checkpoints.get(from - 1));
+            double[] out = new double[inputs.size() - from + 1];
+            for (int i = from - 1; i < inputs.size(); i++) {
+                model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(i));
+                model.applyInput(inputs.get(i));
+                model.tick();
+                out[i - from + 1] = model.player().posY + (model.player().onGround ? 1000.0 : 0.0);
+            }
+            return out;
+        }
+
+        String afterwards(int at, int ticks) {
+            forget(at);
+            double[] now = ground(at + ticks + 1);
+            int same = 0;
+            while (same < now.length && Math.abs(now[same] - tail[same]) < 1.0e-6) same++;
+            return same == now.length ? "all " + same + " rows after End hold" : "rows after End hold for " + same + " of " + now.length;
+        }
 
         Rig(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads) {
-            int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]);
+            int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]) + (SHORTEN > 0 ? SHORTEN + 1 : 0);
             FastWorld world = base.copy();
             FastParityRun.applyOverrides(world, overrides, end + 1);
             for (FastParityRun.OverrideRow r : overrides) {
@@ -424,6 +530,7 @@ public final class ControllerBench {
             access = new WorldAccess(base, world, model);
             controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, t -> { });
             controller.setFastThreads(threads);
+            if (Boolean.getBoolean("pkc.ctl.press")) controller.setPressesButtons(() -> true, row -> 10f);
             String opening = System.getProperty("pkc.ctl.from");
             if (opening != null) {
                 try {
@@ -434,17 +541,55 @@ public final class ControllerBench {
             }
             String cfg = System.getProperty("pkc.suite.cfg", "");
             if (!cfg.isEmpty()) controller.setTuning(c -> tune(c, cfg));
-            controller.addEnd();
-            state.setFootprint(controller.endIndex(), Double.parseDouble(f[3]), Double.parseDouble(f[4]),
-                    Double.parseDouble(f[5]), Double.parseDouble(f[6]), Double.parseDouble(f[7]));
+            for (InputRow row : inputs.getRows()) before.add(row.copy());
+            for (int i = end; i < Math.min(end + TAIL, tas.rows.size()); i++) inputs.getRows().add(RouteBenchSuite.row(tas.rows.get(i)));
+            if (TAIL > 0) tail = ground(end);
+            goal = f;
+            if (SHORTEN == 0) end();
+        }
+
+        private void end() {
+            if (Boolean.getBoolean("pkc.ctl.span")) controller.addNextEnd();
+            else controller.addEnd();
+            state.setFootprint(controller.endIndex(), Double.parseDouble(goal[3]), Double.parseDouble(goal[4]),
+                    Double.parseDouble(goal[5]), Double.parseDouble(goal[6]), Double.parseDouble(goal[7]));
+        }
+
+        void undo() {
+            state.clearConstraintsInRange(0, inputs.size());
+            inputs.getRows().clear();
+            for (InputRow row : before) inputs.getRows().add(row.copy());
+            end();
+        }
+
+        void wait(double seconds) throws InterruptedException {
+            long until = System.nanoTime() + (long) (seconds * 1e9);
+            do {
+                controller.poll();
+                Thread.sleep(16L);
+            } while (System.nanoTime() < until);
         }
 
         Checkpoint checkpoint(int row) {
-            return checkpoints.get(row);
+            Integer near = ((TreeMap<Integer, Checkpoint>) checkpoints).floorKey(row);
+            if (near == null || near == row) return near == null ? null : checkpoints.get(row);
+            model.restoreCheckpoint(checkpoints.get(near));
+            for (int i = near; i < row; i++) {
+                model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(i));
+                model.applyInput(inputs.get(i));
+                model.tick();
+            }
+            Checkpoint at = model.saveCheckpoint();
+            checkpoints.put(row, at);
+            return at;
+        }
+
+        void forget(int after) {
+            ((TreeMap<Integer, Checkpoint>) checkpoints).tailMap(after, false).clear();
         }
 
         private String replay(SaveFile tas, int end) {
-            int keep = Math.max(0, end - RETRY_SPAN);
+            int keep = Math.max(0, end - RETRY_SPAN - (SHORTEN > 0 ? SHORTEN + 1 : 0));
             int from = Math.max(0, keep - WARM_ROWS);
             place(tas.debug.get(from), new FastPlayer());
             int off = 0;
@@ -497,6 +642,37 @@ public final class ControllerBench {
             return out.toString();
         }
 
+        boolean sameAfterSaving(int at, int ticks) {
+            double x = model.player().posX;
+            double z = model.player().posZ;
+            Vec3dCore none = new Vec3dCore(0.0, 0.0, 0.0);
+            SaveFile file = SaveIO.parseSafe(SaveIO.undoSnapshotJson(inputs, none, none, 0.0F, 0.0F, null, state));
+            if (file == null || file.rows == null || file.rows.size() != inputs.getRows().size()) return false;
+            SaveIO.applyRowsTo(file, inputs);
+            return lands(at, ticks) && model.player().posX == x && model.player().posZ == z;
+        }
+
+        String click(int row) {
+            forget(controller.insertedAt());
+            model.restoreCheckpoint(checkpoint(row - 1));
+            model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(row - 1));
+            model.applyInput(inputs.get(row - 1));
+            float before = model.player().yaw;
+            model.tick();
+            FastPlayer at = model.player().copy();
+            model.applyInput(inputs.get(row));
+            float now = model.player().yaw;
+            float pitch = inputs.get(row).getPitch();
+            StringBuilder out = new StringBuilder("click at tick " + (row + 1) + " pitch " + pitch + " key " + inputs.get(row).isKeyActive(InputRow.Key.RIGHT_CLICK));
+            for (PressedBlocks b : PressedBlocks.find(access.shown, new int[]{(int) at.posX - 8, (int) at.posY - 8, (int) at.posZ - 8}, new int[]{(int) at.posX + 8, (int) at.posY + 8, (int) at.posZ + 8})) {
+                out.append(" button ").append(java.util.Arrays.toString(b.button)).append(" hit ").append(ButtonRay.hits(access.shown, at, before, pitch, b.button)).append('/').append(ButtonRay.hits(access.shown, at, now, pitch, b.button));
+            }
+            for (BlockOverride o : inputs.getBlockOverrides().all()) {
+                if (o.startTick == row + 1) out.append("\n    override ").append(o.startTick).append("..").append(o.endTick).append(' ').append(o.x).append(' ').append(o.y).append(' ').append(o.z).append(' ').append(o.block);
+            }
+            return out.toString();
+        }
+
         boolean lands(int at, int ticks) {
             Checkpoint cp = checkpoints.get(at);
             if (cp == null) return false;
@@ -506,6 +682,7 @@ public final class ControllerBench {
                 model.applyInput(inputs.get(at + i));
                 model.tick();
             }
+            if (SHORTEN > 0) return model.player().onGround;
             if (state.tickConstraintsOrNull(at + ticks) == null) return false;
             return new ConstraintGoal(state.tickConstraintsOrNull(at + ticks).getConstraints())
                     .reached(RouteProbe.read(model));
