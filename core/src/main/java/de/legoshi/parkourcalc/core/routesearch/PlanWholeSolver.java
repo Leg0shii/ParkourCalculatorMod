@@ -59,6 +59,7 @@ final class PlanWholeSolver {
     private static final double SHIFT = 2.0e-3;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.whole.reach"));
     private static final double SLACK = Double.parseDouble(System.getProperty("pkc.whole.slack", "1e-3"));
+    private static final int LATER = 8;
     private static final int FORCINGS = Integer.getInteger("pkc.whole.forcings", 6);
     private static final double DONE = 3.0e-5;
     private static final int HINTED_NODES = 4;
@@ -936,13 +937,13 @@ final class PlanWholeSolver {
         double cost = FAILED;
         boolean refused = false;
         chain.enough = least;
-        for (int pass = 0; pass < holds.length; pass++) {
+        for (int pass = 0; pass < holds.length || pass < holds.length + LATER && cost >= least; pass++) {
             limits();
             if (refused && chain.unchanged()) {
                 return Math.max(cost, least);
             }
             passes++;
-            chain.hold = holds[pass];
+            chain.hold = holds[Math.min(pass, holds.length - 1)];
             double inside = chain.relax();
             place();
             cost = collect();
@@ -955,7 +956,7 @@ final class PlanWholeSolver {
                 chain.remember();
                 continue;
             }
-            if (pass >= holds.length - 4 && Math.abs(cost - inside) < SETTLED * SETTLED || pass > 0 && cost < SETTLED * SETTLED || done > DONE && cost < done * done) {
+            if (pass >= holds.length - 4 && (cost < least || pass >= holds.length) && Math.abs(cost - inside) < SETTLED * SETTLED || pass > 0 && cost < SETTLED * SETTLED || done > DONE && cost < done * done) {
                 break;
             }
         }
