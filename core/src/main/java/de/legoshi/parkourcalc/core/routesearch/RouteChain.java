@@ -95,6 +95,10 @@ public final class RouteChain {
     private static final int MOST_LOOKS = 3;
     private static final int CLOSED = 6;
     private static final int MOST_FURTHER = 3;
+    private static final boolean JOINT = !"false".equals(System.getProperty("pkc.route.chainJoint"));
+    private static final int MOST_JOINT = 3;
+    private static final int MOST_REPEATS = 2;
+    private static final int JOINT_TICKS = 60;
     private static final double SPEED = 0.2;
     private static final double HIGHER = 0.01;
     private static final double RUN = 0.28;
@@ -154,6 +158,8 @@ public final class RouteChain {
         final double hops;
 
         final boolean further;
+        final int hoped;
+        boolean joint;
         boolean grabs;
         double floor;
         boolean climbed;
@@ -168,6 +174,7 @@ public final class RouteChain {
             this.from = from;
             this.to = to;
             this.least = least;
+            this.hoped = least;
             this.looks = to == null;
             this.aim = looks || to.left == 0.0 ? goal : new Landing(further ? region : to.stands() ? map.place(to) : null);
         }
@@ -232,7 +239,7 @@ public final class RouteChain {
             c.dive = 0.1;
             c.ways = true;
             c.spread = 1.0;
-            c.mostRepeats = 0;
+            c.mostRepeats = MOST_REPEATS;
             c.coarse = true;
             c.mostAlike = 2;
             c.byEntry = true;
@@ -302,6 +309,7 @@ public final class RouteChain {
     private long moved;
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> joints = new HashMap<List<Object>, Integer>();
     private final long began = System.nanoTime();
     private RouteChainMap map;
     private volatile int limit = Integer.MAX_VALUE;
@@ -536,7 +544,7 @@ public final class RouteChain {
         int running = 0;
         for (Leg leg : legs) {
             running += leg.busy && leg.front ? 1 : 0;
-            if (leg.busy || leg.done || leg.work > config.patience || (leg.further || leg.landed < Integer.MAX_VALUE ? leg.to.left : left(leg.from)) > most || leg.hopeless()) {
+            if (leg.busy || leg.done || leg.work > config.patience || (leg.further || leg.joint || leg.landed < Integer.MAX_VALUE ? leg.to.left : left(leg.from)) > most || leg.hopeless()) {
                 continue;
             }
             if (best == null || leg.effort() < best.effort()) {
@@ -869,6 +877,9 @@ public final class RouteChain {
         if (leg.landed == Integer.MAX_VALUE && !leg.asked && !leg.further && (leg.done || leg.work > config.further)) {
             leg.asked = true;
             further(leg);
+            if (JOINT) {
+                joint(leg);
+            }
         }
         if (leg.further) {
             leg.blamed = true;
@@ -1008,6 +1019,23 @@ public final class RouteChain {
         legs.add(new Leg(at.before, at.node, at.keys.length, 1.0, region));
     }
 
+    private void joint(Leg failed) {
+        Stop at = failed.from;
+        int ticks = failed.hoped;
+        while (at.before != null && ticks + at.keys.length <= JOINT_TICKS) {
+            ticks += at.keys.length;
+            at = at.before;
+            if (at.tried.add(failed.to)) {
+                if (joints.merge(key(at.node, failed.to), 1, Integer::sum) <= MOST_JOINT) {
+                    Leg leg = new Leg(at, failed.to, ticks, 1.0);
+                    leg.joint = true;
+                    legs.add(leg);
+                }
+                return;
+            }
+        }
+    }
+
     private static double middle(double low, double high) {
         return 0.5 * (low + high);
     }
@@ -1021,7 +1049,7 @@ public final class RouteChain {
     }
 
     private void note(Leg leg, String what) {
-        note(String.format(Locale.ROOT, "%s%s %s at %d to %s (first possible %d): %s in %.1f s, %.1fM", what, leg.further ? " further" : "", map.name(leg.from.node), leg.from.tick, map.name(leg.to),
+        note(String.format(Locale.ROOT, "%s%s %s at %d to %s (first possible %d): %s in %.1f s, %.1fM", what, leg.further ? " further" : leg.joint ? " joint" : "", map.name(leg.from.node), leg.from.tick, map.name(leg.to),
                 leg.least, leg.landed < Integer.MAX_VALUE ? leg.landed + " ticks" : "none", leg.nanos / 1.0e9, leg.work / 1.0e6));
     }
 
