@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 public final class PlanCalm {
 
@@ -26,6 +27,10 @@ public final class PlanCalm {
         public int rounds = 400;
         public long seed;
         public double warmth = 25.0;
+        public float joins = Float.NaN;
+        public Predicate<Result> mend;
+        public double worth;
+        public double steep = Double.POSITIVE_INFINITY;
         public BooleanSupplier cancelled = () -> false;
     }
 
@@ -44,6 +49,7 @@ public final class PlanCalm {
     private static final double[] SET_COST = {0, 0, 0, 0.9, 0.9, 1.2, 1.2, 1.2, 0.9};
     private static final double SWAP = 3.0;
     private static final double SOFT = 1.0;
+    private static final double HARDEST = 1.0e3;
     private static final double[] SHARP = {0.2, 0.04};
     private static final int SHARP_STEPS = 30;
     static final double KNEE = 45.0;
@@ -101,6 +107,8 @@ public final class PlanCalm {
     private final StringBuilder misses = new StringBuilder();
     private int tried;
     private boolean quick;
+    private double[] stiffs = STIFFS;
+    private double[] last = LAST;
     private double[] quicks = QUICKS[0];
     private AtomicIntegerArray fate;
     private int firm;
@@ -191,7 +199,8 @@ public final class PlanCalm {
             note = "not covered: " + model.gap + ", ";
             return;
         }
-        newton = new PlanKeysNewton(model, origin.yaw);
+        model.joins = !Float.isNaN(config.joins);
+        newton = new PlanKeysNewton(model, origin.yaw, config.joins);
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
         double[][] place = new double[2][n + 1];
         for (int t = 0; t <= n; t++) {
@@ -204,12 +213,15 @@ public final class PlanCalm {
         double off = model.learn(trace, check.path);
         judge(check);
         note = String.format(Locale.ROOT, "%d rows, model off %.6f miss %.6f, ", model.count, off, check.path.missed);
+        double hard = Math.max(1.0, Math.min(HARDEST, check.total / config.steep));
+        stiffs = harder(STIFFS, hard);
+        last = harder(LAST, hard);
         for (int seed = seeds.getAndIncrement(); seed < config.runs && !spent(); seed = seeds.getAndIncrement()) {
             isle = isles.get();
             if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
                 isle = isles.get();
             }
-            lastPrice = seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE;
+            lastPrice = Math.max(config.worth * check.total, seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE);
             model.forget();
             model.freeze(place);
             tried++;
@@ -223,10 +235,18 @@ public final class PlanCalm {
             patience = 1.0 + Math.min(MOST_PATIENCE, seed / PATIENCE);
             Random random = new Random(31L * (config.seed + seed) + 5L);
             firm = firmness(seed);
-            quicks = QUICKS[firm];
+            quicks = harder(QUICKS[firm], hard);
             fate.incrementAndGet(firm);
             anneal(random, again ? known : null, lead);
         }
+    }
+
+    private static double[] harder(double[] stiffs, double hard) {
+        double[] out = stiffs.clone();
+        for (int i = 0; i < out.length; i++) {
+            out[i] *= hard;
+        }
+        return out;
     }
 
     private int firmness(int seed) {
@@ -340,7 +360,7 @@ public final class PlanCalm {
             out += still != null && still[t] ? PIN * d * d : softCost(d);
             before = yaw[t];
         }
-        return out;
+        return model.joins ? out + softCost(wrap(config.joins - before)) : out;
     }
 
     private double watch(double[] yaw) {
@@ -360,7 +380,7 @@ public final class PlanCalm {
     }
 
     private double held(Draft at) {
-        double out = 0.0;
+        double out = model.joins && model.sprintsAfter(n - 1, at.set[n - 1]) != model.sprintsAfter(n - 1, PlanCalmModel.setOf(routeKeys[n - 1])) ? PRICE : 0.0;
         for (int t = 0; t < n; t++) {
             out += SET_COST[at.set[t]] + (t > 0 && at.set[t] != at.set[t - 1] ? SWAP : 0.0);
         }
@@ -403,7 +423,7 @@ public final class PlanCalm {
 
     private void sweep(Result from, Random random, AtomicReference<Result> lead) {
         Draft now = draft(from.keys, from.yaws);
-        refine(now, STIFFS, 20, NONE);
+        refine(now, stiffs, 20, NONE);
         double begin = now.worth(lastPrice);
         int sets = PlanCalmModel.SETS.length;
         int[] order = new int[n * WINDOW * sets];
@@ -451,7 +471,7 @@ public final class PlanCalm {
         Draft kept = now.copy();
         for (int k = 0; k < STIFFS.length; k += 3) {
             now = kept.copy();
-            refine(now, Arrays.copyOfRange(STIFFS, k, STIFFS.length), 20, NONE);
+            refine(now, Arrays.copyOfRange(stiffs, k, STIFFS.length), 20, NONE);
             if (now.path.missed < CLOSE) {
                 break;
             }
@@ -671,7 +691,7 @@ public final class PlanCalm {
             model.hold(least.path);
         }
         for (int turn = 0; turn < LAND_TURNS && !config.cancelled.getAsBoolean(); turn++) {
-            refine(least, LAST, 30, NONE);
+            refine(least, last, 30, NONE);
             if (turn == 0) {
                 mend(least);
                 if (least.path.missed > HOPELESS) {
@@ -700,7 +720,7 @@ public final class PlanCalm {
         Result out = landed;
         for (double edge : SHARP) {
             soft = edge;
-            refine(at, LAST, SHARP_STEPS, NONE);
+            refine(at, last, SHARP_STEPS, NONE);
             Result next = new Result();
             play(at, next);
             if (next.found && next.cost < out.cost) {
@@ -719,7 +739,7 @@ public final class PlanCalm {
             if (count == 0) {
                 continue;
             }
-            refine(pinned, LAST, SHARP_STEPS, NONE);
+            refine(pinned, last, SHARP_STEPS, NONE);
             Result next = new Result();
             play(pinned, next);
             if (next.found && next.cost < out.cost) {
@@ -757,7 +777,7 @@ public final class PlanCalm {
                     next.set[t] = set;
                 }
             }
-            refine(next, LAST, 30, NONE);
+            refine(next, last, 30, NONE);
             if (next.path.missed <= KEPT) {
                 least.yaw = next.yaw;
                 least.set = next.set;
@@ -775,8 +795,10 @@ public final class PlanCalm {
             out.yaws[t] = (float) at.yaw[t];
         }
         FastPlayer[] played = play(out.keys, out.yaws);
-        out.found = played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0;
-        out.cost = out.found ? rate(origin.yaw, out.yaws) : NONE;
+        boolean whole = played[n] != null && model.breaks(played) == 0;
+        out.found = whole && (goal.reached(played[n]) || config.mend != null && config.mend.test(out));
+        double joint = model.joins ? Math.abs(wrap(config.joins - out.yaws[n - 1])) : 0.0;
+        out.cost = out.found ? rate(origin.yaw, out.yaws) + joint + steep(joint) : NONE;
         return played;
     }
 
