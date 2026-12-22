@@ -82,7 +82,7 @@ public final class WaveYaw {
     public static boolean replay(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                  WaveSearch.Goal goal) {
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         for (int i = 0; i < keys.length; i++) {
             p.yaw = yaws[i];
             movement.world(at(world, worlds, i));
@@ -95,7 +95,7 @@ public final class WaveYaw {
         int n = keys.length;
         double[] path = new double[n * 3];
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer[] before = new FastPlayer[n];
         for (int i = 0; i < n; i++) {
             before[i] = p.copy();
@@ -171,7 +171,7 @@ public final class WaveYaw {
     private void relax(int[] k, float[] y, Result result) {
         long end = System.nanoTime() + RELAX_NANOS;
         FastPlayer p = new FastPlayer();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         double cost = travel(start.yaw, y);
         float[] saved = new float[n];
         boolean moved = true;
@@ -251,7 +251,7 @@ public final class WaveYaw {
 
     private void classify() {
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         for (int i = 0; i < n; i++) {
             int k = keys[i];
             p.yaw = yaws[i];

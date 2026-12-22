@@ -39,7 +39,7 @@ public final class RouteWarmupPress {
         final InputData inputs = new InputData();
         for (int i = 0; i < LEAD_ROWS; i++) inputs.getRows().add(new InputRow());
         AngleSolverState state = new AngleSolverState();
-        FastSimulator sim = new FastSimulator(new Movement189(world.copy()));
+        FastSimulator sim = new FastSimulator(Movement189.on(world.copy()));
         sim.setStartPosition(start);
         sim.setStartVelocity(Vec3dCore.ZERO);
         sim.setStartYaw(0.0F);
@@ -136,7 +136,7 @@ public final class RouteWarmupPress {
 
         @Override
         public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
-            FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1);
+            FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1).play(world.rules());
             for (int y = Math.max(y0, world.minY()); y <= Math.min(y1, world.maxY()); y++) {
                 for (int z = Math.max(z0, world.minZ()); z <= Math.min(z1, world.maxZ()); z++) {
                     for (int x = Math.max(x0, world.minX()); x <= Math.min(x1, world.maxX()); x++) {

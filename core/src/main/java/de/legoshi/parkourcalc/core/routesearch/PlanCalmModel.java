@@ -613,11 +613,15 @@ final class PlanCalmModel {
         }
     }
 
+    private static double room(double[] r, int t, double[][] place) {
+        return Math.min(Math.min(place[0][t] - r[0], r[1] - place[0][t]), Math.min(place[1][t] - r[2], r[3] - place[1][t]));
+    }
+
     private void stay(List<double[]> rects, int t, double[][] place) {
         double[] best = null;
         double most = -FAR;
         for (double[] r : rects) {
-            double room = Math.min(Math.min(place[0][t] - r[0], r[1] - place[0][t]), Math.min(place[1][t] - r[2], r[3] - place[1][t]));
+            double room = room(r, t, place);
             if (room > most) {
                 most = room;
                 best = r;

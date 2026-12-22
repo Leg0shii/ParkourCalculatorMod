@@ -58,7 +58,7 @@ final class RouteAheadRepair {
         FastPlayer p = old.start.copy();
         FastPlayer[] states = new FastPlayer[route.keys.length + 1];
         FastPlayer start = request.start;
-        Movement189 movement = new Movement189(old.world);
+        Movement189 movement = Movement189.on(old.world);
         for (int i = 0; i < route.keys.length; i++) {
             states[i] = p.copy();
             double apart = Math.abs(p.posX - start.posX) + Math.abs(p.posY - start.posY) + Math.abs(p.posZ - start.posZ)

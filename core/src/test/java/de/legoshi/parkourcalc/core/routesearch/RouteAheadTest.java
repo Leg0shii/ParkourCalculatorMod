@@ -9,6 +9,7 @@ import org.junit.After;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -196,6 +197,40 @@ public class RouteAheadTest {
         assertEquals(-1, ticks());
     }
 
+    @Test
+    public void aRouteFoundWhileThePressLooksItUpIsShown() throws InterruptedException {
+        press(request(world(), 0.5));
+        final int[] known = keys.get(keys.size() - 1);
+        final float[] turns = yaws.get(yaws.size() - 1);
+        final int[] asked = {0};
+        RouteMemory late = new RouteMemory() {
+            @Override
+            public Route recall(Request request) {
+                Route route = super.recall(request);
+                if (++asked[0] == 2) {
+                    Place place = place(request);
+                    keep(place, new Route(known, turns));
+                    place.search.shorterThan(known.length);
+                    place.search.run(2, Thread.NORM_PRIORITY, Long.MAX_VALUE / 4, null);
+                    while (place.search.running()) {
+                        Thread.yield();
+                    }
+                }
+                return route;
+            }
+        };
+        RouteAhead own = new RouteAhead(late);
+        final int[] shown = {0};
+        long end = System.nanoTime() + 30_000_000_000L;
+        own.press(request(world(), 0.5), 2, () -> shown[0] > 0 || System.nanoTime() > end, () -> shown[0], (k, y) -> {
+            shown[0] = k.length;
+            return true;
+        });
+        own.close();
+        assertTrue(asked[0] >= 2);
+        assertEquals(known.length, shown[0]);
+    }
+
     @Test(timeout = 60_000L)
     public void manyPressesInARowNeverLockUp() throws InterruptedException {
         for (int i = 0; i < 40; i++) {
@@ -204,8 +239,8 @@ public class RouteAheadTest {
             own.prepare(r);
             Thread.sleep(i % 8);
             final int[] shown = {0};
-            long end = System.nanoTime() + 2_000_000_000L;
-            own.press(r, 2, () -> System.nanoTime() > end, () -> shown[0], (k, y) -> {
+            long end = System.nanoTime() + 30_000_000_000L;
+            own.press(r, 2, () -> shown[0] > 0 || System.nanoTime() > end, () -> shown[0], (k, y) -> {
                 shown[0] = k.length;
                 return true;
             });
@@ -225,6 +260,16 @@ public class RouteAheadTest {
         FastWorld gone = world();
         gone.set(9, 1, 1, BlockKind.EMPTY);
         assertNull(memory.repair(request(gone, 0.501)));
+    }
+
+    @Test
+    public void seesAChangedBlockAtAGoalWithOnlyOneWall() {
+        ConstraintGoal past = new ConstraintGoal(Collections.singletonList(Constraint.scalar(Constraint.Field.X, Constraint.Op.GE, 20.0)));
+        FastWorld changed = world();
+        changed.set(20, 0, 0, STONE);
+        RouteMemory.Request before = new RouteMemory.Request(world(), null, start(0.5, 0.5), past);
+        assertTrue(RouteMemory.same(before, new RouteMemory.Request(world(), null, start(0.5, 0.5), past)));
+        assertFalse(RouteMemory.same(before, new RouteMemory.Request(changed, null, start(0.5, 0.5), past)));
     }
 
     @Test

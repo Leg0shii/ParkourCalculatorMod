@@ -16,7 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class RouteMemory {
+public class RouteMemory {
 
     private static final int MOST_ROUTES = 6;
     private static final int MOST_PLACES = Integer.getInteger("pkc.route.memoryPlaces", 12);
@@ -52,7 +52,7 @@ public final class RouteMemory {
 
         int landing(int[] keys, float[] yaws, int from) {
             FastPlayer p = start.copy();
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             WaveSearch.Goal reach = WaveRoute.reach(goal);
             for (int i = from; i < keys.length; i++) {
                 p.yaw = yaws[i];
@@ -187,7 +187,7 @@ public final class RouteMemory {
     private static List<Integer> near(Request old, Route route, FastPlayer start, double reach) {
         List<Integer> out = new ArrayList<Integer>();
         FastPlayer p = old.start.copy();
-        Movement189 movement = new Movement189(old.world);
+        Movement189 movement = Movement189.on(old.world);
         for (int i = 0; i < route.keys.length; i++) {
             if (Math.abs(p.posX - start.posX) <= reach && Math.abs(p.posY - start.posY) <= reach && Math.abs(p.posZ - start.posZ) <= reach) {
                 out.add(i);
@@ -283,7 +283,7 @@ public final class RouteMemory {
     }
 
     static boolean sameBlocks(Request a, Request b) {
-        AABB goal = a.goal.region();
+        AABB goal = PlanArea.closed(a.goal.region(), a.start);
         int[] low = {edge(a.start.posX, goal.min.x, -1), edge(a.start.posY, goal.min.y, -1), edge(a.start.posZ, goal.min.z, -1)};
         int[] high = {edge(a.start.posX, goal.max.x, 1), edge(a.start.posY, goal.max.y, 1), edge(a.start.posZ, goal.max.z, 1)};
         Map<BlockKind, BlockKind> equal = new IdentityHashMap<BlockKind, BlockKind>();
