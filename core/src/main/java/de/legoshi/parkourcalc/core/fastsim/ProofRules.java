@@ -42,8 +42,9 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        this.water = Boolean.getBoolean("pkc.exact.water") && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
-        if (start.inWater && water == null || start.inWeb || buried(worldAt(0), start)) unsupported = true;
+        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
+        this.tiles.leap = ExactBlocksEffects.leap(constants.jumpBoost);
+        if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
     }
 
     private static boolean buried(FastWorld world, FastPlayer p) {

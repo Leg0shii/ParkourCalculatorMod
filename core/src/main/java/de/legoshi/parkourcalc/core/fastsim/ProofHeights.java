@@ -21,14 +21,21 @@ final class ProofHeights {
     private boolean medium;
     private boolean ladder;
     private boolean liquid;
+    private boolean web;
+    private final double leap;
 
     ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy) {
+        this(world, set, low, high, vy, (double) 0.42F);
+    }
+
+    ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy, double leap) {
+        this.leap = leap;
         int x0 = floor(-set.support(-1, 0, 0) - 1.5);
         int x1 = floor(set.support(1, 0, 0) + 1.5);
         int z0 = floor(-set.support(0, -1, 0) - 1.5);
         int z1 = floor(set.support(0, 1, 0) + 1.5);
         int y0 = floor(low + Math.min(vy, 0.0) - 1.0) - 2;
-        int y1 = floor(high + HEIGHT + Math.max(Math.max(vy, STEP), 0.42)) + 2;
+        int y1 = floor(high + HEIGHT + Math.max(Math.max(vy, STEP), leap)) + 2;
         for (int x = x0; x <= x1; x++) {
             for (int z = z0; z <= z1; z++) {
                 for (int y = y0; y <= y1; y++) {
@@ -36,6 +43,7 @@ final class ProofHeights {
                     if (kind.has(MEDIUM)) medium = true;
                     if (kind.has(BlockKind.LADDER)) ladder = true;
                     if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
+                    if (kind.has(BlockKind.WEB)) web = true;
                     for (int i = 0; i < kind.boxCount; i++) {
                         boxes.add(ProofRuleLines.box(kind, i, x, y, z));
                         tops.add(y + kind.boxes[i * 6 + 4]);
@@ -85,8 +93,9 @@ final class ProofHeights {
     List<double[]> parts(double low, double high, double vy) {
         double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
         TreeSet<Double> found = new TreeSet<Double>();
-        double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, (double) 0.42F, -0.15D} : new double[] {0.0, speed, STEP, (double) 0.42F};
+        double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, leap, -0.15D} : new double[] {0.0, speed, STEP, leap};
         if (liquid) moves = joined(moves, ExactWater.moves(vy));
+        if (web) moves = ExactBlocks.withWeb(moves);
         for (double move : moves) {
             add(found, tops, move, low, high);
             add(found, bottoms, move + HEIGHT, low, high);
