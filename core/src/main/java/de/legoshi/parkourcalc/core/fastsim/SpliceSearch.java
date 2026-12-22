@@ -56,6 +56,9 @@ public final class SpliceSearch {
         public double leadSpeed = 4.0;
         public double fieldShare = 0.0;
         public double fieldSpeed = 0.0;
+        public double routeShare = 0.4;
+        public double routePace = 0.3;
+        public double routeHeight = 0.5;
         public WaveSearch.Rank rank;
         public int deepStride = 0;
         public int[] order;
@@ -171,6 +174,7 @@ public final class SpliceSearch {
     private double lead;
     private double flatSpeed;
     private double fieldPart;
+    private double routePart;
 
     private SpliceSearch(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, Landing landing,
                          Config config) {
@@ -226,16 +230,20 @@ public final class SpliceSearch {
                 int level = order[step];
                 beam = level == 3 ? config.quickBeam : config.beam;
                 stride = Math.max(1, level == 3 ? config.quickStride
-                        : (config.deepStride > 0 && (level == 1 || level == 2) ? config.deepStride : config.stride));
-                ahead = level >= 2 ? config.leadAhead : config.ahead;
-                lead = level >= 2 ? config.leadBonus : config.lead;
+                        : (config.deepStride > 0 && (level == 1 || level == 2 || level == 4) ? config.deepStride : config.stride));
+                ahead = level == 2 || level == 3 ? config.leadAhead : config.ahead;
+                lead = level == 2 || level == 3 ? config.leadBonus : config.lead;
                 tries = config.tries;
                 reachPos = config.reachPos;
                 reachSpeed = config.reachSpeed;
                 tryNanos = config.tryNanos;
                 depth = level == 0 || level == 3 ? config.depth : config.deepDepth;
-                flatSpeed = level >= 2 && level != 3 ? config.leadSpeed : 4.0;
+                flatSpeed = level == 2 ? config.leadSpeed : 4.0;
                 fieldPart = config.rank != null && level != 0 && level != 3 ? config.fieldShare : 0.0;
+                routePart = level == 4 ? config.routeShare : 0.0;
+                if (level == 4) {
+                    fieldPart *= 0.5;
+                }
                 long passBegan = System.nanoTime();
                 long simsBefore = sims.get();
                 long landBefore = landTicks.get();
@@ -251,8 +259,8 @@ public final class SpliceSearch {
                 final int[] passKeys = keys;
                 final float[] passYaws = yaws;
                 final List<Integer> windows = new ArrayList<Integer>();
-                boolean deep = level == 1 || level == 2;
-                int shift = deep && config.deepStride > 1 && deepMisses % 2 == 1 ? stride / 2 : 0;
+                boolean deep = level == 1 || level == 2 || level == 4;
+                int shift = deep && level != 4 && config.deepStride > 1 && deepMisses % 2 == 1 ? stride / 2 : 0;
                 for (int a = shift; a + 2 < n; a += stride) {
                     windows.add(a);
                 }
@@ -315,7 +323,7 @@ public final class SpliceSearch {
                         int key = it.next();
                         int lv = key >>> 16;
                         int reach = (lv == 0 || lv == 3 ? config.depth : config.deepDepth)
-                                + Math.max((lv >= 2 && lv != 3 ? config.leadAhead : config.ahead) + 1, 4) + 1;
+                                + Math.max((lv == 2 ? config.leadAhead : config.ahead) + 1, 4) + 1;
                         if ((key & 0xFFFF) + reach > best.from) {
                             it.remove();
                         }
@@ -398,7 +406,7 @@ public final class SpliceSearch {
         for (int t = 1; t <= depth && !stopped(); t++) {
             Layer from = layers.get(t - 1);
             int tick = a + t - 1;
-            int cap = from.size * 80;
+            int cap = from.size * (routePart > 0.0 ? 125 : 80);
             FastPlayer[] kids = new FastPlayer[Math.min(cap, 1 << 16)];
             int[] parent = new int[kids.length];
             int[] key = new int[kids.length];
@@ -406,6 +414,7 @@ public final class SpliceSearch {
             double[] full = new double[kids.length];
             double[] flat = new double[kids.length];
             double[] prog = fieldPart > 0.0 ? new double[kids.length] : null;
+            double[] route = routePart > 0.0 ? new double[kids.length] : null;
             int count = 0;
             work.fresh();
             int r0 = Math.min(n - 1, tick);
@@ -433,6 +442,19 @@ public final class SpliceSearch {
                 ny = add(yawSet, ny, p.yaw);
                 for (float turn : TURNS) {
                     ny = add(yawSet, ny, heading + turn);
+                }
+                if (route != null) {
+                    FastPlayer far = ref[routeAim(ref, p, a + t, n)];
+                    double fx = far.posX - p.posX;
+                    double fz = far.posZ - p.posZ;
+                    if (fx * fx + fz * fz > 0.09) {
+                        float direct = near((float) Math.toDegrees(Math.atan2(-fx, fz)), yaws[r1]);
+                        ny = add(yawSet, ny, direct);
+                        ny = add(yawSet, ny, direct + 45f);
+                        ny = add(yawSet, ny, direct - 45f);
+                        ny = add(yawSet, ny, direct + 10f);
+                        ny = add(yawSet, ny, direct - 10f);
+                    }
                 }
                 for (int ki = 0; ki < nk && count < kids.length; ki++) {
                     for (int yi = 0; yi < ny && count < kids.length; yi++) {
@@ -502,11 +524,14 @@ public final class SpliceSearch {
                             prog[count] = config.rank.remaining(scratch) - config.fieldSpeed
                                     * Math.sqrt(scratch.motionX * scratch.motionX + scratch.motionZ * scratch.motionZ);
                         }
+                        if (route != null) {
+                            route[count] = routeLeft(ref, scratch, a + t + 1, n);
+                        }
                         count++;
                     }
                 }
             }
-            Layer next = select(kids, parent, key, yaw, full, flat, prog, count, pool, t, work);
+            Layer next = select(kids, parent, key, yaw, full, flat, prog, route, count, pool, t, work);
             if (t > 1) {
                 for (int i = 0; i < from.size; i++) {
                     work.spare.add(from.states[i]);
@@ -566,8 +591,40 @@ public final class SpliceSearch {
         return null;
     }
 
+    private double routeLeft(FastPlayer[] ref, FastPlayer s, int from, int n) {
+        double best = Double.POSITIVE_INFINITY;
+        double pace = config.routePace;
+        for (int i = Math.min(from, n); i <= n; i++) {
+            FastPlayer q = ref[i];
+            double dx = s.posX - q.posX;
+            double dz = s.posZ - q.posZ;
+            double e = (n - i) + (Math.sqrt(dx * dx + dz * dz) + config.routeHeight * Math.abs(s.posY - q.posY)) / pace;
+            if (e < best) {
+                best = e;
+            }
+        }
+        return best;
+    }
+
+    private int routeAim(FastPlayer[] ref, FastPlayer s, int from, int n) {
+        double best = Double.POSITIVE_INFINITY;
+        int at = n;
+        double pace = config.routePace;
+        for (int i = Math.min(from, n); i <= n; i++) {
+            FastPlayer q = ref[i];
+            double dx = s.posX - q.posX;
+            double dz = s.posZ - q.posZ;
+            double e = (n - i) + (Math.sqrt(dx * dx + dz * dz) + config.routeHeight * Math.abs(s.posY - q.posY)) / pace;
+            if (e < best) {
+                best = e;
+                at = i;
+            }
+        }
+        return at;
+    }
+
     private Layer select(FastPlayer[] kids, int[] parent, int[] key, float[] yaw, final double[] full, final double[] flat,
-                         final double[] prog, int count, List<Join> pool, int layer, Work work) {
+                         final double[] prog, final double[] route, int count, List<Join> pool, int layer, Work work) {
         Integer[] byFull = new Integer[count];
         Integer[] byFlat = new Integer[count];
         for (int i = 0; i < count; i++) {
@@ -596,6 +653,20 @@ public final class SpliceSearch {
         out.parent = new int[keep];
         out.key = new int[keep];
         out.yaw = new float[keep];
+        if (route != null) {
+            Integer[] byRoute = byFull.clone();
+            Arrays.sort(byRoute, new Comparator<Integer>() {
+                @Override
+                public int compare(Integer x, Integer y) {
+                    int c = Double.compare(route[x], route[y]);
+                    return c != 0 ? c : Integer.compare(x, y);
+                }
+            });
+            int share = (int) (keep * routePart);
+            for (int i = 0; i < count && out.size < share; i++) {
+                take(out, slot, byRoute[i], kids, parent, key, yaw);
+            }
+        }
         if (prog != null) {
             Integer[] byProg = byFull.clone();
             Arrays.sort(byProg, new Comparator<Integer>() {
@@ -605,7 +676,7 @@ public final class SpliceSearch {
                     return c != 0 ? c : Integer.compare(x, y);
                 }
             });
-            int share = (int) (keep * fieldPart);
+            int share = out.size + (int) (keep * fieldPart);
             for (int i = 0; i < count && out.size < share; i++) {
                 take(out, slot, byProg[i], kids, parent, key, yaw);
             }

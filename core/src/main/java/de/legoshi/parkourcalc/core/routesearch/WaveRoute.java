@@ -111,6 +111,10 @@ public final class WaveRoute {
         if (t != null) {
             t.stop = true;
         }
+        HopSearch h = hopping;
+        if (h != null) {
+            h.cancel();
+        }
     }
 
     public WaveRoute guides(double[][] steps) {
@@ -971,7 +975,19 @@ public final class WaveRoute {
                     squeezed == null ? rows.size() : squeezed.size(), (System.nanoTime() - began) / 1e9));
             if (squeezed != null && squeezed.size() < rows.size() && lands(squeezed)) {
                 offer(squeezed, best, onBest);
-                lane(squeezed, threads, end, began, note, "B", best, onBest);
+                List<InputRow> second = lane(squeezed, threads, end, began, note, "B", best, onBest);
+                if (improveCross && !cancelled && second != direct) {
+                    List<InputRow> lead = best.get(0);
+                    List<InputRow> other = lead == direct ? second : direct;
+                    List<InputRow> mixed = cross(lead, other, 8);
+                    note.append(" | ").append(crossNote);
+                    if (mixed != null && mixed.size() < lead.size() && lands(mixed)) {
+                        offer(mixed, best, onBest);
+                        if (lead == direct) {
+                            direct = mixed;
+                        }
+                    }
+                }
             }
             if (!cancelled && System.nanoTime() < end && direct.size() < rows.size() && best.get(0).size() > improveTarget) {
                 t = System.nanoTime();
@@ -1004,8 +1020,9 @@ public final class WaveRoute {
     private List<InputRow> lane(List<InputRow> rows, int threads, long end, long began, StringBuilder note, String name,
                                 List<List<InputRow>> best, Consumer<List<InputRow>> onBest) throws Exception {
         List<InputRow> lead = rows;
+        retimeMoves = improveMoves;
         for (int turn = 0; turn < 8 && !spent(end) && lead.size() > improveTarget; turn++) {
-            lead = tighten(lead, threads, end, began, note, name, best, onBest, MAIN_ORDER, 0);
+            lead = tighten(lead, threads, end, began, note, name, best, onBest, improveRouteRank ? ROUTE_ORDER : MAIN_ORDER, 0);
             if (spent(end) || lead.size() <= improveTarget) {
                 break;
             }
@@ -1033,6 +1050,10 @@ public final class WaveRoute {
     }
 
     private static final int[] MAIN_ORDER = {3, 1, 1};
+    private static final int[] ROUTE_ORDER = {3, 1, 4};
+    public volatile boolean improveRouteRank;
+    public volatile boolean improveMoves = true;
+    private volatile boolean retimeMoves;
     private static final int[] TAIL_ORDER = {2, 0};
     public volatile boolean improveTail = true;
 
@@ -1045,8 +1066,14 @@ public final class WaveRoute {
                 @Override
                 public void accept(RetimeSearch.Config c) {
                     c.tryNanos = 600_000_000_000L;
+                    c.aim = retimeMoves;
+                    c.swap = retimeMoves;
+                    c.climb = retimeMoves;
                 }
             });
+            if (gains == 0) {
+                retimeMoves = false;
+            }
             boolean gained = timed != null && timed.size() < lead.size();
             if (gains == 0) {
                 improveSims += retimeSims;
@@ -1067,7 +1094,7 @@ public final class WaveRoute {
                 @Override
                 public void accept(SpliceSearch.Config c) {
                     c.order = order;
-                    c.levels = 4;
+                    c.levels = 5;
                     c.maxGains = gains;
                     c.tryNanos = 600_000_000_000L;
                     c.tryReplays = 1200L;
@@ -1195,6 +1222,355 @@ public final class WaveRoute {
         rerouteSims = used;
         rerouteNote = String.format(Locale.ROOT, "reroute w%d %d to %d, %d searches, %.1fM sims:%s", width, rows.size(),
                 lead.size(), searches, used / 1e6, note);
+        return lead.size() < rows.size() ? lead : null;
+    }
+
+    public volatile String crossNote = "";
+    public volatile boolean improveCross = true;
+
+    public List<InputRow> cross(List<InputRow> lead, List<InputRow> other, int span) {
+        crossNote = "";
+        if (lead == null || other == null || lead.size() <= 3 || other.size() <= 3) {
+            return null;
+        }
+        int n = lead.size();
+        int m = other.size();
+        int[] keys = new int[n];
+        float[] yaws = new float[n];
+        played(lead, keys, yaws);
+        int[] otherKeys = new int[m];
+        float[] otherYaws = new float[m];
+        played(other, otherKeys, otherYaws);
+        List<InputRow> best = null;
+        StringBuilder note = new StringBuilder();
+        int tries = 0;
+        for (int a = n - 1; a >= 1 && !cancelled; a--) {
+            for (int b = Math.min(m - 1, a + span); b >= Math.max(1, a - span); b--) {
+                int length = a + m - b;
+                if (length >= (best == null ? n : best.size())) {
+                    continue;
+                }
+                int[] k = new int[length];
+                float[] y = new float[length];
+                System.arraycopy(keys, 0, k, 0, a);
+                System.arraycopy(yaws, 0, y, 0, a);
+                System.arraycopy(otherKeys, b, k, a, m - b);
+                System.arraycopy(otherYaws, b, y, a, m - b);
+                tries++;
+                List<InputRow> joined = rows(k, y);
+                if (joined != null) {
+                    best = joined;
+                    note.append(String.format(Locale.ROOT, " %d@%d+%d", joined.size(), a, b));
+                }
+            }
+        }
+        crossNote = String.format(Locale.ROOT, "cross %d with %d: %d tries:%s", n, m, tries, note);
+        return best;
+    }
+
+    public volatile String aimNote = "";
+    public volatile long aimSims;
+    public volatile boolean improveAimReroute;
+    public volatile int aimKeep = 3;
+    public volatile double aimMargin = 0.3;
+
+    public List<InputRow> aimReroute(List<InputRow> rows, int threads, int width, long simCap, long endNanos) {
+        aimNote = "";
+        aimSims = 0L;
+        if (cancelled || rows == null || rows.size() <= 6 || field == null) {
+            return null;
+        }
+        int n = rows.size();
+        int[] keys = new int[n];
+        float[] yaws = new float[n];
+        played(rows, keys, yaws);
+        Movement189 movement = new Movement189(world);
+        FastPlayer[] ref = new FastPlayer[n + 1];
+        FastPlayer walk = origin();
+        for (int i = 0; i < n; i++) {
+            ref[i] = walk.copy();
+            walk.yaw = yaws[i];
+            movement.world(worldAt(i));
+            movement.tick(walk, keys[i]);
+        }
+        ref[n] = walk.copy();
+        long[] used = new long[1];
+        int searches = 0;
+        int variants = 0;
+        int run = FastMovement.W | FastMovement.SPRINT;
+        int[] modes = {run, run | FastMovement.A, run | FastMovement.D};
+        float[] offsets = {0f, 45f, -45f};
+        StringBuilder note = new StringBuilder();
+        List<InputRow> found = null;
+        for (int d = 0; d + 1 < n && found == null && !cancelled && used[0] < simCap && System.nanoTime() < endNanos; d++) {
+            if (!ref[d].onGround || (keys[d] & FastMovement.JUMP) == 0 || ref[d + 1].onGround || ref[d + 1].medium != 0) {
+                continue;
+            }
+            int l = d + 1;
+            while (l < n && !ref[l].onGround && ref[l].medium == 0) {
+                l++;
+            }
+            if (l >= n - 3) {
+                continue;
+            }
+            double dx = ref[l].posX - ref[d].posX;
+            double dz = ref[l].posZ - ref[d].posZ;
+            float base = dx * dx + dz * dz > 0.25 ? (float) Math.toDegrees(Math.atan2(-dx, dz)) : yaws[d];
+            double bar = outlook(movement, ref[l], l, used) - aimMargin;
+            java.util.HashSet<Long> cells = new java.util.HashSet<Long>();
+            final List<double[]> scored = new ArrayList<double[]>();
+            List<int[]> hopKeys = new ArrayList<int[]>();
+            List<float[]> hopYaws = new ArrayList<float[]>();
+            for (float g1 = -20f; g1 <= 20f; g1 += 5f) {
+                for (int mode = 0; mode < modes.length; mode++) {
+                    for (float g2 = -20f; g2 <= 20f; g2 += 2.5f) {
+                        int cap = Math.min(n - 3, l + 1);
+                        int[] k = new int[cap];
+                        float[] y = new float[cap];
+                        System.arraycopy(keys, 0, k, 0, d);
+                        System.arraycopy(yaws, 0, y, 0, d);
+                        FastPlayer p = ref[d].copy();
+                        int t = d;
+                        k[t] = run | FastMovement.JUMP;
+                        y[t] = base + g1;
+                        p.yaw = y[t];
+                        movement.world(worldAt(t));
+                        movement.tick(p, k[t]);
+                        t++;
+                        while (t < cap && !p.onGround && p.medium == 0) {
+                            k[t] = modes[mode];
+                            y[t] = base + g2 + offsets[mode];
+                            p.yaw = y[t];
+                            movement.world(worldAt(t));
+                            movement.tick(p, k[t]);
+                            t++;
+                        }
+                        used[0] += t - d;
+                        if (!p.onGround) {
+                            continue;
+                        }
+                        long cell = Math.round(p.posX * 8.0) * 1_000_003L + Math.round(p.posZ * 8.0);
+                        cell = cell * 1_000_003L + Math.round(p.posY * 16.0);
+                        cell = cell * 64L + t;
+                        if (!cells.add(cell)) {
+                            continue;
+                        }
+                        double value = outlook(movement, p, t, used) + 0.3 * (t - l);
+                        if (value >= bar) {
+                            continue;
+                        }
+                        scored.add(new double[]{value, hopKeys.size(), t});
+                        hopKeys.add(java.util.Arrays.copyOf(k, t));
+                        hopYaws.add(java.util.Arrays.copyOf(y, t));
+                    }
+                }
+            }
+            java.util.Collections.sort(scored, new java.util.Comparator<double[]>() {
+                @Override
+                public int compare(double[] a, double[] b) {
+                    return Double.compare(a[0], b[0]);
+                }
+            });
+            variants += scored.size();
+            for (int v = 0; v < scored.size() && v < aimKeep && found == null && !cancelled && used[0] < simCap
+                    && System.nanoTime() < endNanos; v++) {
+                int index = (int) scored.get(v)[1];
+                List<InputRow> prefix = build(hopKeys.get(index), hopYaws.get(index), origin().yaw, LOCKED);
+                searches++;
+                List<InputRow> tail = beamTail(prefix, n, width, threads, endNanos, used);
+                if (tail == null || prefix.size() + tail.size() >= n) {
+                    continue;
+                }
+                List<InputRow> joined = new ArrayList<InputRow>(prefix);
+                joined.addAll(tail);
+                if (!lands(joined)) {
+                    continue;
+                }
+                int[] jk = new int[joined.size()];
+                float[] jy = new float[joined.size()];
+                played(joined, jk, jy);
+                List<InputRow> plain = rows(jk, jy);
+                found = plain != null && plain.size() == joined.size() ? plain : joined;
+                note.append(String.format(Locale.ROOT, " %d>%d hop at %d/%.1fM", n, found.size(), d, used[0] / 1e6));
+            }
+        }
+        aimSims = used[0];
+        aimNote = String.format(Locale.ROOT, "aim reroute %d to %d, %d landings, %d searches, %.1fM sims:%s", n,
+                found == null ? n : found.size(), variants, searches, used[0] / 1e6, note);
+        return found;
+    }
+
+    private double outlook(Movement189 movement, FastPlayer from, int tick, long[] used) {
+        double best = field.distance(probe(from));
+        int run = FastMovement.W | FastMovement.SPRINT;
+        FastPlayer p = new FastPlayer();
+        for (float heading = -180f; heading < 180f; heading += 22.5f) {
+            for (int jump = 0; jump < 2; jump++) {
+                p.copyFrom(from);
+                for (int i = 0; i < 4; i++) {
+                    p.yaw = heading;
+                    movement.world(worldAt(tick + i));
+                    movement.tick(p, i == 0 && jump == 1 ? run | FastMovement.JUMP : run);
+                }
+                used[0] += 4;
+                double value = field.distance(probe(p));
+                if (value < best) {
+                    best = value;
+                }
+            }
+        }
+        return best;
+    }
+
+    private List<InputRow> beamTail(List<InputRow> prefix, int n, int width, int threads, long endNanos, long[] used) {
+        int a = prefix.size();
+        final java.util.IdentityHashMap<Object, FastWorld> byList = new java.util.IdentityHashMap<Object, FastWorld>();
+        RouteSearch.Patches patches = null;
+        if (worlds != null) {
+            final java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>> lists =
+                    new java.util.IdentityHashMap<FastWorld, List<de.legoshi.parkourcalc.core.sim.BlockPatch>>();
+            for (FastWorld w : worlds) {
+                if (!lists.containsKey(w)) {
+                    List<de.legoshi.parkourcalc.core.sim.BlockPatch> marker = new ArrayList<de.legoshi.parkourcalc.core.sim.BlockPatch>(1);
+                    lists.put(w, marker);
+                    byList.put(marker, w);
+                }
+            }
+            patches = new RouteSearch.Patches() {
+                @Override
+                public List<de.legoshi.parkourcalc.core.sim.BlockPatch> at(int row) {
+                    return lists.get(worldAt(Math.max(0, row)));
+                }
+            };
+        }
+        Movement189 movement = new Movement189(world);
+        FastSimulator sim = new FastSimulator(movement);
+        sim.restoreCheckpoint(start);
+        for (int i = 0; i < a; i++) {
+            sim.applyInput(prefix.get(i));
+            movement.world(worldAt(i));
+            sim.tick();
+        }
+        movement.world(worldAt(a));
+        Checkpoint from = sim.saveCheckpoint();
+        follow(sim, movement, byList);
+        RouteSearchConfig c = new RouteSearchConfig();
+        c.maxTicks = n - a - 1;
+        c.beamWidth = width;
+        c.holdTicks = new int[]{4, 8};
+        c.groupMargin = 15;
+        c.field = field;
+        c.landingValue = true;
+        c.goalFunnel = true;
+        RouteSearch s = new RouteSearch(sim, from, a, template, goal, c, patches);
+        if (threads > 1) {
+            List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
+            for (int i = 0; i < threads; i++) {
+                Movement189 own = new Movement189(worldAt(a));
+                FastSimulator worker = new FastSimulator(own);
+                follow(worker, own, byList);
+                workers.add(worker);
+            }
+            s.setWorkers(workers);
+        }
+        RouteSearch.Status st = RouteSearch.Status.RUNNING;
+        while (st == RouteSearch.Status.RUNNING && !cancelled && System.nanoTime() < endNanos) {
+            st = s.run(50_000_000L);
+        }
+        if (st == RouteSearch.Status.RUNNING) {
+            s.cancel();
+            s.run(1_000_000L);
+        }
+        used[0] += s.simTicks();
+        return st == RouteSearch.Status.FOUND ? s.rows() : null;
+    }
+
+    public volatile String hopNote = "";
+    public volatile long hopSims;
+    public volatile long hopSearchSims = 300_000L;
+    public volatile boolean hopAir;
+    private volatile HopSearch hopping;
+
+    public List<InputRow> hopReroute(List<InputRow> rows, int stride, long simCap, long endNanos) {
+        hopNote = "";
+        hopSims = 0L;
+        if (cancelled || rows == null || rows.size() <= 3 || field == null) {
+            return null;
+        }
+        List<InputRow> lead = rows;
+        StringBuilder note = new StringBuilder();
+        long used = 0L;
+        int searches = 0;
+        int a = rows.size() - 4;
+        while (a >= 0 && !cancelled && used < simCap && System.nanoTime() < endNanos && lead.size() > improveTarget) {
+            int n = lead.size();
+            if (a > n - 4) {
+                a = n - 4;
+            }
+            int[] keys = new int[n];
+            float[] yaws = new float[n];
+            Movement189 movement = new Movement189(world);
+            FastSimulator sim = new FastSimulator(movement);
+            sim.restoreCheckpoint(start);
+            FastPlayer from = null;
+            for (int i = 0; i < n; i++) {
+                InputRow row = lead.get(i);
+                if (i == a) {
+                    from = sim.player().copy();
+                }
+                sim.applyInput(row);
+                keys[i] = pressed(row);
+                yaws[i] = sim.player().yaw;
+                movement.world(worldAt(i));
+                sim.tick();
+            }
+            boolean contact = from != null && (from.onGround || from.medium != 0);
+            if (from == null || !contact && !hopAir) {
+                a -= 1;
+                continue;
+            }
+            if (template != null) {
+                from.speed = template.getSpeedAmplifier();
+                from.jumpBoost = template.getJumpBoostAmplifier();
+                from.slowness = template.getSlownessAmplifier();
+            }
+            HopSearch.Config c = new HopSearch.Config();
+            c.maxTicks = n - a - 1;
+            c.maxSims = Math.min(hopSearchSims, Math.max(1L, simCap - used));
+            c.nanos = Math.max(1L, endNanos - System.nanoTime());
+            FastWorld[] line = null;
+            if (worlds != null) {
+                int at = Math.min(a, worlds.length - 1);
+                line = java.util.Arrays.copyOfRange(worlds, at, worlds.length);
+            }
+            HopSearch h = new HopSearch(worldAt(a), line, from, goal, field, c);
+            hopping = h;
+            if (cancelled) {
+                h.cancel();
+            }
+            HopSearch.Result r = h.run();
+            hopping = null;
+            used += r.sims;
+            searches++;
+            if (r.found && r.keys != null && a + r.keys.length < n) {
+                int[] k = new int[a + r.keys.length];
+                float[] y = new float[k.length];
+                System.arraycopy(keys, 0, k, 0, a);
+                System.arraycopy(yaws, 0, y, 0, a);
+                System.arraycopy(r.keys, 0, k, a, r.keys.length);
+                System.arraycopy(r.yaws, 0, y, a, r.keys.length);
+                List<InputRow> joined = rows(k, y);
+                if (joined != null && joined.size() < n) {
+                    note.append(String.format(Locale.ROOT, " %d>%d@%d/%.1fM", n, joined.size(), a, used / 1e6));
+                    lead = joined;
+                    continue;
+                }
+            }
+            a -= stride;
+        }
+        hopSims = used;
+        hopNote = String.format(Locale.ROOT, "hop reroute %d to %d, %d searches, %.1fM sims:%s", rows.size(), lead.size(), searches,
+                used / 1e6, note);
         return lead.size() < rows.size() ? lead : null;
     }
 
