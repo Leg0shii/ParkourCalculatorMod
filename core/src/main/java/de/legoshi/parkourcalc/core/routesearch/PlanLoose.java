@@ -17,6 +17,7 @@ public final class PlanLoose {
         public int threads = 1;
         public boolean squeeze = true;
         public double[] rooms = {1.65, 1.4, 1.9, 1.2};
+        public double[] descents = {0.8, 0.55, 0.3};
         public double dive = 0.1;
         public double spread = 1.0;
         public double tried = 0.15;
@@ -26,8 +27,8 @@ public final class PlanLoose {
     }
 
     public static final class Result {
-        public int[] keys;
-        public float[] yaws;
+        public volatile int[] keys;
+        public volatile float[] yaws;
         public long work;
         public long sims;
         public String note = "";
@@ -46,6 +47,7 @@ public final class PlanLoose {
     private final StringBuilder note = new StringBuilder();
     private volatile int limit = WindowRollout.MAX_TICKS + 1;
     private volatile PlanSearch running;
+    private int least;
 
     public PlanLoose(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -76,7 +78,6 @@ public final class PlanLoose {
     }
 
     private void land() {
-        int least = 0;
         for (long budget = config.firstWork; !result.found() && !spent(); budget *= config.workGrowth) {
             int before = 0;
             for (int i = 0; i < config.rooms.length && !result.found() && !spent(); i++) {
@@ -109,7 +110,8 @@ public final class PlanLoose {
         c.dive = config.dive;
         c.spread = config.spread;
         c.mostRepeats = config.repeats;
-        c.cancelled = () -> result.found() || config.cancelled.getAsBoolean();
+        final int[] before = result.keys;
+        c.cancelled = () -> result.keys != before || config.cancelled.getAsBoolean();
         c.onRoute = this::found;
         PlanSearch search = new PlanSearch(world, timeline, origin, goal, c);
         synchronized (this) {
@@ -119,20 +121,44 @@ public final class PlanLoose {
         PlanSearch.Result hit = search.run();
         result.work += hit.work;
         result.sims += hit.sims;
-        note.append(String.format(Locale.ROOT, " [room %.2f: %s, %.1fM work, first possible %d]", room, hit.found ? hit.ticks + " ticks" : "none", hit.work / 1.0e6, hit.firstPossibleTick));
+        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", room > 0.0 ? "room " + room : "to " + target, hit.found ? hit.ticks + " ticks" : "none", hit.work / 1.0e6));
         return hit;
     }
 
     private void squeeze() {
+        int swapped = 0;
+        long budget = config.firstWork;
+        for (int i = 0; !spent() && limit > least; ) {
+            int before = result.keys.length;
+            if (i == 0 && swapped != before) {
+                swap(budget);
+                swapped = result.keys.length;
+            } else if (i > 0) {
+                int target = least + (int) Math.round(config.descents[i - 1] * (limit - least));
+                if (target >= least && target < limit) {
+                    search(target, 0.0, budget);
+                }
+            }
+            if (result.keys.length < before && i > 0) {
+                i = 0;
+            } else if (++i > config.descents.length) {
+                i = 0;
+                swapped = 0;
+                budget *= config.workGrowth;
+            }
+        }
+    }
+
+    private void swap(long budget) {
         ContactSwap.Config c = new ContactSwap.Config();
-        c.maxWork = config.maxWork - result.work;
+        c.maxWork = Math.min(budget, config.maxWork - result.work);
         c.threads = config.threads;
         c.cancelled = config.cancelled;
         c.onRoute = this::found;
         ContactSwap.Result shorter = new ContactSwap(world, timeline, origin, goal, c).improve(result.keys, result.yaws);
         result.work += shorter.work;
         result.sims += shorter.sims;
-        note.append(String.format(Locale.ROOT, " squeezed to %d, %.1fM work", result.keys.length, shorter.work / 1.0e6));
+        note.append(String.format(Locale.ROOT, " [swap: %d, %.1fM]", result.keys.length, shorter.work / 1.0e6));
     }
 
     private synchronized void found(int[] keys, float[] yaws) {
