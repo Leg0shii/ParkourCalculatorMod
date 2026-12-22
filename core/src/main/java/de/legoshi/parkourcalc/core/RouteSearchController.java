@@ -213,6 +213,7 @@ public final class RouteSearchController {
     private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
+    private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 0L) * 1_000_000L;
     private static final long EXACT_FREE_NANOS = Long.getLong("pkc.route.exactFreeMs", 0L) * 1_000_000L;
     private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
     private static final boolean EXACT_OTHERS = Boolean.getBoolean("pkc.route.exactOthers");
@@ -667,6 +668,7 @@ public final class RouteSearchController {
             c.climbs = false;
             c.tailNanos = EXACT_TAIL_NANOS;
             c.freeNanos = EXACT_FREE_NANOS;
+            c.nearNanos = EXACT_NEAR_NANOS;
             if (EXACT_OTHERS) c.others = this::otherRoutes;
         }
         c.searching = () -> {

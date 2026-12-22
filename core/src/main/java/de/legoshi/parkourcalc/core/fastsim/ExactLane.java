@@ -49,6 +49,8 @@ public final class ExactLane implements Runnable {
         public long tailNanos;
         public long otherNanos = 1_500_000_000L;
         public long freeNanos;
+        public long nearNanos;
+        public int nearMost = 110;
         public int[] freeWide = {18, 30, 45, 70};
         public Supplier<List<List<InputRow>>> others = Collections::emptyList;
         public BooleanSupplier stopped = () -> false;
@@ -80,6 +82,10 @@ public final class ExactLane implements Runnable {
     private static final double CLIMB = 0.42;
     private static final int FREE_LEAST = 5;
     private static final int FREE_PASSES = 3;
+    private static final int NEAR_EARLY = 2;
+    private static final double NEAR_WIDE = 0.6;
+    private static final double NEAR_TALL = 0.7;
+    private static final double NEAR_LOOSE = 0.1;
     private static final double TAIL_QUICK = 1.0;
     private static final double QUICK_SECONDS = 0.25;
     private static final double SLOW_SECONDS = 4.0;
@@ -131,6 +137,7 @@ public final class ExactLane implements Runnable {
     private int freeStart;
     private int freeLap;
     private int freeNext = -1;
+    private int neared = NONE;
     private final Deque<Integer> freeCut = new ArrayDeque<Integer>();
     private final Map<Double, Integer> cleared = new HashMap<Double, Integer>();
 
@@ -263,7 +270,7 @@ public final class ExactLane implements Runnable {
         Way way = way();
         if (way == null || way.ticks() != best) return true;
         if (way != tailed) follow(way);
-        if ((tailsOver || left > config.tailFirst) && frees(way)) return true;
+        if ((tailsOver || left > config.tailFirst) && (near(way) || frees(way))) return true;
         if ((reached > 0 || tailsOver) && others(way, tailsOver ? 2 : 1)) return true;
         if (tailsOver) {
             if (wholeAgain || way.clicks || best > config.longest || Math.max(refused, hopeless) >= best - 1) return false;
@@ -405,6 +412,42 @@ public final class ExactLane implements Runnable {
             handed = best == handedAt ? handed + 1 : 1;
             handedAt = best;
         }
+        return true;
+    }
+
+    private boolean near(Way way) throws Exception {
+        int best = way.ticks();
+        if (config.nearNanos <= 0L || way.clicks || best >= neared || best > config.nearMost) return false;
+        neared = best;
+        asked = best - 1;
+        full = false;
+        long since = System.nanoTime();
+        BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || ticks() != best || System.nanoTime() - since > config.nearNanos);
+        List<List<FastPlayer>> routes = new ArrayList<List<FastPlayer>>();
+        routes.add(way.states);
+        for (List<InputRow> rows : config.others.get()) {
+            if (rows == way.rows || rows.size() > best + NEAR_EARLY) continue;
+            Way other = new Way(rows);
+            if (!other.clicks) routes.add(other.states);
+        }
+        ExactCase problem;
+        try {
+            problem = new ExactCase(timeline, world, start, target(), best - 1, true, null, stop, () -> 0);
+        } catch (CancellationException e) {
+            check();
+            note("near %d %s in the setup", best - 1, full ? "too big" : "cut");
+            return true;
+        }
+        ExactDuel end = new ExactDuel(problem, stop, config.nearNanos, ExactDuel.WALK);
+        ExactLearn.Order along = ExactLandNear.along(routes, best - 1);
+        end.walk.threads = crew();
+        end.walk.orders = worker -> worker == 0 ? along : (from, edge) -> along.cost(from, edge) + NEAR_LOOSE * worker * ExactLandDecide.shuffled(worker).cost(from, edge);
+        ExactRun run = run(problem, stop, end);
+        run.ahead.add(new ExactLandNear(routes, best - 1, NEAR_EARLY, NEAR_WIDE, NEAR_TALL));
+        ExactReport report = run.run(Math.max(1L, config.nearNanos - (System.nanoTime() - since)));
+        boolean found = !end.found().isEmpty();
+        String said = found ? "found" : report.refused >= best - 1 ? "no" : stop.getAsBoolean() ? "cut" : "open";
+        note("near %d %s%s %.2fs", best - 1, said, found && !open(end.found(), 0, way) ? " but not taken" : "", (System.nanoTime() - since) / 1.0e9);
         return true;
     }
 
