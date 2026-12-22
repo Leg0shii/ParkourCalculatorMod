@@ -75,6 +75,8 @@ public final class PlanCalm {
     private static final int QUICK_ROUNDS = 100;
     private static final double MIX = 0.3;
     private static final double FLIP = 0.1;
+    private static final double STEADY = Double.parseDouble(System.getProperty("pkc.route.calmSteady", "0.2"));
+    private static final int LONGEST = 18;
     private static final double RUN = 0.15;
     private static final double AT_EDGE = 0.3;
     private static final double AT_TURN = 0.4;
@@ -614,6 +616,10 @@ public final class PlanCalm {
                 }
                 mixed = true;
             }
+            if (!mixed && random.nextDouble() < STEADY) {
+                steady(next, random);
+                mixed = true;
+            }
             if (!mixed && random.nextDouble() < FLIP) {
                 flip(next, random);
                 mixed = true;
@@ -736,6 +742,23 @@ public final class PlanCalm {
     }
 
     private static final double SPAN = 1.0;
+
+    private void steady(Draft next, Random random) {
+        int size = 2 + (int) (random.nextDouble() * random.nextDouble() * LONGEST);
+        int first = random.nextInt(3) == 0 ? random.nextInt(n) : Math.max(0, turnAt(next, random) - random.nextInt(size));
+        int until = Math.min(n, first + size);
+        int set = random.nextInt(4) - 1;
+        double before = first == 0 ? origin.yaw : next.yaw[first - 1];
+        double after = until < n ? next.yaw[until] : before;
+        int split = random.nextInt(3) > 0 ? until : first + random.nextInt(until - first + 1);
+        for (int t = first; t < until; t++) {
+            if (next.set[t] == PlanCalmModel.STILL) {
+                continue;
+            }
+            next.set[t] = set < 0 ? next.set[t] : set;
+            next.yaw[t] = t < split ? before : after;
+        }
+    }
 
     private void straighten(Draft next, Random random) {
         int size = 2 + (int) (random.nextDouble() * random.nextDouble() * n * SPAN);
