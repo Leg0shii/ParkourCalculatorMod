@@ -20,6 +20,7 @@ final class PlanCandidate {
     final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
+    double[] pull;
     double[] played;
     PlanDraft draft;
     private static final int MOST_STARTS = 8;
