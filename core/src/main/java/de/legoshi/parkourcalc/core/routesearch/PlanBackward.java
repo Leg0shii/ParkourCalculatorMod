@@ -177,7 +177,7 @@ final class PlanBackward {
         out = joined(out, flight(surface, true).now[0]);
         PlanCells walked = flight(surface, false).now[0];
         out = joined(out, s.perch ? walked : reach.without(walked, map.solid[surface]));
-        return reach.within(out, possible);
+        return reach.within(out == null ? null : reach.gripping(surface, out), possible);
     }
 
     private PlanCells airborne(Flight f, int i, PlanCells[] later) {

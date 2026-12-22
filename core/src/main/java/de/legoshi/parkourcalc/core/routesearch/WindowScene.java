@@ -212,11 +212,11 @@ final class WindowScene {
                             continue;
                         }
                         float under = PlanGrip.under(world, bx, height, bz);
-                        if (d < best && (Float.isNaN(grip) || grip == under)) {
+                        if (d < best && (Float.isNaN(grip) || grip == under || PlanGrip.around(world, bx, by, height, bz).contains(grip))) {
                             best = d;
                             c.kind = kind;
                             c.cell = by;
-                            c.slip = under;
+                            c.slip = Float.isNaN(grip) ? under : grip;
                         }
                     }
                 }

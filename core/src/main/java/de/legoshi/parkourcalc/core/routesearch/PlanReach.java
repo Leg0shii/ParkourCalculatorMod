@@ -470,7 +470,15 @@ final class PlanReach {
         fly(new Leg(surface, tick, WindowContact.Exit.WALK), cells, tick, height, motion, push, limit);
     }
 
-    void leave(int surface, int tick, PlanCells cells, int limit) {
+    PlanCells gripping(int surface, PlanCells cells) {
+        return map.grip(surface) == null ? cells : within(cells, map.grip(surface));
+    }
+
+    void leave(int surface, int tick, PlanCells from, int limit) {
+        PlanCells cells = gripping(surface, from);
+        if (cells == null) {
+            return;
+        }
         double height = map.surfaces[surface].height;
         double push = map.effects.push(map.surfaces[surface].slipperiness);
         fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, map.effects.jump, push + SPRINT_JUMP, limit);
@@ -512,8 +520,9 @@ final class PlanReach {
         }
     }
 
-    PlanCells stay(int surface, PlanCells cells) {
-        if (map.surfaces[surface].perch) {
+    PlanCells stay(int surface, PlanCells from) {
+        PlanCells cells = map.surfaces[surface].perch ? null : gripping(surface, from);
+        if (cells == null) {
             return null;
         }
         double height = map.surfaces[surface].height;

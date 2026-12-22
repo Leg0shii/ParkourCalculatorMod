@@ -1,9 +1,12 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 final class PlanGrip {
 
@@ -17,6 +20,28 @@ final class PlanGrip {
 
     static float under(FastWorld world, int x, double height, int z) {
         return world.at(x, cell(height), z).slipperiness;
+    }
+
+    static Set<Float> around(FastWorld world, int x, int y, double height, int z) {
+        Set<Float> out = new TreeSet<Float>();
+        out.add(under(world, x, height, z));
+        for (int bx = x - 1; bx <= x + 1; bx++) {
+            for (int bz = z - 1; bz <= z + 1; bz++) {
+                if (!tops(world.at(bx, y, bz), height - y)) {
+                    out.add(under(world, bx, height, bz));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean tops(BlockKind kind, double height) {
+        for (int q = 0; q < kind.boxCount; q++) {
+            if (Math.abs(kind.boxes[q * 6 + 4] - height) < SAME_HEIGHT) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static List<double[]> foreign(FastWorld world, double x, double height, double z, float grip) {

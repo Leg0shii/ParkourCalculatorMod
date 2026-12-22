@@ -74,13 +74,16 @@ final class PlanSurface {
                         double top = y + kind.boxes[q * 6 + 4];
                         double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
                         if (standable(world, rect, top)) {
-                            List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, PlanGrip.under(world, x, top, z), kind.has(BlockKind.SLIME));
-                            double[] same = version < 0 ? null : known.putIfAbsent(Arrays.<Object>asList(key, rect[0], rect[1], rect[2], rect[3]), rect);
-                            if (same == null) {
-                                to.accept(key, rect);
-                            }
-                            if (version >= 0) {
-                                times.computeIfAbsent(same == null ? rect : same, k -> new BitSet()).set(version);
+                            for (float slip : PlanGrip.around(world, x, y, top, z)) {
+                                List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, kind.has(BlockKind.SLIME));
+                                double[] own = rect.clone();
+                                double[] same = version < 0 ? null : known.putIfAbsent(Arrays.<Object>asList(key, rect[0], rect[1], rect[2], rect[3]), own);
+                                if (same == null) {
+                                    to.accept(key, own);
+                                }
+                                if (version >= 0) {
+                                    times.computeIfAbsent(same == null ? own : same, k -> new BitSet()).set(version);
+                                }
                             }
                         }
                     }
