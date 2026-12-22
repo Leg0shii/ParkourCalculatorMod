@@ -19,6 +19,8 @@ public class PlanSearchTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
+
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
@@ -158,6 +160,22 @@ public class PlanSearchTest {
         PlanSearch.Result r = new PlanSearch(world, null, from, goal, config).run();
         assertTrue(r.note, r.found);
         assertLands(r, 8, 0, 3.0);
+    }
+
+    @Test
+    public void landsOnABlockTheGameStepsOntoFromBelow() {
+        for (int x = 1; x <= 4; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 0, z, SLAB);
+            }
+        }
+        world.set(0, 1, 0, STONE);
+        world.set(5, 0, 0, STONE);
+        new Movement189(world).setPosition(from, 0.5, 2.0, 0.5);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(5, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(16, r.ticks);
+        assertLands(r, 5, 0, 1.0);
     }
 
     private void assertClimbs() {

@@ -543,7 +543,7 @@ final class PlanReach {
         double y = height;
         double vy = motion;
         double first = push;
-        for (int t = tick; cells != null && t < limit && (vy > 0.0 || y >= Math.max(map.lowest, landings.lowest(t + 1)) - DEPTH); t++) {
+        for (int t = tick; cells != null && t < limit && (vy > 0.0 || y >= Math.max(map.lowest - DEPTH, landings.lowest(t + 1) - STEP)); t++) {
             vy = settled(vy);
             if (first == 0.0) {
                 cells = grab(leg, cells, t, y, vy, limit);
