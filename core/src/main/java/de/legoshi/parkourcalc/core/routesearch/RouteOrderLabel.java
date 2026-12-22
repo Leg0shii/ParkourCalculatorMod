@@ -52,6 +52,7 @@ final class RouteOrderLabel {
     List<Turn> turns = Collections.emptyList();
     List<List<Turn>> sides;
     double[] jumps;
+    String why = "";
     double[][] leaps;
     double miss = Double.POSITIVE_INFINITY;
     double[] ahead;
@@ -74,6 +75,10 @@ final class RouteOrderLabel {
         turns = o.turns;
         jumps = o.jumps;
         return this;
+    }
+
+    boolean steps() {
+        return leg != null && leg.exit == WindowContact.Exit.STEP && bounce <= 0.0;
     }
 
     boolean follows() {

@@ -55,15 +55,22 @@ final class RouteOrderLane {
         search.ends.add(end);
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
-            land(crew, start, rects, real.length - 1, false);
+            land(crew, start, rects, real.length - 1);
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
-                search.detours(end);
-                note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined, shortest " + search.shortest());
-                if (search.ends.isEmpty()) {
-                    search.tune();
+                search.nearly.clear();
+                search.ends.clear();
+                search.ends.add(end);
+                search.tune();
+                note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
+                if (search.shortest() >= was) {
+                    search.detours(end);
+                    note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined, shortest " + search.shortest());
+                    if (search.ends.isEmpty()) {
+                        search.tune();
+                    }
                 }
-                land(crew, start, rects, was - 1, false);
+                land(crew, start, rects, was - 1);
                 end = null;
                 for (RouteOrderLabel next : search.ends) {
                     end = next.tick < was && (end == null || next.tick < end.tick) ? next : end;
@@ -91,15 +98,15 @@ final class RouteOrderLane {
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
             search.reached = () -> {
-                land(crew, start, rects, most, false);
+                land(crew, start, rects, most);
                 return best != null;
             };
             search.search();
-            land(crew, start, rects, most, false);
+            land(crew, start, rects, most);
             if (best == null || best.keys.length > search.shortest()) {
                 note.accept("lands without tuning: " + (best == null ? 0 : best.keys.length));
                 search.tune();
-                land(crew, start, rects, most, true);
+                land(crew, start, rects, most);
             }
         } finally {
             crew.shutdown();
@@ -107,17 +114,17 @@ final class RouteOrderLane {
         return best;
     }
 
-    private void land(ForkJoinPool crew, FastPlayer start, List<double[]> rects, int most, boolean tuned) {
+    private void land(ForkJoinPool crew, FastPlayer start, List<double[]> rects, int most) {
         List<RouteOrderLabel> ends = new ArrayList<RouteOrderLabel>();
         for (RouteOrderLabel end : search.ends) {
-            if (seen.add(tuned + search.ticks(end) + search.order(end))) {
+            if (seen.add(search.ticks(end) + search.order(end))) {
                 ends.add(end);
             }
         }
         ends.sort(Comparator.comparingInt((RouteOrderLabel l) -> l.tick).thenComparingDouble(l -> l.miss));
         for (int from = 0; from < ends.size() && !stopped.getAsBoolean(); ) {
             int tick = ends.get(from).tick;
-            if (!tuned && best != null && best.keys.length <= tick) {
+            if (best != null && best.keys.length <= tick) {
                 return;
             }
             int to = from;
@@ -129,8 +136,7 @@ final class RouteOrderLane {
             RouteOrder.run(crew, now.size(), i -> {
                 List<RouteOrderLabel> chain = now.get(i).settled().chain();
                 RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
-                exact.others = search::others;
-                ways[i] = exact.land(start, 0, chain.get(0).before, chain, 0, tuned);
+                ways[i] = exact.land(start, 0, chain.get(0).before, chain);
                 note.accept("exact: " + exact.note() + " of" + search.ticks(now.get(i)) + search.order(now.get(i)));
             });
             for (PlanSearch.Given way : ways) {

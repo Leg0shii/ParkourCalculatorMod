@@ -106,7 +106,7 @@ final class RouteOrderWalk {
         FastPlayer at = origin.copy();
         for (int i = 0; i < places.size(); ) {
             RouteOrderLabel stop = i == 0 ? chain.get(0).before : stops.get(i - 1);
-            PlanSearch.Given rest = exact.land(at, keys.length, stop, chain.subList(chain.indexOf(stop) + 1, chain.size()), SPARE, true);
+            PlanSearch.Given rest = exact.land(at, keys.length, stop, chain.subList(chain.indexOf(stop) + 1, chain.size()));
             note.append(String.format(Locale.ROOT, "%n        exact from %d: %s%n       ", keys.length, exact.note()));
             if (rest != null) {
                 add(rest.keys, rest.yaws, rest.keys.length);

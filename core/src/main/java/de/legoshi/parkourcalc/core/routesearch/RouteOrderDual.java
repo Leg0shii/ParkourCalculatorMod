@@ -9,7 +9,9 @@ final class RouteOrderDual {
     static final int STEP = 4;
     private static final int KINDS = 8;
     private static final double OPEN = 1.0e9;
-    double stiff = 1000.0;
+    static final double STIFF = 1000.0;
+    static final int MOST = 40;
+    double stiff = STIFF;
     private static final double SMOOTH = 1.0e-3;
     private static final double[] SHORT = {0.03};
     private static final double[] LONG = {0.3, 0.1, 0.03, 0.01, 0.003};
@@ -19,7 +21,7 @@ final class RouteOrderDual {
     private static final double SETTLED = 1.0e-4;
     private static final double FINE = 1.0e-6;
     private static final double ARMIJO = 1.0e-4;
-    int most = 40;
+    int most = MOST;
     private static final int MOST_SWAPS = 200;
     private static final int PATIENCE = 8;
     private static final double TINY = 1.0e-13;

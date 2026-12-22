@@ -18,6 +18,13 @@ final class RouteOrderFlight {
     static final double AHEAD = 4.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final double LOOSE = 100.0;
+    private static final double SURELY = 1.0e-7;
+    private static final double CERTAIN = 6.25e-6;
+    private static final double NEARBY = 0.04;
+    private static final int ANEW = 3;
+    private static final double CLOSE = 2.5e-3;
+    private static final double FINEST = 2.0e-5;
     private static final double STRAIGHTER = 0.95;
     private static final int HOME = 8;
     private static final int MOST_CLAMPS = 3;
@@ -288,7 +295,7 @@ final class RouteOrderFlight {
                         relax.halt(ladder.normalX != 0, k, ladder.wall, ladder.normalX + ladder.normalZ);
                     }
                 }
-                if (k == end - 1 && !to.hangs) {
+                if (k == end - 1 && !to.hangs || leg.floor == PlanVault.LEG) {
                     next = map.surfaces[to.surface].height;
                 }
                 boolean first = k == left && at.surface >= 0;
@@ -297,7 +304,7 @@ final class RouteOrderFlight {
                 slips[k] = grown < -PlanReach.SLIDE && !hangs && !(k >= touch && k <= release) && !leg.brushes(k - left + leg.leave);
                 holds[k] = k >= enter && !slips[k];
                 grips[k] = k >= touch && k <= release ? on(climb, k - left + leg.leave) : PlanMap.NONE;
-                if (leg.exit == WindowContact.Exit.STEP && first) {
+                if ((leg.exit == WindowContact.Exit.STEP || leg.floor == PlanVault.LEG) && first) {
                     low[k] = Math.max(y[k], next);
                 }
                 vy = PlanReach.falling(move);
@@ -583,7 +590,7 @@ final class RouteOrderFlight {
         label.miss = settle(wishX, wishZ, most);
         label.miss = label.miss > most || !firms ? label.miss : firm(label.miss, wishX, wishZ, most);
         label.leaps = leaps();
-        label.sides = label.ends && anchor.before == null && label.miss <= most ? every() : null;
+        label.sides = label.ends && anchor.before == null && label.miss <= Math.min(most, NEARBY) ? every() : null;
         if (label.miss > most) {
             return false;
         }
@@ -820,6 +827,44 @@ final class RouteOrderFlight {
         relax.patient = true;
         relax.stiff = STIFFER;
         presses = false;
+    }
+
+    void coarse() {
+        inside = INSIDE;
+        clear = CLEAR;
+        relax.most = RouteOrderDual.MOST;
+        relax.patient = false;
+        relax.stiff = RouteOrderDual.STIFF;
+        presses = true;
+    }
+
+    RouteOrderLabel whole(RouteOrderLabel end, List<double[]> goal) {
+        presses = false;
+        hard = false;
+        solve(end, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
+        RouteOrderLabel best = end;
+        for (int more = 0; more < ANEW && best.miss > SURELY && best.miss < NEARBY; more++) {
+            RouteOrderLabel next = best.settled();
+            solve(next, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
+            if (next.miss >= LESS * best.miss) {
+                break;
+            }
+            best = next;
+        }
+        if (best.miss > SURELY && best.miss < CLOSE) {
+            exactly(FINEST);
+            RouteOrderLabel next = best.settled();
+            solve(next, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
+            if (next.miss <= FITS) {
+                next.miss = 0.0;
+                best = next;
+            } else {
+                best.miss = Math.max(best.miss, 2.0 * CERTAIN);
+            }
+        }
+        best.why = best.miss > CERTAIN && best.miss < CLOSE ? prices() + lacking : "";
+        coarse();
+        return best;
     }
 
     void lean(int k, double x, double z) {

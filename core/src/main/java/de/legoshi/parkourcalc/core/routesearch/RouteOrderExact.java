@@ -41,7 +41,6 @@ final class RouteOrderExact {
     private final List<double[]> goalRects;
     private double off;
     private String note = "";
-    Function<RouteOrderLabel, List<RouteOrderLabel>> others = label -> Collections.<RouteOrderLabel>emptyList();
 
     RouteOrderExact(RouteOrderFlight flight, IntFunction<FastWorld> worlds, RouteGoal goal, List<double[]> goalRects) {
         this.flight = flight;
@@ -50,7 +49,7 @@ final class RouteOrderExact {
         this.goalRects = Collections.singletonList(shrunk(goalRects.get(0)));
     }
 
-    PlanSearch.Given land(FastPlayer from, int begins, RouteOrderLabel start, List<RouteOrderLabel> chain, int spare, boolean tuned) {
+    PlanSearch.Given land(FastPlayer from, int begins, RouteOrderLabel start, List<RouteOrderLabel> chain) {
         RouteOrderLabel at = new RouteOrderLabel(null, start.surface, 0, 0, null, start.cells, 0.0, false);
         at.x = new double[]{from.posX};
         at.z = new double[]{from.posZ};
@@ -66,11 +65,6 @@ final class RouteOrderExact {
         double wishZ = 0.5 * (r[2] + r[3]) - from.posZ;
         double far = Math.max(1.0e-9, Math.hypot(wishX, wishZ));
         int due = last.tick;
-        if (tuned) {
-            RouteOrderTune tune = new RouteOrderTune(flight, goalRects, MISS);
-            tune.others = others;
-            last = tune.shortest(last, spare);
-        }
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 2 * ROOMS.length; i++) {
             double room = ROOMS[i / 2];

@@ -233,13 +233,12 @@ final class RouteOrder {
         run(crew, all.size(), i -> {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
-            flight.hard = false;
-            flight.solve(all.get(i), Integer.MAX_VALUE, 0.0, 0.0, goalRects(), JOINS);
+            all.set(i, flight.whole(all.get(i), goalRects()));
             flights.add(flight);
         });
         joins += all.size();
         for (RouteOrderLabel end : all) {
-            config.note.accept(String.format(Locale.ROOT, "JOIN %d miss %.4f%s %s", end.tick, Math.sqrt(end.miss), ticks(end), order(end)));
+            config.note.accept(String.format(Locale.ROOT, "JOIN %d miss %.4f%s %s%s", end.tick, Math.sqrt(end.miss), ticks(end), order(end), end.why));
             if (end.miss <= SOLVED) {
                 ends.add(end);
                 config.target = Math.min(config.target, end.tick - 1);
@@ -303,13 +302,12 @@ final class RouteOrder {
             if (config.stopped.getAsBoolean()) {
                 return;
             }
-            RouteOrderFlight known = flights.poll();
-            RouteOrderFlight flight = known == null ? new RouteOrderFlight(scene, longest) : known;
-            RouteOrderTune tune = new RouteOrderTune(flight, goalRects(), SOLVED);
+            RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
+            tune.stopped = config.stopped;
+            tune.note = config.note;
             tune.others = this::others;
             best[i] = tune.shortest(all.get(i), Math.max(0, config.target - config.spare - all.get(i).tick));
             tried[i] = tune.tried;
-            flights.add(flight);
         });
         ends.clear();
         for (int i = 0; i < best.length; i++) {
@@ -373,12 +371,13 @@ final class RouteOrder {
                 }
                 if (stands && !to.ends && due + 1 < real.length) {
                     double rise = real[due + 1][1] - real[due][1];
-                    stands = to.bounce > 0.0 == (rise > SAME_REAL && Math.abs(rise - map.effects.jump) > SAME_REAL);
+                    stands = to.bounce > 0.0 == (map.surfaces[to.surface].bouncy && rise > SAME_REAL && Math.abs(rise - map.effects.jump) > SAME_REAL);
                 }
                 if (stands && !to.ends) {
                     boolean over = false;
+                    int under = to.steps() ? due : due - 1;
                     for (double[] r : map.surfaces[to.surface].rects) {
-                        over |= real[due - 1][0] > r[0] - SAME_REAL && real[due - 1][0] < r[1] + SAME_REAL && real[due - 1][2] > r[2] - SAME_REAL && real[due - 1][2] < r[3] + SAME_REAL;
+                        over |= real[under][0] > r[0] - SAME_REAL && real[under][0] < r[1] + SAME_REAL && real[under][2] > r[2] - SAME_REAL && real[under][2] < r[3] + SAME_REAL;
                     }
                     stands = over;
                 }
@@ -1065,7 +1064,7 @@ final class RouteOrder {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            if (odd("roof", leg.floor == PlanHop.ROOF) || odd("corner", leg.floor <= PlanHop.LEG) || odd("vault", leg.floor == PlanVault.LEG)) {
+            if (odd("roof", leg.floor == PlanHop.ROOF) || odd("corner", leg.floor <= PlanHop.LEG && leg.floor != PlanVault.LEG)) {
                 return;
             }
             int at = from.tick + run + tick;
