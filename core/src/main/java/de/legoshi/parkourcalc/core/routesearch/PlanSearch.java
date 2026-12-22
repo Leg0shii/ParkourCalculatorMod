@@ -297,7 +297,7 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
-        plan(Math.max(1, Math.max(config.leastTicks, firstPossibleTick)), BY_LADDER);
+        plan(Math.max(1, firstTarget()), BY_LADDER);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < config.threads; i++) {
             Thread t = new Thread(() -> work(false), "pkc-route-plan-" + i);
@@ -324,8 +324,12 @@ public final class PlanSearch {
         }
     }
 
+    private int firstTarget() {
+        return Math.max(config.leastTicks, firstPossibleTick);
+    }
+
     private void plan(int target, int lane) {
-        if (target < limit && target <= firstPossibleTick + config.extraTicks) {
+        if (target < limit && target <= firstTarget() + config.extraTicks) {
             Level level = new Level(first, target, 0, lane);
             synchronized (levels) {
                 levels.add(level);
@@ -472,7 +476,7 @@ public final class PlanSearch {
     }
 
     private void open(Root root, int from, int extra) {
-        int last = firstPossibleTick + config.extraTicks;
+        int last = firstTarget() + config.extraTicks;
         if (root.opening == null) {
             root.opening = new PlanOpening(root.map, last - root.offset);
             work.addAndGet(root.opening.work());
