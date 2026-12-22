@@ -272,7 +272,7 @@ final class PlanClimbs {
     }
 
     int size() {
-        return size;
+        return settled;
     }
 
     void settle(int tick) {
