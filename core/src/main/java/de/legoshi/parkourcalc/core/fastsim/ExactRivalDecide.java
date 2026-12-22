@@ -37,9 +37,11 @@ final class ExactRivalDecide implements ExactRun.Decide {
 
     @Override
     public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        thinned = false;
         long begin = System.nanoTime();
         ExactRival rival = new ExactRival(problem);
         ExactRivalField field = rival.graph(open);
+        if (rival.unsure && probing) return UNKNOWN;
         long left = Math.min(nanos, most) - (System.nanoTime() - begin);
         ExactRivalTree tree = new ExactRivalTree(rival.places, left / 1.0e9);
         tree.say = say;
@@ -56,7 +58,6 @@ final class ExactRivalDecide implements ExactRun.Decide {
         rest = tree.thin;
         places = rival.places;
         if (!found.isEmpty()) return FOUND;
-        thinned = false;
         if (!rival.unsure && tree.thin != null) {
             int gone = 0;
             for (int n = 0; n < tree.thin.nodes; n++) {
@@ -140,6 +141,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         ProofNode now = new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start),
                 ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ), null);
         way.nodes.add(now);
+        if (rules.modes != null) way.modes = new int[at.length];
         for (int t = 0; t < at.length; t++) {
             double[] p = at[t];
             double[] q = t + 1 < at.length ? at[t + 1] : null;
@@ -149,27 +151,33 @@ final class ExactRivalDecide implements ExactRun.Decide {
             double[] score = {Double.POSITIVE_INFINITY};
             int[] seen = new int[1];
             ProofNode from = ExactLandWay.wrapped(now);
-            rules.step(from, next -> {
-                if (next.set == null || next.set.empty()) return;
-                ProofNode bare = ExactLandWay.unwrapped(next);
-                if (q == null) {
-                    if (!problem.goal.possible(bare, next.y, next.y)) return;
-                } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || ExactRivalPlace.flags(next) != place.flags || !place.meets(rules.tile(next))) return;
-                seen[0]++;
-                ExactLandStep step = ExactLandSet.step(next.set);
-                if (step == null || step.unknown) step = ExactLandWay.step(rules, from, bare);
-                double wrong = off(step, p, q) - 1.0e-7 * step.push;
-                if (q == null) wrong += ends(step, p);
-                if (q != null && !next.set.contains(q[0], q[1], q[2], q[3], SAME)) wrong += SAME;
-                if (wrong >= score[0]) return;
-                score[0] = wrong;
-                best[0] = bare;
-                made[0] = step;
-            });
+            int[] used = new int[1];
+            for (int mode : rules.modesOf(now)) {
+                rules.mode = mode;
+                rules.step(from, next -> {
+                    if (next.set == null || next.set.empty()) return;
+                    ProofNode bare = ExactLandWay.unwrapped(next);
+                    if (q == null) {
+                        if (!problem.goal.possible(bare, next.y, next.y)) return;
+                    } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || ExactRivalPlace.flags(next) != place.flags || !place.meets(rules.tile(next))) return;
+                    seen[0]++;
+                    ExactLandStep step = ExactLandSet.step(next.set);
+                    if (step == null || step.unknown) step = ExactLandWay.step(rules, from, bare);
+                    double wrong = off(step, p, q) - 1.0e-7 * step.push;
+                    if (q == null) wrong += ends(step, p);
+                    if (q != null && !next.set.contains(q[0], q[1], q[2], q[3], SAME)) wrong += SAME;
+                    if (wrong >= score[0]) return;
+                    score[0] = wrong;
+                    best[0] = bare;
+                    made[0] = step;
+                    used[0] = mode;
+                });
+            }
             if (best[0] == null || score[0] > OFF) {
                 tell("RIVAL way lost at tick %d of %d, places %d, off %.6f, wanted %s", t, at.length, seen[0], score[0], place);
                 return null;
             }
+            if (way.modes != null) way.modes[t] = used[0];
             way.steps.add(made[0]);
             now = best[0];
             way.nodes.add(now);
