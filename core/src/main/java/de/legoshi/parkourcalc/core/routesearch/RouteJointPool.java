@@ -323,6 +323,10 @@ final class RouteJointPool {
                 leg.varied = true;
                 Leg in = leg.from == source ? null : into(found, leg.from);
                 Leg out = leg.to == sink ? null : leg.to.out.get(0);
+                RouteJointCatch.Way bare = RouteJointCatch.bare(leg.steps, leg.path, leg.thrust);
+                if (bare != null) {
+                    leg(leg.from, leg.to, bare.steps, bare.path, bare.thrust, leg.id).varied = true;
+                }
                 int asks = PATIENT_CLIMBS;
                 List<RouteJointCatch.Way> ways = RouteJointCatch.others(world, leg.steps, leg.path, leg.thrust, leg.from == source && start.motionY < 0.0 && !start.onGround ? start.motionY : Double.NaN, leg.steps.length - 1);
                 for (int i = ways.size() - 1; i >= 0 && !over.getAsBoolean(); i--) {
@@ -946,7 +950,7 @@ final class RouteJointPool {
         List<RouteJointPlan> waiting = new ArrayList<RouteJointPlan>();
         Set<String> asked = new HashSet<String>();
         waiting.add(best);
-        for (int left = thin ? THIN_DOUBTS : doubtMost; left > 0 && !waiting.isEmpty() && !over.getAsBoolean(); ) {
+        for (int left = doubts(best.cost); left > 0 && !waiting.isEmpty() && !over.getAsBoolean(); ) {
             RouteJointPlan now = waiting.get(0);
             for (RouteJointPlan p : waiting) {
                 now = p.cost < now.cost ? p : now;
@@ -974,6 +978,13 @@ final class RouteJointPool {
         return best;
     }
 
+    private int doubts(double cost) {
+        if (thin) {
+            return THIN_DOUBTS;
+        }
+        return cost > FAR ? Math.min(FAR_DOUBTS, doubtMost) : cost > MIDDLE ? Math.min(MIDDLE_DOUBTS, doubtMost) : doubtMost;
+    }
+
     private static String bans(List<RouteJointPlan.Choice> had, RouteJointPlan.Choice more) {
         List<String> out = new ArrayList<String>();
         for (RouteJointPlan.Choice c : had) {
@@ -994,6 +1005,7 @@ final class RouteJointPool {
     }
 
     private static final int MOST_LESSONS = 6;
+    private static final int CAREFUL = Integer.getInteger("pkc.route.jointCareful", 1);
     private static final int PATIENT_CLIMBS = 8;
     private static final int SURE = Integer.getInteger("pkc.route.jointSure", 3);
     private static final int THIN_SURE = Integer.getInteger("pkc.route.jointThinSure", 1);
@@ -1002,6 +1014,10 @@ final class RouteJointPool {
     private static final Consumer<RouteJointPlan> FREE = p -> {
     };
     private static final double SMALL = 1.0e-6;
+    private static final double FAR = 1.0e-2;
+    private static final int FAR_DOUBTS = Integer.getInteger("pkc.route.jointFarDoubts", 3);
+    private static final double MIDDLE = 1.0e-3;
+    private static final int MIDDLE_DOUBTS = Integer.getInteger("pkc.route.jointMiddleDoubts", 10);
     static int doubtMost = Integer.getInteger("pkc.route.jointDoubts", 24);
     static int doubtWide = 3;
     long doubted;
@@ -1029,14 +1045,14 @@ final class RouteJointPool {
                     int[] high = row.counts.clone();
                     int[] ones = row.counts.clone();
                     Arrays.fill(ones, a, b + 1, 1);
-                    if (!open(new Row(row.legs, ones), a, b, false)) {
+                    if (width > CAREFUL && !open(new Row(row.legs, ones), a, b, false)) {
                         low = ones;
                     }
                     for (int k = a; k <= b; k++) {
-                        while (low[k] > 1 && !open(with(new Row(row.legs, low), k, low[k] - 1), a, b, false)) {
+                        while (low[k] > 1 && !open(with(new Row(row.legs, low), k, low[k] - 1), a, b, width <= CAREFUL)) {
                             low[k]--;
                         }
-                        while (width <= (thin ? THIN_SURE : SURE) && high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, high[k] + 1), a, b, false)) {
+                        while (width <= (thin ? THIN_SURE : SURE) && high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, high[k] + 1), a, b, width <= CAREFUL)) {
                             high[k]++;
                         }
                     }
