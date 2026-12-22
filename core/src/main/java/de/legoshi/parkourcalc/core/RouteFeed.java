@@ -317,6 +317,7 @@ final class RouteFeed {
     }
 
     synchronized void shown(int shownTicks) {
+        if (shownTicks == ticks) kept = null;
         for (Gain g : gains) if (g.ticks == shownTicks && g.shown == 0L) g.shown = System.nanoTime();
     }
 

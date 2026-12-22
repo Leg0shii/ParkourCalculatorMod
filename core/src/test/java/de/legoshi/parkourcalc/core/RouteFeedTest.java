@@ -245,6 +245,21 @@ public class RouteFeedTest {
     }
 
     @Test
+    public void theKeptRouteIsForgottenOnceTheShorterOneIsShown() throws Exception {
+        List<InputRow> shorter = route(8, 60.0);
+        List<InputRow> shown = route(10, 100.0);
+        feed.found(shown, "a");
+        feed.take();
+        feed.found(shorter, "b");
+        feed.take();
+        feed.keeps(shown, "a");
+        feed.shown(8);
+        feed.finish();
+        assertEquals(8, feed.ticks());
+        assertSame(shorter, feed.best());
+    }
+
+    @Test
     public void aNewShorterRouteEndsTheKeptOne() throws Exception {
         List<InputRow> shown = route(10, 100.0);
         List<InputRow> shorter = route(7, 50.0);
