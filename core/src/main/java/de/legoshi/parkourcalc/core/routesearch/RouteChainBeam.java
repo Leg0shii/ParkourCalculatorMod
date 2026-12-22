@@ -112,6 +112,7 @@ final class RouteChainBeam {
     private static final boolean END_JOINS = !"false".equals(System.getProperty("pkc.beam.endJoins"));
     private static final int LOOSE_ENDS = Integer.getInteger("pkc.beam.looseEnds", 2);
     private static final int LOOSE_SPAN = Integer.getInteger("pkc.beam.looseSpan", 95);
+    private static final double COVERED = Double.parseDouble(System.getProperty("pkc.beam.covered", "5"));
     private static final int LOOSE_LEAST = 20;
     private static final int LOOSE_GROUND = 4;
     private static final double LOOSE_SPEED = 0.12;
@@ -206,6 +207,7 @@ final class RouteChainBeam {
     private final Map<Integer, Integer> quickest = new HashMap<Integer, Integer>();
     private final int[] saved;
     private final int[] flown;
+    private final int[] covered;
     private final Asked asked;
     private int busy;
     private RouteChainBeam heir;
@@ -233,6 +235,7 @@ final class RouteChainBeam {
         this.asked = asked;
         this.saved = new int[keys.length + 1];
         this.flown = new int[keys.length + 1];
+        this.covered = new int[keys.length + 1];
         for (int t = 1; t <= keys.length; t++) {
             flown[t] = flown[t - 1] + flown(states[t - 1], states[t]);
         }
@@ -431,6 +434,9 @@ final class RouteChainBeam {
         if (next != null) {
             open.remove(next);
             visits[next.next] += next.repeats() ? 0 : 1;
+            for (int t = next.passed; next.onto >= 0 && t < next.until; t++) {
+                covered[t]++;
+            }
             Arrival further = next.look == 0 ? next.further() : null;
             if (further != null) {
                 open.add(further);
@@ -1052,7 +1058,7 @@ final class RouteChainBeam {
             work += look.search.work() - before;
         }
         asked.told(kind(a.old(), own, to - begins, a.onto >= 0), look.busy(), hit.keys != null && hit.keys.length <= to - begins);
-        say(String.format(Locale.ROOT, "%d/%d (%d to %d%s%s%s in %.1f s of %.1f)", begins, a.passed, hit.keys == null ? 0 : hit.keys.length, to - begins, a.deep ? " deep" : own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, before > 0L ? " again" : "", look.last, look.seconds()));
+        say(String.format(Locale.ROOT, "%d/%d possible %d (%d to %d%s%s%s in %.1f s of %.1f)", begins, a.passed, hit.firstPossibleTick, hit.keys == null ? 0 : hit.keys.length, to - begins, a.deep ? " deep" : own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, before > 0L ? " again" : "", look.last, look.seconds()));
         if (!a.deep && j == a.aim(a.turn) && hit.firstPossibleTick > 0) {
             rated(a, to, hit.firstPossibleTick);
         }
@@ -1320,7 +1326,18 @@ final class RouteChainBeam {
         double rank() {
             boolean own = look == 0 ? old() && free(aim(turn), 0) : look % 2 == 1;
             double wished = old() && WISHED > 0.0 && wished(passed, to(aim(turn))) ? WISHED : 0.0;
-            return order() - wished + (YIELD > 0.0 ? asked.dearer(kind(old(), own, span(aim(turn)), onto >= 0)) : 0.0);
+            return order() + cover() - wished + (YIELD > 0.0 ? asked.dearer(kind(old(), own, span(aim(turn)), onto >= 0)) : 0.0);
+        }
+
+        private double cover() {
+            if (onto < 0) {
+                return 0.0;
+            }
+            int sum = 0;
+            for (int t = passed; t < until; t++) {
+                sum += covered[t];
+            }
+            return COVERED * sum / (until - passed);
         }
 
         private double order() {
