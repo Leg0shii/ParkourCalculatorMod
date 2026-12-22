@@ -173,7 +173,7 @@ final class PlanWholeSolver {
     }
 
     long sims() {
-        long sum = 0L;
+        long sum = edges == null ? 0L : edges.work();
         for (Piece piece : pool) {
             sum += piece.rollout.ticks;
         }
