@@ -12,7 +12,6 @@ final class PlanStarts {
             {0.02, 0.045, 0.006, 0.003, 0.0005},
             {0.005, 0.013, 0.005, 0.004, 0.004},
             {0.0005, 0.001, 0.0005, 0.0002, 0.0002}};
-    private static final double FAR = 0.04;
     private static final int KINDS = 8;
     private static final boolean CAUGHT = !"false".equals(System.getProperty("pkc.plan.caughtShares"));
     private static final double SURE = 100.0;
@@ -29,10 +28,6 @@ final class PlanStarts {
     private final AtomicIntegerArray tried = new AtomicIntegerArray(size);
     private final AtomicIntegerArray landed = new AtomicIntegerArray(size);
     private final AtomicIntegerArray asked = new AtomicIntegerArray(size);
-
-    boolean due(PlanCandidate c, int start, int round) {
-        return c.miss <= FAR || start < 1 << 2 * round;
-    }
 
     boolean pays(PlanCandidate c, int start) {
         if (!ON) {
