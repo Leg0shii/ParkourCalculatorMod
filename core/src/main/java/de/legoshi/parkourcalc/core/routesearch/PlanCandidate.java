@@ -31,6 +31,7 @@ final class PlanCandidate {
     boolean finer;
     List<PlanPress.Start> pressed = Collections.emptyList();
     boolean blocked;
+    Boolean fits;
     boolean aside;
     Runnable paid = () -> { };
     double[] pull;
