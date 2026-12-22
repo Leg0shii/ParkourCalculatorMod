@@ -25,7 +25,8 @@ final class PlanLift {
     private static final int PROBES = 4;
     private static final int ROUNDS = 2;
     private static final double FASTEST_FALL = 4.0;
-    private static final int MOST_PERCHES = 80;
+    private static final double CLIMB = 2.0;
+    private static final int MOST_PERCHES = 120;
 
     final int floor;
     final int onto;
@@ -224,7 +225,7 @@ final class PlanLift {
         for (Sides sides : found.values()) {
             out.addAll(sides.perches());
         }
-        double[] detours = out.stream().mapToDouble(s -> detour(s.rects, start, goal)).toArray();
+        double[] detours = out.stream().mapToDouble(s -> detour(s, start, goal)).toArray();
         int most = Math.max(MOST_PERCHES, 2 * surfaces.size());
         return IntStream.range(0, detours.length).boxed().sorted(Comparator.comparingDouble(i -> detours[i])).limit(most).map(out::get).collect(Collectors.toList());
     }
@@ -369,12 +370,12 @@ final class PlanLift {
         return out;
     }
 
-    private static double detour(List<double[]> rects, double[] start, double[] goal) {
+    private static double detour(PlanSurface perch, double[] start, double[] goal) {
         double best = Double.MAX_VALUE;
-        for (double[] r : rects) {
-            best = Math.min(best, WindowScene.distance(r, start[0], start[1]) + WindowScene.distance(r, goal[0], goal[1]));
+        for (double[] r : perch.rects) {
+            best = Math.min(best, WindowScene.distance(r, start[0], start[2]) + WindowScene.distance(r, goal[0], goal[2]));
         }
-        return best;
+        return best + CLIMB * (Math.max(0.0, perch.height - start[1]) + Math.max(0.0, goal[1] - perch.height));
     }
 
     private static Sides rest(Floors floors, List<double[]> from, double reach, double y, double nextY, boolean corners) {

@@ -130,6 +130,7 @@ final class PlanWholeSolver {
     int nodes;
     private double done = DONE;
     boolean proven;
+    boolean guesses;
     private boolean leaf;
     private final List<PlanWholeSides.Choice> fixed = new ArrayList<PlanWholeSides.Choice>();
     String failed;
@@ -991,7 +992,7 @@ final class PlanWholeSolver {
     }
 
     private double besideWalls() {
-        if (!bounded) {
+        if (!bounded || guesses) {
             return FAILED;
         }
         choose(new Node(null, null));

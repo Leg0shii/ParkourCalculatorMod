@@ -15,7 +15,7 @@ import java.util.function.BooleanSupplier;
 
 final class PlanForward implements PlanReach.Landings {
 
-    private static final double BOUNCES = 1000.0;
+    private static final double BOUNCES = PlanReach.BOUNCES;
     private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.route.fallsTogether"));
     private static final int AHEAD = 8;
     private static final Comparator<Drop> IN_TIME = Comparator.<Drop>comparingInt(d -> d.ticks).thenComparingInt(d -> d.surface).thenComparingDouble(d -> d.bounce);
