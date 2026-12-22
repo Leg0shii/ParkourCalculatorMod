@@ -12,6 +12,9 @@ final class ExactBackField implements ExactLookAhead {
     private static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
     private static final double[] LEADS = {0, 1, 1.5, 2, 3, 4, 5, 6, 8, 11};
     private static final int COUNT = LEADS.length;
+    private static final double[] RUNS = {1, 1.5, 2, 3, 4, 5, 6, 8, 11};
+    private static final int RUN = RUNS.length;
+    private static final double SNEAK = 0.4159;
     private static final double AIR = 0.02601;
     private static final double AIR_KEEP = 0.9101;
     private static final double HANG = 0.1500001;
@@ -34,7 +37,9 @@ final class ExactBackField implements ExactLookAhead {
     long options;
     private final Way[][] ways;
     private final Push[][] pushes = new Push[KINDS][];
+    private final Run[][] runs = new Run[KINDS][];
     private final double[][] ends;
+    private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 60);
     private final double fastest;
     private final List<FastWorld> worlds;
@@ -48,6 +53,8 @@ final class ExactBackField implements ExactLookAhead {
     private final double[][] floors;
     private final double[][][] grips;
     private final Pull[][] pulls = new Pull[KINDS][];
+    private final double[] firsts = new double[KINDS];
+    private final double[] keeps = new double[KINDS];
 
     private static final class Pull {
         final int[] at = new int[COUNT];
@@ -86,8 +93,10 @@ final class ExactBackField implements ExactLookAhead {
         for (int kind = 0; kind < KINDS; kind++) {
             pulls[kind] = new Pull[horizon + 1];
             pushes[kind] = new Push[2 * horizon + 2];
+            runs[kind] = new Run[horizon + 1];
             for (int n = 1; n <= horizon; n++) {
                 pulls[kind][n] = pull(kind, n);
+                runs[kind][n] = new Run(kind, n, firsts[kind], keeps[kind]);
                 pushes[kind][2 * n] = push(kind, n, n);
                 pushes[kind][2 * n + 1] = push(kind, n, n - 1);
             }
@@ -113,6 +122,8 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private void series(int kind, double first, double keep) {
+        firsts[kind] = first;
+        keeps[kind] = keep;
         double[] a = flat[kind] = new double[horizon + 1];
         double[] b = steep[kind] = new double[horizon + 1];
         double[] pa = pushFlat[kind] = new double[horizon + 1];
@@ -346,9 +357,77 @@ final class ExactBackField implements ExactLookAhead {
         }
     }
 
+    private static final class Run {
+        final double[] lead = new double[RUN];
+        final double[] crept = new double[RUN];
+        final double[] back = new double[RUN];
+        final double[] more = new double[RUN];
+        final double[] creptMore = new double[RUN];
+
+        Run(int kind, int n, double first, double keep) {
+            boolean ground = kind != FLY && kind != GRIP;
+            double sneak = SNEAK * first;
+            for (int g = 0; g < RUN; g++) {
+                double lead = RUNS[g];
+                double back = 0.0;
+                double more = 0.0;
+                for (int j = n; j > 1; j--) {
+                    lead = Math.max(0.0, lead * AIR_KEEP - 1.0);
+                    back = 1.0 + back * AIR_KEEP;
+                    more += AIR * Math.max(lead, back);
+                }
+                double free = Math.max(0.0, lead * keep - 1.0);
+                double held = ground ? lead * keep : free;
+                this.back[g] = 1.0 + back * keep;
+                this.lead[g] = free;
+                this.crept[g] = held;
+                this.more[g] = more + first * Math.max(free, this.back[g]);
+                this.creptMore[g] = ground ? more + sneak * Math.max(held, this.back[g]) : this.more[g];
+            }
+        }
+    }
+
     private static final class Most {
         final double[] rows = new double[SIDES * COUNT];
         final double[] speeds = new double[SIDES];
+        final double[] runs = new double[4 * RUN];
+
+        double run(int e, double lead) {
+            double rest = rows[((2 * e + 4) % SIDES) * COUNT];
+            if (lead <= 0.0) return rest;
+            int row = e * RUN;
+            if (lead <= RUNS[0]) return rest + lead / RUNS[0] * (runs[row] - rest);
+            int at = 0;
+            while (at < RUN - 2 && RUNS[at + 1] < lead) at++;
+            double share = (lead - RUNS[at]) / (RUNS[at + 1] - RUNS[at]);
+            if (share > 1.0) return runs[row + RUN - 1] + (lead - RUNS[RUN - 1]) * speeds[2 * e];
+            return runs[row + at] + share * (runs[row + at + 1] - runs[row + at]);
+        }
+
+        double far(int d, double lead) {
+            int at = below(lead);
+            int row = d * COUNT;
+            double share = Math.min(1.0, (lead - LEADS[at]) / (LEADS[at + 1] - LEADS[at]));
+            double over = Math.max(0.0, lead - LEADS[COUNT - 1]);
+            return Math.min(rows[row] + lead * speeds[d], rows[row + at] + share * (rows[row + at + 1] - rows[row + at]) + over * speeds[d]);
+        }
+
+        double after(Run run, int e, int g) {
+            double back = far((2 * e + 4) % SIDES, run.back[g]);
+            return Math.max(Math.max(run(e, run.lead[g]), back) + run.more[g], Math.max(run(e, run.crept[g]), back) + run.creptMore[g]);
+        }
+
+        void sharpen(double[] fastest) {
+            for (int e = 0; e < 4; e++) speeds[2 * e] = Math.max(0.0, Math.min(speeds[2 * e], fastest[e]));
+            for (int d = 1; d < SIDES; d += 2) speeds[d] = Math.min(speeds[d], HALF_ROOT * (speeds[d - 1] + speeds[(d + 1) % SIDES]));
+        }
+
+        void close() {
+            for (int e = 0; e < 4; e++) {
+                double rest = rows[((2 * e + 4) % SIDES) * COUNT];
+                for (int g = 0; g < RUN; g++) runs[e * RUN + g] = Math.min(runs[e * RUN + g], rest + RUNS[g] * speeds[2 * e]);
+            }
+        }
 
         Most() {
             Arrays.fill(rows, NONE);
@@ -357,6 +436,7 @@ final class ExactBackField implements ExactLookAhead {
         boolean covers(Most o) {
             for (int r = 0; r < rows.length; r++) if (rows[r] < o.rows[r]) return false;
             for (int d = 0; d < SIDES; d++) if (speeds[d] < o.speeds[d]) return false;
+            for (int g = 0; g < runs.length; g++) if (runs[g] < o.runs[g]) return false;
             return true;
         }
 
@@ -368,6 +448,11 @@ final class ExactBackField implements ExactLookAhead {
             for (int c = 0; c < COUNT; c++) out.rows[d * COUNT + c] = look.most(d, LEADS[c]);
             out.speeds[d] = (d & 1) == 0 ? look.speed[d >> 1] : HALF_ROOT * (look.speed[d >> 1] + look.speed[(d >> 1) + 1 & 3]);
         }
+        for (int e = 0; e < 4; e++) {
+            int back = (2 * e + 4) % SIDES;
+            for (int g = 0; g < RUN; g++) out.runs[e * RUN + g] = Math.max(look.place[back], look.set.support(DX[back], DZ[back], -RUNS[g]));
+        }
+        out.close();
         return out;
     }
 
@@ -425,17 +510,41 @@ final class ExactBackField implements ExactLookAhead {
         }
         Most out = new Most();
         double past = q.touch() || q.goal ? ROOM : map.past();
+        double keep = n > 1 ? AIR_KEEP : keeps[kind];
+        double[] quick = RUNNING ? quick(from, kind, n, to, q.touch() || q.goal) : null;
         for (int d = 0; d < SIDES; d++) {
             int row = d * COUNT;
             double own = from.speeds[d];
-            double speed = steep[kind][n] * own + pushSteep[kind][n];
-            double place = ends[to][d] + past;
-            out.speeds[d] = speed;
+            out.speeds[d] = steep[kind][n] * own + pushSteep[kind][n];
+        }
+        if (quick != null) {
+            out.sharpen(quick);
+        }
+        for (int d = 0; d < SIDES; d++) {
+            int row = d * COUNT;
+            double own = from.speeds[d];
+            double speed = out.speeds[d];
+            double place = ends[to][d] + (RUNNING ? Math.min(past, ROOM + speed / keep) : past);
             for (int c = 0; c < COUNT; c++) {
                 double low = rows[row + p.at[c]];
                 double far = Math.min(rows[row] + p.lead[c] * own, low + p.share[c] * (rows[row + p.at[c] + 1] - low) + p.over[c] * own);
                 out.rows[row + c] = Math.min(place + LEADS[c] * speed, far + p.more[c]);
             }
+        }
+        if (quick == null) return out;
+        for (int e = 0; e < 4; e++) for (int g = 0; g < RUN; g++) out.runs[e * RUN + g] = from.after(runs[kind][n], e, g);
+        out.close();
+        return out;
+    }
+
+    private double[] quick(Most from, int kind, int n, int to, boolean inside) {
+        double[] out = new double[4];
+        for (int e = 0; e < 4; e++) {
+            double edge = ends[to][2 * e] + ROOM;
+            double before = n > 1 ? steep[kind][n - 1] * from.speeds[2 * e] + pushSteep[kind][n - 1] : from.speeds[2 * e];
+            for (int g = 0; g < RUN; g++) before = Math.min(before, ((n > 1 ? from.after(runs[kind][n - 1], e, g) : from.runs[e * RUN + g]) + edge) / RUNS[g]);
+            out[e] = n > 1 ? AIR_KEEP * (Math.max(0.0, before) + AIR) : keeps[kind] * (Math.max(0.0, before) + firsts[kind]);
+            if (inside) for (int g = 0; g < RUN; g++) out[e] = Math.min(out[e], (from.after(runs[kind][n], e, g) + edge) / RUNS[g]);
         }
         return out;
     }
@@ -455,6 +564,8 @@ final class ExactBackField implements ExactLookAhead {
             out.speeds[d] = Math.min(from.speeds[d] + AIR, HANG * (Math.abs(DX[d]) + Math.abs(DZ[d])));
             for (int c = 0; c < COUNT; c++) out.rows[d * COUNT + c] = Math.min(from.rows[d * COUNT + c] + LEADS[c] * AIR, most + LEADS[c] * out.speeds[d]);
         }
+        for (int e = 0; e < 4; e++) for (int g = 0; g < RUN; g++) out.runs[e * RUN + g] = from.runs[e * RUN + g] + RUNS[g] * AIR;
+        out.close();
         return out;
     }
 
