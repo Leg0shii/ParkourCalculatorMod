@@ -43,6 +43,8 @@ final class RouteChainBeam {
     private static final int AHEAD = 24;
     private static final int FAR = 75;
     private static final int OWN_ORDERS = 50;
+    private static final int WIDE_ORDERS = Integer.getInteger("pkc.beam.wideOrders", 72);
+    private static final double WIDE_ROOM = 10.0;
     private static final double SECOND = 1.0e9;
     private static final double MOST = Double.parseDouble(System.getProperty("pkc.beam.most", "5.0"));
     private static final double MOST_WITH_REST = Double.parseDouble(System.getProperty("pkc.beam.rest", "4.5"));
@@ -323,14 +325,14 @@ final class RouteChainBeam {
                 child(a, step, i);
             }
             if (!steps.isEmpty()) {
-                again(a, a.span(j) <= OWN_ORDERS);
+                again(a, a.free(j, true));
                 return;
             }
         }
         boolean goesOn = rest != null && j == reached && !a.old();
         List<PlanSearch.Given> ways = goesOn ? new ArrayList<PlanSearch.Given>() : search(a, rest, reached, j);
         if (ways.isEmpty() && !goesOn && !stopped.getAsBoolean()) {
-            again(a, a.span(j) <= OWN_ORDERS);
+            again(a, a.free(j, true));
         }
         if (a.look > 0 && ways.isEmpty()) {
             return;
@@ -675,7 +677,7 @@ final class RouteChainBeam {
     }
 
     private List<PlanSearch.Given> search(Arrival a, PlanSearch.Given rest, int reached, int j) {
-        boolean own = a.span(j) <= OWN_ORDERS;
+        boolean own = a.free(j, a.look > 0);
         double most = Math.pow(MORE_PATIENCE, a.level()) * PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
         if (LED_FIRST) {
             if (!quickFirst(a) || a.look >= SLOW_LOOK) {
@@ -981,11 +983,19 @@ final class RouteChainBeam {
         }
 
         double rank() {
-            double room = longest - least;
+            double room = room();
             if (old() && look >= SLOW_LOOK) {
                 return turn * TURN + (SLOW_LOOK + level()) * AGAIN + look % 2 * OWN_LATER - gain() + ROOM * Math.log(USUAL_ROOM / Math.max(LEAST_ROOM, room)) / Math.log(2.0);
             }
             return visits[next] * VISIT + turn * TURN + (briefly() && look > 0 ? look - 1 : look) * AGAIN - gain() - HOPE * room;
+        }
+
+        private double room() {
+            return longest - least;
+        }
+
+        boolean free(int j, boolean wide) {
+            return span(j) <= (wide && old() && room() >= WIDE_ROOM ? WIDE_ORDERS : OWN_ORDERS);
         }
 
         boolean briefly() {
