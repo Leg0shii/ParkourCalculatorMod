@@ -611,6 +611,7 @@ public class RouteBenchSuite {
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
+        if (name.equals("graftrows")) return (p, budget) -> graftRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
     }
 
@@ -1074,6 +1075,14 @@ public class RouteBenchSuite {
         long t0 = System.nanoTime();
         List<InputRow> cut = w.retime(rows, budget, c -> {
             c.maxDrop = Integer.getInteger("pkc.retime.drop", c.maxDrop);
+            c.aim = !"false".equals(System.getProperty("pkc.retime.aim"));
+            c.swap = !"false".equals(System.getProperty("pkc.retime.swap"));
+            c.climb = !"false".equals(System.getProperty("pkc.retime.climb"));
+            c.aimJumpStep = Float.parseFloat(System.getProperty("pkc.retime.aimJump", String.valueOf(c.aimJumpStep)));
+            c.aimAirStep = Float.parseFloat(System.getProperty("pkc.retime.aimAir", String.valueOf(c.aimAirStep)));
+            c.aimSpan = Float.parseFloat(System.getProperty("pkc.retime.aimSpan", String.valueOf(c.aimSpan)));
+            c.aimLead = Integer.getInteger("pkc.retime.aimLead", c.aimLead);
+            c.tryNanos = 600_000_000_000L;
             c.reach = Integer.getInteger("pkc.retime.reach", c.reach);
             c.tries = Integer.getInteger("pkc.retime.tries", c.tries);
             c.tryReplays = Long.getLong("pkc.retime.replays", c.tryReplays);
@@ -1105,6 +1114,9 @@ public class RouteBenchSuite {
         w.improveSimCap = (long) (Double.parseDouble(System.getProperty("pkc.improve.simCap", "0")) * 1e6);
         w.rerouteWidth = Integer.getInteger("pkc.improve.reroute", 100);
         w.improveTrail = Boolean.getBoolean("pkc.improve.trail");
+        w.improveRouteRank = Boolean.getBoolean("pkc.improve.routeRank");
+        w.improveMoves = !"false".equals(System.getProperty("pkc.improve.moves"));
+        w.improveCross = !"false".equals(System.getProperty("pkc.improve.cross"));
         Thread watch = new Thread(() -> {
             try {
                 while (!over.get()) {
@@ -1151,6 +1163,59 @@ public class RouteBenchSuite {
         return res;
     }
 
+    static Result graftRows(final Problem p, long budget) throws Exception {
+        Result res = new Result();
+        List<InputRow> rows = loadRows(rowsPath(p));
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        int probeTick = Integer.getInteger("pkc.graft.probe", -1);
+        if (probeTick >= 0) {
+            FastSimulator sim = p.newSim();
+            sim.restoreCheckpoint(p.start);
+            for (int i = 0; i < probeTick; i++) {
+                if (p.patches != null) sim.setBlockPatches(p.patches.at(p.startRow + i));
+                sim.applyInput(rows.get(i));
+                sim.tick();
+            }
+            FastPlayer from = sim.player().copy();
+            Movement189 mv = new Movement189(p.timeline != null ? p.timeline[0] : p.world);
+            System.out.println("PROBE from " + from.posX + " " + from.posY + " " + from.posZ + " g " + from.onGround);
+            int[] combos = {FastMovement.W | FastMovement.SPRINT, FastMovement.W | FastMovement.SPRINT | FastMovement.A, FastMovement.W | FastMovement.SPRINT | FastMovement.D};
+            for (int run = 0; run <= 5; run++) {
+                for (int combo : combos) {
+                    StringBuilder line = new StringBuilder("run " + run + " keys " + combo + ":");
+                    for (int deg = -180; deg < 180; deg += 3) {
+                        FastPlayer q = from.copy();
+                        q.yaw = deg;
+                        for (int i = 0; i < run; i++) mv.tick(q, combo);
+                        mv.tick(q, combo | FastMovement.JUMP);
+                        int air = 1;
+                        while (air < 30 && !q.onGround) {
+                            mv.tick(q, combo);
+                            air++;
+                        }
+                        double dx = q.posX - from.posX;
+                        double dz = q.posZ - from.posZ;
+                        if (q.onGround && Math.sqrt(dx * dx + dz * dz) > 2.5) {
+                            line.append(String.format(Locale.ROOT, " [yaw %d t%d %.2f %.2f %.2f]", deg, run + air, q.posX, q.posY, q.posZ));
+                        }
+                    }
+                    System.out.println(line);
+                }
+            }
+        }
+        String otherPath = System.getProperty("pkc.graft.other", "");
+        List<InputRow> other = otherPath.isEmpty() ? new ArrayList<InputRow>(p.reference.subList(0, p.target))
+                : loadRows(otherPath.replace("{label}", p.label));
+        List<InputRow> out = w.cross(rows, other, Integer.getInteger("pkc.graft.span", 8));
+        res.found = true;
+        res.rows = out != null ? out : rows;
+        res.ticks = res.rows.size();
+        res.valid = p.replays(res.rows) && w.lands(res.rows);
+        res.note = w.crossNote + " valid=" + res.valid;
+        return res;
+    }
+
     static Result rerouteRows(final Problem p, long budget) throws Exception {
         Result res = new Result();
         List<InputRow> rows = loadRows(rowsPath(p));
@@ -1160,7 +1225,27 @@ public class RouteBenchSuite {
         long c0 = cpuNanos();
         StringBuilder note = new StringBuilder();
         List<InputRow> lead = rows;
+        if (Boolean.getBoolean("pkc.reroute.aim")) {
+            w.aimKeep = Integer.getInteger("pkc.reroute.aimKeep", 3);
+            w.aimMargin = Double.parseDouble(System.getProperty("pkc.reroute.aimMargin", "0.3"));
+            for (int round = 0; round < 6; round++) {
+                List<InputRow> out = w.aimReroute(lead, p.threads, 100,
+                        (long) (Double.parseDouble(System.getProperty("pkc.reroute.cap", "40")) * 1e6), t0 + budget * 8);
+                note.append(w.aimNote).append(String.format(Locale.ROOT, " cpu %.1fs | ", (cpuNanos() - c0) / 1e9));
+                if (out == null) break;
+                lead = out;
+            }
+        }
+        if (Boolean.getBoolean("pkc.reroute.hop")) {
+            w.hopAir = Boolean.getBoolean("pkc.reroute.hopAir");
+            w.hopSearchSims = (long) (Double.parseDouble(System.getProperty("pkc.reroute.hopSims", "0.3")) * 1e6);
+            List<InputRow> out = w.hopReroute(lead, Integer.getInteger("pkc.reroute.stride", 1),
+                    (long) (Double.parseDouble(System.getProperty("pkc.reroute.cap", "40")) * 1e6), t0 + budget * 8);
+            note.append(w.hopNote).append(String.format(Locale.ROOT, " cpu %.1fs | ", (cpuNanos() - c0) / 1e9));
+            if (out != null) lead = out;
+        }
         for (String wd : System.getProperty("pkc.reroute.widths", "100").split(",")) {
+            if (wd.trim().equals("0")) continue;
             List<InputRow> out = w.reroute(lead, p.threads, Integer.parseInt(wd.trim()), Integer.getInteger("pkc.reroute.stride", 2),
                     (long) (Double.parseDouble(System.getProperty("pkc.reroute.cap", "40")) * 1e6), t0 + budget * 8);
             note.append(w.rerouteNote).append(String.format(Locale.ROOT, " cpu %.1fs | ", (cpuNanos() - c0) / 1e9));

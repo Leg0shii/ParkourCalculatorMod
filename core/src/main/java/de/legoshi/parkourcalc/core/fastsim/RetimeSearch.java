@@ -27,6 +27,17 @@ public final class RetimeSearch {
         public double nearMiss = 0.75;
         public int passes = 64;
         public int sneakRun = 24;
+        public boolean aim = true;
+        public boolean swap = true;
+        public boolean climb = true;
+        public int climbKeep = 3;
+        public float climbStep = 15f;
+        public int aimShift = 3;
+        public float aimSpan = 20f;
+        public float aimJumpStep = 5f;
+        public float aimAirStep = 2.5f;
+        public int aimLead = 2;
+        public int aimTries = 6;
         public long budgetNanos = 3_000_000_000L;
         public BooleanSupplier cancelled;
     }
@@ -57,6 +68,9 @@ public final class RetimeSearch {
         int ticks;
         boolean landed;
         double miss;
+        int missTicks;
+        int[] allKeys;
+        float[] allYaws;
         String how;
     }
 
@@ -141,8 +155,149 @@ public final class RetimeSearch {
                     }
                 }
             }
+            if (config.swap) {
+                int run = FastMovement.W | FastMovement.SPRINT;
+                for (int d = 0; d < n && !stopped(); d++) {
+                    for (int v = 0; v < 3; v++) {
+                        int nk;
+                        float ny;
+                        if (v == 0) {
+                            if (d == 0) {
+                                continue;
+                            }
+                            nk = keys[d - 1];
+                            ny = yaws[d - 1];
+                        } else if (v == 1) {
+                            if (d + 1 >= n) {
+                                continue;
+                            }
+                            nk = keys[d + 1];
+                            ny = yaws[d + 1];
+                        } else {
+                            nk = (keys[d] | run) & ~(FastMovement.S | SNEAK);
+                            ny = yaws[d];
+                        }
+                        nk = (nk & ~JUMP) | (keys[d] & JUMP);
+                        if (nk == keys[d] && ny == yaws[d]) {
+                            continue;
+                        }
+                        int[] rk = keys.clone();
+                        float[] ry = yaws.clone();
+                        rk[d] = nk;
+                        ry[d] = ny;
+                        Plan plan = replay(ref[d], d, rk, ry, phase);
+                        plan.how = "keys " + (v == 0 ? "of the tick before" : v == 1 ? "of the tick after" : "run") + " at " + d;
+                        best = offer(best, near, seen, plan, n);
+                    }
+                }
+            }
+            List<Plan> aimed = new ArrayList<Plan>();
+            if (config.climb && best == null) {
+                int run = FastMovement.W | FastMovement.SPRINT;
+                int[] modes = {run, run | FastMovement.A, run | FastMovement.D};
+                for (int d = 0; d < n && !stopped(); d++) {
+                    if (phase[d] <= AIR || d > 0 && phase[d - 1] > AIR) {
+                        continue;
+                    }
+                    int e = d;
+                    while (e < n && phase[e] > AIR) {
+                        e++;
+                    }
+                    List<Plan> close = new ArrayList<Plan>();
+                    for (int keep = 0; keep <= config.climbKeep && e - keep - d >= 2; keep++) {
+                        for (int mode = 0; mode < modes.length; mode++) {
+                            for (float yaw = -180f; yaw < 180f; yaw += config.climbStep) {
+                                int[] rk = keys.clone();
+                                float[] ry = yaws.clone();
+                                for (int i = d; i < e - keep; i++) {
+                                    rk[i] = modes[mode];
+                                    ry[i] = yaw;
+                                }
+                                Plan plan = replay(ref[d], d, rk, ry, phase);
+                                candidates++;
+                                plan.how = "climb hold " + d + " to " + (e - keep);
+                                if (plan.landed && plan.ticks < n) {
+                                    best = best == null || plan.ticks < best.ticks ? plan : best;
+                                } else if (plan.miss < config.nearMiss && plan.missTicks > d && plan.missTicks < n) {
+                                    Plan cut = new Plan();
+                                    cut.keys = java.util.Arrays.copyOf(plan.allKeys, plan.missTicks);
+                                    cut.yaws = java.util.Arrays.copyOf(plan.allYaws, plan.missTicks);
+                                    cut.ticks = plan.missTicks;
+                                    cut.miss = plan.miss;
+                                    cut.how = plan.how + " cut";
+                                    close.add(cut);
+                                }
+                            }
+                        }
+                    }
+                    Collections.sort(close, new Comparator<Plan>() {
+                        @Override
+                        public int compare(Plan x, Plan y) {
+                            int c = Integer.compare(x.ticks, y.ticks);
+                            return c != 0 ? c : Double.compare(x.miss, y.miss);
+                        }
+                    });
+                    for (int i = 0; i < close.size() && i < 3; i++) {
+                        if (seen.add(sign(close.get(i).keys, close.get(i).yaws))) {
+                            aimed.add(close.get(i));
+                        }
+                    }
+                }
+            }
+            if (config.aim && best == null) {
+                for (int d = 0; d + 1 < n && !stopped(); d++) {
+                    if (phase[d] != GROUND || (keys[d] & JUMP) == 0 || phase[d + 1] != AIR) {
+                        continue;
+                    }
+                    int l = d + 1;
+                    while (l < n && phase[l] == AIR) {
+                        l++;
+                    }
+                    for (int shift = 0; shift <= config.aimShift && shift <= d && !stopped(); shift++) {
+                        if (shift > 0 && (phase[d - shift] != GROUND || (keys[d - shift] & JUMP) != 0)) {
+                            break;
+                        }
+                        for (int lead = 0; lead <= config.aimLead && lead <= d - shift; lead++) {
+                            best = aim(best, aimed, seen, ref, keys, yaws, phase, d, l, shift, lead);
+                        }
+                    }
+                }
+            }
             String how = best == null ? "" : best.how;
             int tried = 0;
+            if (best == null && !aimed.isEmpty()) {
+                Collections.sort(aimed, new Comparator<Plan>() {
+                    @Override
+                    public int compare(Plan x, Plan y) {
+                        int c = Integer.compare(x.ticks, y.ticks);
+                        return c != 0 ? c : Double.compare(x.miss, y.miss);
+                    }
+                });
+                int tries = 0;
+                for (Plan plan : aimed) {
+                    if (tries >= config.aimTries || stopped()) {
+                        break;
+                    }
+                    if (!failed.add(sign(plan.keys, plan.yaws))) {
+                        continue;
+                    }
+                    tries++;
+                    tried++;
+                    LandRepair.Config c = landing.config(Math.min(config.tryNanos, Math.max(1L, end - System.nanoTime())));
+                    c.maxReplays = config.tryReplays;
+                    LandRepair.Result fixed = LandRepair.repair(world, worlds, origin, plan.keys, plan.yaws, goal, c);
+                    landTicks += fixed.ticksRun;
+                    if (fixed.landed && fixed.ticks < n) {
+                        best = new Plan();
+                        best.keys = fixed.keys;
+                        best.yaws = fixed.yaws;
+                        best.ticks = fixed.ticks;
+                        best.landed = true;
+                        how = String.format(Locale.ROOT, "%s, miss %.4f, %d replays", plan.how, fixed.missBefore, fixed.replays);
+                        break;
+                    }
+                }
+            }
             if (best == null) {
                 Collections.sort(near, new Comparator<Plan>() {
                     @Override
@@ -199,6 +354,88 @@ public final class RetimeSearch {
         }
         if (plan.miss < config.nearMiss && seen.add(sign(plan.keys, plan.yaws))) {
             near.add(plan);
+        }
+        return best;
+    }
+
+    private Plan aim(Plan best, List<Plan> aimed, HashSet<Long> seen, FastPlayer[] ref, int[] keys, float[] yaws, int[] phase,
+                     int d, int l, int shift, int lead) {
+        int n = keys.length;
+        int m = n - shift;
+        int at = d - shift;
+        int[] rk = new int[m];
+        float[] ry = new float[m];
+        int[] rp = new int[m];
+        System.arraycopy(keys, 0, rk, 0, at);
+        System.arraycopy(yaws, 0, ry, 0, at);
+        System.arraycopy(phase, 0, rp, 0, at);
+        System.arraycopy(keys, d, rk, at, n - d);
+        System.arraycopy(yaws, d, ry, at, n - d);
+        System.arraycopy(phase, d, rp, at, n - d);
+        FastPlayer from = ref[at - lead];
+        FastPlayer to = ref[l];
+        double dx = to.posX - from.posX;
+        double dz = to.posZ - from.posZ;
+        float base = dx * dx + dz * dz > 0.25 ? (float) Math.toDegrees(Math.atan2(-dx, dz)) : yaws[d];
+        int run = FastMovement.W | FastMovement.SPRINT;
+        int[] modes = {run, run | FastMovement.A, run | FastMovement.D};
+        float[] offsets = {0f, 45f, -45f};
+        Plan local = null;
+        List<Plan> near = new ArrayList<Plan>();
+        for (float g1 = -config.aimSpan; g1 <= config.aimSpan; g1 += config.aimJumpStep) {
+            for (int mode = 0; mode < modes.length; mode++) {
+                for (float g2 = -config.aimSpan; g2 <= config.aimSpan; g2 += config.aimAirStep) {
+                    int[] k2 = rk.clone();
+                    float[] y2 = ry.clone();
+                    k2[at] = run | JUMP;
+                    y2[at] = base + g1;
+                    for (int i = at - lead; i < at; i++) {
+                        k2[i] = run;
+                        y2[i] = base + g1;
+                    }
+                    for (int i = at + 1; i < l - shift; i++) {
+                        k2[i] = modes[mode];
+                        y2[i] = base + g2 + offsets[mode];
+                    }
+                    Plan plan = replay(from, at - lead, k2, y2, rp);
+                    candidates++;
+                    if (plan.ticks >= n) {
+                        if (plan.miss < config.nearMiss && plan.missTicks > at && plan.missTicks < n) {
+                            Plan cut = new Plan();
+                            cut.keys = java.util.Arrays.copyOf(plan.allKeys, plan.missTicks);
+                            cut.yaws = java.util.Arrays.copyOf(plan.allYaws, plan.missTicks);
+                            cut.ticks = plan.missTicks;
+                            cut.miss = plan.miss;
+                            cut.how = "aim " + shift + " early at " + d + " lead " + lead + " cut";
+                            near.add(cut);
+                        }
+                        continue;
+                    }
+                    plan.how = "aim " + shift + " early at " + d + " lead " + lead;
+                    if (plan.landed) {
+                        if (local == null || plan.ticks < local.ticks) {
+                            local = plan;
+                        }
+                    } else if (plan.miss < config.nearMiss) {
+                        near.add(plan);
+                    }
+                }
+            }
+        }
+        if (local != null) {
+            return best == null || local.ticks < best.ticks ? local : best;
+        }
+        Collections.sort(near, new Comparator<Plan>() {
+            @Override
+            public int compare(Plan x, Plan y) {
+                int c = Integer.compare(x.ticks, y.ticks);
+                return c != 0 ? c : Double.compare(x.miss, y.miss);
+            }
+        });
+        for (int i = 0; i < near.size() && i < 3; i++) {
+            if (seen.add(sign(near.get(i).keys, near.get(i).yaws))) {
+                aimed.add(near.get(i));
+            }
         }
         return best;
     }
@@ -305,15 +542,22 @@ public final class RetimeSearch {
                 plan.landed = true;
                 break;
             }
+            double seen = Double.POSITIVE_INFINITY;
             if (p.onGround && Math.abs(p.posY - box.height) < LEVEL) {
-                miss = Math.min(miss, Math.max(LEVEL, flat(p.posX, p.posZ)));
+                seen = Math.max(LEVEL, flat(p.posX, p.posZ));
             } else if (fromY >= box.height && p.posY < box.height && fall < 0.0) {
-                miss = Math.min(miss, Math.max(LEVEL, flat(fromX, fromZ)));
+                seen = Math.max(LEVEL, flat(fromX, fromZ));
+            }
+            if (seen < miss) {
+                miss = seen;
+                plan.missTicks = t;
             }
         }
         int count = plan.landed ? t : (used < 0 ? t : used);
         plan.ticks = count;
         plan.miss = miss;
+        plan.allKeys = outK;
+        plan.allYaws = outY;
         plan.keys = java.util.Arrays.copyOf(outK, count);
         plan.yaws = java.util.Arrays.copyOf(outY, count);
         return plan;
