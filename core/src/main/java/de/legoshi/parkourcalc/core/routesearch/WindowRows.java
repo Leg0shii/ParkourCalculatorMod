@@ -32,7 +32,6 @@ final class WindowRows {
     private static final double GATE_SPEED = 0.00525;
     static final double REST_SPEED = 0.0049;
     private static final boolean LOST_JUMPS = !"false".equals(System.getProperty("pkc.plan.lostJumps"));
-    private static final double LEAP = 0.42F;
     private static final double STEP = 0.6;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
@@ -216,7 +215,8 @@ final class WindowRows {
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
         boolean lost = !end && !stepped && losesJump(t - 1);
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null) {
+        List<double[]> foreign = end || rollout.gripsOn[t] < 0 ? null : plan.contact(rollout.gripsOn[t]).foreign;
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -291,6 +291,18 @@ final class WindowRows {
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
                 own();
                 obstacle(flown.ladder.cell, false);
+            }
+        }
+        if (!end && obstacleCount == 0 && ducks(t)) {
+            gatherObstacles(p, t, false);
+            if (rollout.realWalls) {
+                keepAbove();
+            }
+        }
+        if (foreign != null) {
+            own();
+            for (double[] rect : foreign) {
+                obstacle(rect, false);
             }
         }
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
@@ -416,7 +428,12 @@ final class WindowRows {
         return LOST_JUMPS && rollout.hops[t] == null && p.onGround && !next.onGround && next.collidedVertically && next.posY == p.posY && (rollout.keys[t] & FastMovement.JUMP) != 0;
     }
 
+    private boolean ducks(int t) {
+        return rollout.hops[t] != null && rollout.hops[t].roof != null;
+    }
+
     private void keepAbove() {
+        own();
         int kept = 0;
         for (int i = 0; i < obstacleCount; i++) {
             if (!atFeet[i]) {
@@ -433,8 +450,11 @@ final class WindowRows {
         if (!end && rollout.stepsTo[t] < 0) {
             low = Math.min(low, rollout.states[t + 1].posY);
             high = Math.max(high, rollout.states[t + 1].posY);
+            if (ducks(t)) {
+                high = Math.max(high, p.posY + Movement189.jumpMotion(p.jumpBoost));
+            }
             if (losesJump(t - 1)) {
-                high = Math.max(high, rollout.states[t - 1].posY + LEAP);
+                high = Math.max(high, rollout.states[t - 1].posY + Movement189.jumpMotion(rollout.states[t - 1].jumpBoost));
             }
         }
         high += WindowScene.BODY - 1.0e-6;

@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -344,6 +345,7 @@ public final class PlanSearch {
     private volatile long mostWork;
     private volatile int firstPossibleTick = -1;
     private volatile PlanMap map;
+    private PlanTimed timed;
     private Root first;
     private volatile Root wading;
     private Ways ways;
@@ -450,15 +452,13 @@ public final class PlanSearch {
     }
 
     private String prepare() {
+        timed = PlanTimed.of(worldAt(0), timeline, limit, origin, goal.region());
         if (!goal.needsGround()) {
             return "goal in the air";
         }
         boolean swims = origin.inWater || (origin.medium & Movement189.MEDIUM_WATER) != 0;
         if ((origin.medium & ~(Movement189.MEDIUM_LADDER | Movement189.MEDIUM_WATER)) != 0 || origin.inWeb) {
             return "start in a medium";
-        }
-        if (origin.speed != 0 || origin.slowness != 0 || origin.jumpBoost != 0) {
-            return "movement effect";
         }
         String dry = swims ? NO_WAY : plan(false);
         if (!dry.equals(NO_WAY)) {
@@ -478,6 +478,14 @@ public final class PlanSearch {
         return forward;
     }
 
+    private PlanMap drawn(boolean swims) {
+        try {
+            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, new PlanStop(config.cancelled));
+        } catch (CancellationException e) {
+            return null;
+        }
+    }
+
     private String plan(boolean swims) {
         if (config.mapped != null) {
             forward = config.mapped;
@@ -485,7 +493,10 @@ public final class PlanSearch {
             firstPossibleTick = forward.firstGoalTick;
             return "";
         }
-        map = new PlanMap(worldAt(0), origin, goal.region(), swims);
+        map = drawn(swims);
+        if (map == null) {
+            return "stopped";
+        }
         if (swims && !map.kicks()) {
             return NO_WAY;
         }
@@ -512,7 +523,7 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         ways = new Ways(map, forward, false);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
-        scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
+        scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
         least = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
         if (config.spare >= 0) {
             limit = Math.min(limit, firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
@@ -569,8 +580,8 @@ public final class PlanSearch {
                 if (RouteBound.leastByWater(worldAt(0), origin, goal.region()) >= limit) {
                     return;
                 }
-                PlanMap wet = new PlanMap(worldAt(0), origin, goal.region(), true);
-                if (!wet.kicks()) {
+                PlanMap wet = drawn(true);
+                if (wet == null || !wet.kicks()) {
                     return;
                 }
                 PlanForward swims = new PlanForward(wet, limit - 1, PlanSearch.this::abandoned, crew);
