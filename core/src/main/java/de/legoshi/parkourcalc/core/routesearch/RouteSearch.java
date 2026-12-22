@@ -96,7 +96,7 @@ public final class RouteSearch {
     private double layerBestScore = Double.NaN;
 
     private List<Node> layer = new ArrayList<Node>();
-    private final Map<Integer, List<Cands[]>> orphaned = new HashMap<Integer, List<Cands[]>>();
+    private final Map<Integer, List<Cands>> orphaned = new HashMap<Integer, List<Cands>>();
     private final java.util.ArrayDeque<Cands> blockPool = new java.util.ArrayDeque<Cands>();
     private final List<RouteAction> holds;
     private List<Node> lastCandidates = Collections.emptyList();
@@ -173,10 +173,10 @@ public final class RouteSearch {
 
     public void setWorkers(List<Simulator> workers) {
         for (Expander e : expanders) {
-            for (Map.Entry<Integer, Cands[]> row : e.pending.entrySet()) {
-                List<Cands[]> rows = orphaned.get(row.getKey());
+            for (Map.Entry<Integer, Cands> row : e.pending.entrySet()) {
+                List<Cands> rows = orphaned.get(row.getKey());
                 if (rows == null) {
-                    rows = new ArrayList<Cands[]>();
+                    rows = new ArrayList<Cands>();
                     orphaned.put(row.getKey(), rows);
                 }
                 rows.add(row.getValue());
@@ -584,12 +584,12 @@ public final class RouteSearch {
         }
         long m0 = System.nanoTime();
         depth++;
-        final List<Cands[]> rows = new ArrayList<Cands[]>();
-        List<Cands[]> lost = orphaned.remove(depth);
+        final List<Cands> rows = new ArrayList<Cands>();
+        List<Cands> lost = orphaned.remove(depth);
         if (lost != null) rows.addAll(lost);
         for (Expander e : expanders) {
-            Cands[] row = e.pending.remove(depth);
-            if (row != null) rows.add(row);
+            Cands row = e.pending.remove(depth);
+            if (row != null && row.size > 0) rows.add(row);
         }
         if (goalHit != null && chainLength(goalHit) <= depth) {
             found = goalHit;
@@ -609,7 +609,20 @@ public final class RouteSearch {
                 }
             });
         }
-        if (!rows.isEmpty()) runAll(merges);
+        if (!rows.isEmpty()) {
+            List<Callable<Void>> sorts = new ArrayList<Callable<Void>>();
+            for (final Cands b : rows) {
+                sorts.add(new Callable<Void>() {
+                    @Override
+                    public Void call() {
+                        b.byShard();
+                        return null;
+                    }
+                });
+            }
+            runAll(sorts);
+            runAll(merges);
+        }
         final int[] offsets = new int[SHARDS + 1];
         for (int s = 0; s < SHARDS; s++) offsets[s + 1] = offsets[s] + winnerCounts[s];
         final int total = offsets[SHARDS];
@@ -640,13 +653,13 @@ public final class RouteSearch {
                     int at = offsets[shard];
                     for (int k = 0; k < winnerCounts[shard]; k++, at++) {
                         long ref = from[k];
-                        Cands b = rows.get((int) (ref >>> 32))[shard];
-                        int i = (int) ref;
-                        scores[at] = b.scores[i];
-                        mediums[at] = b.mediums[i];
-                        seqs[at] = b.seqs[i];
-                        spreads[at] = b.spreads[i];
-                        refs[at] = ((long) shard << 56) | ref;
+                        long[] d = rows.get((int) (ref >>> 32)).data;
+                        int o = (int) ref << 3;
+                        scores[at] = Double.longBitsToDouble(d[o + 5]);
+                        mediums[at] = (byte) (d[o + 3] & 15L);
+                        seqs[at] = d[o + 7];
+                        spreads[at] = d[o + 6];
+                        refs[at] = ref;
                     }
                     return null;
                 }
@@ -739,11 +752,9 @@ public final class RouteSearch {
         pickNanos += System.nanoTime() - s1;
     }
 
-    private int mergeShard(List<Cands[]> rows, int shard, long[][] winners) {
+    private int mergeShard(List<Cands> rows, int shard, long[][] winners) {
         int n = 0;
-        for (Cands[] row : rows) {
-            if (row[shard] != null) n += row[shard].size;
-        }
+        for (Cands b : rows) n += b.starts[shard + 1] - b.starts[shard];
         if (n == 0) return 0;
         int capacity = 16;
         while (capacity < n * 2) capacity <<= 1;
@@ -752,12 +763,15 @@ public final class RouteSearch {
         long[] slots = new long[capacity];
         int distinct = 0;
         for (int r = 0; r < rows.size(); r++) {
-            Cands b = rows.get(r)[shard];
-            if (b == null) continue;
-            int[] d = b.cells;
+            Cands b = rows.get(r);
+            long[] d = b.data;
+            int[] order = b.order;
             long high = (long) r << 32;
-            for (int i = 0, o = 0; i < b.size; i++, o += 8) {
-                int hash = d[o + 7];
+            for (int k = b.starts[shard], end = b.starts[shard + 1]; k < end; k++) {
+                int i = order[k];
+                int o = i << 3;
+                long key = d[o + 3] >>> 16;
+                int hash = (int) (key >>> 16);
                 int tag = hash | 1;
                 int at = (hash ^ (hash >>> 16)) & mask;
                 while (true) {
@@ -770,15 +784,12 @@ public final class RouteSearch {
                     }
                     if (t == tag) {
                         long other = slots[at];
-                        Cands ob = rows.get((int) (other >>> 32))[shard];
-                        int oi = (int) other;
-                        int[] od = ob.cells;
-                        int p = oi << 3;
-                        if (od[p] == d[o] && od[p + 1] == d[o + 1] && od[p + 2] == d[o + 2] && od[p + 3] == d[o + 3]
-                                && od[p + 4] == d[o + 4] && od[p + 5] == d[o + 5] && od[p + 6] == d[o + 6]) {
-                            double mine = b.costs[i];
-                            double theirs = ob.costs[oi];
-                            if (mine < theirs || (mine == theirs && b.seqs[i] < ob.seqs[oi])) slots[at] = high | i;
+                        long[] od = rows.get((int) (other >>> 32)).data;
+                        int p = (int) other << 3;
+                        if (od[p + 3] >>> 16 == key && od[p] == d[o] && od[p + 1] == d[o + 1] && od[p + 2] == d[o + 2]) {
+                            double mine = Double.longBitsToDouble(d[o + 4]);
+                            double theirs = Double.longBitsToDouble(od[p + 4]);
+                            if (mine < theirs || (mine == theirs && d[o + 7] < od[p + 7])) slots[at] = high | i;
                             break;
                         }
                     }
@@ -796,35 +807,28 @@ public final class RouteSearch {
     }
 
     private boolean pendingEmpty() {
-        for (List<Cands[]> rows : orphaned.values()) {
-            for (Cands[] row : rows) {
-                for (Cands b : row) {
-                    if (b != null && b.size > 0) return false;
-                }
+        for (List<Cands> rows : orphaned.values()) {
+            for (Cands b : rows) {
+                if (b.size > 0) return false;
             }
         }
         for (Expander e : expanders) {
-            for (Cands[] row : e.pending.values()) {
-                for (Cands b : row) {
-                    if (b != null && b.size > 0) return false;
-                }
+            for (Cands b : e.pending.values()) {
+                if (b.size > 0) return false;
             }
         }
         return true;
     }
 
-    private void release(List<Cands[]> rows) {
+    private void release(List<Cands> rows) {
         synchronized (blockPool) {
-            for (Cands[] row : rows) {
-                for (int s = 0; s < row.length; s++) {
-                    Cands b = row[s];
-                    if (b == null) continue;
-                    b.clear();
-                    blockPool.addLast(b);
-                    row[s] = null;
-                }
+            for (Cands b : rows) {
+                if (b.parents.length > 4 * Math.max(1024, b.size)) continue;
+                b.clear();
+                blockPool.addLast(b);
             }
         }
+        rows.clear();
     }
 
     private Cands takeBlock() {
@@ -834,23 +838,25 @@ public final class RouteSearch {
         }
     }
 
-    private static Node nodeOf(List<Cands[]> rows, long ref, int slot) {
-        Cands b = rows.get((int) (ref >>> 32) & 0xFFFFFF)[(int) (ref >>> 56)];
+    private static Node nodeOf(List<Cands> rows, long ref, int slot) {
+        Cands b = rows.get((int) (ref >>> 32));
         int i = (int) ref;
+        int o = i << 3;
+        long[] d = b.data;
         Proposal h = b.heavy == null ? null : b.heavy[i];
-        Node n = new Node(h == null ? null : h.checkpoint, b.parents[i], b.actions[i], b.deltas[i], b.costs[i],
-                h == null ? null : h.probe, b.seqs[i], b.holds[i]);
-        n.medium = MEDIUMS[b.mediums[i]];
+        long packed = d[o + 3];
+        Node n = new Node(h == null ? null : h.checkpoint, b.parents[i], b.actions[i], b.deltas[i],
+                Double.longBitsToDouble(d[o + 4]), h == null ? null : h.probe, d[o + 7], (int) (packed >>> 4) & 0xFFF);
+        n.medium = MEDIUMS[(int) (packed & 15L)];
         n.ladder = n.medium == Medium.LADDER;
         if (h != null) {
             n.yaws = h.yaws;
             n.climbAfter = h.climbAfter;
         }
-        int o = i << 3;
-        int[] d = b.cells;
-        n.cell = new Cell(d[o], d[o + 1], d[o + 2], d[o + 3], d[o + 4], d[o + 5], d[o + 6]);
-        n.score = b.scores[i];
-        n.spread = b.spreads[i];
+        n.cell = new Cell((int) (d[o] >> 32), (int) d[o], (int) (d[o + 1] >> 32), (int) d[o + 1], (int) (d[o + 2] >> 32),
+                (int) d[o + 2], (int) (packed >>> 16) & 0xFFFF);
+        n.score = Double.longBitsToDouble(d[o + 5]);
+        n.spread = d[o + 6];
         n.lazy = h == null || h.lazy;
         n.slot = slot;
         return n;
@@ -890,7 +896,7 @@ public final class RouteSearch {
     }
 
     private void pickUnsorted(final double[] score, final long[] seq, long[] spread, byte[] medium, long[] refs, int total,
-                              List<Cands[]> rows, List<Node> chosen) {
+                              List<Cands> rows, List<Node> chosen) {
         int best = 0;
         int ladders = 0;
         int ladder = Medium.LADDER.ordinal();
@@ -1351,8 +1357,8 @@ public final class RouteSearch {
         long ticks;
         private Expansion out;
         private long ordinal;
-        final Map<Integer, Cands[]> pending = new HashMap<Integer, Cands[]>();
-        private Cands[][] nearRows = new Cands[maxHold + 2][];
+        final Map<Integer, Cands> pending = new HashMap<Integer, Cands>();
+        private Cands[] nearRows = new Cands[maxHold + 2];
         private int nearDepth = -1;
         private Node faced;
         @SuppressWarnings("unchecked")
@@ -1524,28 +1530,22 @@ public final class RouteSearch {
             return facedDelta;
         }
 
-        private Cands blockFor(int hold, int hash) {
+        private Cands blockFor(int hold) {
             if (nearDepth != depth) {
                 Arrays.fill(nearRows, null);
                 nearDepth = depth;
             }
-            Cands[] row = hold < nearRows.length ? nearRows[hold] : null;
+            Cands row = hold < nearRows.length ? nearRows[hold] : null;
             if (row == null) {
                 Integer at = depth + hold;
                 row = pending.get(at);
                 if (row == null) {
-                    row = new Cands[SHARDS];
+                    row = takeBlock();
                     pending.put(at, row);
                 }
                 if (hold < nearRows.length) nearRows[hold] = row;
             }
-            int shard = hash & (SHARDS - 1);
-            Cands b = row[shard];
-            if (b == null) {
-                b = takeBlock();
-                row[shard] = b;
-            }
-            return b;
+            return row;
         }
 
         Expansion expand(Node n, long ordinal) {
@@ -2227,7 +2227,7 @@ public final class RouteSearch {
                         false, c, score, spread);
                 heavy.lazy = lazy;
             }
-            blockFor(hold, c.hash).add(c, turnCost, score, spread, ordinal * 4096L + index, expanding, action, delta, hold,
+            blockFor(hold).add(c, turnCost, score, spread, ordinal * 4096L + index, expanding, action, delta, hold,
                     p.medium.ordinal(), heavy);
         }
     }
@@ -2496,62 +2496,58 @@ public final class RouteSearch {
     }
 
     private static final class Cands {
-        int[] cells = new int[8 * 256];
-        double[] costs = new double[256];
-        double[] scores = new double[256];
-        long[] spreads = new long[256];
-        long[] seqs = new long[256];
-        Node[] parents = new Node[256];
-        RouteAction[] actions = new RouteAction[256];
-        float[] deltas = new float[256];
-        int[] holds = new int[256];
-        byte[] mediums = new byte[256];
+        long[] data = new long[8 * 1024];
+        Node[] parents = new Node[1024];
+        RouteAction[] actions = new RouteAction[1024];
+        float[] deltas = new float[1024];
         Proposal[] heavy;
+        int[] order = new int[0];
+        final int[] starts = new int[SHARDS + 1];
         int size;
 
         void add(Cell c, double cost, double score, long spread, long seq, Node parent, RouteAction action, float delta,
                  int hold, int medium, Proposal h) {
             int i = size;
-            if (i == costs.length) grow();
+            if (i == parents.length) grow();
             int o = i << 3;
-            int[] d = cells;
-            d[o] = c.x;
-            d[o + 1] = c.y;
-            d[o + 2] = c.z;
-            d[o + 3] = c.vx;
-            d[o + 4] = c.vy;
-            d[o + 5] = c.vz;
-            d[o + 6] = c.flags;
-            d[o + 7] = c.hash;
-            costs[i] = cost;
-            scores[i] = score;
-            spreads[i] = spread;
-            seqs[i] = seq;
+            long[] d = data;
+            d[o] = ((long) c.x << 32) | (c.y & 0xFFFFFFFFL);
+            d[o + 1] = ((long) c.z << 32) | (c.vx & 0xFFFFFFFFL);
+            d[o + 2] = ((long) c.vy << 32) | (c.vz & 0xFFFFFFFFL);
+            d[o + 3] = ((long) c.hash << 32) | ((long) (c.flags & 0xFFFF) << 16) | ((long) (hold & 0xFFF) << 4) | (medium & 15L);
+            d[o + 4] = Double.doubleToRawLongBits(cost);
+            d[o + 5] = Double.doubleToRawLongBits(score);
+            d[o + 6] = spread;
+            d[o + 7] = seq;
             parents[i] = parent;
             actions[i] = action;
             deltas[i] = delta;
-            holds[i] = hold;
-            mediums[i] = (byte) medium;
             if (h != null) {
-                if (heavy == null) heavy = new Proposal[costs.length];
+                if (heavy == null) heavy = new Proposal[parents.length];
                 heavy[i] = h;
             }
             size = i + 1;
         }
 
         private void grow() {
-            int n = costs.length * 2;
-            cells = Arrays.copyOf(cells, n * 8);
-            costs = Arrays.copyOf(costs, n);
-            scores = Arrays.copyOf(scores, n);
-            spreads = Arrays.copyOf(spreads, n);
-            seqs = Arrays.copyOf(seqs, n);
+            int n = parents.length * 2;
+            data = Arrays.copyOf(data, n * 8);
             parents = Arrays.copyOf(parents, n);
             actions = Arrays.copyOf(actions, n);
             deltas = Arrays.copyOf(deltas, n);
-            holds = Arrays.copyOf(holds, n);
-            mediums = Arrays.copyOf(mediums, n);
             if (heavy != null) heavy = Arrays.copyOf(heavy, n);
+        }
+
+        void byShard() {
+            int n = size;
+            if (order.length < n) order = new int[parents.length];
+            int[] at = new int[SHARDS + 1];
+            long[] d = data;
+            for (int i = 0, o = 3; i < n; i++, o += 8) at[((int) (d[o] >>> 32) & (SHARDS - 1)) + 1]++;
+            for (int s = 0; s < SHARDS; s++) at[s + 1] += at[s];
+            System.arraycopy(at, 0, starts, 0, SHARDS + 1);
+            int[] into = order;
+            for (int i = 0, o = 3; i < n; i++, o += 8) into[at[(int) (d[o] >>> 32) & (SHARDS - 1)]++] = i;
         }
 
         void clear() {
