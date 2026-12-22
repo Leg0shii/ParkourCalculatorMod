@@ -133,7 +133,7 @@ public class RouteChainBeamTest {
                         return false;
                     }
                     return offered.add(new PlanSearch.Given(k, y));
-                }, new HashSet<List<Object>>(), states, keys, yaws);
+                }, new RouteChainBeam.Asked(), states, keys, yaws);
     }
 
     private void lands(PlanSearch.Given way) {

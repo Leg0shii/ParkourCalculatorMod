@@ -166,7 +166,7 @@ public final class RouteChainSeams {
     private RouteChainBeam beam;
     private Route spine;
     private Route offered;
-    private final Set<List<Object>> searchedBefore = new HashSet<List<Object>>();
+    private final RouteChainBeam.Asked searchedBefore = new RouteChainBeam.Asked();
     private final AtomicLong beamed = new AtomicLong();
     private final AtomicLong sliced = new AtomicLong();
     private final RouteCross cross;
@@ -584,6 +584,11 @@ public final class RouteChainSeams {
         @Override
         public int ticks() {
             return RouteChainSeams.this.ticks();
+        }
+
+        @Override
+        public boolean full() {
+            return config.full.getAsBoolean();
         }
     };
 

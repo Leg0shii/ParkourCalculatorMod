@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +35,36 @@ final class RouteChainBeam {
         default int ticks() {
             return Integer.MAX_VALUE;
         }
+
+        default boolean full() {
+            return false;
+        }
+    }
+
+    static final class Asked {
+        private final Set<List<Object>> known = new HashSet<List<Object>>();
+        private final Map<List<Object>, Look> paused = new LinkedHashMap<List<Object>, Look>();
+
+        private synchronized boolean settled(List<Object> place) {
+            return known.contains(place);
+        }
+
+        private synchronized boolean unknown(List<Object> place) {
+            return known.add(place);
+        }
+
+        private synchronized Look goesOn(List<Object> place) {
+            return paused.remove(place);
+        }
+
+        private synchronized void pauses(List<Object> place, Look look, int most) {
+            paused.put(place, look);
+            Iterator<Look> eldest = paused.values().iterator();
+            while (paused.size() > most) {
+                eldest.next();
+                eldest.remove();
+            }
+        }
     }
 
     private static final int LOOK = 2;
@@ -57,7 +88,7 @@ final class RouteChainBeam {
     private static final double WAITS = Double.parseDouble(System.getProperty("pkc.beam.waits", "5"));
     private static final double WORK = Double.parseDouble(System.getProperty("pkc.beam.work", "3.5e5"));
     private static final double SLOWER = WORK > 0.0 ? 2.0 : 1.0;
-    private static final int PAUSED = Integer.getInteger("pkc.beam.paused", 16);
+    private static final int PAUSED = Integer.getInteger("pkc.beam.paused", 12);
     private static final double OVERRUN = 2.0;
     private static final double RUN = 0.36;
     private static final double VISIT = Double.parseDouble(System.getProperty("pkc.beam.visit", "1.5"));
@@ -116,7 +147,7 @@ final class RouteChainBeam {
     private final Set<List<Splice>> unfit = new HashSet<List<Splice>>();
     private final int[] saved;
     private final int[] flown;
-    private final Set<List<Object>> known;
+    private final Asked asked;
     private int busy;
     private RouteChainBeam heir;
     private int told;
@@ -126,7 +157,7 @@ final class RouteChainBeam {
     private final StringBuilder note = new StringBuilder();
 
     RouteChainBeam(IntFunction<FastWorld> worlds, IntFunction<FastWorld[]> later, RouteGoal goal, IntFunction<RouteGoal> landing, RouteChainWalk.Places places, BooleanSupplier stopped, Joins joins, Offers offers,
-                   Set<List<Object>> known, FastPlayer[] states, int[] keys, float[] yaws) {
+                   Asked asked, FastPlayer[] states, int[] keys, float[] yaws) {
         this.worlds = worlds;
         this.later = later;
         this.goal = goal;
@@ -139,7 +170,7 @@ final class RouteChainBeam {
         this.keys = keys;
         this.yaws = yaws;
         this.told = keys.length;
-        this.known = known;
+        this.asked = asked;
         this.saved = new int[keys.length + 1];
         this.flown = new int[keys.length + 1];
         for (int t = 1; t <= keys.length; t++) {
@@ -700,11 +731,11 @@ final class RouteChainBeam {
         if (old) {
             ends.set(ASKED_LOOK, SETTLED);
             ends.set(ASKED_PATIENCE, 0.0);
-            if (settled(ends)) {
+            if (asked.settled(ends)) {
                 a.exhausted(own);
                 return ways;
             }
-            if (!unknown(place)) {
+            if (!asked.unknown(place)) {
                 return ways;
             }
         }
@@ -727,9 +758,12 @@ final class RouteChainBeam {
         c.whole = own;
         c.waterBeside = own;
         int kind = own ? 1 : 0;
-        boolean goesOn = a.paused[kind] != null && a.paused[kind].to == to && a.paused[kind].rest == rest;
-        Look look = goesOn ? a.paused[kind] : new Look(to, rest);
-        a.paused[kind] = goesOn ? null : a.paused[kind];
+        Look look = old ? asked.goesOn(ends) : a.paused[kind];
+        if (look == null || !old && (look.to != to || look.rest != rest)) {
+            look = new Look(to, rest, stopped);
+        } else {
+            a.paused[kind] = null;
+        }
         look.goesOn(longest);
         c.pauses = PAUSED > 0;
         c.cancelled = look;
@@ -755,10 +789,15 @@ final class RouteChainBeam {
             if (over && j == a.aim(a.turn)) {
                 a.exhausted(own);
                 if (old) {
-                    unknown(ends);
+                    asked.unknown(ends);
                 }
-            } else if (!over && j == a.aim(a.turn) && PAUSED > 0 && !look.cut && !stopped.getAsBoolean() && pauses()) {
-                a.paused[kind] = look;
+            } else if (!over && j == a.aim(a.turn) && PAUSED > 0 && !look.cut && !stopped.getAsBoolean()) {
+                int most = offers.full() ? 0 : PAUSED;
+                if (old) {
+                    asked.pauses(ends, look, most);
+                } else if (pausing() < most) {
+                    a.paused[kind] = look;
+                }
             }
             return new ArrayList<PlanSearch.Given>();
         }
@@ -791,19 +830,20 @@ final class RouteChainBeam {
         return out;
     }
 
-    private synchronized boolean pauses() {
+    private synchronized int pausing() {
         int pausing = 0;
         for (Arrival a : open) {
             for (Look look : a.paused) {
                 pausing += look == null ? 0 : 1;
             }
         }
-        return pausing < PAUSED;
+        return pausing;
     }
 
-    private final class Look implements BooleanSupplier, BiConsumer<int[], float[]> {
+    private static final class Look implements BooleanSupplier, BiConsumer<int[], float[]> {
         final int to;
         final PlanSearch.Given rest;
+        final BooleanSupplier stopped;
         final List<PlanSearch.Given> ways = new ArrayList<PlanSearch.Given>();
         PlanSearch search;
         volatile boolean cut;
@@ -813,7 +853,8 @@ final class RouteChainBeam {
         long began;
         long beganCpu;
 
-        Look(int to, PlanSearch.Given rest) {
+        Look(int to, PlanSearch.Given rest, BooleanSupplier stopped) {
+            this.stopped = stopped;
             this.rest = rest;
             this.to = to;
         }
@@ -847,18 +888,6 @@ final class RouteChainBeam {
             last = WAITS > 1.0 ? busy() : seconds();
             lastWork = search.work();
             ways.add(0, new PlanSearch.Given(k, y));
-        }
-    }
-
-    private boolean settled(List<Object> place) {
-        synchronized (known) {
-            return known.contains(place);
-        }
-    }
-
-    private boolean unknown(List<Object> place) {
-        synchronized (known) {
-            return known.add(place);
         }
     }
 
