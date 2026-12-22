@@ -236,7 +236,7 @@ final class PlanLift {
             fall.steps(bottom, (rects, reach, y, nextY) -> {
                 Sides sides = rest(floors, rects, reach, y, nextY, true);
                 if (!sides.byRect.isEmpty()) {
-                    found.computeIfAbsent(Math.round(y / SAME), k -> new Sides(y)).addAll(sides);
+                    found.computeIfAbsent(Math.round(y / SAME), k -> new ArrayList<Sides>()).add(sides);
                 }
             });
         }
