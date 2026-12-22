@@ -43,12 +43,20 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
     }
 
     static List<PressedBlocks> near(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon) {
+        return near(timeline, world, start, goal, horizon, false);
+    }
+
+    static boolean others(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon) {
+        return near(timeline, world, start, goal, horizon, true).size() > near(timeline, world, start, goal, horizon, false).size();
+    }
+
+    private static List<PressedBlocks> near(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean all) {
         FastWorld first = ExactWorlds.at(timeline, world, 0);
         int around = Math.max(AROUND, horizon);
         int[] low = {floor(Math.min(start.posX, goal.minX)) - around, floor(Math.min(start.posY, goal.y)) - around, floor(Math.min(start.posZ, goal.minZ)) - around};
         int[] high = {floor(Math.max(start.posX, goal.maxX)) + around, floor(Math.max(start.posY, goal.y)) + around, floor(Math.max(start.posZ, goal.maxZ)) + around};
         List<PressedBlocks> out = new ArrayList<PressedBlocks>();
-        List<PressedBlocks> found = PressedBlocks.find(first, low, high);
+        List<PressedBlocks> found = all ? PressedBlocks.findAll(first, low, high) : PressedBlocks.find(first, low, high);
         if (found.isEmpty()) return out;
         ExactBlocksEffects effects = ExactBlocksEffects.of(start, first);
         double wide = effects.stride * horizon;

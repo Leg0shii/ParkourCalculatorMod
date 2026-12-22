@@ -329,18 +329,16 @@ public final class ExactLane implements Runnable {
 
     private ExactWorldsModes modes(int horizon) {
         if (!config.presses) return null;
-        if (clicks(horizon)) throw new IllegalStateException("levers, doors by hand or a button that is already pressed");
+        if (ExactWorldsPresses.others(timeline, world, start, target(), horizon)) throw new IllegalStateException("a lever or a door by hand in reach");
+        if (pressedNear(horizon)) throw new IllegalStateException("a button that is already pressed");
         return ExactWorldsPresses.modes(timeline, world, start, target(), horizon);
     }
 
-    private boolean clicks(int horizon) {
-        int around = Math.max(CLICKS_AROUND, horizon);
-        int[] low = {floor(Math.min(start.posX, goal.min.x)) - around, floor(Math.min(start.posY, goal.min.y)) - around, floor(Math.min(start.posZ, goal.min.z)) - around};
-        int[] high = {floor(Math.max(start.posX, goal.max.x)) + around, floor(Math.max(start.posY, goal.max.y)) + around, floor(Math.max(start.posZ, goal.max.z)) + around};
-        if (PressedBlocks.findAll(world, low, high).size() > PressedBlocks.find(world, low, high).size()) return true;
-        for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
-            for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
-                for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
+    private boolean pressedNear(int horizon) {
+        int around = Math.max(CLICKS_AROUND, horizon / 2);
+        for (int x = Math.max(floor(Math.min(start.posX, goal.min.x)) - around, world.minX()); x <= Math.min(floor(Math.max(start.posX, goal.max.x)) + around, world.maxX()); x++) {
+            for (int y = Math.max(floor(Math.min(start.posY, goal.min.y)) - around, world.minY()); y <= Math.min(floor(Math.max(start.posY, goal.max.y)) + around, world.maxY()); y++) {
+                for (int z = Math.max(floor(Math.min(start.posZ, goal.min.z)) - around, world.minZ()); z <= Math.min(floor(Math.max(start.posZ, goal.max.z)) + around, world.maxZ()); z++) {
                     BlockKind kind = world.at(x, y, z);
                     if (kind.id.endsWith("_button") && (kind.meta & PRESSED) != 0) return true;
                 }
