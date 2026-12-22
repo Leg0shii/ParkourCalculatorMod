@@ -1,0 +1,70 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final class PlanWays {
+
+    private static final int SHARE = 6;
+
+    private static final class Way {
+        final Deque<PlanDraft> waiting = new ArrayDeque<PlanDraft>();
+        double miss = Double.MAX_VALUE;
+        boolean seen;
+    }
+
+    private final Map<List<Object>, Way> ways = new LinkedHashMap<List<Object>, Way>();
+    private final Map<PlanDraft, Way> taken = new HashMap<PlanDraft, Way>();
+
+    synchronized void add(PlanDraft draft, PlanLadder ladder) {
+        List<Object> key = PlanDeadEnds.way(draft);
+        key.add(ladder.x);
+        key.add(ladder.z);
+        ways.computeIfAbsent(key, k -> new Way()).waiting.add(draft);
+    }
+
+    synchronized List<PlanDraft> take(int most) {
+        List<PlanDraft> out = new ArrayList<PlanDraft>();
+        List<Way> open = new ArrayList<Way>();
+        for (Way way : ways.values()) {
+            if (!way.waiting.isEmpty()) {
+                open.add(way);
+            }
+        }
+        for (Way way : open) {
+            if (!way.seen) {
+                way.seen = true;
+                take(way, 1, out);
+            }
+        }
+        if (!out.isEmpty()) {
+            return out;
+        }
+        open.sort(Comparator.comparingDouble(w -> w.miss));
+        for (int i = 0; i < open.size() && out.size() < most; i++) {
+            take(open.get(i), SHARE, out);
+        }
+        return out;
+    }
+
+    private void take(Way way, int most, List<PlanDraft> out) {
+        for (int i = 0; i < most && !way.waiting.isEmpty(); i++) {
+            PlanDraft draft = way.waiting.poll();
+            taken.put(draft, way);
+            out.add(draft);
+        }
+    }
+
+    synchronized void screened(PlanDraft draft, double miss) {
+        Way way = taken.remove(draft);
+        if (way != null) {
+            way.miss = Math.min(way.miss, miss);
+        }
+    }
+}

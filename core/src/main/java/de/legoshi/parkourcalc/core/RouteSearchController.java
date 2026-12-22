@@ -214,6 +214,7 @@ public final class RouteSearchController {
     private boolean waveSecond = Boolean.getBoolean("pkc.route.waveSecond");
     private static final long CALM_EARLY_NANOS = Long.getLong("pkc.route.calmEarlyMs", 3000L) * 1_000_000L;
     private volatile boolean owedCalming;
+    private volatile boolean firstCalming;
     private int plainForeign;
     private volatile boolean waveExhausted;
     private volatile java.util.function.Consumer<de.legoshi.parkourcalc.core.fastsim.WaveSearch.Config> waveSpread;
@@ -221,6 +222,7 @@ public final class RouteSearchController {
     private int calmFirstCap = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private volatile List<InputRow> hopLater;
     private boolean tails = !"false".equals(System.getProperty("pkc.route.tails"));
+    private boolean retryPlan = !"false".equals(System.getProperty("pkc.route.retryPlan"));
     private boolean tailCarry = !"false".equals(System.getProperty("pkc.route.tailCarry"));
     private boolean plans = !"false".equals(System.getProperty("pkc.route.plan"));
     private volatile Object tailRun;
@@ -253,6 +255,8 @@ public final class RouteSearchController {
     private volatile FieldJob fieldJob;
     private volatile WaveRoute splicing;
     private volatile WaveRoute windowing;
+    private volatile WaveRoute swapping;
+    volatile boolean swapLane = !"false".equals(System.getProperty("pkc.route.swapLane"));
     private List<InputRow> plainBest;
     private int plainVersion;
     private volatile String firstSource = "";
@@ -1498,6 +1502,31 @@ public final class RouteSearchController {
         }
     }
 
+    private void startRetryPlan(final InputRow template, final ConstraintGoal g) {
+        final FastRoute f = fast;
+        if (!frontEnabled || !plans || !tailCarry || !retryPlan || f == null || field == null) return;
+        final Object run = new Object();
+        routeBound = null;
+        tailLater = null;
+        tailRun = run;
+        tailLanes.incrementAndGet();
+        Thread t = new Thread(() -> {
+            StringBuffer note = new StringBuffer();
+            long t0 = System.nanoTime();
+            try {
+                frontPlan(run, f, template, g, note);
+            } catch (Throwable e) {
+                note.append(" failed: ").append(e);
+            } finally {
+                SimTrace.enter(null);
+                tailLanes.decrementAndGet();
+                frontNote += String.format(Locale.ROOT, " | retry row plan, %.1fs:%s", (System.nanoTime() - t0) / 1e9, note);
+            }
+        }, "pkc-route-retry-plan");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private String nextFront(Object run, java.util.Queue<String> queue) {
         if (portfolioStopped) return null;
         String task = queue.peek();
@@ -1528,6 +1557,7 @@ public final class RouteSearchController {
             if (tailRun == run && (later == null || rows.size() < later.size())) {
                 tailSource = source;
                 tailLater = rows;
+                if (offeredTicks > 0 && rows.size() < offeredTicks) cutCalm();
             }
             WaveRoute loop = unlooping;
             if (loop != null && rows.size() < unloopTicks) loop.cancel();
@@ -2253,6 +2283,7 @@ public final class RouteSearchController {
     }
 
     private volatile boolean quiet;
+    private int dryAt;
 
     public void setQuiet(boolean on) {
         quiet = on;
@@ -2338,6 +2369,8 @@ public final class RouteSearchController {
         if (sp != null) sp.cancel();
         WaveRoute ww = windowing;
         if (ww != null) ww.cancel();
+        WaveRoute sw = swapping;
+        if (sw != null) sw.cancel();
     }
 
     private void closeLander() {
@@ -2423,23 +2456,25 @@ public final class RouteSearchController {
         if (rows == null || rows.isEmpty()) return false;
         offerRival(rows, source);
         synchronized (laneLock) {
-            if (!"splice".equals(source) && !"improve".equals(source) && (windowPlain || !"window".equals(source)) && (plainBest == null || rows.size() < plainBest.size())) {
+            if (!"splice".equals(source) && !"improve".equals(source) && (windowPlain || !"window".equals(source) && !"swap".equals(source)) && (plainBest == null || rows.size() < plainBest.size())) {
                 plainBest = rows;
                 plainVersion++;
                 plainSince = System.nanoTime();
                 if (!(shortenStream && "shorten".equals(source))) plainForeign++;
             }
             if (laneBest != null && rows.size() >= laneBest.size()) return false;
-            if (owedCalming) {
-                WaveRoute owed = calming;
-                if (owed != null) owed.cancel();
-            }
+            cutCalm();
             laneBest = rows;
             laneSource = source;
             laneBestTicks = rows.size();
             laneVersion++;
             return true;
         }
+    }
+
+    private void cutCalm() {
+        WaveRoute w = calming;
+        if (w != null && (owedCalming || firstCalming)) w.cancel();
     }
 
     private boolean submitPlain(List<InputRow> rows, String source) {
@@ -2775,7 +2810,16 @@ public final class RouteSearchController {
         }, "pkc-route-splice-lane");
         final java.util.concurrent.atomic.AtomicInteger windowOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         Thread windowOwn = new Thread(() -> runWindows(template, doneOn, windowOn, capEnd), "pkc-route-window-lane");
-        Thread[] lanes = {windowOwn, waveLane, memberLane, squeezeLane, compressOwn, spliceOwn};
+        final java.util.concurrent.atomic.AtomicBoolean swapOver = new java.util.concurrent.atomic.AtomicBoolean(!swapLane);
+        Thread swapOwn = new Thread(() -> {
+            try {
+                if (swapLane) runSwaps(template, Math.max(1, total / SWAP_SHARE));
+            } catch (Throwable ignored) {
+            } finally {
+                swapOver.set(true);
+            }
+        }, "pkc-route-swap-lane");
+        Thread[] lanes = {windowOwn, swapOwn, waveLane, memberLane, squeezeLane, compressOwn, spliceOwn};
         for (Thread t : lanes) {
             t.setDaemon(true);
             t.start();
@@ -2846,7 +2890,12 @@ public final class RouteSearchController {
                     if (rawFirst && calmFirstCap > 0) {
                         if (rows.size() < offerCeiling && (offeredTicks == 0 || rows.size() < offeredTicks)) {
                             offerRaw(rows);
-                            offer(template, rows, true, true, calmFirstCap);
+                            firstCalming = calmYield;
+                            try {
+                                offer(template, rows, true, true, calmFirstCap);
+                            } finally {
+                                firstCalming = false;
+                            }
                             calmOwed = ver;
                         }
                     } else {
@@ -2895,6 +2944,10 @@ public final class RouteSearchController {
                     continue;
                 }
                 RouteBound proven = routeBound;
+                if (proven != null && dryAt != rows.size() && proven.ranDry(rows.size())) {
+                    dryAt = rows.size();
+                    stage("DRY", System.nanoTime(), rows.size(), rows.size());
+                }
                 if (STOP_PROVEN && proven != null && calmOwed != ver && proven.shortest(rows.size())) {
                     stage("shortest for the known moves", System.nanoTime(), rows.size(), rows.size());
                     break;
@@ -2908,6 +2961,8 @@ public final class RouteSearchController {
                 if (waveSecond && wavePlain && secondDue && secondOn.get() != ver && doneOn.get(0) != Integer.MAX_VALUE) settled = false;
                 if (hopKept && frontHop != null) settled = false;
                 if (tailLanes.get() > 0) settled = false;
+                WaveRoute swaps = swapping;
+                if (!swapOver.get() && (swaps == null || !swaps.swapResting(rows))) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > capEnd) break;
                 Thread.sleep(LANE_POLL_MILLIS);
@@ -2929,6 +2984,8 @@ public final class RouteSearchController {
             if (sp != null) sp.cancel();
             WaveRoute ww = windowing;
             if (ww != null) ww.cancel();
+            WaveRoute sw = swapping;
+            if (sw != null) sw.cancel();
             for (Thread t : lanes) t.join();
             shortener = null;
             compressor = null;
@@ -2953,6 +3010,27 @@ public final class RouteSearchController {
         if (lastVersion != published && (!portfolioStopped || userStopped)) offer(template, last, true);
     }
 
+    private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
+
+    private void runSwaps(InputRow template, int threads) {
+        WaveRoute w = waveOn(template);
+        swapping = w;
+        long ts = System.nanoTime();
+        SimTrace.enter("improve swap");
+        int before = laneBestTicks;
+        try {
+            if (laneStop || portfolioStopped) return;
+            w.swapLane(() -> {
+                synchronized (laneLock) {
+                    return laneBest;
+                }
+            }, got -> submit(got, "swap"), threads);
+        } finally {
+            SimTrace.enter(null);
+            stage("swap lane [" + w.swapNote() + "]", ts, before, laneBestTicks);
+        }
+    }
+
     private void runWindows(InputRow template, java.util.concurrent.atomic.AtomicIntegerArray doneOn,
                             java.util.concurrent.atomic.AtomicInteger windowOn, long capEnd) {
         try {
@@ -2969,6 +3047,7 @@ public final class RouteSearchController {
                 }
                 WaveRoute w = waveOn(template);
                 windowOn.set(ver);
+                w.contactSwap = !swapLane && w.contactSwap;
                 w.swapStale = () -> {
                     synchronized (laneLock) {
                         return laneStop || windowOn.get() != laneVersion;
@@ -3652,6 +3731,7 @@ public final class RouteSearchController {
                     s.cancel();
                     s.run(1_000_000L);
                 }
+                if (portfolio && retryRow >= 0) startRetryPlan(template, g);
             } else if (portfolio) {
                 if (retryRow < 0) startStaged(index, template, g, patches);
                 if (retryRow < 0) {

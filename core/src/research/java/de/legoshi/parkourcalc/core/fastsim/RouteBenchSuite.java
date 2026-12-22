@@ -604,6 +604,7 @@ public class RouteBenchSuite {
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         if (name.equals("hop")) return (p, budget) -> hop(p, budget);
         if (name.equals("plancalm")) return (p, budget) -> PlanCalmBench.run(p, budget);
+        if (name.equals("plankeys")) return (p, budget) -> PlanKeysBench.run(p);
         if (name.equals("plan")) return (p, budget) -> plan(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
@@ -645,12 +646,12 @@ public class RouteBenchSuite {
         final StringBuilder steps = new StringBuilder();
         de.legoshi.parkourcalc.core.routesearch.PlanLoose.Config c = new de.legoshi.parkourcalc.core.routesearch.PlanLoose.Config();
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
-        c.firstWork = Long.getLong("pkc.loose.first", c.firstWork);
         c.listWork = Long.getLong("pkc.loose.listWork", c.listWork);
         c.dive = Double.parseDouble(System.getProperty("pkc.loose.dive", "" + c.dive));
         c.spread = Double.parseDouble(System.getProperty("pkc.loose.spread", "" + c.spread));
         c.tried = Double.parseDouble(System.getProperty("pkc.loose.tried", "" + c.tried));
         c.repeats = Integer.getInteger("pkc.loose.repeats", c.repeats);
+        c.ways = !"false".equals(System.getProperty("pkc.loose.ways"));
         c.squeeze = !Boolean.getBoolean("pkc.loose.firstOnly");
         if (System.getProperty("pkc.loose.spares") != null) {
             c.spares = java.util.Arrays.stream(System.getProperty("pkc.loose.spares").split(",")).mapToInt(Integer::parseInt).toArray();
