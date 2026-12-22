@@ -6,6 +6,8 @@ import java.util.Locale;
 
 final class ExactLandHunt {
 
+    private static final double COUNT = Double.parseDouble(System.getProperty("pkc.land.count", "0"));
+
     private ExactLandHunt() {
     }
 
@@ -23,12 +25,20 @@ final class ExactLandHunt {
         decide.say = System.out::println;
         if (duel.tree != null) duel.tree.say = System.out::println;
         decide.before = learn -> {
-            if (routes != null) learn.order = ExactLandNear.along(routes, c.horizon);
+            if (routes == null && COUNT != 0.0) learn.order = new ExactLandCount(learn, COUNT);
             if (known == null) return;
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
             System.out.println("HUNT known route followed to tick " + judge.follow(known));
         };
+        if (routes != null) {
+            final ExactLearn.Order along = ExactLandNear.along(routes, c.horizon);
+            decide.orders = worker -> {
+                if (worker == 0) return along;
+                final ExactLearn.Order noise = ExactLandDecide.shuffled(worker);
+                return (from, edge) -> along.cost(from, edge) + 0.3 * worker * noise.cost(from, edge);
+            };
+        }
         run.decide = duel;
         ExactReport report = run.run(nanos);
         System.out.println(String.format(Locale.ROOT, "HUNT horizon %d " + (routes == null ? "" : "near known routes ") + "refused %d stopped %s unsupported %s left region %s landed %s setup %.1f s sets %.1f s", c.horizon, report.refused, report.stopped, report.unsupported, report.leftRegion,

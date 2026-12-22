@@ -110,7 +110,8 @@ final class ExactRivalJoin {
         for (int e = 0; e < f.edges; e++) {
             if (!f.edgeOpen[e]) continue;
             boolean high = level == 0 && f.lift != null;
-            double[] key = new double[21];
+            double[] key = new double[22];
+            key[21] = f.whole[e];
             key[0] = place[to[f.from[e]]];
             key[1] = place[to[f.to[e]]];
             key[2] = f.push[e];
@@ -135,7 +136,7 @@ final class ExactRivalJoin {
             for (boolean more = true; more; ) {
                 more = false;
                 for (int i = 0; i < list.size() && !more; i++) {
-                    if (!overlap(list.get(i), own)) continue;
+                    if (!overlap(list.get(i), own) || level == 0 && !even(list.get(i), own)) continue;
                     double[] o = list.remove(i);
                     for (int a = 0; a < PAIR; a += ExactRivalField.ROW) {
                         for (int k = ExactRivalField.PLACE_LOW; k < ExactRivalField.CREEP; k += 2) {
@@ -170,6 +171,7 @@ final class ExactRivalJoin {
         double[] clamp = new double[many];
         boolean[] soft = new boolean[many];
         ExactRivalField.More more = ExactRivalField.More.of(many);
+        more.whole = new double[many];
         double[] lift = level > 0 || f.lift == null ? null : new double[ExactRivalField.LIFT * many];
         int at = 0;
         for (Map.Entry<DoubleBuffer, List<double[]>> one : all) {
@@ -183,6 +185,7 @@ final class ExactRivalJoin {
                 clamp[at] = key[3];
                 soft[at] = key[4] > 0;
                 more.jump[at] = (byte) key[5];
+                more.whole[at] = key[21];
                 System.arraycopy(key, 6, more.arc, 3 * at, 3);
                 for (int a = 0; a < 2; a++) more.mode[2 * at + a] = (byte) key[19 + a];
                 if (lift != null) System.arraycopy(own, PAIR, lift, ExactRivalField.LIFT * at, ExactRivalField.LIFT);
@@ -190,6 +193,19 @@ final class ExactRivalJoin {
             }
         }
         return ExactRivalField.of(box, tick, end, from, next, rows, push, clamp, soft, origin, more, lift);
+    }
+
+    private static boolean even(double[] a, double[] b) {
+        int apart = 0;
+        boolean inA = true;
+        boolean inB = true;
+        for (int i = 0; i < 5; i++) {
+            int k = i == 4 ? PAIR : i / 2 * ExactRivalField.ROW + ExactRivalField.PLACE_LOW + 2 * (i % 2);
+            if (Math.abs(a[k] - b[k]) > 1.0e-9 || Math.abs(a[k + 1] - b[k + 1]) > 1.0e-9) apart++;
+            inA &= b[k] >= a[k] - 1.0e-9 && b[k + 1] <= a[k + 1] + 1.0e-9;
+            inB &= a[k] >= b[k] - 1.0e-9 && a[k + 1] <= b[k + 1] + 1.0e-9;
+        }
+        return apart < 2 || inA || inB;
     }
 
     private static boolean overlap(double[] a, double[] b) {

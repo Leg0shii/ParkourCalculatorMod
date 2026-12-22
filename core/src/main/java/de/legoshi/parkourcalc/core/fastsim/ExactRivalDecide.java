@@ -48,7 +48,8 @@ final class ExactRivalDecide implements ExactRun.Decide {
         tree.stop = stop;
         tree.lander = this::land;
         tree.probing = probing;
-        tell("RIVAL graph places %d ways %d open %d %d unsure %s seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, (System.nanoTime() - begin) / 1.0e9);
+        tree.leaping = problem.rules().constants.speed <= 4;
+        tell("RIVAL graph places %d ways %d open %d %d unsure %s crept %d seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, rival.crept, (System.nanoTime() - begin) / 1.0e9);
         tree.truth = truth;
         if (truth != null) tell("TRUTH in the graph %s after tick %d", tree.holds(field), tree.deepest);
         tree.run(field, threads);
@@ -71,6 +72,17 @@ final class ExactRivalDecide implements ExactRun.Decide {
             tell("RIVAL thinned %d of %d places, %d made smaller", gone, rival.entries.size(), cut);
         }
         return tree.refused() && !rival.unsure && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
+    }
+
+    @Override
+    public int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        boolean own = probing;
+        probing = true;
+        try {
+            return decide(trail, open, nanos);
+        } finally {
+            probing = own;
+        }
     }
 
     private void tell(String format, Object... values) {
@@ -176,8 +188,10 @@ final class ExactRivalDecide implements ExactRun.Decide {
             }
             if (best[0] == null || score[0] > OFF) {
                 tell("RIVAL way lost at tick %d of %d, places %d, off %.6f, wanted %s", t, at.length, seen[0], score[0], place);
+                if (made[0] != null && q != null && Boolean.getBoolean("pkc.rival.show")) tell("LOST at %.5f %.5f v %.5f %.5f to %.5f %.5f v %.5f %.5f from tile %s push %.5f free %s %s stop %s keep %.4f next %s after %s place %s", p[0], p[1], p[2], p[3], q[0], q[1], q[2], q[3], rules.tile(now), made[0].push, made[0].free(0), made[0].free(1), java.util.Arrays.toString(made[0].stop), made[0].keep[0], java.util.Arrays.toString(made[0].next), java.util.Arrays.toString(made[0].after), java.util.Arrays.toString(made[0].place));
                 return null;
             }
+            if (Boolean.getBoolean("pkc.rival.show")) tell("STEP %d seen %d off %.7f g %s y %.4f vy %.4f flags %d at %.5f %.5f v %.5f %.5f push %.5f free %s %s keep %.4f %.4f next %s after %s place %s", t, seen[0], score[0], now.ground, now.y, now.vy, now.gait, p[0], p[1], p[2], p[3], made[0].push, made[0].free(0), made[0].free(1), made[0].keep[0], made[0].keep[1], java.util.Arrays.toString(made[0].next), java.util.Arrays.toString(made[0].after), java.util.Arrays.toString(made[0].place));
             if (way.modes != null) way.modes[t] = used[0];
             way.steps.add(made[0]);
             now = best[0];
