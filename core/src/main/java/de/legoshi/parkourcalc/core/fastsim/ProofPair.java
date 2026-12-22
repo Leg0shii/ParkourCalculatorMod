@@ -384,31 +384,55 @@ final class ProofPair {
             for (int d = 0; d < picked * angles; d++) {
                 int from = first[d];
                 int end = first[d + 1];
-                if (from == end) continue;
-                int to = d * picked;
+                if (from == end || !gains(from, in, d * picked, limit)) continue;
                 int low = end;
                 int high = from - 1;
-                for (int probe = 0; probe < probes.length; probe++) {
-                    int j = probes[probe];
-                    double least = in[to + j];
-                    int best = from - 1;
-                    for (int s = from; s < end; s++) {
-                        int at = 5 * s;
-                        double value = weights[at] * limit + weights[at + 1] * in[rows[at + 1] + j] + weights[at + 2] * in[rows[at + 2] + j]
-                            + weights[at + 3] * in[rows[at + 3] + j] + weights[at + 4] * in[rows[at + 4] + j];
-                        if (value < least) {
-                            least = value;
-                            best = s;
-                        }
-                    }
+                for (int j : probes) {
+                    int best = lowest(from, end, in, j, limit);
+                    if (value(best, in, j, limit) >= in[d * picked + j]) best = from - 1;
                     low = Math.min(low, best);
                     high = Math.max(high, best);
                 }
-                if (high < from) continue;
                 low = Math.max(from, low - 1);
                 high = Math.min(end - 1, high + 1);
                 for (int s = low; s <= high; s++) apply(s, in, out, limit, pad);
             }
+        }
+
+        private boolean gains(int s, double[] in, int to, double limit) {
+            int at = 5 * s;
+            double base = weights[at] * limit;
+            double w1 = weights[at + 1];
+            double w2 = weights[at + 2];
+            double w3 = weights[at + 3];
+            double w4 = weights[at + 4];
+            int r1 = rows[at + 1];
+            int r2 = rows[at + 2];
+            int r3 = rows[at + 3];
+            int r4 = rows[at + 4];
+            double most = 0;
+            for (int j = 0; j < picked; j++) {
+                double gain = in[to + j] - (base + w1 * in[r1 + j] + w2 * in[r2 + j] + w3 * in[r3 + j] + w4 * in[r4 + j]);
+                if (gain > most) most = gain;
+            }
+            return most > 0;
+        }
+
+        private double value(int s, double[] in, int j, double limit) {
+            int at = 5 * s;
+            return weights[at] * limit + weights[at + 1] * in[rows[at + 1] + j] + weights[at + 2] * in[rows[at + 2] + j]
+                + weights[at + 3] * in[rows[at + 3] + j] + weights[at + 4] * in[rows[at + 4] + j];
+        }
+
+        private int lowest(int from, int end, double[] in, int j, double limit) {
+            int low = from;
+            int high = end - 1;
+            while (low < high) {
+                int middle = low + high >>> 1;
+                if (value(middle, in, j, limit) <= value(middle + 1, in, j, limit)) high = middle;
+                else low = middle + 1;
+            }
+            return low;
         }
 
         private void apply(int s, double[] in, double[] out, double limit, double pad) {
