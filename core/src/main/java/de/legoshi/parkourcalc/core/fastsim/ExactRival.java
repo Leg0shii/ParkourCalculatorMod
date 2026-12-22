@@ -40,7 +40,10 @@ final class ExactRival {
     private final double originX;
     private final double originZ;
     private ProofRules rules;
+    private static final double NEAR = 1.0e-7;
+    private static final double TIGHT = 1.0e-6;
     boolean unsure;
+    int crept;
     private final boolean wet;
 
     ExactRival(ExactCase problem) {
@@ -298,16 +301,20 @@ final class ExactRival {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
             unsure |= sneak.unknown && (step != null || !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node)));
             step = sneak.unknown ? null : sneak;
+            unsure |= step == null && !bare(from.entry, node, own);
             if (node.ground && node.y <= from.entry.high + LOOSE) top = top(from.entry.node.tick, node.y, own);
         }
+        double[] ends = step == null || step.crept ? box(ExactLandSet.inner(node.set)) : null;
         for (int a = 0; a < 2; a++) {
             int r = a * ExactRivalField.ROW;
             double origin = a == 0 ? originX : originZ;
-            boolean free = step == null || step.free(a);
+            boolean flat = ends != null && ends[2 * a + 1] - ends[2 * a] < TIGHT && Math.max(-ends[4 + 2 * a], ends[5 + 2 * a]) < TIGHT;
+            boolean free = !flat && (step == null || step.free(a));
+            if (flat) crept++;
             row[r + ExactRivalField.HOLD] = free ? 1 : 0;
             row[r + ExactRivalField.GAIN] = free ? 1 : 0;
-            row[r + ExactRivalField.SHIFT] = free ? 0 : step.stop[a] - origin;
-            row[r + ExactRivalField.KEEP] = step == null ? drag(from.entry.node) : free ? step.keep[a] : 0;
+            row[r + ExactRivalField.SHIFT] = free ? 0 : flat ? 0.5 * (ends[2 * a] + ends[2 * a + 1]) : step.stop[a] - origin;
+            row[r + ExactRivalField.KEEP] = !free ? 0 : step == null ? drag(from.entry.node) : step.keep[a];
             row[r + ExactRivalField.PLACE_LOW] = Math.max(own[2 * a], step == null ? Double.NEGATIVE_INFINITY : step.place[2 * a] - origin);
             row[r + ExactRivalField.PLACE_HIGH] = Math.min(own[2 * a + 1], step == null ? Double.POSITIVE_INFINITY : step.place[2 * a + 1] - origin);
             if (top != null) {
@@ -316,7 +323,10 @@ final class ExactRival {
             }
             double low = Double.NEGATIVE_INFINITY;
             double high = Double.POSITIVE_INFINITY;
-            if (step != null) {
+            if (free && (step == null || step.crept)) {
+                low = ends[2 * a] - NEAR;
+                high = ends[2 * a + 1] + NEAR;
+            } else if (step != null && !flat) {
                 low = step.next[2 * a] - origin;
                 high = step.next[2 * a + 1] - origin;
                 if (free) {
@@ -331,8 +341,29 @@ final class ExactRival {
         links.add(new int[] {from.id, to});
         rows.add(row);
         moves.add(step == null ? new double[] {crawl(from.entry.node), Double.POSITIVE_INFINITY} : new double[] {step.push, step.clamp});
-        softs.add(step == null);
+        softs.add(step == null || step.crept);
         lifts.add(lift.clone());
+    }
+
+    private boolean bare(ProofSearch.Entry from, ProofNode node, double[] own) {
+        double[] end = box(ExactLandSet.inner(node.set));
+        FastWorld world = rules.worldAt(from.node.tick);
+        int[] low = new int[2];
+        int[] high = new int[2];
+        for (int a = 0; a < 2; a++) {
+            double origin = a == 0 ? originX : originZ;
+            low[a] = ProofRules.floor(Math.min(own[2 * a], end[2 * a]) + origin - 0.31);
+            high[a] = ProofRules.floor(Math.max(own[2 * a + 1], end[2 * a + 1]) + origin + 0.31);
+        }
+        for (int x = low[0]; x <= high[0]; x++) {
+            for (int z = low[1]; z <= high[1]; z++) {
+                for (int y = ProofRules.floor(Math.min(from.low, node.y)) - 1; y <= ProofRules.floor(Math.max(from.high, node.y) + 1.9); y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.SOUL_SAND) || kind.has(BlockKind.WEB) || kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA) || kind.has(BlockKind.LADDER)) return false;
+                }
+            }
+        }
+        return true;
     }
 
     private double[] top(int tick, double y, double[] own) {
@@ -368,6 +399,6 @@ final class ExactRival {
 
     private double crawl(ProofNode n) {
         double keep = slip(n);
-        return 0.10000000149011612D * (0.16277136F / (keep * keep * keep)) * SNEAK * 1.0001 + 1.0e-6;
+        return ExactBlocksEffects.walkSpeed(rules.constants.speed, rules.constants.slowness) * (0.16277136F / (keep * keep * keep)) * SNEAK * 1.0001 + 1.0e-6;
     }
 }
