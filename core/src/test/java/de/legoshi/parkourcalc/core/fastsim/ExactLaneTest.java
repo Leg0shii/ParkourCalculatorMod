@@ -101,6 +101,21 @@ public class ExactLaneTest {
     }
 
     @Test
+    public void remembersARefusalUntilTheWorldChanges() {
+        List<InputRow> rows = shortest();
+        ExactLane.Config config = new ExactLane.Config();
+        lane(goal, rows, config).run();
+        ExactLane again = lane(goal, rows, config);
+        again.run();
+        assertEquals(again.note(), ExactVerdict.State.SETTLED, again.verdict().state);
+        assertTrue(again.note(), again.note().contains((rows.size() - 1) + " known"));
+        String before = ExactMemory.question(world, null, start, goal);
+        world.set(5, 1, 5, BlockKind.of("minecraft:stone", 0, 0.6F, new double[] {0, 0, 0, 1, 1, 1}));
+        assertFalse(before.equals(ExactMemory.question(world, null, start, goal)));
+        assertEquals(0, config.memory.refused(ExactMemory.question(world, null, start, goal)));
+    }
+
+    @Test
     public void aCancelledLaneClaimsNothing() {
         ExactLane lane = lane(goal, walk(9, 0), new ExactLane.Config());
         lane.cancel();
@@ -121,5 +136,6 @@ public class ExactLaneTest {
     @Test
     public void looksAtOneTickLessFirst() {
         assertEquals(29, lane(goal, walk(1, 0), new ExactLane.Config()).next(30));
+        assertTrue(lane(goal, walk(1, 0), new ExactLane.Config()).next(200) < 20);
     }
 }

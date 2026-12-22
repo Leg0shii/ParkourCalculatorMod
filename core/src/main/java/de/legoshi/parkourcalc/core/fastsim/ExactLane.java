@@ -21,14 +21,24 @@ public final class ExactLane implements Runnable {
         public long nanos = Long.getLong("pkc.route.exactMs", 60_000L) * 1_000_000L;
         public long firstNanos = Long.getLong("pkc.route.exactFirstMs", 1_500L) * 1_000_000L;
         public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / 5);
-        public int stride = Integer.getInteger("pkc.route.exactStride", 3);
+        public int most = Integer.getInteger("pkc.route.exactMost", 60);
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
+        public BooleanSupplier improving = () -> false;
         public BooleanSupplier memoryFull = () -> false;
         public Runnable changed = () -> { };
+        public ExactMemory memory = new ExactMemory();
     }
 
     private static final long POLL_MILLIS = 20L;
+    private static final int GLANCE_MOST = 45;
+    private static final int QUICK_TICKS = 30;
+    private static final int STEP = 3;
+    private static final int STEP_MOST = 24;
+    private static final double QUICK_SECONDS = 0.25;
+    private static final double SLOW_SECONDS = 4.0;
+    private static final double LEAST_SECONDS = 3.0;
+    private static final double PATIENCE = 10.0;
     private static final long BOX_BYTES = 400L;
     private static final long SET_BYTES = 8L * ProofSet.ANGLES * ProofSet.WIDTH + BOX_BYTES;
     private static final double BESIDE = 0.3 + 1.0e-6;
@@ -50,7 +60,11 @@ public final class ExactLane implements Runnable {
     private int ceiling = NONE;
     private int glanced = NONE;
     private int hopeless;
+    private int cut = NONE;
+    private int step = STEP;
+    private double lastSeconds;
     private double height;
+    private String question;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
@@ -95,6 +109,12 @@ public final class ExactLane implements Runnable {
     }
 
     private ExactVerdict.State ask() throws Exception {
+        question = ExactMemory.question(world, timeline, start, goal);
+        refused = config.memory.refused(question);
+        if (refused > 0) {
+            note("%d known", refused);
+            say(ExactVerdict.State.ASKING, "");
+        }
         while (true) {
             check();
             int best = ticks();
@@ -104,27 +124,37 @@ public final class ExactLane implements Runnable {
                 if (there) return ExactVerdict.State.SETTLED;
                 if (!config.searching.getAsBoolean()) throw new IllegalStateException("the route ends at another height");
             }
-            int horizon = best <= 0 ? 0 : next(best);
+            int horizon = best <= 0 || best > QUICK_TICKS && config.improving.getAsBoolean() ? 0 : next(best);
             if (horizon <= 0) {
-                if (best > 0 && verdict.state != ExactVerdict.State.OPEN) say(ExactVerdict.State.OPEN, "");
-                if (best > 0 && !config.searching.getAsBoolean()) return ExactVerdict.State.OPEN;
+                boolean done = best > 0 && refused >= highest(best);
+                if (done && verdict.state != ExactVerdict.State.OPEN) say(ExactVerdict.State.OPEN, "");
+                if (done && !config.searching.getAsBoolean()) return ExactVerdict.State.OPEN;
                 Thread.sleep(POLL_MILLIS);
                 continue;
             }
-            long left = config.nanos - (System.nanoTime() - began);
-            if (left <= 0L) return ExactVerdict.State.SPENT;
-            boolean glance = horizon == best - 1 && glanced > horizon;
+            if (late()) return ExactVerdict.State.SPENT;
+            boolean glance = horizon == best - 1 && best <= GLANCE_MOST && glanced > horizon;
             if (glance) glanced = horizon;
-            put(horizon, glance ? Math.min(left, config.firstNanos) : left, glance);
+            boolean last = horizon >= cut;
+            put(horizon, glance ? config.firstNanos : last ? config.nanos : (long) (1.0e9 * Math.max(LEAST_SECONDS, PATIENCE * lastSeconds)), glance);
         }
     }
 
+    private boolean late() {
+        return System.nanoTime() - began > config.nanos && !config.searching.getAsBoolean();
+    }
+
+    private int highest(int best) {
+        return Math.min(Math.min(best, ceiling) - 1, config.most);
+    }
+
     int next(int best) {
-        int top = Math.min(best, ceiling) - 1;
+        int top = highest(best);
         if (top <= refused) return 0;
-        if (top == best - 1 && glanced > top) return top;
-        int from = Math.min(top, Math.max(refused + 1, hopeless));
-        return top - config.stride * ((top - from) / config.stride);
+        if (top == best - 1 && best <= GLANCE_MOST && glanced > top) return top;
+        int limit = Math.min(top, cut - 1);
+        if (limit <= refused) return refused + 1;
+        return Math.min(limit, Math.max(refused, hopeless) + step);
     }
 
     private void put(int horizon, long nanos, boolean glance) throws Exception {
@@ -139,22 +169,36 @@ public final class ExactLane implements Runnable {
         full = false;
         ExactRun run = new ExactRun(problem);
         run.threads = config.threads;
-        run.stopped = new Halt(() -> over() || full || overtaken(horizon));
+        run.stopped = new Halt(() -> over() || full || late() || overtaken(horizon));
         run.watch = new Load();
         long left = nanos - (System.nanoTime() - since);
         ExactReport report = run.run(Math.max(1L, left));
         double seconds = (System.nanoTime() - since) / 1.0e9;
         if (report.refused >= horizon) {
-            refused = Math.max(refused, horizon);
+            refuse(horizon);
+            lastSeconds = seconds;
+            step = seconds < QUICK_SECONDS ? Math.min(STEP_MOST, 2 * step) : seconds > SLOW_SECONDS ? 1 : STEP;
+            if (cut <= horizon) cut = NONE;
             note("%d no %.2fs %d", horizon, seconds, report.nodes);
             say(ExactVerdict.State.ASKING, "");
             return;
         }
-        if (report.open != null && report.certain()) refused = Math.max(refused, report.open.ticks() - 1);
+        if (report.open != null && report.certain()) refuse(report.open.ticks() - 1);
         String state = full ? "too big" : report.stopped ? "cut" : report.open == null ? "not covered" : "open";
         note("%d %s%s %.2fs %d", horizon, state, report.open == null ? "" : " at " + report.open.ticks(), seconds, report.nodes);
         say(ExactVerdict.State.ASKING, "");
-        if (full || !report.stopped) ceiling = Math.min(ceiling, horizon);
+        if (glance && report.stopped || overtaken(horizon)) return;
+        if (full || !report.stopped || horizon >= cut) {
+            ceiling = Math.min(ceiling, horizon);
+        } else {
+            cut = horizon;
+            step = Math.max(1, step / 2);
+        }
+    }
+
+    private void refuse(int ticks) {
+        refused = Math.max(refused, ticks);
+        config.memory.refuse(question, refused);
     }
 
     private boolean overtaken(int horizon) {

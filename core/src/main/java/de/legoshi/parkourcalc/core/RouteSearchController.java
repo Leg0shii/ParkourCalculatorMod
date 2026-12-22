@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.fastsim.ExactLane;
+import de.legoshi.parkourcalc.core.fastsim.ExactMemory;
 import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -148,6 +149,7 @@ public final class RouteSearchController {
     private static final long ARCHIVE_MOST_BYTES = 1_500_000_000L;
     private static final long HEAP_POLL_NANOS = 500_000_000L;
     private static final double HEAP_EXACT_SHARE = 0.7;
+    private static final long EXACT_QUIET_NANOS = 300_000_000L;
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
@@ -207,6 +209,7 @@ public final class RouteSearchController {
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
+    private final ExactMemory exactMemory = new ExactMemory();
     private volatile ExactLane exact;
     private volatile ExactVerdict exactVerdict;
     private volatile String exactNote = "";
@@ -601,11 +604,13 @@ public final class RouteSearchController {
         ExactLane.Config c = new ExactLane.Config();
         int total = workerCount();
         c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
+        c.memory = exactMemory;
         c.stopped = () -> feed != own;
         c.searching = () -> {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
+        c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
         final ExactLane lane = new ExactLane(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal.region(), () -> {
             List<InputRow> best = own.best();
