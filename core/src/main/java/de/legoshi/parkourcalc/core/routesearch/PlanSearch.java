@@ -216,7 +216,7 @@ public final class PlanSearch {
     private static final double POOL_DIVE = 20.0;
     private static final int MOST_ORDER_RANK = 8;
     private static final double MOST_SPARE = 0.95;
-    private static final int LEAST_SPARE = Integer.getInteger("pkc.x.ls", 20);
+    private static final int LEAST_SPARE = 20;
     private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
     private static final int MOST_KICKS = 3;
@@ -1026,7 +1026,7 @@ public final class PlanSearch {
                 next(root, candidate), PlanOrders.after(root.order, candidate.path));
         next.lag = config.ways && !column.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(column.x, column.z), 1, Integer::sum)) : 0;
         roots.incrementAndGet();
-        next.turn = config.spread > 0.0 ? Double.parseDouble(System.getProperty("pkc.x.rt", "1")) * chains.turn(next.order) : 0.0;
+        next.turn = config.spread > 0.0 ? chains.turn(next.order) : 0.0;
         PlanLadder wall = map.ladders[touch.ladder];
         next.kick = wall.wet() ? firstKicks.add(map, wall, player, next.offset) : null;
         next.pools = root.pools + (wall.wet() && (root.map.held == null || root.map.ladders[root.map.held.ladder].pool != wall.pool) ? 1 : 0);

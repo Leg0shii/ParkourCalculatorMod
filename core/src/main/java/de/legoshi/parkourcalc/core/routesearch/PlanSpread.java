@@ -14,7 +14,7 @@ final class PlanSpread {
 
     private static final double AGAIN = 2.0;
 
-    private static final int FREE = Integer.getInteger("pkc.x.free", 64);
+    private static final int FREE = 64;
 
     private final Map<List<Integer>, Integer> starts = new HashMap<List<Integer>, Integer>();
     private final Map<List<Integer>, Integer> chains = new HashMap<List<Integer>, Integer>();
