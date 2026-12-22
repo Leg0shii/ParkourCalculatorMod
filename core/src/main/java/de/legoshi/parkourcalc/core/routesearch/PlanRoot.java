@@ -57,6 +57,7 @@ final class PlanRoot {
     final PlanGrabs grabs = new PlanGrabs();
     PlanLeaps leaps = PlanLeaps.SHARE > 0 ? new PlanLeaps() : null;
     PlanRoot plain = this;
+    int hopped;
     boolean leapt;
     PlanTwins twins = new PlanTwins();
 

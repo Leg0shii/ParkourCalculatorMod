@@ -59,6 +59,10 @@ final class PlanTimed {
     }
 
 
+    int settled() {
+        return since.get(since.size() - 1);
+    }
+
     private static List<int[]> changed(FastWorld a, FastWorld b, int[] low, int[] high) {
         List<int[]> out = new ArrayList<int[]>();
         for (int y = Math.max(low[1], a.minY()); y <= Math.min(high[1], a.maxY()); y++) {
