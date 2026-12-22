@@ -16,6 +16,7 @@ final class ExactHeights {
     private static final double[] GAINS = {0.800000011920929D, 0.5D};
     private static final double RISE = 0.6000000238418579D - 0.02D;
     private static final double THIN = 1.0e-8;
+    private static final double SLIVER = 1.0e-11;
     private static final double TOUCH = 1.0e-12;
     private static final double NEAR = 5.0e-9;
     private static final double FAR = 8.0;
@@ -456,7 +457,7 @@ final class ExactHeights {
     }
 
     static boolean thin(Piece piece) {
-        return piece.shape.y.length > 1 && piece.shape.width(1.0, 0.0) < THIN;
+        return piece.y != piece.shape.y[0] && piece.shape.width(1.0, 0.0) < SLIVER;
     }
 
     static ExactHeights after(Piece from, double outY, double outV, boolean level, double byV, double keepV) {
