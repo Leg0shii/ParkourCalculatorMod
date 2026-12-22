@@ -40,6 +40,8 @@ final class PlanSolver {
     private final WindowRows rows;
     private final WindowDescent descent;
     private final WindowDescent.Replay replay;
+    private final WindowThrift catches = new WindowThrift();
+    private final WindowThrift landings = new WindowThrift();
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
         this.rollout = new WindowRollout(origin, scene);
@@ -66,6 +68,7 @@ final class PlanSolver {
     private void prepare(PlanCandidate c) {
         descent.hurried = false;
         descent.repeats = c::repeats;
+        descent.thrift = c.grab == null ? landings : catches;
         descent.climbing = c.held != null;
         descent.alongWalls = c.grab == null;
         descent.longest = c.held != null ? c.ticks : WindowRollout.MAX_TICKS;

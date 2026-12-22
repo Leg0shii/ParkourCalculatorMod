@@ -44,6 +44,7 @@ final class WindowDescent {
     boolean climbing;
     boolean alongWalls = true;
     boolean hurried;
+    WindowThrift thrift;
     DoublePredicate repeats = miss -> false;
     int longest = WindowRollout.MAX_TICKS;
     double worst;
@@ -75,19 +76,40 @@ final class WindowDescent {
     }
 
     boolean solve(WindowPlan plan, double[] headings, int rounds) {
-        if (descend(plan, headings, rounds)) {
-            return true;
+        long before = rollout.ticks;
+        boolean solved = descend(plan, headings, rounds) || !repeats.test(worst) && refine(plan, headings, rounds);
+        if (thrift != null) {
+            thrift.tried(rollout.ticks - before, solved);
         }
-        if (repeats.test(worst)) {
+        return solved;
+    }
+
+    private boolean refine(WindowPlan plan, double[] headings, int rounds) {
+        if (worst < (climbing ? 0.01 : 0.001) && !impossible && pays(WindowThrift.EVOLVE)) {
+            long before = rollout.ticks;
+            if (counted(WindowThrift.EVOLVE, before, evolve(plan, headings))) {
+                return true;
+            }
+        }
+        if (worst < (climbing ? 0.02 : 0.005) && !impossible && pays(WindowThrift.CROSS)) {
+            long before = rollout.ticks;
+            if (counted(WindowThrift.CROSS, before, crossInertia(plan, headings, rounds))) {
+                return true;
+            }
+        }
+        if (climbing || !alongWalls || worst >= WALL_REACH || !pays(WindowThrift.WALLS)) {
             return false;
         }
-        if (worst < (climbing ? 0.01 : 0.001) && !impossible && evolve(plan, headings)) {
-            return true;
-        }
-        if (worst < (climbing ? 0.02 : 0.005) && !impossible && crossInertia(plan, headings, rounds)) {
-            return true;
-        }
-        return !climbing && alongWalls && worst < WALL_REACH && descendAlongWalls(plan, headings, rounds);
+        long before = rollout.ticks;
+        return counted(WindowThrift.WALLS, before, descendAlongWalls(plan, headings, rounds));
+    }
+
+    private boolean pays(int stage) {
+        return thrift == null || thrift.pays(stage);
+    }
+
+    private boolean counted(int stage, long before, boolean hit) {
+        return thrift == null ? hit : thrift.spent(stage, rollout.ticks - before, hit);
     }
 
     private boolean descendAlongWalls(WindowPlan plan, double[] headings, int rounds) {
