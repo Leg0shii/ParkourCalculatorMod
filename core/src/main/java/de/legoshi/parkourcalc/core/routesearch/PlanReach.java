@@ -220,6 +220,7 @@ final class PlanReach {
     static final int NEVER = -1;
     static final int ALL = -1;
     private static final int MOST_SURGES = 3;
+    private static final int STEADY_SURGES = 6;
     private static final double SWUM = 2.6;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
@@ -767,7 +768,7 @@ final class PlanReach {
     }
 
     private void touchWalls(Leg leg, PlanCells cells, int tick, double height, int limit) {
-        for (int i = 0; i < map.ladders.length && (leg.climb == null || crosses(leg)); i++) {
+        for (int i = 0; i < map.ladders.length && (leg.climb == null || crosses(leg) || LEAVES_WATER && leaves(leg)); i++) {
             if (free(leg, i) && !map.ladders[i].wet() && map.ladders[i].spans(height) && landings.wants(PlanOrders.ladder(i), tick)) {
                 touchWall(leg, i, cells, tick, height, limit);
             }
@@ -1149,7 +1150,7 @@ final class PlanReach {
         PlanPool pool = map.pools[index];
         List<Stroke> now = new ArrayList<Stroke>();
         now.add(new Stroke(from, height, PlanPool.KICK, 0, 0));
-        for (int n = 0; n < MOST_SURGES && tick + n < limit && !now.isEmpty(); n++) {
+        for (int n = 0; n < STEADY_SURGES && tick + n < limit && !now.isEmpty(); n++) {
             Map<List<Long>, Stroke> next = new LinkedHashMap<List<Long>, Stroke>();
             for (Stroke s : now) {
                 for (int jump = 0; jump < 2; jump++) {
@@ -1171,7 +1172,8 @@ final class PlanReach {
             now = new ArrayList<Stroke>();
             for (Stroke s : next.values()) {
                 emerge(leg, index, held.until(tick + n + 1, s.presses, s.kicks), s, tick + n + 1, limit);
-                PlanCells inside = pool.spans(s.y) ? within(s.cells, pool.outer) : null;
+                boolean goesOn = n + 1 < MOST_SURGES || Integer.bitCount(s.kicks) >= n;
+                PlanCells inside = goesOn && pool.spans(s.y) ? within(s.cells, pool.outer) : null;
                 if (inside != null) {
                     now.add(new Stroke(inside, s.y, s.vy, s.presses, s.kicks));
                 }
@@ -1296,8 +1298,8 @@ final class PlanReach {
         return (int) Math.round((height - map.lowest + DEPTH) * (map.pools.length > 0 ? HEIGHTS : SAME_HEIGHTS));
     }
 
-    static double height(int rounded, double lowest) {
-        return rounded / SAME_HEIGHTS + lowest - DEPTH;
+    static double height(int rounded, PlanMap map) {
+        return rounded / (map.pools.length > 0 ? HEIGHTS : SAME_HEIGHTS) + map.lowest - DEPTH;
     }
 
     private boolean known(int ladder, int phase, int tick, double height, PlanCells cells) {

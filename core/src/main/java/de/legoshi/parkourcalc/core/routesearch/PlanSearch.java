@@ -408,6 +408,7 @@ public final class PlanSearch {
     private static final double LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.lateShare", "8"));
     private static final int MOST_WHOLE = Integer.getInteger("pkc.route.wholes", 2);
     private static final int THREADS_PER_WHOLE = 4;
+    private static final boolean WHOLE_SWIMS = !"false".equals(System.getProperty("pkc.route.wholeSwims"));
     private static final double AHEAD = Double.parseDouble(System.getProperty("pkc.route.ahead", "1.5"));
     private static final int WHOLE_TOUCHES = Integer.getInteger("pkc.route.wholeTouches", 2);
     private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "4"));
@@ -777,10 +778,13 @@ public final class PlanSearch {
                 follow(g);
             }
         }
-        if (config.whole && !config.siblings && config.near == null && config.threads > 1 && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && map.pools.length == 0) {
+        if (config.whole && !config.siblings && config.near == null && config.threads > 1 && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && (WHOLE_SWIMS || map.pools.length == 0)) {
             wholeNanos = nanos.get(Stage.MAP.ordinal());
             final AtomicInteger lengths = new AtomicInteger(least);
-            for (int i = 0; i < Math.min(MOST_WHOLE, Math.max(1, config.threads / THREADS_PER_WHOLE)); i++) {
+            if (map.pools.length > 0) {
+                add(swims(swum()));
+            }
+            for (int i = 0; map.pools.length == 0 && i < Math.min(MOST_WHOLE, Math.max(1, config.threads / THREADS_PER_WHOLE)); i++) {
                 PlanWhole.Config c = new PlanWhole.Config();
                 c.onRoute = (keys, yaws) -> found(first, keys, yaws);
                 c.mapped = timed == null ? forward : null;
@@ -855,6 +859,32 @@ public final class PlanSearch {
             add(listing(new Level(first, ticks, 0, TO_GOAL), 0));
             crewAndLead();
         }
+    }
+
+    private PlanWhole swum() {
+        final PlanWhole.Config c = new PlanWhole.Config();
+        c.onRoute = (keys, yaws) -> found(first, keys, yaws);
+        c.mapped = timed == null ? forward : null;
+        c.leastTicks = least;
+        final PlanWhole search = new PlanWhole(world, timeline, origin, goal, c);
+        c.cancelled = () -> {
+            search.shorterThan(limit);
+            return abandoned();
+        };
+        return search;
+    }
+
+    private Task swims(final PlanWhole search) {
+        Task task = new Task(Stage.SOLVE, new Level(first, least, 0, BY_LADDER), 0) {
+            @Override
+            void run(PlanSolver solver, Replay replay) {
+                if (search.step()) {
+                    add(swims(search));
+                }
+            }
+        };
+        task.whole = true;
+        return task;
     }
 
     private Task whole(final PlanWhole search, final AtomicInteger lengths) {
@@ -2045,12 +2075,12 @@ public final class PlanSearch {
     }
 
     private static boolean lingers(Root root, PlanDraft draft) {
-        return SHORT_STAY > 0 && draft.grab == null && root.offset == 0 && !root.map.slows && draft.lingers(SHORT_STAY);
+        return SHORT_STAY > 0 && draft.grab == null && root.offset == 0 && !root.map.slows && draft.lingers(SHORT_STAY, root.map.start);
     }
 
     private boolean comesLate(Root root, PlanReach.Climb grab) {
         return grab != null && !map.ladders[grab.ladder].wet() && (root.map.held == null || root.map.held.ladder != grab.ladder)
-                && earlier.holds(map.ladders[grab.ladder], root.offset + grab.touch, PlanReach.height(grab.height, map.lowest));
+                && earlier.holds(map.ladders[grab.ladder], root.offset + grab.touch, PlanReach.height(grab.height, map));
     }
 
     private boolean late(Root root, PlanReach.Climb grab) {
