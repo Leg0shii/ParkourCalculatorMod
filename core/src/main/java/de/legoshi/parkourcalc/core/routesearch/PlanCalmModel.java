@@ -178,7 +178,7 @@ final class PlanCalmModel {
             }
             wet[t] = (b.medium & Movement189.MEDIUM_WATER) != 0;
             ground[t] = a.onGround && !wet[t];
-            jumps[t] = ground[t] && (keys[t] & FastMovement.JUMP) != 0 && b.posY > a.posY && b.jumpTicks == 10;
+            jumps[t] = ground[t] && (keys[t] & FastMovement.JUMP) != 0 && b.jumpTicks == 10;
             sneaks[t] = (keys[t] & FastMovement.SNEAK) != 0;
             blocked[t] = a.collidedHorizontally;
             double slip = wet[t] ? WATER : a.onGround ? worldAt(t).at(floor(a.posX), floor(a.minY) - 1, floor(a.posZ)).slipperiness * AIR : AIR;
@@ -254,6 +254,7 @@ final class PlanCalmModel {
         List<double[]> over = new ArrayList<double[]>();
         double out = a.posY + (b.posY - a.posY) * WATER - SINK + CLIMB;
         boolean leans = wet[t] && b.collidedHorizontally;
+        boolean beside = t + 1 < n && !wet[t + 1] && !rung[t + 1] && !b.onGround;
         boolean stands = b.onGround;
         boolean bumps = b.collidedVertically && !b.onGround && b.posY >= a.posY;
         for (int bx = floor(b.posX - NEAR); bx <= floor(b.posX + NEAR); bx++) {
@@ -290,11 +291,17 @@ final class PlanCalmModel {
                         pool.add(new double[]{bx - WindowScene.HALF_WIDTH + SKIN, bx + 1 + WindowScene.HALF_WIDTH - SKIN,
                                 bz - WindowScene.HALF_WIDTH + SKIN, bz + 1 + WindowScene.HALF_WIDTH - SKIN});
                     }
+                    if (beside && by == floor(b.posY) && block.has(BlockKind.LADDER)) {
+                        body.add(new double[]{bx, bx + 1, bz, bz + 1});
+                    }
                     if (rungCounts[t] && by == floor(a.posY) && block.has(BlockKind.LADDER)) {
                         ladders.add(new double[]{bx, bx + 1, bz, bz + 1});
                     }
                 }
             }
+        }
+        if (jumps[t] && bumps && !over(floor, a)) {
+            gap = "clipped jump at " + t;
         }
         bodies.add(body);
         sweeps.add(sweep);
@@ -302,6 +309,15 @@ final class PlanCalmModel {
         rungs.add(ladders);
         pools.add(pool);
         tops.add(over);
+    }
+
+    private static boolean over(List<double[]> rects, FastPlayer p) {
+        for (double[] r : rects) {
+            if (p.posX > r[0] && p.posX < r[1] && p.posZ > r[2] && p.posZ < r[3]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean[][] held;

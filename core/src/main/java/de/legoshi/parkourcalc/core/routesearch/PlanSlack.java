@@ -8,15 +8,15 @@ final class PlanSlack {
     private PlanSlack() {
     }
 
-    static void leave(PlanReach reach, PlanReach.Leg leg, PlanReach.Climb held, PlanCells cells, int tick, double y, int limit) {
+    static void leave(PlanReach reach, PlanReach.Leg leg, PlanReach.Climb held, int face, PlanCells cells, int tick, double y, int limit) {
         PlanMap map = reach.map;
         double middle = y + PlanReach.CLIMB;
         double top = middle + PlanReach.falling(PlanReach.CLIMB);
-        PlanLadder ladder = map.ladders[held.ladder];
+        PlanLadder ladder = map.ladders[face];
         if (!ON || !ladder.spans(top) || !map.topBetween(top + PlanReach.falling(PlanReach.CLIMB), top + PlanReach.PEAK)) {
             return;
         }
-        PlanCells later = pressed(reach, pressed(reach, cells, y, middle, held.ladder), middle, top, held.ladder);
+        PlanCells later = pressed(reach, pressed(reach, cells, y, middle, face), middle, top, face);
         if (later != null) {
             reach.fly(leg.on(held.slackAt(tick)), later, tick + TICKS, top, PlanReach.CLIMB, 0.0, limit);
         }

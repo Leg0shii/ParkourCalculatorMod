@@ -104,8 +104,8 @@ final class PlanOrderTree implements PlanReach.Landings {
     int nodes;
     private final PlanMap map;
     private final PlanCells[][] remaining;
-    private PlanCells[][] alive;
-    private long before;
+    private final PlanAlive alive;
+    private final PlanWants wants;
     private final int target;
     private final PlanClimbs climbs;
     private final int mostOrders;
@@ -118,9 +118,11 @@ final class PlanOrderTree implements PlanReach.Landings {
     private Node parent;
     private long numbers;
 
-    PlanOrderTree(PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, int mostOrders, long mostWork, BooleanSupplier stopped) {
+    PlanOrderTree(PlanMap map, PlanAlive alive, int target, PlanClimbs climbs, int mostOrders, long mostWork, BooleanSupplier stopped) {
         this.map = map;
-        this.remaining = remaining;
+        this.alive = alive;
+        this.remaining = alive.mask();
+        this.wants = alive.wants();
         this.target = target;
         this.climbs = climbs;
         this.mostOrders = mostOrders;
@@ -130,13 +132,10 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     long work() {
-        return before + reach.work();
+        return reach.work();
     }
 
     void grow() {
-        PlanAlive first = new PlanAlive(map, remaining, target, climbs, stopped);
-        alive = first.mask();
-        before = first.work();
         parent = new Node(map.start, null);
         children = new LinkedHashMap<Integer, Node>();
         if (map.origin.onGround) {
@@ -241,14 +240,16 @@ final class PlanOrderTree implements PlanReach.Landings {
                 }
                 break;
             }
-            reach.leave(node.contact, t, now, target);
+            if (alive.leaves(node.contact, t)) {
+                reach.leave(node.contact, t, now, target);
+            }
             now = useful(node.contact, t + 1, reach.stay(node.contact, now));
         }
         settle();
     }
 
     private PlanCells useful(int surface, int tick, PlanCells cells) {
-        return cells == null ? null : reach.within(cells, tick > target ? null : alive[target - tick][surface]);
+        return cells == null ? null : reach.within(cells, tick > target ? null : remaining[target - tick][surface]);
     }
 
     private void arrive(int contact, int leave, int tick, double bounce, PlanCells cells) {
@@ -265,8 +266,18 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     @Override
+    public boolean wants(int contact, int tick) {
+        return wants.contact(contact, tick);
+    }
+
+    @Override
+    public double lowest(int tick) {
+        return wants.lowest(tick);
+    }
+
+    @Override
     public boolean expects(PlanReach.Climb climb) {
-        return climbs.arrives(climb, remaining, target);
+        return climbs.arrives(climb, alive.remaining, target);
     }
 
     @Override

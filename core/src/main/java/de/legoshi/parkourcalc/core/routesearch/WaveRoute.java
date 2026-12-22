@@ -620,6 +620,8 @@ public final class WaveRoute {
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 2);
     private static final long SEEDS_APART = 1000L;
+    private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "5.0"));
+    private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 6000L) * 1_000_000L;
     private static final double SETTLED = 0.97;
     private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 1200L) * 1_000_000L;
     public volatile String calmNote = "";
@@ -667,7 +669,7 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
-    void played(List<InputRow> rows, int[] keys, float[] yaws) {
+    public void played(List<InputRow> rows, int[] keys, float[] yaws) {
         Movement189 movement = new Movement189(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
@@ -763,8 +765,11 @@ public final class WaveRoute {
             yawSteps.add(nowYaws);
         }
         PlanCalm.Result plan = null;
+        double swapped = PlanCalm.rate(origin.yaw, nowYaws);
+        note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
+        boolean tracks = false;
         if (PLAN_CALM && !cancelled) {
-            for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
+            for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled && !tracks; from++) {
                 PlanCalm.Result next = plannedCalm(idleKeys, yaws, planNanos, false, from, note);
                 for (int round = 0; next != null && !cancelled && round < (quick ? 1 : ROUNDS); round++) {
                     PlanCalm.Result calmer = plannedCalm(next.keys, next.yaws, planNanos / 2, true, from, note);
@@ -775,20 +780,14 @@ public final class WaveRoute {
                     }
                 }
                 plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
+                tracks = !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
             }
         }
-        if (plan != null && plan.cost < PlanCalm.rate(origin.yaw, nowYaws)) {
-            nowKeys = plan.keys;
-            nowYaws = plan.yaws;
-            nowWatch = TurnSmooth.watch(origin.yaw, nowYaws);
-            keySteps.add(nowKeys);
-            yawSteps.add(nowYaws);
-        }
-        if (!cancelled && plan == null) {
+        if (!cancelled && (plan == null || tracks)) {
             TurnTrack.Config config = new TurnTrack.Config();
             config.threads = Math.max(1, threads);
             config.worlds = worlds;
-            config.nanos = quick ? quickNanos : TRACK_NANOS;
+            config.nanos = quick ? quickNanos : tracks ? TRACK_BESIDE_NANOS : TRACK_NANOS;
             if (quick) {
                 config.passes = 1;
                 config.cap = quickCap;
@@ -813,6 +812,13 @@ public final class WaveRoute {
             } finally {
                 tracking = null;
             }
+        }
+        if (plan != null && plan.cost < PlanCalm.rate(origin.yaw, nowYaws)) {
+            nowKeys = plan.keys;
+            nowYaws = plan.yaws;
+            nowWatch = TurnSmooth.watch(origin.yaw, nowYaws);
+            keySteps.add(nowKeys);
+            yawSteps.add(nowYaws);
         }
         if (!cancelled && !quick) {
             TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS);
@@ -1106,6 +1112,55 @@ public final class WaveRoute {
     public volatile long swapWorkCap = Long.getLong("pkc.route.swapWork", 20_000_000L);
     public volatile int swapThreads = Integer.getInteger("pkc.route.swapThreads", 1);
     public volatile BooleanSupplier swapStale = () -> false;
+
+    private volatile ContactSwap swapLane;
+    private volatile List<InputRow> swapSeen;
+
+    public boolean swapResting(List<InputRow> rows) {
+        ContactSwap swap = swapLane;
+        return swap != null && swapSeen == rows && swap.resting();
+    }
+
+    public String swapNote() {
+        ContactSwap swap = swapLane;
+        return swap == null ? "" : String.format(Locale.ROOT, "contact swap %.1fM work, %.1fM sims", swap.worked() / 1.0e6, swap.simmed() / 1.0e6);
+    }
+
+    public void swapLane(java.util.function.Supplier<List<InputRow>> newest, Consumer<List<InputRow>> onBest, int threads) {
+        List<InputRow> first = newest.get();
+        if (cancelled || first == null || first.isEmpty() || !goal.needsGround()) {
+            return;
+        }
+        ContactSwap.Config config = new ContactSwap.Config();
+        config.maxWork = swapWorkCap;
+        config.threads = threads;
+        config.cancelled = () -> cancelled;
+        config.stay = () -> !cancelled;
+        config.lines = Integer.getInteger("pkc.route.swapLines", config.lines);
+        swapSeen = first;
+        config.routes = swap -> {
+            List<InputRow> rows = newest.get();
+            if (rows != swapSeen) {
+                int[] keys = new int[rows.size()];
+                float[] yaws = new float[rows.size()];
+                played(rows, keys, yaws);
+                swap.add(keys, yaws);
+                swapSeen = rows;
+            }
+        };
+        config.onRoute = (k, y) -> {
+            List<InputRow> built = rows(k, y);
+            if (built != null) {
+                onBest.accept(built);
+            }
+        };
+        int[] keys = new int[first.size()];
+        float[] yaws = new float[first.size()];
+        played(first, keys, yaws);
+        ContactSwap swap = new ContactSwap(world, worlds, origin(), goal, config);
+        swapLane = swap;
+        swap.improve(keys, yaws);
+    }
 
     public List<InputRow> swapContacts(List<InputRow> rows, Consumer<List<InputRow>> onBest) {
         if (cancelled || rows == null || rows.isEmpty() || !goal.needsGround()) {

@@ -42,6 +42,7 @@ final class PlanTree implements PlanReach.Landings {
     boolean cut;
     PlanOrders.Guide guide;
     BitSet[] leaves;
+    PlanAlive alive;
     int mostRepeats = Integer.MAX_VALUE;
     private final PlanMap map;
     private final PlanCells[][] remaining;
@@ -55,10 +56,12 @@ final class PlanTree implements PlanReach.Landings {
     private final long mostWork;
     private final BooleanSupplier stopped;
     private final PlanReach reach;
+    private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
     private final List<Landing> path = new ArrayList<Landing>();
     private List<Landing> found;
     private int refused;
+    private PlanWants wants;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this.known = known;
@@ -80,6 +83,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     void grow() {
+        wants = alive == null ? new PlanWants(map, remaining, target, climbs) : alive.wants();
         if (map.origin.onGround) {
             descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
             return;
@@ -159,7 +163,7 @@ final class PlanTree implements PlanReach.Landings {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            if (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t)) {
+            if ((alive == null || alive.leaves(surface, t)) && (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t))) {
                 reach.leave(surface, t, now, target);
             }
             now = useful(surface, t + 1, reach.stay(surface, now));
@@ -176,8 +180,31 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     @Override
+    public boolean wants(int contact, int tick) {
+        return (guide == null || guide.next(path.size()) == contact) && wants.contact(contact, tick);
+    }
+
+    @Override
+    public double lowest(int tick) {
+        return guide == null ? wants.lowest(tick) : guide.next(path.size()) == PlanMap.NONE ? Double.MAX_VALUE : wants.lowest(guide.next(path.size()), tick);
+    }
+
+    @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder))) && climbs.arrives(climb, remaining, target) && !known.test(climb);
+        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+                && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb);
+    }
+
+    @Override
+    public long[] later(int ladder, int height) {
+        long key = PlanClimbs.key(ladder, height);
+        long[] ticks = arrivals.get(key);
+        if (ticks == null) {
+            long[] found = climbs.arrivals(ladder, height, alive == null ? remaining : alive.remaining);
+            ticks = found == null ? PlanTicks.none() : found;
+            arrivals.put(key, ticks);
+        }
+        return ticks;
     }
 
     @Override
