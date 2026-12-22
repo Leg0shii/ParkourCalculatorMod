@@ -5,8 +5,10 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
@@ -41,8 +43,6 @@ public final class ExactLane implements Runnable {
     private static final double LEAST_SECONDS = 3.0;
     private static final double PATIENCE = 10.0;
     private static final long BOX_BYTES = 400L;
-    private static final long SET_BYTES = 8L * ProofSet.ANGLES * ProofSet.WIDTH + BOX_BYTES;
-    private static final long PAIR_BYTES = SET_BYTES + 8L * ProofPair.product(new double[ProofSet.ANGLES * ProofSet.WIDTH]).length;
     private static final double BESIDE = 0.3 + 1.0e-6;
     private static final double SAME_HEIGHT = ExactCase.GOAL_TOLERANCE;
     private static final int NONE = Integer.MAX_VALUE;
@@ -281,12 +281,20 @@ public final class ExactLane implements Runnable {
 
     private final class Load implements ProofSearch.Watch {
 
+        private final Map<ExactSetShape, Long> pairs = new IdentityHashMap<ExactSetShape, Long>();
         private long bytes;
+
+        private long bytes(ProofSet set) {
+            if (set instanceof ProofBox) return BOX_BYTES;
+            int plain = set.shape.angles * set.shape.width;
+            long more = set.isPaired() ? pairs.computeIfAbsent(set.shape, s -> (long) s.pairs().product(new double[plain]).length) : 0L;
+            return BOX_BYTES + 8L * (plain + more);
+        }
 
         @Override
         public void layer(int tick, Collection<ProofSearch.Entry> entries) {
             if (tick == 0) bytes = 0L;
-            for (ProofSearch.Entry e : entries) bytes += e.node.set instanceof ProofBox ? BOX_BYTES : e.node.set.isPaired() ? PAIR_BYTES : SET_BYTES;
+            for (ProofSearch.Entry e : entries) bytes += bytes(e.node.set);
             if (bytes > config.bytes) full = true;
         }
     }
