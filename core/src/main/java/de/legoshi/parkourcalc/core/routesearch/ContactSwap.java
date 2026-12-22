@@ -30,6 +30,8 @@ public final class ContactSwap {
         public BiConsumer<int[], float[]> onRoute;
         public Consumer<ContactSwap> routes;
         public int lines = 3;
+        public double dive = Double.parseDouble(System.getProperty("pkc.route.swapDive", "0.5"));
+        public int diveSpan = Integer.getInteger("pkc.route.swapDiveSpan", 8);
         public int leadsFrom = Integer.getInteger("pkc.route.swapLeads", 73);
         public BooleanSupplier stay;
     }
@@ -201,6 +203,11 @@ public final class ContactSwap {
                         next = h;
                     }
                 }
+                for (Hunt h : line.dives) {
+                    if (!h.busy && !h.done && h.below.searched() && (next == null || h.rank() < next.rank())) {
+                        next = h;
+                    }
+                }
                 for (Hunt h : line.leads) {
                     if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
                         next = h;
@@ -238,7 +245,7 @@ public final class ContactSwap {
             if (h.line.hunts.get(h.name) == h) {
                 h.line.lead(h, hit);
             }
-        } else if (hit != null && hit.found && lines.contains(h.line) && (h.lead == null ? h.line.hunts.get(h.name) == h : h.line.leads.contains(h))) {
+        } else if (hit != null && hit.found && lines.contains(h.line) && (h.below != null ? h.line.dives.contains(h) : h.lead == null ? h.line.hunts.get(h.name) == h : h.line.leads.contains(h))) {
             Route shorter = joined(h, hit);
             if (shorter != null && shorter.ticks() < h.line.route.ticks()) {
                 h.line.route = shorter;
@@ -290,6 +297,7 @@ public final class ContactSwap {
         Route route;
         Map<List<Object>, Hunt> hunts = new LinkedHashMap<List<Object>, Hunt>();
         List<Hunt> leads = new ArrayList<Hunt>();
+        List<Hunt> dives = new ArrayList<Hunt>();
 
         Line(Route route) {
             this.route = route;
@@ -317,6 +325,15 @@ public final class ContactSwap {
                 }
             }
             leads.clear();
+            dives.clear();
+            for (Hunt h : next.values()) {
+                if (config.dive > 0.0 && !h.loose) {
+                    Hunt dive = new Hunt(this, h.name, h.from, h.to, h.climbs);
+                    dive.below = h;
+                    dive.route = route;
+                    dives.add(dive);
+                }
+            }
             for (Hunt h : hunts.values()) {
                 if (next.get(h.name) != h) {
                     h.describe();
@@ -407,6 +424,8 @@ public final class ContactSwap {
         boolean loose;
         Lead lead;
         int least = 1;
+        Hunt below;
+        int lowest;
         Line line;
         final List<Object> name;
         final int from;
@@ -425,6 +444,10 @@ public final class ContactSwap {
             this.from = from;
             this.to = to;
             this.climbs = climbs;
+        }
+
+        boolean searched() {
+            return lowest > 0 && to - from - lowest >= config.diveSpan;
         }
 
         double rank() {
@@ -453,6 +476,7 @@ public final class ContactSwap {
             used += Math.max(1L, cost);
             work.addAndGet(cost);
             sims.addAndGet(search.sims() - simmed);
+            lowest = Math.max(lowest, search.firstPossibleTick());
             done = !hit.found && search.idle();
             if (done) {
                 describe();
@@ -471,7 +495,7 @@ public final class ContactSwap {
             c.waterWork = 0L;
             c.maxTicks = to - from - 1;
             c.cancelled = config.cancelled;
-            c.leastTicks = least;
+            c.leastTicks = below == null ? least : below.lowest + (int) Math.round(config.dive * (to - from - below.lowest));
             RouteGoal aim = goal;
             if (loose) {
                 FastPlayer at = route.states[to];
@@ -511,7 +535,7 @@ public final class ContactSwap {
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%s%d-%d%s %.1fM", loose ? "loose " : lead == null ? "" : "lead ", from, to, climbs ? " climbs" : "", used / 1.0e6);
+            return String.format(Locale.ROOT, "%s%d-%d%s %.1fM", below != null ? "dive " : loose ? "loose " : lead == null ? "" : "lead ", from, to, climbs ? " climbs" : "", used / 1.0e6);
         }
     }
 
