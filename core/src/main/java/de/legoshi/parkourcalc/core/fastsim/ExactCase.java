@@ -69,11 +69,11 @@ final class ExactCase {
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
         heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
         check(stop);
-        ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0);
+        ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
         double bottom = liquids != null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(heights[1]) + 3.0);
+        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && ExactWater.ON ? map != null ? Math.max(heights[1], map.top()) : high : heights[1]) + 3.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 
@@ -248,10 +248,9 @@ final class ExactCase {
         return new ProofRules(timeline, world, region, start);
     }
 
-    ProofNode first(ProofRules rules, boolean box, boolean paired) {
+    ProofNode first(ProofRules rules, boolean box, boolean paired, ExactSetShape shape) {
         ProofSet at = box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
-                : ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
-        if (paired) at = at.paired();
+                : ProofSet.point(shape, start.posX, start.posZ, start.motionX, start.motionZ, paired);
         return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at, null);
     }
 }

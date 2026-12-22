@@ -383,7 +383,7 @@ final class ProofSearch {
                         cut = null;
                         made.ahead++;
                     }
-                    if (cut != node && !(liquids != null && liquids.possible(node.set, from, to, node.vy, left))) node = cut;
+                    if (cut != node && !(liquids != null && liquids.possible(node, from, to, left))) node = cut;
                     if (node == null) {
                         made.pruned++;
                         return;
