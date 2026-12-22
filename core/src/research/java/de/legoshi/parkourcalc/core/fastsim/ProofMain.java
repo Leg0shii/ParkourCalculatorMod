@@ -53,6 +53,10 @@ public final class ProofMain {
                 Math.max(start.posX, goal.max.x) + margin, high, Math.max(start.posZ, goal.max.z) + margin};
     }
 
+    static boolean goalHolds(AABB box, FastPlayer q) {
+        return Math.abs(q.posY - box.min.y) <= GOAL_TOLERANCE && q.posX >= box.min.x && q.posX <= box.max.x && q.posZ >= box.min.z && q.posZ <= box.max.z;
+    }
+
     static double gap(double at, double low, double high) {
         return Math.max(0.0, Math.max(low - at, at - high));
     }
@@ -78,6 +82,28 @@ public final class ProofMain {
                 !"false".equals(System.getProperty("pkc.proof.prune")), deadline - System.nanoTime(), watch);
     }
 
+    static List<FastPlayer> route(RouteBenchSuite.Problem p, String file) throws Exception {
+        FastPlayer q = ((FastSimulator.State) p.start).player.copy();
+        Movement189 model = new Movement189(p.world);
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        out.add(q.copy());
+        for (String line : Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8)) {
+            if (line.trim().isEmpty()) continue;
+            String[] f = line.trim().split("\\s+");
+            if (p.timeline != null) model.world(p.timeline[Math.min(out.size() - 1, p.timeline.length - 1)]);
+            q.yaw = Float.parseFloat(f[1]);
+            model.tick(q, Integer.parseInt(f[0]));
+            out.add(q.copy());
+        }
+        return out;
+    }
+
+    static double margin(double length, double gapX, double gapZ) {
+        double x = Math.sqrt(Math.max(0.0, length * length - gapZ * gapZ)) - gapX;
+        double z = Math.sqrt(Math.max(0.0, length * length - gapX * gapX)) - gapZ;
+        return Math.max(0.0, Math.max(x, z)) / 2.0 + 1.0;
+    }
+
     public static void main(String[] args) throws Exception {
         final int target = Integer.parseInt(args[0]);
         long loaded = System.nanoTime();
@@ -94,7 +120,7 @@ public final class ProofMain {
         double high = Math.min(any.maxY(), Math.max(start.posY, box.max.y) + 0.6 * horizon + 3.0);
         double[] wide = region(start, box, 0.3 * horizon, low, high);
         double length = new ProofReach(worlds, wide, box.min.y, GOAL_TOLERANCE, 0).farthest(horizon, speed);
-        double margin = Math.max(0.0, (length - Math.hypot(gapX, gapZ)) / 2.0) + 1.0;
+        double margin = margin(length, gapX, gapZ);
         wide = region(start, box, margin, low, high);
         ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, GOAL_TOLERANCE);
         ProofMap map = null;
@@ -129,12 +155,18 @@ public final class ProofMain {
                 start.onGround ? "g" : "a", box.min.x, box.max.x, box.min.y, box.min.z, box.max.z, p.target));
         System.out.println(String.format(Locale.ROOT, "REGION margin %.2f length %.2f distance %.2f y %.3f..%.3f vertical states %.0f of %d worlds %d load %.1f s reach %.1f s",
                 margin, length, Math.hypot(gapX, gapZ), heights[0], heights[1], heights[2], reach.states(), worlds.size(), (built - loaded) / 1e9, (System.nanoTime() - built) / 1e9));
-        final List<FastPlayer> path = Boolean.getBoolean("pkc.proof.reference") ? path(p, p.target) : null;
+        final List<FastPlayer> path = System.getProperty("pkc.proof.route") != null ? route(p, System.getProperty("pkc.proof.route"))
+                : Boolean.getBoolean("pkc.proof.reference") ? path(p, p.target) : null;
+        final boolean arrives = path != null && path.size() - 1 <= horizon && path.get(path.size() - 1).onGround
+                && goalHolds(box, path.get(path.size() - 1));
+        if (path != null) System.out.println("PATH ticks " + (path.size() - 1) + " reaches the goal in time " + arrives);
         final boolean layers = Boolean.getBoolean("pkc.proof.layers");
         final int[] lost = {-1};
+        final int[] seen = {0, 0};
         ProofSearch.Watch watch = new ProofSearch.Watch() {
             @Override
             public void layer(int tick, Collection<ProofSearch.Entry> entries) {
+                if (tick == 0) seen[0]++;
                 if (layers) {
                     Set<String> vertical = new java.util.TreeSet<String>();
                     java.util.Map<String, Integer> count = new java.util.TreeMap<String, Integer>();
@@ -145,11 +177,12 @@ public final class ProofMain {
                     System.out.println("LAYER " + tick + " nodes " + entries.size() + " vertical " + vertical.size() + " "
                             + text.substring(0, Math.min(text.length(), 300)));
                 }
-                if (path == null || tick >= path.size() || lost[0] >= 0) return;
+                if (path == null || tick >= path.size() || lost[0] >= 0 || seen[0] > 1 && !arrives) return;
+                seen[1]++;
                 FastPlayer q = path.get(tick);
                 boolean height = false;
                 for (ProofSearch.Entry e : entries) {
-                    if (q.posY < e.low || q.posY > e.high || e.node.vy != q.motionY || e.node.ground != q.onGround) continue;
+                    if (q.posY < e.low || q.posY > e.high || e.node.vy != q.motionY || e.node.ground != q.onGround || !e.node.carries(q)) continue;
                     height = true;
                     if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-7)) return;
                 }
@@ -199,6 +232,7 @@ public final class ProofMain {
         ProofSearch.Result r = null;
         ProofTrail trail = null;
         int full = -1;
+        int ran = 0;
         ProofTiles tiles = null;
         long nodes = 0;
         long made = 0;
@@ -214,7 +248,8 @@ public final class ProofMain {
             next.wide = ProofReach.WIDEST * Double.parseDouble(wides[Math.min(i, wides.length - 1)]);
             next.through = i + 1 < passes.length;
             search = next;
-            r = search.run(new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), passes[i].equals("0") ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ) : point.copy()));
+            r = search.run(new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), passes[i].equals("0") ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ) : point.copy(), null));
+            ran++;
             nodes += r.nodes;
             made += r.made;
             seconds += r.seconds;
@@ -240,11 +275,11 @@ public final class ProofMain {
             for (ProofSearch.Entry e = r.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
             for (String line : chain) System.out.println(line);
         }
-        boolean unsupported = search.unsupported || search.leftRegion;
+        boolean unsupported = search.unsupported || search.leftRegion || start.speed != 0 || start.slowness != 0 || start.jumpBoost != 0;
         String verdict = r.stopped && full >= 0 && full < target ? "OPEN goal possible at " + full + " in the last full pass" : r.stopped ? "OPEN time out in layer " + r.reachedLayers : r.goalTick >= 0 && r.goalTick < target ? "OPEN goal possible at " + r.goalTick
                 : horizon < target - 1 ? "nothing up to " + horizon : unsupported ? "UNSUPPORTED nothing up to " + (target - 1) : "PROVED";
-        System.out.println(String.format(Locale.ROOT, "RESULT %s T %d first %s %s nodes %d made %d joins %d pruned %d parts %d seconds %.2f unsupported %s%s%s",
+        System.out.println(String.format(Locale.ROOT, "RESULT %s T %d first %s %s nodes %d made %d joins %d pruned %d parts %d seconds %.2f unsupported %s%s%s passes %d",
                 p.label, target, r.goalTick < 0 ? ">" + (r.stopped ? r.reachedLayers : horizon) : String.valueOf(r.goalTick), verdict, r.nodes, r.made, r.joins, r.pruned, r.doubled,
-                r.seconds, unsupported, search.leftRegion ? " left region" : "", path == null ? "" : lost[0] < 0 ? " reference kept" : " REFERENCE LOST at " + lost[0]));
+                r.seconds, unsupported, search.leftRegion ? " left region" : "", path == null ? "" : lost[0] < 0 ? " reference kept in " + seen[1] + " layers" : " REFERENCE LOST at " + lost[0], ran));
     }
 }
