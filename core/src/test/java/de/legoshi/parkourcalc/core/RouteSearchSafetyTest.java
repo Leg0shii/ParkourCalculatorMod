@@ -13,8 +13,14 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteBound;
+import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
+import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
+import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
@@ -25,12 +31,15 @@ import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -119,9 +128,22 @@ public class RouteSearchSafetyTest {
             rig.controller.poll();
             last = liveBytes();
             assertNull("press " + press, search.get());
+            assertEquals(Collections.emptyList(), searchesHeldBy(rig.controller));
             if (press == 1) first = last;
         }
         assertTrue(first + " to " + last, last - first < 8L << 20);
+    }
+
+    private static List<String> searchesHeldBy(RouteSearchController controller) throws IllegalAccessException {
+        List<Class<?>> large = Arrays.<Class<?>>asList(PlanSearch.class, WaveRoute.class, StagedRoute.class, RouteSearch.class, RouteShortener.class, RouteCompressor.class, RouteBound.class);
+        List<String> out = new ArrayList<String>();
+        for (Field field : RouteSearchController.class.getDeclaredFields()) {
+            field.setAccessible(true);
+            if (large.contains(field.getType()) && field.get(controller) != null) {
+                out.add(field.getName());
+            }
+        }
+        return out;
     }
 
     @Test
