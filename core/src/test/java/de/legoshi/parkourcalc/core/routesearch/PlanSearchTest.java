@@ -425,36 +425,29 @@ public class PlanSearchTest {
 
     @Test
     public void walksALittleSofterIntoTheCornerOfABlock() {
-        world.set(0, 0, 0, STONE);
-        new Movement189(world).setPosition(from, 1.0583, 1.0, 1.21047);
-        from.motionX = 0.151;
-        from.motionZ = -0.005;
-        for (int x = 2; x <= 7; x++) {
-            for (int z = 2; z <= 7; z++) {
-                world.set(x, 0, z, STONE);
-            }
+        world.set(0, 0, 0, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
+        world.set(4, 0, 3, BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1}));
+        world.set(4, 0, 4, STONE);
+        world.set(4, 3, 4, STONE);
+        for (int y = 0; y <= 2; y++) {
+            world.set(0, y, -1, STONE);
         }
-        FastPlayer p = new FastPlayer();
-        p.copyFrom(from);
-        Movement189 movement = new Movement189(world);
-        int run = FastMovement.W | FastMovement.SPRINT;
-        for (int i = 0; i < 14; i++) {
-            p.yaw = i == 0 ? -45.36F : i <= 2 ? -40.35F : 2.79F;
-            movement.tick(p, i < 2 ? run : i == 2 ? run | FastMovement.JUMP : run | FastMovement.A);
-        }
-        assertTrue(p.onGround);
-        for (int x = 2; x <= 7; x++) {
-            for (int z = 2; z <= 7; z++) {
-                boolean under = p.posX > x - 0.3 && p.posX < x + 1.3 && p.posZ > z - 0.3 && p.posZ < z + 1.3;
-                if (!under) {
-                    world.set(x, 0, z, AIR);
-                }
-            }
-        }
-        config.maxTicks = 14;
-        PlanSearch.Result r = new PlanSearch(world, null, from, at(p), config).run();
+        world.set(-1, -3, -3, STONE);
+        world.set(4, -2, 4, STONE);
+        new Movement189(world).setPosition(from, 1.0583012686065558, 1.0, 0.33546550625396776);
+        from.motionX = 0.15098134404162034;
+        from.motionZ = -0.004981403457558844;
+        from.sprinting = true;
+        from.sprintingTicksLeft = 500;
+        from.jumpMovementFactor = 0.025999999F;
+        from.moveForward = 0.98F;
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        config.cancelled = () -> lengths.contains(23);
+        config.maxWork = 400_000L;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(4, 4, 1.0), config).run();
         assertTrue(r.note, r.found);
-        assertEquals(14, r.ticks);
+        assertEquals(23, r.ticks);
+        assertLands(r, 4, 4, 1.0);
     }
 
     @Test
