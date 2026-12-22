@@ -102,7 +102,8 @@ public final class ExactAttack {
     }
 
     private static String kind(String fault) {
-        return fault.substring(0, fault.indexOf(':'));
+        int end = fault.indexOf(':');
+        return end < 0 ? fault.replaceAll("[0-9]+", "n") : fault.substring(0, end);
     }
 
     private String tried(ExactAttackWitness w, long choice, boolean count) {
@@ -184,6 +185,7 @@ public final class ExactAttack {
             int answer = learn.run(nanos / 2);
             walks.incrementAndGet();
             if (learn.unsure) return ExactRun.Decide.UNKNOWN;
+            if (held < last && Boolean.getBoolean("pkc.attack.debug")) debug(c, trail, learn, path, held);
             if (held < last) walk[0] = "WALK HOLDS THE PATH ONLY UP TO tick " + held + " of " + last;
             else if (judge.broken > 0) walk[0] = "WALK REFUSED A REAL STATE " + judge.broken + " times of " + judge.judged;
             else if (learn.refused(answer)) walk[0] = "WALK REFUSED";
@@ -243,6 +245,25 @@ public final class ExactAttack {
             out.add(new ExactRun.Pass(box, paired, Integer.parseInt(box || paired ? p[0].substring(1) : p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
         }
         return out;
+    }
+
+    private static void debug(ExactCase c, ProofTrail trail, ExactLearn learn, List<FastPlayer> path, int held) {
+        FastPlayer a = path.get(held);
+        FastPlayer q = path.get(held + 1);
+        ProofSet point = ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ);
+        System.out.println("DEBUG width " + (c.modes == null ? 0 : c.modes.width) + " trail holds it " + (held + 1 >= c.horizon ? "end" : trail.within(held + 1, q.posY, q.posY, q.motionY, q.motionY, q.onGround, point)));
+        for (int t = held; t <= held + 1 && t < learn.layers.size(); t++) {
+            FastPlayer p = path.get(t);
+            for (ProofSearch.Entry e : learn.layers.get(t)) {
+                if (missing(p, java.util.Collections.singletonList(e)) != null) continue;
+                System.out.println("DEBUG layer " + t + " entry alive " + e.alive + " low " + e.low + " high " + e.high + " vy " + e.node.vy + " gait " + e.node.gait + " tile " + c.rules().tile(e.node) + " shape " + (e.shape != null));
+            }
+        }
+        for (ExactLearn.Spot s : learn.spots.values()) {
+            if (s == null || s.tick != held || Math.abs(s.y - a.posY) > 1.0e-9 || s.vy != a.motionY) continue;
+            System.out.println("DEBUG spot gait " + s.gait + " tiles " + s.tiles.size() + " edges " + (s.edges == null ? -1 : s.edges.length));
+            if (s.edges != null) for (ExactLearn.Edge e : s.edges) System.out.println("DEBUG   to " + (e.to == null ? "goal" : e.to.y + " " + e.to.vy + " " + e.to.ground + " " + e.to.gait) + " moves " + e.all.moves.length);
+        }
     }
 
     private static String missing(FastPlayer q, Collection<ProofSearch.Entry> entries) {
