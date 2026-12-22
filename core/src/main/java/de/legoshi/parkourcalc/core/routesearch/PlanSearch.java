@@ -124,6 +124,7 @@ public final class PlanSearch {
         final int target;
         final int rank;
         final int extra;
+        final int lane;
         int listed;
         int left;
         int attempts;
@@ -132,8 +133,9 @@ public final class PlanSearch {
         boolean cut;
         final List<PlanCandidate> passed = new ArrayList<PlanCandidate>();
 
-        Level(Root root, int target, int extra) {
+        Level(Root root, int target, int extra, int lane) {
             this.root = root;
+            this.lane = lane;
             this.target = target;
             this.rank = target + extra + (root.kick != null && root.kick.behind ? BEHIND_RANK : 0);
             this.extra = extra;
@@ -159,6 +161,10 @@ public final class PlanSearch {
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
     private static final double SAME_HEIGHT = 1.0e-6;
+    private static final int TO_GOAL = 0;
+    private static final int BY_LADDER = 1;
+    private static final int PLANS_PER_TRY = Integer.getInteger("pkc.plan.plansPerTry", 4);
+    private static final boolean SHARED = !"false".equals(System.getProperty("pkc.plan.lanes"));
 
     private enum Stage { MAP, LIST, SCREEN, SOLVE }
 
@@ -167,6 +173,7 @@ public final class PlanSearch {
         final Level level;
         final int round;
         long order;
+        long listed;
 
         Task(Stage stage, Level level, int round) {
             this.stage = stage;
@@ -182,8 +189,8 @@ public final class PlanSearch {
     private final FastPlayer origin;
     private final RouteGoal goal;
     private final Config config;
-    private final PriorityQueue<Task> queue = new PriorityQueue<Task>(64, Comparator.<Task>comparingInt(t -> t.round)
-            .thenComparingInt(t -> t.level.rank).thenComparingLong(t -> t.order));
+    private final List<PriorityQueue<Task>> lanes = Arrays.asList(lane(), lane());
+    private final long[] spent = new long[2];
     private final List<Level> levels = new ArrayList<Level>();
     private final AtomicLong work = new AtomicLong();
     private final AtomicLong sims = new AtomicLong();
@@ -290,11 +297,7 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
-        for (int target = Math.max(config.leastTicks, firstPossibleTick); target < limit && target <= Math.max(config.leastTicks, firstPossibleTick) + config.extraTicks; target++) {
-            Level level = new Level(first, target, 0);
-            levels.add(level);
-            add(listing(level, 0));
-        }
+        plan(Math.max(1, Math.max(config.leastTicks, firstPossibleTick)), BY_LADDER);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < config.threads; i++) {
             Thread t = new Thread(() -> work(false), "pkc-route-plan-" + i);
@@ -321,6 +324,16 @@ public final class PlanSearch {
         }
     }
 
+    private void plan(int target, int lane) {
+        if (target < limit && target <= firstPossibleTick + config.extraTicks) {
+            Level level = new Level(first, target, 0, lane);
+            synchronized (levels) {
+                levels.add(level);
+            }
+            add(listing(level, 0));
+        }
+    }
+
     private static double finite(double v, double other) {
         return Double.isNaN(v) || Double.isInfinite(v) ? other : v;
     }
@@ -333,9 +346,24 @@ public final class PlanSearch {
         return work.get() >= mostWork || config.cancelled.getAsBoolean();
     }
 
+    private static PriorityQueue<Task> lane() {
+        return new PriorityQueue<Task>(64, Comparator.<Task>comparingInt(t -> t.round)
+                .thenComparingInt(t -> t.level.rank).thenComparingLong(t -> t.order));
+    }
+
+    private Task next() {
+        PriorityQueue<Task> toGoal = lanes.get(TO_GOAL);
+        PriorityQueue<Task> byLadder = lanes.get(BY_LADDER);
+        if (toGoal.isEmpty() || byLadder.isEmpty()) {
+            Arrays.fill(spent, 0L);
+            return toGoal.isEmpty() ? byLadder.poll() : toGoal.poll();
+        }
+        return spent[TO_GOAL] <= spent[BY_LADDER] ? toGoal.poll() : byLadder.poll();
+    }
+
     private synchronized void add(Task task) {
         task.order = orders++;
-        queue.add(task);
+        lanes.get(SHARED ? task.level.lane : TO_GOAL).add(task);
         notifyAll();
     }
 
@@ -345,11 +373,11 @@ public final class PlanSearch {
                 return null;
             }
             if (failure != null || stopped()) {
-                queue.clear();
+                lanes.forEach(PriorityQueue::clear);
                 notifyAll();
                 return null;
             }
-            Task task = queue.poll();
+            Task task = next();
             if (task != null) {
                 if (task.level.target < limit) {
                     running++;
@@ -370,8 +398,9 @@ public final class PlanSearch {
         }
     }
 
-    private synchronized void finished(Throwable problem) {
+    private synchronized void finished(Task task, long cost, Throwable problem) {
         running--;
+        spent[task.level.lane] += cost;
         if (problem != null && failure == null) {
             failure = problem;
         }
@@ -396,10 +425,11 @@ public final class PlanSearch {
             } catch (RuntimeException | Error e) {
                 problem = e;
             }
-            work.addAndGet(solver.work() + replay.ticks - workBefore);
+            long cost = solver.work() + replay.ticks - workBefore;
+            work.addAndGet(cost);
             nanos.addAndGet(task.stage.ordinal(), System.nanoTime() - began);
             sims.addAndGet(solver.sims() + replay.ticks - simsBefore);
-            finished(problem);
+            finished(task, cost + task.listed, problem);
         }
     }
 
@@ -416,6 +446,10 @@ public final class PlanSearch {
             void run(PlanSolver solver, Replay replay) {
                 Root root = level.root;
                 PlanTree tree = grown(level, round);
+                if (round == 0 && root == first) {
+                    plan(level.target + 1, tree.plans.isEmpty() ? level.lane : TO_GOAL);
+                }
+                listed = tree.work();
                 synchronized (level) {
                     level.work += tree.work();
                     level.cut = tree.cut;
@@ -446,7 +480,7 @@ public final class PlanSearch {
         for (int target = from; target < limit && target <= last && !stopped(); target++) {
             int ticks = target - root.offset;
             if (root.opening.possible(forward.remaining(ticks), forward.climbs, ticks)) {
-                add(listing(new Level(root, target, extra), 0));
+                add(listing(new Level(root, target, extra, BY_LADDER), 0));
                 return;
             }
         }
@@ -476,7 +510,7 @@ public final class PlanSearch {
             boolean wet = level.root.map.ladders[draft.grab.ladder].wet();
             int variant = wet ? variants.merge(PlanDeadEnds.way(draft), 1, Integer::sum) - 1 : 0;
             int later = Math.min(variant * VARIANT_RANK, MOST_VARIANT_RANK) + (draft.climbsAgain ? CLIMB_RANK : 0);
-            Level at = ranks.computeIfAbsent(later, k -> new Level(level.root, level.target, extra + k));
+            Level at = ranks.computeIfAbsent(later, k -> new Level(level.root, level.target, extra + k, BY_LADDER));
             at.left++;
             order.add(at);
         }
@@ -534,7 +568,7 @@ public final class PlanSearch {
         for (int i = 0; i < round; i++) {
             wanted *= config.attemptGrowth;
         }
-        wanted = Math.max(wanted, level.kicks) - level.attempts;
+        wanted = Math.max(Math.max(wanted, level.kicks), level.listed / PLANS_PER_TRY) - level.attempts;
         List<PlanCandidate> next = new ArrayList<PlanCandidate>();
         for (PlanCandidate c : level.passed) {
             if (open(level, c) && !c.hopeless(round)) {
