@@ -13,7 +13,7 @@ final class WindowBench {
         start.speed = 0;
         start.slowness = 0;
         start.jumpBoost = 0;
-        int n = Math.min(p.target, p.reference.size());
+        int n = Math.min(p.target > 0 ? p.target : Integer.getInteger("pkc.window.ticks", 150), p.reference.size());
         int[] keys = new int[n];
         float[] yaws = new float[n];
         FastSimulator sim = p.newSim();
