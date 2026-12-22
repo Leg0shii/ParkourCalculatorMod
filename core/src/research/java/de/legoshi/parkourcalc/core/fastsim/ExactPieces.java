@@ -32,8 +32,8 @@ public final class ExactPieces {
 
     private final RouteBenchSuite.Problem problem;
     private final int threads = Integer.getInteger("pkc.proof.threads", 2);
-    private final double searchSeconds = Double.parseDouble(System.getProperty("pkc.pieces.search", "40"));
-    private final double learnSeconds = Double.parseDouble(System.getProperty("pkc.pieces.learn", "30"));
+    double searchSeconds = Double.parseDouble(System.getProperty("pkc.pieces.search", "40"));
+    double learnSeconds = Double.parseDouble(System.getProperty("pkc.pieces.learn", "30"));
 
     ExactPieces(RouteBenchSuite.Problem problem) {
         this.problem = problem;

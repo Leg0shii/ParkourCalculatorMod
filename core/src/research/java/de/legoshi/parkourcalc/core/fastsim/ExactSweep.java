@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -11,53 +10,79 @@ public final class ExactSweep {
 
     private static final int LEAST = 6;
     private static final int REACH = 45;
-    private static final double WORTH = 20.0;
     private static final int AIR = Integer.getInteger("pkc.sweep.air", 6);
+    private static final int OVERLAP = Integer.getInteger("pkc.sweep.overlap", 10);
+    private static final int MOST = Integer.getInteger("pkc.sweep.most", 130);
+    private static final double END = 3.0;
 
     private final ExactPieces pieces;
     private final Path file;
+    private final ExactSweepNotes notes;
     private final long deadline;
-    private final int overlap = Integer.getInteger("pkc.sweep.overlap", 10);
-    private final int most = Integer.getInteger("pkc.sweep.most", 110);
-    private final int[] windows;
+    private final double[] windows = numbers("pkc.sweep.windows", "30,45,60,80,100,130");
+    private double limit;
     private List<String> rows;
     private List<FastPlayer> path;
+    private List<ExactPieces.Stop> stops;
 
     private ExactSweep(RouteBenchSuite.Problem problem, Path file, long deadline) throws Exception {
         this.pieces = new ExactPieces(problem);
         this.file = file;
         this.deadline = deadline;
         this.rows = ExactPieces.read(file);
-        String[] f = System.getProperty("pkc.sweep.windows", "30,45,60,80,100").split(",");
-        windows = new int[f.length];
-        for (int i = 0; i < f.length; i++) windows[i] = Integer.parseInt(f[i]);
+        notes = new ExactSweepNotes(Paths.get(file + ".answers"));
     }
 
-    private static List<String> joined(List<String> rows, int at, List<ExactLand.Move> moves) {
-        List<String> out = new ArrayList<String>(rows.subList(0, at));
-        for (ExactLand.Move m : moves) out.add(m.keys + " " + m.yaw);
+    private static double[] numbers(String name, String usual) {
+        String[] f = System.getProperty(name, usual).split(",");
+        double[] out = new double[f.length];
+        for (int i = 0; i < f.length; i++) out[i] = Double.parseDouble(f[i]);
         return out;
     }
 
-    private ExactPieces.Answer ask(List<String> from, int at, ExactPieces.Stop stop, int ticks, String what) throws Exception {
-        long begin = System.nanoTime();
-        FastPlayer now = pieces.play(from.subList(0, at), new ArrayList<FastPlayer>());
-        ExactPieces.Answer a = pieces.ask(now, at, stop.goal, ticks, path.subList(Math.max(0, stop.tick - ticks - 1), stop.tick + 1));
-        String word = a.moves != null ? "LANDS " + a.moves.size() : a.refused ? "REFUSED" : "OPEN";
-        System.out.println(String.format(Locale.ROOT, "%s from %d to %d y %.2f in %d: %s seconds %.1f %s", what, at, stop.tick, stop.goal.y, ticks, word, (System.nanoTime() - begin) / 1e9, a.note));
-        return a;
+    private boolean late() {
+        return System.nanoTime() > deadline - (long) (END * 1e9);
     }
 
-    private List<String> rest(List<String> start, List<ExactPieces.Stop> stops, int next, int saved) throws Exception {
+    private static List<String> joined(List<String> rows, int at, List<String> more) {
+        List<String> out = new ArrayList<String>(rows.subList(0, at));
+        out.addAll(more);
+        return out;
+    }
+
+    private ExactSweepNotes.Note ask(List<String> from, int at, ExactPieces.Stop stop, int ticks, String what) throws Exception {
+        FastPlayer now = pieces.play(from.subList(0, at), new ArrayList<FastPlayer>());
+        String key = ExactSweepNotes.key(now, at, stop.goal, ticks);
+        ExactSweepNotes.Note known = notes.known(key, limit);
+        if (known != null) return known;
+        long begin = System.nanoTime();
+        double left = (deadline - begin) / 1e9;
+        pieces.searchSeconds = Math.min(limit, left);
+        pieces.learnSeconds = pieces.searchSeconds;
+        ExactPieces.Answer a = pieces.ask(now, at, stop.goal, ticks, path.subList(Math.max(0, stop.tick - ticks - 1), stop.tick + 1));
+        double seconds = (System.nanoTime() - begin) / 1e9;
+        String verdict = a.moves != null ? "LANDS" : a.refused ? "REFUSED" : "OPEN";
+        List<String> found = null;
+        if (a.moves != null) {
+            found = new ArrayList<String>();
+            for (ExactLand.Move m : a.moves) found.add(m.keys + " " + m.yaw);
+        }
+        boolean cut = verdict.equals("OPEN") && left < limit && seconds > left - 1.0;
+        System.out.println(String.format(Locale.ROOT, "%s from %d to %d y %.2f in %d: %s%s seconds %.1f %s", what, at, stop.tick, stop.goal.y, ticks, verdict, cut ? " cut" : "", seconds, a.note));
+        if (!cut) notes.add(key, verdict, limit, at, stop.tick, ticks, seconds, found);
+        return new ExactSweepNotes.Note(verdict, limit, found);
+    }
+
+    private List<String> rest(List<String> start, int next, int saved) throws Exception {
         List<String> now = start;
         int k = next;
         while (k < stops.size()) {
-            int at = Math.max(0, now.size() - overlap);
+            int at = Math.max(0, now.size() - OVERLAP);
             int far = k;
             while (far + 1 < stops.size() && stops.get(far + 1).tick - saved - at <= REACH) far++;
-            List<ExactLand.Move> found = null;
-            for (int s = far; s >= k && found == null && System.nanoTime() < deadline; s--) {
-                found = ask(now, at, stops.get(s), stops.get(s).tick - saved - at, "  THEN").moves;
+            List<String> found = null;
+            for (int s = far; s >= k && found == null && !late(); s--) {
+                found = ask(now, at, stops.get(s), stops.get(s).tick - saved - at, "  THEN").rows;
                 far = s;
             }
             if (found == null) return null;
@@ -67,7 +92,7 @@ public final class ExactSweep {
         return now;
     }
 
-    private boolean real(List<ExactPieces.Stop> stops, int i) {
+    private boolean real(int i) {
         int tick = stops.get(i).tick;
         int air = 1;
         while (air < tick && !path.get(tick - air).onGround) air++;
@@ -81,38 +106,58 @@ public final class ExactSweep {
         return true;
     }
 
-    private boolean onward(List<ExactPieces.Stop> stops, int i, int at, List<ExactLand.Move> moves) throws Exception {
+    private boolean onward(int i, int at, List<String> moves) throws Exception {
         List<String> whole = joined(rows, at, moves);
         int last = i;
         for (int k = i + 1; k < stops.size(); k++) {
-            if (!real(stops, k)) continue;
+            if (!real(k)) continue;
             ExactPieces.Stop stop = stops.get(k);
-            if (stop.tick - at > most || System.nanoTime() > deadline) break;
-            ExactPieces.Answer a = ask(rows, at, stop, stop.tick - at - 1, " FAR");
-            if (a.refused) return false;
-            if (a.moves == null) break;
-            whole = joined(rows, at, a.moves);
+            if (stop.tick - at > MOST || late()) break;
+            ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - 1, " FAR");
+            if (a.verdict.equals("REFUSED")) return false;
+            if (a.rows == null) break;
+            whole = joined(rows, at, a.rows);
             last = k;
         }
         if (last + 1 == stops.size()) return kept(whole);
-        ExactPieces.write(Paths.get(file + ".part"), whole);
-        whole = rest(whole, stops, last + 1, stops.get(last).tick - whole.size());
+        if (late()) return false;
+        whole = rest(whole, last + 1, stops.get(last).tick - whole.size());
         if (whole != null) return kept(whole);
-        System.out.println("LOST after " + stops.get(last).tick);
+        if (!late()) System.out.println("LOST after " + stops.get(last).tick);
         return false;
     }
 
-    private boolean shorter(List<ExactPieces.Stop> stops, int i) throws Exception {
+    private boolean shorter(int i) throws Exception {
         ExactPieces.Stop stop = stops.get(i);
-        for (int w = 0; w < windows.length; w++) {
+        for (int w = 0; w < windows.length && !late(); w++) {
             if (w > 0 && windows[w - 1] >= stop.tick) return false;
-            int at = Math.max(0, stop.tick - windows[w]);
-            long begin = System.nanoTime();
-            ExactPieces.Answer a = ask(rows, at, stop, stop.tick - at - 1, "ASK");
-            if (a.moves != null) return onward(stops, i, at, a.moves);
-            if (!a.refused || System.nanoTime() - begin > (long) (WORTH * 1e9) || System.nanoTime() > deadline) return false;
+            int at = Math.max(0, stop.tick - (int) windows[w]);
+            ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - 1, "ASK");
+            if (a.rows != null) return onward(i, at, a.rows);
+            if (a.verdict.equals("OPEN")) return false;
         }
         return false;
+    }
+
+    private void see() {
+        path = new ArrayList<FastPlayer>();
+        pieces.play(rows, path);
+        stops = pieces.stops(path);
+    }
+
+    private void summary() throws Exception {
+        for (int i = 0; i < stops.size(); i++) {
+            if (!real(i)) continue;
+            ExactPieces.Stop stop = stops.get(i);
+            StringBuilder line = new StringBuilder("STOP " + stop.tick);
+            for (double w : windows) {
+                int at = Math.max(0, stop.tick - (int) w);
+                ExactSweepNotes.Note n = notes.known(ExactSweepNotes.key(path.get(at), at, stop.goal, stop.tick - at - 1), 0.0);
+                if (n != null) line.append(' ').append(stop.tick - at).append(' ').append(n.verdict);
+                if (at == 0) break;
+            }
+            System.out.println(line);
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -120,19 +165,20 @@ public final class ExactSweep {
         ExactSweep sweep = new ExactSweep(ProofMain.load(), Paths.get(args[0]), deadline);
         int lowest = args.length > 2 ? Integer.parseInt(args[2]) : 0;
         int highest = args.length > 3 ? Integer.parseInt(args[3]) : Integer.MAX_VALUE;
-        for (int i = 0; ; i++) {
-            sweep.path = new ArrayList<FastPlayer>();
-            sweep.pieces.play(sweep.rows, sweep.path);
-            List<ExactPieces.Stop> stops = sweep.pieces.stops(sweep.path);
-            if (i >= stops.size()) break;
-            int tick = stops.get(i).tick;
-            if (tick < Math.max(LEAST, lowest) || tick > highest || !sweep.real(stops, i)) continue;
-            if (System.nanoTime() > deadline) {
-                System.out.println("NEXT " + tick);
-                return;
+        sweep.see();
+        for (double limit : numbers("pkc.sweep.limits", "20,60,180")) {
+            sweep.limit = limit;
+            for (int i = 0; i < sweep.stops.size() && !sweep.late(); i++) {
+                int tick = sweep.stops.get(i).tick;
+                if (tick < Math.max(LEAST, lowest) || tick > highest || !sweep.real(i)) continue;
+                if (!sweep.shorter(i)) continue;
+                sweep.see();
+                i = -1;
             }
-            if (sweep.shorter(stops, i)) i = Math.max(-1, i - 2);
+            if (sweep.late()) break;
+            System.out.println("ROUND done, limit " + limit);
         }
-        System.out.println("DONE " + sweep.rows.size());
+        sweep.summary();
+        System.out.println("TICKS " + sweep.rows.size());
     }
 }
