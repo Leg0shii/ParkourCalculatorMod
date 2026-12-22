@@ -738,6 +738,7 @@ final class PlanSolver {
     private boolean atTheEdge(PlanCandidate c) {
         PlanEdgeTry.Verdict verdict = edge.ask(c);
         c.closed = verdict == PlanEdgeTry.Verdict.CLOSED;
+        c.tight = edge.tight;
         if (verdict != PlanEdgeTry.Verdict.OPEN) {
             return false;
         }

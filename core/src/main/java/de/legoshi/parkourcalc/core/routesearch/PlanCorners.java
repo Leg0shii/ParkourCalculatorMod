@@ -362,6 +362,10 @@ final class PlanCorners {
         return firstCost.get() * BEFORE_TRIES < others;
     }
 
+    synchronized long spent() {
+        return spent;
+    }
+
     synchronized void took(long work, long nanos) {
         spent += cost(work, nanos);
     }
