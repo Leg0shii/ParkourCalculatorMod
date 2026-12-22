@@ -60,6 +60,17 @@ public final class PressBench {
         c.cancelled = () -> false;
         ButtonAim.Pressed calm = routes.calm(best, 2_000_000_000L, threads);
         show("calm", calm, start);
+        for (int more = 0; more <= Integer.getInteger("btn.more", 1); more++) {
+            long t2 = System.nanoTime();
+            ButtonAim.Pressed easy = routes.easier(calm, calm.keys.length + more, (long) (Double.parseDouble(System.getProperty("btn.easy", "4")) * 1e9), threads);
+            System.out.println(String.format(Locale.ROOT, "  %.1fs %s", (System.nanoTime() - t2) / 1e9, routes.note().replaceAll(".*easier", "easier")));
+            if (easy != null) {
+                show("easier", easy, start);
+                easy = routes.calm(easy, 1_500_000_000L, threads);
+                show("easier calm", easy, start);
+                System.out.println("  holds " + routes.holds(easy));
+            }
+        }
         System.out.println("  holds " + routes.holds(best) + " " + routes.holds(calm));
     }
 
