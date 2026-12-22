@@ -20,6 +20,8 @@ final class PlanRelax {
     private static final double[] LEANS = {0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-4};
     private static final double PART = 0.01;
     private static final int PASSES = 16;
+    private static final int SURE_PASS = 2;
+    private static final double REFUSED = 0.09;
     private static final double[] FINE = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
     private static final double[] SHORT = {0.1, 0.01};
     private static final double END_FIRST = 1.0e-3;
@@ -28,6 +30,7 @@ final class PlanRelax {
     private static final double STAGE_GAP = 0.3;
     private static final double SHRINK = 0.1;
     private static final double GAP = 1.0e-6;
+    private static final double PRESSED = 0.98;
     private static final int LINE_ROUNDS = 25;
 
     int n;
@@ -296,7 +299,8 @@ final class PlanRelax {
             double loose = Math.max(GAP, PART * upper);
             boolean settled = upper - lower <= 10.0 * loose && Math.abs(cost - upper) <= loose || pass >= stages.length && cost >= 0.99 * best;
             best = Math.min(best, cost);
-            if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE) {
+            if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE
+                    || pass >= SURE_PASS && lower > REFUSED) {
                 break;
             }
         }
@@ -307,6 +311,10 @@ final class PlanRelax {
         double[] out = base.clone();
         int side = 1;
         for (int j = 0; j < n; j++) {
+            if (pushX[j] == 0.0 != (pushZ[j] == 0.0) && radius[j] > 0.0) {
+                out[j] = pressing(j);
+                continue;
+            }
             double length = Math.sqrt(bestX[j] * bestX[j] + bestZ[j] * bestZ[j]);
             double heading = Math.toDegrees(Math.atan2(-bestX[j], bestZ[j]));
             if (length < 0.995 * radius[j]) {
@@ -316,6 +324,13 @@ final class PlanRelax {
             out[j] = heading;
         }
         return out;
+    }
+
+    private double pressing(int j) {
+        boolean stopsX = pushX[j] == 0.0;
+        double free = Math.max(-PRESSED * radius[j], Math.min(PRESSED * radius[j], stopsX ? bestZ[j] : bestX[j]));
+        double press = Math.copySign(Math.sqrt(radius[j] * radius[j] - free * free), stopsX ? nearX[j] : nearZ[j]);
+        return Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
     }
 
     double overDisk(int until) {
