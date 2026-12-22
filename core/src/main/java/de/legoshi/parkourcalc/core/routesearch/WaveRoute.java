@@ -53,6 +53,7 @@ public final class WaveRoute {
     private static final double TURN_DRIFT = 1.0e-3;
     private static final int LONG_TURNS = 72;
     private static final long LONG_TURN_WORK = 3_000_000L;
+    private static final boolean TURN_BEAM = !"false".equals(System.getProperty("pkc.route.turnBeam"));
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
@@ -1347,14 +1348,25 @@ public final class WaveRoute {
                 return rows;
             }
         }
-        if (!lands(build(keys, yaws, startYaw, LOCKED))) {
+        if (!replays(keys, yaws)) {
             return null;
         }
-        if (keys.length < LONG_TURNS) {
-            return settledTurns(keys, yaws, startYaw);
+        List<InputRow> rows = keys.length < LONG_TURNS ? settledTurns(keys, yaws, startYaw) : null;
+        if (rows == null && TURN_BEAM) {
+            rows = turned(keys, new RouteTurnsBeam(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle());
         }
-        float[] settled = new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle();
-        List<InputRow> rows = settled == null ? null : build(keys, settled, startYaw, TURN);
+        if (rows == null && keys.length >= LONG_TURNS) {
+            rows = turned(keys, new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle());
+        }
+        return rows;
+    }
+
+    public boolean replays(int[] keys, float[] yaws) {
+        return lands(build(keys, yaws, origin().yaw, LOCKED));
+    }
+
+    private List<InputRow> turned(int[] keys, float[] settled) {
+        List<InputRow> rows = settled == null ? null : build(keys, settled, origin().yaw, TURN);
         return rows != null && lands(rows) ? rows : null;
     }
 

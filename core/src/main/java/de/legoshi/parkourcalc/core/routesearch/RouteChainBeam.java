@@ -103,6 +103,8 @@ final class RouteChainBeam {
     private static final boolean LED_FIRST = !"false".equals(System.getProperty("pkc.beam.ledFirst"));
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.beam.quick", "1.5"));
     private static final double QUICK_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.quickAhead", "2.3"));
+    private static final boolean FREE_FIRST = !"false".equals(System.getProperty("pkc.beam.freeFirst"));
+    private static final double FREE_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.freeAhead", "0.9"));
     private static final int SLOW_LOOK = 2;
     private static final int ASKED_LOOK = 2;
     private static final int ASKED_PATIENCE = 3;
@@ -709,12 +711,14 @@ final class RouteChainBeam {
             if (!a.briefly() || a.look >= SLOW_LOOK) {
                 return search(a, rest, reached, j, own && a.look % 2 == 1, most);
             }
-            if (!a.old()) {
-                return search(a, rest, reached, j, false, j == a.aim(a.turn) ? Math.min(most, QUICK_AHEAD) : most);
-            }
-            a.shares = own;
-            List<PlanSearch.Given> ways = search(a, rest, reached, j, false, Math.min(most, QUICK));
-            ways = ways.isEmpty() && own ? search(a, rest, reached, j, true, Math.min(most, QUICK)) : ways;
+            boolean ahead = j == a.aim(a.turn);
+            double led = a.old() ? QUICK : ahead ? QUICK_AHEAD : most;
+            double free = a.old() ? QUICK : ahead && own ? FREE_AHEAD : 0.0;
+            boolean freeFirst = FREE_FIRST && a.old() && own;
+            a.shares = own && free > 0.0;
+            List<PlanSearch.Given> ways = freeFirst ? search(a, rest, reached, j, true, Math.min(most, free)) : new ArrayList<PlanSearch.Given>();
+            ways = ways.isEmpty() ? search(a, rest, reached, j, false, Math.min(most, led)) : ways;
+            ways = ways.isEmpty() && own && free > 0.0 && !freeFirst ? search(a, rest, reached, j, true, Math.min(most, free)) : ways;
             a.shares = false;
             a.mapped = null;
             return ways;
@@ -778,7 +782,7 @@ final class RouteChainBeam {
         c.cancelled = look;
         c.onRoute = look;
         if (look.search == null && a.shares && !PlanMedium.holds(a.at)) {
-            a.mapped = own ? a.mapped : PlanSearch.mapped(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c);
+            a.mapped = a.mapped != null ? a.mapped : PlanSearch.mapped(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c);
             c.mapped = a.mapped;
         }
         if (look.search == null) {

@@ -12,11 +12,13 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -228,5 +230,24 @@ public class RouteChainBeamTest {
             y[i] = yaws[i < tick ? i : i + 1];
         }
         return new PlanSearch.Given(k, y);
+    }
+
+    @Test
+    public void blocksOfTheSameHeightAreDifferentPlaces() {
+        RouteChainMap chart = new RouteChainMap(world, states[0], Collections.singletonList(new Top(PLATFORMS - 1).region()), 1, this::late);
+        chart.aim(new Top(PLATFORMS - 1).region());
+        RouteChainWalk.Places places = new RouteChainSeams.Blocks(chart.map, chart);
+        double left = Double.MAX_VALUE;
+        FastPlayer last = states[0];
+        for (FastPlayer p : states) {
+            if (p.onGround && block(p) != block(last)) {
+                assertFalse(places.same(last, p));
+                assertTrue(places.same(p, p.copy()));
+                assertTrue(places.left(p) < left);
+                left = places.left(p);
+                last = p;
+            }
+        }
+        assertEquals(PLATFORMS - 1, block(last));
     }
 }

@@ -75,7 +75,7 @@ public final class RouteChainSeams {
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
     private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
     private static final boolean BEAM = !"false".equals(System.getProperty("pkc.route.chainBeam"));
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.beam.share", "0.85"));
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.beam.share", "0.95"));
     private static final int[] WALK_REACH = {0, 45, 60, 0};
     private static final double[] WALK_PATIENCE = {1.0, 1.0, 1.5, 2.5};
     private static final boolean WHOLE = !"false".equals(System.getProperty("pkc.route.chainWhole"));
@@ -562,7 +562,7 @@ public final class RouteChainSeams {
         return now;
     }
 
-    private static final class Blocks implements RouteChainWalk.Places {
+    static final class Blocks implements RouteChainWalk.Places {
         private final PlanMap known;
         private final RouteChainMap chart;
 

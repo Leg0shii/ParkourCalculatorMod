@@ -81,7 +81,7 @@ final class RouteChainLane {
         c.onRoute = (keys, yaws) -> {
             List<InputRow> rows = build.rows(keys, yaws);
             boolean lands = rows != null && build.lands(rows);
-            gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
+            gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : build.replays(keys, yaws) ? " turns failed" : " replay failed", (System.nanoTime() - t0) / 1e9));
             if (lands) {
                 shortest = Math.min(shortest, keys.length);
                 onRoute.accept(rows);
