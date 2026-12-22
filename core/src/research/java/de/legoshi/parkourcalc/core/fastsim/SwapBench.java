@@ -59,7 +59,6 @@ final class SwapBench {
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
         c.maxWork = Long.getLong("pkc.swap.work", c.maxWork);
         c.firstWork = Long.getLong("pkc.swap.first", c.firstWork);
-        c.passes = Integer.getInteger("pkc.swap.passes", c.passes);
         c.longest = Integer.getInteger("pkc.swap.longest", c.longest);
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (k, y) -> steps.append(String.format(Locale.ROOT, " %d at %.1f s", k.length, (System.nanoTime() - t0) / 1e9));
