@@ -48,6 +48,8 @@ final class PlanWholeSolver {
     private static final double ASIDE = 0.3;
     private static final double FREE = 1.0e-4;
     private static final double HURRY = 1.0e-6;
+    private static final double FAR = 0.5;
+    private static final double LAST = 0.999;
     private static final double DEPTH = 1.0e-5;
     private static final double DONE = 3.0e-5;
     private static final double SETTLED = 1.0e-6;
@@ -68,6 +70,7 @@ final class PlanWholeSolver {
     double worst;
     int nodes;
     boolean proven;
+    private boolean leaf;
     private final List<PlanWholeSides.Choice> fixed = new ArrayList<PlanWholeSides.Choice>();
     String failed;
     private int stop;
@@ -402,6 +405,10 @@ final class PlanWholeSolver {
     }
 
     double relax() {
+        return relax(Math.sqrt(FAILED));
+    }
+
+    double relax(double most) {
         double best = FAILED;
         nodes = 0;
         least = FAILED;
@@ -427,11 +434,12 @@ final class PlanWholeSolver {
                 place();
                 collect();
             }
-            least = FAILED;
+            least = most * most;
             stop = nodes + MOST_NODES;
+            leaf = false;
             branch(settle(HOLDS));
             double miss = Math.sqrt(least);
-            if (least == FAILED) {
+            if (!leaf) {
                 opened(false);
                 return best;
             }
@@ -545,6 +553,14 @@ final class PlanWholeSolver {
             System.out.println(b + trace());
         }
         if (cost >= least) {
+            PlanWholeSides.Choice hurried = cost < FAR * FAR ? tooFast() : null;
+            if (hurried != null) {
+                node.cost = LAST * least;
+                node.thrustX = Arrays.copyOf(chain.thrustX, ticks);
+                node.thrustZ = Arrays.copyOf(chain.thrustZ, ticks);
+                node.children = new PlanWholeSides.Choice[]{hurried};
+                open.add(node);
+            }
             return;
         }
         PlanWholeSides deepest = null;
@@ -557,6 +573,7 @@ final class PlanWholeSolver {
         PlanWholeSides.Choice fast = cost > DONE * DONE ? tooFast() : null;
         if (deepest == null) {
             least = cost;
+            leaf = true;
             kept.clear();
             for (int i = 0; i < count; i++) {
                 kept.addAll(pool.get(i).sides.made);

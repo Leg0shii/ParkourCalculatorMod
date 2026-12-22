@@ -3,8 +3,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
-import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 final class PlanWholeMap {
@@ -41,9 +41,9 @@ final class PlanWholeMap {
         return from.held != null && !from.ladders[from.held.ladder].wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(from.ladders[grab.ladder]));
     }
 
-    PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, int mostPlans, long mostWork) {
+    PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, Set<List<Object>> known, int mostPlans, long mostWork) {
         PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
-                new HashSet<List<Object>>(), grab -> from.ladders[grab.ladder].wet() || again(from, grab), mostPlans, mostWork, stopped);
+                known, grab -> from.ladders[grab.ladder].wet() || again(from, grab), mostPlans, mostWork, stopped);
         out.guide = guide;
         out.grow();
         return out;

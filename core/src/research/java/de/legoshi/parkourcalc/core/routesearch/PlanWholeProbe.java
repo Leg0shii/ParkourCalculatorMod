@@ -76,7 +76,7 @@ public final class PlanWholeProbe {
                 continue;
             }
             int to = end ? n : contacts.get(c)[1];
-            PlanTree tree = whole.tree(at, n - from, new PlanOrders.Guide(order, depth), 100000, 40_000_000L);
+            PlanTree tree = whole.tree(at, n - from, new PlanOrders.Guide(order, depth), new java.util.HashSet<List<Object>>(), 100000, 40_000_000L);
             List<PlanDraft> same = new ArrayList<PlanDraft>();
             double nearest = 1.0e9;
             for (PlanDraft d : end ? tree.plans : tree.grabs) {
