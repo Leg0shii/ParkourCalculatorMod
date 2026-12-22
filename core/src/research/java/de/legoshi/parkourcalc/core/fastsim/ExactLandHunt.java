@@ -19,6 +19,14 @@ final class ExactLandHunt {
         return out;
     }
 
+    private static String line(ExactLandWay way, int t) {
+        ProofNode n = way.nodes.get(t);
+        ExactLandStep s = way.steps.get(t);
+        return String.format(Locale.ROOT, "%d y %.5f vy %.5f ground %s gait %d push %.4f keep %.3f %.3f slow %.4f clamp %.2f stop %.3f %.3f place %.3f %.3f %.3f %.3f next %.3f %.3f %.3f %.3f after %.3f %.3f %.3f %.3f rests %d %d crept %s unknown %s", t, n.y, n.vy, n.ground, n.gait,
+                s.push, s.keep[0], s.keep[1], s.slow, s.clamp, s.stop[0], s.stop[1], s.place[0], s.place[1], s.place[2], s.place[3], s.next[0], s.next[1], s.next[2], s.next[3], s.after[0], s.after[1], s.after[2], s.after[3],
+                way.rests[0][t], way.rests[1][t], s.crept, s.unknown);
+    }
+
     public static void main(String[] args) throws Exception {
         int target = Integer.parseInt(args[0]);
         RouteBenchSuite.Problem p = ProofMain.load();
@@ -39,6 +47,7 @@ final class ExactLandHunt {
         System.out.println(learn.state());
         System.out.println("HUNT learn " + (end == ExactLearn.FREE ? "way" : end == ExactLearn.DEAD ? "refused" : "time out") + " horizon " + target);
         if (learn.found == null) return;
+        for (int t = 0; Boolean.getBoolean("pkc.land.say") && t < learn.found.ticks(); t++) System.out.println("WAY " + ExactLandHunt.line(learn.found, t));
         List<ExactLand.Move> out = land(c, learn.found);
         if (out != null) for (ExactLand.Move m : out) System.out.println("ROW " + m.keys + " " + m.yaw);
     }
