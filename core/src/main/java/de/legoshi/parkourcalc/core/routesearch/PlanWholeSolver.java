@@ -69,6 +69,8 @@ final class PlanWholeSolver {
     private static final byte WAITS = 2;
     private static final double WALKED = 0.098;
     private static final double WALKED_WEAK = 0.95;
+    private static final boolean PINCHED = !"false".equals(System.getProperty("pkc.whole.pinched"));
+    private static final double NO_ROOM = 1.0e-7;
     private static final double DEPTH = 1.0e-5;
     private static final double TIGHT = 2.0e-5;
     private static final double ROOM = 1.0e-7;
@@ -1340,6 +1342,9 @@ final class PlanWholeSolver {
     private void look(Node node, double cost, PriorityQueue<Node> open) {
         nodes++;
         allNodes++;
+        if (PINCHED && pinched()) {
+            return;
+        }
         if (Boolean.getBoolean("pkc.whole.tree")) {
             StringBuilder b = new StringBuilder("node " + Math.sqrt(cost));
             for (Node a = node; a.before != null; a = a.before) {
@@ -1409,6 +1414,20 @@ final class PlanWholeSolver {
             node.children[node.children.length - 1] = fast;
         }
         open.add(node);
+    }
+
+    private boolean pinched() {
+        for (int t = 1; t <= ticks; t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                double low = chain.bound(t, 2 * axis);
+                double high = chain.bound(t, 2 * axis + 1);
+                boolean wall = walled && walls[axis][t] != null;
+                if (!wall && low != Double.MAX_VALUE && high != Double.MAX_VALUE && low + high < NO_ROOM - 2.0 * MARGIN) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private PlanWholeSides.Choice[] reachable(PlanWholeSides.Choice[] choices) {
