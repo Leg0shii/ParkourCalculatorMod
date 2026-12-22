@@ -476,7 +476,7 @@ public final class WaveRoute {
         final FastPlayer origin = origin();
         FastPlayer[] states = new FastPlayer[n + 1];
         FastPlayer p = origin.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         states[0] = p.copy();
         for (int i = 0; i < n; i++) {
             p.yaw = yaws[i];
@@ -697,7 +697,7 @@ public final class WaveRoute {
     }
 
     public void played(List<InputRow> rows, int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         for (int i = 0; i < rows.size(); i++) {
@@ -725,7 +725,7 @@ public final class WaveRoute {
     }
 
     public double[] path(List<InputRow> rows) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         double[] path = new double[3 * rows.size()];
@@ -909,7 +909,7 @@ public final class WaveRoute {
     }
 
     private double[][] trace(List<InputRow> rows) {
-        Movement189 tracer = new Movement189(world);
+        Movement189 tracer = Movement189.on(world);
         FastSimulator sim = new FastSimulator(tracer);
         sim.restoreCheckpoint(start);
         double[][] out = new double[rows.size() + 1][];
@@ -925,7 +925,7 @@ public final class WaveRoute {
 
     private double[][] trace(FastPlayer origin, int[] keys, float[] yaws) {
         FastPlayer p = origin.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         double[][] out = new double[keys.length + 1][];
         out[0] = new double[]{p.posX, p.posY, p.posZ};
         for (int i = 0; i < keys.length; i++) {
@@ -949,7 +949,7 @@ public final class WaveRoute {
     }
 
     public boolean lands(List<InputRow> rows) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         int tick = 0;
@@ -997,15 +997,9 @@ public final class WaveRoute {
     }
 
     private double[] box(FastPlayer origin) {
-        AABB r = goal.region();
-        double x0 = finite(r.min.x, origin.posX);
-        double x1 = finite(r.max.x, origin.posX);
-        double z0 = finite(r.min.z, origin.posZ);
-        double z1 = finite(r.max.z, origin.posZ);
-        double low = finite(r.min.y, origin.posY);
-        double high = finite(r.max.y, origin.posY);
-        double y = origin.posY < low ? low : (origin.posY > high ? high : origin.posY);
-        return new double[]{x0, x1, z0, z1, y};
+        AABB r = PlanArea.closed(goal.region(), origin);
+        double y = Math.max(r.min.y, Math.min(r.max.y, origin.posY));
+        return new double[]{r.min.x, r.max.x, r.min.z, r.max.z, y};
     }
 
     private static double finite(double v, double fallback) {
@@ -1520,7 +1514,7 @@ public final class WaveRoute {
             if (a > n - 4) {
                 a = n - 4;
             }
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             FastSimulator sim = new FastSimulator(movement);
             sim.restoreCheckpoint(start);
             for (int i = 0; i < a; i++) {
@@ -1543,7 +1537,7 @@ public final class WaveRoute {
             if (threads > 1) {
                 List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
                 for (int i = 0; i < threads; i++) {
-                    Movement189 own = new Movement189(worldAt(a));
+                    Movement189 own = Movement189.on(worldAt(a));
                     FastSimulator worker = new FastSimulator(own);
                     follow(worker, own, byList);
                     workers.add(worker);
@@ -1638,7 +1632,7 @@ public final class WaveRoute {
         int[] keys = new int[n];
         float[] yaws = new float[n];
         played(rows, keys, yaws);
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer[] ref = new FastPlayer[n + 1];
         FastPlayer walk = origin();
         for (int i = 0; i < n; i++) {
@@ -1797,7 +1791,7 @@ public final class WaveRoute {
                 }
             };
         }
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);
         for (int i = 0; i < a; i++) {
@@ -1820,7 +1814,7 @@ public final class WaveRoute {
         if (threads > 1) {
             List<de.legoshi.parkourcalc.core.ports.Simulator> workers = new ArrayList<de.legoshi.parkourcalc.core.ports.Simulator>();
             for (int i = 0; i < threads; i++) {
-                Movement189 own = new Movement189(worldAt(a));
+                Movement189 own = Movement189.on(worldAt(a));
                 FastSimulator worker = new FastSimulator(own);
                 follow(worker, own, byList);
                 workers.add(worker);
@@ -1863,7 +1857,7 @@ public final class WaveRoute {
             }
             int[] keys = new int[n];
             float[] yaws = new float[n];
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             FastSimulator sim = new FastSimulator(movement);
             sim.restoreCheckpoint(start);
             FastPlayer from = null;

@@ -35,6 +35,29 @@ final class PlanPool {
     long[] core;
     int[] walls = new int[0];
     private final Map<Entry, Kick[][]> kicks = new ConcurrentHashMap<Entry, Kick[][]>();
+    private final Map<Entry, Swims> swims = new ConcurrentHashMap<Entry, Swims>();
+    private final Map<Integer, PlanCells[]> near = new ConcurrentHashMap<Integer, PlanCells[]>();
+    private volatile Kinds kinds;
+
+    static final class Swims {
+        final int[][] heights;
+        final int[][] ticks;
+
+        private Swims(int kinds) {
+            this.heights = new int[kinds][];
+            this.ticks = new int[kinds][];
+        }
+    }
+
+    private static final class Kinds {
+        final int[] of;
+        final PlanLadder[] each;
+
+        Kinds(int[] of, PlanLadder[] each) {
+            this.of = of;
+            this.each = each;
+        }
+    }
 
     static final class Kick {
         final int wall;
@@ -137,6 +160,133 @@ final class PlanPool {
         boolean behind = west == o.west && east == o.east && (south + 1 == o.north || o.south + 1 == north);
         return !beside && !behind ? null : new PlanPool(Math.min(west, o.west), Math.max(east, o.east),
                 Math.min(north, o.north), Math.max(south, o.south), low, high);
+    }
+
+    int[] kinds(PlanLadder[] all) {
+        return kindsOf(all).of;
+    }
+
+    private Kinds kindsOf(PlanLadder[] all) {
+        Kinds known = kinds;
+        if (known == null) {
+            int[] of = new int[walls.length];
+            List<PlanLadder> each = new ArrayList<PlanLadder>();
+            for (int i = 0; i < of.length; i++) {
+                PlanLadder wall = all[walls[i]];
+                of[i] = -1;
+                for (int k = 0; k < each.size() && of[i] < 0; k++) {
+                    of[i] = alike(each.get(k), wall) ? k : -1;
+                }
+                if (of[i] < 0) {
+                    of[i] = each.size();
+                    each.add(wall);
+                }
+            }
+            known = new Kinds(of, each.toArray(new PlanLadder[0]));
+            kinds = known;
+        }
+        return known;
+    }
+
+    private static boolean alike(PlanLadder a, PlanLadder b) {
+        return a.bottom == b.bottom && a.top == b.top && a.dry() == b.dry();
+    }
+
+    Swims swims(PlanLadder[] all, double height, double motion) {
+        Entry entry = new Entry(height, motion);
+        Swims known = swims.get(entry);
+        if (known == null) {
+            known = swimsFrom(kindsOf(all).each, height, motion);
+            swims.put(entry, known);
+        }
+        return known;
+    }
+
+    private Swims swimsFrom(PlanLadder[] kinds, double height, double motion) {
+        double[] ys = new double[MOST_STROKES * (MOST_STROKES + 1)];
+        int[] ticks = new int[ys.length];
+        int[] heights = new int[ys.length];
+        boolean[] blocked = new boolean[ys.length];
+        int n = 0;
+        double deepest = Double.MAX_VALUE;
+        double highest = -Double.MAX_VALUE;
+        for (int first = 0; first < 2; first++) {
+            double y = height;
+            double vy = motion;
+            for (int change = 1; change <= MOST_STROKES && spans(y); change++) {
+                double turnedY = y;
+                double turnedVy = vy;
+                for (int t = change; t <= MOST_STROKES && spans(turnedY); t++) {
+                    double v = PlanReach.settled(turnedVy) + (t == change ? first : 1 - first) * LIFT;
+                    turnedY += v;
+                    turnedVy = sinking(v);
+                    ys[n] = turnedY;
+                    ticks[n] = t;
+                    blocked[n++] = blocksKick(turnedY, v);
+                    deepest = Math.min(deepest, turnedY);
+                    highest = Math.max(highest, turnedY);
+                    if (t == change) {
+                        y = turnedY;
+                        vy = turnedVy;
+                    }
+                }
+            }
+        }
+        int low = n == 0 ? 0 : height(deepest);
+        int[] at = new int[n == 0 ? 0 : height(highest) - low + 1];
+        for (int i = 0; i < n; i++) {
+            heights[i] = height(ys[i]) - low;
+        }
+        Swims out = new Swims(kinds.length);
+        for (int k = 0; k < kinds.length; k++) {
+            if (highest + WindowScene.BODY <= kinds[k].bottom || deepest >= kinds[k].top) {
+                continue;
+            }
+            boolean dry = kinds[k].dry();
+            for (int i = 0; i < n; i++) {
+                if ((dry || !blocked[i]) && kinds[k].touches(ys[i])) {
+                    at[heights[i]] |= 1 << ticks[i];
+                }
+            }
+            int found = 0;
+            for (int h : at) {
+                found += h == 0 ? 0 : 1;
+            }
+            if (found > 0) {
+                out.heights[k] = new int[found];
+                out.ticks[k] = new int[found];
+                for (int h = at.length - 1; h >= 0; h--) {
+                    if (at[h] != 0) {
+                        out.heights[k][--found] = low + h;
+                        out.ticks[k][found] = at[h];
+                        at[h] = 0;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    double[] shores() {
+        return new double[]{high + 1 - INSET, low - WindowScene.BODY + INSET};
+    }
+
+    PlanCells[] near(int radius, PlanMap map, PlanQuickGrow grow) {
+        PlanCells[] known = near.get(radius);
+        if (known == null) {
+            known = new PlanCells[walls.length];
+            PlanCells[] bare = radius == 0 ? new PlanCells[known.length] : near(0, map, grow);
+            for (int i = 0; i < known.length; i++) {
+                PlanCells strip = bare[i];
+                if (radius == 0) {
+                    strip = new PlanCells(0, map.rows - 1, 0, map.words - 1);
+                    strip.bits = map.strips[walls[i]];
+                }
+                known[i] = strip == null ? null : grow.grown(strip, radius, null);
+            }
+            near.put(radius, known);
+        }
+        return known;
     }
 
     Kick[][] kicksByWall(PlanLadder[] all, double height, double motion) {
