@@ -189,13 +189,17 @@ final class ExactChainSolver {
     }
 
     void cut(int tick, double[] weight, int from, double most) {
+        cut(tick, weight, from, most, 1.0);
+    }
+
+    void cut(int tick, double[] weight, int from, double most, double loose) {
         if (ends == endTick.length) {
             endRow = Arrays.copyOf(endRow, 2 * endRow.length);
             endTick = Arrays.copyOf(endTick, 2 * ends);
         }
         endTick[ends] = tick;
         System.arraycopy(weight, from, endRow, 4 * ends, 4);
-        row(END, ends++, 1.0, most, 1.0);
+        row(END, ends++, 1.0, most, loose);
     }
 
     private double endValue(int e, double[] place, double[] speed) {

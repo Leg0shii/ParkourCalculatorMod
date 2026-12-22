@@ -22,6 +22,7 @@ final class ExactLearn {
         final ProofNode node;
         final double[] box = new double[8];
         Edge[] edges;
+        final double[][] sides = new double[8][6];
         int visits;
 
         Place(ProofNode node) {
@@ -35,6 +36,12 @@ final class ExactLearn {
             box[5] = s.supportSpeed(1, 0);
             box[6] = -s.supportSpeed(0, -1);
             box[7] = s.supportSpeed(0, 1);
+            for (int i = 0; i < 8; i++) {
+                double sign = i % 2 == 0 ? -1.0 : 1.0;
+                sides[i][i / 2] = sign;
+                sides[i][4] = -sign * box[i] - 1.0e-9;
+                sides[i][5] = BORDER;
+            }
         }
 
         double least(double[] row) {
@@ -227,16 +234,21 @@ final class ExactLearn {
             FastPlayer s = problem.start;
             solver.begin(length, s.posX, s.posZ, s.motionX, s.motionZ);
             for (int t = 0; t < length; t++) fill(t, path[t]);
-            for (int t = 0; t < length; t++) for (double[] cut : used.get(t)) solver.cut(t, cut, 0, -cut[4]);
+            for (int t = 0; t <= length; t++) for (double[] cut : used.get(t)) solver.cut(t, cut, 0, -cut[4], cut.length > 5 ? cut[5] : 1.0);
             for (double[] pick : picks) solver.cut(pickedAt, pick, 0, -pick[4]);
             double miss = solver.solve();
             rounds += solver.rounds;
             if (miss > SURE) return true;
             boolean more = false;
-            for (int t = 0; t < length; t++) {
-                double most = SURE;
-                double[] best = null;
+            for (int t = 1; t <= length; t++) {
                 double[] state = witness(t);
+                Place place = t < length ? path[t].from : path[t - 1].to;
+                double[] best = null;
+                if (place != null) for (double[] side : place.sides) if (at(side, state) > SURE && !used.get(t).contains(side)) used.get(t).add(best = side);
+                more |= best != null;
+                if (t == length) break;
+                double most = SURE;
+                best = null;
                 for (double[] cut : path[t].cuts) {
                     double over = at(cut, state);
                     if (over <= most || used.get(t).contains(cut)) continue;
@@ -333,6 +345,7 @@ final class ExactLearn {
             if (e.closed) continue;
             path[t] = e;
             used.get(t).clear();
+            used.get(t + 1).clear();
             if (solve(t + 1)) {
                 refused++;
                 reasons.add(reason(t + 1));
@@ -450,6 +463,7 @@ final class ExactLearn {
     private double[] joined(Edge e, int t, List<double[]> rows) {
         Place p = e.from;
         used.get(t).clear();
+        used.get(t + 1).clear();
         if (solve(t + 1)) return null;
         pickedAt = t;
         double[] s = witness(t);
