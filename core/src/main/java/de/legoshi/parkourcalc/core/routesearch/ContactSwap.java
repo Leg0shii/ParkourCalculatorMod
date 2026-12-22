@@ -30,6 +30,7 @@ public final class ContactSwap {
         public BiConsumer<int[], float[]> onRoute;
         public Consumer<ContactSwap> routes;
         public int lines = 3;
+        public int fromBefore = Integer.MAX_VALUE;
         public double dive = Double.parseDouble(System.getProperty("pkc.route.swapDive", "0.5"));
         public double diveRank = Double.parseDouble(System.getProperty("pkc.route.swapDiveRank", "2"));
         public double lastRank = Double.parseDouble(System.getProperty("pkc.route.swapLastRank", "0.3"));
@@ -384,7 +385,7 @@ public final class ContactSwap {
             Map<List<Object>, Hunt> next = new LinkedHashMap<List<Object>, Hunt>();
             List<Integer> joints = joints();
             for (int hops = 2; hops < joints.size(); hops++) {
-                for (int i = 0; i + hops < joints.size(); i++) {
+                for (int i = 0; i + hops < joints.size() && joints.get(i) < config.fromBefore; i++) {
                     int from = joints.get(i);
                     int to = joints.get(i + hops);
                     boolean whole = to == route.ticks();
