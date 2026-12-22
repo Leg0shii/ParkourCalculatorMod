@@ -323,9 +323,13 @@ final class ProofSearch {
                     if (hit[0] == null) hit[0] = new Entry(node, parent, 0, from, to);
                     parent.alive = true;
                 }
-                if (trail != null && !trail.meets(node.tick, from, to, node.vy, node.ground, node.set)) {
-                    made.pruned++;
-                    return;
+                if (trail != null) {
+                    ProofSet kept = trail.within(node.tick, from, to, node.vy, node.ground, node.set);
+                    if (kept == null) {
+                        made.pruned++;
+                        return;
+                    }
+                    if (kept != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, kept, node.tile);
                 }
                 if (prune) {
                     int left = horizon - node.tick;

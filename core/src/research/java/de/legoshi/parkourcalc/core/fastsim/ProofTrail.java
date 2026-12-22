@@ -13,17 +13,39 @@ final class ProofTrail {
     private static final double[] DX = {1, 0.5, 0, -0.5, -1, -0.5, 0, 0.5};
     private static final double[] DZ = {0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5};
     private static final double LOOSE = 1.0e-6;
+    private static final int MOST = Integer.getInteger("pkc.proof.meets", 8);
 
     private static final class Mark {
         final double low;
         final double high;
         final double[] bound;
+        private final ProofSet set;
+        private volatile ProofSet whole;
 
-        Mark(double low, double high, double[] bound) {
+        Mark(double low, double high, double[] bound, ProofSet set) {
+            this.set = set;
             this.low = low;
             this.high = high;
             this.bound = bound;
         }
+
+        ProofSet like(ProofSet other) {
+            if (other instanceof ProofBox) return set instanceof ProofBox ? set : null;
+            if (!(set instanceof ProofBox)) return set;
+            ProofSet made = whole;
+            if (made == null) whole = made = spread(set);
+            return made;
+        }
+    }
+
+    private static ProofSet spread(ProofSet box) {
+        double[] h = new double[ProofSet.ANGLES * ProofSet.WIDTH];
+        for (int p = 0; p < ProofSet.ANGLES; p++) {
+            int row = p * ProofSet.WIDTH;
+            for (int k = 0; k < ProofSet.COUNT; k++) h[row + k] = box.support(ProofSet.PX[p], ProofSet.PZ[p], ProofSet.LEADS[k]);
+            h[row + ProofSet.SPEED] = box.supportSpeed(ProofSet.PX[p], ProofSet.PZ[p]);
+        }
+        return new ProofSet(h);
     }
 
     private static final class Speed {
@@ -69,7 +91,7 @@ final class ProofTrail {
                     list = new ArrayList<Mark>();
                     marks.put(key, list);
                 }
-                list.add(new Mark(e.low, e.high, bounds(e.node.set)));
+                list.add(new Mark(e.low, e.high, bounds(e.node.set), e.node.set));
             }
             kept.add(n);
             ticks.add(marks);
@@ -94,16 +116,40 @@ final class ProofTrail {
     }
 
     boolean meets(int tick, double low, double high, double vy, boolean ground, ProofSet set) {
-        if (tick >= ticks.size()) return false;
+        return !near(tick, low, high, vy, ground, set, true).isEmpty();
+    }
+
+    ProofSet within(int tick, double low, double high, double vy, boolean ground, ProofSet set) {
+        if (MOST == 0) return meets(tick, low, high, vy, ground, set) ? set : null;
+        List<Mark> near = near(tick, low, high, vy, ground, set, false);
+        if (near.isEmpty()) return null;
+        if (near.size() > MOST) return set;
+        ProofSet all = null;
+        for (Mark m : near) {
+            ProofSet other = m.like(set);
+            if (other == null) return set;
+            ProofSet part = set.meet(other);
+            if (part == null) continue;
+            if (all == null) all = part;
+            else all.join(part);
+        }
+        return all;
+    }
+
+    private List<Mark> near(int tick, double low, double high, double vy, boolean ground, ProofSet set, boolean one) {
+        List<Mark> out = new ArrayList<Mark>(4);
+        if (tick >= ticks.size()) return out;
         List<Mark> list = ticks.get(tick).get(new Speed(vy, ground));
-        if (list == null) return false;
+        if (list == null) return out;
         double[] own = null;
         for (Mark m : list) {
             if (m.low > high + LOOSE || m.high < low - LOOSE) continue;
             if (own == null) own = bounds(set);
-            if (touch(own, m.bound)) return true;
+            if (!touch(own, m.bound)) continue;
+            out.add(m);
+            if (one) break;
         }
-        return false;
+        return out;
     }
 
     private static boolean touch(double[] a, double[] b) {
