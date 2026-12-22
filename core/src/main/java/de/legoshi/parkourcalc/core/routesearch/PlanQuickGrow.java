@@ -7,6 +7,8 @@ final class PlanQuickGrow {
 
     private static final ConcurrentHashMap<Integer, int[][]> DISKS = new ConcurrentHashMap<Integer, int[][]>();
 
+    private static final ConcurrentHashMap<Integer, Double> COVERED = new ConcurrentHashMap<Integer, Double>();
+
     private final int rows;
     private final int words;
     private long[] wide = new long[64];
@@ -34,6 +36,28 @@ final class PlanQuickGrow {
             }
         }
         return Arrays.copyOf(out, n);
+    }
+
+    static double covered(int radius) {
+        Double known = COVERED.get(radius);
+        return known != null ? known : COVERED.computeIfAbsent(radius, k -> flattest(k, disk(k)));
+    }
+
+    private static double flattest(int radius, int[][] disk) {
+        double least = radius;
+        for (int[] a : disk) {
+            for (int[] b : disk) {
+                double x = a[1] - b[1];
+                double z = b[0] - a[0];
+                double reach = (a[0] * x + a[1] * z) / Math.sqrt(x * x + z * z);
+                boolean side = x > 0.0;
+                for (int[] c : disk) {
+                    side &= c[0] * x + c[1] * z <= a[0] * x + a[1] * z;
+                }
+                least = side ? Math.min(least, reach) : least;
+            }
+        }
+        return least;
     }
 
     PlanCells grown(PlanCells cells, int radius, long[] mask) {

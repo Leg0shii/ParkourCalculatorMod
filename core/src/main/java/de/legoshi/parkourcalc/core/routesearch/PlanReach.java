@@ -355,7 +355,7 @@ final class PlanReach {
             return null;
         }
         out.speed = speed;
-        out.spill = cover - radius;
+        out.spill = cover - PlanQuickGrow.covered(radius);
         out.height = height;
         out.before = linked ? cells : null;
         out.drift = drifting(cells, distance, speed, PlanDrift.ANY);
