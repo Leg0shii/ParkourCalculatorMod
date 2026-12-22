@@ -53,7 +53,8 @@ public final class ExactHeightsTest {
         if (kind.equals("ladders")) return ProofWalks.ladderArena(random, x, z);
         if (kind.equals("thin")) return ProofWalks.thinArena(random, x, z);
         if (kind.equals("posts")) return ProofWalks.postArena(random, x, z);
-        if (kind.equals("pool") || kind.equals("flow")) return ExactWaterArena.build(random, x, z, kind.equals("flow"));
+        if (ExactWaterArena.builds(kind)) return ExactWaterArena.build(random, x, z, kind);
+        if (kind.equals("webs")) return ExactBlocksArena.webs(random, x, z);
         if (kind.equals("bounce")) return ProofWalks.bounceArena(random, x, z);
         return ProofWalks.arena(random, x, z);
     }

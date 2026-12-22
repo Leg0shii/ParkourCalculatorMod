@@ -128,6 +128,10 @@ final class ProofHeights {
         return ladder;
     }
 
+    boolean web() {
+        return web;
+    }
+
     boolean liquid() {
         return liquid;
     }
@@ -150,11 +154,16 @@ final class ProofHeights {
         levels(found, 0.0, low, high, ground);
         levels(found, STEP, low, high, ground);
         if (ground) {
-            levels(found, (double) 0.42F, low, high, true);
+            levels(found, leap, low, high, true);
             add(found, tops, -1.0, low, high);
             add(found, bottoms, HEIGHT - 1.0, low, high);
         }
         if (ladder && speed < -0.15D) levels(found, -0.15D, low, high, ground);
+        if (web) {
+            levels(found, STEP * ExactBlocks.WEB_FALL, low, high, ground);
+            levels(found, leap * ExactBlocks.WEB_FALL, low, high, ground);
+            levels(found, -0.15D * ExactBlocks.WEB_FALL, low, high, ground);
+        }
         return sorted(found);
     }
 

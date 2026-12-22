@@ -393,7 +393,9 @@ final class ExactHeights {
             for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), ground, band.v))) {
                 List<Piece> open = new ArrayList<Piece>(2);
                 open.add(part);
+                if (heights.web()) open = split(open, heights, 0.0, RISE, 0.0, 0.0);
                 if (heights.liquid() && pulls != null) for (double pull : pulls.at(part.y)) open = swims(open, heights, pull);
+                if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, 0.0, 0.0);
                 out.addAll(split(open, heights, 0.0));
             }
         }
@@ -408,6 +410,7 @@ final class ExactHeights {
         }
         for (double lift : LIFTS) {
             open = split(open, heights, 1.0, 0.0, pull, lift);
+            if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, pull, lift);
             for (double gain : GAINS) open = split(open, heights, gain, RISE, pull, lift);
         }
         return open;
