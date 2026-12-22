@@ -17,6 +17,8 @@ final class PlanSolver {
     static final double SCREEN = 0.15;
     private static final double AGAIN = 0.25;
     private static final int STEER_FAR = 8;
+    private static final int CHASED_AT_ONCE = 20;
+    private static final double SHORT_BEAM = 10.0;
     private static final double BEHIND = 0.14;
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
@@ -142,7 +144,7 @@ final class PlanSolver {
                 better(c, steeredFreely(c));
             }
             if (c.miss > UNSURE && c.miss < SCREEN) {
-                c.rough = c.grab == null;
+                c.rough = c.grab == null || c.ticks > CHASED_AT_ONCE;
                 if (!c.rough) {
                     better(c, chased(c));
                 }
@@ -181,6 +183,11 @@ final class PlanSolver {
             }
             parted.tell(before, saved(before, c.miss));
         }
+    }
+
+    private static double beamCost(int ticks) {
+        double length = Math.max(1.0, ticks / SHORT_BEAM);
+        return length * length;
     }
 
     private static boolean saved(double before, double after) {
@@ -288,7 +295,7 @@ final class PlanSolver {
         if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss)) {
             double before = c.miss;
             climb(c, follow(c, pressing(c), FAST_WIDTH, FAST_TURNS));
-            beamed.tell(before, saved(before, c.miss));
+            beamed.tell(before, saved(before, c.miss), beamCost(c.ticks));
             if (c.miss < before) {
                 return;
             }
