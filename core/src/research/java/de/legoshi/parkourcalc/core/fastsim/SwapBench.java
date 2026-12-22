@@ -62,6 +62,28 @@ final class SwapBench {
         c.longest = Integer.getInteger("pkc.swap.longest", c.longest);
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (k, y) -> steps.append(String.format(Locale.ROOT, " %d at %.1f s", k.length, (System.nanoTime() - t0) / 1e9));
+        String more = System.getProperty("pkc.swap.more");
+        if (more != null) {
+            final java.util.concurrent.atomic.AtomicBoolean told = new java.util.concurrent.atomic.AtomicBoolean();
+            c.routes = swap -> {
+                if (!told.compareAndSet(false, true)) return;
+                for (String path : more.split(",")) {
+                    try {
+                        List<String> text = Files.readAllLines(Paths.get(path), StandardCharsets.UTF_8);
+                        int[] k = new int[text.size()];
+                        float[] y = new float[text.size()];
+                        for (int i = 0; i < k.length; i++) {
+                            int gap = text.get(i).indexOf(' ');
+                            k[i] = keys(text.get(i).substring(0, gap));
+                            y[i] = Float.parseFloat(text.get(i).substring(gap + 1));
+                        }
+                        swap.add(k, y);
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                }
+            };
+        }
         ContactSwap.Result hit = new ContactSwap(w0, p.timeline, start, p.goal, c).improve(keys, yaws);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.rows = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(hit.keys, hit.yaws);
