@@ -65,7 +65,7 @@ final class PlanTree implements PlanReach.Landings {
     private final long mostWork;
     private final BooleanSupplier stopped;
     static final boolean HAD = !"false".equals(System.getProperty("pkc.plan.hadGrabs"));
-    private static final boolean SLACKS = !"false".equals(System.getProperty("pkc.route.slackWays"));
+    private static final int SLACK_GRABS = Integer.getInteger("pkc.route.slackGrabs", 16);
     private final PlanReach reach;
     private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
@@ -250,7 +250,7 @@ final class PlanTree implements PlanReach.Landings {
     private List<Long> way(long key) {
         List<Long> way = new ArrayList<Long>();
         way.add(key);
-        PlanReach.Climb climb = SLACKS && !path.isEmpty() ? path.get(0).leg.climb : null;
+        PlanReach.Climb climb = grabs.size() < SLACK_GRABS && !path.isEmpty() ? path.get(0).leg.climb : null;
         way.add(climb == null ? 0L : climb.slack);
         int last = PlanMap.NONE;
         for (Landing landing : path) {
