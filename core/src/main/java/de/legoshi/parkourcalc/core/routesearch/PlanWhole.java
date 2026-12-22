@@ -165,9 +165,17 @@ public final class PlanWhole {
     }
 
     public Misses misses(int ticks, BooleanSupplier until) {
+        return misses(ticks, false, until);
+    }
+
+    Misses landing(int ticks, BooleanSupplier until) {
+        return misses(ticks, true, until);
+    }
+
+    private Misses misses(int ticks, boolean lands, BooleanSupplier until) {
         config.cancelled = until;
-        config.lands = false;
-        config.walls = true;
+        config.lands = lands;
+        config.walls = !lands;
         if (!prepared) {
             uncovered = prepare();
             prepared = true;
