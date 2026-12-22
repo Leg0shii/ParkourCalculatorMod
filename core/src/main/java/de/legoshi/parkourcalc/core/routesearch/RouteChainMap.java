@@ -16,8 +16,8 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.stream.IntStream;
 
 final class RouteChainMap {
 
@@ -89,6 +89,7 @@ final class RouteChainMap {
     private static final int SPARE = 60;
     private static final int ROUND = 16;
 
+    private final ForkJoinPool crew;
     final PlanMap map;
     final Node start;
     private final PlanForward.Fallen fallen;
@@ -103,9 +104,8 @@ final class RouteChainMap {
 
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
         this.goal = places.get(places.size() - 1);
-        ForkJoinPool crew = new ForkJoinPool(Math.max(1, threads));
+        this.crew = new ForkJoinPool(Math.max(1, threads));
         this.map = crew.submit(() -> new PlanMap(world, origin, around(origin, places), false)).join();
-        crew.shutdown();
         this.fallen = new PlanForward.Fallen(map, LONGEST);
         this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
         for (int i = 0; i < map.surfaces.length; i++) {
@@ -115,9 +115,10 @@ final class RouteChainMap {
         List<Node> ends = ends(goal);
         List<Node> open = Collections.singletonList(start);
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
-            grow(open, threads, stopped);
+            grow(open, stopped);
             open = nearest(ends);
         }
+        crew.shutdown();
     }
 
     private List<Node> reachable(AABB at) {
@@ -335,18 +336,13 @@ final class RouteChainMap {
         }
     }
 
-    private void grow(List<Node> open, int threads, BooleanSupplier stopped) {
+    private void grow(List<Node> open, BooleanSupplier stopped) {
         List<Seen> seen = new ArrayList<Seen>();
         for (Node node : open) {
             node.opened = true;
             seen.add(new Seen());
         }
-        AtomicInteger at = new AtomicInteger();
-        PlanLoose.together(Math.min(threads, open.size()), () -> {
-            for (int i = at.getAndIncrement(); i < open.size() && !stopped.getAsBoolean(); i = at.getAndIncrement()) {
-                look(open.get(i), seen.get(i));
-            }
-        });
+        crew.submit(() -> IntStream.range(0, open.size()).parallel().filter(i -> !stopped.getAsBoolean()).forEach(i -> look(open.get(i), seen.get(i)))).join();
         for (int i = 0; i < open.size(); i++) {
             work += seen.get(i).work;
             for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
@@ -359,6 +355,10 @@ final class RouteChainMap {
                 }
             }
         }
+    }
+
+    private static long key(int ladder, long rung) {
+        return -1 - ((long) ladder << 32 | rung);
     }
 
     private Node node(long key) {
@@ -430,11 +430,36 @@ final class RouteChainMap {
         }
 
         @Override
+        public boolean wants(int contact, int tick) {
+            if (contact >= 0) {
+                for (Node node : stands.get(contact)) {
+                    if (sooner(node.id, tick)) {
+                        return true;
+                    }
+                }
+                return map.surfaces[contact].bouncy;
+            }
+            PlanLadder ladder = map.ladders[PlanOrders.ladderOf(contact)];
+            for (int rung = (int) (ladder.low * RUNG); rung < (ladder.high + 1) * RUNG; rung++) {
+                boolean holds = ladder.spans(rung / RUNG) || ladder.spans((rung + 1) / RUNG - HIGHER);
+                if (holds && sooner(key(PlanOrders.ladderOf(contact), rung), tick)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean sooner(long key, int tick) {
+            int[] known = ticks.get(key);
+            return known == null || known[0] > tick;
+        }
+
+        @Override
         public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
             if (leg.climb == null && climb.touch == 0) {
                 return true;
             }
-            at(-1 - ((long) climb.ladder << 32 | (long) Math.floor(cells.height * RUNG)), climb.touch);
+            at(key(climb.ladder, (long) Math.floor(cells.height * RUNG)), climb.touch);
             return false;
         }
 

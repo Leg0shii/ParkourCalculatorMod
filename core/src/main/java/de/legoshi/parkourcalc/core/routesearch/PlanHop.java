@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 final class PlanHop {
 
@@ -60,29 +61,32 @@ final class PlanHop {
     }
 
     static PlanHop[] collect(PlanMap map, PlanStop stop) {
-        List<PlanHop> out = new ArrayList<PlanHop>();
         double[] tops = Arrays.stream(map.blocks).mapToDouble(b -> b[5]).toArray();
-        for (int s = 0; ON && s < map.surfaces.length; s++) {
-            stop.check();
-            PlanSurface from = map.surfaces[s];
-            for (int i = from.perch || from.bouncy || out.size() >= MOST ? tops.length : 0; i < tops.length; i++) {
-                double up = tops[i] - from.height;
-                if (up <= map.effects.jump || up > PlanReach.STEP) {
-                    continue;
-                }
-                double[] block = map.blocks[i];
-                if (block[4] > from.height + SAME || !beside(from.rects, block)) {
-                    continue;
-                }
-                for (int k = 0; k < 4 && out.size() < MOST; k++) {
-                    PlanHop hop = new PlanHop(map, s, block, k % 2 == 0 ? 1 : -1, k < 2 ? 1 : -1);
-                    if (hop.open(map)) {
-                        out.add(hop);
-                    }
+        List<List<PlanHop>> found = PlanLift.each(ON ? map.surfaces.length : 0).mapToObj(s -> collect(map, s, tops, stop)).collect(Collectors.toList());
+        return found.stream().flatMap(List::stream).limit(MOST).toArray(PlanHop[]::new);
+    }
+
+    private static List<PlanHop> collect(PlanMap map, int surface, double[] tops, PlanStop stop) {
+        stop.check();
+        List<PlanHop> out = new ArrayList<PlanHop>();
+        PlanSurface from = map.surfaces[surface];
+        for (int i = from.perch || from.bouncy ? tops.length : 0; i < tops.length; i++) {
+            double up = tops[i] - from.height;
+            if (up <= map.effects.jump || up > PlanReach.STEP) {
+                continue;
+            }
+            double[] block = map.blocks[i];
+            if (block[4] > from.height + SAME || !beside(from.rects, block)) {
+                continue;
+            }
+            for (int k = 0; k < 4 && out.size() < MOST; k++) {
+                PlanHop hop = new PlanHop(map, surface, block, k % 2 == 0 ? 1 : -1, k < 2 ? 1 : -1);
+                if (hop.open(map)) {
+                    out.add(hop);
                 }
             }
         }
-        return out.toArray(new PlanHop[0]);
+        return out;
     }
 
     private static boolean beside(List<double[]> rects, double[] block) {
