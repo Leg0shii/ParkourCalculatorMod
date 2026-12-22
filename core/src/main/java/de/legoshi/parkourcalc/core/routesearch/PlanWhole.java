@@ -264,9 +264,9 @@ public final class PlanWhole {
                 by += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
                 lands |= also;
             }
-            if (!lands && solver.landSlowed(way.pieces, config.possible, 40)) {
+            if (!lands && solver.landLater(way.pieces, config.possible, 40)) {
                 lands = true;
-                by = "slowed";
+                by = "later";
             }
             if (lands) {
                 landed++;
