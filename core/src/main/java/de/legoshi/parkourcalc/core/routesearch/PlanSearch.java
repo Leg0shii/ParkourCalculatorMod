@@ -351,6 +351,7 @@ public final class PlanSearch {
     private static final double SOON_MISS = 0.01;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final int TO_GOAL = 0;
+    private static final boolean AIMS_WET = !"false".equals(System.getProperty("pkc.route.aimsWet"));
     private static final int BY_LADDER = 1;
     private static final int BESIDE = 2;
     private static final int WHOLE = 3;
@@ -820,7 +821,7 @@ public final class PlanSearch {
 
     private void wade(int target) {
         if (target < limit && target <= least + config.extraTicks) {
-            add(listing(new Level(wading, target, 0, BY_LADDER), 0));
+            add(listing(new Level(wading, target, 0, BY_LADDER, AIMS_WET ? PlanAlive.Aim.TO_LADDER : PlanAlive.Aim.ALL), 0));
         }
     }
 
