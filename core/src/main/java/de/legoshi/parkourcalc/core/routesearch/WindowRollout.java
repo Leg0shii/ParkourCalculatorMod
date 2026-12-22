@@ -191,6 +191,9 @@ final class WindowRollout {
         if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
             keys[t] = eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
         }
+        if (contact.climbedTo && t == contact.slack) {
+            keys[t] &= ~(FastMovement.W | FastMovement.A);
+        }
         yaws[t] = (float) (heading + turn(keys[t]));
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));

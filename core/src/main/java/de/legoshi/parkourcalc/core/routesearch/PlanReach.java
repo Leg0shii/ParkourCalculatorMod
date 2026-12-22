@@ -68,12 +68,13 @@ final class PlanReach {
         final int height;
         final int release;
         final int kicks;
+        final int slack;
 
         Climb(int ladder, int enter, int presses, int touch, int height, int release) {
-            this(ladder, enter, presses, touch, height, release, 0);
+            this(ladder, enter, presses, touch, height, release, 0, 0);
         }
 
-        private Climb(int ladder, int enter, int presses, int touch, int height, int release, int kicks) {
+        private Climb(int ladder, int enter, int presses, int touch, int height, int release, int kicks, int slack) {
             this.ladder = ladder;
             this.enter = enter;
             this.presses = presses;
@@ -81,6 +82,7 @@ final class PlanReach {
             this.height = height;
             this.release = release;
             this.kicks = kicks;
+            this.slack = slack;
         }
 
         Climb until(int tick) {
@@ -88,11 +90,15 @@ final class PlanReach {
         }
 
         Climb until(int tick, int presses, int kicks) {
-            return new Climb(ladder, enter, presses, touch, height, tick, kicks);
+            return new Climb(ladder, enter, presses, touch, height, tick, kicks, 0);
+        }
+
+        Climb slackAt(int tick) {
+            return new Climb(ladder, enter, presses, touch, height, tick + PlanSlack.TICKS, kicks, tick + 1);
         }
 
         boolean same(Climb o) {
-            return ladder == o.ladder && enter == o.enter && presses == o.presses && touch == o.touch && kicks == o.kicks;
+            return ladder == o.ladder && enter == o.enter && presses == o.presses && touch == o.touch && kicks == o.kicks && slack == o.slack;
         }
     }
 
@@ -151,7 +157,7 @@ final class PlanReach {
     private static final double HEIGHT_SPAN = 60.0;
     private static final int EARLY_RELEASES = 3;
     static final double CLIMB = falling(0.2);
-    private static final double PEAK = CLIMB + falling(CLIMB) + SAME;
+    static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
     private static final int WORDS_PER_TICK = 2000;
 
@@ -501,7 +507,7 @@ final class PlanReach {
         return within(out, map.free(height, height + WindowScene.BODY));
     }
 
-    private void fly(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
+    void fly(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
         PlanCells cells = from;
         double y = height;
         double vy = motion;
@@ -752,6 +758,9 @@ final class PlanReach {
             if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB), y + PEAK)) {
                 fly(leg.on(held.until(t)), cells, t, y, CLIMB, 0.0, limit);
             }
+            if (t + PlanSlack.TICKS < limit) {
+                PlanSlack.leave(this, leg, held, cells, t, y, limit);
+            }
             if (ends) {
                 return;
             }
@@ -785,7 +794,7 @@ final class PlanReach {
         return false;
     }
 
-    private PlanCells crept(PlanCells cells, double y, double nextY, double push, double most) {
+    PlanCells crept(PlanCells cells, double y, double nextY, double push, double most) {
         double distance = Math.min(cells.speed + push, most);
         PlanCells open = within(cells, map.free(Math.min(y, nextY), Math.max(y, nextY) + WindowScene.BODY));
         if (open == null) {
