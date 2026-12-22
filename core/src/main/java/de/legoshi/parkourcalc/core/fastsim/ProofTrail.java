@@ -21,6 +21,7 @@ final class ProofTrail {
         final double[] bound;
         private final ProofSet set;
         private volatile ProofSet whole;
+        private volatile ProofSet boxed;
 
         Mark(double low, double high, double[] bound, ProofSet set) {
             this.set = set;
@@ -30,7 +31,12 @@ final class ProofTrail {
         }
 
         ProofSet like(ProofSet other) {
-            if (other instanceof ProofBox) return set instanceof ProofBox ? set : null;
+            if (other instanceof ProofBox) {
+                if (set instanceof ProofBox) return set;
+                ProofSet box = boxed;
+                if (box == null) boxed = box = ProofBox.around(set);
+                return box;
+            }
             if (!(set instanceof ProofBox)) return set;
             ProofSet made = whole;
             if (made == null) whole = made = spread(set);
@@ -140,9 +146,7 @@ final class ProofTrail {
         if (near.size() > MOST) return set;
         ProofSet all = null;
         for (Mark m : near) {
-            ProofSet other = m.like(set);
-            if (other == null) return set;
-            ProofSet part = set.meet(other);
+            ProofSet part = set.meet(m.like(set));
             if (part == null) continue;
             if (all == null) all = part;
             else all.join(part);

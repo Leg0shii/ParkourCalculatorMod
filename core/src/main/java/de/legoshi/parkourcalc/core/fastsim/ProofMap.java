@@ -556,7 +556,7 @@ final class ProofMap {
         List<Head> wet = new ArrayList<Head>();
         for (Head m : media) {
             int there = distance(gap(m, x0, x1, z0, z1) - overrun);
-            int back = distance(gap(m, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun);
+            int back = Math.max(distance(gap(m, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun), rising(goal.y - goal.tolerance - m.y - 1.0));
             if (there + back > horizon) continue;
             wet.add(m);
             ways.add(new int[] {there, back});
@@ -565,17 +565,22 @@ final class ProofMap {
         Set<Pad> had = new HashSet<Pad>(kept);
         for (Pad p : pads) {
             if (had.contains(p)) continue;
-            int there = distance(gap(p, x0, x1, z0, z1) - overrun);
-            int back = p.goal ? 0 : distance(gap(p, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun);
-            if (there + back > horizon) continue;
+            int in = NEVER;
+            int out = NEVER;
             for (int i = 0; i < wet.size(); i++) {
                 Head m = wet.get(i);
                 int way = distance(gap(p, m.x0, m.x1, m.z0, m.z1) - overrun);
-                if (ways.get(i)[0] + way + back > horizon && there + way + ways.get(i)[1] > horizon) continue;
-                kept.add(p);
-                break;
+                in = Math.min(in, ways.get(i)[0] + Math.max(way, rising(p.low - m.y - 1.0)));
+                double down = p.low - m.y - 1.0;
+                out = Math.min(out, ways.get(i)[1] + Math.max(way, down > 0.0 ? falls(p.ladder ? SLIP : DROP, down, 0.0) : rising(m.y - BODY - p.high)));
             }
+            int there = p.fromStart < NEVER ? p.fromStart : distance(gap(p, x0, x1, z0, z1) - overrun);
+            if (in + p.toGoal <= horizon || there + out <= horizon || in + out <= horizon) kept.add(p);
         }
+    }
+
+    private int rising(double up) {
+        return up <= 0.0 ? 0 : (int) Math.ceil(up / (slippery() ? 4.0 : effects.climb) - 1.0e-6);
     }
 
     private static double gap(Head m, double x0, double x1, double z0, double z1) {

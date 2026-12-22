@@ -47,8 +47,8 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        return passes(System.getProperty("pkc.proof.sets", "b1,1,4,p4,p16"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.004,0.001"),
-                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,1,1"));
+        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.02,0.01,0.01,0.004,0.004"),
+                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"));
     }
 
     private static List<Pass> passes(String set, String near, String coarse, String tile) {
