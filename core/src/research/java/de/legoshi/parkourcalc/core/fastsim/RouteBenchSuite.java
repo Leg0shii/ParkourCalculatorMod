@@ -658,6 +658,9 @@ public class RouteBenchSuite {
         c.repeats = Integer.getInteger("pkc.loose.repeats", c.repeats);
         c.ways = !"false".equals(System.getProperty("pkc.loose.ways"));
         c.squeeze = !Boolean.getBoolean("pkc.loose.firstOnly");
+        if (System.getProperty("pkc.loose.descents") != null) {
+            c.descents = java.util.Arrays.stream(System.getProperty("pkc.loose.descents").split(",")).mapToDouble(Double::parseDouble).toArray();
+        }
         if (System.getProperty("pkc.loose.spares") != null) {
             c.spares = java.util.Arrays.stream(System.getProperty("pkc.loose.spares").split(",")).mapToInt(Integer::parseInt).toArray();
         }
@@ -669,7 +672,9 @@ public class RouteBenchSuite {
             res.best = at;
             steps.append(String.format(Locale.ROOT, " [%d at %.2f s]", keys.length, at));
         };
-        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Result hit = new de.legoshi.parkourcalc.core.routesearch.PlanLoose(w0, p.timeline, start, p.goal, c).run();
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose search = new de.legoshi.parkourcalc.core.routesearch.PlanLoose(w0, p.timeline, start, p.goal, c);
+        search.shorterThan(Integer.getInteger("pkc.loose.below", Integer.MAX_VALUE));
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Result hit = search.run();
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + " " + hit.note;
         if (hit.found()) {

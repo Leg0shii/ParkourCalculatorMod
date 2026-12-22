@@ -252,7 +252,7 @@ public final class TurnTrack {
         result.keys = refKeys.clone();
         result.yaws = refYaws.clone();
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         for (int i = 0; i < n; i++) {
             p.yaw = refYaws[i];
             movement.world(at(i));
@@ -499,7 +499,7 @@ public final class TurnTrack {
 
     private Batch expand(Layer layer, int from, int to, int tick) {
         Batch out = new Batch();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         movement.world(at(tick));
         FastPlayer scratch = new FastPlayer();
         boolean jumping = (refKeys[tick] & FastMovement.JUMP) != 0;

@@ -103,7 +103,7 @@ public final class RetimeSearch {
         this.landing = landing;
         this.config = config;
         this.box = landing.config(1L);
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
     }
 
     public static Result improve(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws,

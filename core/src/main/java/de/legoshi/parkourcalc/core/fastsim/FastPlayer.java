@@ -13,6 +13,7 @@ public final class FastPlayer {
     public boolean inWeb;
     public boolean sprinting;
     public boolean sneaking;
+    public boolean lowBox;
     public int jumpTicks;
     public float jumpMovementFactor = 0.02F;
     public float fallDistance;
@@ -34,7 +35,7 @@ public final class FastPlayer {
                 + " ch " + collidedHorizontally + " cv " + collidedVertically + " sp " + sprinting + " sn " + sneaking + " jt " + jumpTicks
                 + " jmf " + jumpMovementFactor + " fd " + fallDistance + " ps " + prevSneak + " pmf " + prevMoveForward + " stt " + sprintToggleTimer
                 + " stl " + sprintingTicksLeft + " amp " + speed + "/" + slowness + "/" + jumpBoost + " mv " + moveForward + "/" + moveStrafe
-                + " med " + medium + " w " + inWater + "/" + inWeb;
+                + " med " + medium + " w " + inWater + "/" + inWeb + (lowBox ? " low" : "");
     }
 
     public FastPlayer copy() {
@@ -64,6 +65,7 @@ public final class FastPlayer {
         inWeb = o.inWeb;
         sprinting = o.sprinting;
         sneaking = o.sneaking;
+        lowBox = o.lowBox;
         jumpTicks = o.jumpTicks;
         jumpMovementFactor = o.jumpMovementFactor;
         fallDistance = o.fallDistance;

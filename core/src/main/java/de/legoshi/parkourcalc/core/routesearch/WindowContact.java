@@ -109,11 +109,13 @@ final class WindowContact implements Cloneable {
     boolean climbedTo;
     int release;
     int slack = -1;
+    int slipAt = -1;
     boolean[] jumps = new boolean[0];
     boolean[] kicks = new boolean[0];
     PlanLadder kicked;
     PlanLadder grip;
     PlanLadder beside;
+    PlanLadder[] sides;
     int turn = Integer.MAX_VALUE;
     FastWorld drained;
     FastWorld flooded;
