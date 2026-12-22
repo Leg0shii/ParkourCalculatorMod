@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
 final class WindowTrack {
 
@@ -46,12 +47,14 @@ final class WindowTrack {
     private final int[] airborne = new int[MOST + 1];
     private final boolean[] ground = new boolean[MOST + 1];
 
+    private final boolean known;
     private final double west;
     private final double east;
     private final double north;
     private final double south;
 
     WindowTrack(FastWorld extent) {
+        known = extent.rules() == MovementRules.V1_8_9;
         west = extent.minX();
         east = extent.maxX() + 1.0;
         north = extent.minZ();
@@ -113,7 +116,7 @@ final class WindowTrack {
 
     void record(int tick, FastPlayer a, FastPlayer b, int keys, FastWorld world, Room room) {
         level[tick] = false;
-        if (a.inWeb || b.inWeb || b.inWater || b.collidedHorizontally || a.onGround && (b.sneaking || a.speed != 0 || a.slowness != 0)) {
+        if (!known || a.inWeb || b.inWeb || b.inWater || b.collidedHorizontally || a.onGround && (b.sneaking || a.speed != 0 || a.slowness != 0)) {
             return;
         }
         float slip = BlockKind.EMPTY.slipperiness;
