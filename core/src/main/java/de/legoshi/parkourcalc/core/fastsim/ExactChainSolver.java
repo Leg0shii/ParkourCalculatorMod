@@ -75,6 +75,16 @@ final class ExactChainSolver {
     double[] best;
     private double[] cutBend;
     private double[] cutPull;
+    private double[] proof = new double[0];
+    private int oldRows;
+    private byte[] oldKind = new byte[0];
+    private int[] oldAt;
+    private double[] oldSign;
+    private double[] oldShare;
+    private double[] oldEnd;
+    private int[] oldTick;
+    private int[] next;
+    private int[] head = new int[0];
 
     ExactChainSolver(int most) {
         room(most);
@@ -299,6 +309,7 @@ final class ExactChainSolver {
                 w = rest;
                 rest = trialRest;
                 trialRest = w;
+                proof = hold(proof, share);
             }
             if (upper <= 0.0 || lower > SURE && lower >= GOOD * upper || upper - lower <= CLOSE) break;
             weigh();
@@ -472,6 +483,78 @@ final class ExactChainSolver {
 
     private double step(double[][] by, int r) {
         return kind[r] == END ? endValue(at[r], by[PLACE], by[SPEED]) : by[kind[r]][at[r]];
+    }
+
+    private double[] hold(double[] into, double[] from) {
+        double[] out = into.length < rows ? new double[from.length] : into;
+        System.arraycopy(from, 0, out, 0, rows);
+        return out;
+    }
+
+    void recall() {
+        if (oldKind.length < rows) {
+            oldKind = new byte[kind.length];
+            oldAt = new int[kind.length];
+            oldSign = new double[kind.length];
+            oldShare = new double[kind.length];
+            next = new int[kind.length];
+        }
+        System.arraycopy(kind, 0, oldKind, 0, rows);
+        System.arraycopy(at, 0, oldAt, 0, rows);
+        System.arraycopy(sign, 0, oldSign, 0, rows);
+        System.arraycopy(proof, 0, oldShare, 0, rows);
+        oldRows = rows;
+        oldEnd = Arrays.copyOf(endRow, 4 * ends);
+        oldTick = Arrays.copyOf(endTick, ends);
+    }
+
+    private int key(int what, int index, double side) {
+        return 2 * (what * (2 * ticks + 2) + index) + (side > 0.0 ? 1 : 0);
+    }
+
+    boolean again(double least) {
+        int keys = 2 * KINDS * (2 * ticks + 2);
+        if (head.length < keys) head = new int[2 * keys];
+        Arrays.fill(head, 0, keys, -1);
+        for (int r = oldRows - 1; r >= 0; r--) {
+            if (oldKind[r] == END) continue;
+            int k = key(oldKind[r], oldAt[r], oldSign[r]);
+            next[r] = head[k];
+            head[k] = r;
+        }
+        double sum = 0.0;
+        for (int r = 0; r < rows; r++) {
+            share[r] = 0.0;
+            if (kind[r] == END) {
+                int i = 4 * at[r];
+                for (int o = 0; o < oldRows; o++) {
+                    if (oldKind[o] != END || oldTick[oldAt[o]] != endTick[at[r]]) continue;
+                    int j = 4 * oldAt[o];
+                    if (endRow[i] != oldEnd[j] || endRow[i + 1] != oldEnd[j + 1] || endRow[i + 2] != oldEnd[j + 2] || endRow[i + 3] != oldEnd[j + 3]) continue;
+                    share[r] = oldShare[o];
+                    break;
+                }
+            } else {
+                int k = key(kind[r], at[r], sign[r]);
+                if (head[k] >= 0) {
+                    share[r] = oldShare[head[k]];
+                    head[k] = next[head[k]];
+                }
+            }
+            sum += give[r] * share[r];
+        }
+        if (!(sum > 0.0)) return false;
+        double sure = bound(share);
+        if (!(sure > least)) return false;
+        lower = sure;
+        double[] w = weights;
+        weights = trialWeights;
+        trialWeights = w;
+        w = rest;
+        rest = trialRest;
+        trialRest = w;
+        proof = hold(proof, share);
+        return true;
     }
 
     private void weigh() {

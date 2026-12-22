@@ -151,6 +151,8 @@ final class ProofMap {
     private static final Bump[] FREE = new Bump[0];
     private static final Hit[] CLEAR = new Hit[0];
     private Level[] levels;
+    private static final double ROOMY = 2.0e-6;
+    private static final boolean ROOM = !"false".equals(System.getProperty("pkc.proof.room"));
     private final List<Head> heads = new ArrayList<Head>();
     private final List<Head> media = new ArrayList<Head>();
     final ExactBlocksEffects effects;
@@ -161,6 +163,7 @@ final class ProofMap {
     private double[] soar;
     private double entry;
     private int pools;
+    ExactWaterBodies bodies;
     private double highest;
     double apex;
     double lowStart;
@@ -225,12 +228,16 @@ final class ProofMap {
                 }
             }
         }
-        if (!within(worlds, start)) pads = open(worlds, pads);
+        if (!within(worlds, start)) {
+            pads = open(worlds, pads);
+            if (ROOM) roomy(worlds);
+        }
         if (ExactWater.ON) for (double[] b : ExactWater.pools(worlds, region)) {
             Pad pool = new Pad(b[0], b[3], b[2], b[5], b[1], b[4], false, false);
             pool.pool = true;
             pads.add(pool);
         }
+        if (ExactWater.ON && ExactWaterBodies.ON) bodies = new ExactWaterBodies(worlds, pads);
         highest = Math.max(top + Math.max(2.0, effects.apex + 0.5), start.posY + fallen(start.motionY));
         this.goal = goal;
         double fast = Math.max(effects.topSpeed, Math.hypot(start.motionX, start.motionZ));
@@ -474,13 +481,65 @@ final class ProofMap {
         return false;
     }
 
+    private static List<double[]> beside(List<FastWorld> worlds, double x0, double x1, double z0, double z1, double low, double high) {
+        List<double[]> out = new ArrayList<double[]>();
+        double half = ProofRuleLines.HALF;
+        for (int x = floor(x0 - 1.0); x <= floor(x1 + 1.0); x++) {
+            for (int z = floor(z0 - 1.0); z <= floor(z1 + 1.0); z++) {
+                for (int y = floor(low) - 1; y <= floor(high); y++) {
+                    BlockKind kind = worlds.get(0).at(x, y, z);
+                    boolean always = kind.boxCount > 0;
+                    for (int w = 1; w < worlds.size() && always; w++) always = worlds.get(w).at(x, y, z) == kind;
+                    for (int i = 0; i < kind.boxCount && always; i++) {
+                        double[] b = ProofRuleLines.box(kind, i, x, y, z);
+                        if (b[1] < high - EDGE && b[4] > low + EDGE) out.add(new double[] {b[0] - half, b[3] + half, b[2] - half, b[5] + half});
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private void roomy(List<FastWorld> worlds) {
+        List<Head> open = new ArrayList<Head>(heads.size());
+        for (Head h : heads) {
+            double[] own = {h.x0, h.x1, h.z0, h.z1};
+            if (roomy(own, beside(worlds, h.x0, h.x1, h.z0, h.z1, h.y, h.y + BODY))) open.add(new Head(own[0], own[1], own[2], own[3], h.y, h.sticky));
+        }
+        heads.clear();
+        heads.addAll(open);
+    }
+
+    private static boolean roomy(double[] own, List<double[]> walls) {
+        for (boolean again = true; again;) {
+            again = false;
+            for (double[] b : walls) {
+                for (int axis = 0; axis < 4; axis += 2) {
+                    int cross = 2 - axis;
+                    if (b[cross] > own[cross] || b[cross + 1] < own[cross + 1]) continue;
+                    double low = b[axis] + ROOMY;
+                    double high = b[axis + 1] - ROOMY;
+                    if (low <= own[axis] && high >= own[axis + 1]) return false;
+                    if (low <= own[axis] && high > own[axis]) {
+                        own[axis] = high;
+                        again = true;
+                    } else if (high >= own[axis + 1] && low < own[axis + 1]) {
+                        own[axis + 1] = low;
+                        again = true;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private void markSteps() {
         ExactPads near = new ExactPads(pads, stop);
         for (Pad p : pads) {
             if (p.touch()) continue;
             TreeSet<Double> found = new TreeSet<Double>();
-            for (Pad q : near.around(p, overrun, p.low - STEP - 3.92, p.low)) {
-                if (q.touch() || q == p || q.low >= p.low - EDGE || q.low < p.low - STEP - 3.92 || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
+            for (Pad q : near.around(p, past, p.low - STEP - 3.92, p.low)) {
+                if (q.touch() || q == p || q.low >= p.low - EDGE || q.low < p.low - STEP - 3.92 || gap(p, q.x0, q.x1, q.z0, q.z1) > past) continue;
                 found.add(q.low);
             }
             p.near = new double[found.size()];
@@ -495,11 +554,26 @@ final class ProofMap {
             p.trips = false;
             if (p.touch()) continue;
             if (p.near.length > 0) p.foot = p.low - STEP - EDGE;
-            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= overrun) p.foot = begin.posY;
+            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= past) p.foot = begin.posY;
         }
         around.bound();
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (Pad p : pads) {
+                if (p.touch() || p.foot < p.low) continue;
+                for (Pad q : around.around(p, past + walked[1], p.low, p.low + STEP + EDGE)) {
+                    if (q.foot >= p.low - EDGE || q.touch() || gap(p, q.x0, q.x1, q.z0, q.z1) > past + walked[1]) continue;
+                    p.foot = p.low - STEP - EDGE;
+                    more = true;
+                    break;
+                }
+            }
+        }
         for (Pad p : pads) {
             if (p.touch()) continue;
+            p.trips = under(p.x0, p.x1, p.z0, p.z1, p.foot, p.high, past + walked[1]);
+            if (p.trips) continue;
             for (Pad q : around.around(p, past + walked[1], p.foot, p.high + STEP + EDGE)) {
                 if (q == p || q.goal || !above(q, p.foot, p.high) || gap(p, q.x0, q.x1, q.z0, q.z1) > past + walked[1]) continue;
                 p.trips = true;
@@ -512,15 +586,25 @@ final class ProofMap {
         return !q.touch() && q.low > low + EDGE && q.low <= high + STEP + EDGE;
     }
 
+    private boolean under(double x0, double x1, double z0, double z1, double low, double high, double away) {
+        for (Head h : heads) if (brushed(h, low, high) && gap(h, x0, x1, z0, z1) <= away) return true;
+        return false;
+    }
+
+    private boolean brushed(Head h, double low, double high) {
+        return h.y >= low - EDGE && h.y <= high + jump[1] + EDGE;
+    }
+
     private boolean trips(double low, double high) {
+        for (Head h : heads) if (brushed(h, low, high)) return true;
         for (Pad q : pads) if (above(q, low, high)) return true;
         return false;
     }
 
     boolean trips(ProofNode node, double x0, double x1, double z0, double z1) {
         if (!node.ground) return false;
-        for (Pad q : pads) if (above(q, node.low, node.high) && gap(q, x0, x1, z0, z1) <= overrun + EDGE) return true;
-        return false;
+        for (Pad q : pads) if (above(q, node.low, node.high) && gap(q, x0, x1, z0, z1) <= walked[1] + EDGE) return true;
+        return under(x0, x1, z0, z1, node.low, node.high, walked[1] + EDGE);
     }
 
     private void lift() {
@@ -544,8 +628,8 @@ final class ProofMap {
             for (Pad p : pads) {
                 if (p.touch()) continue;
                 double reach = p.low + SAG;
-                for (Pad q : around.around(p, overrun, p.high, reach)) {
-                    if (q.touch() || q.low > reach || q.high <= p.high + EDGE || p.high >= reach || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
+                for (Pad q : around.around(p, past, p.high, reach)) {
+                    if (q.touch() || q.low > reach || q.high <= p.high + EDGE || p.high >= reach || gap(p, q.x0, q.x1, q.z0, q.z1) > past) continue;
                     p.high = Math.min(q.high, reach);
                     more = true;
                 }
@@ -1142,18 +1226,27 @@ final class ProofMap {
         double right = Math.max(0.0, set.supportSpeed(1, 0));
         double back = Math.max(0.0, set.supportSpeed(0, -1));
         double forth = Math.max(0.0, set.supportSpeed(0, 1));
+        if (bodies != null && !wet && pools > 0) {
+            for (int i = 0; ground && i < useful.length && useful[i].toGoal <= ticks; i++) {
+                if (!useful[i].pool && inside(useful[i], low, high, true, x0, x1, z0, z1)) return true;
+            }
+            Boolean out = bodies.arrives(useful, new double[] {x1, -x0, z1, -z0}, new double[] {right, left, forth, back}, low, high, slow, vy, ground, ticks);
+            if (out != null) return out;
+        }
         Window window = window(low, high, slow, vy, ground);
         double[] leads = ground ? groundLeads : airLeads;
         double[] pushes = ground ? groundPushes : airPushes;
+        Entry entry = bodies != null && !wet && pools > 0 && ticks < LONGEST - 2 && bodies.dry(x0, x1, z0, z1, low, high)
+                ? new Entry(window, new double[] {x1, -x0, z1, -z0}, new double[] {right, left, forth, back}, ticks) : null;
         for (int i = 0; i < useful.length; i++) {
             Pad p = useful[i];
             if (p.toGoal > ticks) break;
             if (wet && !p.pool) continue;
-            if (inside(p, low, high, ground, x0, x1, z0, z1)) return true;
+            if (inside(p, low, high, ground, x0, x1, z0, z1) && !(p.pool && entry != null && bodies.body(p) != null)) return true;
             int most = Math.min(LONGEST, ticks - p.toGoal);
             if (!near(p, most, leads, pushes, x0, x1, z0, z1, left, right, back, forth)) continue;
             if (i >= window.ready) window.fill(this, i);
-            if (near(p, last(window.ways[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth)) return true;
+            if (near(p, last(window.ways[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth) && !(p.pool && entry != null && entry.refuses(p))) return true;
             if (window.hits.length == 0 || !near(p, last(window.falls[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth)) continue;
             for (Hit hit : window.hits) {
                 if (hit.tick > most) break;
@@ -1165,11 +1258,77 @@ final class ProofMap {
                 for (Head h : hit.level.heads) {
                     if (x1 + lead * right + push < h.x0 || x0 - lead * left - push > h.x1) continue;
                     if (z1 + lead * forth + push < h.z0 || z0 - lead * back - push > h.z1) continue;
-                    if (way >= gap(p, h.x0, h.x1, h.z0, h.z1)) return true;
+                    if (way >= gap(p, h.x0, h.x1, h.z0, h.z1) && !(p.pool && entry != null && entry.refuses(p))) return true;
                 }
             }
         }
         return false;
+    }
+
+    private final class Entry implements ExactWaterBodies.Flight {
+        private final Window window;
+        private final double[] place;
+        private final double[] speed;
+        private final int ticks;
+        private final double[] leads;
+        private final double[] pushes;
+        private double[] highest;
+        private double[] lowest;
+        private List<Object> refused;
+
+        Entry(Window window, double[] place, double[] speed, int ticks) {
+            this.window = window;
+            this.place = place;
+            this.speed = speed;
+            this.ticks = ticks;
+            leads = window.ground ? groundLeads : airLeads;
+            pushes = window.ground ? groundPushes : airPushes;
+        }
+
+        boolean refuses(Pad pool) {
+            Object body = bodies.body(pool);
+            if (body == null) return false;
+            if (refused != null && refused.contains(body)) return true;
+            if (highest == null) heights();
+            if (bodies.through(useful, body, this, highest, lowest, ticks, 1)) return false;
+            if (refused == null) refused = new ArrayList<Object>(2);
+            refused.add(body);
+            return true;
+        }
+
+        private void heights() {
+            highest = new double[ticks + 2];
+            lowest = new double[ticks + 2];
+            for (int n = 0; n < highest.length; n++) {
+                double most = window.arc[n];
+                double least = Math.min(window.under[n], DROP[n]);
+                if (window.ground) most = Math.max(Math.max(most, jump[n]), STEP);
+                highest[n] = window.high + most;
+                lowest[n] = window.low + least;
+            }
+        }
+
+        @Override
+        public double most(int side, int n) {
+            return place[side] + leads[n] * speed[side] + pushes[n] + EDGE;
+        }
+
+        @Override
+        public double fastest(int n) {
+            double most = window.arc[n + 1] - window.arc[n];
+            return window.ground ? Math.max(most, jump[n + 1] - jump[n]) : most;
+        }
+
+        @Override
+        public double slowest(int n) {
+            return Math.min(window.under[n + 1] - window.under[n], DROP[n + 1] - DROP[n]);
+        }
+
+        @Override
+        public double speed(int side, int n) {
+            double kept = n == 0 ? 0.0 : pushes[n + 1] - pushes[n] - AIR_PUSH;
+            return (leads[n + 1] - leads[n]) * speed[side] + kept + EDGE;
+        }
     }
 
     int pools() {
@@ -1376,7 +1535,7 @@ final class ProofMap {
     }
 
     String describe() {
-        StringBuilder out = new StringBuilder();
+        StringBuilder out = new StringBuilder(bodies == null ? "" : bodies.describe());
         for (Pad p : useful) {
             out.append(String.format(java.util.Locale.ROOT, "PAD %s y %.3f x %.2f..%.2f z %.2f..%.2f start %d goal %d%s%n", p.pool ? "pool" : p.ladder ? "ladder" : "top", p.low,
                     p.x0, p.x1, p.z0, p.z1, p.fromStart, p.toGoal, p.near.length > 0 ? " near" : ""));

@@ -61,7 +61,7 @@ public final class ExactSweep {
         pieces.learnSeconds = pieces.searchSeconds;
         ExactPieces.Answer a = pieces.ask(now, at, stop.goal, ticks, path.subList(Math.max(0, stop.tick - ticks - 1), stop.tick + 1));
         double seconds = (System.nanoTime() - begin) / 1e9;
-        String verdict = a.moves != null ? "LANDS" : a.refused ? "REFUSED" : "OPEN";
+        String verdict = a.moves != null ? "LANDS" : a.refused ? a.unseen ? "REFUSED-EDGE" : "REFUSED" : "OPEN";
         List<String> found = null;
         if (a.moves != null) {
             found = new ArrayList<String>();
@@ -114,7 +114,7 @@ public final class ExactSweep {
             ExactPieces.Stop stop = stops.get(k);
             if (stop.tick - at > MOST || late()) break;
             ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - 1, " FAR");
-            if (a.verdict.equals("REFUSED")) return false;
+            if (a.verdict.startsWith("REFUSED")) return false;
             if (a.rows == null) break;
             whole = joined(rows, at, a.rows);
             last = k;

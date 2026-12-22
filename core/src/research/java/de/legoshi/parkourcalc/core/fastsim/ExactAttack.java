@@ -175,7 +175,7 @@ public final class ExactAttack {
             }
         };
         final String[] walk = {null};
-        if (WALK && w.times.length == 1 && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
+        if (WALK && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
             ExactLearn learn = new ExactLearn(c, trail, open);
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;

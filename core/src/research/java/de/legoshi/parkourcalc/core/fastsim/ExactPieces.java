@@ -25,6 +25,7 @@ public final class ExactPieces {
 
     static final class Answer {
         boolean refused;
+        boolean unseen;
         int least;
         List<ExactLand.Move> moves;
         String note = "";
@@ -111,6 +112,7 @@ public final class ExactPieces {
         ExactReport report = run.run((long) (searchSeconds * 1e9));
         answer.least = first[0];
         answer.refused = report.refused >= horizon;
+        answer.unseen = !report.unseen.isEmpty();
         answer.moves = race.found;
         answer.note = "passes" + nodes + race.note + (race.notLanded > 0 ? " not landed " + race.notLanded : "") + (report.unsupported ? " unsupported" : "") + (report.stopped ? " stopped" : "");
         return answer;

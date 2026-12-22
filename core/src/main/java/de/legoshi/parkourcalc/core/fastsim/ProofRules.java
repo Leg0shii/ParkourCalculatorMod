@@ -14,6 +14,7 @@ final class ProofRules {
 
     Wanted wanted;
     boolean branches = Boolean.getBoolean("pkc.proof.branches");
+    int sectors;
     boolean unsupported;
     ProofLiquids liquids;
     final ExactWater water;
@@ -27,6 +28,7 @@ final class ProofRules {
     final ExactBlocksGame game;
     private final FastWorld[] timeline;
     private final FastWorld world;
+    private static final int[] PLAIN = {0};
     final ExactWorldsModes modes;
     int mode;
     ProofTiles tiles;
@@ -114,6 +116,10 @@ final class ProofRules {
 
     FastWorld[] worldsAt(ProofNode node) {
         return modes == null ? new FastWorld[] {worldAt(node.tick)} : modes.worlds(node);
+    }
+
+    int[] modesOf(ProofNode node) {
+        return modes == null ? PLAIN : modes.from(node);
     }
 
     FastWorld[] worldsBefore(int tick) {

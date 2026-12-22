@@ -25,6 +25,7 @@ final class ExactSweepNotes {
         }
     }
 
+    private static final String BUILD = System.getProperty("pkc.sweep.build", "2");
     private final Path file;
     private final Map<String, Note> notes = new HashMap<String, Note>();
 
@@ -47,7 +48,7 @@ final class ExactSweepNotes {
         long h = 17;
         for (double v : new double[] {q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, row, goal.minX, goal.maxX, goal.minZ, goal.maxZ, goal.y}) h = h * 1000003L + Double.doubleToLongBits(v);
         h = h * 31 + ProofNode.gait(q) * 2 + (q.onGround ? 1 : 0);
-        return Long.toHexString(h) + "/" + ticks;
+        return BUILD + "/" + Long.toHexString(h) + "/" + ticks;
     }
 
     Note known(String key, double limit) {
