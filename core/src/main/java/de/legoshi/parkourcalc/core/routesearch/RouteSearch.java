@@ -895,8 +895,8 @@ public final class RouteSearch {
         }
     }
 
-    private void pickUnsorted(final double[] score, final long[] seq, long[] spread, byte[] medium, long[] refs, int total,
-                              List<Cands> rows, List<Node> chosen) {
+    private void pickUnsorted(final double[] score, final long[] seq, final long[] spread, byte[] medium, long[] refs,
+                              final int total, List<Cands> rows, List<Node> chosen) {
         int best = 0;
         int ladders = 0;
         int ladder = Medium.LADDER.ordinal();
@@ -917,51 +917,131 @@ public final class RouteSearch {
             for (Node n : chosen) taken[n.slot] = true;
         }
         long g0 = System.nanoTime();
-        int size = 1024;
-        while (size < total * 2) size <<= 1;
-        long[] keys = new long[size];
-        int[] slots = new int[size];
-        int mask = size - 1;
-        int[] groupOf = new int[total];
-        int[] counts = new int[256];
-        int[] heads = new int[256];
-        int groups = 0;
-        for (int i = 0; i < total; i++) {
-            if (taken != null && taken[i]) {
-                groupOf[i] = -1;
-                continue;
-            }
-            long key = spread[i];
-            int at = (int) (key ^ (key >>> 29)) & mask;
-            while (slots[at] != 0 && keys[at] != key) at = (at + 1) & mask;
-            int g;
-            if (slots[at] == 0) {
-                if (groups == counts.length) {
-                    counts = Arrays.copyOf(counts, groups * 2);
-                    heads = Arrays.copyOf(heads, groups * 2);
+        final boolean[] skip = taken;
+        final int parts = PICK_PARTS;
+        final int[][] counts = new int[parts][];
+        List<Callable<Void>> counting = new ArrayList<Callable<Void>>();
+        for (int c = 0; c < parts; c++) {
+            final int part = c;
+            counting.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    int[] count = new int[parts];
+                    int end = (int) ((long) total * (part + 1) / parts);
+                    for (int i = (int) ((long) total * part / parts); i < end; i++) {
+                        if (skip != null && skip[i]) continue;
+                        count[(int) (spread[i] >>> PICK_SHIFT)]++;
+                    }
+                    counts[part] = count;
+                    return null;
                 }
-                g = groups++;
-                keys[at] = key;
-                slots[at] = groups;
-                heads[g] = i;
-            } else {
-                g = slots[at] - 1;
-                int h = heads[g];
-                if (score[i] < score[h] || (score[i] == score[h] && seq[i] < seq[h])) heads[g] = i;
+            });
+        }
+        runAll(counting);
+        final int[] bucketStart = new int[parts + 1];
+        int run = 0;
+        for (int b = 0; b < parts; b++) {
+            bucketStart[b] = run;
+            for (int c = 0; c < parts; c++) {
+                int n = counts[c][b];
+                counts[c][b] = run;
+                run += n;
             }
-            counts[g]++;
-            groupOf[i] = g;
         }
+        bucketStart[parts] = run;
+        final int[] byBucket = new int[run];
+        List<Callable<Void>> scatter = new ArrayList<Callable<Void>>();
+        for (int c = 0; c < parts; c++) {
+            final int part = c;
+            scatter.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    int[] at = counts[part];
+                    int end = (int) ((long) total * (part + 1) / parts);
+                    for (int i = (int) ((long) total * part / parts); i < end; i++) {
+                        if (skip != null && skip[i]) continue;
+                        byBucket[at[(int) (spread[i] >>> PICK_SHIFT)]++] = i;
+                    }
+                    return null;
+                }
+            });
+        }
+        runAll(scatter);
+        final int[] members = new int[run];
+        final int[][] bucketStarts = new int[parts][];
+        final int[][] bucketHeads = new int[parts][];
+        final int[] bucketGroups = new int[parts];
+        List<Callable<Void>> grouping = new ArrayList<Callable<Void>>();
+        for (int b = 0; b < parts; b++) {
+            final int bucket = b;
+            grouping.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    int from = bucketStart[bucket];
+                    int n = bucketStart[bucket + 1] - from;
+                    if (n == 0) return null;
+                    int size = 16;
+                    while (size < n * 2) size <<= 1;
+                    long[] keys = new long[size];
+                    int[] slots = new int[size];
+                    int mask = size - 1;
+                    int[] groupOf = new int[n];
+                    int[] count = new int[64];
+                    int[] heads = new int[64];
+                    int groups = 0;
+                    for (int j = 0; j < n; j++) {
+                        int i = byBucket[from + j];
+                        long key = spread[i];
+                        int at = (int) (key ^ (key >>> 29)) & mask;
+                        while (slots[at] != 0 && keys[at] != key) at = (at + 1) & mask;
+                        int g;
+                        if (slots[at] == 0) {
+                            if (groups == count.length) {
+                                count = Arrays.copyOf(count, groups * 2);
+                                heads = Arrays.copyOf(heads, groups * 2);
+                            }
+                            g = groups++;
+                            keys[at] = key;
+                            slots[at] = groups;
+                            heads[g] = i;
+                        } else {
+                            g = slots[at] - 1;
+                            int h = heads[g];
+                            if (score[i] < score[h] || (score[i] == score[h] && seq[i] < seq[h])) heads[g] = i;
+                        }
+                        count[g]++;
+                        groupOf[j] = g;
+                    }
+                    int[] begin = new int[groups];
+                    int at = from;
+                    for (int g = 0; g < groups; g++) {
+                        begin[g] = at;
+                        at += count[g];
+                    }
+                    int[] fill = Arrays.copyOf(begin, groups);
+                    for (int j = 0; j < n; j++) members[fill[groupOf[j]]++] = byBucket[from + j];
+                    bucketStarts[bucket] = begin;
+                    bucketHeads[bucket] = heads;
+                    bucketGroups[bucket] = groups;
+                    return null;
+                }
+            });
+        }
+        runAll(grouping);
+        int groups = 0;
+        for (int b = 0; b < parts; b++) groups += bucketGroups[b];
         int[] starts = new int[groups + 1];
-        for (int g = 0; g < groups; g++) starts[g + 1] = starts[g] + counts[g];
-        int[] members = new int[starts[groups]];
-        int[] fill = Arrays.copyOf(starts, groups);
-        for (int i = 0; i < total; i++) {
-            if (groupOf[i] >= 0) members[fill[groupOf[i]]++] = i;
+        final int[] headOf = new int[groups];
+        int g = 0;
+        for (int b = 0; b < parts; b++) {
+            for (int j = 0; j < bucketGroups[b]; j++, g++) {
+                starts[g] = bucketStarts[b][j];
+                headOf[g] = bucketHeads[b][j];
+            }
         }
-        final int[] headOf = heads;
+        starts[groups] = run;
         Integer[] order = new Integer[groups];
-        for (int g = 0; g < groups; g++) order[g] = g;
+        for (int k = 0; k < groups; k++) order[k] = k;
         Arrays.sort(order, new Comparator<Integer>() {
             @Override
             public int compare(Integer a, Integer b) {
@@ -973,7 +1053,7 @@ public final class RouteSearch {
             }
         });
         int near = 0;
-        while (near < groups && score[heads[order[near]]] <= score[best] + config.groupMargin) near++;
+        while (near < groups && score[headOf[order[near]]] <= score[best] + config.groupMargin) near++;
         groupNanos += System.nanoTime() - g0;
         int[] picked = new int[Math.max(0, config.beamWidth - chosen.size())];
         int count = pickRounds(score, seq, members, starts, order, 0, near, picked, 0);
@@ -981,11 +1061,11 @@ public final class RouteSearch {
         for (int k = 0; k < count; k++) chosen.add(nodeOf(rows, refs[picked[k]], picked[k]));
     }
 
-    private int pickRounds(double[] score, long[] seq, int[] members, int[] starts, Integer[] order, int from, int to,
-                           int[] picked, int have) {
+    private int pickRounds(final double[] score, final long[] seq, final int[] members, final int[] starts,
+                           final Integer[] order, final int from, final int to, final int[] picked, final int have) {
         int need = picked.length - have;
         if (need <= 0 || from >= to) return have;
-        int cap = config.beamWidth;
+        final int cap = config.beamWidth;
         int lo = 0;
         int hi = cap;
         while (lo < hi) {
@@ -1001,16 +1081,36 @@ public final class RouteSearch {
                 hi = mid - 1;
             }
         }
-        int rounds = lo;
-        int left = need;
+        final int rounds = lo;
+        final int[] base = new int[to - from + 1];
         for (int k = from; k < to; k++) {
             int g = order[k];
-            int count = starts[g + 1] - starts[g];
-            int take = Math.min(Math.min(count, cap), rounds);
-            if (take > 0 && take < count) smallestFirst(score, seq, members, starts[g], starts[g + 1], take);
-            for (int i = 0; i < take; i++) picked[have++] = members[starts[g] + i];
-            left -= take;
+            base[k - from + 1] = base[k - from] + Math.min(Math.min(starts[g + 1] - starts[g], cap), rounds);
         }
+        final AtomicInteger cursor = new AtomicInteger(from);
+        List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
+        for (int w = 0; w < expanders.size(); w++) {
+            tasks.add(new Callable<Void>() {
+                @Override
+                public Void call() {
+                    for (int k0 = cursor.getAndAdd(64); k0 < to; k0 = cursor.getAndAdd(64)) {
+                        int end = Math.min(to, k0 + 64);
+                        for (int k = k0; k < end; k++) {
+                            int g = order[k];
+                            int count = starts[g + 1] - starts[g];
+                            int take = Math.min(Math.min(count, cap), rounds);
+                            if (take > 0 && take < count) smallestFirst(score, seq, members, starts[g], starts[g + 1], take);
+                            int at = have + base[k - from];
+                            for (int i = 0; i < take; i++) picked[at + i] = members[starts[g] + i];
+                        }
+                    }
+                    return null;
+                }
+            });
+        }
+        if (rounds > 0) runAll(tasks);
+        int filled = have + base[to - from];
+        int left = need - base[to - from];
         for (int k = from; k < to && left > 0; k++) {
             int g = order[k];
             int count = starts[g + 1] - starts[g];
@@ -1020,11 +1120,14 @@ public final class RouteSearch {
                 int m = members[i];
                 if (score[m] < score[next] || (score[m] == score[next] && seq[m] < seq[next])) next = m;
             }
-            picked[have++] = next;
+            picked[filled++] = next;
             left--;
         }
-        return have;
+        return filled;
     }
+
+    private static final int PICK_PARTS = 64;
+    private static final int PICK_SHIFT = 58;
 
     private void restoreStates(final List<Node> chosen) {
         final AtomicInteger cursor = new AtomicInteger();
