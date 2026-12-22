@@ -33,6 +33,7 @@ final class PlanSolver {
     private static final double STANDSTILL = 0.05;
     private static final double BLOCKED = 1.0e-5;
     private static final boolean LETS_GO_BESIDE = !"false".equals(System.getProperty("pkc.plan.letsGoBeside"));
+    private static final boolean CIRCLES = !"false".equals(System.getProperty("pkc.plan.circles"));
     private static final boolean STEERS_TURNS = !"false".equals(System.getProperty("pkc.plan.steersTurns"));
     private static final int FOLLOW_TURNS = 24;
     private static final int[] LOOKS = {6, 4, 5};
@@ -77,6 +78,7 @@ final class PlanSolver {
     private static final int[] TRAIL_LOOKS = {1, 3};
     private final PlanOdds trailed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
     private final PlanOdds bumped = new PlanOdds(0.02, 0.05, 0.1);
@@ -287,6 +289,13 @@ final class PlanSolver {
                 c.start = relaxed;
             }
             looked[i].tell(before, saved(before, c.miss));
+        }
+        if (CIRCLES && c.grab == null && c.miss > UNSURE && circled.worth(c.miss)) {
+            double before = c.miss;
+            if (descent.play(c.plan, WindowSearch.CIRCLE) && rollout.length == c.ticks) {
+                climb(c, descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail));
+            }
+            circled.tell(before, saved(before, c.miss));
         }
         if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss)) {
             double before = c.miss;

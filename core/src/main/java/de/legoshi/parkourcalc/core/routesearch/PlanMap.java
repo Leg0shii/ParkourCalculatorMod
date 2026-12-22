@@ -50,7 +50,8 @@ final class PlanMap implements Cloneable {
     final long[][] columns;
     final long[][] strips;
     final long[][] faces;
-    final long[][] support;
+    long[][] support;
+    long[][] inner;
     final long[][] solid;
     final long[][][] parts;
     final long[] goalCells;
@@ -635,6 +636,23 @@ final class PlanMap implements Cloneable {
 
     private long word(PlanCells cells, long[] mask, int z, int w) {
         return cells.bits[cells.row(z) + w] & (mask == null ? -1L : mask[z * words + w]);
+    }
+
+    PlanMap rimmed() {
+        try {
+            PlanMap out = (PlanMap) clone();
+            out.inner = support;
+            out.support = new long[surfaces.length][size()];
+            out.anywhere = null;
+            for (int i = 0; i < surfaces.length; i++) {
+                for (double[] rect : surfaces[i].rects) {
+                    fill(out.support[i], PlanRim.around(rect), true);
+                }
+            }
+            return out;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     boolean outside(PlanMap inner, int surface, PlanCells cells) {
