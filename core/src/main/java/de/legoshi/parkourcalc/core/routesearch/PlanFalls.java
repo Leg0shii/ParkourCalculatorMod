@@ -130,7 +130,7 @@ final class PlanFalls {
 
         Outline(PlanCells cells) {
             this.cells = cells;
-            this.hash = 31 * (31 * (31 * Arrays.hashCode(cells.bits) + cells.low) + cells.west) + Double.hashCode(cells.speed);
+            this.hash = cells.hash();
         }
 
         @Override
@@ -140,13 +140,7 @@ final class PlanFalls {
 
         @Override
         public boolean equals(Object other) {
-            if (!(other instanceof Outline) || ((Outline) other).hash != hash) {
-                return false;
-            }
-            PlanCells a = cells;
-            PlanCells b = ((Outline) other).cells;
-            return a == b || a.low == b.low && a.high == b.high && a.west == b.west && a.east == b.east && a.speed == b.speed && a.spill == b.spill
-                    && a.drift == b.drift && Arrays.equals(a.bits, b.bits);
+            return other instanceof Outline && ((Outline) other).hash == hash && cells.same(((Outline) other).cells);
         }
     }
 
@@ -235,8 +229,10 @@ final class PlanFalls {
 
     private final PlanMap map;
     private final PlanReach reach;
+    private final PlanAcross across;
     private final int limit;
     private final int[][][] tops;
+    private final int[][] ladders;
     private final int[][] shores;
     private final double[] edges;
     private List<Fall> falls;
@@ -258,7 +254,23 @@ final class PlanFalls {
         for (int i = 0; i < shores.length; i++) {
             shores[i] = around(map.pools[i].rect());
         }
+        this.ladders = new int[map.ladders.length][];
+        for (int i = 0; i < ladders.length; i++) {
+            ladders[i] = around(map.columns[i]);
+        }
+        this.across = new PlanAcross(map);
         this.edges = edges();
+    }
+
+    private int[] around(long[] places) {
+        int[] box = {Integer.MAX_VALUE, -1, Integer.MAX_VALUE, -1};
+        for (int i = 0; places != null && i < places.length; i++) {
+            if (places[i] != 0L) {
+                int west = i % map.words * 64;
+                box = joined(box, new int[]{west + Long.numberOfTrailingZeros(places[i]), west + 63 - Long.numberOfLeadingZeros(places[i]), i / map.words, i / map.words});
+            }
+        }
+        return box;
     }
 
     private int[] around(double[] rect) {
@@ -285,7 +297,7 @@ final class PlanFalls {
         return false;
     }
 
-    private int meeting(Spot spot, double low, double high, double motion, int pool) {
+    private int meeting(Spot spot, double low, double high, double motion, Fall fall) {
         if (spot.west < 0) {
             spot.measure();
         }
@@ -304,7 +316,12 @@ final class PlanFalls {
                 }
             }
             for (int i = 0; i < shores.length; i++) {
-                if (i != pool && map.pools[i].side(under) <= 0 && map.pools[i].side(over) >= 0 && near(spot, shores[i], radius)) {
+                if (i != fall.pool && map.pools[i].side(under) <= 0 && map.pools[i].side(over) >= 0 && near(spot, shores[i], radius)) {
+                    return n;
+                }
+            }
+            for (int i = 0; i < ladders.length; i++) {
+                if (reach.meetsLadder(fall.leg, spot.cells, i, under, over) && near(spot, ladders[i], radius)) {
                     return n;
                 }
             }
@@ -319,7 +336,7 @@ final class PlanFalls {
     }
 
     long work() {
-        return reach.work();
+        return reach.work() + across.work();
     }
 
     static List<Group> alike(List<Fall> falls) {
@@ -349,7 +366,7 @@ final class PlanFalls {
         double vy = motion;
         int first = from;
         for (int n = ticks; spot != null; n++) {
-            while (first < to && (!lasts(y[first], vy) || falls.get(first).tick + n >= limit && to - first == 1)) {
+            while (first < to && (!lasts(falls.get(first), y[first], vy) || falls.get(first).tick + n >= limit && to - first == 1)) {
                 first++;
             }
             if (first == to) {
@@ -357,7 +374,7 @@ final class PlanFalls {
             }
             vy = PlanReach.settled(vy);
             if (vy <= 0.0 && n >= meeting) {
-                int wait = meeting(spot, y[first], y[to - 1], vy, falls.get(first).pool);
+                int wait = meeting(spot, y[first], y[to - 1], vy, falls.get(first));
                 if (wait < 0) {
                     return;
                 }
@@ -376,6 +393,12 @@ final class PlanFalls {
                 double distance = spot.cells.speed + PlanReach.AIR_PUSH;
                 spot = travelled(spot, map.free(y[first] + vy, y[first] + WindowScene.BODY), distance, distance * PlanReach.DRAG, y[first] + vy);
             } else {
+                for (int i = 0; i < map.ladders.length; i++) {
+                    PlanCells inside = reach.meetsLadder(falls.get(first).leg, spot.cells, i, y[first], y[to - 1]) ? reach.within(spot.cells, map.columns[i]) : null;
+                    if (inside != null) {
+                        hold(i, first, to, y, inside, n, vy);
+                    }
+                }
                 spot = dive(first, to, y, spot, n, vy);
                 spot = spot == null ? null : step(first, to, y, spot, n, vy, bumped);
             }
@@ -386,8 +409,27 @@ final class PlanFalls {
         }
     }
 
-    private boolean lasts(double y, double vy) {
-        return vy > 0.0 || y >= map.lowest - PlanReach.DEPTH;
+    private void hold(int ladder, int from, int to, double[] y, PlanCells inside, int ticks, double vy) {
+        for (int at = from; at < to; ) {
+            int same = PlanReach.roughly(y[at], map);
+            int end = at + 1;
+            while (end < to && PlanReach.roughly(y[end], map) == same) {
+                end++;
+            }
+            double height = PlanReach.rough(y[at], map);
+            if (map.ladders[ladder].spans(height)) {
+                for (PlanAcross.Catch caught : across.catches(falls.get(at).leg, ladder, inside, height, vy, limit - ticks)) {
+                    for (int i = at; i < end; i++) {
+                        falls.get(i).to.catches(caught, falls.get(i).tick + ticks, limit);
+                    }
+                }
+            }
+            at = end;
+        }
+    }
+
+    private boolean lasts(Fall fall, double y, double vy) {
+        return vy > 0.0 || y >= reach.deepest(fall.leg);
     }
 
     private double[] edges() {
@@ -567,13 +609,14 @@ final class PlanFalls {
     }
 
     private void land(int from, int to, int surface, int ticks, PlanCells cells, double bounce) {
+        Fall last = null;
         for (int i = from; i < to; i++) {
             Fall fall = falls.get(i);
-            if (fall.tick + ticks <= limit) {
-                Fall last = i > from ? falls.get(i - 1) : null;
+            if (fall.tick + ticks <= limit && !fall.leg.climb.across) {
                 if (last == null || last.to != fall.to || last.tick != fall.tick) {
                     fall.to.land(fall.leg, surface, fall.tick + ticks, cells.copy(), bounce);
                 }
+                last = fall;
             }
         }
     }
