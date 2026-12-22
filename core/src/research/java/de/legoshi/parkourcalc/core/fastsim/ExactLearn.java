@@ -375,9 +375,11 @@ final class ExactLearn {
                 ExactLandStep step = ExactLandSet.step(next.set);
                 double[] speed = null;
                 if (step == null || step.unknown) {
-                    step = ExactLandWay.step(bare);
-                    double[] all = box(plain);
-                    speed = new double[] {all[4], all[5], all[6], all[7]};
+                    step = ExactLandWay.step(rules, from, bare);
+                    if (step.unknown) {
+                        double[] all = box(plain);
+                        speed = new double[] {all[4], all[5], all[6], all[7]};
+                    }
                 }
                 if (problem.goal.possible(bare, next.y, next.y)) {
                     Move m = new Move(n, box, tile, bare, step, goal, speed);
