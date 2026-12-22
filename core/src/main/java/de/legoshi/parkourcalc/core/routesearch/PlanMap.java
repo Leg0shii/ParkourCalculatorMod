@@ -44,7 +44,9 @@ final class PlanMap implements Cloneable {
     private final BitSet[] present;
     private int since;
     PlanCells anywhere;
+    private static final boolean OWN_GROUND = !"false".equals(System.getProperty("pkc.route.ownGround"));
     final PlanSurface[] surfaces;
+    private final List<Map<List<double[]>, List<double[]>>> standing = new ArrayList<Map<List<double[]>, List<double[]>>>();
     final PlanLift[] lifts;
     final PlanLadder[] ladders;
     final PlanPool[] pools;
@@ -124,6 +126,9 @@ final class PlanMap implements Cloneable {
             stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));
         }
         surfaces = stands.toArray(new PlanSurface[0]);
+        for (int s = 0; s < surfaces.length; s++) {
+            standing.add(new IdentityHashMap<List<double[]>, List<double[]>>());
+        }
         present = timed == null ? null : present(surfaces, times);
         lifts = PlanLift.collect(surfaces, stop);
         floors = Arrays.stream(surfaces).mapToDouble(s -> s.height).sorted().toArray();
@@ -194,6 +199,36 @@ final class PlanMap implements Cloneable {
         start = origin.onGround && ground < 0 ? surfaces.length - 1 : ground;
         int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
         held = ladder < 0 ? null : grip(origin, ladder);
+    }
+
+    List<double[]> standsOn(int surface, List<double[]> rects) {
+        Map<List<double[]>, List<double[]>> known = standing.get(surface);
+        synchronized (known) {
+            return known.computeIfAbsent(rects, k -> withoutOthers(surface, k));
+        }
+    }
+
+    private List<double[]> withoutOthers(int surface, List<double[]> rects) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : rects) {
+            boolean elsewhere = false;
+            for (int s = 0; OWN_GROUND && s < surfaces.length && !elsewhere; s++) {
+                elsewhere = s != surface && !surfaces[s].perch && Math.abs(surfaces[s].height - surfaces[surface].height) < SAME && holds(surfaces[s], rect);
+            }
+            if (!elsewhere || holds(surfaces[surface], rect)) {
+                out.add(rect);
+            }
+        }
+        return out.isEmpty() || out.size() == rects.size() ? rects : out;
+    }
+
+    private static boolean holds(PlanSurface surface, double[] rect) {
+        for (double[] own : surface.rects) {
+            if (Arrays.equals(own, rect)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static BitSet[] present(PlanSurface[] surfaces, Map<double[], BitSet> times) {
