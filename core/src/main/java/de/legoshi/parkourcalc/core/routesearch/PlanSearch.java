@@ -302,8 +302,6 @@ public final class PlanSearch {
     private static final int SAME_AGAIN = 1;
     private static final int MOST_AGAIN = 24;
     private static final int KICK_SPAN = 3;
-    private static final long STUCK = Long.getLong("pkc.route.stuck", 1000000L);
-    private static final long STUCK_NANOS = 1000L * STUCK;
     private static final int WAIT_FROM = Integer.getInteger("pkc.route.waitFrom", 60000);
     private static final int WAIT_GROWTH = 4;
     private static final long SIFT_FROM = Long.getLong("pkc.route.siftFrom", 1_000L);
@@ -337,8 +335,6 @@ public final class PlanSearch {
     private final PlanCrew crew;
     private final int[] heavyFrom = new int[PlanAlive.Aim.values().length];
     private int splitFrom = Integer.MAX_VALUE;
-    private long ladderSpent;
-    private Task opener;
     private int idlers;
     private boolean ready;
     private Task helping;
@@ -813,7 +809,7 @@ public final class PlanSearch {
     }
 
     private Task ahead(final int target) {
-        return new Task(Stage.MAP, new Level(first, target, 0, goalFrom < target || splitAt(target) ? TO_GOAL : BY_LADDER), 0) {
+        return new Task(Stage.MAP, new Level(first, target, 0, goalFrom < target ? TO_GOAL : BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 forward.remaining(target);
@@ -825,26 +821,10 @@ public final class PlanSearch {
                     plan(target, level.lane, PlanAlive.Aim.ALL, 0L);
                 }
                 if (target + 1 < limit && target < least + config.extraTicks) {
-                    opener(ahead(target + 1));
+                    add(ahead(target + 1));
                 }
             }
         };
-    }
-
-    private synchronized void opener(Task task) {
-        opener = task;
-        add(task);
-    }
-
-    private void held(Task task, long took) {
-        if (STUCK <= 0L || goalFrom != Integer.MAX_VALUE || splitFrom != Integer.MAX_VALUE || task.level.lane != BY_LADDER || !config.byOrder || !config.splits) {
-            return;
-        }
-        ladderSpent += took;
-        if (ladderSpent > (config.threads > 1 ? STUCK_NANOS : STUCK) && opener != null && lanes.get(BY_LADDER).remove(opener)) {
-            splitFrom(opener.level.target);
-            opener(ahead(opener.level.target));
-        }
     }
 
     private Task helping() {
@@ -1006,7 +986,6 @@ public final class PlanSearch {
         } else {
             mainNanos += took;
             spent[task.level.lane] += took;
-            held(task, took);
         }
         if (problem != null && failure == null) {
             failure = problem;
