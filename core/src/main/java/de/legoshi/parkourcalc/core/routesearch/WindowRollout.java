@@ -14,6 +14,7 @@ final class WindowRollout {
 
     static final int MAX_TICKS = 140;
     static final int NONE = -1;
+    static final boolean KEEPS_TURNS = !"false".equals(System.getProperty("pkc.route.keepsTurns"));
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
@@ -21,6 +22,10 @@ final class WindowRollout {
     static final byte RELEASED = 2;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double INERTIA = 0.005;
+    private static final boolean GROUND_STOPS = !"false".equals(System.getProperty("pkc.plan.groundStops"));
+    private static final double RUN_PUSH = 0.1274;
+    private static final double LEAP_PUSH = 0.3249;
+    private static final double LEAST_PART = 0.2;
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
@@ -60,6 +65,7 @@ final class WindowRollout {
     final int[] climbsTo = new int[MAX_TICKS + 1];
     final boolean[] unpressed = new boolean[MAX_TICKS + 1];
     final int[] keys = new int[MAX_TICKS];
+    boolean keepsTurns = KEEPS_TURNS;
     final float[] yaws = new float[MAX_TICKS];
     final double[][] gainX = new double[MAX_TICKS + 1][MAX_TICKS];
     final double[][] gainZ = new double[MAX_TICKS + 1][MAX_TICKS];
@@ -82,6 +88,9 @@ final class WindowRollout {
     private final double[] moveX = new double[MAX_TICKS];
     private final double[] moveZ = new double[MAX_TICKS];
     private final boolean[] pushed = new boolean[MAX_TICKS];
+    private final double[] snappedX = new double[MAX_TICKS];
+    private final double[] snappedZ = new double[MAX_TICKS];
+    private final FastPlayer snapped = new FastPlayer();
 
     private FastPlayer origin;
     private final WindowScene scene;
@@ -170,6 +179,10 @@ final class WindowRollout {
         t = mark.t;
         hanging = mark.hanging;
         airborne = mark.airborne;
+    }
+
+    boolean snaps(int tick) {
+        return whole != null && tick > 0 && unpressed[tick - 1];
     }
 
     private boolean over(WindowPlan plan) {
@@ -271,7 +284,7 @@ final class WindowRollout {
         while (t < known && track.level(t)) {
             double heading = headings[t];
             double toward = pushed[t] ? press(plan.contact(track.contact(t)), states[t], heading) : heading;
-            float yaw = (float) (toward + turn(keys[t]));
+            float yaw = facing(toward + turn(keys[t]));
             if (!track.slide(t, states[t], states[t + 1], yaw)) {
                 break;
             }
@@ -291,6 +304,15 @@ final class WindowRollout {
 
     private boolean advance(WindowPlan plan, double heading) {
         FastPlayer p = player;
+        boolean snaps = snaps(t);
+        if (snaps) {
+            PlanLadder wall = plan.contact(at).kicked;
+            movement.setPosition(p, wall.normalX != 0 ? wall.wall : p.posX, p.posY, wall.normalZ != 0 ? wall.wall : p.posZ);
+            p.motionX = wall.normalX != 0 ? 0.0 : p.motionX;
+            p.motionZ = wall.normalZ != 0 ? 0.0 : p.motionZ;
+            snappedX[t] = p.posX;
+            snappedZ[t] = p.posZ;
+        }
         int last = plan.size() - 1;
         WindowContact contact = plan.contact(at);
         boolean leaves = ground && left == 1 && at != last;
@@ -328,7 +350,7 @@ final class WindowRollout {
         }
         pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
         double toward = pushed[t] ? press(contact, p, heading) : heading;
-        yaws[t] = (float) (toward + turn(keys[t]));
+        yaws[t] = facing(toward + turn(keys[t]));
         if (givenKeys != null) {
             keys[t] = givenKeys[t];
             yaws[t] = givenYaws[t];
@@ -350,7 +372,7 @@ final class WindowRollout {
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
-        if (stop != null || unpressed[t]) {
+        if (stop != null || unpressed[t] || snaps) {
             track.refuse(t);
         } else {
             track.record(t, states[t], p, keys[t], world, room(plan, contact, world));
@@ -502,6 +524,11 @@ final class WindowRollout {
         way[1] = alongX ? face.normalZ * off : along;
     }
 
+    private float facing(double yaw) {
+        double before = t == 0 ? origin.yaw : yaws[t - 1];
+        return (float) (keepsTurns ? yaw + 360.0 * Math.rint((before - yaw) / 360.0) : yaw);
+    }
+
     static double turn(int keys) {
         return (keys & FastMovement.A) == 0 ? 0.0 : (keys & FastMovement.W) == 0 ? 90.0 : 45.0;
     }
@@ -546,7 +573,7 @@ final class WindowRollout {
             return realWalls ? scene.real : scene.empty;
         }
         boolean apart = whole != null && whole.covers(contact);
-        if (apart && t < contact.release) {
+        if (apart && (t < contact.release || contact.endsAtGrab)) {
             return whole.at(contact, t);
         }
         boolean climbed = contact.climbedTo && !apart;
@@ -646,7 +673,14 @@ final class WindowRollout {
     }
 
     void link(int i, double[] out) {
-        FastPlayer a = states[i];
+        if (snaps(i)) {
+            snapped.copyFrom(states[i]);
+            snapped.motionX = snappedX[i] == snapped.posX ? snapped.motionX : 0.0;
+            snapped.motionZ = snappedZ[i] == snapped.posZ ? snapped.motionZ : 0.0;
+            snapped.posX = snappedX[i];
+            snapped.posZ = snappedZ[i];
+        }
+        FastPlayer a = snaps(i) ? snapped : states[i];
         FastPlayer b = states[i + 1];
         double keepX = Math.abs(a.motionX) < INERTIA ? 0.0 : 1.0;
         double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
@@ -666,12 +700,28 @@ final class WindowRollout {
 
     private double pushed(int tick, boolean alongX) {
         FastPlayer a = states[tick];
-        if (a.onGround || (keys[tick] & (FastMovement.W | FastMovement.A)) == 0) {
+        if (a.onGround && !GROUND_STOPS || (keys[tick] & (FastMovement.W | FastMovement.A)) == 0) {
             return 0.0;
         }
         double heading = Math.toRadians(yaws[tick] - turn(keys[tick]));
+        if (a.onGround) {
+            return groundPush(tick, alongX, heading) * (alongX ? -Math.sin(heading) : Math.cos(heading));
+        }
         double push = a.jumpMovementFactor * ((keys[tick] & FastMovement.SNEAK) != 0 ? SNEAKING : 1.0) * ((keys[tick] & FastMovement.A) == 0 ? 0.98 : 1.0);
         return push * (alongX ? -Math.sin(heading) : Math.cos(heading));
+    }
+
+    private double groundPush(int tick, boolean stopsX, double heading) {
+        FastPlayer a = states[tick];
+        FastPlayer b = states[tick + 1];
+        double part = Math.abs(stopsX ? Math.cos(heading) : Math.sin(heading));
+        double free = stopsX ? b.motionZ : b.motionX;
+        if (part > LEAST_PART && free != 0.0) {
+            double before = stopsX ? a.motionZ : a.motionX;
+            double moved = stopsX ? b.posZ - a.posZ : b.posX - a.posX;
+            return Math.abs(moved - (Math.abs(before) < INERTIA ? 0.0 : before)) / part;
+        }
+        return (keys[tick] & FastMovement.JUMP) != 0 ? LEAP_PUSH : RUN_PUSH;
     }
 
     void places(PlanRelax from) {
@@ -684,7 +734,7 @@ final class WindowRollout {
     private double dragged(int i, boolean alongX) {
         FastPlayer a = states[i];
         FastPlayer b = states[i + 1];
-        double moved = alongX ? b.posX - a.posX : b.posZ - a.posZ;
+        double moved = snaps(i) ? alongX ? b.posX - snappedX[i] : b.posZ - snappedZ[i] : alongX ? b.posX - a.posX : b.posZ - a.posZ;
         double motion = alongX ? b.motionX : b.motionZ;
         boolean hit = hitsWalls(i) && b.collidedHorizontally && motion == 0.0;
         return !hit && Math.abs(moved) > 1.0e-4 ? motion / moved : a.onGround ? GROUND_DRAG : AIR_DRAG;

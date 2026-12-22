@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -193,6 +194,25 @@ public final class FastSimulator implements Simulator {
     @Override
     public Checkpoint saveCheckpoint() {
         return new State(player.copy());
+    }
+
+    @Override
+    public StartResumeState describeCheckpoint(Checkpoint checkpoint) {
+        if (!(checkpoint instanceof State)) return null;
+        FastPlayer p = ((State) checkpoint).player;
+        StartResumeState r = new StartResumeState();
+        r.onGround = p.onGround;
+        r.wallContact = p.collidedHorizontally;
+        r.sprinting = p.sprinting;
+        r.jumpCooldown = p.jumpTicks;
+        r.airSprintFactor = p.jumpMovementFactor;
+        if (p.inWeb) r.stuckMultiplier = new Vec3dCore(0.25, 0.05, 0.25);
+        r.sprintWindow = p.sprintToggleTimer;
+        r.sprintTicksLeft = p.sprintingTicksLeft;
+        if (p.prevSneak) r.heldLastTick.add(InputRow.Key.SNEAK);
+        if (p.prevMoveForward > 0.0F) r.heldLastTick.add(InputRow.Key.W);
+        if (p.prevMoveForward < 0.0F) r.heldLastTick.add(InputRow.Key.S);
+        return r;
     }
 
     @Override
