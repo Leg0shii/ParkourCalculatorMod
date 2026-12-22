@@ -65,6 +65,8 @@ final class RouteChainBeam {
     private static final boolean LED_FIRST = !"false".equals(System.getProperty("pkc.beam.ledFirst"));
     private static final int LOOSE = Integer.getInteger("pkc.beam.loose", 6);
     private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
+    private static final boolean CLIMBS = !"false".equals(System.getProperty("pkc.beam.climbs"));
+    private static final int LEAST_CLIMB = 8;
     private static final int MOST_LATE = MEETS ? 1 : Integer.MIN_VALUE;
     private static final double BEHIND = 4.0;
     private static final double ALIKE_PLACE = 0.2;
@@ -143,13 +145,33 @@ final class RouteChainBeam {
         visits = new int[marks.size()];
         for (int i = 0; i < marks.size(); i++) {
             seen.add(new ArrayList<Passed>());
-            int passed = i == 0 ? 0 : marks.get(i - 1);
-            open.add(new Arrival(states[passed].copy(), passed, i, Arrays.copyOf(keys, passed), Arrays.copyOf(yaws, passed), part(passed, marks.get(i), null), states[marks.get(i)], i, passed, 0, 0));
+            begin(i == 0 ? 0 : marks.get(i - 1), i);
+        }
+        for (int t = 1, i = 0; CLIMBS && t < keys.length; t++) {
+            int climbs = 0;
+            while (t + climbs < keys.length && WindowScene.holds(states[t + climbs])) {
+                climbs++;
+            }
+            if (climbs >= LEAST_CLIMB) {
+                for (int from : new int[]{t, t + climbs / 2}) {
+                    while (marks.get(i) <= from) {
+                        i++;
+                    }
+                    if (marks.get(i) - from >= LEAST_HOP) {
+                        begin(from, i);
+                    }
+                }
+            }
+            t += climbs;
         }
         for (Arrival a : open) {
             seen.get(a.next).add(new Passed(a));
             a.flown = flown[a.passed];
         }
+    }
+
+    private void begin(int passed, int i) {
+        open.add(new Arrival(states[passed].copy(), passed, i, Arrays.copyOf(keys, passed), Arrays.copyOf(yaws, passed), part(passed, marks.get(i), null), states[marks.get(i)], i, passed, 0, 0));
     }
 
     private static int flown(FastPlayer before, FastPlayer p) {
@@ -385,7 +407,7 @@ final class RouteChainBeam {
     }
 
     private static boolean alike(FastPlayer p, FastPlayer q) {
-        return Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
+        return Math.abs(p.posY - q.posY) < ALIKE_PLACE && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
     }
 
     void arrived(PlanSearch.Given route) {
