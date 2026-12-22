@@ -68,7 +68,7 @@ final class WindowRows {
     final int[] tick = new int[CAPACITY];
     final double[] normalX = new double[CAPACITY];
     final double[] normalZ = new double[CAPACITY];
-    private final double[] lead = new double[CAPACITY];
+    final double[] lead = new double[CAPACITY];
     double[] ahead;
     double reached;
 
