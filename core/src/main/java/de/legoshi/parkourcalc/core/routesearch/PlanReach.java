@@ -210,6 +210,7 @@ final class PlanReach {
     private final Map<List<Object>, BitSet> hung = new HashMap<List<Object>, BitSet>();
     private final Map<Long, PlanCells> climbed = new HashMap<Long, PlanCells>();
     private long touched;
+    List<Flight> aloft;
 
     PlanReach(PlanMap map, Landings landings, boolean linked) {
         this.map = map;
@@ -542,43 +543,77 @@ final class PlanReach {
         return within(out, map.free(height, height + WindowScene.BODY));
     }
 
+    static final class Flight {
+        final Leg leg;
+        final int limit;
+        PlanCells cells;
+        int tick;
+        double y;
+        double vy;
+        double first;
+
+        private Flight(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
+            this.leg = leg;
+            this.cells = from;
+            this.tick = tick;
+            this.y = height;
+            this.vy = motion;
+            this.first = push;
+            this.limit = limit;
+        }
+    }
+
     void fly(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
-        PlanCells cells = from;
-        double y = height;
-        double vy = motion;
-        double first = push;
-        for (int t = tick; cells != null && t < limit && (vy > 0.0 || y >= Math.max(map.lowest - DEPTH, landings.lowest(t + 1) - STEP)); t++) {
-            vy = settled(vy);
-            if (first == 0.0) {
-                cells = grab(leg, cells, t, y, vy, limit);
-                if (cells == null) {
-                    return;
-                }
-            }
-            double nextY = y + vy;
-            double distance = cells.speed + (first > 0.0 ? first : AIR_PUSH);
-            double speed = distance * DRAG * (first > 0.0 ? map.surfaces[leg.from].slipperiness : 1.0);
-            if (vy > 0.0) {
-                if (!leg.bumped()) {
-                    bump(leg, cells, t, y, nextY, distance, speed, limit);
-                }
-                cells = within(cells, map.free(y, nextY + WindowScene.BODY));
-            } else {
-                land(leg, cells, t, y, nextY, vy, distance, speed, first > 0.0);
-                if (first == 0.0) {
-                    lift(leg, cells, t, y, nextY, distance, speed);
-                }
-                cells = within(cells, map.free(nextY, y + WindowScene.BODY));
-            }
+        Flight flight = new Flight(leg, from, tick, height, motion, push, limit);
+        if (aloft != null) {
+            aloft.add(flight);
+            return;
+        }
+        while (flies(flight)) {
+            step(flight);
+        }
+    }
+
+    boolean flies(Flight f) {
+        return f.cells != null && f.tick < f.limit && (f.vy > 0.0 || f.y >= Math.max(map.lowest - DEPTH, landings.lowest(f.tick + 1) - STEP));
+    }
+
+    void step(Flight f) {
+        PlanCells cells = f.cells;
+        f.cells = null;
+        int t = f.tick;
+        double vy = settled(f.vy);
+        if (f.first == 0.0) {
+            cells = grab(f.leg, cells, t, f.y, vy, f.limit);
             if (cells == null) {
                 return;
             }
-            cells = travelled(cells, distance, speed, nextY, nextY, nextY + WindowScene.BODY);
-            y = nextY;
-            vy = falling(vy);
-            first = 0.0;
-            touchWalls(leg, cells, t + 1, y, limit);
         }
+        double nextY = f.y + vy;
+        double distance = cells.speed + (f.first > 0.0 ? f.first : AIR_PUSH);
+        double speed = distance * DRAG * (f.first > 0.0 ? map.surfaces[f.leg.from].slipperiness : 1.0);
+        if (vy > 0.0) {
+            if (!f.leg.bumped()) {
+                bump(f.leg, cells, t, f.y, nextY, distance, speed, f.limit);
+            }
+            cells = within(cells, map.free(f.y, nextY + WindowScene.BODY));
+        } else {
+            land(f.leg, cells, t, f.y, nextY, vy, distance, speed, f.first > 0.0);
+            if (f.first == 0.0) {
+                lift(f.leg, cells, t, f.y, nextY, distance, speed);
+            }
+            cells = within(cells, map.free(nextY, f.y + WindowScene.BODY));
+        }
+        if (cells == null) {
+            return;
+        }
+        cells = travelled(cells, distance, speed, nextY, nextY, nextY + WindowScene.BODY);
+        f.cells = cells;
+        f.tick = t + 1;
+        f.y = nextY;
+        f.vy = falling(vy);
+        f.first = 0.0;
+        touchWalls(f.leg, cells, t + 1, nextY, f.limit);
     }
 
     private void touchWalls(Leg leg, PlanCells cells, int tick, double height, int limit) {
