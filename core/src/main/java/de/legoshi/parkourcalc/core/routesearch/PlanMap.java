@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -85,10 +86,10 @@ final class PlanMap implements Cloneable {
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
         blocks = blocks(world, low, high);
         slows = slows(world, low, high);
-        stands.addAll(PlanLift.perches(stands, blocks));
+        stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posZ}, new double[]{goalX, goalZ}));
         if (origin.onGround && under(stands, origin) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
-            stands.add(PlanSurface.perch(origin.posY, NONE, Collections.singletonList(here)));
+            stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));
         }
         surfaces = stands.toArray(new PlanSurface[0]);
         lifts = PlanLift.collect(surfaces);

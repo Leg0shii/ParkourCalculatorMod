@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
@@ -24,23 +25,23 @@ final class PlanSurface {
     final float slipperiness;
     final boolean bouncy;
     final boolean perch;
-    final int floor;
+    final BitSet floors;
     final List<double[]> rects = new ArrayList<double[]>();
 
     private PlanSurface(double height, float slipperiness, boolean bouncy) {
-        this(height, slipperiness, bouncy, false, PlanMap.NONE);
+        this(height, slipperiness, bouncy, false, new BitSet());
     }
 
-    private PlanSurface(double height, float slipperiness, boolean bouncy, boolean perch, int floor) {
+    private PlanSurface(double height, float slipperiness, boolean bouncy, boolean perch, BitSet floors) {
         this.height = height;
         this.slipperiness = slipperiness;
         this.bouncy = bouncy;
         this.perch = perch;
-        this.floor = floor;
+        this.floors = floors;
     }
 
-    static PlanSurface perch(double height, int floor, List<double[]> rects) {
-        PlanSurface out = new PlanSurface(height, 0.6F, false, true, floor);
+    static PlanSurface perch(double height, BitSet floors, List<double[]> rects) {
+        PlanSurface out = new PlanSurface(height, 0.6F, false, true, floors);
         out.rects.addAll(rects);
         return out;
     }
