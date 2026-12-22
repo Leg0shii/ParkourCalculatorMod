@@ -28,6 +28,7 @@ final class ExactBackField implements ExactLookAhead {
     private static final double[][] ANY = {null};
     private static final double NONE = -1.0e9;
     private static final boolean ALWAYS = !"false".equals(System.getProperty("pkc.back.always"));
+    private static final boolean WADES = !"false".equals(System.getProperty("pkc.back.wades"));
     private static final boolean CHECKED = Boolean.getBoolean("pkc.back.checked");
     private static final int MOST_KINDS = 1 << 16;
     private static final double FAR = 1.0e8;
@@ -566,6 +567,14 @@ final class ExactBackField implements ExactLookAhead {
             Arrays.fill(rows, NONE);
         }
 
+        Most faster(double push) {
+            Most out = new Most();
+            for (int r = 0; r < rows.length; r++) out.rows[r] = rows[r] < ExactBackReason.LOT ? rows[r] + LEADS[r % COUNT] * push : rows[r];
+            for (int d = 0; d < SIDES; d++) out.speeds[d] = speeds[d] < ExactBackReason.LOT ? speeds[d] + push : speeds[d];
+            for (int g = 0; g < runs.length; g++) out.runs[g] = runs[g] < ExactBackReason.LOT ? runs[g] + RUNS[g % RUN] * push : runs[g];
+            return out;
+        }
+
         Most rising() {
             Most out = new Most();
             for (int d = 0; d < SIDES; d++) {
@@ -765,25 +774,27 @@ final class ExactBackField implements ExactLookAhead {
         }
 
         boolean ends(Most from, int i, int ticks) {
-            if (pads[i].goal || pads[i].pool || pads[i].web || soaked(from, i, ticks)) return true;
+            if (pads[i].goal || pads[i].pool && !(WADES && swims) || pads[i].web || soaked(from, i, ticks)) return true;
             if (told == null && arrivals[i][ticks].under(from)) return true;
             reason = failures[i][ticks].over(from);
             if (reason != null) return false;
             if (left < 0) return true;
             boolean ladder = pads[i].ladder;
-            Most slide = ladder ? held(from, null) : from;
-            Most climb = ladder ? held(from, grips[i]) : from;
+            boolean wet = pads[i].pool && stream > 0.0;
+            Most start = wet ? from.faster(stream) : from;
+            Most slide = ladder ? held(from, null) : start;
+            Most climb = ladder ? held(from, grips[i]) : start;
             ExactBackReason slides = new ExactBackReason(ExactBackField.this, slide);
             ExactBackReason climbs = ladder ? new ExactBackReason(ExactBackField.this, climb) : slides;
             for (Way w : ways[i]) {
-                int widest = ladder ? GRIP : 2 * soils[i] + (w.jump != 0 ? JUMP : WALK);
+                int widest = kind(i, w.jump == 0);
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
                     n = open(slides, climbs, widest, w.to, ticks, n);
                     if (n < 1) break;
                     if (!w.takes(n)) continue;
                     double[] need = needs[w.to][ticks - n];
                     boolean walks = w.walks(n);
-                    int kind = ladder ? GRIP : 2 * soils[i] + (walks ? WALK : JUMP);
+                    int kind = kind(i, walks);
                     if ((walks ? slides : climbs).skips(kind, n, w.to, need)) continue;
                     if (--left < 0) return true;
                     Most then = after(walks ? slide : climb, kind, n, w.to, need);
@@ -805,7 +816,7 @@ final class ExactBackField implements ExactLookAhead {
                 both.hangs(climb, grips[i], climbs.limit);
                 reason = both.limit;
             } else {
-                reason = slides.limit;
+                reason = wet ? slides.limit.faster(-stream) : slides.limit;
             }
             if (soaks[i].length > 0) {
                 ExactBackReason dry = new ExactBackReason(ExactBackField.this, from);
@@ -820,14 +831,14 @@ final class ExactBackField implements ExactLookAhead {
 
         private void check(Most from, int i, int ticks) {
             if (!reason.covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
-            Most start = reason.rising();
+            Most start = pads[i].pool ? reason.rising().faster(stream) : reason.rising();
             Most slide = pads[i].ladder ? held(start, null) : start;
             Most climb = pads[i].ladder ? held(start, grips[i]) : start;
             for (Way w : ways[i]) {
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
                     double[] need = needs[w.to][ticks - n];
                     if (!w.takes(n) || need == null) continue;
-                    Most then = after(w.walks(n) ? slide : climb, pads[i].ladder ? GRIP : 2 * soils[i] + (w.walks(n) ? WALK : JUMP), n, w.to, need);
+                    Most then = after(w.walks(n) ? slide : climb, kind(i, w.walks(n)), n, w.to, need);
                     if (then != null && meets(then, need) && failures[w.to][ticks - n].over(then) == null) throw new IllegalStateException("a reason that lets a way through");
                 }
             }
