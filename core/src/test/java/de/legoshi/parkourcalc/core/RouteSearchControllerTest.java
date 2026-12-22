@@ -277,12 +277,12 @@ public class RouteSearchControllerTest {
         Rig rig = new Rig(5);
         rig.controller.recalculate(2, 1);
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("The Route End needs X or Z constraints, or rows before it that land there", rig.controller.failure());
+        assertEquals("End needs X or Z constraints, or rows before it that land there", rig.controller.failure());
         rig.controller.recalculate(2, 4);
-        assertEquals("The Route End has to be a tick after the Route Start", rig.controller.failure());
+        assertEquals("End has to be a tick after Start", rig.controller.failure());
         rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
         rig.controller.recalculate(2, 3);
-        assertEquals("Tick 4 clicks; select the ticks before or after it", rig.controller.failure());
+        assertEquals("Tick 4 has a click in it. Set Start after it or End before it", rig.controller.failure());
         assertEquals(5, rig.inputs.size());
         assertEquals(5, rig.controller.addEnd());
         assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
@@ -518,7 +518,7 @@ public class RouteSearchControllerTest {
         rig.controller.shorten(1, 4);
         assertEquals(RouteSearchController.Mode.SHORTEN, rig.controller.mode());
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("Tick 4 clicks; select the ticks before or after it", rig.controller.failure());
+        assertEquals("Tick 4 has a click in it. Set Start after it or End before it", rig.controller.failure());
         assertEquals(6, rig.inputs.size());
     }
 
@@ -528,7 +528,7 @@ public class RouteSearchControllerTest {
         rig.inputs.get(2).setKeyActive(InputRow.Key.JUMP, true);
         rig.controller.shorten(1, 3);
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("The selection has to end on the ground, or the row after it needs X or Z constraints",
+        assertEquals("Your path is in the air at End. Pick a tick on the ground or put X or Z constraints on it",
                 rig.controller.failure());
         rig.controller.clearStatus();
         assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
