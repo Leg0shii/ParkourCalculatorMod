@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -13,28 +15,91 @@ import java.util.function.Consumer;
 
 final class ExactLong {
 
+    static final int NEVER = 1 << 20;
     static final int BLOCK = 16;
     private static final int MARGIN = 4;
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
     private static final double ROUNDING = 1.0e-12;
-
-    interface Ahead {
-        boolean dead(double y0, double y1, double vy, boolean ground, ProofSet set, int tick);
-    }
+    private static final double TIE = 5.0e-9;
+    private static final double EDGE = 2.0e-9;
+    private static final double FALL = Math.log(0.98);
+    private static final double CLIMB = (0.2D - 0.08D) * 0.9800000190734863D;
+    private static final double HOLD = (0.0D - 0.08D) * 0.9800000190734863D;
+    private static final double SLIDE = (-0.15D - 0.08D) * 0.9800000190734863D;
+    private static final double SLOWEST = 0.3;
+    private static final double FASTER = 1.7;
 
     interface Watch {
-        void layer(int tick, List<ExactLongStore.Held> entries);
+        void layer(int tick, List<Place> entries);
     }
 
     static final class Settings {
         double grid = Double.parseDouble(System.getProperty("pkc.long.grid", "2"));
-        double wide = Double.parseDouble(System.getProperty("pkc.long.wide", "0.088"));
+        double wide = Double.parseDouble(System.getProperty("pkc.long.wide", "0.05880000107"));
         double slop = Double.parseDouble(System.getProperty("pkc.long.slop", "1e-3"));
         double slip = Double.parseDouble(System.getProperty("pkc.long.slip", "1e-4"));
-        int most = Integer.getInteger("pkc.long.sets", 1);
-        boolean box = !"false".equals(System.getProperty("pkc.long.box"));
         int threads = Integer.getInteger("pkc.long.threads", 3);
+    }
+
+    static final class Key {
+        final long y;
+        final boolean exact;
+        final long vy;
+        final boolean ground;
+        final int block;
+        final int partition;
+        final int tile;
+        final int cell;
+
+        Key(long y, boolean exact, double vy, boolean ground, int block, int partition, int tile, int cell) {
+            this.y = y;
+            this.exact = exact;
+            this.vy = Double.doubleToLongBits(vy + 0.0);
+            this.ground = ground;
+            this.block = block;
+            this.partition = partition;
+            this.tile = tile;
+            this.cell = cell;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            Key k = (Key) o;
+            return y == k.y && exact == k.exact && vy == k.vy && tile == k.tile && cell == k.cell && partition == k.partition && block == k.block && ground == k.ground;
+        }
+
+        @Override
+        public int hashCode() {
+            long h = y * 0x9E3779B97F4A7C15L + vy;
+            h = (h ^ h >>> 31) * 0xBF58476D1CE4E5B9L + tile * 40503L + cell * 1000003L + partition * 7919L + block * 31L;
+            h = (h ^ h >>> 27) * 0x94D049BB133111EBL;
+            return (int) (h >>> 32) ^ (ground ? 1 : 0);
+        }
+    }
+
+    static final class Place {
+        final Key key;
+        final ProofTiles.Tile tile;
+        final double vy;
+        final double low;
+        final double high;
+        double[] set;
+        double[] fresh;
+        int gait;
+        int freshGait;
+        int since = NEVER;
+        int opened;
+        int need = NEVER;
+        ExactLongTape tape;
+
+        Place(Key key, ProofTiles.Tile tile, double vy, double low, double high) {
+            this.key = key;
+            this.tile = tile;
+            this.vy = vy;
+            this.low = low;
+            this.high = high;
+        }
     }
 
     private final class Block {
@@ -54,20 +119,25 @@ final class ExactLong {
 
     private final class Worker {
         final Map<Integer, ProofRules> rules = new HashMap<Integer, ProofRules>();
-        final List<ExactLongStore.Child>[] out;
-        final Map<String, ProofTiles.Tile> cut = new HashMap<String, ProofTiles.Tile>();
-        long made;
+        final ExactLongTape.Book book = new ExactLongTape.Book();
+        final ExactLongTape.Book rough = new ExactLongTape.Book();
+        final ExactLongTape.Desk desk = new ExactLongTape.Desk();
+        final List<Place> touched = new ArrayList<Place>();
+        long tapes;
+        long edges;
+        long ops;
+        long played;
+        long reached;
+        long dominated;
+        long recording;
         long wet;
-        long steps;
-        int firstWet = ExactLongStore.NEVER;
+        int firstWet = NEVER;
         boolean left;
-        List<ExactLongStore.Held> hits = new ArrayList<ExactLongStore.Held>();
-
-        @SuppressWarnings("unchecked")
-        Worker(int shards) {
-            out = new List[shards];
-            for (int i = 0; i < shards; i++) out[i] = new ArrayList<ExactLongStore.Child>();
-        }
+        boolean leftNow;
+        boolean ladder;
+        boolean exact;
+        boolean wetNow;
+        boolean hit;
 
         ProofRules rules(Block b) {
             ProofRules r = rules.get(b.id);
@@ -90,18 +160,15 @@ final class ExactLong {
     final double lowest;
     private final double[] world;
     private final Map<Integer, Block> blocks = new HashMap<Integer, Block>();
-    final ExactLongStore store;
-    final List<ExactLongStore.Held> goals = new ArrayList<ExactLongStore.Held>();
-    Ahead ahead;
+    final Map<Key, Place> places = new ConcurrentHashMap<Key, Place>();
     Watch watch;
-    ExactLongStore.Held first;
+    Place first;
+    int limit = NEVER;
     int goalTick = -1;
     int tick;
-    long made;
-    long steps;
     long wet;
-    int firstWet = ExactLongStore.NEVER;
-    int firstLeft = ExactLongStore.NEVER;
+    int firstWet = NEVER;
+    int firstLeft = NEVER;
     boolean stopped;
     Consumer<String> say;
 
@@ -129,7 +196,6 @@ final class ExactLong {
         top = Math.max(any.maxY(), start.posY) + 4;
         this.world = new double[] {any.minX(), any.minZ(), any.maxX() + 1, any.maxZ() + 1};
         lowest = any.minY();
-        store = new ExactLongStore(64, settings.most, settings.slop, settings.slip, settings.wide);
     }
 
     private int[] differing(double[] region) {
@@ -167,35 +233,122 @@ final class ExactLong {
         }
     }
 
-    private void expand(Worker w, final ExactLongStore.Held from) {
-        ProofTiles.Tile tile = from.place.tile;
-        Block b = block(middle(tile.x0, tile.x1), middle(tile.z0, tile.z1));
-        ProofRules rules = w.rules(b);
-        for (int t : b.times) {
-            if (last[t] < from.tick) continue;
-            if (from.low == from.high) {
-                step(w, rules, b, from, t, from.low, from.low, from.low, null);
-                continue;
-            }
-            ProofHeights heights = new ProofHeights(all[t], from.set, from.low, from.high, from.place.vy);
-            for (double[] part : heights.parts(from.low, from.high, from.place.vy)) {
-                if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
-                step(w, rules, b, from, t, part[0], part[1], part[2], heights);
-            }
-        }
-    }
-
     private static double middle(double a, double b) {
         return Double.isInfinite(a) ? b - 1.0e-6 : Double.isInfinite(b) ? a + 1.0e-6 : (a + b) / 2;
     }
 
-    private void step(final Worker w, ProofRules rules, final Block b, final ExactLongStore.Held from, int time, final double low, final double high,
-                      final double at, final ProofHeights heights) {
-        ExactLongStore.Place p = from.place;
-        w.steps++;
+    private void expand(Worker w, Place from, int now) {
+        double fastest = 0.0;
+        for (int d = 0; d < ExactLongBox.SIDES; d += 2) fastest = Math.max(fastest, from.set[ExactLongBox.SPEED + d]);
+        ExactLongTape tape = from.tape;
+        if (tape == null || (tape.gait & ~from.gait) != 0 || tape.fastest < fastest) {
+            long begin = System.nanoTime();
+            double level = SLOWEST;
+            while (level < fastest) level *= FASTER;
+            ProofTiles.Tile t = from.tile;
+            double[] cover = ExactLongBox.around(t.x0 - 2 * SLACK, t.x1 + 2 * SLACK, t.z0 - 2 * SLACK, t.z1 + 2 * SLACK, -level, level, -level, level);
+            w.wetNow = w.leftNow = false;
+            record(w, w.book, from, cover, now, true);
+            tape = new ExactLongTape(w.book, from.gait, level);
+            tape.risky = w.wetNow || w.leftNow;
+            from.tape = tape;
+            w.tapes++;
+            w.edges += tape.edges.length;
+            w.ops += tape.kind.length;
+            w.recording += System.nanoTime() - begin;
+        }
+        if (tape.risky) {
+            w.wetNow = w.leftNow = false;
+            record(w, w.rough, from, from.set, now, false);
+            w.left |= w.leftNow;
+            if (w.wetNow) {
+                w.wet++;
+                w.firstWet = Math.min(w.firstWet, now);
+            }
+        }
+        from.opened++;
+        w.played++;
+        tape.play(from.set, w.desk);
+        for (ExactLongTape.Edge e : tape.edges) {
+            double[] set = w.desk.value[e.op];
+            if (set == null || e.until < now) continue;
+            e.seen = true;
+            if (e.target == null) {
+                w.hit = true;
+                continue;
+            }
+            if (limit < NEVER && now + e.target.need > limit) continue;
+            w.reached++;
+            take(w, e, set);
+        }
+    }
+
+    private void take(Worker w, ExactLongTape.Edge e, double[] set) {
+        Place place = e.target;
+        if (place.set != null && (place.gait & ~e.gait) == 0 && ExactLongBox.within(set, place.set)) {
+            w.dominated++;
+            return;
+        }
+        synchronized (place) {
+            if (place.fresh == null) {
+                place.fresh = set.clone();
+                place.freshGait = e.gait;
+                w.touched.add(place);
+                return;
+            }
+            ExactLongBox.join(place.fresh, set);
+            place.freshGait &= e.gait;
+        }
+    }
+
+    private void settle(Place s, int now) {
+        double[] set = s.fresh;
+        s.fresh = null;
+        int gait = s.freshGait;
+        if (s.set != null) {
+            ExactLongBox.join(set, s.set);
+            gait &= s.gait;
+        }
+        ExactLongBox.inflate(set, settings.slop, settings.slip);
+        ProofTiles.Tile t = s.tile;
+        set[0] = Math.min(set[0], t.x1 + SLACK);
+        set[2] = Math.min(set[2], t.z1 + SLACK);
+        set[4] = Math.min(set[4], SLACK - t.x0);
+        set[6] = Math.min(set[6], SLACK - t.z0);
+        s.set = set;
+        s.gait = gait;
+        s.since = Math.min(s.since, now);
+    }
+
+    private void record(final Worker w, final ExactLongTape.Book book, final Place from, double[] cover, int now, final boolean keep) {
+        final ProofTiles.Tile tile = from.tile;
+        final Block b = block(middle(tile.x0, tile.x1), middle(tile.z0, tile.z1));
+        ProofRules rules = w.rules(b);
+        ExactLongTape.Pen pen = book.start(cover);
+        w.ladder = false;
+        if (from.key.exact) for (FastWorld one : all) w.ladder |= one.at(floor(middle(tile.x0, tile.x1)), floor(from.low), floor(middle(tile.z0, tile.z1))).has(BlockKind.LADDER);
+        w.exact = from.key.exact && !w.ladder;
+        double vy = from.vy;
+        for (int t : b.times) {
+            if (last[t] < now) continue;
+            if (from.low == from.high) {
+                step(w, book, pen, rules, b, from, t, from.low, from.low, from.low, null, keep);
+                continue;
+            }
+            ProofHeights heights = new ProofHeights(all[t], pen, from.low, from.high, vy);
+            for (double[] part : heights.parts(from.low, from.high, vy)) {
+                if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
+                step(w, book, pen, rules, b, from, t, part[0], part[1], part[2], heights, keep);
+            }
+        }
+    }
+
+    private void step(final Worker w, final ExactLongTape.Book book, ExactLongTape.Pen pen, ProofRules rules, final Block b, final Place from, final int time,
+                      final double low, final double high, final double at, final ProofHeights heights, final boolean keep) {
         rules.unsupported = false;
         rules.leftRegion = false;
-        rules.step(new ProofNode(time, at, p.vy, p.key.ground, 0, 0, from.gait, from.set, p.tile), new Consumer<ProofNode>() {
+        book.keep = 0.0;
+        rules.step(new ProofNode(time, at, from.vy, from.key.ground, 0, 0, from.gait, pen, from.tile), new Consumer<ProofNode>() {
             @Override
             public void accept(ProofNode node) {
                 if (node.set == null || node.set.empty()) return;
@@ -205,34 +358,31 @@ final class ExactLong {
                     y0 = low + (node.y - at) - ROUNDING;
                     y1 = high + (node.y - at) + ROUNDING;
                 }
-                child(w, b, from, node, y0, y1);
+                child(w, book, b, node, y0, y1, last[time], keep);
             }
         });
-        if (rules.leftRegion) w.left = true;
-        else if (rules.unsupported) {
-            w.wet++;
-            w.firstWet = Math.min(w.firstWet, from.tick);
-        }
+        if (rules.leftRegion) w.leftNow = true;
+        else if (rules.unsupported) w.wetNow = true;
     }
 
-    private void child(Worker w, Block b, ExactLongStore.Held from, ProofNode node, double y0, double y1) {
-        w.made++;
-        if (settings.box && !(node.set instanceof ExactLongBox)) node.set = ExactLongBox.of(node.set);
+    private void child(Worker w, ExactLongTape.Book book, Block b, ProofNode node, double y0, double y1, int until, boolean keep) {
         if (y1 < lowest - 1.0) return;
-        if (goal.possible(node, y0, y1)) {
-            if (w.hits.isEmpty() || w.hits.get(w.hits.size() - 1) != from) w.hits.add(from);
+        ProofSet set = node.set instanceof ExactLongTape.Pen ? node.set : book.creep(node.set);
+        if (set == null) return;
+        if (keep && node.ground && goal.y >= y0 - ExactCase.GOAL_TOLERANCE && goal.y <= y1 + ExactCase.GOAL_TOLERANCE) {
+            ProofSet cut = set.cutPlace(ProofSet.X, goal.minX, goal.maxX);
+            if (cut != null) cut = cut.cutPlace(ProofSet.Z, goal.minZ, goal.maxZ);
+            if (cut != null) book.edge(null, ((ExactLongTape.Pen) cut).id, 0, until);
         }
         ProofTiles.Tile t = node.tile;
-        double x0 = Math.max(t.x0 + INNER, -node.set.support(-1, 0, 0));
-        double x1 = Math.min(t.x1 - INNER, node.set.support(1, 0, 0));
-        double z0 = Math.max(t.z0 + INNER, -node.set.support(0, -1, 0));
-        double z1 = Math.min(t.z1 - INNER, node.set.support(0, 1, 0));
+        double x0 = Math.max(t.x0 + INNER, -set.support(-1, 0, 0));
+        double x1 = Math.min(t.x1 - INNER, set.support(1, 0, 0));
+        double z0 = Math.max(t.z0 + INNER, -set.support(0, -1, 0));
+        double z1 = Math.min(t.z1 - INNER, set.support(0, 1, 0));
         if (x0 > x1) x0 = x1 = Math.max(t.x0 + INNER, Math.min(t.x1 - INNER, (x0 + x1) / 2));
         if (z0 > z1) z0 = z1 = Math.max(t.z0 + INNER, Math.min(t.z1 - INNER, (z0 + z1) / 2));
-        if (x1 < world[0] - 1 || x0 > world[2] + 1 || z1 < world[1] - 1 || z0 > world[3] + 1) {
-            w.left = true;
-            return;
-        }
+        if (x0 < world[0] - 1 || x1 > world[2] + 1 || z0 < world[1] - 1 || z1 > world[3] + 1) w.leftNow = true;
+        if (!keep || x1 < world[0] - 1 || x0 > world[2] + 1 || z1 < world[1] - 1 || z0 > world[3] + 1) return;
         double g = settings.grid;
         int a0 = (int) Math.floor(x0 / g);
         int a1 = (int) Math.floor(x1 / g);
@@ -244,7 +394,7 @@ final class ExactLong {
                 double gz0 = c * g;
                 Block own = block(gx0 + g / 2, gz0 + g / 2);
                 if (own == b) {
-                    put(w, own, from, node, t, a0 == a1 && c0 == c1, a, c, y0, y1);
+                    put(w, book, own, node, set, t, a0 == a1 && c0 == c1, a, c, y0, y1, until);
                     continue;
                 }
                 double nx0 = Math.max(x0, gx0);
@@ -253,15 +403,14 @@ final class ExactLong {
                 double nz1 = Math.min(z1, gz0 + g);
                 ProofTiles.Partition partition = own.tiles.of(node.y, node.vy, node.ground);
                 List<ProofTiles.Tile> tiles = partition.touching(nx0, nx1, nz0, nz1);
-                ProofNode other = new ProofNode(node.tick, node.y, node.vy, node.ground, 0, partition.id, node.gait, node.set, null);
-                for (ProofTiles.Tile o : tiles) put(w, own, from, other, o, a0 == a1 && c0 == c1 && tiles.size() == 1, a, c, y0, y1);
+                ProofNode other = new ProofNode(node.tick, node.y, node.vy, node.ground, 0, partition.id, node.gait, null, null);
+                for (ProofTiles.Tile o : tiles) put(w, book, own, other, set, o, a0 == a1 && c0 == c1 && tiles.size() == 1, a, c, y0, y1, until);
             }
         }
     }
 
-    private void put(Worker w, Block own, ExactLongStore.Held from, ProofNode node, ProofTiles.Tile t, boolean whole, int a, int c, double y0, double y1) {
+    private void put(Worker w, ExactLongTape.Book book, Block own, ProofNode node, ProofSet set, ProofTiles.Tile t, boolean whole, int a, int c, double y0, double y1, int until) {
         double g = settings.grid;
-        ProofSet set = node.set;
         ProofTiles.Tile tile = new ProofTiles.Tile(t.id, Math.max(t.x0, a * g), Math.min(t.x1, a * g + g), Math.max(t.z0, c * g), Math.min(t.z1, c * g + g));
         if (tile.x0 >= tile.x1 || tile.z0 >= tile.z1) return;
         if (!whole) {
@@ -269,15 +418,39 @@ final class ExactLong {
             if (set != null) set = set.cutPlace(1, tile.z0 - SLACK, tile.z1 + SLACK);
             if (set == null) return;
         }
-        if (ahead != null && ahead.dead(y0, y1, node.vy, node.ground, set, from.tick + 1)) return;
-        boolean exact = settings.wide <= 0.0 || node.ground && own.tiles.level(node.y);
-        long y = exact ? Double.doubleToLongBits(node.y + 0.0) : (long) Math.floor(y0 / settings.wide);
         int cell = (a & 0x7FFF) << 16 | c & 0x7FFF;
-        ExactLongStore.Key key = new ExactLongStore.Key(y, node.vy, node.ground, own.id, node.cellZ, t.id, cell);
-        w.out[store.shard(key)].add(new ExactLongStore.Child(key, tile, node.vy, set, y0, y1, node.gait, from));
+        int op = ((ExactLongTape.Pen) set).id;
+        if (settings.wide <= 0.0 || y0 == y1 && (node.ground || w.exact || !fromLadder(node.vy))) {
+            book.edge(place(new Key(Double.doubleToLongBits(node.y + 0.0), true, node.vy, node.ground, own.id, node.cellZ, t.id, cell), tile, node.vy, node.y, node.y), op, node.gait, until);
+            return;
+        }
+        double flight = 50.0 * node.vy + 3.92 * Math.log(node.vy + 3.92) / FALL;
+        double wide = settings.wide;
+        long first = (long) Math.floor((y0 + flight + TIE) / wide);
+        long most = Math.max(first, (long) Math.floor((y1 + flight - TIE) / wide));
+        for (long y = first; y <= most; y++) {
+            Place target = place(new Key(y, false, node.vy, node.ground, own.id, node.cellZ, t.id, cell), tile, node.vy, y * wide - flight - EDGE, (y + 1) * wide - flight + EDGE);
+            book.edge(target, op, node.gait, until);
+        }
     }
 
-    private void begin(List<ExactLongStore.Held> layer) {
+    private static boolean fromLadder(double vy) {
+        return vy == CLIMB || vy == HOLD || vy == SLIDE;
+    }
+
+    private static int floor(double v) {
+        return (int) Math.floor(v);
+    }
+
+    private Place place(Key key, ProofTiles.Tile tile, double vy, double low, double high) {
+        Place p = places.get(key);
+        if (p != null) return p;
+        Place made = new Place(key, tile, vy, low, high);
+        p = places.putIfAbsent(key, made);
+        return p == null ? made : p;
+    }
+
+    private void begin(List<Place> layer) {
         Block b = block(start.posX, start.posZ);
         ProofTiles.Partition partition = b.tiles.of(start.posY, start.motionY, start.onGround);
         double g = settings.grid;
@@ -285,34 +458,47 @@ final class ExactLong {
         int c = (int) Math.floor(start.posZ / g);
         ProofTiles.Tile t = partition.touching(start.posX, start.posX, start.posZ, start.posZ).get(0);
         ProofTiles.Tile tile = new ProofTiles.Tile(t.id, Math.max(t.x0, a * g), Math.min(t.x1, a * g + g), Math.max(t.z0, c * g), Math.min(t.z1, c * g + g));
-        ExactLongStore.Key key = new ExactLongStore.Key(Double.doubleToLongBits(start.posY), start.motionY, start.onGround, b.id, partition.id, t.id, (a & 0x7FFF) << 16 | c & 0x7FFF);
-        ExactLongStore.Place place = new ExactLongStore.Place(key, tile, start.motionY);
-        first = new ExactLongStore.Held(place, 0, settings.box ? ExactLongBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
-                : ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ), start.posY, start.posY, ProofNode.gait(start));
-        place.held[place.count++] = first;
-        store.places[store.shard(key)].put(key, place);
+        Key key = new Key(Double.doubleToLongBits(start.posY), true, start.motionY, start.onGround, b.id, partition.id, t.id, (a & 0x7FFF) << 16 | c & 0x7FFF);
+        first = place(key, tile, start.motionY, start.posY, start.posY);
+        first.set = ExactLongBox.around(start.posX, start.posX, start.posZ, start.posZ, start.motionX, start.motionX, start.motionZ, start.motionZ);
+        first.gait = ProofNode.gait(start);
+        first.since = 0;
         layer.add(first);
     }
 
-    void run(int horizon, long deadline) throws Exception {
+    void clear() {
+        for (Place p : places.values()) {
+            p.set = null;
+            p.fresh = null;
+            p.since = NEVER;
+            if (p.tape != null) for (ExactLongTape.Edge e : p.tape.edges) e.seen = false;
+        }
+        goalTick = -1;
+        stopped = false;
+        firstLeft = firstWet = NEVER;
+        wet = 0;
+    }
+
+    void run(int horizon, final long deadline) throws Exception {
         final int threads = settings.threads;
         final List<Worker> workers = new ArrayList<Worker>();
-        for (int i = 0; i < threads; i++) workers.add(new Worker(store.places.length));
+        for (int i = 0; i < threads; i++) workers.add(new Worker());
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<ExactLongStore.Held> layer = new ArrayList<ExactLongStore.Held>();
+        List<Place> layer = new ArrayList<Place>();
         begin(layer);
         if (watch != null) watch.layer(0, layer);
         long begin = System.nanoTime();
         try {
             for (tick = 0; tick < horizon && !layer.isEmpty(); tick++) {
-                final List<ExactLongStore.Held> now = layer;
+                final List<Place> now = layer;
+                final int then = tick + 1;
                 final AtomicInteger next = new AtomicInteger();
                 List<Future<?>> jobs = new ArrayList<Future<?>>();
                 for (final Worker w : workers) {
                     jobs.add(pool.submit(() -> {
-                        for (int i = next.getAndAdd(8); i < now.size(); i = next.getAndAdd(8)) {
+                        for (int i = next.getAndAdd(16); i < now.size(); i = next.getAndAdd(16)) {
                             if (System.nanoTime() > deadline) return;
-                            for (int k = i; k < Math.min(now.size(), i + 8); k++) expand(w, now.get(k));
+                            for (int k = i; k < Math.min(now.size(), i + 16); k++) expand(w, now.get(k), then - 1);
                         }
                     }));
                 }
@@ -322,61 +508,98 @@ final class ExactLong {
                     break;
                 }
                 boolean hit = false;
+                layer = new ArrayList<Place>();
                 for (Worker w : workers) {
-                    goals.addAll(w.hits);
-                    hit |= !w.hits.isEmpty();
-                    w.hits.clear();
+                    hit |= w.hit;
                     if (w.left) firstLeft = Math.min(firstLeft, tick);
+                    layer.addAll(w.touched);
+                    w.touched.clear();
                 }
-                if (hit && goalTick < 0) goalTick = tick + 1;
-                final AtomicInteger shard = new AtomicInteger();
-                final List<List<ExactLongStore.Held>> made = new ArrayList<List<ExactLongStore.Held>>();
+                if (hit && goalTick < 0) goalTick = then;
+                final List<Place> fresh = layer;
+                next.set(0);
                 jobs.clear();
-                final int then = tick + 1;
-                for (int i = 0; i < threads; i++) {
-                    final List<ExactLongStore.Held> out = new ArrayList<ExactLongStore.Held>();
-                    made.add(out);
+                for (int t = 0; t < threads; t++) {
                     jobs.add(pool.submit(() -> {
-                        for (int s = shard.getAndIncrement(); s < store.places.length; s = shard.getAndIncrement()) {
-                            List<ExactLongStore.Place> touched = new ArrayList<ExactLongStore.Place>();
-                            for (Worker w : workers) {
-                                store.take(s, w.out[s], touched);
-                                w.out[s].clear();
-                            }
-                            store.settle(touched, then, out);
-                        }
+                        for (int i = next.getAndAdd(256); i < fresh.size(); i = next.getAndAdd(256)) for (int k = i; k < Math.min(fresh.size(), i + 256); k++) settle(fresh.get(k), then);
                     }));
                 }
                 for (Future<?> f : jobs) f.get();
-                layer = new ArrayList<ExactLongStore.Held>();
-                for (List<ExactLongStore.Held> out : made) layer.addAll(out);
                 if (watch != null) watch.layer(then, layer);
-                if (say != null && (tick % 5 == 4 || hit && goalTick == tick + 1)) {
-                    say.accept(String.format(java.util.Locale.ROOT, "TICK %d open %d old %d steps %d made %d places %d first goal %d seconds %.1f memory %d MB", tick + 1, layer.size(), old(layer), sum(workers, true), sum(workers, false), store.size(), goalTick,
-                            (System.nanoTime() - begin) / 1e9, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20));
+                if (say != null && (tick % 10 == 9 || goalTick == then)) say.accept(line(workers, layer, then, begin));
+                if (goalTick >= 0) {
+                    tick = then;
+                    break;
                 }
             }
         } finally {
             pool.shutdownNow();
         }
         for (Worker w : workers) {
-            made += w.made;
-            steps += w.steps;
             wet += w.wet;
             firstWet = Math.min(firstWet, w.firstWet);
         }
+        if (say != null) say.accept(line(workers, layer, tick, begin));
     }
 
-    private static int old(List<ExactLongStore.Held> layer) {
-        int n = 0;
-        for (ExactLongStore.Held h : layer) if (h.place.since < h.tick - 10) n++;
-        return n;
+    private String line(List<Worker> workers, List<Place> layer, int at, long begin) {
+        long tapes = 0;
+        long edges = 0;
+        long ops = 0;
+        long played = 0;
+        long reached = 0;
+        long dominated = 0;
+        long recording = 0;
+        for (Worker w : workers) {
+            tapes += w.tapes;
+            edges += w.edges;
+            ops += w.ops;
+            played += w.played;
+            reached += w.reached;
+            dominated += w.dominated;
+            recording += w.recording;
+        }
+        int old = 0;
+        for (Place s : layer) if (s.since < at - 10) old++;
+        return String.format(Locale.ROOT, "TICK %d open %d old %d places %d tapes %d edges %.1f ops %.1f played %d reached %.1f dominated %.2f goal %d recording %.1f of %.1f s memory %d MB", at, layer.size(), old, places.size(), tapes,
+                edges / (double) Math.max(1, tapes), ops / (double) Math.max(1, tapes), played, reached / (double) Math.max(1, played), dominated / (double) Math.max(1, reached), goalTick, recording / 1e9 / workers.size(),
+                (System.nanoTime() - begin) / 1e9, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20);
     }
 
-    private static long sum(List<Worker> workers, boolean steps) {
-        long n = 0;
-        for (Worker w : workers) n += steps ? w.steps : w.made;
-        return n;
+    int backward() {
+        Map<Place, List<Place>> before = new IdentityHashMap<Place, List<Place>>();
+        List<Place> now = new ArrayList<Place>();
+        for (Place p : places.values()) p.need = NEVER;
+        for (Place p : places.values()) {
+            if (p.tape == null) continue;
+            for (ExactLongTape.Edge e : p.tape.edges) {
+                if (!e.seen) continue;
+                if (e.target == null) {
+                    if (p.need == NEVER) now.add(p);
+                    p.need = 1;
+                    continue;
+                }
+                List<Place> list = before.get(e.target);
+                if (list == null) before.put(e.target, list = new ArrayList<Place>());
+                list.add(p);
+            }
+        }
+        int reached = now.size();
+        for (int need = 2; !now.isEmpty(); need++) {
+            List<Place> then = new ArrayList<Place>();
+            for (Place p : now) {
+                List<Place> list = before.get(p);
+                if (list == null) continue;
+                for (Place q : list) {
+                    if (q.need <= need) continue;
+                    q.need = need;
+                    then.add(q);
+                }
+            }
+            reached += then.size();
+            now = then;
+        }
+        return reached;
     }
 
     int blocks() {

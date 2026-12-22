@@ -1,293 +1,235 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-final class ExactLongBox extends ProofSet {
+final class ExactLongBox {
 
-    private static final int SIDES = 8;
-    private static final double HALF_ROOT = StrictMath.sqrt(0.5);
-    private static final double[] DX = {1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT, 0, HALF_ROOT};
-    private static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
-    private static final double PAD = 1.0e-10;
+    static final int SIDES = 8;
+    static final int SIZE = 24;
+    static final int NEXT = 8;
+    static final int SPEED = 16;
+    static final double HALF_ROOT = StrictMath.sqrt(0.5);
+    static final double[] DX = {1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT, 0, HALF_ROOT};
+    static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
+    static final double PAD = 1.0e-10;
     private static final double GAP = 1.0e-8;
 
-    private final double[] place;
-    private final double[] next;
-    private final double[] speed;
-
-    private ExactLongBox(double[] place, double[] next, double[] speed) {
-        super(null);
-        this.place = place;
-        this.next = next;
-        this.speed = speed;
+    private ExactLongBox() {
     }
 
-    static ExactLongBox at(double x, double z, double vx, double vz) {
-        return hull(new double[] {x, z}, new double[] {vx, vz}, 1.0);
-    }
-
-    static ExactLongBox of(ProofSet set) {
-        if (set instanceof ExactLongBox) return (ExactLongBox) set;
-        ExactLongBox out = new ExactLongBox(new double[SIDES], new double[SIDES], new double[SIDES]);
+    static double[] around(double x0, double x1, double z0, double z1, double vx0, double vx1, double vz0, double vz1) {
+        double[] o = new double[SIZE];
         for (int d = 0; d < SIDES; d++) {
-            out.place[d] = set.support(DX[d], DZ[d], 0.0) + PAD;
-            out.next[d] = set.support(DX[d], DZ[d], 1.0) + PAD;
-            out.speed[d] = set.supportSpeed(DX[d], DZ[d]) + PAD;
+            o[d] = Math.max(DX[d] * x0, DX[d] * x1) + Math.max(DZ[d] * z0, DZ[d] * z1) + PAD;
+            o[SPEED + d] = Math.max(DX[d] * vx0, DX[d] * vx1) + Math.max(DZ[d] * vz0, DZ[d] * vz1) + PAD;
+            o[NEXT + d] = o[d] + o[SPEED + d];
         }
-        return out;
+        return o;
     }
 
-    ExactLongBox inflated(double slop, double slip) {
-        ExactLongBox out = (ExactLongBox) copy();
+    static double[] of(ProofSet set) {
+        double[] o = new double[SIZE];
         for (int d = 0; d < SIDES; d++) {
-            out.place[d] += slop;
-            out.next[d] += slop + slip;
-            out.speed[d] += slip;
+            o[d] = set.support(DX[d], DZ[d], 0.0) + PAD;
+            o[NEXT + d] = set.support(DX[d], DZ[d], 1.0) + PAD;
+            o[SPEED + d] = set.supportSpeed(DX[d], DZ[d]) + PAD;
         }
-        return out;
+        return o;
     }
 
-    double over(ExactLongBox other, double slop, double slip) {
-        double most = 0.0;
+    static void inflate(double[] a, double slop, double slip) {
         for (int d = 0; d < SIDES; d++) {
-            most = Math.max(most, Math.max((place[d] - other.place[d]) / slop, Math.max((next[d] - other.next[d]) / (slop + slip), (speed[d] - other.speed[d]) / slip)));
+            a[d] += slop;
+            a[NEXT + d] += slop + slip;
+            a[SPEED + d] += slip;
         }
-        return most;
     }
 
-    static ExactLongBox hull(double[] places, double[] moves, double keep) {
-        ExactLongBox out = new ExactLongBox(new double[SIDES], new double[SIDES], new double[SIDES]);
-        for (int d = 0; d < SIDES; d++) {
-            out.place[d] = most(places, d) + PAD;
-            out.speed[d] = keep * most(moves, d) + PAD;
-            out.next[d] = out.place[d] + out.speed[d];
-        }
-        return out;
+    static boolean within(double[] a, double[] b) {
+        for (int i = 0; i < SIZE; i++) if (a[i] > b[i] + 1.0e-12) return false;
+        return true;
     }
 
-    private static double most(double[] points, int d) {
-        double most = Double.NEGATIVE_INFINITY;
-        for (int i = 0; i < points.length; i += 2) most = Math.max(most, DX[d] * points[i] + DZ[d] * points[i + 1]);
-        return most;
+    static void join(double[] a, double[] b) {
+        for (int i = 0; i < SIZE; i++) if (b[i] > a[i]) a[i] = b[i];
     }
 
-    private static int back(int d) {
-        return d + SIDES / 2 & SIDES - 1;
-    }
-
-    private static int side(int axis, double sign) {
-        return axis == X ? sign >= 0 ? 0 : 4 : sign >= 0 ? 2 : 6;
-    }
-
-    @Override
-    ProofSet copy() {
-        return new ExactLongBox(place.clone(), next.clone(), speed.clone());
-    }
-
-    @Override
-    boolean empty() {
-        return hollow(place) || hollow(next) || hollow(speed);
-    }
-
-    private static boolean hollow(double[] a) {
-        for (int d = 0; d < SIDES / 2; d++) if (a[d] + a[d + SIDES / 2] < -GAP) return true;
+    static boolean empty(double[] a) {
+        for (int c = 0; c < SIZE; c += SIDES) for (int d = c; d < c + SIDES / 2; d++) if (a[d] + a[d + SIDES / 2] < -GAP) return true;
         return false;
     }
 
-    @Override
-    boolean contains(double x, double z, double vx, double vz, double tolerance) {
+    static boolean contains(double[] a, double x, double z, double vx, double vz, double tolerance) {
         for (int d = 0; d < SIDES; d++) {
             double p = DX[d] * x + DZ[d] * z;
             double v = DX[d] * vx + DZ[d] * vz;
-            if (p > place[d] + tolerance || v > speed[d] + tolerance || p + v > next[d] + 2 * tolerance) return false;
+            if (p > a[d] + tolerance || v > a[SPEED + d] + tolerance || p + v > a[NEXT + d] + 2 * tolerance) return false;
         }
         return true;
     }
 
-    private double value(int d, double lead) {
-        if (lead == 0.0) return place[d];
-        if (lead == 1.0) return next[d];
-        if (lead < 0.0) return place[d] - lead * speed[back(d)];
-        double own = place[d] + lead * speed[d];
-        if (lead > 1.0) return Math.min(own, next[d] + (lead - 1.0) * speed[d]);
-        return Math.min(own, Math.min((1.0 - lead) * place[d] + lead * next[d], next[d] + (1.0 - lead) * speed[back(d)]));
+    private static int side(int axis, double sign) {
+        return axis == 0 ? sign >= 0 ? 0 : 4 : sign >= 0 ? 2 : 6;
     }
 
-    @Override
-    double support(double dx, double dz, double lead) {
-        return mixed(dx, dz, lead, false) + PAD;
+    static double value(double[] a, int d, double lead) {
+        if (lead == 0.0) return a[d];
+        if (lead == 1.0) return a[NEXT + d];
+        if (lead < 0.0) return a[d] - lead * a[SPEED + (d + 4 & 7)];
+        double own = a[d] + lead * a[SPEED + d];
+        if (lead > 1.0) return Math.min(own, a[NEXT + d] + (lead - 1.0) * a[SPEED + d]);
+        return Math.min(own, Math.min((1.0 - lead) * a[d] + lead * a[NEXT + d], a[NEXT + d] + (1.0 - lead) * a[SPEED + (d + 4 & 7)]));
     }
 
-    @Override
-    double supportSpeed(double dx, double dz) {
-        return mixed(dx, dz, 0.0, true);
-    }
-
-    private double mixed(double dx, double dz, double lead, boolean onlySpeed) {
+    static double support(double[] a, double dx, double dz, double lead, boolean onlySpeed) {
         double ax = Math.abs(dx);
         double az = Math.abs(dz);
         double both = Math.min(ax, az);
         double sum = 0.0;
-        if (ax > both) sum += (ax - both) * one(dx > 0 ? 0 : 4, lead, onlySpeed);
-        if (az > both) sum += (az - both) * one(dz > 0 ? 2 : 6, lead, onlySpeed);
-        if (both > 0) sum += both / HALF_ROOT * one(dx > 0 ? dz > 0 ? 1 : 7 : dz > 0 ? 3 : 5, lead, onlySpeed);
-        return sum;
+        if (ax > both) sum += (ax - both) * one(a, dx > 0 ? 0 : 4, lead, onlySpeed);
+        if (az > both) sum += (az - both) * one(a, dz > 0 ? 2 : 6, lead, onlySpeed);
+        if (both > 0) sum += both / HALF_ROOT * one(a, dx > 0 ? dz > 0 ? 1 : 7 : dz > 0 ? 3 : 5, lead, onlySpeed);
+        return sum + PAD;
     }
 
-    private double one(int d, double lead, boolean onlySpeed) {
-        return onlySpeed ? speed[d] : value(d, lead);
+    private static double one(double[] a, int d, double lead, boolean onlySpeed) {
+        return onlySpeed ? a[SPEED + d] : value(a, d, lead);
     }
 
-    @Override
-    double at(int p, double lead) {
-        return support(PX[p], PZ[p], lead);
+    static void slow(double[] a, double[] o, double limit) {
+        System.arraycopy(a, 0, o, 0, SIZE);
+        slowed(o, 0, limit);
+        slowed(o, 1, limit);
     }
 
-    @Override
-    boolean join(ProofSet other) {
-        ExactLongBox o = of(other);
-        boolean grew = grow(place, o.place);
-        grew |= grow(next, o.next);
-        return grew | grow(speed, o.speed);
-    }
-
-    private static boolean grow(double[] a, double[] b) {
-        boolean grew = false;
+    private static void slowed(double[] a, int axis, double limit) {
+        double high = a[SPEED + side(axis, 1)];
+        double low = -a[SPEED + side(axis, -1)];
+        if (low >= limit || high <= -limit) return;
+        boolean both = low < -limit || high > limit;
+        double up = a[SPEED + side(1 - axis, 1)];
+        double down = a[SPEED + side(1 - axis, -1)];
         for (int d = 0; d < SIDES; d++) {
-            if (b[d] <= a[d]) continue;
-            a[d] = b[d];
-            grew = true;
+            double own = Math.abs(axis == 0 ? DX[d] : DZ[d]);
+            double other = axis == 0 ? DZ[d] : DX[d];
+            double speed = Math.abs(other) * (other >= 0 ? up : down) + PAD;
+            double next = Math.min(a[NEXT + d] + own * limit, a[d] + speed) + PAD;
+            a[SPEED + d] = both ? Math.max(a[SPEED + d], speed) : speed;
+            a[NEXT + d] = both ? Math.max(a[NEXT + d], next) : next;
         }
-        return grew;
     }
 
-    @Override
-    ProofSet stopSlow(double limit) {
-        return slowed(X, limit).slowed(Z, limit);
-    }
-
-    private ExactLongBox slowed(int axis, double limit) {
-        double high = speed[side(axis, 1)];
-        double low = -speed[side(axis, -1)];
-        if (low >= limit || high <= -limit) return this;
-        double[] flatNext = new double[SIDES];
-        double[] flatSpeed = new double[SIDES];
+    static void push(double[] a, double[] o, double radius) {
         for (int d = 0; d < SIDES; d++) {
-            double own = Math.abs(axis == X ? DX[d] : DZ[d]);
-            double other = axis == X ? DZ[d] : DX[d];
-            flatSpeed[d] = Math.abs(other) * speed[side(1 - axis, other)] + PAD;
-            flatNext[d] = Math.min(next[d] + own * limit, place[d] + flatSpeed[d]) + PAD;
+            o[d] = a[d];
+            o[NEXT + d] = a[NEXT + d] + radius + PAD;
+            o[SPEED + d] = a[SPEED + d] + radius + PAD;
         }
-        ExactLongBox flat = new ExactLongBox(place.clone(), flatNext, flatSpeed);
-        if (low < -limit || high > limit) flat.join(this);
-        return flat;
     }
 
-    @Override
-    ProofSet push(double radius) {
-        ExactLongBox out = (ExactLongBox) copy();
+    static void clamp(double[] a, double[] o, double limit) {
+        System.arraycopy(a, 0, o, 0, SIDES);
+        for (int d = 0; d < SIDES; d += 2) o[SPEED + d] = Math.max(-limit, Math.min(limit, a[SPEED + d]));
         for (int d = 0; d < SIDES; d++) {
-            out.next[d] += radius + PAD;
-            out.speed[d] += radius + PAD;
+            if ((d & 1) == 1) o[SPEED + d] = HALF_ROOT * (o[SPEED + side(0, DX[d])] + o[SPEED + side(1, DZ[d])]) + PAD;
+            o[NEXT + d] = o[d] + o[SPEED + d] + PAD;
         }
-        return out;
     }
 
-    @Override
-    ProofSet clampSpeed(double limit) {
-        double[] slow = new double[SIDES];
-        double[] then = new double[SIDES];
-        for (int d = 0; d < SIDES; d += 2) slow[d] = Math.max(-limit, Math.min(limit, speed[d]));
-        for (int d = 0; d < SIDES; d++) {
-            if ((d & 1) == 1) slow[d] = HALF_ROOT * (slow[side(X, DX[d])] + slow[side(Z, DZ[d])]) + PAD;
-            then[d] = place[d] + slow[d] + PAD;
-        }
-        return new ExactLongBox(place.clone(), then, slow);
+    static boolean untouched(double[] a, int column, int axis, double low, double high) {
+        return a[column + side(axis, 1)] <= high && a[column + side(axis, -1)] <= -low;
     }
 
-    @Override
-    ProofSet cutPlace(int axis, double low, double high) {
-        return cut(axis, 0, low, high);
+    static boolean cut(double[] a, double[] o, int column, int axis, double low, double high) {
+        int up = column + side(axis, 1);
+        int down = column + side(axis, -1);
+        double most = Math.min(a[up], high);
+        double least = Math.min(a[down], -low);
+        if (most + least < -GAP) return false;
+        System.arraycopy(a, 0, o, 0, SIZE);
+        o[up] = most;
+        o[down] = least;
+        return tighten(o);
     }
 
-    @Override
-    ProofSet cutNext(int axis, double low, double high) {
-        return cut(axis, 1, low, high);
-    }
-
-    @Override
-    ProofSet cutSpeed(int axis, double low, double high) {
-        return cut(axis, 2, low, high);
-    }
-
-    private ProofSet cut(int axis, int column, double low, double high) {
-        ExactLongBox out = (ExactLongBox) copy();
-        double[] a = column == 0 ? out.place : column == 1 ? out.next : out.speed;
-        int up = side(axis, 1);
-        int down = side(axis, -1);
-        if (a[up] <= high && a[down] <= -low) return out;
-        a[up] = Math.min(a[up], high);
-        a[down] = Math.min(a[down], -low);
-        if (a[up] + a[down] < -GAP) return null;
+    static boolean tighten(double[] o) {
         for (int round = 0; round < 2; round++) {
-            around(out.place);
-            around(out.next);
-            around(out.speed);
+            round(o, 0);
+            round(o, NEXT);
+            round(o, SPEED);
             for (int d = 0; d < SIDES; d++) {
-                int b = back(d);
-                out.place[d] = Math.min(out.place[d], out.next[d] + out.speed[b] + PAD);
-                out.next[d] = Math.min(out.next[d], out.place[d] + out.speed[d] + PAD);
-                out.speed[d] = Math.min(out.speed[d], out.next[d] + out.place[b] + PAD);
+                int b = d + 4 & 7;
+                o[d] = Math.min(o[d], o[NEXT + d] + o[SPEED + b] + PAD);
+                o[NEXT + d] = Math.min(o[NEXT + d], o[d] + o[SPEED + d] + PAD);
+                o[SPEED + d] = Math.min(o[SPEED + d], o[NEXT + d] + o[b] + PAD);
             }
         }
-        return out.empty() ? null : out;
+        return !empty(o);
     }
 
-    private static void around(double[] a) {
-        for (int d = 1; d < SIDES; d += 2) {
-            a[d] = Math.min(a[d], HALF_ROOT * (a[d - 1] + a[d + 1 & SIDES - 1]) + PAD);
-        }
+    private static void round(double[] a, int c) {
+        for (int d = 1; d < SIDES; d += 2) a[c + d] = Math.min(a[c + d], HALF_ROOT * (a[c + d - 1] + a[c + (d + 1 & 7)]) + PAD);
         for (int d = 0; d < SIDES; d += 2) {
-            double first = a[d + 1] / HALF_ROOT + a[d + 6 & SIDES - 1];
-            double second = a[d + 7 & SIDES - 1] / HALF_ROOT + a[d + 2 & SIDES - 1];
-            a[d] = Math.min(a[d], Math.min(first, second) + PAD);
+            double first = a[c + d + 1] / HALF_ROOT + a[c + (d + 6 & 7)];
+            double second = a[c + (d + 7 & 7)] / HALF_ROOT + a[c + (d + 2 & 7)];
+            a[c + d] = Math.min(a[c + d], Math.min(first, second) + PAD);
         }
     }
 
-    @Override
-    ProofSet advance(double stopX, double stopZ, double keepX, double keepZ) {
+    static void advance(double[] a, double[] o, double stopX, double stopZ, double keepX, double keepZ) {
         boolean freeX = Double.isNaN(stopX);
         boolean freeZ = Double.isNaN(stopZ);
-        if (!freeX && !freeZ) return at(stopX, stopZ, 0, 0);
-        ExactLongBox out = new ExactLongBox(new double[SIDES], new double[SIDES], new double[SIDES]);
         if (freeX && freeZ && keepX == keepZ) {
             for (int d = 0; d < SIDES; d++) {
-                out.place[d] = next[d] + PAD;
-                out.next[d] = value(d, 1.0 + keepX) + PAD;
-                out.speed[d] = keepX * speed[d] + PAD;
+                o[d] = a[NEXT + d] + PAD;
+                o[NEXT + d] = value(a, d, 1.0 + keepX) + PAD;
+                o[SPEED + d] = keepX * a[SPEED + d] + PAD;
             }
-            return out;
+            return;
         }
         for (int d = 0; d < SIDES; d++) {
-            int alongX = side(X, DX[d]);
-            int alongZ = side(Z, DZ[d]);
+            int alongX = side(0, DX[d]);
+            int alongZ = side(1, DZ[d]);
             double shareX = Math.abs(DX[d]);
             double shareZ = Math.abs(DZ[d]);
             double p = 0.0;
             double n = 0.0;
             double s = 0.0;
             if (shareX > 0.0) {
-                p += freeX ? shareX * next[alongX] : DX[d] * stopX;
-                n += freeX ? shareX * value(alongX, 1.0 + keepX) : DX[d] * stopX;
-                s += freeX ? shareX * keepX * speed[alongX] : 0.0;
+                p += freeX ? shareX * a[NEXT + alongX] : DX[d] * stopX;
+                n += freeX ? shareX * value(a, alongX, 1.0 + keepX) : DX[d] * stopX;
+                s += freeX ? shareX * keepX * a[SPEED + alongX] : 0.0;
             }
             if (shareZ > 0.0) {
-                p += freeZ ? shareZ * next[alongZ] : DZ[d] * stopZ;
-                n += freeZ ? shareZ * value(alongZ, 1.0 + keepZ) : DZ[d] * stopZ;
-                s += freeZ ? shareZ * keepZ * speed[alongZ] : 0.0;
+                p += freeZ ? shareZ * a[NEXT + alongZ] : DZ[d] * stopZ;
+                n += freeZ ? shareZ * value(a, alongZ, 1.0 + keepZ) : DZ[d] * stopZ;
+                s += freeZ ? shareZ * keepZ * a[SPEED + alongZ] : 0.0;
             }
-            out.place[d] = p + PAD;
-            out.next[d] = n + PAD;
-            out.speed[d] = s + PAD;
+            o[d] = p + PAD;
+            o[NEXT + d] = n + PAD;
+            o[SPEED + d] = s + PAD;
         }
-        return out;
+    }
+
+    static boolean creep(double[] a, double[] o, double keep, double[] most, int at) {
+        for (int d = 0; d < SIDES; d++) {
+            double stay = a[d];
+            double go = a[NEXT + d];
+            double wayX = reach(a, 0, DX[d]);
+            double wayZ = reach(a, 1, DZ[d]);
+            double backX = reach(a, 0, -DX[d]);
+            double backZ = reach(a, 1, -DZ[d]);
+            double onlyX = Math.min(stay + wayX, go + backZ);
+            double onlyZ = Math.min(stay + wayZ, go + backX);
+            double place = Math.max(Math.max(stay, go), Math.max(onlyX, onlyZ)) + 3.0e-8;
+            double speed = keep * (Math.max(0.0, wayX) + Math.max(0.0, wayZ));
+            speed = Math.max(0.0, Math.min(speed, (d & 1) == 0 ? speed : keep * Math.max(a[SPEED + d], Math.max(wayX, wayZ)))) + 1.0e-9;
+            o[d] = Math.min(place, most[at + d]);
+            o[SPEED + d] = Math.min(speed, most[at + SPEED + d]);
+            o[NEXT + d] = Math.min(place + speed, most[at + NEXT + d]);
+        }
+        return tighten(o);
+    }
+
+    private static double reach(double[] a, int axis, double share) {
+        return Math.abs(share) * a[SPEED + side(axis, share)];
     }
 }
