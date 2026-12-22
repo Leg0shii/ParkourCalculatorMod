@@ -57,8 +57,15 @@ final class ExactBackField implements ExactLookAhead {
     final Run[][] runs = new Run[KINDS][];
     final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
-    private static final int SPARE_TRIES = 20;
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
+    private static final int LEAST = Math.min(CHAIN, 48);
+    private static final int PROBES = 63;
+    private static final int SPAN = 4096;
+    private static final boolean YIELDS = !"false".equals(System.getProperty("pkc.back.yields"));
+    private static final boolean AGAIN = !"false".equals(System.getProperty("pkc.back.again"));
+    private static final boolean STEADY = Boolean.getBoolean("pkc.back.steady");
+    private final AtomicInteger questions = new AtomicInteger();
+    private volatile int allowance = Math.min(CHAIN, 400);
     static final int BOXED = Integer.getInteger("pkc.back.boxed", 20);
     volatile int tries = CHAIN;
 
@@ -795,9 +802,22 @@ final class ExactBackField implements ExactLookAhead {
             Most start = wet ? from.faster(stream) : from;
             Most slide = ladder ? held(from, null) : start;
             Most climb = ladder ? held(from, grips[i]) : start;
+            int won = told == null && AGAIN ? arrivals[i][ticks].won : -1;
+            if (won >= 0) {
+                Way w = ways[i][won / SPAN];
+                int n = won % SPAN;
+                boolean walks = w.walks(n);
+                if (--left < 0) return true;
+                Most then = after(walks ? slide : climb, kind(i, walks), n, w.to, needs[w.to][ticks - n]);
+                if (then != null && meets(then, needs[w.to][ticks - n]) && ends(then, w.to, ticks - n)) {
+                    if (left >= 0) arrivals[i][ticks].keep(from);
+                    return true;
+                }
+            }
             ExactBackReason slides = new ExactBackReason(ExactBackField.this, slide);
             ExactBackReason climbs = ladder ? new ExactBackReason(ExactBackField.this, climb) : slides;
-            for (Way w : ways[i]) {
+            for (int j = 0; j < ways[i].length; j++) {
+                Way w = ways[i][j];
                 int widest = kind(i, w.jump == 0);
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
                     n = open(slides, climbs, widest, w.to, ticks, n);
@@ -812,7 +832,7 @@ final class ExactBackField implements ExactLookAhead {
                     Most refused = null;
                     if (then != null && meets(then, need)) {
                         if (ends(then, w.to, ticks - n)) {
-                            if (left >= 0) arrivals[i][ticks].keep(from);
+                            if (left >= 0) arrivals[i][ticks].keep(from, j * SPAN + n);
                             if (told != null) told.insert(0, name(w.to, n, !walks));
                             return true;
                         }
@@ -859,6 +879,12 @@ final class ExactBackField implements ExactLookAhead {
     private static final class Memory {
         final AtomicReferenceArray<Most> kept = new AtomicReferenceArray<Most>(KEPT);
         final AtomicInteger next = new AtomicInteger();
+        volatile int won = -1;
+
+        void keep(Most most, int way) {
+            won = way;
+            keep(most);
+        }
 
         void keep(Most most) {
             kept.set((next.getAndIncrement() & Integer.MAX_VALUE) % KEPT, most);
@@ -983,6 +1009,19 @@ final class ExactBackField implements ExactLookAhead {
         Memory arrived = memory(arrivedNodes, a);
         if (chain.told == null && arrived.under(first)) return true;
         if (failed.over(first) != null) return false;
+        int won = chain.told == null && AGAIN ? arrived.won : -1;
+        if (won >= 0) {
+            int i = won / SPAN;
+            int n = won % SPAN;
+            boolean jump = (masks(a, i)[1] >>> Math.min(LAST_BIT, n) & 1L) != 0;
+            double[] need = needs[i][ticksLeft - n];
+            if (--chain.left < 0) return true;
+            Most then = after(first, a.kind(jump), n, i, need);
+            if (then != null && meets(then, need) && chain.ends(then, i, ticksLeft - n)) {
+                if (chain.left >= 0) arrived.keep(first);
+                return true;
+            }
+        }
         ExactBackReason reasons = new ExactBackReason(this, first);
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
@@ -1019,7 +1058,7 @@ final class ExactBackField implements ExactLookAhead {
                 Most refused = null;
                 if (then != null && meets(then, need)) {
                     if (chain.ends(then, i, ticksLeft - n)) {
-                        if (chain.left >= 0) arrived.keep(first);
+                        if (chain.left >= 0) arrived.keep(first, i * SPAN + n);
                         if (chain.told != null) chain.told.insert(0, name(i, n, jump));
                         return true;
                     }
@@ -1059,15 +1098,17 @@ final class ExactBackField implements ExactLookAhead {
     private boolean unlinked(Asked asked) {
         int few = tries;
         if (few < CHAIN) return !linked(asked, new Chain(few, null));
-        int shallow = Math.max(1, CHAIN / 10);
-        boolean deep = spare.get() > 0;
-        int most = deep ? CHAIN : shallow;
-        Chain chain = new Chain(most, null);
-        boolean out = !linked(asked, chain);
-        int used = most - chain.left;
-        if (chain.left < 0) spare.addAndGet(deep ? -CHAIN : 1);
-        else if (out && used > shallow && spare.get() < SPARE_TRIES * CHAIN) spare.addAndGet(4 * used);
-        return out;
+        int allowed = STEADY || (questions.getAndIncrement() & PROBES) == 0 ? CHAIN : allowance;
+        Chain chain = new Chain(allowed, null);
+        boolean refused = !linked(asked, chain);
+        int spent = allowed - chain.left;
+        if (chain.left < 0) {
+            allowance = Math.max(LEAST, allowance - allowance / 16);
+            if (YIELDS) memory(arrivedNodes, asked).keep(most(asked.look));
+        } else if (refused && 2 * spent > allowance) {
+            allowance = Math.min(CHAIN, 2 * Math.max(spent, allowance));
+        }
+        return refused;
     }
 
     @Override
