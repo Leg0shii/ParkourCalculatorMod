@@ -196,7 +196,7 @@ final class PlanMap implements Cloneable {
     }
 
     private PlanReach.Climb grip(FastPlayer player, int ladder) {
-        int height = ladders[ladder].wet() ? PlanPool.height(player.posY) : PlanReach.rounded(player.posY, lowest);
+        int height = ladders[ladder].wet() ? PlanPool.height(player.posY) : PlanReach.rounded(player.posY, this);
         return new PlanReach.Climb(ladder, 0, 0, 0, height, PlanReach.NEVER);
     }
 
@@ -377,6 +377,14 @@ final class PlanMap implements Cloneable {
             }
         }
         return false;
+    }
+
+    boolean keepsHeight(double from, double to) {
+        boolean out = ceilingsBetween(from + 2.0 * SAME, to).length > 0;
+        for (PlanHop hop : hops) {
+            out |= surfaces[hop.surface].height == from;
+        }
+        return out;
     }
 
     double[] ceilingsBetween(double from, double to) {
