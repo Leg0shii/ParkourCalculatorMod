@@ -15,6 +15,22 @@ public final class ExactLongMain {
         System.out.println(String.format(Locale.ROOT, format, values));
     }
 
+    private static void arrivals(ExactLong one, ProofSearch.Goal goal) {
+        double[] all = null;
+        for (java.util.Map.Entry<Integer, double[]> e : one.ends.entrySet()) {
+            if (all == null) all = e.getValue().clone();
+            else ExactLongBox.join(all, e.getValue());
+            say("ENDS by tick %d start %s", e.getKey(), told(all, goal));
+        }
+    }
+
+    private static String told(double[] set, ProofSearch.Goal goal) {
+        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "%.4f,%.4f,%.4f,%.4f,%.4f", goal.y, Math.max(goal.minX, -ExactLongBox.support(set, -1, 0, 0, false) - 1.0e-4), Math.min(goal.maxX, ExactLongBox.support(set, 1, 0, 0, false) + 1.0e-4),
+                Math.max(goal.minZ, -ExactLongBox.support(set, 0, -1, 0, false) - 1.0e-4), Math.min(goal.maxZ, ExactLongBox.support(set, 0, 1, 0, false) + 1.0e-4)));
+        for (int i = 0; i < 16; i++) out.append(String.format(Locale.ROOT, ",%.5f", ExactLongBox.support(set, StrictMath.cos(i * Math.PI / 8), StrictMath.sin(i * Math.PI / 8), 0, true) + 2.0e-5));
+        return out.toString();
+    }
+
     static boolean still(RouteBenchSuite.Problem p) {
         int whole = Integer.getInteger("pkc.gate.whole", 400);
         for (int i = 0; p.timeline != null && i <= Math.min(whole, p.timeline.length - 1); i++) if (p.timeline[i] != p.timeline[0]) return false;
@@ -71,6 +87,7 @@ public final class ExactLongMain {
             one.field = new ExactLongAhead(known, field);
             one.limit = limit;
             one.facts.addAll(ProofMap.FACTS);
+            if (Boolean.getBoolean("pkc.long.ends")) one.ends = new java.util.TreeMap<Integer, double[]>();
             if (top != null) one.area = new double[] {top[1], top[2], top[3], top[4], ExactStart.speed(start) + 1.0e-6};
             one.through = true;
             one.say = Boolean.getBoolean("pkc.long.told") ? System.out::println : null;
@@ -122,6 +139,7 @@ public final class ExactLongMain {
                 say("ROUND %d of %s limit %d at least %d %s places %d in %.1f s lost %d%s", ++number, text, now, found, one.goalTick >= 0 ? "goal met" : one.stopped ? "stopped at tick " + one.tick + "," : "nothing left", one.places.size(), (System.nanoTime() - own) / 1e9, beside.lost(),
                         whole ? "" : " NO BOUND, a way was not followed from tick " + Math.min(one.firstWet, one.firstLeft));
                 if (!one.facts.isEmpty()) say("BARRED %d times, odd %d", one.bars, one.odd);
+                if (one.ends != null && !one.stopped && whole) arrivals(one, goal);
                 if (one.goalTick >= 0 || one.stopped || !whole || now >= limit) break;
                 now = Math.min(limit, now + step);
                 beside = new Follow(follow.path);

@@ -200,6 +200,8 @@ final class ProofMap {
     private int[][] webWays = new int[0][];
     private ExactPads grid;
     private long[][] flights;
+    private long[][] drops;
+    private long[][] leapt;
     private final Map<List<Object>, long[]> bumped = new ConcurrentHashMap<List<Object>, long[]>();
     private Pad[] useful = new Pad[0];
     private static final int MOST_WINDOWS = 20000;
@@ -774,6 +776,8 @@ final class ProofMap {
             p.kind = known;
         }
         flights = new long[kinds.size()][];
+        drops = new long[kinds.size()][];
+        leapt = new long[kinds.size()][];
         bumped.clear();
     }
 
@@ -781,6 +785,22 @@ final class ProofMap {
         long[] row = flights[from.kind];
         if (row == null) row = flights[from.kind] = new long[flights.length];
         if (row[to.kind] == 0) row[to.kind] = 1L | leaps(from.foot, from.high, to, from.trips) | lands(DROP, 0, from.foot, from.high, to);
+        return row[to.kind] & -2L;
+    }
+
+    private long dropped(Pad from, Pad to) {
+        if (from.web || to.web) return lands(DROP, 0, from.foot, from.high, to);
+        long[] row = drops[from.kind];
+        if (row == null) row = drops[from.kind] = new long[drops.length];
+        if (row[to.kind] == 0) row[to.kind] = 1L | lands(DROP, 0, from.foot, from.high, to);
+        return row[to.kind] & -2L;
+    }
+
+    private long leapt(Pad from, Pad to) {
+        if (from.web || to.web) return leaps(from.foot, from.high, to, from.trips);
+        long[] row = leapt[from.kind];
+        if (row == null) row = leapt[from.kind] = new long[leapt.length];
+        if (row[to.kind] == 0) row[to.kind] = 1L | leaps(from.foot, from.high, to, from.trips);
         return row[to.kind] & -2L;
     }
 
@@ -1474,14 +1494,14 @@ final class ProofMap {
             if (to.high < from.foot) first = Math.max(first, falls(DROP, from.foot, to.high));
             out[1] |= later(Math.min(BITS, first)) & after;
         }
-        out[0] |= lands(DROP, 0, from.foot, from.high, to) & after;
-        out[1] |= leaps(from.foot, from.high, to, from.trips) & after;
+        out[0] |= dropped(from, to) & after;
+        out[1] |= leapt(from, to) & after;
         for (Bump b : bumps(from)) {
             if (!b.head.sticky && b.head.y < to.low - STEP - EDGE) continue;
             double rest = gap(to, b.head.x0, b.head.x1, b.head.z0, b.head.z1) - overrun - EDGE;
             int more = 0;
             while (more < LONGEST && walked[Math.max(1, more)] < rest) more++;
-            out[1] |= lands(b, to) & after & later(Math.min(BITS, b.tick + more));
+            out[1] |= (to.web ? lands(b, to) : flight(b, to)) & after & later(Math.min(BITS, b.tick + more));
         }
         if (from.only == null) return;
         long kept = from.only.getOrDefault(to, from.beyond);

@@ -245,6 +245,7 @@ final class ExactLong {
     ExactLongAhead field;
     ExactLongLines lines;
     double[] area;
+    java.util.TreeMap<Integer, double[]> ends;
     final List<double[]> facts = new ArrayList<double[]>();
     int hops = Integer.getInteger("pkc.long.hops", 0);
     final List<Place> pending = new ArrayList<Place>();
@@ -398,6 +399,7 @@ final class ExactLong {
             if (e.target == null) {
                 w.hit = true;
                 if (finish == null) finish = from;
+                if (ends != null) arrive(now + 1, set);
                 continue;
             }
             if (left != null && limit < NEVER && now + 1 + least(e.target, limit - now - 1, icy) > limit) {
@@ -414,6 +416,14 @@ final class ExactLong {
             }
             w.reached++;
             take(w, e, set, held, icy, from);
+        }
+    }
+
+    private void arrive(int tick, double[] set) {
+        synchronized (ends) {
+            double[] own = ends.get(tick);
+            if (own == null) ends.put(tick, set.clone());
+            else ExactLongBox.join(own, set);
         }
     }
 
