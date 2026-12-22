@@ -212,6 +212,7 @@ public final class RouteSearchController {
     private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
+    private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
     private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 8_000L) * 1_000_000L;
     private final ExactMemory exactMemory = new ExactMemory();
@@ -660,6 +661,7 @@ public final class RouteSearchController {
         if (!EXACT_AFTER) {
             c.longest = EXACT_LONGEST;
             c.climbs = false;
+            c.tailNanos = EXACT_TAIL_NANOS;
         }
         c.searching = () -> {
             Thread w = worker;

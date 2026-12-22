@@ -39,7 +39,7 @@ public final class ExactLane implements Runnable {
         public int tailFirst = 20;
         public int tailsOver = QUICK_TICKS;
         public String decides = System.getProperty("pkc.route.exactDecide", ExactDuel.WALK);
-        public long tailNanos = Long.getLong("pkc.route.exactTailMs", 0L) * 1_000_000L;
+        public long tailNanos;
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
@@ -61,6 +61,7 @@ public final class ExactLane implements Runnable {
     private static final int PRESSED = 8;
     private static final int HUNGER_MOST = 60;
     private static final int TAIL_LEAST = 3;
+    private static final int HANDED_MOST = 3;
     private static final int TAIL_STEP = 5;
     private static final int TAIL_LEAP = 20;
     private static final double TAIL_QUICK = 1.0;
@@ -106,6 +107,9 @@ public final class ExactLane implements Runnable {
     private int askedFrom;
     private boolean tailsOver;
     private boolean wholeAgain;
+    private int tooWide = NONE;
+    private int handedAt;
+    private int handed;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
@@ -229,6 +233,7 @@ public final class ExactLane implements Runnable {
 
     private boolean tails(int best) throws Exception {
         if (config.climbs || config.door == null || config.tailNanos <= 0L || best <= config.tailsOver || config.improving.getAsBoolean()) return false;
+        if (best == handedAt && handed >= HANDED_MOST) return false;
         Way way = way();
         if (way == null || way.ticks() != best) return true;
         if (way != tailed) follow(way);
@@ -260,7 +265,12 @@ public final class ExactLane implements Runnable {
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || !still(at, from, best) || System.nanoTime() - since > config.tailNanos);
         int answer = tail(there, later, at, left - 1, stop, since);
         double seconds = (System.nanoTime() - since) / 1.0e9;
-        if (answer == ExactRun.Decide.FOUND || !still(at, from, best)) return true;
+        if (answer == ExactRun.Decide.FOUND) {
+            handed = best == handedAt ? handed + 1 : 1;
+            handedAt = best;
+            return true;
+        }
+        if (!still(at, from, best)) return true;
         if (stop.getAsBoolean()) {
             shorter();
             return true;
@@ -272,6 +282,10 @@ public final class ExactLane implements Runnable {
 
     private void longer(int best) {
         reached = left;
+        if (left >= tooWide) {
+            tooWide = NONE;
+            wall = NONE;
+        }
         int most = Math.min(best, config.longest);
         if (wall < NONE) {
             halfway();
@@ -283,6 +297,7 @@ public final class ExactLane implements Runnable {
 
     private void shorter() {
         wall = left;
+        tooWide = left;
         halfway();
     }
 
@@ -298,7 +313,7 @@ public final class ExactLane implements Runnable {
         left = same ? way.ticks() - from : Math.min(config.tailFirst, way.ticks());
         leap = same ? TAIL_STEP : TAIL_LEAP;
         reached = 0;
-        wall = NONE;
+        wall = tooWide;
         askedFrom = 0;
         tailsOver = way.clicks;
         wholeAgain = false;
