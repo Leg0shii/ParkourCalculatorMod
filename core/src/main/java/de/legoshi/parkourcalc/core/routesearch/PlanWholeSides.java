@@ -36,6 +36,8 @@ final class PlanWholeSides {
     static final int NORTH = 2;
     static final int SOUTH = 3;
     static final int STAND = 4;
+    private static final boolean TURNS = !"false".equals(System.getProperty("pkc.whole.turns"));
+    private static final double TURNED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
 
     boolean open;
@@ -72,6 +74,17 @@ final class PlanWholeSides {
         now[NORTH] = p.posZ - rects[at + 2];
         now[SOUTH] = rects[at + 3] - p.posZ;
         double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
+        if (TURNS && atFeet && t > 1) {
+            double before = rows.before(t).posZ;
+            double north = before - rects[at + 2];
+            double south = rects[at + 3] - before;
+            double turned = Math.min(Math.min(now[WEST], now[EAST]), Math.min(north, south));
+            if (turned > TURNED && turned + rows.margin > depth) {
+                depth = turned + rows.margin;
+                now[NORTH] = Math.max(now[NORTH], north);
+                now[SOUTH] = Math.max(now[SOUTH], south);
+            }
+        }
         if (depth > deepest) {
             deepest = depth;
             deepestTick = from + t;

@@ -945,7 +945,12 @@ final class WindowRows {
         box[3] = FAR;
         narrow(box, support, EDGE);
         narrow(box, region, regionEdge);
+        boolean ends = PRESSES && (chosen != null || PRESSES_ALL) && !rollout.realWalls && t == rollout.length && region != null;
+        double[] goal = ends ? box.clone() : null;
         for (int i = 0; i < obstacleCount; i++) {
+            if (ends && atFeet[i] && pressed(goal, 4 * i, t)) {
+                continue;
+            }
             if (chosen != null && chosen.takes(this, t, p, obstacles, 4 * i, atFeet[i] && !stepped, box)) {
                 continue;
             }
@@ -1008,12 +1013,42 @@ final class WindowRows {
         }
     }
 
+    private boolean pressed(double[] goal, int at, int t) {
+        boolean wideX = obstacles[at] <= goal[0] + HAIR && obstacles[at + 1] >= goal[1] - HAIR;
+        boolean wideZ = obstacles[at + 2] <= goal[2] + HAIR && obstacles[at + 3] >= goal[3] - HAIR;
+        FastPlayer before = rollout.states[t - 1];
+        if (wideX && Math.abs(obstacles[at + 2] - goal[3]) < HAIR) {
+            box[3] = FAR;
+            comes(t, 0, 1, before.posZ - goal[3]);
+        } else if (wideX && Math.abs(obstacles[at + 3] - goal[2]) < HAIR) {
+            box[2] = -FAR;
+            comes(t, 0, -1, goal[2] - before.posZ);
+        } else if (wideZ && Math.abs(obstacles[at] - goal[1]) < HAIR) {
+            box[1] = FAR;
+            comes(t, 1, 0, before.posX - goal[1]);
+        } else if (wideZ && Math.abs(obstacles[at + 1] - goal[0]) < HAIR) {
+            box[0] = -FAR;
+            comes(t, -1, 0, goal[0] - before.posX);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private void comes(int t, int alongX, int alongZ, double over) {
+        if (t > 1 && over > -RELEVANT) {
+            add(t - 1, alongX, alongZ, over);
+        }
+    }
+
     private double tooEarly(int before, int i, boolean stopsNorth) {
         double z = rollout.states[before].posZ;
         return stopsNorth ? z - obstacles[i * 4 + 2] : obstacles[i * 4 + 3] - z;
     }
 
     private static final double HALF_BODY = 0.3;
+    private static final boolean PRESSES = !"false".equals(System.getProperty("pkc.whole.presses"));
+    private static final boolean PRESSES_ALL = !"false".equals(System.getProperty("pkc.route.presses"));
 
     private void narrow(double[] box, List<double[]> rects, double edge) {
         if (rects == null) {
