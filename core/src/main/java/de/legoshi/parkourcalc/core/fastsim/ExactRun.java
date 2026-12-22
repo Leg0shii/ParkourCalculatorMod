@@ -17,6 +17,7 @@ final class ExactRun {
         final double tile;
         final ExactSetShape shape;
         double once;
+        boolean parted;
 
         Pass(boolean box, boolean paired, int sets, double near, double coarse, double tile) {
             this(box, paired, sets, near, coarse, tile, ExactSetShape.USUAL);
@@ -91,7 +92,10 @@ final class ExactRun {
         for (int i = 0; i < sets.length; i++) {
             boolean box = sets[i].startsWith("b");
             boolean paired = sets[i].startsWith("p");
-            out.add(new Pass(box, paired, Integer.parseInt(box || paired ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i), shape(shapes[Math.min(i, shapes.length - 1)])));
+            boolean parted = sets[i].startsWith("s");
+            Pass pass = new Pass(box, paired, Integer.parseInt(box || paired || parted ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i), shape(shapes[Math.min(i, shapes.length - 1)]));
+            pass.parted = parted || pass.sets > 1;
+            out.add(pass);
         }
         for (int i = 0; i < out.size(); i++) out.get(i).once = number(onces, i);
         return out;
@@ -138,7 +142,7 @@ final class ExactRun {
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
             search.stop = stopped;
-            search.branches = pass.sets > 1;
+            search.branches = pass.parted;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;
@@ -199,7 +203,7 @@ final class ExactRun {
                 decided(report, r, deadline - System.nanoTime());
                 break;
             }
-            boolean late = pass.sets > 1;
+            boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
             if (late && same != pass) again = AGAIN;
             before = trail.size();
@@ -210,7 +214,7 @@ final class ExactRun {
                 r.layers.clear();
                 continue;
             }
-            boolean soon = !late && i + 1 < passes.size() && passes.get(i + 1).sets > 1 && trail.size() <= SOON_MOST;
+            boolean soon = !late && i + 1 < passes.size() && passes.get(i + 1).parted && trail.size() <= SOON_MOST;
             if (EARLY && decide != null && (soon || late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
                 if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
