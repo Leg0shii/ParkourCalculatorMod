@@ -110,6 +110,7 @@ final class ProofMap {
     private static final double LEAP = 6.0;
     private final Map<Long, List<Head>> over = new HashMap<Long, List<Head>>();
     private BooleanSupplier stop;
+    private double rise;
     private ExactPads grid;
     private long[][] flights;
     private final Map<List<Object>, long[]> bumped = new HashMap<List<Object>, long[]>();
@@ -641,6 +642,7 @@ final class ProofMap {
     }
 
     private void soak(List<Pad> kept, int horizon, double x0, double x1, double z0, double z1) {
+        rise = fastestRise();
         List<int[]> ways = new ArrayList<int[]>();
         List<Head> wet = new ArrayList<Head>();
         for (Head m : media) {
@@ -668,7 +670,18 @@ final class ProofMap {
     }
 
     private int rising(double up) {
-        return up <= 0.0 ? 0 : (int) Math.ceil(up / (slippery() ? 4.0 : effects.climb) - 1.0e-6);
+        return up <= 0.0 ? 0 : (int) Math.ceil(up / rise - 1.0e-6);
+    }
+
+    private double fastestRise() {
+        double most = effects.climb;
+        for (Pad p : pads) {
+            if (!p.slime) continue;
+            int n = 1;
+            while (n < LONGEST && DROP[n] > p.low - highest) n++;
+            most = Math.max(most, DROP[n - 1] - DROP[n]);
+        }
+        return most;
     }
 
     private static double gap(Head m, double x0, double x1, double z0, double z1) {
