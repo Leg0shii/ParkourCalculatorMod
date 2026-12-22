@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,24 +34,37 @@ final class RouteOrder {
         int wishes = 3;
         double detour = 8.0;
         int ends = 200;
+        int spare = 0;
+        int enough = 6;
         int tuned = 24;
-        double miss = 0.0025;
+        int hard = 8;
+        double miss = 1.0e-5;
         int threads = 1;
         BooleanSupplier stopped = () -> false;
         Consumer<String> note = text -> { };
     }
 
     private static final int SHOWN = Integer.getInteger("pkc.order.shown", -1);
+    private static final String TOWARDS = System.getProperty("pkc.order.towards");
     private static final int LONGEST = 64;
     private static final int FALLS = 40;
+    private static final double HARD_FROM = 1.0;
+    private static final double SOLVED = 6.25e-6;
     private static final double RUNG = 2.0;
     private static final double UNSOLVED = 100.0;
     private static final int TOUCHES = 4;
+    private static final int TURN = 6;
+    private static final double SHIFT = 0.75;
     private static final double SAME_GRIP = 8.0;
     private static final double SAME_FALL = 32.0;
     private static final double SAME_BOUNCE = 20.0;
     private static final double SAME_WAY = 0.85;
     private static final double SAME_STATE = 0.05;
+    private static final double SAME_REAL = 2.0e-3;
+    private static final double REAL_ROOM = 2.0e-5;
+    private static final double LOOSELY = 0.3;
+    private static final int EARLIER = 4;
+    private static final int MOST_ASKED = 200;
     private static final double SAME_AHEAD = 0.02;
 
     private final RouteChainMap chain;
@@ -64,6 +78,8 @@ final class RouteOrder {
     private final Map<List<Object>, double[]> ahead = new HashMap<List<Object>, double[]>();
     private final Map<RouteChainMap.Node, double[][]> wishes = new ConcurrentHashMap<RouteChainMap.Node, double[][]>();
     private final Map<List<Object>, Integer> grips = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> held = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> dropped = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> drops = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<Fall>> falls = new ConcurrentHashMap<List<Object>, List<Fall>>();
     private final Map<List<Object>, Double> rungs = new HashMap<List<Object>, Double>();
@@ -73,11 +89,16 @@ final class RouteOrder {
     final List<RouteOrderLabel> ends = new ArrayList<RouteOrderLabel>();
     final Map<String, RouteOrderLabel> nearly = new LinkedHashMap<String, RouteOrderLabel>();
     int tuned;
+    private final Map<Integer, Integer> stood = new HashMap<Integer, Integer>();
     private final Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
     final Map<String, Integer> skipped = new LinkedHashMap<String, Integer>();
+    BooleanSupplier reached = () -> false;
     double[][] known;
     int made;
     int cut;
+    int tried;
+    int gripped;
+    private final Map<List<Object>, RouteOrderLabel> catches = new ConcurrentHashMap<List<Object>, RouteOrderLabel>();
     int landed;
     int kept;
 
@@ -110,15 +131,12 @@ final class RouteOrder {
     void search() {
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
-            RouteOrderLabel start = new RouteOrderLabel(null, map.start, 0, 0, null, map.origin(), 0.0, false);
-            start.x = new double[]{map.origin.posX};
-            start.z = new double[]{map.origin.posZ};
-            start.moveX = map.origin.motionX;
-            start.moveZ = map.origin.motionZ;
-            start.sprints = map.origin.jumpMovementFactor > 0.021F;
-            grow(crew, Collections.singletonList(start));
-            for (int t = 1; t <= config.target && ends.size() < config.ends && !config.stopped.getAsBoolean(); t++) {
+            grow(crew, Collections.singletonList(start()));
+            boolean lands = false;
+            for (int t = 1; t <= config.target - config.spare && !lands && ends.size() < config.ends && !config.stopped.getAsBoolean(); t++) {
+                int before = ends.size();
                 step(crew, t);
+                lands = ends.size() > before && reached.getAsBoolean();
             }
         } finally {
             crew.shutdown();
@@ -166,16 +184,16 @@ final class RouteOrder {
             }
             RouteOrderFlight known = flights.poll();
             RouteOrderFlight flight = known == null ? new RouteOrderFlight(scene, longest) : known;
-            RouteOrderTune tune = new RouteOrderTune(flight, goalRects(), config.miss * config.miss);
+            RouteOrderTune tune = new RouteOrderTune(flight, goalRects(), SOLVED);
             tune.others = this::others;
-            best[i] = tune.shortest(all.get(i), Math.max(0, config.target - all.get(i).tick));
+            best[i] = tune.shortest(all.get(i), Math.max(0, config.target - config.spare - all.get(i).tick));
             tried[i] = tune.tried;
             flights.add(flight);
         });
         ends.clear();
         for (int i = 0; i < best.length; i++) {
             tuned += tried[i];
-            if (best[i].miss <= config.miss * config.miss) {
+            if (best[i].miss <= SOLVED) {
                 ends.add(best[i]);
             }
         }
@@ -196,8 +214,240 @@ final class RouteOrder {
         return out;
     }
 
+    private RouteOrderLabel start() {
+        RouteOrderLabel start = new RouteOrderLabel(null, map.start, 0, 0, null, map.origin(), 0.0, false);
+        start.x = new double[]{map.origin.posX};
+        start.z = new double[]{map.origin.posZ};
+        start.moveX = map.origin.motionX;
+        start.moveZ = map.origin.motionZ;
+        start.sprints = map.origin.jumpMovementFactor > 0.021F;
+        return start;
+    }
+
+    RouteOrderLabel trace(double[][] found) {
+        double[][] real = found;
+        boolean loose = false;
+        RouteOrderFlight flight = new RouteOrderFlight(scene, longest);
+        flight.real = real;
+        flight.exactly(REAL_ROOM);
+        RouteOrderLabel at = start();
+        while (true) {
+            Leaving leaving = new Leaving(at);
+            leaving.all = true;
+            leaving.real = real;
+            leaving.loose = loose;
+            leaving.go();
+            RouteOrderLabel next = null;
+            RouteOrderLabel near = null;
+            String why = "";
+            int asked = 0;
+            int most = 0;
+            String other = "";
+            for (RouteOrderLabel to : leaving.out) {
+                int due = loose ? landing(real, to.leaves()) : to.tick;
+                boolean stands = due < real.length && due >= to.tick && due <= to.tick + EARLIER && (to.ends || Math.abs(real[due][1] - map.surfaces[to.surface].height) < PlanReach.SAME);
+                for (int t = at.tick; stands && at.surface >= 0 && at.bounce <= 0.0 && t <= to.leaves(); t++) {
+                    stands = Math.abs(real[t][1] - map.surfaces[at.surface].height) < PlanReach.SAME;
+                }
+                if (stands && !to.ends && due + 1 < real.length) {
+                    double rise = real[due + 1][1] - real[due][1];
+                    stands = to.bounce > 0.0 == (rise > SAME_REAL && Math.abs(rise - map.effects.jump) > SAME_REAL);
+                }
+                if (stands && !to.ends) {
+                    boolean over = false;
+                    for (double[] r : map.surfaces[to.surface].rects) {
+                        over |= real[due - 1][0] > r[0] - SAME_REAL && real[due - 1][0] < r[1] + SAME_REAL && real[due - 1][2] > r[2] - SAME_REAL && real[due - 1][2] < r[3] + SAME_REAL;
+                    }
+                    stands = over;
+                }
+                if (!stands || loose && to.leg.climb == null || loose && asked > MOST_ASKED || next != null && !loose && (next.ends || !to.ends) || next != null && loose && next.tick <= to.tick) {
+                    continue;
+                }
+                boolean lands = flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, to.ends ? goalRects() : null, config.miss);
+                int same = flight.alike(real, loose);
+                if (same != Integer.MAX_VALUE) {
+                    if (same > most) {
+                        most = same;
+                        other = ticks(to) + flight.heights(at.tick);
+                    }
+                    continue;
+                }
+                asked++;
+                if (lands) {
+                    next = to;
+                } else if (near == null || to.miss < near.miss) {
+                    near = to;
+                    why = flight.broken() + " real " + flight.against(real);
+                }
+            }
+            if (next == null && !loose) {
+                loose = true;
+                continue;
+            }
+            if (next == null) {
+                StringBuilder heights = new StringBuilder();
+                for (int t = at.tick; t < real.length && t < at.tick + 30; t++) {
+                    heights.append(String.format(Locale.ROOT, " %.4f%s", real[t][1], real[t][3] > 0.0 ? "g" : ""));
+                }
+                config.note.accept(String.format(Locale.ROOT, "TRACE lost after %d%s of %d at %s left %.1f, %d listed, longest same until %d by %s, real%s, %d alike, nearest %s", at.tick, ticks(at), real.length - 1, at.node == null ? "start" : chain.name(at.node), at.left, leaving.out.size(), most, other, heights, asked, near == null ? "none" : String.format(Locale.ROOT, "%.4f %s %s", Math.sqrt(near.miss), ticks(near), why)));
+                StringBuilder list = new StringBuilder();
+                for (RouteOrderLabel to : leaving.out) {
+                    list.append(ticks(to).substring(ticks(at).length())).append(String.format(Locale.ROOT, " %s bounce %.2f;", chain.name(to.node), to.bounce));
+                }
+                config.note.accept("TRACE listed " + list + " odd " + leaving.odd);
+                return at.before == null ? null : at;
+            }
+            config.note.accept(String.format(Locale.ROOT, "TRACE %d%s miss %.4f to %s left %.1f real %d", next.tick, next.ends ? " end" : "", Math.sqrt(next.miss), chain.name(next.node), next.node.left, real.length - 1 - next.tick));
+            if (loose) {
+                real = sooner(real, landing(real, next.leaves()), next.tick);
+                flight.real = real;
+                loose = false;
+            }
+            if (next.ends) {
+                return next;
+            }
+            next.node = tile(next.surface, next.x[next.tick], next.z[next.tick]);
+            next.left = next.node.left;
+            at = next;
+        }
+    }
+
+    private static int landing(double[][] real, int leaves) {
+        int t = leaves + 1;
+        while (t < real.length - 1 && real[t][3] == 0.0) {
+            t++;
+        }
+        return t;
+    }
+
+    private static double[][] sooner(double[][] real, int due, int tick) {
+        double[][] out = new double[real.length - due + tick][];
+        System.arraycopy(real, 0, out, 0, tick);
+        System.arraycopy(real, due, out, tick, real.length - due);
+        return out;
+    }
+
     private static List<Object> place(RouteOrderLabel label) {
         return Arrays.<Object>asList(label.node.id, Math.round(label.bounce * SAME_BOUNCE));
+    }
+
+    private List<RouteOrderLabel> caught(ForkJoinPool crew, List<RouteOrderLabel> all) {
+        Map<List<Object>, RouteOrderLabel> fresh = new LinkedHashMap<List<Object>, RouteOrderLabel>();
+        for (RouteOrderLabel label : all) {
+            if (caught(label)) {
+                List<Object> key = grip(label);
+                if (!catches.containsKey(key)) {
+                    fresh.computeIfAbsent(key, k -> label.caught());
+                }
+            }
+        }
+        List<List<Object>> keys = new ArrayList<List<Object>>(fresh.keySet());
+        run(crew, keys.size(), i -> {
+            RouteOrderLabel to = fresh.get(keys.get(i));
+            RouteOrderFlight used = flights.poll();
+            RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
+            flight.hard = false;
+            to.turns = flight.solve(to, config.hops, 0.0, 0.0, null, config.miss) ? flight.lastSides() : to.turns;
+            if (known(to)) {
+                config.note.accept(String.format(Locale.ROOT, "CATCH %d enter %d ladder %d height %.3f miss %.4f %s real %s", to.tick, to.leaves() + to.leg.climb.enter, to.leg.climb.ladder, PlanReach.height(to.leg.climb.height, map), Math.sqrt(to.miss), flight.broken(), flight.against(known)));
+            }
+            flights.add(flight);
+            catches.put(keys.get(i), to);
+        });
+        gripped += keys.size();
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        Map<Integer, List<RouteOrderLabel>> shy = new LinkedHashMap<Integer, List<RouteOrderLabel>>();
+        for (RouteOrderLabel label : all) {
+            RouteOrderLabel grip = caught(label) ? catches.get(grip(label)) : null;
+            double miss = grip == null ? 0.0 : grip.miss;
+            if (miss <= config.miss) {
+                out.add(label);
+            } else {
+                label.shy = true;
+                label.miss = miss;
+                shy.computeIfAbsent(label.ends ? -1 : label.surface, k -> new ArrayList<RouteOrderLabel>()).add(label);
+            }
+        }
+        for (List<RouteOrderLabel> place : shy.values()) {
+            place.sort(Comparator.comparingDouble(l -> l.miss));
+            out.addAll(place.subList(0, Math.min(config.hard, place.size())));
+        }
+        return out;
+    }
+
+    private boolean known(RouteOrderLabel label) {
+        return known != null && label.before.follows;
+    }
+
+    private static boolean caught(RouteOrderLabel label) {
+        return label.leg.climb != null && label.leaves() + label.leg.climb.touch > label.before.tick;
+    }
+
+    private static List<Object> grip(RouteOrderLabel label) {
+        PlanReach.Climb climb = label.leg.climb;
+        return Arrays.<Object>asList(System.identityHashCode(label.before), label.run, climb.ladder, climb.enter, climb.touch, climb.presses, climb.height, label.leg.exit, label.leg.roof);
+    }
+
+    private void landInTurns(ForkJoinPool crew, List<RouteOrderLabel> now, List<List<RouteOrderLabel>> lands) {
+        Map<List<Object>, List<Integer>> alike = new LinkedHashMap<List<Object>, List<Integer>>();
+        for (int i = 0; i < now.size(); i++) {
+            RouteOrderLabel label = now.get(i);
+            if (label.shy) {
+                continue;
+            }
+            alike.computeIfAbsent(Arrays.<Object>asList(System.identityHashCode(label.before), label.surface, label.ends, Math.round(label.bounce * SAME_BOUNCE), label.leg.climb != null), k -> new ArrayList<Integer>()).add(i);
+        }
+        for (List<Integer> group : alike.values()) {
+            group.sort(Comparator.comparingInt((Integer i) -> hangs(now.get(i))).thenComparingInt(i -> i));
+        }
+        List<List<Integer>> open = new ArrayList<List<Integer>>(alike.values());
+        for (int from = 0; !open.isEmpty(); from += TURN) {
+            List<Integer> turn = new ArrayList<Integer>();
+            for (List<Integer> group : open) {
+                turn.addAll(group.subList(Math.min(from, group.size()), Math.min(from + TURN, group.size())));
+            }
+            run(crew, turn.size(), i -> land(now.get(turn.get(i)), lands.get(turn.get(i)), false));
+            tried += turn.size();
+            int next = from + TURN;
+            open.removeIf(group -> group.size() <= next || landed(group.subList(0, next), lands) >= config.enough);
+        }
+    }
+
+    private static int landed(List<Integer> group, List<List<RouteOrderLabel>> lands) {
+        int out = 0;
+        for (int i : group) {
+            out += lands.get(i).isEmpty() ? 0 : 1;
+        }
+        return out;
+    }
+
+    private static int hangs(RouteOrderLabel label) {
+        PlanReach.Climb climb = label.leg.climb;
+        return climb == null ? 0 : climb.release - climb.touch;
+    }
+
+    private List<Integer> hard(List<RouteOrderLabel> now, List<List<RouteOrderLabel>> lands, int tick) {
+        Map<Integer, List<Integer>> missing = new LinkedHashMap<Integer, List<Integer>>();
+        Set<Integer> reached = new HashSet<Integer>();
+        for (int i = 0; i < now.size(); i++) {
+            RouteOrderLabel label = now.get(i);
+            int place = label.ends ? -1 : label.surface;
+            if (!lands.get(i).isEmpty()) {
+                reached.add(place);
+            } else if (label.miss < HARD_FROM && tick <= stood.getOrDefault(place, tick) + config.late) {
+                missing.computeIfAbsent(place, k -> new ArrayList<Integer>()).add(i);
+            }
+        }
+        List<Integer> out = new ArrayList<Integer>();
+        for (Map.Entry<Integer, List<Integer>> e : missing.entrySet()) {
+            List<Integer> all = e.getValue();
+            all.sort(Comparator.comparingDouble(i -> now.get(i).miss));
+            out.addAll(reached.contains(e.getKey()) ? Collections.<Integer>emptyList() : all.subList(0, Math.min(config.hard, all.size())));
+        }
+        for (int place : reached) {
+            stood.putIfAbsent(place, tick);
+        }
+        return out;
     }
 
     private void step(ForkJoinPool crew, int tick) {
@@ -205,6 +455,8 @@ final class RouteOrder {
         int before = landed;
         List<RouteOrderLabel> all = open.set(tick, null);
         made += all.size();
+        all.removeIf(this::late);
+        all = caught(crew, all);
         if (all.size() > config.most) {
             all.sort(Comparator.comparingDouble(l -> l.ends ? 0.0 : l.left));
             cut += all.size() - config.most;
@@ -215,7 +467,9 @@ final class RouteOrder {
         for (int i = 0; i < now.size(); i++) {
             lands.add(new ArrayList<RouteOrderLabel>());
         }
-        run(crew, now.size(), i -> land(now.get(i), lands.get(i)));
+        landInTurns(crew, now, lands);
+        List<Integer> hard = hard(now, lands, tick);
+        run(crew, hard.size(), i -> land(now.get(hard.get(i)), lands.get(hard.get(i)), true));
         Map<List<Object>, List<RouteOrderLabel>> places = new LinkedHashMap<List<Object>, List<RouteOrderLabel>>();
         for (int i = 0; i < now.size(); i++) {
             if (now.get(i).ends && lands.get(i).isEmpty()) {
@@ -225,6 +479,7 @@ final class RouteOrder {
         for (List<RouteOrderLabel> found : lands) {
             landed += found.isEmpty() ? 0 : 1;
             for (RouteOrderLabel label : found) {
+                held(label);
                 if (label.ends) {
                     ends.add(label);
                 } else {
@@ -294,6 +549,28 @@ final class RouteOrder {
         return Arrays.<Object>asList(ladder, Math.round(height * SAME_GRIP));
     }
 
+    private static boolean late(Map<List<Object>, Integer> since, List<Object> key, int tick) {
+        Integer first = since.get(key);
+        return first != null && first + TOUCHES <= tick;
+    }
+
+    private boolean late(RouteOrderLabel label) {
+        PlanReach.Climb climb = label.leg.climb;
+        return climb != null && !label.follows() && label.drop != null && (late(held, key(climb.ladder, PlanReach.height(climb.height, map)), label.leaves() + climb.touch) || late(dropped, label.drop, label.leaves() + climb.release));
+    }
+
+    private void held(RouteOrderLabel label) {
+        PlanReach.Climb climb = label.leg.climb;
+        if (climb != null && label.drop != null) {
+            held.merge(key(climb.ladder, PlanReach.height(climb.height, map)), label.leaves() + climb.touch, Math::min);
+            dropped.merge(label.drop, label.leaves() + climb.release, Math::min);
+        }
+    }
+
+    private static double outside(double at, int block) {
+        return at < block ? block - at : Math.min(0.0, block + 1.0 - at);
+    }
+
     private double rest(int ladder, double height) {
         long rung = (long) Math.floor(height * RUNG);
         double best = Double.POSITIVE_INFINITY;
@@ -321,6 +598,35 @@ final class RouteOrder {
             this.cells = cells;
             this.bounce = bounce;
         }
+    }
+
+    private List<Fall> fallAround(PlanReach.Leg leg, int ladder, double height, double motion) {
+        Map<List<Object>, Fall> out = new LinkedHashMap<List<Object>, Fall>();
+        double middle = Math.round(height * SAME_FALL) / SAME_FALL;
+        for (int part = -1; part <= 1; part++) {
+            for (Fall fall : fall(leg, ladder, middle + 0.5 * part / SAME_FALL, motion)) {
+                out.putIfAbsent(Arrays.<Object>asList(fall.surface, fall.ticks, fall.first, fall.brushes, fall.leg.bumped(), fall.leg.floor), fall);
+            }
+        }
+        return new ArrayList<Fall>(out.values());
+    }
+
+    private boolean meets(Fall fall, double height, double motion) {
+        if (fall.leg.bumped() || fall.leg.floor != PlanMap.NONE) {
+            return true;
+        }
+        double y = height;
+        double vy = motion;
+        double before = y;
+        for (int t = 0; t < fall.ticks; t++) {
+            double move = PlanReach.settled(vy);
+            move = t >= fall.first && t < fall.first + fall.brushes ? -PlanReach.SLIDE : move;
+            before = y;
+            y += move;
+            vy = PlanReach.falling(move);
+        }
+        double top = map.surfaces[fall.surface].height;
+        return before >= top - PlanReach.SAME && y <= top + PlanReach.SAME && y < before;
     }
 
     private List<Fall> fall(PlanReach.Leg leg, int ladder, double height, double motion) {
@@ -438,9 +744,10 @@ final class RouteOrder {
         return out.isEmpty() ? new double[][]{{0.0, 0.0}} : out.toArray(new double[0][]);
     }
 
-    private void land(RouteOrderLabel label, List<RouteOrderLabel> out) {
+    private void land(RouteOrderLabel label, List<RouteOrderLabel> out, boolean hard) {
         RouteOrderFlight known = flights.poll();
         RouteOrderFlight flight = known == null ? new RouteOrderFlight(scene, longest) : known;
+        flight.hard = hard;
         try {
             if (label.ends) {
                 if (flight.solve(label, Integer.MAX_VALUE, 0.0, 0.0, goalRects(), config.miss)) {
@@ -468,6 +775,7 @@ final class RouteOrder {
                 }
                 out.add(to);
                 to = new RouteOrderLabel(label.before, label.surface, label.tick, label.run, label.leg, label.cells, label.bounce, false).like(label);
+                to.drop = label.drop;
             }
         } finally {
             flights.add(flight);
@@ -475,8 +783,11 @@ final class RouteOrder {
     }
 
     private void follow(RouteOrderLabel label, RouteOrderFlight flight) {
-        if (known != null && label.before.follows) {
-            config.note.accept(String.format(Locale.ROOT, "AFTER %d%s miss %.4f %s to %s", label.tick, ticks(label), Math.sqrt(label.miss), flight.broken(), chain.name(label.node)));
+        if (TOWARDS != null && label.node != null && chain.name(label.node).contains(TOWARDS)) {
+            config.note.accept(String.format(Locale.ROOT, "TOWARDS%s %d%s miss %.4f %s | %s%s", flight.hard ? "H" : "", label.tick, ticks(label), Math.sqrt(label.miss), flight.broken(), order(label), flight.hard ? flight.text() : ""));
+        }
+        if (known != null && label.node != null && label.before.follows) {
+            config.note.accept(String.format(Locale.ROOT, "AFTER%s %d%s miss %.4f %s to %s real %s", flight.hard ? "H" : "", label.tick, ticks(label), Math.sqrt(label.miss), flight.broken(), chain.name(label.node), flight.against(known)));
         }
         String rows = known == null || label.before.before != null && !label.before.follows ? null : flight.against(known);
         if (rows != null) {
@@ -496,6 +807,9 @@ final class RouteOrder {
         final Map<String, Integer> odd = new HashMap<String, Integer>();
         private int run;
         private boolean all;
+        private double[][] real;
+        private boolean loose;
+        private List<Object> drop;
 
         private Leaving(RouteOrderLabel from) {
             this.from = from;
@@ -508,8 +822,10 @@ final class RouteOrder {
         void go() {
             if (from.surface >= 0 && from.bounce <= 0.0) {
                 PlanCells cells = from.cells;
-                for (run = 0; run <= config.runs && cells != null && from.tick + run + from.left <= config.target; run++) {
-                    fly(cells);
+                for (run = 0; run <= config.runs && cells != null && (real != null || from.tick + run + from.left <= config.target); run++) {
+                    if (really(from.tick + run, map.surfaces[from.surface].height)) {
+                        fly(cells);
+                    }
                     cells = map.surfaces[from.surface].bouncy ? null : new PlanReach(map, this, false).stay(from.surface, cells);
                 }
                 return;
@@ -529,6 +845,10 @@ final class RouteOrder {
             new PlanReach(map, this, false).leave(from.surface, 0, cells, limit());
         }
 
+        private boolean really(int tick, double height) {
+            return real == null || tick < real.length && Math.abs(real[tick][1] - height) < SAME_REAL;
+        }
+
         private boolean odd(String name, boolean yes) {
             if (yes) {
                 odd.merge(name, 1, Integer::sum);
@@ -538,7 +858,7 @@ final class RouteOrder {
 
         @Override
         public boolean wants(int contact, int tick) {
-            return contact < 0 || from.tick + run + tick + least[contact] <= config.target;
+            return contact < 0 || real != null || from.tick + run + tick + least[contact] <= config.target;
         }
 
         @Override
@@ -549,17 +869,45 @@ final class RouteOrder {
             }
             int ladder = RouteOrderFlight.on(climb, climb.release);
             int at = from.tick + run + tick;
-            if (at + rest(ladder, height) > config.target || !all && drops.merge(key(ladder, height), at, Math::min) + TOUCHES <= at) {
+            if (real == null && at + rest(ladder, height) > config.target || !all && (late(dropped, key(ladder, height), at) || drops.merge(Arrays.<Object>asList(from.surface, from.tick + run + climb.touch, climb.height, key(ladder, height)), at, Math::min) + TOUCHES <= at)) {
                 return true;
             }
-            for (Fall fall : falls.computeIfAbsent(Arrays.<Object>asList(ladder, Math.round(height * SAME_FALL), Math.round(motion * SAME_FALL)), k -> fall(leg, ladder, height, motion))) {
+            if (!loose && !really(at, height)) {
+                return true;
+            }
+            drop = key(ladder, height);
+            for (Fall fall : falls.computeIfAbsent(Arrays.<Object>asList(ladder, Math.round(height * SAME_FALL), Math.round(motion * SAME_FALL)), k -> fallAround(leg, ladder, height, motion))) {
+                if (!meets(fall, height, motion)) {
+                    continue;
+                }
                 PlanReach.Leg to = fall.leg.bumped() ? leg.under(fall.leg.roof) : leg;
                 for (int i = 0; i < fall.brushes; i++) {
                     to = to.brushing(ladder, tick + fall.first + i);
                 }
                 land(fall.leg.floor >= 0 ? to.over(fall.leg.floor) : to, fall.surface, tick + fall.ticks, fall.cells, fall.bounce);
             }
+            drop = null;
             return true;
+        }
+
+        private boolean near(PlanReach.Climb climb, PlanReach.Leg leg) {
+            if (from.x == null || from.surface < 0) {
+                return true;
+            }
+            PlanLadder ladder = map.ladders[climb.ladder];
+            double dx = outside(from.x[from.tick], ladder.x);
+            double dz = outside(from.z[from.tick], ladder.z);
+            double away = Math.hypot(dx, dz);
+            double speed = away <= SHIFT ? 0.0 : (from.moveX * dx + from.moveZ * dz) / away;
+            double moved = SHIFT;
+            double slip = map.surfaces[from.surface].slipperiness;
+            for (int t = 0; t < run + climb.touch && moved < away; t++) {
+                boolean stands = t <= run && from.bounce <= 0.0;
+                speed += stands ? map.effects.push(slip) + (t == run && leg.exit == WindowContact.Exit.JUMP ? PlanReach.SPRINT_JUMP : 0.0) : PlanReach.AIR_PUSH;
+                moved += speed;
+                speed *= stands ? PlanReach.DRAG * slip : PlanReach.DRAG;
+            }
+            return moved >= away;
         }
 
         @Override
@@ -568,7 +916,10 @@ final class RouteOrder {
                 return false;
             }
             int at = from.tick + run + climb.touch;
-            return at + rest(climb.ladder, cells.height) <= config.target && (all || grips.merge(key(climb.ladder, cells.height), at, Math::min) + TOUCHES > at);
+            if (real != null) {
+                return loose ? at < real.length && Math.abs(real[at][1] - cells.height) < LOOSELY : really(at, cells.height);
+            }
+            return at + rest(climb.ladder, cells.height) <= config.target && near(climb, leg) && (all || !late(held, key(climb.ladder, cells.height), at) && grips.merge(Arrays.<Object>asList(from.surface, key(climb.ladder, cells.height)), at, Math::min) + TOUCHES > at);
         }
 
         @Override
@@ -577,6 +928,9 @@ final class RouteOrder {
                 return;
             }
             int at = from.tick + run + tick;
+            if (!loose && !really(at, map.surfaces[surface].height) && !within(cells)) {
+                return;
+            }
             RouteChainMap.Node best = null;
             for (RouteChainMap.Node node : tiles.get(surface)) {
                 if ((best == null || node.left < best.left) && cells.meets(node.cells)) {
@@ -589,7 +943,7 @@ final class RouteOrder {
             if (map.surfaces[surface].height >= goal.min.y - PlanReach.SAME && map.surfaces[surface].height <= goal.max.y + PlanReach.SAME && within(cells)) {
                 add(new RouteOrderLabel(from, surface, at, run, leg, cells, bounce, true), best);
             }
-            if (at + best.left <= config.target && best.left > 0.0) {
+            if (real != null || at + best.left <= config.target && best.left > 0.0) {
                 add(new RouteOrderLabel(from, surface, at, run, leg, cells, bounce, false), best);
             }
         }
@@ -597,6 +951,7 @@ final class RouteOrder {
         private void add(RouteOrderLabel label, RouteChainMap.Node node) {
             label.node = node;
             label.left = node.left;
+            label.drop = drop;
             out.add(label);
         }
 

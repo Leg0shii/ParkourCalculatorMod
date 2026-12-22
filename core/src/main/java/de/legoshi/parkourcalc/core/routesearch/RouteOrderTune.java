@@ -73,7 +73,17 @@ final class RouteOrderTune {
     }
 
     RouteOrderLabel shortest(RouteOrderLabel end, int spare) {
-        List<RouteOrderLabel> chain = end.chain();
+        boolean hard = flight.hard;
+        flight.hard = false;
+        try {
+            return tuned(end, spare);
+        } finally {
+            flight.hard = hard;
+        }
+    }
+
+    private RouteOrderLabel tuned(RouteOrderLabel end, int spare) {
+        List<RouteOrderLabel> chain = end.settled().chain();
         start = chain.get(0).before;
         hops = chain.size();
         known.clear();

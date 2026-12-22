@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 final class RouteOrderDual {
 
@@ -10,13 +11,19 @@ final class RouteOrderDual {
     private static final double OPEN = 1.0e9;
     double stiff = 1000.0;
     private static final double SMOOTH = 1.0e-3;
-    private static final double SMOOTHEST = 0.03;
+    private static final double[] SHORT = {0.03};
+    private static final double[] LONG = {0.3, 0.1, 0.03, 0.01, 0.003};
+    private static final double SURE = 1.0e-7;
     private static final double SOFT = 1000.0;
     private static final double HARDER = 5.0;
     private static final double SETTLED = 1.0e-4;
+    private static final double FINE = 1.0e-6;
     private static final double ARMIJO = 1.0e-4;
     int most = 40;
-    private static final int SWAPS = 12;
+    private static final int MOST_SWAPS = 200;
+    private static final int PATIENCE = 8;
+    private static final double TINY = 1.0e-13;
+    private int wrong;
     private static final int HALVES = 20;
     private static final double SHORTER = 0.4;
 
@@ -61,18 +68,10 @@ final class RouteOrderDual {
     private boolean[] solid = new boolean[16];
     private double smooth;
     boolean fresh = true;
+    boolean patient;
+    long again;
     double hopeless = Double.POSITIVE_INFINITY;
     long rounds;
-    String broken() {
-        int worst = -1;
-        double most = 0.0;
-        for (int i = 0; i < rows; i++) {
-            double over = at(i) - limit[i];
-            worst = over > most ? i : worst;
-            most = Math.max(most, over);
-        }
-        return worst < 0 ? "none" : String.format(java.util.Locale.ROOT, "row %d side %d %s limit %.3f over %.4f", tick[worst], side[worst], moves[worst] ? "step" : "", limit[worst], most);
-    }
     private final int[] first;
     private int[] after = new int[16];
     private int[] order = new int[16];
@@ -273,19 +272,38 @@ final class RouteOrderDual {
             endZ[j] += ahead * drag[n - 1] * speed[j];
         }
         if (fresh) {
-            double hard = stiff;
-            stiff = Math.min(stiff, SOFT);
-            smooth = SMOOTHEST;
-            climb(wishX, wishZ);
-            smooth = SMOOTH;
-            for (stiff = SOFT; stiff < hard; stiff *= HARDER) {
-                climb(wishX, wishZ);
-            }
-            stiff = hard;
+            ramp(wishX, wishZ, SHORT);
         }
         fresh = false;
         smooth = SMOOTH;
         climb(wishX, wishZ);
+        double miss = miss();
+        if (patient && miss > SURE) {
+            Arrays.fill(price, 0, rows, 0.0);
+            ramp(wishX, wishZ, LONG);
+            smooth = SMOOTH;
+            climb(wishX, wishZ);
+            miss = miss();
+            again++;
+        }
+        return miss;
+    }
+
+    private void ramp(double wishX, double wishZ, double[] smooths) {
+        double hard = stiff;
+        stiff = Math.min(stiff, SOFT);
+        for (double wide : smooths) {
+            smooth = wide;
+            climb(wishX, wishZ);
+        }
+        smooth = SMOOTH;
+        for (stiff = SOFT; stiff < hard; stiff *= HARDER) {
+            climb(wishX, wishZ);
+        }
+        stiff = hard;
+    }
+
+    private double miss() {
         follow();
         double miss = 0.0;
         for (int i = 0; i < rows; i++) {
@@ -311,7 +329,7 @@ final class RouteOrderDual {
                     worst = Math.max(worst, Math.abs(slope[i]));
                 }
             }
-            if (worst < SETTLED || base - now > stiff * hopeless) {
+            if (worst < (patient ? FINE : SETTLED) || base - now > stiff * hopeless) {
                 return;
             }
             newton(free);
@@ -335,8 +353,16 @@ final class RouteOrderDual {
             }
             if (!fell) {
                 value(price, wishX, wishZ);
+                trouble("stuck", round, worst, now, free);
                 return;
             }
+        }
+        trouble("long", most, 0.0, now, 0);
+    }
+
+    private void trouble(String how, int round, double worst, double now, int free) {
+        if (patient && System.getProperty("pkc.order.trouble") != null) {
+            System.out.println(String.format(Locale.ROOT, "TROUBLE %s after %d of n %d rows %d free %d worst %.6f value %.6f smooth %.4f stiff %.0f miss %.6f", how, round, n, rows, free, worst, now, smooth, stiff, Math.sqrt(miss())));
         }
     }
 
@@ -441,11 +467,15 @@ final class RouteOrderDual {
         }
         Arrays.fill(driveX, 0, n, 0.0);
         Arrays.fill(driveZ, 0, n, 0.0);
-        for (int swap = 0; swap < SWAPS; swap++) {
+        int fewest = Integer.MAX_VALUE;
+        int since = 0;
+        for (int swap = 0; swap < MOST_SWAPS; swap++) {
             sweep(free);
-            if (settled(free)) {
+            if (settled(free, since > PATIENCE)) {
                 return;
             }
+            since = wrong < fewest ? 0 : since + 1;
+            fewest = Math.min(fewest, wrong);
             drive(free);
         }
         Arrays.fill(solid, 0, free, false);
@@ -454,7 +484,8 @@ final class RouteOrderDual {
         sweep(free);
     }
 
-    private boolean settled(int free) {
+    private boolean settled(int free, boolean single) {
+        wrong = 0;
         boolean held = false;
         for (int a = 0; a < free; a++) {
             held |= solid[a] || price[open[a]] + step[a] < 0.0;
@@ -473,6 +504,7 @@ final class RouteOrderDual {
         double u = 0.0;
         double w = 0.0;
         boolean same = true;
+        int last = -1;
         for (int j = 0; j < n; j++) {
             boolean fromX = !Double.isNaN(haltX[j]);
             boolean fromZ = !Double.isNaN(haltZ[j]);
@@ -483,14 +515,23 @@ final class RouteOrderDual {
             for (int a = first[j + 1]; a >= 0; a = after[a]) {
                 int i = open[a];
                 boolean before = solid[a];
+                boolean now;
                 if (before) {
                     double at = side[i] < 2 ? moves[i] ? u : x : moves[i] ? w : z;
-                    solid[a] = slope[i] + ((side[i] & 1) == 0 ? -at : at) + step[a] / (2.0 * stiff) >= 0.0;
+                    now = slope[i] + ((side[i] & 1) == 0 ? -at : at) + step[a] / (2.0 * stiff) >= -TINY;
                 } else {
-                    solid[a] = price[i] + step[a] < 0.0;
+                    now = price[i] + step[a] < -TINY;
                 }
-                same &= before == solid[a];
+                if (before != now) {
+                    same = false;
+                    wrong++;
+                    last = Math.max(last, a);
+                    solid[a] = single ? before : now;
+                }
             }
+        }
+        if (single && last >= 0) {
+            solid[last] = !solid[last];
         }
         return same;
     }
@@ -654,5 +695,16 @@ final class RouteOrderDual {
         if (moves[i] && !halts(i)) {
             force[tick[i] - 1] += signed;
         }
+    }
+
+    String broken() {
+        int worst = -1;
+        double most = 0.0;
+        for (int i = 0; i < rows; i++) {
+            double over = at(i) - limit[i];
+            worst = over > most ? i : worst;
+            most = Math.max(most, over);
+        }
+        return worst < 0 ? "none" : String.format(Locale.ROOT, "row %d side %d %s limit %.3f over %.4f", tick[worst], side[worst], moves[worst] ? "step" : "", limit[worst], most);
     }
 }

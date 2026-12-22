@@ -45,9 +45,13 @@ final class RouteOrderLabel {
     double drag;
     boolean sprints = true;
     boolean follows;
+    boolean shy;
+    boolean hangs;
+    List<Object> drop;
     List<Bump> bumps = Collections.emptyList();
     List<Turn> turns = Collections.emptyList();
-    double miss;
+    List<List<Turn>> sides;
+    double miss = Double.POSITIVE_INFINITY;
     double[] ahead;
     double left;
     RouteChainMap.Node node;
@@ -67,6 +71,34 @@ final class RouteOrderLabel {
         bumps = o.bumps;
         turns = o.turns;
         return this;
+    }
+
+    boolean follows() {
+        return before != null && before.follows;
+    }
+
+    RouteOrderLabel caught() {
+        RouteOrderLabel out = new RouteOrderLabel(before, surface, leaves() + leg.climb.touch, run, leg, cells, 0.0, false);
+        out.hangs = true;
+        return out;
+    }
+
+    RouteOrderLabel settled() {
+        if (sides == null) {
+            return this;
+        }
+        List<RouteOrderLabel> chain = chain();
+        RouteOrderLabel at = chain.get(0).before;
+        for (int i = 0; i < chain.size(); i++) {
+            RouteOrderLabel to = chain.get(i);
+            RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
+            next.turns = sides.get(i);
+            next.node = to.node;
+            next.left = to.left;
+            next.miss = to.miss;
+            at = next;
+        }
+        return at;
     }
 
     int leaves() {

@@ -18,7 +18,7 @@ import java.util.function.IntFunction;
 final class RouteOrderLane {
 
     private static final int BATCH = 16;
-    private static final double CLOSE = 9.0e-6;
+    private static final int SPARE = 4;
 
     private final IntFunction<FastWorld> worlds;
     private final RouteGoal goal;
@@ -41,22 +41,52 @@ final class RouteOrderLane {
         this.stopped = stopped;
     }
 
+    PlanSearch.Given better(FastPlayer start, double[][] real) {
+        AABB region = PlanArea.closed(goal.region(), start);
+        List<double[]> rects = rects(region);
+        config.target = real.length - 1 + SPARE;
+        config.stopped = stopped;
+        search = new RouteOrder(map, region, config);
+        RouteOrderLabel end = search.trace(real);
+        if (end == null || !end.ends) {
+            return null;
+        }
+        search.ends.add(end);
+        ForkJoinPool crew = new ForkJoinPool(threads);
+        try {
+            land(crew, start, rects, real.length - 1, false);
+            land(crew, start, rects, real.length - 1, true);
+        } finally {
+            crew.shutdown();
+        }
+        return best;
+    }
+
+    private static List<double[]> rects(AABB region) {
+        return Collections.singletonList(new double[]{region.min.x, region.max.x, region.min.z, region.max.z});
+    }
+
     PlanSearch.Given within(FastPlayer start, int most) {
         AABB region = PlanArea.closed(goal.region(), start);
-        List<double[]> rects = Collections.singletonList(new double[]{region.min.x, region.max.x, region.min.z, region.max.z});
-        config.target = most;
+        List<double[]> rects = rects(region);
+        config.target = most + SPARE;
+        config.spare = SPARE;
         config.threads = threads;
         config.stopped = stopped;
         search = new RouteOrder(map, region, config);
         search.known = known;
-        search.search();
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
-            land(crew, start, rects, false);
+            search.reached = () -> {
+                land(crew, start, rects, most, false);
+                return best != null;
+            };
+            search.search();
+            land(crew, start, rects, most, false);
             if (best == null || best.keys.length > search.shortest()) {
                 note.accept("lands without tuning: " + (best == null ? 0 : best.keys.length));
                 search.tune();
-                land(crew, start, rects, true);
+                land(crew, start, rects, most, true);
             }
         } finally {
             crew.shutdown();
@@ -64,17 +94,17 @@ final class RouteOrderLane {
         return best;
     }
 
-    private void land(ForkJoinPool crew, FastPlayer start, List<double[]> rects, boolean tuned) {
+    private void land(ForkJoinPool crew, FastPlayer start, List<double[]> rects, int most, boolean tuned) {
         List<RouteOrderLabel> ends = new ArrayList<RouteOrderLabel>();
         for (RouteOrderLabel end : search.ends) {
-            if ((tuned || end.miss < CLOSE) && seen.add(tuned + search.ticks(end) + search.order(end))) {
+            if (seen.add(tuned + search.ticks(end) + search.order(end))) {
                 ends.add(end);
             }
         }
         ends.sort(Comparator.comparingInt((RouteOrderLabel l) -> l.tick).thenComparingDouble(l -> l.miss));
         for (int from = 0; from < ends.size() && !stopped.getAsBoolean(); ) {
             int tick = ends.get(from).tick;
-            if (best != null && best.keys.length <= tick) {
+            if (!tuned && best != null && best.keys.length <= tick) {
                 return;
             }
             int to = from;
@@ -84,14 +114,14 @@ final class RouteOrderLane {
             List<RouteOrderLabel> now = ends.subList(from, to);
             PlanSearch.Given[] ways = new PlanSearch.Given[now.size()];
             RouteOrder.run(crew, now.size(), i -> {
-                List<RouteOrderLabel> chain = now.get(i).chain();
+                List<RouteOrderLabel> chain = now.get(i).settled().chain();
                 RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
                 exact.others = search::others;
                 ways[i] = exact.land(start, 0, chain.get(0).before, chain, 0, tuned);
-                note.accept("exact: " + exact.note() + " of" + search.ticks(now.get(i)));
+                note.accept("exact: " + exact.note() + " of" + search.ticks(now.get(i)) + search.order(now.get(i)));
             });
             for (PlanSearch.Given way : ways) {
-                if (way != null && (best == null || way.keys.length < best.keys.length)) {
+                if (way != null && way.keys.length <= most && (best == null || way.keys.length < best.keys.length)) {
                     best = way;
                     found.accept(way);
                 }

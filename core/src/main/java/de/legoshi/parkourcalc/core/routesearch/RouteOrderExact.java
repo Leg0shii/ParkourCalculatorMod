@@ -32,7 +32,12 @@ final class RouteOrderExact {
     private static final double DRIFTS = 5.0e-4;
     private static final double SLACK = 0.05;
     private static final double[] ROOMS = {5.0e-4, 1.0e-4, 2.0e-5};
+    private static final double HOPELESS = 1.0e-4;
     private static final double MISS = 1.0e-7;
+    private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5};
+    private static final double HALF = 0.5;
+    private static final double ENOUGH = 2.5e-11;
+    private static final double LOST_WAY = 4.0e-4;
     private static final double SAME_MISS = 1.0e-9;
     private static final double CHANGED = 1.0e-4;
 
@@ -79,10 +84,12 @@ final class RouteOrderExact {
             last = tune.shortest(last, spare);
         }
         double room = 0.0;
-        for (double wide : ROOMS) {
-            room = wide;
+        double wish = 1.0;
+        for (int i = 0; i < 2 * ROOMS.length; i++) {
+            room = ROOMS[i / 2];
+            wish = (1.0 - i % 2) / far;
             flight.exactly(room);
-            if (flight.solve(last, Integer.MAX_VALUE, wishX / far, wishZ / far, goalRects, SLACK) && last.miss <= CHANGED * CHANGED) {
+            if (flight.solve(last, Integer.MAX_VALUE, wish * wishX, wish * wishZ, goalRects, SLACK) && last.miss <= 0.25 * room * room) {
                 break;
             }
         }
@@ -90,7 +97,19 @@ final class RouteOrderExact {
         offX = new double[n + 1];
         offZ = new double[n + 1];
         double miss = last.miss;
-        StringBuilder text = new StringBuilder(String.format(Locale.ROOT, "%d for %d, room %.5f miss %.4f", n, due, room, Math.sqrt(miss)));
+        StringBuilder text = new StringBuilder(String.format(Locale.ROOT, "%d for %d, room %.5f wish %b miss %.6f", n, due, room, wish > 0.0, Math.sqrt(miss)));
+        if (miss > HOPELESS) {
+            note = text + " [" + flight.broken() + "]";
+            return null;
+        }
+        long t0 = System.nanoTime();
+        PlanSearch.Given steered = steer(from, begins, n, wish * wishX, wish * wishZ, text);
+        text.append(String.format(Locale.ROOT, " in %.2f s", (System.nanoTime() - t0) / 1.0e9));
+        if (steered != null) {
+            note = text.toString();
+            return steered;
+        }
+        flight.solve(last, Integer.MAX_VALUE, wishX / far, wishZ / far, goalRects, SLACK);
         int before = 0;
         double missed = miss;
         int[] keys = new int[n];
@@ -169,6 +188,75 @@ final class RouteOrderExact {
             }
         }
         note = text.toString();
+        return null;
+    }
+
+    private PlanSearch.Given steer(FastPlayer from, int begins, int n, double wishX, double wishZ, StringBuilder text) {
+        Movement189 movement = Movement189.on(worlds.apply(begins));
+        WaveSearch.Goal reach = WaveRoute.reach(goal);
+        FastPlayer at = from.copy();
+        int[] keys = new int[n];
+        float[] yaws = new float[n];
+        double worst = 0.0;
+        int worstAt = 0;
+        int asked = 0;
+        for (int k = 0; k < n; k++) {
+            movement.world(worlds.apply(begins + k));
+            double x = flight.thrustX(k);
+            double z = flight.thrustZ(k);
+            double much = Math.hypot(x, z);
+            boolean must = flight.jumps(k);
+            FastPlayer best = null;
+            double least = Double.MAX_VALUE;
+            String refused = "";
+            for (int way = 0; way < WAYS.length && least > ENOUGH; way++) {
+                boolean goes = way == 0 ? must || much > HALF : way != 1 || !must && much <= HALF;
+                if (must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
+                    continue;
+                }
+                double turn = WAYS[way] * Math.acos(Math.min(1.0, much));
+                double toX = x * Math.cos(turn) - z * Math.sin(turn);
+                double toZ = x * Math.sin(turn) + z * Math.cos(turn);
+                int press = must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | FastMovement.A : 0;
+                press |= flight.sneaks(k) ? FastMovement.SNEAK : 0;
+                float yaw = goes ? (float) (Math.toDegrees(Math.atan2(-toX, toZ)) + WindowRollout.turn(press)) : at.yaw;
+                FastPlayer p = at.copy();
+                p.yaw = yaw;
+                movement.tick(p, press);
+                if (reach.reached(p)) {
+                    keys[k] = press;
+                    yaws[k] = yaw;
+                    text.append(String.format(Locale.ROOT, " | steered, worst %.5f at %d, asked %d", Math.sqrt(worst), worstAt, asked));
+                    return new PlanSearch.Given(Arrays.copyOf(keys, k + 1), Arrays.copyOf(yaws, k + 1));
+                }
+                boolean halts = flight.halted(true, k + 1) || flight.halted(false, k + 1);
+                if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally) {
+                    refused += String.format(Locale.ROOT, " way %d y %.4f for %.4f at %.4f %.4f planned %.4f %.4f halts %s hits %s", way, p.posY, flight.height(k + 1), p.posX, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), halts, p.collidedHorizontally);
+                    continue;
+                }
+                asked++;
+                flight.passed(k + 1, p);
+                double miss = k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK);
+                if (miss < least) {
+                    least = miss;
+                    best = p;
+                    keys[k] = press;
+                    yaws[k] = yaw;
+                }
+            }
+            if (best == null || least > LOST_WAY) {
+                text.append(String.format(Locale.ROOT, " | steering ends at %d of %d, much %.3f, miss %.5f worst %.5f at %d%s [%s]", k + 1, n, much, best == null ? -1.0 : Math.sqrt(least), Math.sqrt(worst), worstAt, refused, flight.broken()));
+                return null;
+            }
+            flight.passed(k + 1, best);
+            if (k + 1 < n) {
+                flight.again(wishX, wishZ, SLACK);
+            }
+            worstAt = least > worst ? k + 1 : worstAt;
+            worst = Math.max(worst, least);
+            at = best;
+        }
+        text.append(String.format(Locale.ROOT, " | steered past the goal at %.4f %.4f %.4f", at.posX, at.posY, at.posZ));
         return null;
     }
 

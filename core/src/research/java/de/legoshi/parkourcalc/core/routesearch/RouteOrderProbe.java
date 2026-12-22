@@ -66,6 +66,8 @@ public final class RouteOrderProbe {
         RouteOrderLane lane = new RouteOrderLane(t -> timeline == null ? world : timeline[Math.min(t, timeline.length - 1)], goal, map, Integer.getInteger("pkc.order.threads", 4), () -> System.nanoTime() > until);
         lane.config.width = Integer.getInteger("pkc.order.width", lane.config.width);
         lane.config.most = Integer.getInteger("pkc.order.most", lane.config.most);
+        lane.config.miss = Double.parseDouble(System.getProperty("pkc.order.miss", "" + lane.config.miss));
+        lane.config.enough = Integer.getInteger("pkc.order.enough", lane.config.enough);
         lane.config.note = text -> System.out.println("  " + text);
         lane.note = text -> System.out.println("LANE " + text);
         lane.found = way -> {
@@ -84,12 +86,12 @@ public final class RouteOrderProbe {
                 }
             }
         }
-        PlanSearch.Given best = lane.within(start, Integer.getInteger("pkc.order.lane"));
+        PlanSearch.Given best = Boolean.getBoolean("pkc.order.trace") ? lane.better(start, lane.known) : lane.within(start, Integer.getInteger("pkc.order.lane"));
         for (RouteOrderLabel end : lane.search.ends) {
             System.out.println(String.format(Locale.ROOT, "ORDER %d%s |%s", end.tick, lane.search.ticks(end), lane.search.order(end)));
         }
-        System.out.println(String.format(Locale.ROOT, "LANE best %d in %.1f s, %d orders, made %d cut %d landed %d kept %d solves %d rounds %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, (System.nanoTime() - t0) / 1.0e9,
-                lane.search.ends.size(), lane.search.made, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.rounds(), lane.search.tuned, lane.search.skipped));
+        System.out.println(String.format(Locale.ROOT, "LANE best %d in %.1f s, %d orders, made %d tried %d cut %d landed %d kept %d solves %d rounds %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, (System.nanoTime() - t0) / 1.0e9,
+                lane.search.ends.size(), lane.search.made, lane.search.tried, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.rounds(), lane.search.tuned, lane.search.skipped));
     }
 
     private static void write(PlanSearch.Given way) {
