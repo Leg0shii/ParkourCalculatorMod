@@ -27,9 +27,9 @@ final class ExactWorldsModes {
     static final int SHIFT = 11;
     static final int GAIT = (1 << SHIFT) - 1;
     private static final int LARGEST = 1 << 30 - SHIFT;
-    private static final int LARGEST_BESIDE_HANDS = 1 << 20;
+    private static final int LARGEST_BESIDE_HANDS = 1 << 10;
     private static final int MOST_HANDS = 5;
-    private static final int MOST_SETS = 1900;
+    private static final int SPARE_SETS = 150;
     private static final int ROOM = 12;
     private static final double FAST_FALL = 4.0;
     private static final double PUSH = 1.0;
