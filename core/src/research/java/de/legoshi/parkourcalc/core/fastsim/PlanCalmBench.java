@@ -123,6 +123,7 @@ final class PlanCalmBench {
             PlanCalm.Result r = wave.planCalm(s.keys, s.yaws, c);
             System.out.printf(Locale.ROOT, "SIB %s %d ticks #%d at %.1f gap %.2f: %b rate %.0f sum %.0f most %.0f watch %.1f%n", p.label, s.keys.length, place, s.at,
                     paths.size() == 1 ? 0.0 : gap, r.found, PlanCalm.rate(start.yaw, r.yaws), sum(start.yaw, r.yaws), most(start.yaw, r.yaws), TurnSmooth.watch(start.yaw, r.yaws));
+            System.out.println("CON " + place + " " + contacts(p, start, world, s.keys, s.yaws));
             save(Paths.get(out + "-s" + place++ + ".route"), s.keys, s.yaws);
         }
         System.out.printf(Locale.ROOT, "SIB %s routes %d apart %d%n", p.label, all.size(), paths.size());
@@ -272,6 +273,25 @@ final class PlanCalmBench {
                     q.collidedHorizontally ? "H" : "-", q.sprinting ? "R" : "-", q.medium);
             before = yaws[i];
         }
+    }
+
+    static String contacts(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, int[] keys, float[] yaws) {
+        Movement189 movement = new Movement189(world);
+        FastPlayer q = start.copy();
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < keys.length; i++) {
+            boolean held = q.medium != 0;
+            boolean stood = q.onGround;
+            double motion = Math.hypot(q.motionX, q.motionZ);
+            q.yaw = yaws[i];
+            movement.world(p.timeline == null ? world : p.timeline[i]);
+            movement.tick(q, keys[i]);
+            boolean jumped = stood && !q.onGround && q.motionY > 0.0;
+            if (held != (q.medium != 0) || stood != q.onGround || jumped) {
+                out.append(String.format(Locale.ROOT, "%d%s %.2f %.2f %.2f, ", i + 1, jumped ? "jump" : stood != q.onGround ? q.onGround ? "land" : "leave" : held ? "off" : "hold", q.posX, q.posY, q.posZ));
+            }
+        }
+        return out.toString();
     }
 
     static String names(int keys) {

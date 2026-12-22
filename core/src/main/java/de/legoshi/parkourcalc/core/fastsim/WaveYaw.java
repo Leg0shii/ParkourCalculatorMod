@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 
 public final class WaveYaw {
 
@@ -55,7 +56,12 @@ public final class WaveYaw {
 
     public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                 WaveSearch.Goal goal) {
-        return new WaveYaw(world, worlds, start, keys.clone(), yaws.clone(), goal).run();
+        return smooth(world, worlds, start, keys, yaws, goal, () -> false);
+    }
+
+    public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
+                                WaveSearch.Goal goal, BooleanSupplier stop) {
+        return new WaveYaw(world, worlds, start, keys.clone(), yaws.clone(), goal).run(stop);
     }
 
     static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
@@ -130,7 +136,7 @@ public final class WaveYaw {
         return dropped;
     }
 
-    private Result run() {
+    private Result run(BooleanSupplier stop) {
         Result result = new Result();
         result.idle = dropIdleJumps(world, worlds, start, keys, yaws);
         result.keys = keys.clone();
@@ -155,7 +161,7 @@ public final class WaveYaw {
         }
         result.planLanded = replay(world, worlds, start, outKeys, outYaws, goal);
         long t0 = System.nanoTime();
-        relax(outKeys, outYaws, result);
+        relax(outKeys, outYaws, result, stop);
         result.relaxNanos = System.nanoTime() - t0;
         double after = travel(start.yaw, outYaws);
         if (after >= result.before) return result;
@@ -168,7 +174,7 @@ public final class WaveYaw {
         return result;
     }
 
-    private void relax(int[] k, float[] y, Result result) {
+    private void relax(int[] k, float[] y, Result result, BooleanSupplier stop) {
         long end = System.nanoTime() + RELAX_NANOS;
         FastPlayer p = new FastPlayer();
         Movement189 movement = new Movement189(world);
@@ -179,6 +185,9 @@ public final class WaveYaw {
             moved = false;
             for (int span : SPANS) {
                 for (int i = 0; i + span <= n; i++) {
+                    if (stop.getAsBoolean() || System.nanoTime() >= end) {
+                        return;
+                    }
                     double before = i == 0 ? start.yaw : y[i - 1];
                     double after = i + span < n ? before + wrap(y[i + span] - before) : before;
                     System.arraycopy(y, i, saved, 0, span);

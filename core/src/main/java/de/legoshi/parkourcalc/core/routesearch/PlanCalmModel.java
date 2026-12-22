@@ -50,6 +50,7 @@ final class PlanCalmModel {
     private static final double FAR = 1.0e9;
     private static final double ALIKE = 1.0e-3;
     private static final double TIGHT = 1.0e-3;
+    private static final int MOST_STRAIN = 4;
     private static final double SINK = 0.02;
     private static final double CLIMB = 0.6000000238418579;
     private static final double KICKED = 0.30000001192092896;
@@ -321,6 +322,8 @@ final class PlanCalmModel {
     }
 
     private boolean[][] held;
+    private boolean[][] guarded;
+    private int strain;
     private double[][] low;
     private double[][] high;
 
@@ -578,13 +581,17 @@ final class PlanCalmModel {
     }
 
     void tighten(FastPlayer[] played) {
+        double step = SAFE * (1 << Math.min(strain++, MOST_STRAIN));
         for (int k = 0; k < count; k++) {
-            if (kind[k] != PLACE || played[tick[k]] == null) {
+            FastPlayer at = played[end(k)];
+            if (at == null) {
                 continue;
             }
-            double over = limit[k] + sign[k] * x(played[tick[k]], axis[k]);
-            if (over > 0.0 && over < TIGHT) {
-                limit[k] += Math.min(over, SAFE);
+            if (kind[k] == PLACE) {
+                double over = limit[k] + sign[k] * x(at, axis[k]);
+                limit[k] += over > 0.0 && over < TIGHT ? step : 0.0;
+            } else if (kind[k] == MOVE && held != null) {
+                limit[k] += Math.abs(motion(at, axis[k])) >= INERTIA != held[axis[k]][end(k)] ? step : 0.0;
             }
         }
     }
@@ -593,11 +600,20 @@ final class PlanCalmModel {
         held = path.keeps.clone();
         for (int i = 0; i < 2; i++) {
             held[i] = path.keeps[i].clone();
+        }
+        guarded = new boolean[2][n];
+        guard(path);
+    }
+
+    private void guard(Path path) {
+        for (int i = 0; i < 2; i++) {
             for (int t = 1; t < n; t++) {
                 double speed = drag[t - 1] * path.move[i][t - 1] + kick[i][t - 1] + push[i][t];
-                if (hit[i][t - 1] != 0 || path.clamped[i][t - 1] || Math.abs(Math.abs(speed) - INERTIA) > DOUBT) {
+                boolean flips = Math.abs(speed) >= INERTIA != held[i][t];
+                if (guarded[i][t] || hit[i][t - 1] != 0 || path.clamped[i][t - 1] || !flips && Math.abs(Math.abs(speed) - INERTIA) > DOUBT) {
                     continue;
                 }
+                guarded[i][t] = true;
                 double rest = kick[i][t - 1] + push[i][t];
                 if (held[i][t]) {
                     double way = Math.signum(speed);
@@ -706,6 +722,9 @@ final class PlanCalmModel {
 
     double learn(FastPlayer[] played, Path path) {
         double off = 0.0;
+        if (held != null) {
+            guard(path);
+        }
         for (int t = 0; t < n; t++) {
             FastPlayer b = played[t + 1];
             if (b == null || b.onGround != trace[t + 1].onGround || Math.abs(b.posY - trace[t + 1].posY) > SAME) {
@@ -726,6 +745,7 @@ final class PlanCalmModel {
     }
 
     void forget() {
+        strain = 0;
         held = null;
         Arrays.fill(bias[0], 0.0);
         Arrays.fill(bias[1], 0.0);

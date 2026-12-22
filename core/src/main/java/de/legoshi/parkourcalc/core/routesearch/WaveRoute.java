@@ -781,7 +781,7 @@ public final class WaveRoute {
             yawSteps.add(yaws);
         }
         long planNanos = quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? PLAN_CALM_QUICK_NANOS / 2 : PLAN_CALM_QUICK_NANOS) : PLAN_CALM_NANOS;
-        WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
+        WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach, () -> cancelled);
         note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
                 smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
         if (smooth.reached && (smooth.idle > 0 || smooth.after < smooth.before)) {
@@ -798,15 +798,19 @@ public final class WaveRoute {
         if (PLAN_CALM && !cancelled) {
             boolean sought = quick || SIBLING_NANOS <= 0L;
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
-                PlanCalm.Result next = plannedCalm(idleKeys, yaws, planNanos, false, from, threads, note);
+                boolean own = from == 0 || plan != null;
+                PlanCalm.Result next = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, threads, note);
                 next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
                 plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
                 if (!sought && !cancelled) {
                     sought = true;
                     PlanCalm.Result calmer = calmest(idleKeys, yaws, plan, note);
                     if (calmer != plan) {
+                        boolean another = plan == null || calmer.cost < SETTLED * plan.cost;
                         plan = settled(calmer, planNanos / 2, ROUNDS, 0, note);
-                        break;
+                        if (another) {
+                            break;
+                        }
                     }
                 }
             }
@@ -822,6 +826,7 @@ public final class WaveRoute {
                 config.cap = quickCap;
             }
             tracking = config;
+            config.stop |= cancelled;
             long began = System.nanoTime();
             try {
                 TurnTrack.Result tracked = TurnTrack.run(world, origin, nowKeys, nowYaws, reach, config);
@@ -842,6 +847,9 @@ public final class WaveRoute {
                 tracking = null;
             }
         }
+        if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
+            plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, threads, note), planNanos / 2, ROUNDS, 0, note);
+        }
         if (plan != null && plan.cost < PlanCalm.rate(origin.yaw, nowYaws)) {
             nowKeys = plan.keys;
             nowYaws = plan.yaws;
@@ -850,7 +858,7 @@ public final class WaveRoute {
             yawSteps.add(nowYaws);
         }
         if (!cancelled && !quick) {
-            TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS);
+            TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS, () -> cancelled);
             note.append(String.format(Locale.ROOT, " | solve watch=%.2f to %.2f steps=%d", settled.watchBefore,
                     settled.watchAfter, settled.steps));
             if (settled.watchAfter < settled.watchBefore) {
