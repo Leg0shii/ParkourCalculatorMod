@@ -4,6 +4,8 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class PlanCandidate {
@@ -17,6 +19,7 @@ final class PlanCandidate {
     final PlanLadder ladder;
     final int enters;
     final AtomicInteger touches = new AtomicInteger();
+    final Set<PlanSearch.Root> roots = ConcurrentHashMap.newKeySet();
     final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
@@ -65,6 +68,7 @@ final class PlanCandidate {
     }
 
     static WindowPlan plan(PlanDraft draft, PlanMap map, WindowScene scene) {
+        draft.place(map);
         WindowPlan out = new WindowPlan(map.origin.onGround);
         for (int i = 0; i < draft.surfaces.length; i++) {
             double[] at = draft.anchors[i];
@@ -79,6 +83,9 @@ final class PlanCandidate {
             c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
+            } else if (draft.floors[i] == PlanHop.ROOF) {
+                double[] from = draft.anchors[i - 1];
+                PlanHop.under(scene.ceilingAt(draft.roofs[i], from[0], from[1])).apply(out.contact(i - 1));
             } else if (draft.floors[i] <= PlanHop.LEG) {
                 map.hops[PlanHop.LEG - draft.floors[i]].apply(out.contact(i - 1));
             }
@@ -89,7 +96,7 @@ final class PlanCandidate {
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
             c.slack = c.climbedTo ? draft.climbs[0].slack - 1 : -1;
-            if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo) {
+            if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo && draft.floors[i] != PlanHop.ROOF) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);
             }
