@@ -33,7 +33,7 @@ public final class CalmerLength {
         BooleanSupplier cancelled = () -> false;
     }
 
-    public static final boolean ON = "true".equals(System.getProperty("pkc.route.calmerLength"));
+    public static final boolean ON = !"false".equals(System.getProperty("pkc.route.calmerLength"));
     static final double MOST_TURN = 60.0;
     private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 1);
     private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", "2.5"));

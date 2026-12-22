@@ -12,7 +12,9 @@ import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -105,6 +107,30 @@ public class RouteSpanTest {
         inputs.getRows().add(0, new InputRow());
         state.onRowsInserted(0, 1, inputs.size());
         assertEquals(3, span.start());
+    }
+
+    @Test
+    public void theEndFollowsThePathThatIsShown() {
+        RouteSearchController search = anEndRowToSearch();
+        span.recalculate();
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        assertNull(span.paths());
+        int ticks = span.ticksNow();
+        List<InputRow> shortest = new ArrayList<InputRow>();
+        for (InputRow r : inputs.getRows().subList(2, 2 + ticks)) shortest.add(r.copy());
+        List<InputRow> longer = new ArrayList<InputRow>();
+        longer.add(new InputRow());
+        for (InputRow r : shortest) longer.add(r.copy());
+        search.offerPath(2, shortest, new double[]{4.0, 140.0, 39.0, 5.8}, longer, new double[]{3.0, 117.0, 25.0, 4.9}, null);
+        assertEquals(2, span.paths().length);
+        for (int path = 1; path >= 0; path--) {
+            span.showPath(path);
+            assertEquals(path, span.pathShown());
+            assertEquals(ticks + path, span.ticksNow());
+            assertEquals(2, span.start());
+            assertEquals(2 + ticks + path, span.end());
+            assertTrue(span.message(), span.message().startsWith((ticks + path) + " ticks, from tick 3 to " + (3 + ticks + path)));
+        }
     }
 
     @Test

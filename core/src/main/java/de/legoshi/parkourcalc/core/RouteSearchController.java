@@ -901,6 +901,10 @@ public final class RouteSearchController {
         private int first;
         private int shown;
 
+        public int count() {
+            return paths.size();
+        }
+
         public int ticks(int path) {
             return paths.get(path).rows.size();
         }

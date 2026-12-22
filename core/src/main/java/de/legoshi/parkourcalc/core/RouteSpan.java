@@ -213,7 +213,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private String afterEnd() {
         int steered = search.ticksBack();
-        if (steered <= 0) return ", the rows after End moved up";
+        if (steered <= 0) return ticksNow() == before ? "" : ", the rows after End moved " + (ticksNow() < before ? "up" : "down");
         return String.format(Locale.ROOT, ". The first %d ticks after End turn differently now, then your rows run as before.", steered);
     }
 
@@ -248,5 +248,25 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
             }
         }
         return null;
+    }
+
+    @Override
+    public RouteWindow.Path[] paths() {
+        RouteSearchController.PathChoice choice = search.pathChoice();
+        if (choice == null) return null;
+        RouteWindow.Path[] out = new RouteWindow.Path[choice.count()];
+        for (int i = 0; i < out.length; i++) out[i] = new RouteWindow.Path(choice.ticks(i), choice.turned(i), choice.largest(i));
+        return out;
+    }
+
+    @Override
+    public int pathShown() {
+        RouteSearchController.PathChoice choice = search.pathChoice();
+        return choice == null ? 0 : choice.shown();
+    }
+
+    @Override
+    public void showPath(int path) {
+        search.showPath(path);
     }
 }
