@@ -23,6 +23,7 @@ final class ExactRail implements ExactLookAhead {
     private static final double HEIGHT = 1.0e-5;
     private static final double FALL = 1.0e-3;
     private static final double LINE = 1.0e-6;
+    private static final int SOON = 12;
     private static final double LAST = 1.0e3;
     private static final String LINES = System.getProperty("pkc.rail.lines", "closed");
 
@@ -39,6 +40,10 @@ final class ExactRail implements ExactLookAhead {
     private final double[] dirZ = new double[ProofSearch.ANGLES];
 
     ExactRail(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, int from, int to, int less, BooleanSupplier stop) {
+        this(timeline, world, path, from, to, less, stop, null);
+    }
+
+    ExactRail(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, int from, int to, int less, BooleanSupplier stop, ExactCase known) {
         this.path = path;
         this.less = less;
         this.from = from;
@@ -50,7 +55,7 @@ final class ExactRail implements ExactLookAhead {
         pad = down;
         FastPlayer end = path.get(pad);
         ProofSearch.Goal there = new ProofSearch.Goal(end.posX - BESIDE, end.posX + BESIDE, end.posZ - BESIDE, end.posZ + BESIDE, end.posY, ExactCase.GOAL_TOLERANCE);
-        window = new ExactCase(later, later == null ? world : later[0], path.get(from), there, pad - less - from, true, null, stop, () -> 0);
+        window = known != null ? known : new ExactCase(later, later == null ? world : later[0], path.get(from), there, pad - less - from, true, null, stop, () -> 0);
         for (int i = 0; i < least.length; i++) {
             double a = 2.0 * Math.PI * i / least.length;
             dirX[i] = StrictMath.cos(a);
@@ -90,6 +95,7 @@ final class ExactRail implements ExactLookAhead {
         int left = pad - less - tick;
         if (window.liquids != null && window.liquids.possible(node, node.low, node.high, left)) return false;
         if (!window.map.alive(node.set, node.low, node.high, node.vy, node.ground, left)) return true;
+        if (left > SOON) return false;
         double[] lines = window.reach.ways(left, node.low, node.high, node.vy, node.ground);
         for (int i = 0; i < least.length; i++) {
             if (!ProofReach.possible(node.set, lines, dirX[i], dirZ[i], least[i])) return true;

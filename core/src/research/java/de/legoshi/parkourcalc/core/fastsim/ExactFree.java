@@ -126,7 +126,7 @@ public final class ExactFree {
                 Ask found = null;
                 for (Ask ask : asks) {
                     System.out.println(String.format(Locale.ROOT, "FREE %d: %d to %d of %d%s: %s %.2fs", wide, ask.at, ask.to, path.size() - 1, ask.less > 1 ? " " + ask.less + " less" : ask.round > 0 ? " again" : "", ask.said, ask.took));
-                    if (ask.said.equals("no") && ask.less <= 1) no++;
+                    if (ask.said.startsWith("no") && ask.less <= 1) no++;
                     if (ask.said.startsWith("cut") && ask.round + 1 == ExactWindow.ROUNDS) cut++;
                     if (ask.said.equals("FOUND") && found == null) found = ask;
                 }
@@ -152,7 +152,7 @@ public final class ExactFree {
                     for (int k = 0; k < path.size() - 1 - LEAST; k += Math.max(1, wide * 2 / 3)) first.add(new int[] {(Math.max(0, found.at - wide) + k) % (path.size() - 1 - LEAST), 0});
                     continue;
                 }
-                for (Ask ask : asks) if (ask.round + 1 < ExactWindow.ROUNDS && ask.less <= 1 && !ask.said.equals("no")) first.add(new int[] {ask.at, ask.round + 1});
+                for (Ask ask : asks) if (ask.round + 1 < ExactWindow.ROUNDS && ask.less <= 1 && !ask.said.startsWith("no")) first.add(new int[] {ask.at, ask.round + 1});
             }
         }
         System.out.println(String.format(Locale.ROOT, "FREE from %d to %d in %.1f s, %d no, %d never answered", ticks, path.size() - 1, (System.nanoTime() - begin) / 1e9, no, cut));

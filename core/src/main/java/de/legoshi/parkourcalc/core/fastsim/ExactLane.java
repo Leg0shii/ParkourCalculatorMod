@@ -425,7 +425,7 @@ public final class ExactLane implements Runnable {
             if (free.failed instanceof Error) throw (Error) free.failed;
             if (free.failed != null) free.said = "failed " + free.failed;
             boolean found = !free.moves.isEmpty();
-            boolean no = free.said.equals("no");
+            boolean no = free.said.startsWith("no");
             boolean spent = free.said.startsWith("cut") && free.seconds * 1.0e9 >= WHOLE_SHARE * free.nanos;
             if (free.less == 1 && (no || spent)) freeAsked.answered(free.from, free.at, free.to, free.reach, wide, no ? ExactAsked.DONE : free.round + 1);
             if (free.less == 1 && free.said.startsWith("cut") && free.round + 1 < ExactWindow.ROUNDS) freeCut.add(new int[] {free.at, free.round + 1});

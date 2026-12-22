@@ -12,6 +12,7 @@ final class ExactWindow {
 
     static final int PASSES = 3;
     static final int ROUNDS = 3;
+    private static final boolean SEEKS = !"false".equals(System.getProperty("pkc.rail.seeks"));
     private static final int LANDING = 12;
     private static final int AFTER = 12;
     private static final int WORTH = 25;
@@ -34,6 +35,7 @@ final class ExactWindow {
     List<ExactLand.Move> moves = Collections.emptyList();
     String said = "cut";
     int reach;
+    private ExactCase known;
 
     ExactWindow(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, ProofSearch.Goal goal, BooleanSupplier stop) {
         this.timeline = timeline;
@@ -61,6 +63,7 @@ final class ExactWindow {
     void ask(int from, int to, int less, long nanos) throws Exception {
         long until = System.nanoTime() + nanos;
         int joint = near ? joint(to, less) : 0;
+        known = null;
         reach = joint > 0 ? joint : path.size() - 1;
         List<FastPlayer> guide = null;
         if (joint > 0) {
@@ -71,7 +74,7 @@ final class ExactWindow {
             if (part) guide = along(moves, less);
             moves = Collections.emptyList();
             if (!part) {
-                said = answer == ExactRun.Decide.REFUSED ? "no" : System.nanoTime() < until && !stop.getAsBoolean() ? "open" : "cut";
+                said = answer == ExactRun.Decide.REFUSED ? "no" : System.nanoTime() < until && !stop.getAsBoolean() ? "no way" : "cut";
                 return;
             }
             until = System.nanoTime() + nanos;
@@ -83,7 +86,7 @@ final class ExactWindow {
         int answer = ask(path, goal, from, to, less, null, until - System.nanoTime());
         if (answer == ExactRun.Decide.FOUND) said = "found";
         else if (answer == ExactRun.Decide.REFUSED) said = "no";
-        else if (System.nanoTime() < until && !stop.getAsBoolean()) said = "open";
+        else if (System.nanoTime() < until && !stop.getAsBoolean()) said = "no way";
         else said = guide != null ? "cut behind it" : "cut";
     }
 
@@ -122,13 +125,17 @@ final class ExactWindow {
     private int ask(List<FastPlayer> way, ProofSearch.Goal target, int from, int to, int less, List<FastPlayer> guide, long nanos) throws Exception {
         long until = System.nanoTime() + nanos;
         BooleanSupplier over = new ExactLane.Halt(() -> stop.getAsBoolean() || System.nanoTime() > until);
-        ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over);
+        ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, known);
+        known = rail.window;
         rail.guide = guide;
         long built = System.nanoTime();
         ExactCase problem = rail.whole(timeline, world, target);
         if (say != null) say.accept(String.format(Locale.ROOT, "WINDOW %d to %d ticks %d map %.2f of %.2f whole %.2f", from, to, rail.window.horizon, rail.window.mapSeconds, rail.window.seconds, (System.nanoTime() - built) / 1.0e9));
         ExactDuel end = new ExactDuel(problem, over, nanos, decides);
-        if (end.walk != null) end.walk.before = walk -> rail.lead(walk, round % ExactRail.KINDS, over);
+        if (end.walk != null) end.walk.before = walk -> {
+            walk.seeks = SEEKS;
+            rail.lead(walk, round % ExactRail.KINDS, over);
+        };
         if (end.walk != null) end.walk.say = say;
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
