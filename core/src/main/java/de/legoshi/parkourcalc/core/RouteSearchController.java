@@ -3528,8 +3528,10 @@ public final class RouteSearchController {
     private double rateOf(List<InputRow> rows) {
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
+        FastRoute f = fast;
         waveOn(feedTemplate).played(rows, keys, yaws);
-        return PlanCalm.rate(((FastSimulator.State) fast.start).player.yaw, yaws);
+        if (f == null) throw new java.util.concurrent.CancellationException("the run is over");
+        return PlanCalm.rate(((FastSimulator.State) f.start).player.yaw, yaws);
     }
 
     private int bound(int fallback) {
@@ -4168,9 +4170,11 @@ public final class RouteSearchController {
     private WaveRoute waveOn(InputRow template) {
         String was = SimTrace.enter("worlds");
         try {
-            FastWorld[] timeline = fast.timeline(searchPatches, searchEnd, MAX_TICKS);
-            FastWorld base = timeline != null ? timeline[0] : fast.world;
-            return new WaveRoute(base, fast.start, goal, field, template).timeline(timeline);
+            FastRoute f = fast;
+            if (f == null) throw new java.util.concurrent.CancellationException("the run is over");
+            FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+            FastWorld base = timeline != null ? timeline[0] : f.world;
+            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline);
         } finally {
             SimTrace.enter(was);
         }
