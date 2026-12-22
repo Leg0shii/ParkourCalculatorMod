@@ -361,13 +361,13 @@ public final class PlanWhole {
     private FastPlayer[] bounds() {
         FastPlayer low = origin.copy();
         FastPlayer high = origin.copy();
-        AABB r = goal.region();
-        low.posX = Math.min(low.posX, finite(r.min.x, low.posX));
-        low.posY = Math.min(low.posY, finite(r.min.y, low.posY));
-        low.posZ = Math.min(low.posZ, finite(r.min.z, low.posZ));
-        high.posX = Math.max(high.posX, finite(r.max.x, high.posX));
-        high.posY = Math.max(high.posY, finite(r.max.y, high.posY));
-        high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
+        AABB r = PlanArea.closed(goal.region(), origin);
+        low.posX = Math.min(low.posX, r.min.x);
+        low.posY = Math.min(low.posY, r.min.y);
+        low.posZ = Math.min(low.posZ, r.min.z);
+        high.posX = Math.max(high.posX, r.max.x);
+        high.posY = Math.max(high.posY, r.max.y);
+        high.posZ = Math.max(high.posZ, r.max.z);
         return new FastPlayer[]{low, high};
     }
 
