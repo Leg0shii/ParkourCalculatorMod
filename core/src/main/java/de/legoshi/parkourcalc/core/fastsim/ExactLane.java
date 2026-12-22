@@ -18,6 +18,7 @@ public final class ExactLane implements Runnable {
 
     public static final class Config {
         public int threads = 1;
+        public int alone = 1;
         public long nanos = Long.getLong("pkc.route.exactMs", 60_000L) * 1_000_000L;
         public long firstNanos = Long.getLong("pkc.route.exactFirstMs", 1_500L) * 1_000_000L;
         public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / 5);
@@ -65,7 +66,6 @@ public final class ExactLane implements Runnable {
     private int step = STEP;
     private double lastSeconds;
     private double height;
-    private String question;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
@@ -106,12 +106,13 @@ public final class ExactLane implements Runnable {
             end = ExactVerdict.State.NOT_COVERED;
             why = e instanceof IllegalStateException ? e.getMessage() : String.valueOf(e.getCause() == null ? e : e.getCause());
         }
+        List<InputRow> rows = route.get();
+        if (rows != null && refused > 0) config.memory.along(world, timeline, replay(rows), goal);
         say(end, end == ExactVerdict.State.SPENT && why.isEmpty() ? "time is over" : why);
     }
 
     private ExactVerdict.State ask() throws Exception {
-        question = ExactMemory.question(world, timeline, start, goal);
-        refused = config.memory.refused(question);
+        refused = config.memory.refused(world, timeline, start, goal);
         if (refused > 0) {
             note("%d known", refused);
             say(ExactVerdict.State.ASKING, "");
@@ -178,14 +179,14 @@ public final class ExactLane implements Runnable {
         }
         hopeless = Math.max(hopeless, Math.min(horizon, problem.least()) - 1);
         ExactRun run = new ExactRun(problem);
-        run.threads = config.threads;
+        run.threads = config.searching.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
         run.stopped = stop;
         run.watch = new Load();
         long left = nanos - (System.nanoTime() - since);
         ExactReport report = run.run(Math.max(1L, left));
         double seconds = (System.nanoTime() - since) / 1.0e9;
         if (report.refused >= horizon) {
-            refuse(horizon);
+            refuse(horizon, problem.region);
             lastSeconds = seconds;
             step = seconds < QUICK_SECONDS ? Math.min(STEP_MOST, 2 * step) : seconds > SLOW_SECONDS ? 1 : STEP;
             if (cut <= horizon) cut = NONE;
@@ -193,7 +194,7 @@ public final class ExactLane implements Runnable {
             say(ExactVerdict.State.ASKING, "");
             return;
         }
-        if (report.open != null && report.certain()) refuse(report.open.ticks() - 1);
+        if (report.open != null && report.certain()) refuse(report.open.ticks() - 1, problem.region);
         String state = full ? "too big" : report.stopped ? "cut" : report.open == null ? "not covered" : "open";
         note("%d %s%s %.2fs %d", horizon, state, report.open == null ? "" : " at " + report.open.ticks(), seconds, report.nodes);
         say(ExactVerdict.State.ASKING, "");
@@ -212,9 +213,10 @@ public final class ExactLane implements Runnable {
         }
     }
 
-    private void refuse(int ticks) {
-        refused = Math.max(refused, ticks);
-        config.memory.refuse(question, refused);
+    private void refuse(int ticks, double[] region) {
+        if (ticks <= refused) return;
+        refused = ticks;
+        config.memory.refuse(world, timeline, start, goal, ticks, region);
     }
 
     private boolean overtaken(int horizon) {
@@ -227,7 +229,9 @@ public final class ExactLane implements Runnable {
         return rows == null ? 0 : rows.size();
     }
 
-    boolean arrives(List<InputRow> rows) {
+    List<FastPlayer> replay(List<InputRow> rows) {
+        List<FastPlayer> way = new ArrayList<FastPlayer>();
+        way.add(start.copy());
         Movement189 model = new Movement189(world);
         FastSimulator sim = new FastSimulator(model);
         sim.restoreCheckpoint(new FastSimulator.State(start));
@@ -235,8 +239,14 @@ public final class ExactLane implements Runnable {
             if (timeline != null) model.world(timeline[Math.min(i, timeline.length - 1)]);
             sim.applyInput(rows.get(i));
             sim.tick();
+            way.add(sim.player().copy());
         }
-        FastPlayer p = sim.player();
+        return way;
+    }
+
+    boolean arrives(List<InputRow> rows) {
+        List<FastPlayer> way = replay(rows);
+        FastPlayer p = way.get(way.size() - 1);
         return p.onGround && Math.abs(p.posY - height) <= SAME_HEIGHT && p.posX >= goal.min.x && p.posX <= goal.max.x && p.posZ >= goal.min.z && p.posZ <= goal.max.z;
     }
 

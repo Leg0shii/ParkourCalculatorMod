@@ -604,6 +604,7 @@ public final class RouteSearchController {
         ExactLane.Config c = new ExactLane.Config();
         int total = workerCount();
         c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
+        c.alone = Math.max(c.threads, total / 2);
         c.memory = exactMemory;
         c.stopped = () -> feed != own;
         c.searching = () -> {

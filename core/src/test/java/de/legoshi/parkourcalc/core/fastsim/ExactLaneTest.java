@@ -109,10 +109,27 @@ public class ExactLaneTest {
         again.run();
         assertEquals(again.note(), ExactVerdict.State.SETTLED, again.verdict().state);
         assertTrue(again.note(), again.note().contains((rows.size() - 1) + " known"));
-        String before = ExactMemory.question(world, null, start, goal);
-        world.set(5, 1, 5, BlockKind.of("minecraft:stone", 0, 0.6F, new double[] {0, 0, 0, 1, 1, 1}));
-        assertFalse(before.equals(ExactMemory.question(world, null, start, goal)));
-        assertEquals(0, config.memory.refused(ExactMemory.question(world, null, start, goal)));
+        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[] {0, 0, 0, 1, 1, 1});
+        world.set(35, 1, 35, stone);
+        assertEquals(rows.size() - 1, config.memory.refused(world, null, start, goal));
+        world.set(1, 1, 1, stone);
+        assertEquals(0, config.memory.refused(world, null, start, goal));
+    }
+
+    @Test
+    public void aLaterStartOnTheSameRowsKeepsWhatIsLeftOfTheRefusal() {
+        List<InputRow> rows = shortest();
+        ExactLane.Config config = new ExactLane.Config();
+        ExactLane first = lane(goal, rows, config);
+        first.run();
+        List<FastPlayer> way = first.replay(rows);
+        for (int t = 0; t < rows.size() - 1; t++) assertEquals(rows.size() - 1 - t, config.memory.refused(world, null, way.get(t), goal));
+        AABB inside = new AABB(new Vec3dCore(0.3, 1.0, 2.0), new Vec3dCore(0.8, 1.0, 2.5));
+        assertEquals(rows.size() - 1, config.memory.refused(world, null, start, inside));
+        assertEquals(0, config.memory.refused(world, null, start, box(1.9, 3.0)));
+        FastPlayer other = way.get(2).copy();
+        other.motionX += 1.0e-9;
+        assertEquals(0, config.memory.refused(world, null, other, goal));
     }
 
     @Test
