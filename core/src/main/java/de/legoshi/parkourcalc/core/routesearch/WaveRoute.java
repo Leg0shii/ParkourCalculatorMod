@@ -973,7 +973,7 @@ public final class WaveRoute {
         }
         List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
         for (int i = keySteps.size() - 1; i >= 0; i--) {
-            List<InputRow> calm = rows(keySteps.get(i), yawSteps.get(i));
+            List<InputRow> calm = calmRows(keySteps.get(i), yawSteps.get(i));
             if (calm == null) {
                 continue;
             }
@@ -984,6 +984,7 @@ public final class WaveRoute {
             }
             choices.add(calm);
         }
+        choices.sort(Comparator.comparingDouble(this::worth));
         calmChoices = choices;
         if (choices.isEmpty()) {
             calmNote = String.format(Locale.ROOT, "no gain steps=%d watch=%.2f travel=%.0f | %s", keySteps.size(), firstWatch,

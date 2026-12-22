@@ -620,6 +620,9 @@ public final class PlanCalm {
     private boolean refine(Draft at, double[] stiffs, int steps, double bar) {
         if (config.cancelled.getAsBoolean() || !(at.gates == null ? newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)
                 : relax.refine(at.yaw, at.set, stiffs, steps, bar, soft, still, at.gates))) {
+            if (at.path == null) {
+                judge(at);
+            }
             return false;
         }
         judge(at);
