@@ -80,7 +80,7 @@ public final class RouteChainSeams {
     private static final double[] WALK_PATIENCE = {1.0, 1.0, 1.5, 2.5};
     private static final boolean WHOLE = !"false".equals(System.getProperty("pkc.route.chainWhole"));
     private static final int THREADS_PER_WHOLE = 5;
-    private static final int MOST_ROUNDS = Integer.getInteger("pkc.beam.rounds", 3);
+    private static final int MOST_ROUNDS = Integer.getInteger("pkc.beam.rounds", 5);
     private static final double MORE_PATIENCE = 2.5;
     private static final int MOST_WAITING = 24;
     private static final long WHOLE_NANOS = 6_000_000_000L;
