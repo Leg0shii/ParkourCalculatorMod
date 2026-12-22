@@ -40,6 +40,9 @@ public final class RouteChainSeams {
         public double alike = 3.0;
         public double shared = 0.1;
         public int others = 4;
+        public double walkShare = 0.75;
+        public int walkGain = 2;
+        public int leastWalk = 30;
         public double strides = 0.75;
         public double tiredStrides = 0.3;
         public long tiredNanos = 6_000_000_000L;
@@ -67,6 +70,7 @@ public final class RouteChainSeams {
     }
 
     private static final int FIRST_JOINT = 2;
+    private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
     private static final double RUN = 0.36;
     private static final double RISE = 0.2;
     private static final double GRAVITY = 0.08;
@@ -140,6 +144,10 @@ public final class RouteChainSeams {
     private Route best;
     private int busy;
     private Throwable failure;
+    private Route walkedFrom;
+    private int walkedTicks = Integer.MAX_VALUE;
+    private int walking;
+    private boolean walkEnds;
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -245,7 +253,117 @@ public final class RouteChainSeams {
         return best == null ? Integer.MAX_VALUE : best.ticks();
     }
 
+    private boolean walks() {
+        Route route;
+        int number;
+        synchronized (this) {
+            if (!WALKS || best == null || walking == 0 && (best.ticks() < config.leastWalk || walkedFrom == best || best.ticks() > walkedTicks - config.walkGain) || config.cancelled.getAsBoolean()) {
+                return false;
+            }
+            number = walking;
+            if (number >= Math.max(1, (int) (config.walkShare * config.threads))) {
+                return false;
+            }
+            walking++;
+            if (number == 0) {
+                walkedFrom = best;
+                walkedTicks = best.ticks();
+                walkEnds = false;
+            }
+            route = walkedFrom;
+        }
+        try {
+            if (number == 0) {
+                walkAgain(route);
+            } else {
+                rest();
+            }
+        } finally {
+            synchronized (this) {
+                walking--;
+                walkEnds |= number == 0;
+                notifyAll();
+            }
+        }
+        return true;
+    }
+
+    private synchronized void rest() {
+        while (!walkEnds) {
+            try {
+                wait(20L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private RouteGoal top(Route route, int tick) {
+        FastPlayer p = route.states[tick];
+        double[] top = Ledge.under(worldAt(tick - 1), p, route.states[tick - 1]);
+        return top == null ? landing(p) : new Landing(new AABB(new Vec3dCore(Math.min(top[0], p.posX), p.posY, Math.min(top[2], p.posZ)), new Vec3dCore(Math.max(top[1], p.posX), p.posY, Math.max(top[3], p.posZ))));
+    }
+
+    private void walkAgain(Route route) {
+        PlanMap known = map();
+        RouteChainWalk walk = new RouteChainWalk(this::worldAt, this::later, goal, t -> top(route, t), (a, b) -> Math.abs(a.posY - b.posY) < SAME_HEIGHT && known.surfaceUnder(a) == known.surfaceUnder(b),
+                Math.max(1, (int) (config.walkShare * config.threads)), config.cancelled, (at, keys, yaws, onto) -> joins(route, at, keys, yaws, onto), route.states, route.keys, route.yaws);
+        PlanSearch.Given found = null;
+        try {
+            found = walk.run();
+        } catch (IllegalStateException e) {
+            note("walk again stopped by " + e.getMessage());
+        }
+        work.addAndGet(walk.work());
+        note("walk again over " + route.ticks() + ":" + walk.note());
+        if (found != null) {
+            tell(found.keys, found.yaws);
+        }
+        synchronized (this) {
+            walkedTicks = Math.min(walkedTicks, best.ticks());
+        }
+    }
+
+    private boolean tell(int[] keys, float[] yaws) {
+        boolean shorter = add(keys, yaws);
+        if (shorter && config.onRoute != null) {
+            config.onRoute.accept(keys.clone(), yaws.clone());
+        }
+        return shorter;
+    }
+
+    private boolean joins(Route route, FastPlayer at, int[] keys, float[] yaws, int onto) {
+        if (!same(at, route.states[onto]) || apart(at, route.states[onto]) > RETURN_FAR) {
+            return false;
+        }
+        RowsReturn.Result back = back(route, at, keys.length, onto);
+        if (back.keys == null) {
+            return false;
+        }
+        int[] whole = Arrays.copyOf(keys, keys.length + route.ticks() - onto);
+        float[] turns = Arrays.copyOf(yaws, whole.length);
+        System.arraycopy(route.keys, onto, whole, keys.length, route.ticks() - onto);
+        System.arraycopy(route.yaws, onto, turns, keys.length, route.ticks() - onto);
+        System.arraycopy(back.keys, 0, whole, keys.length, back.ticks);
+        System.arraycopy(back.yaws, 0, turns, keys.length, back.ticks);
+        return tell(whole, turns);
+    }
+
+    private RowsReturn.Result back(Route rest, FastPlayer player, int tick, int to) {
+        int most = Math.min(RETURN_TICKS, rest.ticks() - to - 1);
+        FastWorld[] later = new FastWorld[most];
+        for (int i = 0; i < most; i++) {
+            later[i] = worldAt(tick + i);
+        }
+        return RowsReturn.back(later, player.copy(), Arrays.copyOfRange(rest.keys, to, to + most), Arrays.copyOfRange(rest.yaws, to, to + most),
+                Arrays.copyOfRange(rest.states, to, to + most + 1), 1, most);
+    }
+
     public boolean slice() {
+        if (walks()) {
+            return true;
+        }
         if (strode.get() <= (strode.get() - strodeAtGain > config.tiredNanos ? config.tiredStrides : config.strides) * (strode.get() + hunted.get())) {
             long t0 = System.nanoTime();
             if (rate()) {
@@ -1598,13 +1716,7 @@ public final class RouteChainSeams {
                 }
             }
             tested.add(player.copy());
-            int most = Math.min(RETURN_TICKS, rest.ticks() - to - 1);
-            FastWorld[] later = new FastWorld[most];
-            for (int i = 0; i < most; i++) {
-                later[i] = worldAt(offset + tick + i);
-            }
-            RowsReturn.Result back = RowsReturn.back(later, player.copy(), Arrays.copyOfRange(rest.keys, to, to + most), Arrays.copyOfRange(rest.yaws, to, to + most),
-                    Arrays.copyOfRange(rest.states, to, to + most + 1), 1, most);
+            RowsReturn.Result back = back(rest, player, offset + tick, to);
             tests.incrementAndGet();
             if (back.keys == null) {
                 return false;
