@@ -694,6 +694,16 @@ final class PlanWholeSolver {
         }
     }
 
+    double slowed(double most) {
+        slows = true;
+        try {
+            double miss = relax();
+            return miss < most ? miss : FAILED;
+        } finally {
+            slows = false;
+        }
+    }
+
     double relaxTo(int tick, double most) {
         Piece piece = pool.get(count - 1);
         ticks = tick;
