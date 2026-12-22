@@ -355,6 +355,9 @@ public final class PlanSearch {
     private static final int BESIDE = 2;
     private static final int WHOLE = 3;
     private static final int MOST_WHOLE = Integer.getInteger("pkc.route.wholes", 2);
+    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "3"));
+    private static final int THREADS_PER_WHOLE = 4;
+    private static final double AHEAD = Double.parseDouble(System.getProperty("pkc.route.ahead", "1.5"));
     private static final double SECOND_LOOK = 0.01;
     private static final double BESIDE_SHARE = 10.0;
     private static final double BARREN_SHARE = 2.0;
@@ -407,6 +410,10 @@ public final class PlanSearch {
     private final long[] spent = new long[2];
     private long mainNanos;
     private long besideNanos;
+    private long wholeNanos;
+    private long shortNanos;
+    private long wholesFrom;
+    private int wholes;
     private volatile boolean dryPasses;
     private final List<Level> levels = new ArrayList<Level>();
     private final AtomicLong work = new AtomicLong();
@@ -674,7 +681,7 @@ public final class PlanSearch {
         }
         if (config.whole && !config.siblings && config.near == null && config.threads > 1 && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && map.pools.length == 0) {
             final AtomicInteger lengths = new AtomicInteger(least);
-            for (int i = 0; i < Math.min(MOST_WHOLE, config.threads / 2); i++) {
+            for (int i = 0; i < Math.min(MOST_WHOLE, (config.threads + THREADS_PER_WHOLE - 1) / THREADS_PER_WHOLE); i++) {
                 PlanWhole.Config c = new PlanWhole.Config();
                 c.onRoute = this::found;
                 c.mapped = timed == null ? forward : null;
@@ -1013,7 +1020,7 @@ public final class PlanSearch {
         PriorityQueue<Task> beside = lanes.get(BESIDE);
         PriorityQueue<Task> toGoal = lanes.get(TO_GOAL);
         PriorityQueue<Task> byLadder = lanes.get(BY_LADDER);
-        if (!lanes.get(WHOLE).isEmpty()) {
+        if (wholeTurn(toGoal.isEmpty() && byLadder.isEmpty())) {
             return lanes.get(WHOLE).poll();
         }
         boolean waits = running == 0 && toGoal.isEmpty() && byLadder.isEmpty();
@@ -1022,7 +1029,7 @@ public final class PlanSearch {
         if (ask != null) {
             return corner(ask);
         }
-        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos, running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), limit, result.found);
+        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos / Math.max(1, config.threads), running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), limit, result.found);
         if (caught != null) {
             return corner(caught);
         }
@@ -1039,6 +1046,14 @@ public final class PlanSearch {
         }
         boolean behind = place(byLadder.peek()) >= place(toGoal.peek()) + LANE_LEAD;
         return behind || spent[TO_GOAL] <= spent[BY_LADDER] ? toGoal.poll() : byLadder.poll();
+    }
+
+    private boolean wholeTurn(boolean idle) {
+        if (lanes.get(WHOLE).isEmpty()) {
+            return false;
+        }
+        long taken = wholeNanos + wholes * System.nanoTime() - wholesFrom;
+        return idle || taken * WHOLE_SHARE <= shortNanos;
     }
 
     private Task corner(PlanCorners.Ask ask) {
@@ -1066,6 +1081,9 @@ public final class PlanSearch {
     private synchronized void add(Task task) {
         task.order = orders++;
         task.dive += config.dive * task.level.root.offset + POOL_DIVE * task.level.root.pools;
+        if (config.threads > 2 && task.level.root == first && task.round == 0 && (task.stage == Stage.MAP || task.stage == Stage.LIST)) {
+            task.dive += AHEAD;
+        }
         lanes.get(task.whole ? WHOLE : task.level.root.ways.beside ? BESIDE : SHARED ? task.level.lane : TO_GOAL).add(task);
         if (idlers > 0) {
             notify();
@@ -1092,6 +1110,10 @@ public final class PlanSearch {
             if (task != null) {
                 if (task.level.target < limit) {
                     running++;
+                    if (task.whole) {
+                        wholes++;
+                        wholesFrom += System.nanoTime();
+                    }
                     return task;
                 }
                 continue;
@@ -1137,6 +1159,13 @@ public final class PlanSearch {
 
     private synchronized void finished(Task task, long took, Throwable problem) {
         running--;
+        if (task.whole) {
+            wholes--;
+            wholesFrom = wholes == 0 ? 0L : wholesFrom - System.nanoTime() + took;
+            wholeNanos += took;
+        } else {
+            shortNanos += took;
+        }
         if (task.caught) {
             catches.took(took);
         } else if (task.corner == null && task.level.root.ways.beside) {
