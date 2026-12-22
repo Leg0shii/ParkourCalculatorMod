@@ -67,6 +67,7 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         descent.hurried = false;
+        Arrays.fill(rollout.eased, (byte) 0);
         descent.repeats = c::repeats;
         descent.thrift = c.grab == null ? landings : catches;
         descent.climbing = c.held != null;
@@ -187,7 +188,7 @@ final class PlanSolver {
             return true;
         }
         if (!descent.impossible) {
-            c.missed(descent.worst, headings);
+            c.missed(descent.worst, headings, rollout.eased);
         }
         return false;
     }
@@ -237,7 +238,7 @@ final class PlanSolver {
     private double[] played(int ticks) {
         double[] out = new double[WindowRollout.MAX_TICKS];
         for (int t = 0; t < rollout.length; t++) {
-            out[t] = rollout.yaws[t] - ((rollout.keys[t] & FastMovement.A) != 0 ? 45.0 : 0.0);
+            out[t] = rollout.yaws[t] - WindowRollout.turn(rollout.keys[t]);
         }
         Arrays.fill(out, rollout.length, out.length, out[Math.max(0, rollout.length - 1)]);
         return out;
@@ -247,9 +248,9 @@ final class PlanSolver {
         if (start == 0) {
             return c.start.clone();
         }
-        double[] near = start >= PLAIN_STARTS && start % 2 != 0 ? c.nearestHeadings() : null;
+        double[] near = start >= PLAIN_STARTS && start % 2 != 0 ? c.nearestHeadings(rollout.eased) : null;
+        Random random = new Random(start * (near == null ? 31L : 77L));
         if (near != null) {
-            Random random = new Random(start * 77L);
             double size = NEAR_NOISE[random.nextInt(NEAR_NOISE.length)];
             int from = random.nextInt(c.ticks);
             int to = Math.min(c.ticks, from + 1 + random.nextInt(c.ticks));
@@ -257,9 +258,29 @@ final class PlanSolver {
             return near;
         }
         double[] headings = c.start.clone();
-        WindowSearch.disturb(headings, 0, c.ticks, 0.8, START_NOISE, new Random(start * 31L));
+        if (start > 1) {
+            WindowSearch.disturb(headings, 0, c.ticks, 0.8, START_NOISE, random);
+        }
         headings = descent.relax(c.plan, headings, RELAX_ROUNDS);
+        if (headings != null && descent.relaxedMiss <= SCREEN && EASED && start % 2 != 0 && ease(random)) {
+            headings = descent.relax(c.plan, headings, RELAX_ROUNDS);
+        }
         return headings == null || descent.relaxedMiss > SCREEN ? null : headings;
+    }
+
+    private static final boolean EASED = !"false".equals(System.getProperty("nt.ease"));
+
+    private boolean ease(Random random) {
+        double least = 0.25 + 0.5 * random.nextDouble();
+        boolean any = false;
+        for (int t = 0; t < rollout.length; t++) {
+            boolean leaps = (rollout.keys[t] & FastMovement.JUMP) != 0;
+            double share = descent.shares[t];
+            rollout.eased[t] = share < (leaps ? 0.4 * least : least) ? WindowRollout.RELEASED
+                    : leaps && share < 0.4 + 0.5 * least ? WindowRollout.SIDEWAYS : 0;
+            any |= rollout.eased[t] != 0;
+        }
+        return any;
     }
 
     private double[] along(PlanCandidate c) {

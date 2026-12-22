@@ -39,6 +39,7 @@ final class PlanCandidate {
     private int starts;
     private double nearest = Double.MAX_VALUE;
     private double[] nearestHeadings;
+    private byte[] nearestEased;
 
     PlanCandidate(WindowPlan plan, PlanDraft draft, PlanMap map) {
         this.plan = plan;
@@ -164,13 +165,14 @@ final class PlanCandidate {
         return out;
     }
 
-    synchronized void missed(double worst, double[] headings) {
+    synchronized void missed(double worst, double[] headings, byte[] eased) {
         if (worst < nearest * CLOSER) {
             idle = 0;
         }
         if (worst < nearest) {
             nearest = worst;
             nearestHeadings = headings.clone();
+            nearestEased = eased.clone();
         }
     }
 
@@ -178,7 +180,11 @@ final class PlanCandidate {
         return nearest;
     }
 
-    synchronized double[] nearestHeadings() {
-        return nearestHeadings == null ? null : nearestHeadings.clone();
+    synchronized double[] nearestHeadings(byte[] eased) {
+        if (nearestHeadings == null) {
+            return null;
+        }
+        System.arraycopy(nearestEased, 0, eased, 0, eased.length);
+        return nearestHeadings.clone();
     }
 }

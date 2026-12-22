@@ -50,6 +50,7 @@ final class WindowDescent {
     double worst;
     boolean impossible;
     double relaxedMiss;
+    final double[] shares = new double[WindowRollout.MAX_TICKS + 1];
     private double[] relaxedCost = new double[0];
 
     private final Replay replay;
@@ -626,6 +627,7 @@ final class WindowDescent {
             int side = 1;
             for (int j = 0; j < n; j++) {
                 double share = Math.min(1.0, Math.hypot(thrustX[j], thrustZ[j]) / radius[j]);
+                shares[j] = share;
                 double heading = Math.toDegrees(Math.atan2(-thrustX[j], thrustZ[j]));
                 if (share < 0.995) {
                     heading += side * Math.toDegrees(Math.acos(share));
