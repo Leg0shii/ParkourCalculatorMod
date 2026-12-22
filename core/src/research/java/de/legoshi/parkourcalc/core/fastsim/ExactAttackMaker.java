@@ -40,6 +40,10 @@ final class ExactAttackMaker {
         if (kind.equals("thin")) return ProofWalks.thinArena(random, x, z);
         if (kind.equals("traps")) return traps(x, z);
         if (kind.equals("gaps")) return gaps(x, z);
+        if (kind.equals("roofs")) return roofs(x, z);
+        if (kind.equals("webs")) return ExactBlocksArena.webs(random, x, z);
+        if (kind.equals("webtraps")) return webbed(random.nextBoolean() ? traps(x, z) : random.nextBoolean() ? gaps(x, z) : walls(x, z));
+        if (kind.equals("walls")) return walls(x, z);
         return ProofWalks.arena(random, x, z);
     }
 
@@ -93,6 +97,58 @@ final class ExactAttackMaker {
             BlockKind kind = random.nextInt(3) == 0 ? ProofWalks.STONE : random.nextInt(6) == 0 ? ProofWalks.LADDERS[random.nextInt(4)] : odd();
             world.set(x, y, z, kind);
             if (random.nextInt(4) == 0) world.set(x, y + 3, z, odd());
+        }
+        return world;
+    }
+
+    private BlockKind any() {
+        return random.nextInt(3) == 0 ? ProofWalks.STONE : random.nextInt(2) == 0 ? ProofWalks.SHAPES[random.nextInt(ProofWalks.SHAPES.length)] : odd();
+    }
+
+    private FastWorld webbed(FastWorld world) {
+        BlockKind web = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+        int many = 1 + random.nextInt(4);
+        for (int i = 0; i < 60 && many > 0; i++) {
+            int x = world.minX() + random.nextInt(world.maxX() - world.minX() + 1);
+            int y = world.minY() + 1 + random.nextInt(world.maxY() - world.minY() + 1);
+            int z = world.minZ() + random.nextInt(world.maxZ() - world.minZ() + 1);
+            boolean near = !world.at(x - 1, y, z).has(BlockKind.AIR) || !world.at(x + 1, y, z).has(BlockKind.AIR) || !world.at(x, y, z - 1).has(BlockKind.AIR)
+                    || !world.at(x, y, z + 1).has(BlockKind.AIR) || !world.at(x, y - 1, z).has(BlockKind.AIR);
+            if (!near || !world.at(x, y, z).has(BlockKind.AIR)) continue;
+            world.set(x, y, z, web);
+            many--;
+        }
+        return world;
+    }
+
+    private FastWorld roofs(int ox, int oz) {
+        int floor = ProofWalks.FLOOR;
+        int size = ProofWalks.SIZE;
+        FastWorld world = new FastWorld(ox - 2, floor - 4, oz - 2, ox + size + 2, floor + 12, oz + size + 2);
+        int slimes = random.nextInt(3) == 0 ? 2 : 12;
+        int ladders = random.nextInt(3) == 0 ? 6 : 25;
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                if (random.nextInt(5) != 0) world.set(ox + x, floor - 1, oz + z, random.nextInt(slimes) == 0 ? ProofWalks.SLIME : random.nextInt(14) == 0 ? ProofWalks.ICE : ProofWalks.STONE);
+                if (random.nextInt(3) == 0) world.set(ox + x, floor, oz + z, any());
+                if (random.nextInt(ladders) == 0) for (int y = 0; y < 3; y++) world.set(ox + x, floor + y, oz + z, ProofWalks.LADDERS[random.nextInt(4)]);
+                if (random.nextInt(5) < 3) world.set(ox + x, floor + 2 + random.nextInt(4) / 2, oz + z, any());
+            }
+        }
+        return world;
+    }
+
+    private FastWorld walls(int ox, int oz) {
+        int floor = ProofWalks.FLOOR;
+        int size = ProofWalks.SIZE;
+        FastWorld world = new FastWorld(ox - 2, floor - 4, oz - 2, ox + size + 2, floor + 12, oz + size + 2);
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                if (random.nextInt(3) != 0) world.set(ox + x, floor - 1, oz + z, random.nextInt(3) == 0 ? odd() : ProofWalks.STONE);
+                int pick = random.nextInt(10);
+                if (pick < 4) world.set(ox + x, floor, oz + z, any());
+                if (pick < 2 || pick == 9) world.set(ox + x, floor + 1, oz + z, any());
+            }
         }
         return world;
     }

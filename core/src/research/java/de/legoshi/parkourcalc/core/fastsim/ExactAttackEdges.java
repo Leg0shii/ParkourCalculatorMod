@@ -32,7 +32,7 @@ final class ExactAttackEdges {
                 String[] best = {"no child holds the state"};
                 int[] rank = {0};
                 rules.step(node, next -> {
-                    if (rank[0] < 0 || next.y != after.posY || next.vy != after.motionY || next.ground != after.onGround || !next.carries(after)) return;
+                    if (rank[0] < 0 || Math.abs(next.y - after.posY) > 1.0e-9 || Math.abs(next.vy - after.motionY) > 1.0e-9 || next.ground != after.onGround || !next.carries(after)) return;
                     if (!next.set.contains(after.posX, after.posZ, after.motionX, after.motionZ, TOLERANCE)) return;
                     ExactLandStep step = ExactLandSet.step(next.set);
                     if (step == null) {
