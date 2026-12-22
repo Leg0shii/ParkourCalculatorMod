@@ -2283,6 +2283,7 @@ public final class RouteSearchController {
     }
 
     private volatile boolean quiet;
+    private int dryAt;
 
     public void setQuiet(boolean on) {
         quiet = on;
@@ -2943,6 +2944,10 @@ public final class RouteSearchController {
                     continue;
                 }
                 RouteBound proven = routeBound;
+                if (proven != null && dryAt != rows.size() && proven.ranDry(rows.size())) {
+                    dryAt = rows.size();
+                    stage("DRY", System.nanoTime(), rows.size(), rows.size());
+                }
                 if (STOP_PROVEN && proven != null && calmOwed != ver && proven.shortest(rows.size())) {
                     stage("shortest for the known moves", System.nanoTime(), rows.size(), rows.size());
                     break;
