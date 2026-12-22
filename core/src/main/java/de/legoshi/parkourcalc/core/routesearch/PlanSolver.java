@@ -15,6 +15,7 @@ import java.util.function.BooleanSupplier;
 final class PlanSolver {
 
     static final double SCREEN = 0.15;
+    private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
     private static final double MARGIN = 2.0e-5;
     private static final int RELAX_ROUNDS = 25;
@@ -48,6 +49,7 @@ final class PlanSolver {
         this.rows.stepsFromEdge = true;
         this.replay = replay;
         this.descent = new WindowDescent(rollout, rows, replay, spent);
+        this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
     }
 
     long sims() {
@@ -73,6 +75,11 @@ final class PlanSolver {
         prepare(c);
         if (c.held == null && (!descent.play(c.plan, WindowSearch.CIRCLE) || rollout.length != c.ticks)) {
             return false;
+        }
+        if (!OLD && c.held == null) {
+            c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
+            c.miss = c.start == null ? FAILED : descent.relaxedMiss;
+            return c.miss < SCREEN;
         }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c));
         if (headings == null) {

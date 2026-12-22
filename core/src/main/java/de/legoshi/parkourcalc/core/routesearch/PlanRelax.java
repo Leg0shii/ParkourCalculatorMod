@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+
 import java.util.Arrays;
 
 final class PlanRelax {
@@ -7,14 +9,21 @@ final class PlanRelax {
     static final int SIDES = 4;
     static final double DISK_WEIGHT = 36.0;
     private static final double OPEN = 1.0e9;
+    private static final double SAME = 1.0e-4;
     private static final double RIDGE = 1.0e-10;
     private static final double ARMIJO = 1.0e-4;
     private static final int STAGE_ROUNDS = 12;
+    private static final int SPREAD = 7;
     private static final int SET_ROUNDS = 12;
+    private static final int PASSES = 16;
+    private static final double[] STAGES = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
+
+    private static final double GAP = 1.0e-6;
     private static final int LINE_ROUNDS = 25;
 
     int n;
-    double hold = 1.0e-3;
+    private final double[] link = new double[6];
+    private double hold;
     final double[] carryX;
     final double[] carryZ;
     final double[] pushX;
@@ -32,6 +41,13 @@ final class PlanRelax {
     final double[] thrustZ;
     final double[] placeX;
     final double[] placeZ;
+    private final double[] feedX;
+    private final double[] feedZ;
+    final double[] startX;
+    final double[] startZ;
+    private final double[] bestX;
+    private final double[] bestZ;
+    long passes;
     double lower;
     double upper;
     long rounds;
@@ -47,7 +63,7 @@ final class PlanRelax {
     private final double[] trial;
     private final double[] step;
     private final int[] active;
-    private double[] gains = new double[0];
+    private final double[] spread;
     private double[] matrix = new double[0];
     private double[] factor = new double[0];
     private final double[] aim;
@@ -74,6 +90,13 @@ final class PlanRelax {
         thrustZ = new double[mostTicks];
         placeX = new double[mostTicks + 1];
         placeZ = new double[mostTicks + 1];
+        feedX = new double[3 * mostTicks];
+        feedZ = new double[3 * mostTicks];
+        startX = new double[mostTicks + 1];
+        startZ = new double[mostTicks + 1];
+        bestX = new double[mostTicks];
+        bestZ = new double[mostTicks];
+        spread = new double[SPREAD * (mostTicks + 1)];
         pullX = new double[mostTicks];
         pullZ = new double[mostTicks];
         along = new double[mostTicks];
@@ -94,6 +117,178 @@ final class PlanRelax {
         n = ticks;
         Arrays.fill(bound, 0, SIDES * (n + 1), OPEN);
         Arrays.fill(share, 0, SIDES * (n + 1), 0.0);
+    }
+
+    void take(WindowRollout rollout) {
+        begin(rollout.length);
+        for (int i = 0; i < n; i++) {
+            rollout.link(i, link);
+            carryX[i] = link[0];
+            carryZ[i] = link[1];
+            pushX[i] = link[2];
+            pushZ[i] = link[3];
+            nearX[i] = link[4];
+            nearZ[i] = link[5];
+            radius[i] = Math.sqrt(link[4] * link[4] + link[5] * link[5]);
+        }
+        double moveX = 0.0;
+        double moveZ = 0.0;
+        double sumX = 0.0;
+        double sumZ = 0.0;
+        for (int t = 0; t <= n; t++) {
+            FastPlayer p = rollout.states[t];
+            startX[t] = p.posX;
+            startZ[t] = p.posZ;
+            freeX[t] = p.posX - sumX;
+            freeZ[t] = p.posZ - sumZ;
+            if (t < n) {
+                moveX = carryX[t] * moveX + pushX[t] * nearX[t];
+                moveZ = carryZ[t] * moveZ + pushZ[t] * nearZ[t];
+                sumX += moveX;
+                sumZ += moveZ;
+            }
+        }
+    }
+
+    void along(double[][] trail, WindowRollout rollout) {
+        double driftX = freeX[1] - freeX[0];
+        double driftZ = freeZ[1] - freeZ[0];
+        for (int t = 1; t < n; t++) {
+            driftX *= carryX[t];
+            driftZ *= carryZ[t];
+            freeX[t + 1] = freeX[t] + driftX;
+            freeZ[t + 1] = freeZ[t] + driftZ;
+        }
+        aim(trail, 0, carryX, pushX, feedX);
+        aim(trail, 1, carryZ, pushZ, feedZ);
+        double x = freeX[0];
+        double z = freeZ[0];
+        double moveX = freeX[1] - freeX[0];
+        double moveZ = freeZ[1] - freeZ[0];
+        for (int t = 0; t < n; t++) {
+            moveX *= t == 0 ? 1.0 : carryX[t];
+            moveZ *= t == 0 ? 1.0 : carryZ[t];
+            int k = 3 * t;
+            double ux = -(feedX[k] * x + feedX[k + 1] * moveX + feedX[k + 2]);
+            double uz = -(feedZ[k] * z + feedZ[k + 1] * moveZ + feedZ[k + 2]);
+            double length = Math.sqrt(ux * ux + uz * uz);
+            double part = length > radius[t] ? radius[t] / length : 1.0;
+            nearX[t] = part * ux;
+            nearZ[t] = part * uz;
+            moveX += pushX[t] * nearX[t];
+            moveZ += pushZ[t] * nearZ[t];
+            x += moveX;
+            z += moveZ;
+            rollout.states[t + 1].posX = x;
+            rollout.states[t + 1].posZ = z;
+        }
+    }
+
+    private void aim(double[][] trail, int axis, double[] carry, double[] push, double[] feed) {
+        double pp = 0.0;
+        double pm = 0.0;
+        double mm = 0.0;
+        double qp = 0.0;
+        double qm = 0.0;
+        for (int t = n - 1; t >= 0; t--) {
+            pp += 1.0;
+            qp -= trail[t + 1][axis];
+            double leanP = pp + pm;
+            double leanM = pm + mm;
+            double s = push[t];
+            double hold = EFFORT + s * s * (leanP + leanM);
+            double fromP = s * leanP / hold;
+            double fromM = s * (leanP + leanM) / hold;
+            double fixed = s * (qp + qm) / hold;
+            feed[3 * t] = fromP;
+            feed[3 * t + 1] = fromM;
+            feed[3 * t + 2] = fixed;
+            double nextPp = pp - hold * fromP * fromP;
+            double nextPm = leanP - hold * fromP * fromM;
+            double nextMm = leanP + leanM - hold * fromM * fromM;
+            double nextQp = qp - hold * fromP * fixed;
+            double nextQm = qp + qm - hold * fromM * fixed;
+            double c = t == 0 ? 1.0 : carry[t];
+            pp = nextPp;
+            pm = c * nextPm;
+            mm = c * c * nextMm;
+            qp = nextQp;
+            qm = c * nextQm;
+        }
+    }
+
+    static final double EFFORT = Double.parseDouble(System.getProperty("effort", "3"));
+
+    void take(WindowRows rows, WindowRollout rollout) {
+        Arrays.fill(bound, 0, SIDES * (n + 1), OPEN);
+        Arrays.fill(share, 0, SIDES * (n + 1), 0.0);
+        for (int k = 0; k < rows.count; k++) {
+            FastPlayer p = rollout.states[rows.tick[k]];
+            boolean alongX = rows.normalX[k] != 0.0;
+            double normal = alongX ? rows.normalX[k] : rows.normalZ[k];
+            row(side(rows.tick[k], alongX, normal > 0.0), normal * (alongX ? p.posX : p.posZ) - rows.value[k], SAME);
+        }
+    }
+
+    double settle(WindowPlan plan, WindowRows rows, WindowRollout rollout, int until, double refuseAbove) {
+        rows.until = until;
+        rows.collect(plan);
+        double best = Double.MAX_VALUE;
+        for (int pass = 0; pass < PASSES; pass++) {
+            passes++;
+            take(rows, rollout);
+            if (pass < STAGES.length) {
+                holdFirst = STAGES[pass];
+                holdLast = STAGES[pass];
+            } else {
+                holdFirst = 1.0e-3;
+                holdLast = 1.0e-5;
+            }
+            solve(refuseAbove, GAP, until);
+            for (int t = 1; t <= until; t++) {
+                rollout.states[t].posX = placeX[t];
+                rollout.states[t].posZ = placeZ[t];
+            }
+            rows.collect(plan);
+            double cost = rows.cost() + overDisk(until);
+            if (lower > refuseAbove) {
+                cost = Math.max(cost, lower);
+            }
+            if (cost < best) {
+                System.arraycopy(thrustX, 0, bestX, 0, until);
+                System.arraycopy(thrustZ, 0, bestZ, 0, until);
+            }
+            boolean settled = upper - lower <= 10.0 * GAP && Math.abs(cost - upper) <= GAP || pass >= STAGES.length && cost >= 0.99 * best;
+            best = Math.min(best, cost);
+            if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE) {
+                break;
+            }
+        }
+        return best;
+    }
+
+    double[] headings(double[] base) {
+        double[] out = base.clone();
+        int side = 1;
+        for (int j = 0; j < n; j++) {
+            double length = Math.sqrt(bestX[j] * bestX[j] + bestZ[j] * bestZ[j]);
+            double heading = Math.toDegrees(Math.atan2(-bestX[j], bestZ[j]));
+            if (length < 0.995 * radius[j]) {
+                heading += side * Math.toDegrees(Math.acos(length / radius[j]));
+                side = -side;
+            }
+            out[j] = heading;
+        }
+        return out;
+    }
+
+    double overDisk(int until) {
+        double sum = 0.0;
+        for (int j = 0; j < until; j++) {
+            double over = Math.sqrt(thrustX[j] * thrustX[j] + thrustZ[j] * thrustZ[j]) - radius[j];
+            sum += over > 0.0 ? DISK_WEIGHT * over * over : 0.0;
+        }
+        return sum;
     }
 
     static int side(int tick, boolean alongX, boolean upper) {
@@ -146,11 +341,11 @@ final class PlanRelax {
         }
     }
 
-    double holdFirst = 1.0;
+    double holdFirst = 0.1;
     double holdFactor = 0.1;
     double holdLast = 1.0e-5;
-    double stageGap = 0.1;
-    double shrink = 1.0;
+    double stageGap = 0.3;
+    double shrink = 0.1;
 
     private double advance(double now, int until, int rows) {
         int m = 0;
@@ -308,47 +503,38 @@ final class PlanRelax {
     }
 
     private boolean direction(int m, int until) {
-        if (gains.length < m * until * 2) {
-            gains = new double[2 * m * until * 2];
-        }
         if (matrix.length < m * m) {
             matrix = new double[2 * m * m];
             factor = new double[2 * m * m];
         }
-        double scale = 1.0 / (2.0 * hold);
-        for (int a = 0; a < m; a++) {
-            int k = active[a];
-            int t = k / SIDES;
-            int kind = k % SIDES;
-            double[] carry = kind < 2 ? carryX : carryZ;
-            double[] push = kind < 2 ? pushX : pushZ;
-            double[] unit = kind < 2 ? unitX : unitZ;
-            double[] other = kind < 2 ? unitZ : unitX;
-            double turned = kind < 2 ? -1.0 : 1.0;
-            double sign = (kind & 1) == 0 ? -1.0 : 1.0;
-            double reach = 0.0;
-            int base = 2 * a * until;
-            for (int j = t - 1; j >= 0; j--) {
-                reach = 1.0 + (j + 1 < t ? carry[j + 1] * reach : 0.0);
-                double g = sign * push[j] * reach;
-                gains[base + 2 * j] = g * unit[j];
-                gains[base + 2 * j + 1] = turned * g * other[j];
-            }
-        }
-        for (int a = 0; a < m; a++) {
-            int ka = active[a];
-            int ta = ka / SIDES;
-            int rowA = 2 * a * until;
-            for (int b = 0; b <= a; b++) {
-                int ticks = Math.min(ta, active[b] / SIDES);
-                int rowB = 2 * b * until;
-                double sum = 0.0;
-                for (int j = 0; j < ticks; j++) {
-                    sum += along[j] * gains[rowA + 2 * j] * gains[rowB + 2 * j] + across[j] * gains[rowA + 2 * j + 1] * gains[rowB + 2 * j + 1];
+        spread(active[m - 1] / SIDES);
+        for (int b = 0; b < m; b++) {
+            int kb = active[b];
+            int from = kb / SIDES;
+            boolean alongX = kb % SIDES < 2;
+            boolean minus = (kb & 1) == 0;
+            int at = SPREAD * from;
+            double placeX = spread[at + (alongX ? 0 : 1)];
+            double placeZ = spread[at + (alongX ? 1 : 2)];
+            double moveX = spread[at + (alongX ? 3 : 5)];
+            double moveZ = spread[at + (alongX ? 4 : 6)];
+            double keptX = 1.0;
+            double keptZ = 1.0;
+            double reachX = 0.0;
+            double reachZ = 0.0;
+            int t = from;
+            for (int a = b; a < m; a++) {
+                int ka = active[a];
+                for (int to = ka / SIDES; t < to; t++) {
+                    keptX *= carryX[t];
+                    keptZ *= carryZ[t];
+                    reachX += keptX;
+                    reachZ += keptZ;
                 }
-                matrix[a * m + b] = scale * sum;
+                double both = ka % SIDES < 2 ? placeX + moveX * reachX : placeZ + moveZ * reachZ;
+                matrix[a * m + b] = (ka & 1) == 0 == minus ? both : -both;
             }
-            matrix[a * m + a] += 1.0 / (2.0 * share[ka]) + RIDGE;
+            matrix[b * m + b] += 1.0 / (2.0 * share[kb]) + RIDGE;
         }
         for (int a = 0; a < m; a++) {
             double sum = slope[active[a]];
@@ -397,6 +583,52 @@ final class PlanRelax {
             step[a] = Math.max(0.0, step[a]) - weight[active[a]];
         }
         return true;
+    }
+
+    private void spread(int last) {
+        double scale = 1.0 / (2.0 * hold);
+        double pxx = 0.0;
+        double pxz = 0.0;
+        double pzz = 0.0;
+        double cxx = 0.0;
+        double cxz = 0.0;
+        double czx = 0.0;
+        double czz = 0.0;
+        double mxx = 0.0;
+        double mxz = 0.0;
+        double mzz = 0.0;
+        for (int j = 0; j < last; j++) {
+            double keepX = carryX[j];
+            double keepZ = carryZ[j];
+            double ex = unitX[j];
+            double ez = unitZ[j];
+            double wide = across[j];
+            double more = along[j] - wide;
+            double sx = scale * pushX[j];
+            double sz = scale * pushZ[j];
+            mxx = keepX * keepX * mxx + sx * pushX[j] * (wide + more * ex * ex);
+            mxz = keepX * keepZ * mxz + sx * pushZ[j] * more * ex * ez;
+            mzz = keepZ * keepZ * mzz + sz * pushZ[j] * (wide + more * ez * ez);
+            cxx *= keepX;
+            cxz *= keepZ;
+            czx *= keepX;
+            czz *= keepZ;
+            pxx += 2.0 * cxx + mxx;
+            pxz += cxz + czx + mxz;
+            pzz += 2.0 * czz + mzz;
+            cxx += mxx;
+            cxz += mxz;
+            czx += mxz;
+            czz += mzz;
+            int at = SPREAD * (j + 1);
+            spread[at] = pxx;
+            spread[at + 1] = pxz;
+            spread[at + 2] = pzz;
+            spread[at + 3] = cxx;
+            spread[at + 4] = cxz;
+            spread[at + 5] = czx;
+            spread[at + 6] = czz;
+        }
     }
 
     private boolean settle(int m, int size) {
