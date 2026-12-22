@@ -59,6 +59,7 @@ public final class RouteChain {
         public boolean firstOnly;
         public int open = 16;
         public int openWhenFound = 2;
+        public int newest = Integer.getInteger("pkc.route.chainNewest", 2);
         public BooleanSupplier crowded = () -> false;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
@@ -292,6 +293,7 @@ public final class RouteChain {
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
     private boolean mapped;
     private int busy;
+    private int turn;
 
     public RouteChain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -536,7 +538,21 @@ public final class RouteChain {
         return leg == null ? best : leg;
     }
 
+    private Leg newest() {
+        Stop best = null;
+        for (Stop stop : stops) {
+            if (stop.tries == 0 && usable(stop) && rank(stop) < (best == null ? Double.POSITIVE_INFINITY : rank(best))) {
+                best = stop;
+            }
+        }
+        return best == null ? null : from(best);
+    }
+
     private Leg next() {
+        Leg newest = result.found() || ++turn % config.newest != 0 ? null : newest();
+        if (newest != null) {
+            return newest;
+        }
         Leg first = result.found() ? null : front();
         if (first != null) {
             first.front = true;
