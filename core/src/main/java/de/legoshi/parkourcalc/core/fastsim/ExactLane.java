@@ -426,9 +426,9 @@ public final class ExactLane implements Runnable {
             if (free.failed != null) free.said = "failed " + free.failed;
             boolean found = !free.moves.isEmpty();
             boolean no = free.said.equals("no");
-            boolean spent = free.said.equals("cut") && free.seconds * 1.0e9 >= WHOLE_SHARE * free.nanos;
+            boolean spent = free.said.startsWith("cut") && free.seconds * 1.0e9 >= WHOLE_SHARE * free.nanos;
             if (free.less == 1 && (no || spent)) freeAsked.answered(free.from, free.at, free.to, free.reach, wide, no ? ExactAsked.DONE : free.round + 1);
-            if (free.less == 1 && free.said.equals("cut") && free.round + 1 < ExactWindow.ROUNDS) freeCut.add(new int[] {free.at, free.round + 1});
+            if (free.less == 1 && free.said.startsWith("cut") && free.round + 1 < ExactWindow.ROUNDS) freeCut.add(new int[] {free.at, free.round + 1});
             note("free %d to %d %s%s%s%s %.2fs", free.at, free.to, free.round > 0 ? "again " : "", free.less > 1 ? free.less + " less " : "", free.said, found && !open(free.moves, free.from, way) ? " but not taken" : "", free.seconds);
             if (!found) continue;
             freeNext = Math.max(0, free.at - wide);
@@ -530,7 +530,7 @@ public final class ExactLane implements Runnable {
         private void ask(long since) throws Exception {
             int best = way.ticks();
             nanos = ExactWindow.nanos(config.freeNanos, round);
-            BooleanSupplier stop = new Halt(() -> done.get() || over() || tooBig() || late() || ticks() != best || System.nanoTime() - since > nanos);
+            BooleanSupplier stop = new Halt(() -> done.get() || over() || tooBig() || late() || ticks() != best);
             FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
             FastWorld there = later == null ? world : later[0];
             ExactWindow window = new ExactWindow(later, there, way.states.subList(from, best + 1), target(), stop);

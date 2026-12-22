@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -65,15 +66,17 @@ final class ExactWindow {
         if (joint > 0) {
             FastPlayer q = path.get(joint);
             ProofSearch.Goal there = new ProofSearch.Goal(q.posX - BESIDE, q.posX + BESIDE, q.posZ - BESIDE, q.posZ + BESIDE, q.posY, ExactCase.GOAL_TOLERANCE);
-            int answer = ask(path.subList(0, joint + 1), there, from, to, less, null, (until - System.nanoTime()) / 2);
-            if (answer == ExactRun.Decide.REFUSED) {
-                said = "no";
+            int answer = ask(path.subList(0, joint + 1), there, from, to, less, null, nanos);
+            boolean part = answer == ExactRun.Decide.FOUND && moves.size() == joint - less;
+            if (part) guide = along(moves, less);
+            moves = Collections.emptyList();
+            if (!part) {
+                said = answer == ExactRun.Decide.REFUSED ? "no" : System.nanoTime() < until && !stop.getAsBoolean() ? "open" : "cut";
                 return;
             }
-            if (answer == ExactRun.Decide.FOUND && moves.size() == joint - less) guide = along(moves, less);
-            moves = Collections.emptyList();
+            until = System.nanoTime() + nanos;
         }
-        if (guide != null && ask(path, goal, from, to, less, guide, (until - System.nanoTime()) / 2) == ExactRun.Decide.FOUND) {
+        if (guide != null && ask(path, goal, from, to, less, guide, nanos / 2) == ExactRun.Decide.FOUND) {
             said = "found";
             return;
         }
@@ -81,6 +84,7 @@ final class ExactWindow {
         if (answer == ExactRun.Decide.FOUND) said = "found";
         else if (answer == ExactRun.Decide.REFUSED) said = "no";
         else if (System.nanoTime() < until && !stop.getAsBoolean()) said = "open";
+        else said = guide != null ? "cut behind it" : "cut";
     }
 
     private int joint(int to, int less) {
@@ -120,7 +124,9 @@ final class ExactWindow {
         BooleanSupplier over = new ExactLane.Halt(() -> stop.getAsBoolean() || System.nanoTime() > until);
         ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over);
         rail.guide = guide;
+        long built = System.nanoTime();
         ExactCase problem = rail.whole(timeline, world, target);
+        if (say != null) say.accept(String.format(Locale.ROOT, "WINDOW %d to %d ticks %d map %.2f of %.2f whole %.2f", from, to, rail.window.horizon, rail.window.mapSeconds, rail.window.seconds, (System.nanoTime() - built) / 1.0e9));
         ExactDuel end = new ExactDuel(problem, over, nanos, decides);
         if (end.walk != null) end.walk.before = walk -> rail.lead(walk, round % ExactRail.KINDS, over);
         if (end.walk != null) end.walk.say = say;
@@ -134,7 +140,7 @@ final class ExactWindow {
         run.ahead.add(rail);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
-        run.passes = passes;
+        run.passes = guide == null ? passes : passes.subList(passes.size() - 1, passes.size());
         ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
         moves = end.found();
         if (!moves.isEmpty()) return ExactRun.Decide.FOUND;

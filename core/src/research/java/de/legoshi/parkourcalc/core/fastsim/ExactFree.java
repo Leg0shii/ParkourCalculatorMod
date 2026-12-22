@@ -68,7 +68,7 @@ public final class ExactFree {
         }
 
         private void ask(long since) throws Exception {
-            BooleanSupplier stop = new ExactLane.Halt(() -> done.get() || System.nanoTime() - since > seconds * 1e9);
+            BooleanSupplier stop = new ExactLane.Halt(done::get);
             FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
             FastWorld world = times == null ? p.world : times[0];
             ExactWindow window = new ExactWindow(times, world, path.subList(from, path.size()), ProofMain.problem(p, 1).goal, stop);
@@ -127,7 +127,7 @@ public final class ExactFree {
                 for (Ask ask : asks) {
                     System.out.println(String.format(Locale.ROOT, "FREE %d: %d to %d of %d%s: %s %.2fs", wide, ask.at, ask.to, path.size() - 1, ask.less > 1 ? " " + ask.less + " less" : ask.round > 0 ? " again" : "", ask.said, ask.took));
                     if (ask.said.equals("no") && ask.less <= 1) no++;
-                    if (ask.said.equals("cut") && ask.round + 1 == ExactWindow.ROUNDS) cut++;
+                    if (ask.said.startsWith("cut") && ask.round + 1 == ExactWindow.ROUNDS) cut++;
                     if (ask.said.equals("FOUND") && found == null) found = ask;
                 }
                 boolean lands = false;
