@@ -59,6 +59,7 @@ public final class WaveRoute {
             {1.0, 10, 80_000, 1.0 / 256.0, 1.0 / 512.0},
             {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
     private static final double GUIDE_CELL = 1.0 / 16.0;
+    private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
     private static final long QUICK_NANOS = 2_000_000_000L;
@@ -737,10 +738,21 @@ public final class WaveRoute {
 
     public float[] trend(int[] keys, float[] yaws, long nanos) {
         RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
-        RouteTrend.Result out = trend.smooth(keys, yaws, nanos, threads);
-        System.arraycopy(out.keys, 0, keys, 0, keys.length);
+        trend.start(keys, yaws);
+        RouteTrend.Result out = trend.smooth(nanos, threads);
         calmNote = trend.note();
+        if (out == null) {
+            return yaws;
+        }
+        System.arraycopy(out.keys, 0, keys, 0, keys.length);
         return out.yaws;
+    }
+
+    public double worth(List<InputRow> rows) {
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        return RouteTrend.worth(world, worlds, origin(), keys, yaws);
     }
 
     private double[] calmRect() {
@@ -942,6 +954,19 @@ public final class WaveRoute {
             if (settled.watchAfter < settled.watchBefore) {
                 nowKeys = settled.keys;
                 nowYaws = settled.yaws;
+                keySteps.add(nowKeys);
+                yawSteps.add(nowYaws);
+            }
+        }
+        if (TREND_NANOS > 0L && !cancelled) {
+            RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled);
+            trend.start(nowKeys, nowYaws);
+            trend.start(idleKeys, yaws);
+            RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : TREND_NANOS, Math.max(1, threads));
+            note.append(" | trend ").append(trend.note());
+            if (even != null) {
+                nowKeys = even.keys;
+                nowYaws = even.yaws;
                 keySteps.add(nowKeys);
                 yawSteps.add(nowYaws);
             }

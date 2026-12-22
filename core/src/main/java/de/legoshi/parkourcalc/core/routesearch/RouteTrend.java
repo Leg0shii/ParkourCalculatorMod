@@ -24,8 +24,6 @@ public final class RouteTrend {
 
     static final double FLICK = 60.0;
 
-    private static final double VISIBLE = 0.05;
-    private static final int PAUSE = 6;
     private static final double JERK_PER_POINT = 90.0;
     private static final double FLICK_PER_POINT = 3.0;
     private static final Weights ENERGY = new Weights(Norm.L2, 0.0, 1.0, 1.0, 0.0);
@@ -61,6 +59,18 @@ public final class RouteTrend {
         private double[] yaw;
     }
 
+    private static final class Start {
+        final Result given;
+        final FastPlayer[] trace;
+        final AtomicReference<Result> lead;
+
+        Start(Result given, FastPlayer[] trace) {
+            this.given = given;
+            this.trace = trace;
+            lead = new AtomicReference<Result>(given);
+        }
+    }
+
     private final FastWorld world;
     private final FastWorld[] worlds;
     private final FastPlayer origin;
@@ -70,9 +80,8 @@ public final class RouteTrend {
     private final AtomicInteger tried = new AtomicInteger();
     private final AtomicInteger close = new AtomicInteger();
     private final AtomicInteger landed = new AtomicInteger();
-    private final AtomicReference<Result> lead = new AtomicReference<Result>();
+    private final List<Start> starts = new ArrayList<Start>();
     private volatile String note = "";
-    private int[] routeKeys;
     private long until;
 
     RouteTrend(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect,
@@ -89,44 +98,62 @@ public final class RouteTrend {
         return note;
     }
 
-    Result smooth(int[] keys, float[] yaws, long nanos, int threads) {
-        routeKeys = keys;
-        until = System.nanoTime() + nanos;
+    void start(int[] keys, float[] yaws) {
+        for (Start start : starts) {
+            if (Arrays.equals(start.given.keys, keys) && Arrays.equals(start.given.yaws, yaws)) {
+                return;
+            }
+        }
         FastPlayer[] trace = play(keys, yaws);
+        if (trace[keys.length] == null || !goal.reached(trace[keys.length])) {
+            return;
+        }
         Result given = new Result();
         given.keys = keys;
         given.yaws = yaws;
-        if (trace[keys.length] == null || !goal.reached(trace[keys.length])) {
-            note = "route misses";
-            return given;
-        }
         given.score = score(origin.yaw, yaws, trace);
-        lead.set(given);
+        starts.add(new Start(given, trace));
+    }
+
+    Result smooth(long nanos, int threads) {
+        until = System.nanoTime() + nanos;
+        if (starts.isEmpty()) {
+            note = "no route lands";
+            return null;
+        }
         AtomicInteger seeds = new AtomicInteger();
         List<Thread> helpers = new ArrayList<Thread>();
         for (int i = 1; i < threads; i++) {
-            Thread helper = new Thread(() -> work(trace, given, seeds), "route-trend-" + i);
+            Thread helper = new Thread(() -> work(seeds), "route-trend-" + i);
             helper.setDaemon(true);
             helper.start();
             helpers.add(helper);
         }
-        work(trace, given, seeds);
         boolean interrupted = false;
-        for (Thread helper : helpers) {
-            while (helper.isAlive()) {
-                try {
-                    helper.join();
-                } catch (InterruptedException e) {
-                    interrupted = true;
+        try {
+            work(seeds);
+        } finally {
+            for (Thread helper : helpers) {
+                while (helper.isAlive()) {
+                    try {
+                        helper.join();
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
                 }
             }
         }
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
-        Result out = lead.get();
-        note = String.format(Locale.ROOT, "%sscore %.2f to %.2f, tries %d, close %d, landed %d", note, given.score, out.score,
-                tried.get(), close.get(), landed.get());
+        Result out = null;
+        StringBuilder told = new StringBuilder(note);
+        for (Start start : starts) {
+            Result best = start.lead.get();
+            told.append(String.format(Locale.ROOT, "score %.2f to %.2f, ", start.given.score, best.score));
+            out = out == null || best.score < out.score ? best : out;
+        }
+        note = told.append(String.format(Locale.ROOT, "tries %d, close %d, landed %d", tried.get(), close.get(), landed.get())).toString();
         return out;
     }
 
@@ -134,13 +161,25 @@ public final class RouteTrend {
         return System.nanoTime() >= until || cancelled.getAsBoolean();
     }
 
-    private void work(FastPlayer[] trace, Result given, AtomicInteger seeds) {
-        PlanCalmModel model = new PlanCalmModel(world, worlds, trace, given.keys, given.yaws, rect);
-        if (!model.gap.isEmpty()) {
-            note = "not covered: " + model.gap + ", ";
-            return;
+    private void work(AtomicInteger seeds) {
+        List<Worker> workers = new ArrayList<Worker>();
+        for (Start start : starts) {
+            PlanCalmModel model = new PlanCalmModel(world, worlds, start.trace, start.given.keys, start.given.yaws, rect);
+            if (model.gap.isEmpty()) {
+                workers.add(new Worker(model, start));
+            } else {
+                note = "not covered: " + model.gap + ", ";
+            }
         }
-        new Worker(model, trace, given).run(seeds);
+        while (!workers.isEmpty() && !spent()) {
+            int seed = seeds.getAndIncrement();
+            workers.get(seed % workers.size()).run(seed / workers.size());
+        }
+    }
+
+    static double worth(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws) {
+        RouteTrend trend = new RouteTrend(world, worlds, origin, null, null, null);
+        return score(origin.yaw, yaws, trend.play(keys, yaws));
     }
 
     private FastPlayer[] play(int[] keys, float[] yaws) {
@@ -153,7 +192,7 @@ public final class RouteTrend {
             movement.world(worlds == null ? world : worlds[Math.min(i, worlds.length - 1)]);
             movement.tick(p, keys[i]);
             out[i + 1] = p.copy();
-            if (i + 1 < keys.length && goal.reached(p)) {
+            if (goal != null && i + 1 < keys.length && goal.reached(p)) {
                 return out;
             }
         }
@@ -174,28 +213,17 @@ public final class RouteTrend {
     }
 
     static double score(double from, double[] yaw, double[][] place) {
-        double out = WatchScore.of(from, yaw, path(place)).cost;
+        WatchScore watch = WatchScore.of(from, yaw, path(place));
+        double[] turns = new double[yaw.length];
         double before = from;
-        double turned = 0.0;
-        double last = 0.0;
-        int rests = 0;
+        double out = watch.cost;
         for (int t = 0; t < yaw.length; t++) {
-            double d = PlanCalm.wrap(yaw[t] - before);
+            turns[t] = PlanCalm.wrap(yaw[t] - before);
             before = yaw[t];
-            out += Math.max(0.0, Math.abs(d) - FLICK) / FLICK_PER_POINT;
-            out += t == 0 ? 0.0 : Math.abs(d - turned) / JERK_PER_POINT;
-            turned = d;
-            if (Math.abs(d) <= VISIBLE) {
-                rests++;
-                continue;
-            }
-            if (rests > 0 && rests < PAUSE && last * d > 0.0) {
-                out += 1.0;
-            }
-            rests = 0;
-            last = d;
+            out += Math.max(0.0, Math.abs(turns[t]) - FLICK) / FLICK_PER_POINT;
+            out += t == 0 ? 0.0 : Math.abs(turns[t] - turns[t - 1]) / JERK_PER_POINT;
         }
-        return out;
+        return out + WatchScore.W_WOBBLE * Math.max(0, EvenTurn.stutters(turns) - watch.wobbles);
     }
 
     private static ForwardPath path(double[][] place) {
@@ -216,6 +244,7 @@ public final class RouteTrend {
     private final class Worker {
         final PlanCalmModel model;
         final Result given;
+        final AtomicReference<Result> lead;
         final int n;
         final double[][] start;
         final double[] v = new double[2];
@@ -224,49 +253,48 @@ public final class RouteTrend {
         PlanCalmModel.Path path;
         PlanCalmModel.Path next;
 
-        Worker(PlanCalmModel model, FastPlayer[] trace, Result given) {
+        Worker(PlanCalmModel model, Start from) {
             this.model = model;
             n = model.n;
             start = new double[2][n + 1];
             for (int t = 0; t <= n; t++) {
-                start[0][t] = trace[t].posX;
-                start[1][t] = trace[t].posZ;
+                start[0][t] = from.trace[t].posX;
+                start[1][t] = from.trace[t].posZ;
             }
+            lead = from.lead;
             Result own = new Result();
-            own.score = given.score;
+            own.keys = from.given.keys;
+            own.score = from.given.score;
             own.set = new int[n];
-            own.yaw = unwrapped(given.yaws);
+            own.yaw = unwrapped(from.given.yaws);
             for (int t = 0; t < n; t++) {
-                own.set[t] = PlanCalmModel.setOf(given.keys[t]);
+                own.set[t] = PlanCalmModel.setOf(own.keys[t]);
             }
-            this.given = own;
+            given = own;
             path = model.new Path();
             next = model.new Path();
         }
 
-        void run(AtomicInteger seeds) {
-            while (!spent()) {
-                int seed = seeds.getAndIncrement();
-                Random random = new Random(97L * seed + 13L);
-                Result known = lead.get();
-                Result from = known.set == null || seed < CHAINS.length || random.nextInt(6) == 0 ? given : known;
-                yaw = from.yaw.clone();
-                set = from.set.clone();
-                model.forget();
-                model.freeze(start);
-                model.run(yaw, set, path);
-                if (seed >= CHAINS.length) {
-                    rekey(random);
-                }
-                tried.incrementAndGet();
-                Weights[] chain = CHAINS[seed < CHAINS.length ? seed : random.nextInt(CHAINS.length)];
-                for (Weights w : chain) {
-                    solve(w, STEPS);
-                }
-                if (path.missed < CLOSE && score(origin.yaw, yaw, path.place) < known.score + WORTH) {
-                    close.incrementAndGet();
-                    land(chain[chain.length - 1]);
-                }
+        void run(int seed) {
+            Random random = new Random(97L * seed + 13L);
+            Result known = lead.get();
+            Result from = known.set == null || seed < CHAINS.length || random.nextInt(6) == 0 ? given : known;
+            yaw = from.yaw.clone();
+            set = from.set.clone();
+            model.forget();
+            model.freeze(start);
+            model.run(yaw, set, path);
+            if (seed >= CHAINS.length) {
+                rekey(random);
+            }
+            tried.incrementAndGet();
+            Weights[] chain = CHAINS[seed < CHAINS.length ? seed : random.nextInt(CHAINS.length)];
+            for (Weights w : chain) {
+                solve(w, STEPS);
+            }
+            if (path.missed < CLOSE && score(origin.yaw, yaw, path.place) < known.score + WORTH) {
+                close.incrementAndGet();
+                land(chain[chain.length - 1]);
             }
         }
 
@@ -283,7 +311,7 @@ public final class RouteTrend {
                 out.keys = new int[n];
                 out.yaws = new float[n];
                 for (int t = 0; t < n; t++) {
-                    out.keys[t] = routeKeys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, set[t]);
+                    out.keys[t] = given.keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, set[t]);
                     out.yaws[t] = (float) yaw[t];
                 }
                 FastPlayer[] played = play(out.keys, out.yaws);
