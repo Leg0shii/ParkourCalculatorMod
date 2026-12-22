@@ -38,6 +38,7 @@ public final class PlanWhole {
         public boolean walls = Boolean.getBoolean("pkc.whole.walls");
         public boolean twoWalls = Boolean.getBoolean("pkc.whole.twoWalls");
         public boolean stopsAtFirst = true;
+        public boolean slows = Boolean.getBoolean("pkc.whole.slows");
         public boolean onlyWithLadder = true;
         public int mostPieces = 400000;
         PlanForward mapped;
@@ -133,6 +134,7 @@ public final class PlanWhole {
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         solver.stops = config.walls;
+        solver.looks = config.slows;
         solver.stopsTwice = config.twoWalls;
         trunks = new PlanWholeTrunks(solver, config.possible, stopped);
         trunks.over(map, scene);
@@ -297,6 +299,10 @@ public final class PlanWhole {
             double[] headings = solver.all();
             byte[] eased = solver.eased();
             boolean lands = solver.land(40);
+            if (!lands && !map.kicks() && slowed(way) < config.possible) {
+                headings = solver.all();
+                lands = solver.land(40);
+            }
             String by = lands ? "whole" : "";
             if (PlanWholeGround.covers(way.pieces) && !lands) {
                 boolean also = ground.land(way.pieces.get(0), headings, eased);

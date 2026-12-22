@@ -407,7 +407,7 @@ final class WindowRows {
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         if (sides.passed != null) {
             own();
-            obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
+            obstacleCount = sides.without(obstacles, atFeet, obstacleCount, p, rollout.stop != null);
             keepOut(foreign);
             keepOut(webs);
         }
@@ -431,12 +431,20 @@ final class WindowRows {
                 && plan.contact(rollout.standsOn[t]).rects.size() > 1;
     }
 
+    private boolean offBefore(WindowPlan plan, int t) {
+        if (t < 2 || rollout.standsOn[t - 1] < 0 || rollout.stepsTo[t - 2] >= 0) {
+            return false;
+        }
+        FastPlayer p = rollout.states[t - 1];
+        return !inside(plan.contact(rollout.standsOn[t - 1]).rects, p.posX, p.posZ, EDGE);
+    }
+
     private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {
         FastPlayer p = rollout.states[t];
         FastPlayer q = rollout.states[t + 1];
         WindowContact from = plan.contact(rollout.standsOn[t]);
         WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
-        return !rollout.realWalls && p.onGround && to.height - from.height <= EDGE_STEP
+        return !rollout.realWalls && p.onGround && !offBefore(plan, t) && to.height - from.height <= EDGE_STEP
                 && !inside(support, p.posX, p.posZ, margin + EDGE) && inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET);
     }
 

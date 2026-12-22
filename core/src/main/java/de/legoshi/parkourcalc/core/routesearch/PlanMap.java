@@ -303,10 +303,15 @@ final class PlanMap implements Cloneable {
 
     int surfaceUnder(FastPlayer player) {
         int out = under(Arrays.asList(surfaces), player, ground);
-        for (int i = 0; i < surfaces.length && out < 0; i++) {
-            if (surfaces[i].perch && Math.abs(surfaces[i].height - player.posY) < PERCH_REACH) {
+        double nearest = out < 0 ? PERCH_REACH : 0.0;
+        for (int i = 0; i < surfaces.length; i++) {
+            double off = Math.abs(surfaces[i].height - player.posY);
+            if (surfaces[i].perch && off < nearest) {
                 for (double[] rect : surfaces[i].rects) {
-                    out = WindowScene.distance(rect, player.posX, player.posZ) < START_REACH ? i : out;
+                    if (WindowScene.distance(rect, player.posX, player.posZ) < START_REACH) {
+                        out = i;
+                        nearest = off;
+                    }
                 }
             }
         }
@@ -594,6 +599,14 @@ final class PlanMap implements Cloneable {
         out.speed = ladders[ladder].wet() ? KICKED_SPEED : PlanReach.SLIDE;
         out.spill = START_SPILL;
         out.height = height;
+        return out;
+    }
+
+    PlanCells only(double x, double z) {
+        int column = (int) Math.round((x - cornerX) * PER_BLOCK - 0.5);
+        int row = (int) Math.round((z - cornerZ) * PER_BLOCK - 0.5);
+        PlanCells out = new PlanCells(row, row, column >> 6, column >> 6);
+        out.bits[0] = 1L << (column & 63);
         return out;
     }
 

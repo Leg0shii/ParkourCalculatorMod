@@ -35,8 +35,14 @@ final class PlanPress {
     }
 
     List<Start> starts(PlanCandidate c, double[] free, double below) {
+        return starts(c, free, below, null);
+    }
+
+    List<Start> starts(PlanCandidate c, double[] free, double below, WindowSides.Side also) {
         List<Start> out = new ArrayList<Start>();
+        descent.against(also);
         if (!descent.play(c.plan, free) || rollout.length != c.ticks) {
+            descent.against(null);
             return out;
         }
         boolean[] ground = new boolean[c.ticks + 1];
@@ -51,26 +57,24 @@ final class PlanPress {
                         end++;
                     }
                     for (int[] side : SIDES) {
-                        press(c, free, side, t, end, below, out);
+                        press(c, free, side, t, end, below, also, out);
                     }
                 }
             }
         } finally {
-            rollout.stop = null;
-            descent.rows.sides.passed = null;
+            descent.against(null);
         }
         out.sort(Comparator.comparingDouble(s -> s.miss));
         return out.size() > MOST ? out.subList(0, MOST) : out;
     }
 
-    private void press(PlanCandidate c, double[] free, int[] side, int leave, int end, double below, List<Start> out) {
+    private void press(PlanCandidate c, double[] free, int[] side, int leave, int end, double below, WindowSides.Side also, List<Start> out) {
         double into = Math.toDegrees(Math.atan2(-side[0], side[1]));
         int before = -1;
         for (int from = leave; from < Math.min(end, leave + LATEST); from++) {
             double[] headings = free.clone();
             Arrays.fill(headings, from, end, into);
-            rollout.stop = null;
-            descent.rows.sides.passed = null;
+            descent.against(null);
             rollout.realWalls = true;
             descent.play(c.plan, headings);
             rollout.realWalls = false;
@@ -86,9 +90,11 @@ final class PlanPress {
             }
             before = hit;
             FastPlayer p = rollout.states[hit];
-            WindowSides.Side wall = side[0] != 0 ? new WindowSides.Side(side[0] > 0 ? 0 : 1, p.posX) : new WindowSides.Side(side[1] > 0 ? 2 : 3, p.posZ);
-            rollout.stop = wall;
-            descent.rows.sides.passed = wall;
+            WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also) : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also);
+            if (wall == also) {
+                return;
+            }
+            descent.against(wall);
             for (int until = hit; until < Math.min(end, hit + LONGEST); until++) {
                 System.arraycopy(free, until, headings, until, end - until);
                 if (descent.play(c.plan, headings) && rollout.length == c.ticks) {
@@ -103,11 +109,11 @@ final class PlanPress {
     }
 
     boolean solve(PlanCandidate c, Start start, int rounds) {
-        descent.rows.sides.passed = start.side;
+        descent.against(start.side);
         try {
-            return descent.stopped(c.plan, start.headings, rounds, start.side);
+            return descent.descend(c.plan, start.headings, rounds);
         } finally {
-            descent.rows.sides.passed = null;
+            descent.against(null);
         }
     }
 
