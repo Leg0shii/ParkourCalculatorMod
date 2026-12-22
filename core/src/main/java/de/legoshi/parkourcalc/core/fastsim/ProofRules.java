@@ -41,7 +41,24 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        if (start.inWater || start.inWeb) unsupported = true;
+        this.tiles.leap = ExactBlocksEffects.leap(constants.jumpBoost);
+        if (start.inWater || buried(worldAt(0), start)) unsupported = true;
+    }
+
+    private static boolean buried(FastWorld world, FastPlayer p) {
+        for (int x = floor(p.minX) - 1; x <= floor(p.maxX) + 1; x++) {
+            for (int y = floor(p.minY) - 1; y <= floor(p.maxY); y++) {
+                for (int z = floor(p.minZ) - 1; z <= floor(p.maxZ) + 1; z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        double[] b = ProofRuleLines.box(kind, q, x, y, z);
+                        if (p.maxX - b[0] > ProofRuleLines.SAME && b[3] - p.minX > ProofRuleLines.SAME && p.maxY - b[1] > ProofRuleLines.SAME
+                                && b[4] - p.minY > ProofRuleLines.SAME && p.maxZ - b[2] > ProofRuleLines.SAME && b[5] - p.minZ > ProofRuleLines.SAME) return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     int cellX(double x) {

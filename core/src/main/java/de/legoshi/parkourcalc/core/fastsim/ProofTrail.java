@@ -13,7 +13,7 @@ final class ProofTrail {
     private static final double[] DX = {1, 0.5, 0, -0.5, -1, -0.5, 0, 0.5};
     private static final double[] DZ = {0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5};
     private static final double LOOSE = 1.0e-6;
-    private static final int MOST = Integer.getInteger("pkc.proof.meets", 0);
+    private static final int MOST = Integer.getInteger("pkc.proof.meets", 64);
 
     private static final class Mark {
         final double low;
@@ -21,6 +21,7 @@ final class ProofTrail {
         final double[] bound;
         private final ProofSet set;
         private volatile ProofSet whole;
+        private volatile ProofSet boxed;
 
         Mark(double low, double high, double[] bound, ProofSet set) {
             this.set = set;
@@ -30,7 +31,12 @@ final class ProofTrail {
         }
 
         ProofSet like(ProofSet other) {
-            if (other instanceof ProofBox) return set instanceof ProofBox ? set : null;
+            if (other instanceof ProofBox) {
+                if (set instanceof ProofBox) return set;
+                ProofSet box = boxed;
+                if (box == null) boxed = box = ProofBox.around(set);
+                return box;
+            }
             if (!(set instanceof ProofBox)) return set;
             ProofSet made = whole;
             if (made == null) whole = made = spread(set);
@@ -72,13 +78,27 @@ final class ProofTrail {
     private final List<Map<Speed, List<Mark>>> ticks = new ArrayList<Map<Speed, List<Mark>>>();
     final List<Integer> kept = new ArrayList<Integer>();
 
-    ProofTrail(List<List<ProofSearch.Entry>> layers) {
+    static void revive(List<List<ProofSearch.Entry>> layers) {
+        for (List<ProofSearch.Entry> layer : layers) for (ProofSearch.Entry e : layer) e.alive = e.hit;
         for (int t = layers.size() - 1; t >= 0; t--) {
             for (ProofSearch.Entry e : layers.get(t)) {
                 if (!e.alive || e.sources == null) continue;
                 for (ProofSearch.Entry s : e.sources) s.alive = true;
             }
         }
+    }
+
+    ProofTrail(List<List<ProofSearch.Entry>> layers) {
+        revive(layers);
+        mark(layers);
+    }
+
+    ProofTrail(List<List<ProofSearch.Entry>> layers, boolean marked) {
+        if (!marked) revive(layers);
+        mark(layers);
+    }
+
+    private void mark(List<List<ProofSearch.Entry>> layers) {
         for (List<ProofSearch.Entry> layer : layers) {
             Map<Speed, List<Mark>> marks = new HashMap<Speed, List<Mark>>();
             int n = 0;
@@ -126,9 +146,7 @@ final class ProofTrail {
         if (near.size() > MOST) return set;
         ProofSet all = null;
         for (Mark m : near) {
-            ProofSet other = m.like(set);
-            if (other == null) return set;
-            ProofSet part = set.meet(other);
+            ProofSet part = set.meet(m.like(set));
             if (part == null) continue;
             if (all == null) all = part;
             else all.join(part);
