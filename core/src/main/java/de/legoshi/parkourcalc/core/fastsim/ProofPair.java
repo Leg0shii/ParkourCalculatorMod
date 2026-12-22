@@ -20,9 +20,11 @@ final class ProofPair {
     private static final Stencils[] TABLES = new Stencils[2 * (ProofSet.COUNT + 1)];
 
     private static int[] picks(String text) {
-        String[] parts = text.trim().split(" +");
-        int[] picks = new int[parts.length];
-        for (int k = 0; k < picks.length; k++) picks[k] = Math.min(ProofSet.COUNT - 1, ProofSet.ZERO + Integer.parseInt(parts[k]));
+        int[] picks = Arrays.stream(text.trim().split(" +"))
+            .mapToInt(part -> ProofSet.ZERO + Integer.parseInt(part))
+            .filter(pick -> pick >= 0)
+            .map(pick -> Math.min(ProofSet.COUNT - 1, pick))
+            .sorted().distinct().toArray();
         if (picks[picks.length - 1] != ProofSet.COUNT - 1) throw new IllegalArgumentException("the last lead is the limit of the air drag");
         return picks;
     }
@@ -77,6 +79,40 @@ final class ProofPair {
             }
         }
         return true;
+    }
+
+    static double support(double[] g, double placeX, double placeZ, double speedX, double speedZ) {
+        if (placeX == 0 || placeZ == 0) return Double.POSITIVE_INFINITY;
+        double leadX = speedX / placeX;
+        double leadZ = speedZ / placeZ;
+        if (leadX < C[0] || leadX > C[N - 1] || leadZ < C[0] || leadZ > C[N - 1]) return Double.POSITIVE_INFINITY;
+        int p = ProofSet.sector(placeX, placeZ);
+        int q = (p + 1) % A;
+        double whole = COS[p] * SIN[q] - SIN[p] * COS[q];
+        double first = Math.max(0, (placeX * SIN[q] - placeZ * COS[q]) / whole);
+        double second = Math.max(0, (COS[p] * placeZ - SIN[p] * placeX) / whole);
+        int i = segment(leadX);
+        int j = segment(leadZ);
+        double s = (leadX - C[i]) / (C[i + 1] - C[i]);
+        double t = (leadZ - C[j]) / (C[j + 1] - C[j]);
+        double sum = 0;
+        double size = 0;
+        for (int end = 0; end < 2; end++) {
+            double weight = end == 0 ? first : second;
+            if (weight == 0) continue;
+            int low = index(i, end == 0 ? p : q, j);
+            double near = (1 - t) * g[low] + t * g[low + 1];
+            double far = (1 - t) * g[low + LINE] + t * g[low + LINE + 1];
+            sum += weight * ((1 - s) * near + s * far);
+            size += weight * (Math.abs(g[low]) + Math.abs(g[low + 1]) + Math.abs(g[low + LINE]) + Math.abs(g[low + LINE + 1]));
+        }
+        return sum + 1e-14 * size;
+    }
+
+    private static int segment(double lead) {
+        int i = N - 2;
+        while (i > 0 && C[i] > lead) i--;
+        return i;
     }
 
     static boolean join(double[] mine, double[] theirs) {

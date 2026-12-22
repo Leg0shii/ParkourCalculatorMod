@@ -258,6 +258,11 @@ public final class ProofContainment {
     private boolean check(Scene scene, ProofNode node, List<ProofNode> out, FastPlayer before, int keys, FastPlayer after, int tick) {
         states++;
         for (ProofNode n : out) if (holds(scene.rules(), n, after)) return true;
+        FastWorld world = scene.at(tick);
+        if (before.inWater || before.inWeb || (nearWet(world, before) || nearWet(world, after)) && flags(scene.rules(), node)) {
+            count("beside a liquid, rules say unsupported");
+            return true;
+        }
         fault(scene, node, out, before, keys, after, tick);
         return false;
     }
@@ -527,6 +532,7 @@ public final class ProofContainment {
             events.observe(world, before, keys, w.player);
             if (!check(scene, place.node, place.out, before, keys, w.player, t)) return;
             ProofNode found = find(rules, place.out, w.player);
+            if (found == null) return;
             if (found.tick != t + 1) throw new IllegalStateException("outcome tick " + found.tick + " after tick " + t);
             int index = place.out.indexOf(found);
             if (place.targets[index] == null) place.targets[index] = joined(layers.get(t + 1), found);
@@ -982,6 +988,7 @@ public final class ProofContainment {
             ProofReach any = reach != null ? reach : new ProofReach(worlds(scene, last), scene.region, target.posY, 1e-4, 1);
             liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), any, start, last, map.slimes() > 0);
         }
+        if (ExactWater.ON) liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), reach, start, last, map.slimes() > 0, map);
         alongPath(scene, path, keys, last, goal(target, 1e-6), map, reach, search);
     }
 
@@ -989,7 +996,7 @@ public final class ProofContainment {
         FastPlayer target = path.get(last);
         boolean both = reach != null;
         int dry = last;
-        if (liquidsNow != null) {
+        if (liquidsNow != null && !ExactWater.ON) {
             for (int t = last; t >= 0; t--) if (wet(scene.at(t), path.get(t))) dry = t;
             FastPlayer touch = path.get(dry);
             if (dry < last) count("paths through a liquid");
@@ -1009,11 +1016,12 @@ public final class ProofContainment {
             FastPlayer q = path.get(t);
             states++;
             if (dry < last && t == dry) continue;
-            if (liquidsNow != null && liquidsNow.possible(ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ), q.posY, q.posY, q.motionY, last - t)) continue;
             ProofSet point = ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ);
+            boolean pool = liquidsNow != null && liquidsNow.possible(new ProofNode(t, q.posY, q.motionY, q.onGround, 0, 0, point), q.posY, q.posY, last - t);
+            if (pool && !ExactWater.ON) continue;
             boolean mapped = map.alive(point, q.posY, q.posY, q.motionY, q.onGround, last - t);
             double[] lines = both ? reach.ways(last - t, q.posY, q.motionY, q.onGround) : null;
-            if (mapped && (!both || search.alive(new ProofNode(t, q.posY, q.motionY, q.onGround, 0, 0, point), lines))) continue;
+            if (mapped && (!both || pool || search.alive(new ProofNode(t, q.posY, q.motionY, q.onGround, 0, 0, point), lines))) continue;
             String name = !mapped ? "PRUNED BY MAP" : lines.length == 0 ? "PRUNED BY HEIGHT WITH MAP" : "PRUNED BY PLACE WITH MAP";
             Long count = faults.get(name);
             faults.put(name, count == null ? 1L : count + 1L);
@@ -1035,6 +1043,26 @@ public final class ProofContainment {
     }
 
     private ProofLiquids liquidsNow;
+
+    private boolean flags(ProofRules rules, ProofNode node) {
+        boolean before = rules.unsupported;
+        rules.unsupported = false;
+        rules.step(node, n -> { });
+        boolean raised = rules.unsupported;
+        rules.unsupported |= before;
+        return raised;
+    }
+
+    private static boolean nearWet(FastWorld world, FastPlayer p) {
+        int kinds = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
+        double slack = 1.0e-6;
+        for (int x = ProofWalks.floor(p.minX - slack); x <= ProofWalks.floor(p.maxX + slack); x++) {
+            for (int y = ProofWalks.floor(p.minY); y <= ProofWalks.floor(p.maxY); y++) {
+                for (int z = ProofWalks.floor(p.minZ - slack); z <= ProofWalks.floor(p.maxZ + slack); z++) if (world.at(x, y, z).has(kinds)) return true;
+            }
+        }
+        return false;
+    }
 
     private static boolean wet(FastWorld world, FastPlayer p) {
         for (int x = ProofWalks.floor(p.minX); x <= ProofWalks.floor(p.maxX); x++) {
@@ -1280,7 +1308,8 @@ public final class ProofContainment {
                 FastPlayer from = w.player.copy();
                 model.world(scene.at(t)).tick(w.player, keys);
                 events.observe(scene.at(t), from, keys, w.player);
-                w.node = check(scene, w.node, out, from, keys, w.player, t) ? find(rules, out, w.player) : pointNode(rules, w.player, t + 1);
+                w.node = check(scene, w.node, out, from, keys, w.player, t) ? find(rules, out, w.player) : null;
+                if (w.node == null) w.node = pointNode(rules, w.player, t + 1);
             }
             long now = 0;
             for (Long f : faults.values()) now += f;

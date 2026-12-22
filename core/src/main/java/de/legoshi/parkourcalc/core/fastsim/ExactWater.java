@@ -9,6 +9,8 @@ import java.util.TreeSet;
 
 final class ExactWater {
 
+    static final boolean ON = Boolean.getBoolean("pkc.exact.water");
+    static final double PUSH = 0.0342D;
     static final double THRUST = 0.02F;
     static final double SWIM = 0.03999999910593033D;
     static final double SINK = 0.02D;
@@ -307,6 +309,42 @@ final class ExactWater {
             }
         }
         return true;
+    }
+
+    static List<double[]> pools(List<FastWorld> worlds, double[] region) {
+        List<double[]> out = new ArrayList<double[]>();
+        double half = HALF + SLACK;
+        for (int x = floor(region[0]); x <= region[3]; x++) {
+            for (int z = floor(region[2]); z <= region[5]; z++) {
+                for (int y = floor(region[1]) - 1; y <= region[4] + 2; y++) {
+                    boolean wet = false;
+                    for (FastWorld world : worlds) wet |= world.at(x, y, z).has(BlockKind.WATER | BlockKind.LAVA);
+                    if (wet) out.add(new double[] {x - half, y - HEIGHT + DEEP, z - half, x + 1 + half, y + 1 - DEEP + SLACK, z + 1 + half});
+                }
+            }
+        }
+        return out;
+    }
+
+    static double[] soar(int ticks, double start) {
+        double first = Math.max(0.3332D, start) + SWIM + FLOW + SLACK;
+        return thrown(ticks, first, Math.max(HOP, first * 0.800000011920929D - SINK));
+    }
+
+    static double[] sink(int ticks, double start) {
+        double first = start - FLOW;
+        return thrown(ticks, first, first * 0.800000011920929D - SINK - SLACK);
+    }
+
+    private static double[] thrown(int ticks, double first, double then) {
+        double[] out = new double[ticks + 1];
+        double v = first;
+        for (int n = 1; n <= ticks; n++) {
+            out[n] = out[n - 1] + v;
+            v = n == 1 ? then : (v - 0.08D) * 0.9800000190734863D;
+            if (n > 1 && Math.abs(v) < 0.005D) v = 0.0D;
+        }
+        return out;
     }
 
     static double[] moves(double vy) {
