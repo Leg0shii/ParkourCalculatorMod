@@ -1889,7 +1889,7 @@ public final class RouteChainSeams {
         }
     }
 
-    private static final class Landing implements RouteGoal {
+    static final class Landing implements RouteGoal {
         private final AABB region;
 
         Landing(AABB region) {
