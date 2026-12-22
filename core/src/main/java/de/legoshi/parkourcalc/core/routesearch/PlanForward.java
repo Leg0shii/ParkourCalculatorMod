@@ -306,6 +306,10 @@ final class PlanForward implements PlanReach.Landings {
         open(climb, height);
     }
 
+    synchronized double height(PlanReach.Climb climb) {
+        return drops.get(climbs.node(climb)).height;
+    }
+
     private void open(PlanReach.Climb climb, double height) {
         PlanClimbs.Node node = climbs.node(climb);
         if (!drops.containsKey(node)) {

@@ -2,11 +2,14 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 final class PlanClimbs {
 
@@ -233,26 +236,37 @@ final class PlanClimbs {
         }
     }
 
-    synchronized Ends ends(Ends whole) {
-        return new Ends(whole);
+    Ends ends(Ends whole) {
+        lock.readLock().lock();
+        try {
+            return new Ends(whole);
+        } finally {
+            lock.readLock().unlock();
+        }
     }
 
-    synchronized int[][] from(Ends ends, PlanCells[] last) {
-        ends.add(last);
-        int[][] out = new int[surfaces][];
-        for (int s = 0; s < surfaces; s++) {
-            out[s] = ends.from(s);
+    int[][] from(Ends ends, PlanCells[] last) {
+        lock.readLock().lock();
+        try {
+            ends.add(last);
+            int[][] out = new int[surfaces][];
+            for (int s = 0; s < surfaces; s++) {
+                out[s] = ends.from(s);
+            }
+            return out;
+        } finally {
+            lock.readLock().unlock();
         }
-        return out;
     }
 
     private final int surfaces;
     private final PlanLadder[] ladders;
-    private final Map<PlanCells[][], PlanCells[][]> wholes = new WeakHashMap<PlanCells[][], PlanCells[][]>();
-    private final Map<Long, Node> nodes = new HashMap<Long, Node>();
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
+    private final Map<PlanCells[][], PlanCells[][]> wholes = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], PlanCells[][]>());
+    private final Map<Long, Node> nodes = new ConcurrentHashMap<Long, Node>();
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
-    private final Map<PlanCells[][], Ends> reaches = new WeakHashMap<PlanCells[][], Ends>();
+    private final Map<PlanCells[][], Latest> reaches = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], Latest>());
     private final List<Ends> shared = new ArrayList<Ends>();
     private volatile int size;
 
@@ -265,17 +279,26 @@ final class PlanClimbs {
         return size;
     }
 
-    synchronized Node node(PlanReach.Climb climb) {
+    Node node(PlanReach.Climb climb) {
         Node known = nodes.get(key(climb));
-        if (known == null) {
-            known = new Node(all.size(), climb, ladders[climb.ladder].wet());
-            all.add(known);
-            nodes.put(key(climb), known);
+        if (known != null) {
+            return known;
         }
-        return known;
+        lock.writeLock().lock();
+        try {
+            known = nodes.get(key(climb));
+            if (known == null) {
+                known = new Node(all.size(), climb, ladders[climb.ladder].wet());
+                all.add(known);
+                nodes.put(key(climb), known);
+            }
+            return known;
+        } finally {
+            lock.writeLock().unlock();
+        }
     }
 
-    synchronized double exact(PlanReach.Climb climb) {
+    double exact(PlanReach.Climb climb) {
         Node node = nodes.get(key(climb));
         return node == null ? Double.NaN : node.exact;
     }
@@ -288,20 +311,35 @@ final class PlanClimbs {
         return (long) ladder << 32 | height & 0xFFFFFFFFL;
     }
 
-    synchronized void grabbed(PlanReach.Leg leg, PlanReach.Climb climb) {
-        if (leg.from >= 0) {
-            add(grabs.computeIfAbsent(leg.from, k -> new LinkedHashMap<Node, long[]>()), node(climb), climb.touch - leg.leave);
+    void grabbed(PlanReach.Leg leg, PlanReach.Climb climb) {
+        lock.writeLock().lock();
+        try {
+            if (leg.from >= 0) {
+                add(grabs.computeIfAbsent(leg.from, k -> new LinkedHashMap<Node, long[]>()), node(climb), climb.touch - leg.leave);
+            }
+        } finally {
+            lock.writeLock().unlock();
         }
     }
 
-    synchronized void landed(Node node, int surface, int ticks, PlanCells cells) {
-        int fall = node.onto(surface);
-        node.lands(fall, ticks, cells);
-        count(node.fallTicks[fall], ticks);
+    void landed(Node node, int surface, int ticks, PlanCells cells) {
+        lock.writeLock().lock();
+        try {
+            int fall = node.onto(surface);
+            node.lands(fall, ticks, cells);
+            count(node.fallTicks[fall], ticks);
+        } finally {
+            lock.writeLock().unlock();
+        }
     }
 
-    synchronized void chained(Node node, Node next, long[] ticks) {
-        size += PlanTicks.join(node.to(next), ticks);
+    void chained(Node node, Node next, long[] ticks) {
+        lock.writeLock().lock();
+        try {
+            size += PlanTicks.join(node.to(next), ticks);
+        } finally {
+            lock.writeLock().unlock();
+        }
     }
 
     private <K> void add(Map<K, long[]> to, K key, int ticks) {
@@ -320,21 +358,36 @@ final class PlanClimbs {
         return ticks != null && PlanTicks.has(ticks, target - climb.touch);
     }
 
-    synchronized long[] arrivals(int ladder, int height, PlanCells[][] remaining) {
+    long[] arrivals(int ladder, int height, PlanCells[][] remaining) {
         Node node = nodes.get(key(ladder, height));
         if (node == null) {
             return null;
         }
-        return ends(remaining).ticks[node.id];
+        long[][] ticks = ends(remaining).ticks;
+        return node.id < ticks.length ? ticks[node.id] : null;
     }
 
     private Ends ends(PlanCells[][] remaining) {
-        Ends ends = reaches.get(remaining);
-        if (ends == null || ends.size != size) {
-            ends = over(remaining, wholes.containsKey(remaining) ? ends(wholes.get(remaining)) : null);
-            reaches.put(remaining, ends);
+        Latest latest = reaches.computeIfAbsent(remaining, k -> new Latest());
+        Ends ends = latest.ends;
+        if (ends != null && ends.size == size) {
+            return ends;
         }
-        return ends;
+        PlanCells[][] whole = wholes.get(remaining);
+        Ends wide = whole == null ? null : ends(whole);
+        synchronized (latest) {
+            ends = latest.ends;
+            if (ends == null || ends.size != size) {
+                lock.readLock().lock();
+                try {
+                    ends = over(remaining, wide);
+                } finally {
+                    lock.readLock().unlock();
+                }
+                latest.ends = ends;
+            }
+            return ends;
+        }
     }
 
     private Ends shared(PlanCells[][] remaining, Ends whole) {
@@ -352,7 +405,11 @@ final class PlanClimbs {
         return out;
     }
 
-    synchronized int[] latest(PlanCells[][] remaining, int target, int ladders) {
+    private static final class Latest {
+        volatile Ends ends;
+    }
+
+    int[] latest(PlanCells[][] remaining, int target, int ladders) {
         int[] out = new int[ladders];
         Arrays.fill(out, -1);
         Ends ends = ends(remaining);
@@ -364,14 +421,16 @@ final class PlanClimbs {
     }
 
     private Ends over(PlanCells[][] remaining, Ends whole) {
-        Ends out = shared(remaining, whole);
-        while (out.left < remaining.length) {
-            out.add(remaining[out.left]);
+        synchronized (shared) {
+            Ends out = shared(remaining, whole);
+            while (out.left < remaining.length) {
+                out.add(remaining[out.left]);
+            }
+            return out;
         }
-        return out;
     }
 
-    synchronized void partOf(PlanCells[][] whole, PlanCells[][] part) {
+    void partOf(PlanCells[][] whole, PlanCells[][] part) {
         wholes.put(part, whole);
     }
 }
