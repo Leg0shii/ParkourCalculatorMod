@@ -128,8 +128,9 @@ public final class ExactLane implements Runnable {
     private final Map<List<InputRow>, Integer> othersAsked = new IdentityHashMap<List<InputRow>, Integer>();
     private int handed;
     private int freeLevel;
-    private int freeAt;
-    private int freeNext;
+    private int freeStart;
+    private int freeLap;
+    private int freeNext = -1;
     private final Deque<Integer> freeCut = new ArrayDeque<Integer>();
     private final Map<Double, Integer> cleared = new HashMap<Double, Integer>();
 
@@ -338,8 +339,9 @@ public final class ExactLane implements Runnable {
         boolean same = tailed != null && from > 0 && from < way.ticks() - TAIL_LEAST && from < tailed.ticks() && same(way.states.get(from), tailed.states.get(from));
         if (tailed == null || tailed.ticks() != way.ticks()) othersAsked.clear();
         freeLevel = 0;
-        freeAt = freeNext;
-        freeNext = 0;
+        freeStart = freeNext >= 0 ? freeNext : freeStart + freeLap;
+        freeNext = -1;
+        freeLap = 0;
         freeCut.clear();
         tailed = way;
         left = same ? way.ticks() - from : Math.min(config.tailFirst, way.ticks());
@@ -363,9 +365,10 @@ public final class ExactLane implements Runnable {
     private boolean frees(Way way) throws Exception {
         int best = way.ticks();
         if (config.freeNanos <= 0L || way.clicks) return false;
-        if (freeAt > best - FREE_LEAST && freeCut.isEmpty()) {
+        int span = Math.max(1, best - FREE_LEAST);
+        if (freeLap >= span && freeCut.isEmpty()) {
             freeLevel++;
-            freeAt = 0;
+            freeLap = 0;
         }
         if (freeLevel >= config.freeWide.length || config.freeWide[freeLevel] >= best) return false;
         int wide = config.freeWide[freeLevel];
@@ -373,10 +376,10 @@ public final class ExactLane implements Runnable {
         full = false;
         List<Free> open = new ArrayList<Free>();
         AtomicBoolean done = new AtomicBoolean();
-        boolean again = freeAt > best - FREE_LEAST;
-        for (int i = crew(); i > 0 && (again ? !freeCut.isEmpty() : freeAt <= best - FREE_LEAST); i--) {
-            open.add(new Free(way, again ? freeCut.poll() : freeAt, wide, again, done));
-            if (!again) freeAt += wide * 2 / 3;
+        boolean again = freeLap >= span;
+        for (int i = crew(); i > 0 && (again ? !freeCut.isEmpty() : freeLap < span); i--) {
+            open.add(new Free(way, again ? freeCut.poll() : (freeStart + freeLap) % span, wide, again, done));
+            if (!again) freeLap += wide * 2 / 3;
         }
         List<Thread> helpers = new ArrayList<Thread>();
         for (int i = 1; i < open.size(); i++) {
