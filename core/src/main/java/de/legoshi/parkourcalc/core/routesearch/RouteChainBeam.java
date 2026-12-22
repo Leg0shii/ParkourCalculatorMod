@@ -145,6 +145,7 @@ final class RouteChainBeam {
     private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
     private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
     private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
+    private static final boolean ALL_WAYS = Boolean.getBoolean("pkc.beam.allWays");
     private static final boolean LED_FIRST = !"false".equals(System.getProperty("pkc.beam.ledFirst"));
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.beam.quick", "0.5"));
     private static final double QUICK_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.quickAhead", "0.7"));
@@ -1084,6 +1085,8 @@ final class RouteChainBeam {
         for (PlanSearch.Given way : look.ways) {
             if (kept.size() < KEPT_WAYS && way.keys.length > hit.keys.length && way.keys.length <= hit.keys.length + WORSE_WAY) {
                 kept.add(way);
+            } else if (ALL_WAYS && way.keys.length > hit.keys.length) {
+                offers.hop(together(a.keys, way.keys), together(a.yaws, way.yaws));
             }
         }
         return kept;
