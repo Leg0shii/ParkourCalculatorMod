@@ -13,10 +13,11 @@ public final class PlanLoose {
         public long maxWork = 200_000_000L;
         public long firstWork = 3_000_000L;
         public int workGrowth = 3;
+        public long landWork = 500_000L;
         public long listWork = 100_000L;
         public int threads = 1;
         public boolean squeeze = true;
-        public int[] spares = {24, 18, 34, 12};
+        public int[] spares = {24, 34, 18, 12};
         public double[] descents = {0.8, 0.55, 0.3};
         public boolean byOrder = false;
         public double dive = 0.1;
@@ -87,26 +88,30 @@ public final class PlanLoose {
     }
 
     private void land() {
+        PlanSearch[] searches = new PlanSearch[config.spares.length];
         hungry = true;
-        for (long budget = config.firstWork; hungry && !routed && !spent(); budget *= config.workGrowth) {
-            int before = 0;
+        while (hungry && !routed && !spent()) {
             hungry = false;
-            for (int i = 0; i < config.spares.length && !routed && !spent(); i++) {
-                int target = Math.min(MOST_TICKS, least + config.spares[i]);
-                if (least > 0 && target == before) {
+            for (int i = 0; i < searches.length && !routed && !spent(); i++) {
+                if (searches[i] == null) {
+                    searches[i] = prepared(MOST_TICKS, config.spares[i], config.maxWork);
+                } else if (searches[i].idle()) {
                     continue;
                 }
-                before = target;
-                if (!search(least == 0 ? MOST_TICKS : target, config.spares[i], budget)) {
+                if (!advance(searches[i], "spare " + config.spares[i], config.landWork)) {
                     return;
                 }
             }
         }
     }
 
-    private boolean search(int target, int spare, long budget) {
+    private boolean search(int target, long budget) {
+        return advance(prepared(target, -1, budget), "to " + target, budget);
+    }
+
+    private PlanSearch prepared(int target, int spare, long budget) {
         PlanSearch.Config c = new PlanSearch.Config();
-        c.maxWork = Math.min(budget, config.maxWork - result.work);
+        c.maxWork = budget;
         c.threads = config.threads;
         c.maxTicks = target;
         c.leastTicks = target;
@@ -114,6 +119,7 @@ public final class PlanLoose {
         c.extraTicks = MOST_TICKS;
         c.listWork = config.listWork;
         c.eager = true;
+        c.slices = true;
         c.eagerMiss = config.tried;
         c.byOrder = config.byOrder;
         c.dive = config.dive;
@@ -124,16 +130,24 @@ public final class PlanLoose {
         final int before = limit;
         c.cancelled = () -> config.cancelled.getAsBoolean() || limit < before;
         c.onRoute = this::found;
-        PlanSearch search = new PlanSearch(world, timeline, origin, goal, c);
+        return new PlanSearch(world, timeline, origin, goal, c);
+    }
+
+    private boolean advance(PlanSearch search, String name, long budget) {
+        final int before = limit;
+        long share = Math.min(budget, config.maxWork - result.work);
+        long work = search.work();
+        long sims = search.sims();
         synchronized (this) {
             running = search;
             search.shorterThan(Math.min(limit, MOST_TICKS + 1));
         }
-        PlanSearch.Result hit = search.run();
-        result.work += hit.work;
-        result.sims += hit.sims;
-        hungry |= hit.work >= c.maxWork;
-        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", spare >= 0 ? "spare " + spare : "to " + target, hit.found ? hit.ticks + " ticks" : "none", hit.work / 1.0e6));
+        PlanSearch.Result hit = search.slice(share);
+        work = hit.work - work;
+        result.work += work;
+        result.sims += hit.sims - sims;
+        hungry |= work >= share;
+        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", name, hit.found ? hit.ticks + " ticks" : "none", work / 1.0e6));
         least = Math.max(least, hit.firstPossibleTick);
         if (!hit.covered) {
             note.append(' ').append(hit.note);
@@ -152,7 +166,7 @@ public final class PlanLoose {
                 swapped = limit;
             } else if (i > 0) {
                 int target = least + (int) Math.round(config.descents[i - 1] * (before - least));
-                if (target < before && !search(target, -1, budget)) {
+                if (target < before && !search(target, budget)) {
                     return;
                 }
             }
