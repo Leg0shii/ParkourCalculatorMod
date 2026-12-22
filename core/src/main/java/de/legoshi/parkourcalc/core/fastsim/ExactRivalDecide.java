@@ -72,6 +72,17 @@ final class ExactRivalDecide implements ExactRun.Decide {
         return tree.refused() && !rival.unsure && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
     }
 
+    @Override
+    public int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        boolean own = probing;
+        probing = true;
+        try {
+            return decide(trail, open, nanos);
+        } finally {
+            probing = own;
+        }
+    }
+
     private void tell(String format, Object... values) {
         if (say != null) say.accept(String.format(Locale.ROOT, format, values));
     }

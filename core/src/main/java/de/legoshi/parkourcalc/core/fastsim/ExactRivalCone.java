@@ -16,6 +16,7 @@ final class ExactRivalCone {
     private static final int MODE = Integer.getInteger("pkc.rival.mode", 0);
     private static final double KEPT = 0.1;
     private static final double FIRM = 1.0e-13;
+    private static final int WIDE = Integer.getInteger("pkc.rival.vector", 12);
 
     private static final class Part {
         int edge;
@@ -106,6 +107,8 @@ final class ExactRivalCone {
     private final double[][] main;
     private final double[][] side;
     private final int[] start;
+    private final double[] turned;
+    private final double[] line;
     private final int rows;
     private final double[] nu;
     private final double[] dnu;
@@ -163,6 +166,10 @@ final class ExactRivalCone {
             main[t] = new double[width[t] * width[t]];
             side[t] = new double[t + 1 < layers ? width[t + 1] * width[t] : 0];
         }
+        int widest = 0;
+        for (int t = 0; t < layers; t++) widest = Math.max(widest, width[t]);
+        turned = new double[widest * widest];
+        line = new double[widest];
         java.util.List<Part> list = new java.util.ArrayList<Part>();
         for (int e = 0; e < field.edges; e++) {
             if (!field.edgeOpen[e]) continue;
@@ -563,15 +570,72 @@ final class ExactRivalCone {
         }
         for (int t = 0; t < main.length; t++) {
             int d = width[t];
-            factor(main[t], d);
+            tall(main[t], d);
             if (t + 1 == main.length) break;
-            int g = width[t + 1];
-            double[] c = side[t];
-            for (int i = 0; i < g; i++) {
-                lower(main[t], d, c, i * d);
-                for (int j = 0; j <= i; j++) main[t + 1][i * g + j] -= dot(c, i * d, c, j * d, d);
+            across(main[t], d, side[t], main[t + 1], width[t + 1]);
+        }
+    }
+
+    private void tall(double[] m, int n) {
+        if (n < WIDE) {
+            factor(m, n);
+            return;
+        }
+        double[] u = turned;
+        double[] r = line;
+        for (int i = 0; i < n; i++) {
+            for (int j = i; j < n; j++) r[j] = m[j * n + i];
+            double own = r[i];
+            int k = 0;
+            for (; k + 3 < i; k += 4) less(r, 0, u, k * n, n, u[k * n + i], u[(k + 1) * n + i], u[(k + 2) * n + i], u[(k + 3) * n + i], i, n);
+            for (; k < i; k++) less(r, 0, u, k * n, u[k * n + i], i, n);
+            double root = r[i] > FIRM * own ? Math.sqrt(r[i]) : 1.0e30;
+            r[i] = root;
+            m[i * n + i] = root;
+            u[i * n + i] = root;
+            for (int j = i + 1; j < n; j++) {
+                double x = r[j] / root;
+                m[j * n + i] = x;
+                u[i * n + j] = x;
             }
         }
+    }
+
+    private void across(double[] m, int d, double[] c, double[] next, int g) {
+        if (g < WIDE) {
+            for (int i = 0; i < g; i++) {
+                lower(m, d, c, i * d);
+                for (int j = 0; j <= i; j++) next[i * g + j] -= dot(c, i * d, c, j * d, d);
+            }
+            return;
+        }
+        double[] u = turned;
+        double[] r = line;
+        for (int i = 0; i < d; i++) {
+            for (int j = 0; j < g; j++) r[j] = c[j * d + i];
+            int k = 0;
+            for (; k + 3 < i; k += 4) less(r, 0, u, k * g, g, m[i * d + k], m[i * d + k + 1], m[i * d + k + 2], m[i * d + k + 3], 0, g);
+            for (; k < i; k++) less(r, 0, u, k * g, m[i * d + k], 0, g);
+            double by = 1 / m[i * d + i];
+            for (int j = 0; j < g; j++) u[i * g + j] = r[j] * by;
+            for (int j = 0; j < g; j++) c[j * d + i] = u[i * g + j];
+        }
+        for (int i = 0; i < g; i++) {
+            int k = 0;
+            for (; k + 3 < d; k += 4) less(next, i * g, u, k * g, g, u[k * g + i], u[(k + 1) * g + i], u[(k + 2) * g + i], u[(k + 3) * g + i], 0, i + 1);
+            for (; k < d; k++) less(next, i * g, u, k * g, u[k * g + i], 0, i + 1);
+        }
+    }
+
+    private static void less(double[] out, int o, double[] a, int at, int step, double x0, double x1, double x2, double x3, int from, int to) {
+        int b = at + step;
+        int c = b + step;
+        int d = c + step;
+        for (int j = from; j < to; j++) out[o + j] -= x0 * a[at + j] + x1 * a[b + j] + x2 * a[c + j] + x3 * a[d + j];
+    }
+
+    private static void less(double[] out, int o, double[] a, int at, double x, int from, int to) {
+        for (int j = from; j < to; j++) out[o + j] -= x * a[at + j];
     }
 
     private void solve(double[] v) {

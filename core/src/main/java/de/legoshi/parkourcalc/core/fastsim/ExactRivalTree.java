@@ -199,7 +199,7 @@ final class ExactRivalTree {
         long end = begin + (long) ((probing ? 1.0 : PROBE) * (CASES ? 0.8 : 1.0) * (deadline - begin));
         boolean pure = holds(f);
         int same = 0;
-        for (int level = ExactRivalJoin.LEVELS - 1; level >= 0; level--) {
+        for (int level = ExactRivalJoin.LEVELS - 1; level > 0; level -= 2) {
             int many = 0;
             for (int t = f.tick[0]; t <= f.tick[f.nodes - 1]; t++) many += kinds(f, level, t).size();
             if (many == same) continue;
