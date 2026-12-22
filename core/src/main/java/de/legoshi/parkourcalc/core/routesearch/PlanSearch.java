@@ -322,6 +322,7 @@ public final class PlanSearch {
     private static final int BY_LADDER = 1;
     private static final int BESIDE = 2;
     private static final int WHOLE = 3;
+    private static final int MOST_WHOLE = Integer.getInteger("pkc.route.wholes", 2);
     private static final double SECOND_LOOK = 0.01;
     private static final double BESIDE_SHARE = 10.0;
     private static final double BARREN_SHARE = 2.0;
@@ -586,13 +587,13 @@ public final class PlanSearch {
     private void open() {
         FastPlayer low = origin.copy();
         FastPlayer high = origin.copy();
-        AABB r = goal.region();
-        low.posX = Math.min(low.posX, finite(r.min.x, low.posX));
-        low.posY = Math.min(low.posY, finite(r.min.y, low.posY));
-        low.posZ = Math.min(low.posZ, finite(r.min.z, low.posZ));
-        high.posX = Math.max(high.posX, finite(r.max.x, high.posX));
-        high.posY = Math.max(high.posY, finite(r.max.y, high.posY));
-        high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
+        AABB r = PlanArea.closed(goal.region(), origin);
+        low.posX = Math.min(low.posX, r.min.x);
+        low.posY = Math.min(low.posY, r.min.y);
+        low.posZ = Math.min(low.posZ, r.min.z);
+        high.posX = Math.max(high.posX, r.max.x);
+        high.posY = Math.max(high.posY, r.max.y);
+        high.posZ = Math.max(high.posZ, r.max.z);
         ways = new Ways(map, forward, false, this::abandoned);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
@@ -621,10 +622,13 @@ public final class PlanSearch {
             }
         }
         if (config.whole && !config.siblings && config.near == null && config.threads > 1 && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && map.pools.length == 0) {
-            PlanWhole.Config c = new PlanWhole.Config();
-            c.onRoute = this::found;
-            c.mapped = timed == null ? forward : null;
-            add(whole(new PlanWhole(world, timeline, origin, goal, c), least));
+            final AtomicInteger lengths = new AtomicInteger(least);
+            for (int i = 0; i < Math.min(MOST_WHOLE, config.threads / 2); i++) {
+                PlanWhole.Config c = new PlanWhole.Config();
+                c.onRoute = this::found;
+                c.mapped = timed == null ? forward : null;
+                add(whole(new PlanWhole(world, timeline, origin, goal, c), lengths));
+            }
         }
         if (config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
             besideNanos = nanos.get(Stage.MAP.ordinal());
@@ -651,6 +655,8 @@ public final class PlanSearch {
     private PlanWhole second() {
         PlanWhole.Config c = new PlanWhole.Config();
         c.possible = SECOND_LOOK;
+        c.onlyWithLadder = false;
+        c.mapped = timed == null ? forward : null;
         return new PlanWhole(world, timeline, origin, goal, c);
     }
 
@@ -678,13 +684,14 @@ public final class PlanSearch {
         }
     }
 
-    private Task whole(final PlanWhole search, final int target) {
+    private Task whole(final PlanWhole search, final AtomicInteger lengths) {
+        final int target = lengths.getAndIncrement();
         Task task = new Task(Stage.SOLVE, new Level(first, target, 0, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 search.landing(target, () -> target >= limit || abandoned());
-                if (target + 1 < limit && target < least + config.extraTicks) {
-                    add(whole(search, target + 1));
+                if (lengths.get() < limit && target < least + config.extraTicks) {
+                    add(whole(search, lengths));
                 }
             }
         };
