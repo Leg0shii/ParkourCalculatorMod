@@ -30,6 +30,7 @@ final class PlanWholeSolver {
             rollout = new WindowRollout(origin, scene);
             rows = new WindowRows(scene, rollout, target);
             rows.margin = MARGIN;
+            rows.rest = STOPPED;
             rows.stepsFromEdge = true;
             rows.chosen = sides;
             rollout.whole = worlds;
@@ -104,7 +105,9 @@ final class PlanWholeSolver {
     private static final double TIES = 1.0e-4;
     private static final double FASTEST = 0.8;
     private static final double FAILED = Double.MAX_VALUE;
-    private static final double CUT = 0.99;
+    private static final double CUT = 0.999;
+    private static final double STOPPED = 0.00499;
+    private static final boolean RESTS_PLAYED = !"false".equals(System.getProperty("pkc.whole.restsPlayed"));
     private static final int MOST_CUTS = 3;
     private static final int MOST_AGREED = 12;
     private static final double MOVES = 1.0e-6;
@@ -2383,10 +2386,15 @@ final class PlanWholeSolver {
     private void rests(boolean on) {
         for (int i = 0; i < count; i++) {
             pool.get(i).rows.gates.clear();
+            pool.get(i).rollout.moveOn();
         }
         for (int c = 0; on && c < cuts; c++) {
             Piece piece = pieceOf(cutTick[c]);
-            piece.rows.gates.add(new WindowRows.Gate(cutTick[c] - piece.from, cutAxis[c] == 0, 0));
+            int tick = cutTick[c] - piece.from;
+            piece.rows.gates.add(new WindowRows.Gate(tick, cutAxis[c] == 0, 0));
+            if (RESTS_PLAYED && tick >= 1) {
+                piece.rollout.rest(tick, cutAxis[c] == 0);
+            }
         }
     }
 
