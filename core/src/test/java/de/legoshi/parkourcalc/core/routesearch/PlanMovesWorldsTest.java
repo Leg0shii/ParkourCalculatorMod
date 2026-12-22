@@ -92,6 +92,7 @@ public class PlanMovesWorldsTest {
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, goal[4]));
         PlanSearch.Config config = new PlanSearch.Config();
         config.maxWork = WORK;
+        config.proves = true;
         PlanSearch.Result r = new PlanSearch(world, null, start.copy(), new ConstraintGoal(box, goal[4]), config).run();
         assertTrue(r.note, r.found);
         assertTrue("ticks " + r.ticks + " instead of " + known + ", " + r.note, r.ticks <= known);
