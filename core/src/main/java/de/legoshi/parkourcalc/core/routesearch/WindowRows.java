@@ -865,12 +865,6 @@ final class WindowRows {
         }
         boolean stuckX = p.collidedHorizontally && p.motionX == 0.0 && (box[0] > p.posX || box[1] < p.posX);
         boolean stuckZ = p.collidedHorizontally && p.motionZ == 0.0 && (box[2] > p.posZ || box[3] < p.posZ);
-        if (region != null && stuckX != stuckZ) {
-            double[] wanted = {-FAR, FAR, -FAR, FAR};
-            narrow(wanted, region, regionEdge);
-            stuckX &= wanted[0] <= p.posX && wanted[1] >= p.posX;
-            stuckZ &= wanted[2] <= p.posZ && wanted[3] >= p.posZ;
-        }
         boolean aside = stuckX != stuckZ && t < rollout.length;
         double clearX = aside && stuckZ ? CLEAR : 0.0;
         double clearZ = aside && stuckX ? CLEAR : 0.0;
