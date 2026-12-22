@@ -23,7 +23,7 @@ public final class RouteChain {
 
     public static final class Config {
         public int threads = 1;
-        public long windowWork = 100_000L;
+        public long windowWork = 200_000L;
         public long sliceWork = 30_000L;
         public int[] corridors = {15, 25, 40};
         public int[] spares = {5, 12, 24};
@@ -34,7 +34,8 @@ public final class RouteChain {
         public double step = 30.0;
         public double lengthy = 2.0;
         public int handy = 45;
-        public double slice = 0.2;
+        public double slice = 0.5;
+        public double done = 4.0;
         public int behind = 5;
         public int longer = 8;
         public double alike = 0.7;
@@ -126,7 +127,7 @@ public final class RouteChain {
 
         double rank() {
             double ticks = landed < Integer.MAX_VALUE ? landed + config.again : config.greed * least + BLAME * failures(from.node, to) + hard(least, hops);
-            return from.tick + ticks + config.greed * to.left + from.crowd + config.again * Math.max((double) work / config.windowWork, nanos / 1.0e9 / config.slice);
+            return from.tick + ticks + config.greed * to.left + from.crowd + (landed < Integer.MAX_VALUE ? config.done : 1.0) * config.again * Math.max((double) work / config.windowWork, nanos / 1.0e9 / config.slice);
         }
 
         boolean hopeless() {
@@ -553,7 +554,7 @@ public final class RouteChain {
             notifyAll();
             return;
         }
-        if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 3 * config.windowWork) && !over()) {
+        if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 2 * config.windowWork) && !over()) {
             leg.blamed = true;
             int blame = leg.done ? CLOSED : 1;
             failed.merge(key(leg.from.node, leg.to), blame, Integer::sum);
