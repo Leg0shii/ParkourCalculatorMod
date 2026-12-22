@@ -658,8 +658,8 @@ public final class RouteSearchController {
         c.memory = c.presses ? exactPressMemory : exactMemory;
         c.landed = rows -> rows == exactPressed;
         if (!EXACT_AFTER) {
-            c.firstNanos = Math.max(c.firstNanos, EXACT_WAIT_NANOS);
             c.longest = EXACT_LONGEST;
+            c.climbs = false;
         }
         c.searching = () -> {
             Thread w = worker;
