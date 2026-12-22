@@ -3,7 +3,12 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
@@ -32,7 +37,7 @@ public final class PlanLoose {
     public static final class Result {
         public volatile int[] keys;
         public volatile float[] yaws;
-        public long work;
+        public volatile long work;
         public long sims;
         public String note = "";
 
@@ -52,7 +57,7 @@ public final class PlanLoose {
     private final StringBuilder note = new StringBuilder();
     private volatile int limit = Integer.MAX_VALUE;
     private volatile boolean routed;
-    private volatile PlanSearch running;
+    private final List<PlanSearch> running = new ArrayList<PlanSearch>();
     private int least;
     private boolean hungry;
 
@@ -68,8 +73,8 @@ public final class PlanLoose {
         if (ticks < limit) {
             limit = ticks;
             routed = true;
-            if (running != null) {
-                running.shorterThan(limit);
+            for (PlanSearch search : running) {
+                search.shorterThan(limit);
             }
         }
     }
@@ -89,30 +94,63 @@ public final class PlanLoose {
 
     private void land() {
         PlanSearch[] searches = new PlanSearch[config.spares.length];
-        hungry = true;
-        while (hungry && !routed && !spent()) {
-            hungry = false;
-            for (int i = 0; i < searches.length && !routed && !spent(); i++) {
+        Queue<Integer> turns = new ConcurrentLinkedQueue<Integer>();
+        for (int i = 0; i < searches.length; i++) {
+            turns.add(i);
+        }
+        int crew = Math.max(1, Math.min(config.threads, searches.length));
+        Runnable worker = () -> {
+            for (Integer i = turns.poll(); i != null && !routed && !spent(); i = turns.poll()) {
                 if (searches[i] == null) {
-                    searches[i] = prepared(MOST_TICKS, config.spares[i], config.maxWork);
-                } else if (searches[i].idle()) {
-                    continue;
+                    searches[i] = prepared(MOST_TICKS, config.spares[i], config.maxWork, Math.max(1, config.threads / crew));
                 }
                 if (!advance(searches[i], "spare " + config.spares[i], config.landWork)) {
-                    return;
+                    turns.clear();
+                } else if (!searches[i].idle()) {
+                    turns.add(i);
                 }
             }
+        };
+        together(crew, worker);
+    }
+
+    private static void together(int crew, Runnable worker) {
+        AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
+        List<Thread> helpers = new ArrayList<Thread>();
+        for (int i = 1; i < crew; i++) {
+            Thread t = new Thread(worker, "pkc-route-loose-" + i);
+            t.setDaemon(true);
+            t.setUncaughtExceptionHandler((thread, problem) -> failure.compareAndSet(null, problem));
+            t.start();
+            helpers.add(t);
+        }
+        worker.run();
+        boolean interrupted = false;
+        for (Thread t : helpers) {
+            while (t.isAlive()) {
+                try {
+                    t.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (failure.get() != null) {
+            throw new IllegalStateException("loose plan search failed", failure.get());
         }
     }
 
     private boolean search(int target, long budget) {
-        return advance(prepared(target, -1, budget), "to " + target, budget);
+        return advance(prepared(target, -1, budget, config.threads), "to " + target, budget);
     }
 
-    private PlanSearch prepared(int target, int spare, long budget) {
+    private PlanSearch prepared(int target, int spare, long budget, int threads) {
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxWork = budget;
-        c.threads = config.threads;
+        c.threads = threads;
         c.maxTicks = target;
         c.leastTicks = target;
         c.spare = spare;
@@ -139,18 +177,21 @@ public final class PlanLoose {
         long work = search.work();
         long sims = search.sims();
         synchronized (this) {
-            running = search;
+            running.add(search);
             search.shorterThan(Math.min(limit, MOST_TICKS + 1));
         }
         PlanSearch.Result hit = search.slice(share);
-        work = hit.work - work;
-        result.work += work;
-        result.sims += hit.sims - sims;
-        hungry |= work >= share;
-        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", name, hit.found ? hit.ticks + " ticks" : "none", work / 1.0e6));
-        least = Math.max(least, hit.firstPossibleTick);
-        if (!hit.covered) {
-            note.append(' ').append(hit.note);
+        synchronized (this) {
+            running.remove(search);
+            work = hit.work - work;
+            result.work += work;
+            result.sims += hit.sims - sims;
+            hungry |= work >= share;
+            note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", name, hit.found ? hit.ticks + " ticks" : "none", work / 1.0e6));
+            least = Math.max(least, hit.firstPossibleTick);
+            if (!hit.covered) {
+                note.append(' ').append(hit.note);
+            }
         }
         return hit.covered || limit < before;
     }
