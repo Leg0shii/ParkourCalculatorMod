@@ -306,7 +306,13 @@ public final class WaveRoute {
     public ModelLander modelLander() {
         AABB r = goal.region();
         boolean covered = goal.needsGround() && !Double.isInfinite(r.min.y) && r.min.x <= r.max.x && r.min.z <= r.max.z;
+        if (goal instanceof ColumnGoal) return new ModelLander(world, worlds, (ColumnGoal) goal, reach());
+        if (goal instanceof WaterGoal) return new ModelLander(world, worlds, (WaterGoal) goal, reach());
         return covered ? new ModelLander(world, worlds, r.min.x, r.max.x, r.min.z, r.max.z, r.min.y) : null;
+    }
+
+    public boolean landsOnGround() {
+        return goal.needsGround();
     }
 
     public FastPlayer startPlayer() {

@@ -599,7 +599,7 @@ public final class StagedRoute {
                 return false;
             }
             if (waitUntil != 0L) {
-                if (lander.waiting() > 0 && System.nanoTime() < waitUntil) {
+                if (lander.promising() && System.nanoTime() < waitUntil) {
                     idle = true;
                     try {
                         Thread.sleep(5L);
