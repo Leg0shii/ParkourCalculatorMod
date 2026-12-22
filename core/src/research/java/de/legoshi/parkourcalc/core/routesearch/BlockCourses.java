@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 
 final class BlockCourses {
 
@@ -77,12 +78,16 @@ final class BlockCourses {
         }
 
         Course to(double x, double y) {
+            return to(x, y, 0);
+        }
+
+        Course to(double x, double y, int z) {
             List<Constraint> box = new ArrayList<Constraint>();
             box.add(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true));
-            box.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+            box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true));
             box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, y));
             goal = new ConstraintGoal(box, y);
-            target = new double[]{x + 0.5, y, 0.5};
+            target = new double[]{x + 0.5, y, z + 0.5};
             return this;
         }
 
@@ -127,6 +132,45 @@ final class BlockCourses {
 
     private static Course onto(String name, BlockKind kind, double top) {
         return plain(name).put(5, 0, 0, STONE).put(5, 1, 0, kind).to(5, 1.0 + top);
+    }
+
+    static Course mixed(int seed) {
+        Random random = new Random(seed);
+        BlockKind[] kinds = {STONE, STONE, STONE, kind("packed_ice", 0, 0.98F, 0, 0, 0, 1, 1, 1), kind("ice", 0, 0.98F, 0, 0, 0, 1, 1, 1),
+                box("soul_sand", 0, 0, 0, 0, 1, 0.875, 1), box("stone_slab", 0, 0, 0, 0, 1, 0.5, 1), box("fence", 0, 0.375, 0, 0.375, 0.625, 1.5, 0.625),
+                box("trapdoor", 0, 0, 0, 0, 1, 0.1875, 1), box("trapdoor", 8, 0, 0.8125, 0, 1, 1, 1), box("cobblestone_wall", 0, 0.25, 0, 0.25, 0.75, 1.5, 0.75),
+                box("iron_bars", 0, 0.4375, 0, 0, 0.5625, 1, 1), box("chest", 0, 0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375),
+                box("skull", 1, 0.25, 0, 0.25, 0.75, 0.5, 0.75), box("enchanting_table", 0, 0, 0, 0, 1, 0.75, 1), pot("cauldron", 0.3125)};
+        BlockKind web = kind("web", 0, 0.6F);
+        Course out = plain("mixed-" + seed);
+        double top = 1.0;
+        int x = 2;
+        int y = 0;
+        int z = 0;
+        for (int n = 2 + random.nextInt(4); n > 0; n--) {
+            BlockKind next = kinds[random.nextInt(kinds.length)];
+            int level = y + random.nextInt(4) / 3 - random.nextInt(4) / 3;
+            double rise = level + next.boxes[4] - top;
+            level = rise > 1.2 ? level - 1 : level;
+            rise = level + next.boxes[4] - top;
+            x += random.nextInt(5) == 0 ? 1 : 2 + random.nextInt(rise > 0.0 ? 3 : 4);
+            z = Math.max(-4, Math.min(4, z + random.nextInt(3) - 1));
+            y = level;
+            int length = random.nextInt(3) == 0 ? 2 + random.nextInt(3) : 1;
+            boolean roofed = random.nextInt(5) == 0;
+            for (int i = 0; i < length; i++) {
+                out.put(x + i, y, z, next);
+                if (roofed) {
+                    out.put(x + i, y + 3 + random.nextInt(2), z, STONE);
+                }
+            }
+            if (random.nextInt(12) == 0) {
+                out.put(x - 1, y + 1, z, web);
+            }
+            x += length - 1;
+            top = y + next.boxes[4];
+        }
+        return out.to(x, top, z);
     }
 
     static List<Course> all() {

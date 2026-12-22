@@ -40,7 +40,11 @@ public final class BlockCourseBench {
         String only = System.getProperty("pkc.blocks.only", "");
         ExecutorService crew = Executors.newFixedThreadPool(Integer.getInteger("pkc.blocks.threads", 4));
         List<java.util.concurrent.Future<String>> rows = new ArrayList<java.util.concurrent.Future<String>>();
-        for (BlockCourses.Course c : BlockCourses.all()) {
+        List<BlockCourses.Course> courses = Integer.getInteger("pkc.blocks.mixed", 0) == 0 ? BlockCourses.all() : new ArrayList<BlockCourses.Course>();
+        for (int i = 0; i < Integer.getInteger("pkc.blocks.mixed", 0); i++) {
+            courses.add(BlockCourses.mixed(Integer.getInteger("pkc.blocks.from", 1) + i));
+        }
+        for (BlockCourses.Course c : courses) {
             if (only.isEmpty() || java.util.Arrays.asList(only.split(",")).contains(c.name)) {
                 rows.add(crew.submit(() -> row(c)));
             }
