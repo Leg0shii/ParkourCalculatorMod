@@ -27,6 +27,7 @@ final class ExactCase {
     final double[] heights;
     final double margin;
     final boolean leavesWorld;
+    final String beyond;
     private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
     private double[] out;
@@ -67,10 +68,11 @@ final class ExactCase {
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
         check(stop);
         length = farthest(speed, low, high, stop);
-        boolean elsewhere = deepest - 1.0 < ExactWorlds.known(any) || sidesTouched(any);
+        String elsewhere = deepest - 1.0 < ExactWorlds.known(any) ? "below" : sidesTouched(any) ? "side" : "";
         boolean over = highest > any.maxY() - HEAD;
-        boolean under = over && !elsewhere && mapped && horizon < (above == null ? above(worlds, start, goal, horizon, stop) : above.getAsInt());
-        leavesWorld = elsewhere || over && !under;
+        boolean under = over && elsewhere.isEmpty() && mapped && horizon < (above == null ? above(worlds, start, goal, horizon, stop) : above.getAsInt());
+        beyond = !elsewhere.isEmpty() ? elsewhere : over && !under ? "above" : "";
+        leavesWorld = !beyond.isEmpty();
         margin = margin(length, gapX, gapZ);
         double[] wide = around(margin, low, high);
         long before = System.nanoTime();
@@ -262,7 +264,7 @@ final class ExactCase {
 
     String unseen() {
         String sides = new ExactWorlds(timeline, world, horizon).unseen(region);
-        return sides.isEmpty() && leavesWorld ? "far" : sides;
+        return sides.isEmpty() && leavesWorld ? "far " + beyond : sides;
     }
 
     ProofRules rules() {
