@@ -216,6 +216,20 @@ public final class PathOracleMaker {
         if (!p.onGround && !WindowScene.holds(p) && random.nextInt(5) > 0) {
             return null;
         }
+        return run(p, random.nextInt(3) == 0 ? habit : null, new int[0], new float[0], 0.0, random);
+    }
+
+    Path from(FastPlayer start, Random random) {
+        movement.world(world);
+        return run(start.copy(), null, new int[0], new float[0], 0.0, random);
+    }
+
+    Path along(FastPlayer start, int[] first, float[] headings, double noise, Random random) {
+        movement.world(world);
+        return run(start.copy(), null, first, headings, noise, random);
+    }
+
+    private Path run(FastPlayer p, Habit given, int[] first, float[] headings, double noise, Random random) {
         Path out = new Path();
         out.world = world;
         out.start = p.copy();
@@ -224,10 +238,18 @@ public final class PathOracleMaker {
         FastPlayer[] states = new FastPlayer[MOST_TICKS + 1];
         states[0] = p.copy();
         int length = 0;
-        habit = random.nextInt(3) == 0 ? habit : habit(p, random);
+        Habit habit = given == null ? habit(p, random) : given;
+        double off = 0.0;
         boolean flew = !p.onGround;
         for (int t = 0; t < MOST_TICKS; t++) {
-            keys[t] = act(p, habit, random);
+            if (t < first.length) {
+                off = 0.8 * off + random.nextGaussian() * noise;
+                keys[t] = first[t];
+                p.yaw = (float) (headings[t] + off);
+                habit.heading = p.yaw - WindowRollout.turn(keys[t]);
+            } else {
+                keys[t] = act(p, habit, random);
+            }
             yaws[t] = p.yaw;
             movement.tick(p, keys[t]);
             states[t + 1] = p.copy();

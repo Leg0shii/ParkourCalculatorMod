@@ -43,7 +43,7 @@ public final class PlanSearch {
     private static final int FIRST_WAYS = 40;
     private static final int NEAR_TICKS = Integer.getInteger("pkc.route.nearTicks", 0);
     private static final String NO_WAY = "no way in the map";
-    private static final int[] DEEPER = {0, 8};
+    private static final int[] DEEPER = {0, 0, 8};
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -152,6 +152,7 @@ public final class PlanSearch {
         final PlanMap map;
         final Ways ways;
         boolean wades;
+        boolean springs;
         PlanDeadEnds deadEnds = new PlanDeadEnds();
         PlanTimings timings = new PlanTimings();
         Map<Object, PlanAlive> alive = new HashMap<Object, PlanAlive>();
@@ -180,6 +181,7 @@ public final class PlanSearch {
         PlanLeaps leaps = PlanLeaps.SHARE > 0 ? new PlanLeaps() : null;
         Root plain = this;
         boolean leapt;
+        PlanTwins twins = new PlanTwins();
 
         Root(FastPlayer start, int[] keys, float[] yaws, Ways ways, PlanMap map, PlanOrders.Guide guide, List<Integer> order) {
             this.guide = guide;
@@ -202,6 +204,7 @@ public final class PlanSearch {
                 known = new Root(start, keys, yaws, ways, map, new PlanOrders.Guide(contacts, 0), order);
                 known.deadEnds = deadEnds;
                 known.timings = timings;
+                known.twins = twins;
                 known.misses = misses;
                 known.lead = lead;
                 known.kick = kick;
@@ -210,6 +213,7 @@ public final class PlanSearch {
                 known.leapt = leapt;
                 known.turn = turn;
                 known.wades = wades;
+                known.springs = springs;
                 known.alive = offset == 0 ? alive : known.alive;
                 known.pools = pools;
                 byOrder.put(contacts, known);
@@ -503,6 +507,7 @@ public final class PlanSearch {
     private volatile PlanMap map;
     private PlanTimed timed;
     private int deeper;
+    private boolean springs;
     private PlanKept kept;
     private Root first;
     private volatile Root wading;
@@ -662,6 +667,10 @@ public final class PlanSearch {
         String gap = NO_WAY;
         for (int i = 0; i < DEEPER.length && gap.equals(NO_WAY); i++) {
             deeper = DEEPER[i];
+            springs = i > 0;
+            if (springs && deeper == 0 && map.spring == map.low[1]) {
+                continue;
+            }
             gap = swims ? NO_WAY : plan(false);
             if (gap.equals(NO_WAY)) {
                 gap = plan(true);
@@ -682,8 +691,12 @@ public final class PlanSearch {
     }
 
     private PlanMap drawn(boolean swims) {
+        return drawn(swims, springs);
+    }
+
+    private PlanMap drawn(boolean swims, boolean springs) {
         try {
-            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, 0, deeper, new PlanStop(config.cancelled));
+            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, 0, deeper, springs, new PlanStop(config.cancelled));
         } catch (CancellationException e) {
             return null;
         }
@@ -775,6 +788,10 @@ public final class PlanSearch {
             besideNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             add(wading());
         }
+        if (config.ownOrders && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.spring < map.low[1]) {
+            besideNanos = Math.max(besideNanos, config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
+            add(springing());
+        }
     }
 
     private synchronized void ready(List<Thread> helpers) {
@@ -805,6 +822,7 @@ public final class PlanSearch {
     }
 
     private void prove() {
+        result.bound.doubt(new PlanTrial(worldAt(0), origin, goal.region(), RouteBound.CLOSE, this::stopped).refused(limit));
         String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), limit, config.cancelled);
         result.bound.unseen(unseen.isEmpty() ? RouteBound.DETOURS : unseen);
         if (unseen.isEmpty()) {
@@ -898,6 +916,27 @@ public final class PlanSearch {
         result.bound.again();
         add(ahead(Math.max(1, firstPossibleTick)));
         crewAndLead();
+    }
+
+    private Task springing() {
+        Root shore = new Root(origin, new int[0], new float[0], new Ways(map, forward, true, this::abandoned), map, null, new ArrayList<Integer>());
+        return new Task(Stage.MAP, new Level(shore, least, 0, BY_LADDER), 0) {
+            @Override
+            void run(PlanSolver solver, Replay replay) {
+                PlanMap deep = drawn(false, true);
+                if (deep == null) {
+                    return;
+                }
+                PlanForward bounces = new PlanForward(deep, limit - 1, PlanSearch.this::abandoned, crew);
+                Root root = new Root(origin, new int[0], new float[0], new Ways(deep, bounces, true, PlanSearch.this::abandoned), deep, null, new ArrayList<Integer>());
+                root.springs = true;
+                int possible = bounces.seekGoal();
+                if (possible >= 0) {
+                    open(root, Math.max(possible, least), 0);
+                }
+                listed = bounces.work();
+            }
+        };
     }
 
     private Task wading() {
@@ -1717,7 +1756,14 @@ public final class PlanSearch {
             tree.only = this::nearCatch;
             tree.lastCatch = catchLadder < 0 ? 0 : catchTick + config.nearTo;
         }
+        if (root.springs) {
+            tree.lastSpring = PlanSprings.last(root.map, root.remaining(ticks), ticks);
+        }
         tree.grow();
+        if (root.springs) {
+            tree.plans.removeIf(d -> PlanSprings.misses(root.map, d.path));
+            tree.grabs.removeIf(d -> PlanSprings.misses(root.map, d.path));
+        }
         if (root.offset > 0 && root.guide == null && !tree.cut) {
             synchronized (root.alive) {
                 root.alive.remove(place(level));
@@ -2048,16 +2094,16 @@ public final class PlanSearch {
         return (level.lane != LEAP || c.miss < PlanLeaps.TRIES) && (c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab));
     }
 
-    private boolean attempt(PlanSolver solver, PlanCandidate candidate) {
+    private boolean attempt(PlanSolver solver, PlanCandidate candidate, Root root) {
         int start = candidate.nextStart();
         long until = solver.work() + NEAR_WORK;
-        boolean ok = solver.attempt(candidate, start);
+        boolean ok = solver.attempt(candidate, start, root.twins, root.map);
         starts.tell(candidate, start, ok);
         boolean close = candidate.miss < NEAR_MISS && candidate.touches.get() == 0;
         if (start == 0 && candidate.grab != null && (candidate.nearest() < NEAR_CATCH || close)) {
             for (int more = 0; more < NEAR_STARTS && !ok && solver.work() < until && (close || starts.pays(candidate, candidate.starts())); more++) {
                 int further = candidate.nextStart();
-                ok = solver.attempt(candidate, further);
+                ok = solver.attempt(candidate, further, root.twins, root.map);
                 starts.tell(candidate, further, ok);
             }
         }
@@ -2100,7 +2146,7 @@ public final class PlanSearch {
                 && (round >= FITS_FIRST || fits(replay, level, candidate));
         if (tries) {
             replay.toward(candidate);
-            boolean ok = attempt(solver, candidate);
+            boolean ok = attempt(solver, candidate, level.root);
             if (ok && candidate.grab == null) {
                 level.root.landed.incrementAndGet();
             }
@@ -2429,7 +2475,7 @@ public final class PlanSearch {
                 movement.tick(p, rollout.keys[i]);
                 ticks++;
                 if (config.end == null ? reach.reached(p) : i == rollout.length - 1 && config.end.finish(p, root.offset + i + 1)) {
-                    gained = true;
+                    gained = config.siblings || root.offset + i + 1 < limit;
                     found(root, joined(root.keys, Arrays.copyOf(rollout.keys, i + 1)), joined(root.yaws, Arrays.copyOf(rollout.yaws, i + 1)));
                     return true;
                 }
