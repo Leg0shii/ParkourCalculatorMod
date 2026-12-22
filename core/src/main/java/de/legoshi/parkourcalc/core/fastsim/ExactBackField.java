@@ -211,7 +211,7 @@ final class ExactBackField implements ExactLookAhead {
         return out;
     }
 
-    private long[] leads(int i, ProofNode node, boolean trips) {
+    long[] leads(int i, ProofNode node, boolean trips) {
         if (!pads[i].web) return map.ways(spots[i], node, trips);
         long[] masks = new long[2];
         map.caught(pads[i], node, trips, masks);

@@ -52,7 +52,7 @@ final class ExactLongAhead {
         long[] jump = new long[pads.length];
         int n = 0;
         for (int i = 0; i < pads.length; i++) {
-            long[] masks = map.ways(i, node, trips);
+            long[] masks = field.leads(i, node, trips);
             if ((masks[0] | masks[1]) == 0) continue;
             pad[n] = i;
             walk[n] = masks[0];
@@ -154,8 +154,8 @@ final class ExactLongAhead {
             ProofMap.Pad to = pads[i];
             if (to.toGoal > left) break;
             if (!ProofMap.holds(to, node, x0, x1, z0, z1)) continue;
-            if (to.goal || to.pool) return false;
-            if (to.ladder && field.needs[i][left] != null && ExactBackField.meets(look, field.needs[i][left])) return false;
+            if (to.goal) return false;
+            if (to.touch() && field.needs[i][left] != null && ExactBackField.meets(look, field.needs[i][left])) return false;
         }
         for (int k = 0; k < w.pad.length; k++) {
             int most = left - pads[w.pad[k]].toGoal;
