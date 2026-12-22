@@ -11,6 +11,7 @@ final class ExactDuel implements ExactRun.Decide {
     static final String CHAIN = "chain";
     private static final double SHORT_SHARE = Double.parseDouble(System.getProperty("pkc.proof.shortWalk", "0.35"));
     private static final int SHORT_MOST = 6000;
+    private static final int TREE_MOST = Integer.getInteger("pkc.proof.treeMost", 600);
     private static final double PACE = Double.parseDouble(System.getProperty("pkc.proof.pace", "1"));
 
     final ExactLandDecide walk;
@@ -59,6 +60,7 @@ final class ExactDuel implements ExactRun.Decide {
         thinned = false;
         if (tree == null) return walk.decide(trail, open, nanos);
         if (walk == null) return tree.decide(trail, open, nanos);
+        if (chain && places(open) > TREE_MOST) return walk.decide(trail, open, nanos);
         tree.probing = false;
         return side(trail, open, nanos);
     }
