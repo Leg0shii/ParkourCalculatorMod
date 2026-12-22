@@ -1,0 +1,361 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
+
+final class PlanCatchChains {
+
+    private static final double POSSIBLE = 1.0e-3;
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainShare", "8"));
+    private static final int AT_ONCE = 16;
+    private static final int LANDINGS = 40;
+    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.route.chainBeside", "0.1"));
+    private static final long UNTIL = 100_000_000L;
+    private static final int MOST_FAILS = 8;
+    private static final int FAR = 4;
+    private static final double SAME = 0.05;
+    private static final double NEAR = 5.0e-3;
+    private static final int MOST_PLANS = 2000;
+    private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
+    private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
+    private static final int SPARE = 8;
+    private static final int AHEAD = 16;
+    private static final int FURTHER = Integer.getInteger("pkc.route.chainFurther", 4);
+    private static final long LIST_WORK = 2_000_000L;
+
+    private static final class Step {
+        final PlanWholePlace.Touch touch;
+        final PlanWholePiece piece;
+
+        Step(PlanWholePlace.Touch touch, PlanWholePiece piece) {
+            this.touch = touch;
+            this.piece = piece;
+        }
+    }
+
+    private static final class Ways {
+        final PlanWholePlace place;
+        final double weight;
+        final PriorityQueue<Chain> open = new PriorityQueue<Chain>(16, Comparator.<Chain>comparingDouble(c -> c.weight * c.cost).thenComparingDouble(c -> c.weight));
+        final Map<String, int[]> alike = new HashMap<String, int[]>();
+        long cost;
+
+        Ways(PlanWholePlace place, double weight) {
+            this.place = place;
+            this.weight = weight;
+        }
+
+        void add(PlanCandidate way) {
+            int groups = alike.size() + 1;
+            int[] group = alike.computeIfAbsent(way.plan.text(), k -> new int[]{groups, 0});
+            double at = (double) group[0] * ++group[1];
+            open.add(new Chain(Collections.singletonList(way), place, way.ticks, way.ticks + 1, Math.pow(at, STEEP)));
+        }
+    }
+
+    private static final class Chain {
+        final List<PlanCandidate> stem;
+        final PlanWholePlace place;
+        final int used;
+        final double weight;
+        int target;
+        long cost;
+        boolean fits;
+        PlanWholeTrunks trunks;
+        List<Step> steps;
+        boolean more;
+        int step;
+
+        Chain(List<PlanCandidate> stem, PlanWholePlace place, int used, int target, double weight) {
+            this.stem = stem;
+            this.place = place;
+            this.used = used;
+            this.target = target;
+            this.weight = weight;
+        }
+    }
+
+    private final PlanWholeSolver solver;
+    private final PlanWholeTrunks trunks;
+    private final PlanWholeList list;
+    private final PlanWholeMap whole;
+    private final WindowScene scene;
+    private final boolean alone;
+    private final IntSupplier limit;
+    private final ReentrantLock busy = new ReentrantLock();
+    private final Map<PlanWholePlace, Ways> places = new LinkedHashMap<PlanWholePlace, Ways>();
+    private final List<PlanCandidate> asked = new ArrayList<PlanCandidate>();
+    private final Map<List<Integer>, Boolean> joins = new HashMap<List<Integer>, Boolean>();
+    private final Map<List<Object>, List<PlanCandidate>> ends = new HashMap<List<Object>, List<PlanCandidate>>();
+    private PlanCorners.Lander lander;
+    private BooleanSupplier spent = () -> false;
+    private long nanos;
+    private long others;
+    private long listing;
+    private volatile int most;
+    private volatile boolean leads;
+    private int fails;
+    private double worst;
+    private int turns;
+    private int ways;
+    private int joined;
+    private int going;
+    private int tried;
+    private int found;
+    private int landed;
+    private int furthest;
+
+    PlanCatchChains(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap from, boolean changes, IntSupplier limit, BooleanSupplier stopped) {
+        this.limit = limit;
+        this.scene = scene;
+        alone = !changes;
+        solver = new PlanWholeSolver(scene, target, origin, (keys, yaws) -> lander.lands(keys, yaws));
+        trunks = new PlanWholeTrunks(solver, POSSIBLE, () -> spent.getAsBoolean());
+        trunks.over(from.map, scene);
+        whole = new PlanWholeMap(from.map, from.forward, stopped);
+        whole.held = from.held;
+        whole.trunks = trunks;
+        whole.tails = changes ? null : new PlanWholeTails(scene, target, origin);
+        list = new PlanWholeList(whole, MOST_PLANS, LIST_WORK, LIST_WORK, () -> spent.getAsBoolean());
+        list.atOnce = LIST_AT_ONCE;
+        list.spare = SPARE;
+    }
+
+    void ask(PlanCandidate way, int target) {
+        synchronized (asked) {
+            most = Math.max(most, Math.min(target + AHEAD, WindowRollout.MAX_TICKS));
+            asked.add(way);
+        }
+    }
+
+    long run(long single, boolean barren, PlanCorners.Lander lander, BooleanSupplier spent) {
+        if (!busy.tryLock()) {
+            return 0L;
+        }
+        long began = PlanCatchCorners.work(solver);
+        try {
+            this.lander = lander;
+            this.spent = spent;
+            others += single;
+            leads = barren && landed == 0 && onlyByLadder();
+            double share = leads ? SHARE : BESIDE;
+            take();
+            for (Ways ways = next(); nanos < share * others - UNTIL && ways != null && !spent.getAsBoolean(); ways = next()) {
+                long since = System.nanoTime();
+                long listed = listing;
+                Chain chain = ways.open.poll();
+                boolean waits = turn(chain);
+                long took = System.nanoTime() - since;
+                chain.cost += took - (listing - listed);
+                ways.cost += took;
+                nanos += took;
+                if (waits) {
+                    ways.open.add(chain);
+                }
+            }
+        } finally {
+            busy.unlock();
+        }
+        return PlanCatchCorners.work(solver) - began;
+    }
+
+    boolean leads() {
+        return leads;
+    }
+
+    private boolean onlyByLadder() {
+        PlanCells[][] left = whole.forward.remainingWithoutLadders(most);
+        for (int ticks = 1; whole.map.start >= 0 && ticks <= most && ticks < left.length; ticks++) {
+            if (left[ticks] != null && left[ticks][whole.map.start] != null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Ways next() {
+        Ways out = null;
+        int end = Math.min(most + 1, limit.getAsInt());
+        for (Ways ways : places.values()) {
+            out = !ways.open.isEmpty() && ways.open.peek().target < end && (out == null || ways.weight * ways.cost < out.weight * out.cost) ? ways : out;
+        }
+        return out;
+    }
+
+    private void take() {
+        List<PlanCandidate> fresh;
+        synchronized (asked) {
+            fresh = new ArrayList<PlanCandidate>(asked);
+            asked.clear();
+        }
+        for (PlanCandidate way : fresh) {
+            ways++;
+            PlanWholePlace place = list.at(way.grab.ladder, whole.forward.height(way.grab));
+            places.computeIfAbsent(place, k -> new Ways(place, Math.pow(places.size() + 1, STEEP))).add(way);
+        }
+    }
+
+    private boolean turn(Chain chain) {
+        turns++;
+        furthest = Math.max(furthest, chain.target);
+        if (chain.steps == null) {
+            chain.steps = steps(chain);
+            chain.step = 0;
+        }
+        if (!chain.steps.isEmpty() && !chain.fits) {
+            chain.fits = !trunks.refuses(chain.stem.get(0)) && trunks.fits(chain.stem.get(0));
+            if (!chain.fits) {
+                return false;
+            }
+        }
+        for (long until = joined + tried + AT_ONCE; chain.step < chain.steps.size() && joined + tried < until && !spent.getAsBoolean(); chain.step++) {
+            Step step = chain.steps.get(chain.step);
+            List<PlanCandidate> way = fits(chain.place, step.piece) ? with(chain.stem, step.piece.candidate(scene)) : null;
+            if (way != null && joins(chain, way)) {
+                going++;
+                fails = 0;
+                worst = 0.0;
+                for (int ticks = chain.target; ticks <= chain.target + FURTHER && ticks < limit.getAsInt() && fails < MOST_FAILS; ticks++) {
+                    if (ends(way, step.touch.place, ticks - chain.used - step.touch.tick)) {
+                        break;
+                    }
+                }
+                if (fails >= MOST_FAILS) {
+                    joins.put(kinds(way), false);
+                }
+            }
+        }
+        if (chain.step >= chain.steps.size() && !spent.getAsBoolean()) {
+            chain.steps = null;
+            chain.target += chain.more ? 0 : 1;
+        }
+        return true;
+    }
+
+    private boolean ends(List<PlanCandidate> way, PlanWholePlace place, int ticks) {
+        for (PlanCandidate rest : ends(place, ticks)) {
+            if (fails >= MOST_FAILS || spent.getAsBoolean()) {
+                return false;
+            }
+            List<PlanCandidate> all = with(way, rest);
+            List<Integer> kinds = kinds(all);
+            if (joins.containsKey(kinds)) {
+                continue;
+            }
+            tried++;
+            if (relaxes(all)) {
+                found++;
+                if (solver.land(LANDINGS)) {
+                    landed++;
+                    return true;
+                }
+                joins.put(kinds, false);
+                boolean again = Math.abs(solver.worst - worst) < SAME * worst;
+                worst = solver.worst;
+                fails += again || worst > NEAR ? FAR : 1;
+            }
+        }
+        return false;
+    }
+
+    private List<Step> steps(Chain chain) {
+        long began = System.nanoTime();
+        List<Step> out = new ArrayList<Step>();
+        int left = chain.target - chain.used;
+        list.upTo(left + SPARE);
+        List<PlanWholePlace.Touch> touches = list.touches(chain.place, left, 1);
+        chain.more = list.more;
+        for (PlanWholePlace.Touch touch : touches) {
+            if (!ends(touch.place, left - touch.tick).isEmpty()) {
+                for (PlanWholePiece piece : chain.place.ways.get(touch)) {
+                    out.add(new Step(touch, piece));
+                }
+            }
+        }
+        listing += System.nanoTime() - began;
+        return out;
+    }
+
+    private List<PlanCandidate> ends(PlanWholePlace place, int ticks) {
+        List<Object> key = Arrays.<Object>asList(place, ticks);
+        List<PlanCandidate> known = ends.get(key);
+        if (known == null) {
+            known = new ArrayList<PlanCandidate>();
+            for (PlanWholePiece piece : list.ends(place, ticks)) {
+                if (fits(place, piece)) {
+                    known.add(piece.candidate(scene));
+                }
+            }
+            if (!spent.getAsBoolean()) {
+                ends.put(key, known);
+            }
+        }
+        return known;
+    }
+
+    private boolean fits(PlanWholePlace from, PlanWholePiece piece) {
+        PlanCandidate own = piece.candidate(scene);
+        if (own != null && alone && !piece.alone) {
+            piece.alone = from.trunks.fits(own);
+            if (!piece.alone && !spent.getAsBoolean()) {
+                piece.bury();
+            }
+        }
+        return own != null && (piece.alone || !alone);
+    }
+
+    private boolean joins(Chain chain, List<PlanCandidate> way) {
+        List<Integer> kinds = kinds(way);
+        Boolean known = joins.get(kinds);
+        if (known == null) {
+            joined++;
+            chain.trunks = chain.trunks == null ? trunks.after(chain.stem) : chain.trunks;
+            PlanCandidate last = way.get(way.size() - 1);
+            known = !chain.trunks.refuses(last.path, () -> last) && relaxes(way);
+            if (!spent.getAsBoolean()) {
+                joins.put(kinds, known);
+            }
+        }
+        return known;
+    }
+
+    private boolean relaxes(List<PlanCandidate> way) {
+        boolean out = solver.begin(way) && solver.relax(POSSIBLE) < POSSIBLE;
+        if (!out && solver.proven && !spent.getAsBoolean()) {
+            joins.put(kinds(way), false);
+        }
+        return out;
+    }
+
+    private List<Integer> kinds(List<PlanCandidate> way) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (PlanCandidate piece : way) {
+            out.add(trunks.kind(piece));
+        }
+        return out;
+    }
+
+    private static List<PlanCandidate> with(List<PlanCandidate> stem, PlanCandidate last) {
+        List<PlanCandidate> out = new ArrayList<PlanCandidate>(stem);
+        out.add(last);
+        return out;
+    }
+
+    @Override
+    public String toString() {
+        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos);
+    }
+}

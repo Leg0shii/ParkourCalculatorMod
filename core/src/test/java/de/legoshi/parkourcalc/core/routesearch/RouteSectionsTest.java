@@ -81,4 +81,18 @@ public class RouteSectionsTest {
         assertTrue(calm.cost < PlanCalm.rate(origin.yaw, yaws));
         assertTrue(goal.reached(play(calm.keys, calm.yaws)));
     }
+
+    @Test
+    public void aSectionTurnsTowardsTheTickBehindIt() {
+        FastPlayer end = end();
+        double[] rect = {end.posX - 0.1, end.posX + 0.1, end.posZ - 0.1, end.posZ + 0.1};
+        WaveSearch.Goal goal = p -> p.onGround && p.posX >= rect[0] && p.posX <= rect[1] && p.posZ >= rect[2] && p.posZ <= rect[3];
+        PlanCalm.Config config = new PlanCalm.Config();
+        config.nanos = 1_000_000_000L;
+        config.after = -50.0;
+        PlanCalm.Result calm = PlanCalm.solve(world, null, origin, keys, yaws, goal, rect, config);
+        assertTrue(calm.note, calm.found);
+        assertEquals(-50.0, calm.yaws[TICKS - 1], 25.0);
+        assertEquals(calm.cost, PlanCalm.rate(origin.yaw, calm.yaws) + Math.abs(-50.0 - calm.yaws[TICKS - 1]), 1.0e-3);
+    }
 }

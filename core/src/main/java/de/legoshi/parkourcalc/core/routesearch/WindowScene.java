@@ -378,8 +378,12 @@ final class WindowScene {
 
     synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean[] presses) {
         WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry, presses);
-        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
+        out.bare = rungs(l);
         return out;
+    }
+
+    synchronized FastWorld rungs(PlanLadder l) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
     }
 
     synchronized FastWorld drained(PlanPool pool) {
