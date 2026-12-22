@@ -1364,9 +1364,9 @@ public final class RouteChain {
         if (!WAITS || timed == null || !p.onGround || leg.from.node.bounce > 0.0) {
             return false;
         }
-        AABB to = leg.aim.region();
-        AABB near = new AABB(new Vec3dCore(Math.min(p.posX, to.min.x) - WAIT_NEAR, Math.min(p.posY, to.min.y) - WAIT_NEAR, Math.min(p.posZ, to.min.z) - WAIT_NEAR),
-                new Vec3dCore(Math.max(p.posX, to.max.x) + WAIT_NEAR, Math.max(p.posY, to.max.y) + WAIT_NEAR, Math.max(p.posZ, to.max.z) + WAIT_NEAR));
+        RouteChainMap.Node to = leg.to;
+        AABB near = new AABB(new Vec3dCore(Math.min(p.posX, to.x) - WAIT_NEAR, Math.min(p.posY, to.height) - WAIT_NEAR, Math.min(p.posZ, to.z) - WAIT_NEAR),
+                new Vec3dCore(Math.max(p.posX, to.x) + WAIT_NEAR, Math.max(p.posY, to.height) + WAIT_NEAR, Math.max(p.posZ, to.z) + WAIT_NEAR));
         int now = begins + leg.from.tick;
         boolean out = false;
         for (int change : timed.changes(now, now + MOST_WAIT, near)) {
