@@ -154,7 +154,7 @@ final class PlanCatchChains {
 
     void ask(PlanCandidate way, int target) {
         synchronized (asked) {
-            most = Math.max(most, Math.min(target + AHEAD, WindowRollout.MAX_TICKS));
+            most = Math.max(most, Math.min(target + AHEAD, whole.last()));
             asked.add(way);
         }
     }
@@ -195,7 +195,7 @@ final class PlanCatchChains {
     }
 
     private boolean onlyByLadder() {
-        PlanCells[][] left = whole.forward.remainingWithoutLadders(most);
+        PlanCells[][] left = whole.forward.remainingWithoutLadders(Math.min(most, whole.forward.limit()));
         for (int ticks = 1; whole.map.start >= 0 && ticks <= most && ticks < left.length; ticks++) {
             if (left[ticks] != null && left[ticks][whole.map.start] != null) {
                 return false;

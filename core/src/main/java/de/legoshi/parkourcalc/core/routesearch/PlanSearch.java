@@ -43,6 +43,7 @@ public final class PlanSearch {
     private static final int FIRST_WAYS = 40;
     private static final int NEAR_TICKS = Integer.getInteger("pkc.route.nearTicks", 0);
     private static final String NO_WAY = "no way in the map";
+    private static final int[] DEEPER = {0, 8};
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -63,6 +64,7 @@ public final class PlanSearch {
         int mostAlike = Integer.MAX_VALUE;
         boolean byEntry;
         boolean shares;
+        boolean catches = true;
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
         Harvest harvest;
@@ -72,6 +74,7 @@ public final class PlanSearch {
         List<PlanKept.Contact> shifted;
         int shiftedWide;
         boolean shiftedOpen;
+        PlanGuide guide;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -107,10 +110,16 @@ public final class PlanSearch {
     public static final class Given {
         final int[] keys;
         final float[] yaws;
+        final FastPlayer from;
 
         public Given(int[] keys, float[] yaws) {
+            this(keys, yaws, null);
+        }
+
+        public Given(int[] keys, float[] yaws, FastPlayer from) {
             this.keys = keys;
             this.yaws = yaws;
+            this.from = from;
         }
     }
 
@@ -492,6 +501,7 @@ public final class PlanSearch {
     private volatile int longestTried;
     private volatile PlanMap map;
     private PlanTimed timed;
+    private int deeper;
     private PlanKept kept;
     private Root first;
     private volatile Root wading;
@@ -652,13 +662,17 @@ public final class PlanSearch {
         if ((origin.medium & ~(Movement189.MEDIUM_LADDER | Movement189.MEDIUM_WATER)) != 0 || origin.inWeb) {
             return "start in a medium";
         }
-        String dry = swims ? NO_WAY : plan(false);
-        if (!dry.equals(NO_WAY)) {
-            return dry;
+        String gap = NO_WAY;
+        for (int i = 0; i < DEEPER.length && gap.equals(NO_WAY); i++) {
+            deeper = DEEPER[i];
+            gap = swims ? NO_WAY : plan(false);
+            if (gap.equals(NO_WAY)) {
+                gap = plan(true);
+                mostWork = Math.max(mostWork, config.waterWork);
+                crewUntil = Math.max(crewUntil, config.waterWork);
+            }
         }
-        mostWork = Math.max(mostWork, config.waterWork);
-        crewUntil = Math.max(crewUntil, config.waterWork);
-        return plan(true);
+        return gap;
     }
 
     static PlanForward mapped(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
@@ -672,7 +686,7 @@ public final class PlanSearch {
 
     private PlanMap drawn(boolean swims) {
         try {
-            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, new PlanStop(config.cancelled));
+            return new PlanMap(worldAt(0), timed, origin, goal.region(), swims, 0, deeper, new PlanStop(config.cancelled));
         } catch (CancellationException e) {
             return null;
         }
@@ -967,7 +981,7 @@ public final class PlanSearch {
     }
 
     private void follow(Given given) {
-        List<int[]> contacts = PlanOrders.contacts(map, world, this::worldAt, origin, given.keys, given.yaws);
+        List<int[]> contacts = PlanOrders.contacts(map, world, this::worldAt, given.from == null ? origin : given.from, given.keys, given.yaws);
         List<Integer> order = PlanOrders.order(contacts);
         if (config.tally != null) {
             config.tally.given(contacts, map);
@@ -1660,7 +1674,7 @@ public final class PlanSearch {
         tree.late = alive == null ? late(level) : alive.late;
         tree.guide = root.guide;
         tree.kept = kept == null ? null : kept.from(root.offset);
-        tree.catches = root.ways.catches;
+        tree.catches = config.catches ? root.ways.catches : null;
         tree.leaves = root.offer == null ? level.leaves : root.offer.leaves(root.guide.depth, root.offset);
         tree.shares = config.shares;
         tree.stood = config.shares ? stood(root) : tree.stood;
@@ -1688,16 +1702,16 @@ public final class PlanSearch {
         return tree;
     }
 
-    private int extra() {
-        return Math.max(config.extraTicks, (int) (EXTRA_SHARE * firstPossibleTick));
-    }
-
     private List<Integer> stood(Root root) {
         List<Integer> out = new ArrayList<Integer>(root.order);
         if (root.offset > 0 && first.map.start >= 0) {
             out.add(first.map.start);
         }
         return out;
+    }
+
+    private int extra() {
+        return Math.max(config.extraTicks, (int) (EXTRA_SHARE * firstPossibleTick));
     }
 
     private void climbing(Level level, int round, PlanTree tree) {
@@ -1878,6 +1892,9 @@ public final class PlanSearch {
                 PlanCandidate candidate = plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null) {
                     candidate.draft = draft;
+                    if (config.guide != null && kept.from(level.root.offset) instanceof PlanShifted) {
+                        config.guide.lead(candidate, level.root.offset, ((PlanShifted) kept.from(level.root.offset)).first());
+                    }
                 }
                 boolean passes = candidate != null && solver.screen(candidate);
                 if (candidate != null) {

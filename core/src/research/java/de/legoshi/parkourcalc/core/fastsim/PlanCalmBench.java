@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
 import de.legoshi.parkourcalc.core.routesearch.PlanFlipProbe;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteChainCalm;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -269,6 +270,10 @@ final class PlanCalmBench {
             }
             return;
         }
+        if (Boolean.getBoolean("pkc.calm.windows")) {
+            windows(p, start, world, path, keys, yaws);
+            return;
+        }
         PlanCalm.Config c = new PlanCalm.Config();
         c.nanos = Long.getLong("pkc.calm.ms", 5000L) * 1_000_000L;
         c.runs = Integer.getInteger("pkc.calm.runs", c.runs);
@@ -289,6 +294,45 @@ final class PlanCalmBench {
             }
             save(Paths.get(System.getProperty("pkc.calm.save", path + ".calm")), r.keys, r.yaws);
         }
+    }
+
+    private static void windows(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, String path, int[] keys, float[] yaws) throws IOException {
+        for (int round = 0; round < Integer.getInteger("pkc.calm.repeat", 2); round++) {
+            RouteChainCalm.Config c = new RouteChainCalm.Config();
+            if (!Boolean.getBoolean("pkc.calm.keep")) {
+                RouteChainCalm.forget();
+            }
+            c.threads = Integer.getInteger("pkc.calm.threads", 4);
+            c.nanos = Long.getLong("pkc.calm.ms", 1500L) * 1_000_000L;
+            c.firstNanos = Long.getLong("pkc.calm.firstMs", 250L) * 1_000_000L;
+            c.grows = Double.parseDouble(System.getProperty("pkc.calm.grows", "" + c.grows));
+            c.worth = Double.parseDouble(System.getProperty("pkc.calm.worth", "" + c.worth));
+            c.steep = Double.parseDouble(System.getProperty("pkc.calm.steep", "" + c.steep));
+            c.nudges = Integer.getInteger("pkc.calm.nudges", c.nudges);
+            c.firm = Double.parseDouble(System.getProperty("pkc.calm.firm", "" + c.firm));
+            if (System.getProperty("pkc.calm.sizes") != null) {
+                c.sizes = java.util.Arrays.stream(System.getProperty("pkc.calm.sizes").split(",")).mapToInt(Integer::parseInt).toArray();
+            }
+            final long began = System.nanoTime();
+            final StringBuilder told = new StringBuilder();
+            c.onCalmer = (k, y) -> told.append(String.format(Locale.ROOT, " %.1f:%.0f", (System.nanoTime() - began) / 1e9, PlanCalm.rate(start.yaw, y)));
+            PlanCalm.Result out = new RouteChainCalm(world, p.timeline, start, p.goal, c).calm(keys, yaws);
+            System.out.printf(Locale.ROOT, "%s %d ticks valid %b | most %.0f to %.0f sum %.0f to %.0f over 20 %d to %d watch %.1f to %.1f | %s%n", path, keys.length,
+                    out.found && p.replays(new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(out.keys, out.yaws)),
+                    most(start.yaw, yaws), most(start.yaw, out.yaws), sum(start.yaw, yaws), sum(start.yaw, out.yaws), over(start.yaw, yaws), over(start.yaw, out.yaws),
+                    TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, out.yaws), told + " | " + out.note);
+            save(Paths.get(path + ".windows"), out.keys, out.yaws);
+        }
+    }
+
+    private static int over(float from, float[] yaws) {
+        int out = 0;
+        double before = from;
+        for (float yaw : yaws) {
+            out += Math.abs(wrap(yaw - before)) > 20.0 ? 1 : 0;
+            before = yaw;
+        }
+        return out;
     }
 
     private static String turnLine(float from, float[] yaws) {

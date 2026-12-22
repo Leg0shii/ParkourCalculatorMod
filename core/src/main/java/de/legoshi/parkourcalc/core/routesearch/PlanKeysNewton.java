@@ -114,7 +114,7 @@ final class PlanKeysNewton {
         }
         at = new Spots();
         next = new Spots();
-        terms = new double[n];
+        terms = new double[n + 1];
         pullOf = new double[n + 1];
         weighed = new double[n + 1];
         diagonal = new double[n];
@@ -128,7 +128,7 @@ final class PlanKeysNewton {
         evenPull = new double[n + 2];
         base = new double[n];
         gains = new double[n];
-        crowds = new double[n + PlanCalm.CROWD_TICKS];
+        crowds = new double[model.n + PlanCalm.CROWD_TICKS];
         move = new double[n];
     }
 
@@ -322,7 +322,7 @@ final class PlanKeysNewton {
             out[t] = far - edge + PlanCalm.STEEP * over * over + PlanCalm.WILD * wild * wild;
         }
         if (still != null) {
-            for (int t = 0; t < size; t++) {
+            for (int t = 0; t < n; t++) {
                 if (still[t]) {
                     out[t] = PlanCalm.PIN * d[t] * d[t];
                 }

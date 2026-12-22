@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,6 +21,8 @@ import java.util.function.BooleanSupplier;
 public final class PlanWhole {
 
     private static final double SURE = 1.0e-3;
+    private static final double NEARLY = 5.0e-3;
+    private static final double ALIKE = 1.0e7;
 
     private static final int LATER_TOUCH = 5;
     private static final int ANY_TICK = Integer.MAX_VALUE;
@@ -134,9 +137,8 @@ public final class PlanWhole {
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         solver.stops = config.walls;
-        solver.looks = config.slows;
         solver.stopsTwice = config.twoWalls;
-        trunks = new PlanWholeTrunks(solver, config.possible, stopped);
+        trunks = new PlanWholeTrunks(solver, config.slows ? NEARLY : config.possible, stopped);
         trunks.over(map, scene);
         whole.trunks = trunks;
         if (map.kicks()) {
@@ -254,6 +256,25 @@ public final class PlanWhole {
         return out;
     }
 
+    private static void repeatsLast(List<Way> open) {
+        Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
+        Map<Way, Integer> turn = new IdentityHashMap<Way, Integer>();
+        for (Way way : open) {
+            turn.put(way, seen.merge(Arrays.<Object>asList(way.text(), Math.round(way.miss * ALIKE)), 1, Integer::sum));
+        }
+        open.sort(Comparator.comparingInt(turn::get));
+    }
+
+    private double nearly(List<PlanCandidate> way) {
+        solver.begin(way);
+        solver.slows = true;
+        try {
+            return solver.relax(NEARLY);
+        } finally {
+            solver.slows = false;
+        }
+    }
+
     private double slowed(Way way) {
         if (config.cancelled.getAsBoolean()) {
             return way.miss;
@@ -282,6 +303,7 @@ public final class PlanWhole {
         int withoutOpen = open.size();
         join(new ArrayList<PlanCandidate>(), list.start, ticks, touches, open, tried);
         open.sort(Comparator.comparingDouble(w -> w.miss));
+        repeatsLast(open);
         lastOpen = open;
         int landed = 0;
         long landing = System.nanoTime();
@@ -309,7 +331,7 @@ public final class PlanWhole {
                 by += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
                 lands |= also;
             }
-            if (!lands && solver.landLater(way.pieces, config.possible, 40)) {
+            if (!lands && solver.landLater(way.pieces, config.slows ? NEARLY : config.possible, 40)) {
                 lands = true;
                 by = "later";
             }
@@ -425,6 +447,9 @@ public final class PlanWhole {
         long began = System.nanoTime();
         relaxes++;
         double miss = solver.begin(way) ? solver.relax(config.possible) : Double.MAX_VALUE;
+        if (config.slows && miss >= config.possible && !config.cancelled.getAsBoolean()) {
+            miss = Math.min(miss, nearly(way));
+        }
         solved += System.nanoTime() - began;
         unsettled += miss >= config.possible && !solver.proven ? 1 : 0;
         if (!config.cancelled.getAsBoolean()) {
