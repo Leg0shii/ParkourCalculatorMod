@@ -17,6 +17,7 @@ final class RouteJointCatch {
         int first;
         int last;
         int held;
+        double top;
 
         Way(RouteJointScript.Step[] steps, double[][] path, double[][] thrust) {
             this.steps = steps;
@@ -31,6 +32,7 @@ final class RouteJointCatch {
     private static final int HOLDS = 5;
     private static final int COASTS = 5;
     private static final double SAME = 1.0e-7;
+    private static final double LOWEST = 8.0;
 
     private final FastWorld world;
     private final RouteJointScript.Step[] like;
@@ -58,6 +60,11 @@ final class RouteJointCatch {
         RouteJointCatch c = new RouteJointCatch(world, like, path, thrust, startFall);
         if (like.length > 2 && like[like.length - 1].stands && !like[like.length - 1].bounces && c.reads()) {
             c.fill(longest);
+            if (like[0].jump) {
+                for (double roof : RouteJointHop.roofs(world, like[0].from, path)) {
+                    c.roofed(roof - MovementRules.HEIGHT, longest);
+                }
+            }
         }
         return c.front();
     }
@@ -69,7 +76,7 @@ final class RouteJointCatch {
             boolean beaten = false;
             for (int j = 0; j < out.size() && !beaten; j++) {
                 Way b = out.get(j);
-                beaten = j != i && a.steps.length == b.steps.length && b.enters == a.enters && b.first >= a.first && b.last <= a.last && b.held <= a.held
+                beaten = j != i && a.steps.length == b.steps.length && b.top == a.top && b.enters == a.enters && b.first >= a.first && b.last <= a.last && b.held <= a.held
                         && (j < i || b.first > a.first || b.last < a.last || b.held < a.held);
             }
             if (!beaten) {
@@ -165,6 +172,38 @@ final class RouteJointCatch {
             }
             if (e > 0 && ladder(y + vy)) {
                 hang(steps, e, y, vy, false, true, longest);
+            }
+        }
+    }
+
+    private void roofed(double top, int longest) {
+        List<RouteJointScript.Step> steps = new ArrayList<RouteJointScript.Step>();
+        double y = like[0].from;
+        double vy = (double) 0.42F;
+        boolean hits = false;
+        for (int t = 0; t <= entry + LATER && steps.size() < longest; t++) {
+            if (hits && ladder(y)) {
+                arrive(steps, t, y, vy, 0, 0, 0, longest);
+            }
+            if (hits && ladder(y + vy)) {
+                hang(steps, t, y, vy, false, true, longest);
+            }
+            RouteJointScript.Step s = t == 0 ? loose(like[0]) : step(steps, y, vy, false);
+            if (t == 0) {
+                s.grounded = true;
+                s.jump = true;
+                s.radius = like[0].radius;
+                s.to = y + vy;
+            }
+            s.bumps = vy > 0.0 && y + vy > top;
+            hits |= s.bumps;
+            s.to = s.bumps ? top : s.to;
+            s.floor = s.to;
+            steps.add(s);
+            vy = ((s.bumps ? 0.0 : vy) - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            y = s.to;
+            if (y < height - LOWEST) {
+                return;
             }
         }
     }
@@ -329,6 +368,9 @@ final class RouteJointCatch {
             way.first = steps.get(t).climbs && way.first < 0 ? t : way.first;
             way.last = steps.get(t).climbs ? t : way.last;
             way.held += steps.get(t).sneaks ? 1 : 0;
+        }
+        for (RouteJointScript.Step s : way.steps) {
+            way.top = s.bumps ? s.to : way.top;
         }
         out.add(way);
     }

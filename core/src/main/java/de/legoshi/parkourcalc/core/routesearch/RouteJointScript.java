@@ -59,6 +59,47 @@ final class RouteJointScript {
         double[] cellAfter;
         double[] slime;
         int tick;
+
+        Step copy() {
+            Step s = new Step();
+            s.from = from;
+            s.to = to;
+            s.floor = floor;
+            s.grounded = grounded;
+            s.jump = jump;
+            s.stands = stands;
+            s.bumps = bumps;
+            s.climbs = climbs;
+            s.slips = slips;
+            s.ladder = ladder;
+            s.bounces = bounces;
+            s.rises = rises;
+            s.wet = wet;
+            s.lifts = lifts;
+            s.driftX = driftX;
+            s.driftZ = driftZ;
+            s.pool = pool;
+            s.stopX = stopX;
+            s.stopZ = stopZ;
+            s.wallX = wallX;
+            s.wallZ = wallZ;
+            s.signX = signX;
+            s.signZ = signZ;
+            s.drag = drag;
+            s.carry = carry;
+            s.radius = radius;
+            s.stroll = stroll;
+            s.cutX = cutX;
+            s.cutZ = cutZ;
+            s.walks = walks;
+            s.sneaks = sneaks;
+            s.cell = cell;
+            s.cellAfter = cellAfter;
+            s.slime = slime;
+            s.tick = tick;
+            return s;
+        }
+
         void sign(StringBuilder out) {
             out.append('|').append(Math.round(from * 1.0e5)).append(',').append(Math.round(to * 1.0e5)).append(',').append(Math.round(floor * 1.0e5))
                     .append(',').append(Math.round(radius * 1.0e5)).append(',').append(Math.round(carry * 1.0e5))
@@ -236,11 +277,12 @@ final class RouteJointScript {
                     steps[t++] = stay.run;
                 }
             }
+            Step[] own = k > 0 && count == 1 && ends(row.legs[k - 1].steps) ? leg.walked(start) : leg.steps;
             for (int j = 0; j < leg.steps.length; j++) {
                 stayOf[t] = k > 0 && j == 0 ? k - 1 : -1;
                 path[t] = shape[0][j].clone();
                 thrust[t] = shape[1][j].clone();
-                steps[t++] = leg.steps[j];
+                steps[t++] = own[j];
             }
             ended = shape[0];
         }
@@ -249,6 +291,10 @@ final class RouteJointScript {
         if (offset == 0) {
             path[0] = new double[]{start.posX, start.posZ};
         }
+    }
+
+    private static boolean ends(Step[] steps) {
+        return steps.length > 0 && (steps[steps.length - 1].stopX || steps[steps.length - 1].stopZ);
     }
 
     private static int[] eras(FastWorld[] worlds) {
@@ -302,6 +348,22 @@ final class RouteJointScript {
         s.stroll = W_PART * groundPush(start, drag, true);
         s.tick = tick;
         return s;
+    }
+
+    static Step[] paced(FastPlayer start, Step[] steps, boolean walks) {
+        if (steps.length == 0 || !steps[0].grounded || steps[0].walks == walks) {
+            return steps;
+        }
+        Step[] out = steps.clone();
+        Step s = steps[0].copy();
+        s.walks = walks;
+        s.radius = s.jump ? W_PART * groundPush(start, s.drag, walks) + (walks ? 0.0 : MovementRules.SPRINT_JUMP_PUSH) : groundPush(start, s.drag, walks);
+        out[0] = s;
+        if (steps.length > 1 && !steps[1].grounded && !steps[1].wet && !steps[1].sneaks) {
+            out[1] = steps[1].copy();
+            out[1].radius = walks ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
+        }
+        return out;
     }
 
     private double groundPush(double drag, boolean walks) {
