@@ -425,6 +425,7 @@ final class RouteChainFirst {
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "heads %d%s, %d landings, %d joins tried, %d joined", heads.size(), note, landings.size(), tries, joined);
+        double worked = heads.stream().mapToLong(head -> head.nanos).sum();
+        return String.format(Locale.ROOT, "heads %d%s, %d landings, %d joins tried, %d joined, %.0f%% of %d threads", heads.size(), note, landings.size(), tries, joined, 100.0 * worked / Math.max(1L, System.nanoTime() - began) / config.threads, config.threads);
     }
 }
