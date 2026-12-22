@@ -340,7 +340,7 @@ public class RouteBenchSuite {
             }
         }
         List<InputRow> reference = new ArrayList<InputRow>();
-        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + 160); i++) reference.add(row(tas.rows.get(i)));
+        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + Integer.getInteger("pkc.suite.reference", 160)); i++) reference.add(row(tas.rows.get(i)));
         for (int i = 0; i < skip; i++) {
             sim.applyInput(reference.get(0));
             sim.tick();
@@ -606,6 +606,8 @@ public class RouteBenchSuite {
         if (name.equals("plancalm")) return (p, budget) -> PlanCalmBench.run(p, budget);
         if (name.equals("plankeys")) return (p, budget) -> PlanKeysBench.run(p);
         if (name.equals("plan")) return (p, budget) -> plan(p, budget);
+        if (name.equals("wholerows")) return (p, budget) -> WholeBench.rows(p);
+        if (name.equals("whole")) return (p, budget) -> WholeBench.search(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("firstland")) return (p, budget) -> firstLand(p, budget);

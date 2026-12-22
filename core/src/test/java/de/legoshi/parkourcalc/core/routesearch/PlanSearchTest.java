@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -51,6 +52,14 @@ public class PlanSearchTest {
         return new ConstraintGoal(box, y);
     }
 
+    private static ConstraintGoal at(FastPlayer end) {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, end.posX - 0.01, end.posX + 0.01, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, end.posZ - 0.01, end.posZ + 0.01, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, end.posY));
+        return new ConstraintGoal(box, end.posY);
+    }
+
     private PlanSearch search(ConstraintGoal goal) {
         for (int x = 0; x <= 2; x++) {
             world.set(x, 0, 0, STONE);
@@ -72,6 +81,26 @@ public class PlanSearchTest {
         assertTrue(p.onGround);
         assertEquals(y, p.posY, 1.0e-9);
         assertTrue(Math.abs(p.posX - x - 0.5) <= 0.8 && Math.abs(p.posZ - z - 0.5) <= 0.8);
+    }
+
+    @Test
+    public void refusesAGoalThatNoRunCanReachInTime() {
+        config.maxTicks = 20;
+        PlanSearch.Result r = search(on(29, 1, 2.0)).run();
+        assertFalse(r.covered);
+        assertEquals("not covered: goal out of reach", r.note);
+    }
+
+    @Test
+    public void provesNothingBeyondTheLongestLength() {
+        FastWorld high = new FastWorld(-20, -10, -20, 70, 90, 20);
+        high.set(0, 69, 0, STONE);
+        high.set(30, 0, 0, STONE);
+        new Movement189(high).setPosition(from, 0.5, 70.0, 0.5);
+        config.proves = true;
+        config.maxWork = 3_000_000L;
+        PlanSearch.Result r = new PlanSearch(high, null, from, on(30, 0, 1.0), config).run();
+        assertFalse(r.found);
     }
 
     @Test
@@ -178,6 +207,65 @@ public class PlanSearchTest {
         assertLands(r, 5, 0, 1.0);
     }
 
+    @Test
+    public void landsAfterAWallStopsTheFall() {
+        for (int y = -2; y <= 8; y++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(1, y, z, STONE);
+            }
+        }
+        world.set(0, 0, 2, STONE);
+        new Movement189(world).setPosition(from, 0.6, 4.0, 0.5);
+        from.motionX = 0.25;
+        from.motionY = -0.2;
+        from.motionZ = 0.15;
+        from.onGround = false;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 2, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(8, r.ticks);
+        assertLands(r, 0, 2, 1.0);
+    }
+
+    @Test
+    public void standsOnTheRimOfASlimeBlockLikeOnStone() {
+        world.set(0, 0, 0, SLIME);
+        world.set(5, 0, 0, STONE);
+        new Movement189(world).setPosition(from, 1.15, 1.0, 0.5);
+        config.cancelled = () -> !lengths.isEmpty();
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(5, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 5, 0, 1.0);
+    }
+
+    @Test
+    public void everyFastFallTheGameLandsIsWithinReach() {
+        world.set(0, 0, 0, STONE);
+        Movement189 movement = new Movement189(world);
+        int landed = 0;
+        for (int i = 5; i < 150; i++) {
+            FastPlayer p = new FastPlayer();
+            movement.setPosition(p, 0.5, 2.249, 1.3 + 0.01 * i);
+            p.motionY = -0.0784000015258789;
+            p.motionZ = -0.25;
+            FastPlayer start = new FastPlayer();
+            start.copyFrom(p);
+            p.yaw = 180.0F;
+            int ticks = 0;
+            while (!p.onGround && p.posY > 0.5) {
+                movement.tick(p, FastMovement.W | FastMovement.SPRINT);
+                ticks++;
+            }
+            if (p.onGround) {
+                landed++;
+                ConstraintGoal goal = at(p);
+                int first = new PlanForward(new PlanMap(world, start, goal.region(), false), ticks + 2, () -> false).seekGoal();
+                assertTrue(i + " lands after " + ticks + ", said " + first, first >= 0 && first <= ticks);
+            }
+        }
+        assertTrue(landed > 50);
+    }
+
     private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
@@ -187,6 +275,53 @@ public class PlanSearchTest {
         PlanSearch.Result r = search(on(6, 0, 5.0)).run();
         assertTrue(r.note, r.found);
         assertLands(r, 6, 0, 5.0);
+    }
+
+    @Test
+    public void jumpsHigherWithJumpBoost() {
+        assertFalse(search(on(3, 0, 3.0)).run().found);
+        from.jumpBoost = 2;
+        world.set(3, 2, 0, STONE);
+        PlanSearch.Result r = search(on(3, 0, 3.0)).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 3, 0, 3.0);
+    }
+
+    @Test
+    public void landsOnABlockThatAppearsLater() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        FastWorld later = world.copy();
+        later.set(5, 0, 0, STONE);
+        FastWorld[] timeline = new FastWorld[config.maxTicks + 2];
+        for (int t = 0; t < timeline.length; t++) {
+            timeline[t] = t < 24 ? world : later;
+        }
+        PlanSearch.Result r = new PlanSearch(world, timeline, from, on(5, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(25, r.ticks);
+        FastPlayer p = new FastPlayer();
+        p.copyFrom(from);
+        for (int i = 0; i < r.ticks; i++) {
+            p.yaw = r.yaws[i];
+            new Movement189(timeline[i]).tick(p, r.keys[i]);
+        }
+        assertTrue(p.onGround);
+        assertEquals(1.0, p.posY, 1.0e-9);
+    }
+
+    @Test
+    public void keepsJumpingOnIceUnderALowRoof() {
+        BlockKind ice = BlockKind.of("minecraft:ice", 0, 0.98F, new double[]{0, 0, 0, 1, 1, 1});
+        for (int x = 0; x <= 14; x++) {
+            world.set(x, 0, 0, x < 3 ? STONE : ice);
+            world.set(x, 3, 0, x < 3 ? AIR : STONE);
+        }
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(14, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 14, 0, 1.0);
+        assertTrue(r.ticks <= 26);
     }
 
     @Test

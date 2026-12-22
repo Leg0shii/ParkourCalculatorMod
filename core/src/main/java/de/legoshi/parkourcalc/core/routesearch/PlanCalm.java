@@ -45,10 +45,13 @@ public final class PlanCalm {
     private static final double STEEP = 0.1;
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
+    private static final double MEND_PRICE = 1.0e7;
     private static final double WATCH = 4.0;
     private static final double CLOSE = 1.0e-3;
     private static final int LAND_TURNS = 6;
     static final double WARM = 8.0;
+    private static final double MEND_WARMTH = 2.0;
+    private static final int MEND_SHARE = 4;
     private static final int COLD = 4;
     private static final double AT_EDGE = 0.3;
     private static final double AT_TURN = 0.4;
@@ -59,6 +62,7 @@ public final class PlanCalm {
     private static final double NONE = 1.0e18;
     private static final double[] STIFFS = {1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10};
     private static final double[] QUICK = {1.0e5, 1.0e7};
+    private static final double[] FIRM = {1.0e6, 1.0e8, 1.0e10};
     private static final int ROUGH_STEPS = 6;
     private static final double EARLY = 5.0;
     private static final double[] LAST = {1.0e7, 1.0e8, 1.0e9, 1.0e10};
@@ -537,10 +541,25 @@ public final class PlanCalm {
             now = kept;
             judge(now);
         }
+        Draft least = cool(now, random, rounds, warmth, PRICE, LAST_PRICE, QUICK);
+        if (!spent() && fallsShort(least)) {
+            least = cool(least.copy(), random, rounds / MEND_SHARE, MEND_WARMTH, MEND_PRICE, MEND_PRICE, FIRM);
+        }
+        land(least.copy(), lead);
+    }
+
+    private boolean fallsShort(Draft at) {
+        Draft firm = at.copy();
+        refine(firm, LAST, 30, NONE);
+        return firm.path.missed >= CLOSE;
+    }
+
+    private Draft cool(Draft now, Random random, int rounds, double warmth, double firstPrice, double lastPrice, double[] stiffs) {
+        judge(now);
         Draft least = now;
         for (int round = 0; round < rounds && !spent(); round++) {
             double heat = warmth * Math.pow(0.02, (double) round / rounds);
-            double price = PRICE * Math.pow(LAST_PRICE / PRICE, (double) round / rounds);
+            double price = firstPrice * Math.pow(lastPrice / firstPrice, (double) round / rounds);
             Draft next = now.copy();
             drafts++;
             int moves = 1 + random.nextInt(2);
@@ -583,18 +602,18 @@ public final class PlanCalm {
                 model.freeze(now.path.place);
                 judge(now);
             }
-            if (!refine(next, QUICK, ROUGH_STEPS, now.worth(price) + EARLY * heat - held(next))) {
+            if (!refine(next, stiffs, ROUGH_STEPS, now.worth(price) + EARLY * heat - held(next))) {
                 continue;
             }
             double gain = now.worth(price) - next.worth(price);
             if (gain >= 0.0 || random.nextDouble() < Math.exp(gain / heat)) {
                 now = next;
-                if (now.worth(LAST_PRICE) < least.worth(LAST_PRICE)) {
+                if (now.worth(lastPrice) < least.worth(lastPrice)) {
                     least = now;
                 }
             }
         }
-        land(least.copy(), lead);
+        return least;
     }
 
     private void land(Draft least, AtomicReference<Result> lead) {

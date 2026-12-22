@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 final class PlanAlive implements PlanReach.Landings {
 
@@ -27,8 +28,10 @@ final class PlanAlive implements PlanReach.Landings {
     }
 
     final Aim aim;
+    Predicate<PlanReach.Climb> refused = climb -> false;
     private final PlanMap map;
     final PlanCells[][] remaining;
+    final PlanEarlier.Late late;
     private final int target;
     private final PlanClimbs climbs;
     private final BooleanSupplier stopped;
@@ -45,7 +48,8 @@ final class PlanAlive implements PlanReach.Landings {
     private int tick;
     private PlanWants wants;
 
-    PlanAlive(Aim aim, PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, BooleanSupplier stopped) {
+    PlanAlive(Aim aim, PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, PlanEarlier.Late late, BooleanSupplier stopped) {
+        this.late = late;
         this.aim = aim;
         this.map = map;
         this.remaining = remaining;
@@ -181,7 +185,12 @@ final class PlanAlive implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return aim.ladders() && climbs.arrives(climb, remaining, target);
+        return aim.ladders() && climbs.arrives(climb, remaining, target) && !refused.test(climb) && (late == null || !late.test(climb));
+    }
+
+    @Override
+    public boolean bindsTouchToLeave() {
+        return true;
     }
 
     @Override

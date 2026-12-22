@@ -41,6 +41,7 @@ final class PlanOrders {
         FastPlayer p = start.copy();
         List<int[]> out = new ArrayList<int[]>();
         int last = map.start;
+        int climbed = PlanMap.NONE;
         for (int t = 0; t < keys.length; t++) {
             boolean grounded = p.onGround;
             p.yaw = yaws[t];
@@ -52,10 +53,12 @@ final class PlanOrders {
                 continue;
             }
             int contact = p.onGround ? now : ladder(now);
-            if (contact != last || p.onGround && !grounded) {
+            boolean turns = contact < 0 && climbed >= 0 && map.ladders[ladderOf(contact)].sameColumn(map.ladders[climbed]);
+            if (contact != last && !turns || p.onGround && !grounded) {
                 out.add(new int[]{contact, t + 1});
             }
             last = contact;
+            climbed = p.onGround ? PlanMap.NONE : now;
         }
         return out;
     }
