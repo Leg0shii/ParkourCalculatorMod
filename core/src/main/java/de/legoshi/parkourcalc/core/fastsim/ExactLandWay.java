@@ -16,6 +16,7 @@ final class ExactLandWay {
     final List<ExactLandStep> steps = new ArrayList<ExactLandStep>();
     int[][] rests;
     int[][] slides;
+    int[] modes;
     double[][] held;
 
     int ticks() {
@@ -35,6 +36,10 @@ final class ExactLandWay {
 
     double limit(int axis, int t) {
         return held[axis][t] > 0.0 ? held[axis][t] : steps.get(t).clamp;
+    }
+
+    FastWorld world(ProofRules rules, int tick) {
+        return modes == null ? rules.worldAt(tick) : rules.modes.at(modes[tick], tick);
     }
 
     static ProofNode wrapped(ProofNode n) {

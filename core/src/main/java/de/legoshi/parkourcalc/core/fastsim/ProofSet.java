@@ -483,6 +483,19 @@ class ProofSet {
         return set;
     }
 
+    ProofSet push(ExactSector sector) {
+        double[] h = bound.clone();
+        for (int p = 0, row = 0; p < shape.angles; p++, row += shape.width) {
+            double ahead = sector.support(shape.px[p], shape.pz[p]);
+            double behind = sector.support(-shape.px[p], -shape.pz[p]);
+            for (int k = 0; k < shape.count; k++) h[row + k] += (shape.leads[k] < 0.0 ? -shape.leads[k] * behind : shape.leads[k] * ahead) + 12 * ROUNDING;
+            h[row + shape.speed] += ahead + ROUNDING;
+        }
+        ProofSet set = new ProofSet(shape, h);
+        if (pair != null) set.pair = shape.pairs().push(pair, sector);
+        return set;
+    }
+
     private static void raise(double[] h, int row, double[] add) {
         for (int k = 0; k < add.length; k++) h[row + k] += add[k];
     }
