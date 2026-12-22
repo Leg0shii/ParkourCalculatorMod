@@ -445,6 +445,8 @@ final class ExactLearn {
     private final Set<Bunch> cut = Collections.newSetFromMap(new IdentityHashMap<Bunch, Boolean>());
     private static final boolean CASES = Boolean.getBoolean("pkc.learn.cases");
     private final Set<Integer> cutCases = new HashSet<Integer>();
+    private static final boolean TOGETHER = "true".equals(System.getProperty("pkc.learn.together"));
+    private boolean together;
     private int jump;
     private long jumps;
     private long refined;
@@ -1051,7 +1053,12 @@ final class ExactLearn {
         double had;
         double towards;
         double wide;
+        boolean quiet;
         BitSet needs = new BitSet();
+
+        boolean kept() {
+            return kind == REST && how == KEEPS;
+        }
 
         Split(int kind, int index, Bunch whole) {
             this.kind = kind;
@@ -1245,6 +1252,33 @@ final class ExactLearn {
         return true;
     }
 
+    private void looser(int length) {
+        final List<Split> kept = new ArrayList<Split>();
+        for (Split s : levels) if (s.kept()) kept.add(s);
+        if (kept.isEmpty() || !stands(length)) return;
+        final double[] force = solver.force.clone();
+        kept.sort((a, b) -> Double.compare(force[a.index - 2 * off], force[b.index - 2 * off]));
+        int low = 0;
+        int high = kept.size();
+        while (low < high) {
+            int middle = (low + high + 1) / 2;
+            for (int i = 0; i < kept.size(); i++) if (i < middle) kept.get(i).open(); else kept.get(i).back();
+            if (stands(length)) low = middle;
+            else high = middle - 1;
+        }
+        for (int i = 0; i < kept.size(); i++) if (i < low) kept.get(i).open(); else kept.get(i).back();
+    }
+
+    private Split still(int length) {
+        for (int i = 2 * base; i < 2 * length; i++) if (rests[i] == OPEN && moving[i] == OPEN && part[i / 2].slow(i % 2)) {
+            Split s = new Split(REST, i, null);
+            s.near = 1;
+            s.quiet = true;
+            return s;
+        }
+        return null;
+    }
+
     private BitSet needed(int length) {
         BitSet out = new BitSet();
         int most = levels.size();
@@ -1269,9 +1303,11 @@ final class ExactLearn {
                 }
                 continue;
             }
+            if (s.kept()) continue;
             s.open();
             if (!stands(length)) s.back();
         }
+        looser(length);
         for (int i = 0; i < most; i++) if (!levels.get(i).eased) out.set(i);
         for (Split s : levels) s.back();
         return out;
@@ -1285,7 +1321,8 @@ final class ExactLearn {
         BitSet all = new BitSet();
         for (int i = 0; i < s.count(); i++) {
             s.take(i);
-            int end = solve(length) ? DEAD : FREE;
+            together = s.quiet && i == 0;
+            int end = !together && solve(length) ? DEAD : FREE;
             if (end == DEAD) {
                 blame = needed(length);
                 own.parts.add(leaf(length));
@@ -1324,6 +1361,16 @@ final class ExactLearn {
 
     private int choose(int length, Reason into) {
         if (halted()) return OVER;
+        if (together) {
+            Split s = still(length);
+            if (s != null) return split(length, into, s);
+            together = false;
+            if (solve(length)) {
+                blame = needed(length);
+                into.parts.add(leaf(length));
+                return DEAD;
+            }
+        }
         Split s = next(length);
         if (s == null) s = weak(length, STRONG);
         if (s == null) s = pulled(length);
@@ -1373,7 +1420,7 @@ final class ExactLearn {
             most = d;
             best = i;
         }
-        if (best >= 0) return new Split(REST, best, null);
+        if (best >= 0) return TOGETHER ? still(length) : new Split(REST, best, null);
         for (int i = 2 * base; i < 2 * length; i++) {
             double limit = part[i / 2].step.clamp;
             if (slides[i] != OPEN || !(limit < FAR) || part[i / 2].speed != null) continue;
