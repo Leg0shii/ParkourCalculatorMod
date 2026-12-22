@@ -56,7 +56,7 @@ public final class RouteSearchController {
     private static final long PROBE_FIRST_PASS_NANOS = 2_000_000_000L;
     private static final int MEMBER_LANE_THREADS = 10;
     private static final long LANE_POLL_MILLIS = 50L;
-    private static final long PROBE_GRACE_NANOS = 1_000_000_000L;
+    private static final long PROBE_GRACE_NANOS = Long.getLong("pkc.route.probeGraceMs", 1000L) * 1_000_000L;
     private static final int NEAR_MISSES = 200;
     private static final double NEAR_MISS_RADIUS = 0.5;
     private static final int UNLOOP_MIN_TICKS = 8;
@@ -72,7 +72,7 @@ public final class RouteSearchController {
     private static final long PORTFOLIO_TOTAL_NANOS = 60_000_000_000L;
     private static final long STAGED_NANOS = 150_000_000_000L;
     private static final long PORTFOLIO_AFTER_FOUND_NANOS = 12_000_000_000L;
-    private static final long SHORTEN_STALL_NANOS = 8_000_000_000L;
+    private static final long SHORTEN_STALL_NANOS = Long.getLong("pkc.route.shortenStallMs", 8000L) * 1_000_000L;
     private static final long COMPRESS_NANOS = 15_000_000_000L;
     private static final long COMPRESS_STALL_NANOS = 4_000_000_000L;
     private static final long WAVE_NANOS = 20_000_000_000L;
@@ -120,6 +120,7 @@ public final class RouteSearchController {
     private boolean stagedEnabled = !"false".equals(System.getProperty("pkc.route.staged"));
     private boolean probeEarly = Boolean.getBoolean("pkc.route.probeEarly");
     private int depthBand = Integer.getInteger("pkc.route.depthBand", 60);
+    private boolean rawFirst = Boolean.getBoolean("pkc.route.rawFirst");
     private boolean membersAfterLander = Boolean.getBoolean("pkc.route.membersAfterLander");
     private boolean probeFirstPass = Boolean.getBoolean("pkc.route.probeFirstPass");
     private long wideStart;
@@ -1891,11 +1892,21 @@ public final class RouteSearchController {
         for (List<InputRow> c : choices) if (c != null && c.size() == rows.size()) sized.add(c);
         if (same && sized.isEmpty()) return;
         synchronized (offerLock) {
-            pending = new Candidate(sized, rows, same);
+            pending = new Candidate(sized, rows, same && !(rawFirst && pending != null));
             pending.source = offerSource;
         }
         offeredTicks = rows.size();
         offeredQuick = quickCalm;
+        offeredRows = rows;
+    }
+
+    private void offerRaw(List<InputRow> rows) {
+        synchronized (offerLock) {
+            pending = new Candidate(Collections.<List<InputRow>>emptyList(), rows, false);
+            pending.source = offerSource;
+        }
+        offeredTicks = rows.size();
+        offeredQuick = true;
         offeredRows = rows;
     }
 
@@ -2112,7 +2123,7 @@ public final class RouteSearchController {
                         portfolioNanos += m.elapsedNanos();
                     }
                 }
-                if (current.status() != RouteSearch.Status.FOUND && landed() == null) {
+                if (current.status() != RouteSearch.Status.FOUND && landed() == null && !switchReady()) {
                     current = s;
                     search = s;
                     if (portfolioStopped) {
@@ -2162,7 +2173,8 @@ public final class RouteSearchController {
             List<InputRow> found = landedFirst != null ? landedFirst : current.rows();
             offerSource = seed != null ? "probe" : landedFirst != null ? landedSource() : current == s ? "p0"
                     : winner == 0 ? "p0 narrow" : "p" + winner;
-            offer(template, found, true);
+            if (rawFirst) offerRaw(found);
+            offer(template, found, true, rawFirst);
             List<InputRow> first = unloop(template, found);
             SimTrace.enter(null);
             if (portfolio) {
