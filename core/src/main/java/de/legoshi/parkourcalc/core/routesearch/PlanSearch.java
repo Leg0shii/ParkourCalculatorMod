@@ -1549,6 +1549,7 @@ public final class PlanSearch {
         }
         Level late = new Level(level.root, level.target, level.extra + REFUSED_RANK, level.lane, level.aim);
         late.late = true;
+        late.again = level.again;
         late.left = level.refused.size();
         late.listed = late.left;
         List<PlanDraft> drafts = new ArrayList<PlanDraft>(level.refused);
@@ -1564,6 +1565,7 @@ public final class PlanSearch {
         }
         Level later = new Level(level.root, level.target, level.extra + PlanTimings.RANK, level.lane, level.aim);
         later.again = true;
+        later.late = level.late;
         later.left = level.far.size();
         later.listed = later.left;
         List<PlanDraft> drafts = new ArrayList<PlanDraft>(level.far);
