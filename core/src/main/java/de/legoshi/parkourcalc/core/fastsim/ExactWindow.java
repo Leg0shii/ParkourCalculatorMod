@@ -11,7 +11,9 @@ import java.util.function.Consumer;
 final class ExactWindow {
 
     static final int PASSES = 3;
+    private static final int THIN_PASSES = 4;
     static final int ROUNDS = 3;
+    private static final boolean UPRIGHT = !"false".equals(System.getProperty("pkc.rail.upright"));
     private static final boolean SEEKS = !"false".equals(System.getProperty("pkc.rail.seeks"));
     private static final int LANDING = 12;
     private static final int AFTER = 12;
@@ -34,6 +36,7 @@ final class ExactWindow {
     int round;
     boolean tube;
     boolean near = true;
+    double thin;
     ProofSearch.Watch watch;
     Consumer<String> say;
     List<ExactLand.Move> moves = Collections.emptyList();
@@ -54,7 +57,7 @@ final class ExactWindow {
     }
 
     private boolean close() {
-        return FIRST && round == 0 && !tube;
+        return FIRST && round == 0 && !tube && thin == 0.0;
     }
 
     static long nanos(long most, int round) {
@@ -70,7 +73,7 @@ final class ExactWindow {
 
     void ask(int from, int to, int less, long nanos) throws Exception {
         long until = System.nanoTime() + nanos;
-        int joint = near ? joint(to, less) : 0;
+        int joint = near && thin == 0.0 ? joint(to, less) : 0;
         known = null;
         reach = joint > 0 ? joint : path.size() - 1;
         List<FastPlayer> guide = null;
@@ -137,7 +140,7 @@ final class ExactWindow {
     private int ask(List<FastPlayer> way, ProofSearch.Goal target, int from, int to, int less, List<FastPlayer> guide, long nanos) throws Exception {
         long until = System.nanoTime() + nanos;
         BooleanSupplier over = new ExactLane.Halt(() -> stop.getAsBoolean() || System.nanoTime() > until);
-        ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, tube || close() ? BESIDE_IT : FREELY, known);
+        ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, tube || thin > 0.0 || close() ? BESIDE_IT : FREELY, known);
         known = rail.window;
         rail.guide = guide;
         long built = System.nanoTime();
@@ -146,6 +149,7 @@ final class ExactWindow {
         ExactDuel end = new ExactDuel(problem, over, nanos, decides);
         if (end.walk != null) end.walk.before = walk -> {
             walk.seeks = SEEKS;
+            walk.upright = thin > 0.0 && UPRIGHT;
             rail.lead(walk, round % ExactRail.KINDS, over);
         };
         if (end.walk != null) end.walk.say = say;
@@ -155,10 +159,11 @@ final class ExactWindow {
         run.watch = watch;
         run.say = say;
         run.decide = end;
-        if (tube || close()) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, TUBE, TUBE));
+        double beside = thin > 0.0 ? thin : TUBE;
+        if (tube || thin > 0.0 || close()) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, beside, beside));
         run.ahead.add(rail);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
-        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
+        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < (thin > 0.0 ? THIN_PASSES : PASSES))) passes.add(pass);
         run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));
         ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
         moves = end.found();

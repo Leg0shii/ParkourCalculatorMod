@@ -51,6 +51,9 @@ public final class ExactLane implements Runnable {
         public long otherNanos = 1_500_000_000L;
         public long freeNanos;
         public long nearNanos;
+        public long thinNanos;
+        public double thin = 0.04;
+        public int thinLeast = QUICK_TICKS;
         public int nearMost = 110;
         public int[] freeWide = {18, 40, 30, 70};
         public Supplier<List<List<InputRow>>> others = Collections::emptyList;
@@ -143,6 +146,8 @@ public final class ExactLane implements Runnable {
     private int freeHit = -1;
     private int freeBold = 1;
     private int neared = NONE;
+    private Thin thin;
+    private int thinned = NONE;
     private int own;
     private final Queue<int[]> freeCut = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(cut -> cut[1]).thenComparingInt(cut -> cut[2]).thenComparingInt(cut -> cut[0]));
     private final ExactAsked freeAsked = new ExactAsked();
@@ -192,6 +197,7 @@ public final class ExactLane implements Runnable {
             end = ExactVerdict.State.NOT_COVERED;
             why = e instanceof IllegalStateException ? e.getMessage() : String.valueOf(e.getCause() == null ? e : e.getCause());
         }
+        if (thin != null) thin.end();
         List<InputRow> rows = route.get();
         if (rows != null && refused > 0 && !config.presses) config.memory.along(world, timeline, replay(rows), goal);
         say(end, end == ExactVerdict.State.SPENT && why.isEmpty() ? "time is over" : why);
@@ -380,6 +386,8 @@ public final class ExactLane implements Runnable {
     private boolean frees(Way way) throws Exception {
         int best = way.ticks();
         if (config.freeNanos <= 0L || way.clicks) return false;
+        int crew = crew();
+        if (thins(way, crew)) return true;
         int span = Math.max(1, best - FREE_LEAST);
         if (freeLap >= span) {
             freeLevel++;
@@ -388,19 +396,19 @@ public final class ExactLane implements Runnable {
         }
         while (freeLevel < config.freeWide.length && config.freeWide[freeLevel] >= best) freeLevel++;
         boolean again = freeLevel >= config.freeWide.length;
-        if (again && freeCut.isEmpty()) return false;
+        if (again && freeCut.isEmpty()) return thinks(way);
         int level = again ? 0 : config.freeWide[freeLevel];
         asked = best - 1;
         full = false;
         List<Free> open = Collections.synchronizedList(new ArrayList<Free>());
-        int crew = crew();
+        int hands = thin != null ? Math.max(1, crew - 1) : crew;
         AtomicBoolean done = new AtomicBoolean();
         long until = System.nanoTime() + ExactWindow.nanos(config.freeNanos, 0);
         Runnable worker = () -> {
             for (Free next = next(way, level, span, crew, done, open, until); next != null; next = next(way, level, span, crew, done, open, until)) next.run();
         };
         List<Thread> helpers = new ArrayList<Thread>();
-        for (int i = 1; i < crew; i++) {
+        for (int i = 1; i < hands; i++) {
             Thread helper = new Thread(worker, "route-exact-free-" + i);
             helper.setDaemon(true);
             helper.setPriority(Thread.currentThread().getPriority());
@@ -430,6 +438,81 @@ public final class ExactLane implements Runnable {
             handedAt = best;
         }
         return true;
+    }
+
+    private boolean thins(Way way, int crew) throws Exception {
+        int best = way.ticks();
+        if (thin != null && !thin.isAlive()) {
+            Thin last = thin;
+            thin = null;
+            if (last.failed instanceof Error) throw (Error) last.failed;
+            boolean found = !last.moves.isEmpty() && last.way.ticks() == best;
+            note("beside %d %s%s %.2fs", last.way.ticks() - 1, last.failed != null ? "failed " + last.failed : last.said, found && !open(last.moves, 0, last.way) ? " but not taken" : "", last.seconds);
+            if (found) return true;
+        }
+        boolean alone = crew > 1 || freeLevel >= config.freeWide.length;
+        if (thin != null || config.thinNanos <= 0L || best <= config.thinLeast || best >= thinned || !alone) return false;
+        thinned = best;
+        thin = new Thin(way, crew);
+        thin.setDaemon(true);
+        thin.setPriority(Thread.currentThread().getPriority());
+        thin.start();
+        return false;
+    }
+
+    private boolean thinks(Way way) throws Exception {
+        if (thin == null) return false;
+        asked = way.ticks() - 1;
+        thin.join(POLL_MILLIS);
+        check();
+        return true;
+    }
+
+    private final class Thin extends Thread {
+
+        private final Way way;
+        private final int crowd;
+        private volatile boolean ended;
+        private List<ExactLand.Move> moves = Collections.emptyList();
+        private String said = "cut";
+        private double seconds;
+        private Throwable failed;
+
+        private Thin(Way way, int crowd) {
+            super("route-exact-beside");
+            this.way = way;
+            this.crowd = crowd;
+        }
+
+        @Override
+        public void run() {
+            long since = System.nanoTime();
+            int best = way.ticks();
+            try {
+                BooleanSupplier stop = new Halt(() -> ended || over() || tooBig() || late() || ticks() != best);
+                ExactWindow window = new ExactWindow(timeline, world, way.states, target(), stop);
+                window.thin = config.thin;
+                window.decides = config.decides;
+                window.watch = new Load(crowd);
+                window.ask(0, best, 1, config.thinNanos);
+                moves = window.moves;
+                said = window.said;
+            } catch (CancellationException e) {
+                said = "cut in the setup";
+            } catch (Throwable e) {
+                failed = e;
+            }
+            seconds = (System.nanoTime() - since) / 1.0e9;
+        }
+
+        private void end() {
+            ended = true;
+            try {
+                join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     private Free next(Way way, int level, int span, int crew, AtomicBoolean done, List<Free> open, long until) {
