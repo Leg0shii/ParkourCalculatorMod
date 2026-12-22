@@ -240,8 +240,12 @@ public final class RouteChain {
         void open() {
             if (grabs) {
                 PlanLadder ladder = map.map.ladders[to.ladder];
-                turns.add(new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z, floor).search(from.player, least,
-                        () -> over() || nanos + System.nanoTime() - sliced > GRAB_NANOS, (player, keys, yaws) -> grabbed(this, player, keys, yaws)));
+                RouteChainGrab grab = new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z, floor);
+                for (RouteChainGrab one : new RouteChainGrab[]{grab, from.player.onGround ? grab.lower() : null}) {
+                    if (one != null) {
+                        turns.add(one.search(from.player, least, () -> over() || nanos + System.nanoTime() - sliced > GRAB_NANOS, (player, keys, yaws) -> grabbed(this, player, keys, yaws)));
+                    }
+                }
                 return;
             }
             if (swims) {
