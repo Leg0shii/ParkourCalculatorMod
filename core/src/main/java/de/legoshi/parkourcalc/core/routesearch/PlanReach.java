@@ -145,7 +145,7 @@ final class PlanReach {
             return Double.NEGATIVE_INFINITY;
         }
 
-        default boolean falls(Leg leg, PlanCells cells, int tick, double height) {
+        default boolean falls(PlanReach reach, Leg leg, PlanCells cells, int tick, double height, double motion) {
             return false;
         }
 
@@ -598,7 +598,7 @@ final class PlanReach {
             }
             PlanCells inside = within(cells, pool.outer);
             if (inside != null) {
-                swim(leg, i, inside, t, y, vy, limit);
+                swim(leg, i, inside, reached(i, inside, y), t, y, vy, limit);
                 left = without(left, pool.inner);
             }
         }
@@ -706,16 +706,25 @@ final class PlanReach {
         return known;
     }
 
-    private void swim(Leg leg, int index, PlanCells from, int tick, double height, double motion, int limit) {
-        if (leg.climb != null && known(map.ladders.length + index, 0, tick, height + Math.round((motion + MOST_FALL) * HEIGHTS) * HEIGHT_SPAN, from)) {
+    boolean[] reached(int index, PlanCells from, double height) {
+        PlanPool pool = map.pools[index];
+        PlanCells wide = moved(from, from.speed / (1.0 - PlanPool.DRAG) + SWUM, 0.0, height);
+        boolean[] out = new boolean[pool.walls.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = within(wide, map.strips[pool.walls[i]]) != null;
+        }
+        return out;
+    }
+
+    void swim(Leg leg, int index, PlanCells from, boolean[] reached, int tick, double height, double motion, int limit) {
+        if (leg.climb != null && known(map.ladders.length + index, 0, tick, Math.round(height * HEIGHTS) / HEIGHTS + Math.round((motion + MOST_FALL) * HEIGHTS) * HEIGHT_SPAN, from)) {
             return;
         }
         PlanPool pool = map.pools[index];
-        PlanCells wide = moved(from, from.speed / (1.0 - PlanPool.DRAG) + SWUM, 0.0, height);
         PlanPool.Kick[][] kicks = pool.kicksByWall(map.ladders, height, motion);
         for (int i = 0; i < kicks.length; i++) {
             int wall = pool.walls[i];
-            if (kicks[i].length == 0 || within(wide, map.strips[wall]) == null) {
+            if (kicks[i].length == 0 || !reached[i]) {
                 continue;
             }
             boolean back = turnsBack(leg, map.ladders[wall]);
@@ -821,7 +830,7 @@ final class PlanReach {
         PlanPool pool = map.pools[index];
         PlanCells outside = pool.spans(s.y) ? without(s.cells, pool.inner) : s.cells;
         if (outside != null) {
-            fly(leg.on(held), outside, tick, s.y, s.vy, 0.0, limit);
+            drop(leg.on(held), outside, tick, s.y, s.vy, limit);
         }
     }
 
@@ -886,17 +895,21 @@ final class PlanReach {
     }
 
     void drop(Leg leg, PlanCells cells, int tick, double height, int limit) {
-        if (!landings.falls(leg, cells, tick, height)) {
-            fly(leg, cells, tick, height, CLIMB, 0.0, limit);
+        drop(leg, cells, tick, height, CLIMB, limit);
+    }
+
+    private void drop(Leg leg, PlanCells cells, int tick, double height, double motion, int limit) {
+        if (!landings.falls(this, leg, cells, tick, height, motion)) {
+            fly(leg, cells, tick, height, motion, 0.0, limit);
         }
     }
 
     private int rounded(double height) {
-        return rounded(height, map.lowest);
+        return rounded(height, map);
     }
 
-    static int rounded(double height, double lowest) {
-        return (int) Math.round((height - lowest + DEPTH) * SAME_HEIGHTS);
+    static int rounded(double height, PlanMap map) {
+        return (int) Math.round((height - map.lowest + DEPTH) * (map.pools.length > 0 ? HEIGHTS : SAME_HEIGHTS));
     }
 
     private boolean known(int ladder, int phase, int tick, double height, PlanCells cells) {
