@@ -1840,6 +1840,7 @@ public final class PlanSearch {
     private void again(PlanLevel level, int round) {
         again(level, round, level.far, PlanTimings.RANK);
         again(level, round, level.slow, SLOW_RANK);
+        again(level, round, level.beyond, PlanNearby.RANK);
     }
 
     private void again(PlanLevel level, int round, List<PlanDraft> waiting, int rank) {
@@ -1893,6 +1894,15 @@ public final class PlanSearch {
                     }
                     return;
                 }
+                if (!level.again && !level.leaps() && level.root.nearby.far(draft)) {
+                    synchronized (level) {
+                        level.beyond.add(draft);
+                        if (--level.left == 0) {
+                            screened(level, round);
+                        }
+                    }
+                    return;
+                }
                 boolean stretches = stretches(level, draft);
                 PlanLeaps.Screened known = stretches ? level.root.leaps.screened(level.target, draft) : null;
                 boolean dead = known != null || level.root.deadEnds.covers(draft.path, 0, draft.ticks) || late(level.root, draft.grab);
@@ -1910,6 +1920,7 @@ public final class PlanSearch {
                 boolean passes = candidate != null && (known != null || solver.screen(candidate));
                 if (candidate != null && known == null) {
                     timings.screened(candidate.miss);
+                    level.root.nearby.screened(draft, candidate.miss);
                 }
                 boolean pulls = known != null ? known.pulled != null : candidate != null && candidate.pull != null && candidate.miss < FAR_PULL;
                 double miss = known != null ? known.miss : candidate == null ? Double.MAX_VALUE : candidate.miss;
@@ -1946,7 +1957,7 @@ public final class PlanSearch {
                     offLadder.askOffLadder(plan, draft, level.root);
                 }
                 if (catching && plan != null && level.target < limit) {
-                    catches.ask(plan, draft, level.root.map, level.target);
+                    catches.ask(plan, draft, level.root.map, level.target, candidate == null ? PlanNearby.LOST : candidate.miss);
                 }
                 if (config.ways && draft.grab != null) {
                     level.ways.screened(draft, miss);
