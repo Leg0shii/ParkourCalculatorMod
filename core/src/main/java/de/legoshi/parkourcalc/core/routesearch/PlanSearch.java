@@ -28,6 +28,8 @@ public final class PlanSearch {
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
         public int maxTicks = 72;
+        int leastTicks = 1;
+        End end;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -50,6 +52,12 @@ public final class PlanSearch {
         public long work;
         public long sims;
         public String note = "";
+    }
+
+    interface End {
+        WindowRows.Target target();
+
+        boolean finish(FastPlayer player, int tick);
     }
 
     private static final class Root {
@@ -210,7 +218,7 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
-        for (int target = Math.max(1, firstPossibleTick); target < limit && target <= firstPossibleTick + config.extraTicks; target++) {
+        for (int target = Math.max(config.leastTicks, firstPossibleTick); target < limit && target <= Math.max(config.leastTicks, firstPossibleTick) + config.extraTicks; target++) {
             Level level = new Level(first, target, 0);
             levels.add(level);
             add(listing(level, 0));
@@ -301,7 +309,7 @@ public final class PlanSearch {
     private void work(boolean lead) {
         final int[] current = {Integer.MAX_VALUE};
         Replay replay = new Replay();
-        PlanSolver solver = new PlanSolver(scene, origin, new WindowRows.Target(target()), replay,
+        PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay,
                 () -> current[0] >= limit || stopped());
         for (Task task = take(lead); task != null; task = take(lead)) {
             current[0] = task.level.target;
@@ -384,6 +392,7 @@ public final class PlanSearch {
                     level.root.deadEnds.add(draft.path, tick);
                 }
                 synchronized (level) {
+                    if (Boolean.getBoolean("pkc.dbg") && candidate != null && candidate.grab != null) System.out.println("DBG screen " + plan.text() + " target " + level.target + " enter " + candidate.grab.enter + " touch " + candidate.grab.touch + " sneaks " + candidate.grab.sneaks + " ladder " + candidate.grab.ladder + " ticks " + candidate.ticks + " y " + draft.trail[draft.ticks][2] + " miss " + candidate.miss);
                     if (passes) {
                         level.passed.add(candidate);
                     }
@@ -420,6 +429,7 @@ public final class PlanSearch {
                 if (candidate.grab == null || touches.getOrDefault(PlanDeadEnds.whole(candidate.path), 0) < config.mostTouches) {
                     replay.toward(candidate);
                     solver.attempt(candidate, start);
+                    if (Boolean.getBoolean("pkc.dbg") && start % 20 == 19 && candidate.grab != null) System.out.println("DBG try " + candidate.plan.text() + " enter " + candidate.grab.enter + " touch " + candidate.grab.touch + " sneaks " + candidate.grab.sneaks + " start " + start + " nearest " + candidate.nearest());
                 }
                 synchronized (level) {
                     if (--level.left == 0) {
@@ -512,7 +522,7 @@ public final class PlanSearch {
                 movement.world(worldAt(root.offset + i));
                 movement.tick(p, rollout.keys[i]);
                 ticks++;
-                if (reach.reached(p)) {
+                if (config.end == null ? reach.reached(p) : i == rollout.length - 1 && config.end.finish(p, root.offset + i + 1)) {
                     gained = true;
                     found(joined(root.keys, Arrays.copyOf(rollout.keys, i + 1)), joined(root.yaws, Arrays.copyOf(rollout.yaws, i + 1)));
                     return true;
