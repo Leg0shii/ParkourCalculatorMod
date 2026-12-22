@@ -22,9 +22,9 @@ final class ExactRivalCone {
         int key;
         int size;
         int count;
-        final int[] first = new int[48];
-        final int[] at = new int[200];
-        final double[] of = new double[200];
+        final int[] first = new int[64];
+        final int[] at = new int[320];
+        final double[] of = new double[320];
         final int[][] place = new int[2][];
         final int[] above = {-1, -1};
         final int[] below = {-1, -1};

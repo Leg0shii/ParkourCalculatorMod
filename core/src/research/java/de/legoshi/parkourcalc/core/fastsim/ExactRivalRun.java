@@ -56,6 +56,7 @@ final class ExactRivalRun {
         final int threads = Integer.getInteger("pkc.rival.threads", 2);
         if (file == null || !new File(file).exists()) {
             ExactRivalDecide decide = new ExactRivalDecide(problem, () -> false, (long) (1.0e9 * seconds));
+            decide.probing = Boolean.getBoolean("pkc.rival.probing");
             decide.say = System.out::println;
             if (route != null) decide.truth = states(problem, route);
             ExactRun run = new ExactRun(problem);

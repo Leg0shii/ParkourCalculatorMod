@@ -357,6 +357,7 @@ final class ExactRivalTree {
     }
 
     private ExactRivalField joined(ExactRivalField f) {
+        if (f.openEdges() == 0) return f;
         int level = ExactRivalJoin.LEVELS - 1;
         for (int l = 0; l < level; l++) if (join.width(f, l) <= WIDE) level = l;
         return join.join(f, level);
