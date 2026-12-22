@@ -55,6 +55,11 @@ final class ProofRuleStep {
     private ExactWater.Medium medium = ExactWater.DRY;
     private double[] entry;
     private ExactWater.Run hop;
+    private boolean own;
+    private double thrown;
+    private double turns;
+    private double byV;
+    private double keepV;
 
     private static final class Part {
         final ProofSet set;
@@ -236,6 +241,7 @@ final class ProofRuleStep {
         if (Math.abs(vy) < 0.005D) vy = 0.0D;
         ProofSet slow = carried.stopSlow(0.005D);
         double sneakPush = ExactWater.THRUST * SNEAK_INPUT;
+        own = vy != 0.0D;
         go(slow, ExactWater.THRUST, sneakPush, vy, false);
         go(slow, ExactWater.THRUST, sneakPush, vy + ExactWater.SWIM, false);
     }
@@ -255,8 +261,10 @@ final class ProofRuleStep {
         ProofSet slow = set.stopSlow(0.005D);
         double push = node.ground ? walk : node.slow() ? WALK_AIR : AIR;
         double sneakPush = (node.ground ? stroll : push) * SNEAK_INPUT;
+        own = vy != 0.0D;
         go(slow, push, sneakPush, vy, ladder);
         if (node.ground) {
+            own = false;
             double straight = BOOST + 0.98 * push;
             double side = Math.sqrt(BOOST * BOOST + push * push + 2 * BOOST * push * Math.sqrt(0.5));
             go(slow, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
@@ -280,6 +288,8 @@ final class ProofRuleStep {
         double plain = ladder && vy < -0.15D ? -0.15D : vy;
         ranges(moved);
         gather(plain);
+        thrown = plain;
+        turns = own && plain == vy ? 1.0D : 0.0D;
         walk(moved, plain, false);
         boolean holds = ladder && plain < 0.0D;
         boolean full = holds || slime;
@@ -287,6 +297,8 @@ final class ProofRuleStep {
         ProofSet crept = pushed(slow, sneakPush, ladder);
         double held = holds ? 0.0D : plain;
         ranges(crept);
+        thrown = held;
+        turns = own && held == vy ? 1.0D : 0.0D;
         if (full) walk(crept, held, true);
         if (node.ground) edge(crept, held);
     }
@@ -480,6 +492,9 @@ final class ProofRuleStep {
 
     private void emit(ProofSet set, double[][] spread, Part x, Part z, double low, double high, double after, boolean ground, double keep) {
         boolean soul = false;
+        byV = low == feet + thrown ? turns : 0.0D;
+        double keptV = after == thrown ? turns : after == -thrown ? -turns : 0.0D;
+        keepV = keptV;
         if (special) {
             boolean met = touchesMedium(x.rep, z.rep, low, high);
             if (met && (rules.water == null || touchesWeb(x.rep, z.rep, low, high))) {
@@ -492,7 +507,9 @@ final class ProofRuleStep {
                 double[] spanZ = z.free() ? new double[] {lines[1].low(z.cell), lines[1].high(z.cell)} : new double[] {z.stop, z.stop};
                 for (double[] flow : rules.water.entries(world, spanX, spanZ, x.rep, z.rep, low)) {
                     entry = flow;
+                    keepV = keptV;
                     fade(set, spread, x, z, low, high, after, ground, keep, soul);
+                    keepV = keptV;
                     if (flow[1] != 0.0D) fade(set, spread, x, z, low, high, after + flow[1], ground, keep, soul);
                 }
                 entry = null;
@@ -506,6 +523,8 @@ final class ProofRuleStep {
         if (medium.wet()) {
             keep *= friction;
             after = medium.sinks(after);
+            keepV *= medium.gain;
+            double faded = keepV;
             if (x.free() && z.free()) {
                 last(set, spread, x, z, low, high, after, ground, keep, soul);
                 return;
@@ -537,14 +556,19 @@ final class ProofRuleStep {
             }
             for (ExactWater.Run run : rules.water.runs(world, boxes, lowest, highest, feet + after + ExactWater.LIFT)) {
                 hop = loose ? null : run;
+                keepV = run.hop ? 0.0D : faded;
                 last(set, spread, x, z, low, high, run.hop ? ExactWater.HOP : after, ground, keep, soul);
             }
             hop = null;
             return;
         }
-        if ((!x.free() || !z.free()) && at(x.rep, floor(low), z.rep).has(BlockKind.LADDER)) after = 0.2D;
+        if ((!x.free() || !z.free()) && at(x.rep, floor(low), z.rep).has(BlockKind.LADDER)) {
+            after = 0.2D;
+            keepV = 0.0D;
+        }
         after -= 0.08D;
         after *= 0.9800000190734863D;
+        keepV *= 0.9800000190734863D;
         last(set, spread, x, z, low, high, after, ground, keep * friction, soul);
     }
 
@@ -611,7 +635,10 @@ final class ProofRuleStep {
                 if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
                 if (part == null) continue;
             }
-            out.accept(new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, gait, part, t));
+            ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, gait, part, t);
+            made.byV = byV;
+            made.keepV = keepV;
+            out.accept(made);
         }
     }
 
