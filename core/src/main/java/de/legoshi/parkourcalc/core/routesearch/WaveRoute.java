@@ -735,6 +735,14 @@ public final class WaveRoute {
         return PlanCalm.solve(world, worlds, origin(), keys, yaws, reach(), calmRect(), config);
     }
 
+    public float[] trend(int[] keys, float[] yaws, long nanos) {
+        RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
+        RouteTrend.Result out = trend.smooth(keys, yaws, nanos, threads);
+        System.arraycopy(out.keys, 0, keys, 0, keys.length);
+        calmNote = trend.note();
+        return out.yaws;
+    }
+
     private double[] calmRect() {
         FastPlayer origin = origin();
         AABB r = goal.region();

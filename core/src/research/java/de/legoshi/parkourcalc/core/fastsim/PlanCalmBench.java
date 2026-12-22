@@ -156,6 +156,21 @@ final class PlanCalmBench {
         return yaws;
     }
 
+    private static void trended(String name, FastPlayer start, int[] keys, float[] yaws) {
+        StringBuilder out = new StringBuilder();
+        double before = start.yaw;
+        for (int t = 0; t < keys.length; t++) {
+            double d = yaws[t] - before;
+            d -= 360.0 * Math.rint(d / 360.0);
+            before = yaws[t];
+            String held = ((keys[t] & 1) != 0 ? "W" : "") + ((keys[t] & 4) != 0 ? "A" : "") + ((keys[t] & 2) != 0 ? "S" : "")
+                    + ((keys[t] & 8) != 0 ? "D" : "") + ((keys[t] & 16) != 0 ? "J" : "");
+            out.append(String.format(Locale.ROOT, " %.1f%s", d, held.isEmpty() ? "-" : held));
+        }
+        System.out.printf(Locale.ROOT, "TURNS %s watch %.2f sum %.0f most %.0f:%s%n", name, TurnSmooth.watch(start.yaw, yaws),
+                sum(start.yaw, yaws), most(start.yaw, yaws), out);
+    }
+
     private static void show(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, String path) throws Exception {
         int[][] pressed = new int[1][];
         float[] yaws = load(path, pressed);
@@ -174,6 +189,20 @@ final class PlanCalmBench {
                 System.out.println("replays " + p.replays(new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(r.keys, r.yaws)));
                 dump(p, start, world, r.keys, r.yaws);
                 save(Paths.get(path + ".flip"), r.keys, r.yaws);
+            }
+            return;
+        }
+        if (Integer.getInteger("pkc.calm.trend", 0) > 0) {
+            WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)
+                    .threads(Integer.getInteger("pkc.calm.threads", 4));
+            trended("before", start, keys, yaws);
+            for (int run = 0; run < Integer.getInteger("pkc.calm.runs", 1); run++) {
+                int[] own = keys.clone();
+                float[] smooth = wave.trend(own, yaws, Integer.getInteger("pkc.calm.trend") * 1_000_000L);
+                List<InputRow> rows = wave.rows(own, smooth);
+                System.out.println("NOTE " + wave.calmNote + " replays " + (rows != null && p.replays(rows)));
+                trended("after", start, own, smooth);
+                save(Paths.get(path + ".trend"), own, smooth);
             }
             return;
         }
