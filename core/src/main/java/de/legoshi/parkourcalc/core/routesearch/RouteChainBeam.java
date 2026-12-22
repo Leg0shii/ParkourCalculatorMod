@@ -63,6 +63,11 @@ final class RouteChainBeam {
     private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
     private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
     private static final boolean LED_FIRST = !"false".equals(System.getProperty("pkc.beam.ledFirst"));
+    private static final double QUICK = Double.parseDouble(System.getProperty("pkc.beam.quick", "1.5"));
+    private static final int SLOW_LOOK = 2;
+    private static final int ASKED_LOOK = 2;
+    private static final int ASKED_PATIENCE = 3;
+    private static final int SETTLED = -1;
     private static final int LOOSE = Integer.getInteger("pkc.beam.loose", 6);
     private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
     private static final boolean CLIMBS = !"false".equals(System.getProperty("pkc.beam.climbs"));
@@ -278,11 +283,11 @@ final class RouteChainBeam {
         PlanSearch.Given rest = a.rest;
         int reached = a.reached;
         List<PlanSearch.Given> ways = rest != null && j == reached && !a.old() ? new ArrayList<PlanSearch.Given>() : search(a, rest, reached, j);
+        if (ways.isEmpty() && !stopped.getAsBoolean()) {
+            again(a, a.span(j) <= OWN_ORDERS);
+        }
         if (a.look > 0 && ways.isEmpty()) {
             return;
-        }
-        if (ways.isEmpty() && (LED_FIRST ? a.look == 0 && a.span(j) <= OWN_ORDERS : a.cut && FIRST_LOOK < 1.0) && !stopped.getAsBoolean()) {
-            later(a);
         }
         boolean nearby = !ways.isEmpty() || j == reached;
         if (ways.isEmpty() && rest != null) {
@@ -313,9 +318,26 @@ final class RouteChainBeam {
         }
     }
 
-    private synchronized void later(Arrival a) {
-        Arrival again = new Arrival(a.at, a.passed, a.next, a.keys, a.yaws, a.rest, a.end, a.reached, a.root, a.turn, a.look + 1);
+    private boolean quickFirst(Arrival a) {
+        return QUICK > 0.0 && patience == 1.0 && a.old();
+    }
+
+    private synchronized void again(Arrival a, boolean own) {
+        int look = a.look + 1;
+        if (LED_FIRST) {
+            int looks = quickFirst(a) ? SLOW_LOOK + 2 : SLOW_LOOK;
+            while (look < looks && (look % 2 == 1 ? !own : !a.cut)) {
+                look++;
+            }
+            if (look >= looks) {
+                return;
+            }
+        } else if (!a.cut || FIRST_LOOK >= 1.0 || a.look > 0) {
+            return;
+        }
+        Arrival again = new Arrival(a.at, a.passed, a.next, a.keys, a.yaws, a.rest, a.end, a.reached, a.root, a.turn, look);
         again.flown = a.flown;
+        again.cut = look % 2 == 1 && a.cut;
         open.add(again);
     }
 
@@ -595,7 +617,8 @@ final class RouteChainBeam {
         boolean own = a.span(j) <= OWN_ORDERS;
         double most = patience * PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
         if (LED_FIRST) {
-            return search(a, rest, reached, j, own && a.look == 1, most);
+            boolean quick = quickFirst(a) && a.look < SLOW_LOOK;
+            return search(a, rest, reached, j, own && a.look % 2 == 1, quick ? Math.min(most, QUICK) : most);
         }
         if (FIRST_LOOK < 1.0) {
             return search(a, rest, reached, j, own && a.look == 0, a.look == 0 ? FIRST_LOOK * most : most);
@@ -617,9 +640,13 @@ final class RouteChainBeam {
         if (c.maxTicks <= 0 || stopped.getAsBoolean()) {
             return ways;
         }
-        if (old && !unknown(place)) {
-            a.cut = true;
-            return ways;
+        List<Object> ends = old ? new ArrayList<Object>(place) : null;
+        if (old) {
+            ends.set(ASKED_LOOK, SETTLED);
+            ends.set(ASKED_PATIENCE, 0.0);
+            if (settled(ends) || !unknown(place)) {
+                return ways;
+            }
         }
         c.mapTicks = Math.min(c.maxTicks + AHEAD, WindowRollout.MAX_TICKS);
         if (rest != null) {
@@ -657,7 +684,11 @@ final class RouteChainBeam {
         }
         say(String.format(Locale.ROOT, "%d/%d (%d to %d%s%s in %.1f s of %.1f)", begins, a.passed, hit.keys == null ? 0 : hit.keys.length, to - begins, own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, last[0], (System.nanoTime() - began) / SECOND));
         if (hit.keys == null) {
-            a.cut |= System.nanoTime() - began > longest * SECOND;
+            boolean cut = System.nanoTime() - began > longest * SECOND;
+            a.cut |= cut;
+            if (old && !cut && !stopped.getAsBoolean()) {
+                unknown(ends);
+            }
             return new ArrayList<PlanSearch.Given>();
         }
         List<PlanSearch.Given> kept = new ArrayList<PlanSearch.Given>();
@@ -687,6 +718,12 @@ final class RouteChainBeam {
             before = now;
         }
         return out;
+    }
+
+    private boolean settled(List<Object> place) {
+        synchronized (known) {
+            return known.contains(place);
+        }
     }
 
     private boolean unknown(List<Object> place) {
