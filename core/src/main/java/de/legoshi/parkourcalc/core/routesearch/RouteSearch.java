@@ -548,33 +548,71 @@ public final class RouteSearch {
         }
     }
 
-    private void runWithCaller(final List<Callable<Void>> tasks) {
-        final int n = tasks.size();
-        final java.util.concurrent.atomic.AtomicIntegerArray claimed = new java.util.concurrent.atomic.AtomicIntegerArray(n);
-        final java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(n);
+    private static final class Barrier {
+        final List<Callable<Void>> tasks;
+        final java.util.concurrent.atomic.AtomicIntegerArray claimed;
+        final java.util.concurrent.CountDownLatch finished;
         final java.util.concurrent.atomic.AtomicReference<Throwable> failure =
                 new java.util.concurrent.atomic.AtomicReference<Throwable>();
-        for (int k = 1; k < n; k++) {
-            final int index = k;
+
+        Barrier(List<Callable<Void>> tasks) {
+            this.tasks = tasks;
+            this.claimed = new java.util.concurrent.atomic.AtomicIntegerArray(tasks.size());
+            this.finished = new java.util.concurrent.CountDownLatch(tasks.size());
+        }
+
+        void run(int index) {
+            if (!claimed.compareAndSet(index, 0, 1)) return;
+            try {
+                tasks.get(index).call();
+            } catch (Throwable ex) {
+                failure.compareAndSet(null, ex);
+            } finally {
+                finished.countDown();
+            }
+        }
+
+        void help() {
+            for (int k = tasks.size() - 1; k >= 0; k--) run(k);
+        }
+    }
+
+    private volatile Barrier openBarrier;
+    private final AtomicInteger spinners = new AtomicInteger();
+    private long barrierCount;
+    private long wakeCount;
+
+    private void runWithCaller(List<Callable<Void>> tasks) {
+        final Barrier barrier = new Barrier(tasks);
+        int helpers = tasks.size() - 1;
+        barrierCount++;
+        if (SPIN_NANOS > 0L) {
+            openBarrier = barrier;
+            helpers -= spinners.get();
+        }
+        for (int k = 0; k < helpers; k++) {
             boolean queued = offered(new Runnable() {
                 @Override
                 public void run() {
-                    runClaimed(tasks, index, claimed, finished, failure);
+                    barrier.help();
+                    if (SPIN_NANOS > 0L) spin(barrier);
                 }
             });
             if (!queued) break;
+            wakeCount++;
         }
-        for (int k = 0; k < n; k++) runClaimed(tasks, k, claimed, finished, failure);
+        for (int k = 0; k < tasks.size(); k++) barrier.run(k);
         boolean interrupted = false;
         while (true) {
             try {
-                finished.await();
+                barrier.finished.await();
                 break;
             } catch (InterruptedException ex) {
                 interrupted = true;
             }
         }
-        Throwable failed = failure.get();
+        if (SPIN_NANOS > 0L) openBarrier = null;
+        Throwable failed = barrier.failure.get();
         if (interrupted) {
             Thread.currentThread().interrupt();
             if (failed == null) failed = new IllegalStateException("interrupted");
@@ -585,25 +623,35 @@ public final class RouteSearch {
         throw new IllegalStateException(failed);
     }
 
+    private void spin(Barrier done) {
+        spinners.incrementAndGet();
+        try {
+            Barrier last = done;
+            long until = System.nanoTime() + SPIN_NANOS;
+            for (int turn = 1; ; turn++) {
+                Barrier next = openBarrier;
+                if (next != null && next != last) {
+                    next.help();
+                    last = next;
+                    until = System.nanoTime() + SPIN_NANOS;
+                    continue;
+                }
+                if ((turn & 15) == 0) {
+                    if (System.nanoTime() >= until || status != Status.RUNNING) return;
+                    Thread.yield();
+                }
+            }
+        } finally {
+            spinners.decrementAndGet();
+        }
+    }
+
     private boolean offered(Runnable task) {
         try {
             pool.execute(task);
             return true;
         } catch (java.util.concurrent.RejectedExecutionException ex) {
             return false;
-        }
-    }
-
-    private static void runClaimed(List<Callable<Void>> tasks, int index, java.util.concurrent.atomic.AtomicIntegerArray claimed,
-                                   java.util.concurrent.CountDownLatch finished,
-                                   java.util.concurrent.atomic.AtomicReference<Throwable> failure) {
-        if (!claimed.compareAndSet(index, 0, 1)) return;
-        try {
-            tasks.get(index).call();
-        } catch (Throwable ex) {
-            failure.compareAndSet(null, ex);
-        } finally {
-            finished.countDown();
         }
     }
 
@@ -1774,7 +1822,8 @@ public final class RouteSearch {
                 expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
                 elapsedNanos / 1e9, mergedIn / 1000, mergedOut / 1000, chunksMade * (CHUNK * 76L) >> 20);
         if (LAYER_PROFILE) {
-            StringBuilder parts = new StringBuilder(base).append(" | layer end cpu ms of the stepping thread");
+            StringBuilder parts = new StringBuilder(base).append(" | barriers ").append(barrierCount).append(" wakes ")
+                    .append(wakeCount).append(" | layer end cpu ms of the stepping thread");
             for (int k = 0; k < LAP_NAMES.length; k++) {
                 parts.append(' ').append(LAP_NAMES[k]).append(' ').append(lapNanos[k] / 1000000L);
             }
@@ -1830,6 +1879,7 @@ public final class RouteSearch {
     private static final boolean EXACT_SCALE = !Boolean.getBoolean("pkc.route.divideCells");
     private static final boolean SIZED_CREW = !Boolean.getBoolean("pkc.route.fullCrew");
     private static final int PART_GRAIN = Integer.getInteger("pkc.route.partGrain", 4096);
+    private static final long SPIN_NANOS = Long.getLong("pkc.route.spinMicros", 0L) * 1000L;
     private static final boolean CALLER_RUNS = !Boolean.getBoolean("pkc.route.noCallerRuns");
     private static final boolean PART_CURSOR = !Boolean.getBoolean("pkc.route.taskPerPart");
     private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
