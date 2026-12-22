@@ -282,7 +282,13 @@ final class WindowRollout {
 
     private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
         if (contact.grabsBare()) {
-            return hanging != 0 ? contact.ladder.bare : realWalls ? scene.real : scene.empty;
+            if (hanging != 0) {
+                return realWalls && contact.ladder.wet() ? scene.real : contact.ladder.bare;
+            }
+            if (contact.ceiling != null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
+                return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
+            }
+            return realWalls ? scene.real : scene.empty;
         }
         if (contact.climbedTo && contact.endsAtGrab) {
             return contact.flooded == null ? scene.real : t < contact.ladder.since ? contact.drained : contact.flooded;
