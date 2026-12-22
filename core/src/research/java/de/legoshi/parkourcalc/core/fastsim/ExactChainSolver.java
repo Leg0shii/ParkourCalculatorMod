@@ -247,7 +247,7 @@ final class ExactChainSolver {
 
     private double worst() {
         double most = Double.NEGATIVE_INFINITY;
-        for (int r = 0; r < rows; r++) if (give[r] > 0.0) most = Math.max(most, over(r));
+        for (int r = 0; r < rows; r++) if (give[r] > 0.0) most = Math.max(most, over(r) / give[r]);
         return most;
     }
 

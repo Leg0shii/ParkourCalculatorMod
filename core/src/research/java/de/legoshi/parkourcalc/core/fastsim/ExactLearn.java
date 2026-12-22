@@ -79,9 +79,13 @@ final class ExactLearn {
             }
         }
 
+        double fastest() {
+            return Math.hypot(Math.max(-speed[0], speed[1]), Math.max(-speed[2], speed[3])) + 1.0e-6;
+        }
+
         boolean covers(Edge o) {
             if (to != o.to || step.crept || o.step.crept || speed != null || o.speed != null) return false;
-            if (step.push < o.step.push || step.slow != o.step.slow || step.clamp < o.step.clamp) return false;
+            if (step.push < o.step.push || step.slow != o.step.slow || step.clamp != o.step.clamp) return false;
             for (int axis = 0; axis < 2; axis++) {
                 if (step.free(axis) != o.step.free(axis) || step.keep[axis] != o.step.keep[axis]) return false;
                 if (!step.free(axis) && step.stop[axis] != o.step.stop[axis]) return false;
@@ -266,7 +270,7 @@ final class ExactLearn {
     private void fill(int t, Edge e) {
         ExactLandStep step = e.step;
         boolean loose = e.speed != null;
-        solver.push[t] = loose ? 0.5 : step.push;
+        solver.push[t] = loose ? e.fastest() : step.push;
         solver.crept[t] = loose;
         for (int axis = 0; axis < 2; axis++) {
             int i = 2 * t + axis;
@@ -326,6 +330,10 @@ final class ExactLearn {
     static final int DEAD = 1;
     static final int OVER = 2;
 
+    boolean refused(int end) {
+        return end == DEAD && failed == 0 && !unsure;
+    }
+
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
         ProofNode first = problem.first(rules, false, false, ExactSetShape.USUAL);
@@ -341,6 +349,10 @@ final class ExactLearn {
         if (System.nanoTime() > deadline) return OVER;
         tell();
         if (p.edges == null) expand(p);
+        if (rules.unsupported || rules.leftRegion) {
+            unsure = true;
+            return OVER;
+        }
         for (Edge e : p.edges) {
             if (e.closed) continue;
             path[t] = e;
@@ -452,6 +464,7 @@ final class ExactLearn {
     long single;
     long closed;
     long failed;
+    boolean unsure;
     Lander lander;
 
     interface Lander {
