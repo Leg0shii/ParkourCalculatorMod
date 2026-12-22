@@ -1223,7 +1223,7 @@ public final class RouteSearchController {
             this.candidate = candidate;
             List<List<InputRow>> choices = new ArrayList<List<InputRow>>(candidate.choices);
             if (!candidate.same) choices.add(candidate.plain);
-            thread = new Thread(() -> fit = back.fit(choices, goal, stopped), "pkc-route-back");
+            thread = new Thread(() -> fit = back.fit(choices, goal::reached, stopped), "pkc-route-back");
             thread.setDaemon(true);
             thread.start();
         }

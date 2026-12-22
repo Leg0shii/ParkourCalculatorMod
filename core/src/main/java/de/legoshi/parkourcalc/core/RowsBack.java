@@ -9,7 +9,6 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.RunReturn;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
-import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -24,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 final class RowsBack {
 
@@ -141,7 +141,7 @@ final class RowsBack {
         before = null;
     }
 
-    Fit fit(List<List<InputRow>> choices, RouteGoal goal, BooleanSupplier stopped) {
+    Fit fit(List<List<InputRow>> choices, Predicate<RouteProbe> goal, BooleanSupplier stopped) {
         long began = System.nanoTime();
         StringBuilder tried = new StringBuilder();
         Fit out = null;
@@ -155,7 +155,7 @@ final class RowsBack {
         return out;
     }
 
-    private Fit fit(List<InputRow> found, RouteGoal goal, BooleanSupplier stopped, StringBuilder tried) {
+    private Fit fit(List<InputRow> found, Predicate<RouteProbe> goal, BooleanSupplier stopped, StringBuilder tried) {
         int last = -1;
         for (int lead : LEADS) {
             int k = Math.min(lead, found.size());
@@ -169,7 +169,7 @@ final class RowsBack {
                 if (!good && again + 1 < AGAIN && back.ticks - k < most) back = joined.solve(back.ticks - k + 1);
             }
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
-            tried.append(String.format(Locale.ROOT, ", lead %d %s", k, good ? "in " + (back.ticks - k) : back.keys == null ? "none" : "breaks"));
+            tried.append(String.format(Locale.ROOT, ", lead %d %s", k, good ? "in " + (back.ticks - k) + joined.turns(back) : back.keys == null ? "none" : "breaks"));
             if (good) return new Fit(found, joined, back);
         }
         return null;
@@ -253,12 +253,12 @@ final class RowsBack {
             return RunReturn.back(worlds, from.copy(), allKeys, allYaws, all, lead, came, lead + least, lead + most);
         }
 
-        boolean holds(RunReturn.Result back, RouteGoal goal) {
+        boolean holds(RunReturn.Result back, Predicate<RouteProbe> goal) {
             FastPlayer p = from.copy();
             FastSimulator probe = new FastSimulator(Movement189.on(worlds[0]));
             Movement189 movement = Movement189.on(worlds[0]);
             for (int i = 0; i < allKeys.length; i++) {
-                if (i == lead && lead > 0 && !goal.reached(probe(probe, p))) return false;
+                if (i == lead && lead > 0 && !goal.test(probe(probe, p))) return false;
                 effects(p, effects.get(i));
                 InputRow row = effects.get(i);
                 if (i > back.ticks) {
@@ -273,6 +273,17 @@ final class RowsBack {
                 if (p.onGround != q.onGround || Math.abs(p.posY - q.posY) > SAME_HEIGHT) return false;
             }
             return true;
+        }
+
+        String turns(RunReturn.Result back) {
+            double now = 0.0;
+            double was = 0.0;
+            for (int i = 1; i <= Math.min(back.ticks, allYaws.length - 1); i++) {
+                float yaw = i < back.ticks ? back.yaws[i] : allYaws[i];
+                if (i != lead) was = Math.max(was, Math.abs(allYaws[i] - allYaws[i - 1]));
+                now = Math.max(now, Math.abs(Math.IEEEremainder(yaw - back.yaws[i - 1], 360.0)));
+            }
+            return String.format(Locale.ROOT, " (largest turn %.0f, before %.0f)", now, was);
         }
 
         void write(List<InputRow> rows, int at, RunReturn.Result back) {
