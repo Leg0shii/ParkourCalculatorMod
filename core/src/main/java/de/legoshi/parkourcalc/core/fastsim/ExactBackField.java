@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class ExactBackField implements ExactLookAhead {
@@ -58,14 +59,17 @@ final class ExactBackField implements ExactLookAhead {
     final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
-    private static final int LEAST = Math.min(CHAIN, 48);
-    private static final int PROBES = 63;
+    private static final int LEAST = Math.min(CHAIN, 20);
+    private static final int WORTH = Integer.getInteger("pkc.back.worth", 700);
+    private static final int TRICKLE = 20;
+    private static final int DOLE = 20;
+    private static final long FUNDS = 400000L;
+    private static final long MOST_FUNDS = 2000000L;
+    private final AtomicLong budget = new AtomicLong(FUNDS);
     private static final int SPAN = 4096;
     private static final boolean YIELDS = !"false".equals(System.getProperty("pkc.back.yields"));
     private static final boolean AGAIN = !"false".equals(System.getProperty("pkc.back.again"));
     private static final boolean STEADY = Boolean.getBoolean("pkc.back.steady");
-    private final AtomicInteger questions = new AtomicInteger();
-    private volatile int allowance = Math.min(CHAIN, 400);
     private final double fastest;
     private final boolean swims;
     private final double stream;
@@ -1088,16 +1092,14 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private boolean unlinked(Asked asked) {
-        int allowed = STEADY || (questions.getAndIncrement() & PROBES) == 0 ? CHAIN : allowance;
+        long funds = budget.get();
+        int allowed = STEADY ? CHAIN : (int) Math.min(CHAIN, LEAST + Math.max(0L, funds) / DOLE);
         Chain chain = new Chain(allowed, null);
         boolean refused = !linked(asked, chain);
         int spent = allowed - chain.left;
-        if (chain.left < 0) {
-            allowance = Math.max(LEAST, allowance - allowance / 16);
-            if (YIELDS) memory(arrivedNodes, asked).keep(most(asked.look));
-        } else if (refused && 2 * spent > allowance) {
-            allowance = Math.min(CHAIN, 2 * Math.max(spent, allowance));
-        }
+        long change = TRICKLE - spent + (refused && spent > LEAST ? WORTH : 0);
+        if (funds + change <= MOST_FUNDS) budget.addAndGet(change);
+        if (chain.left < 0 && YIELDS) memory(arrivedNodes, asked).keep(most(asked.look));
         return refused;
     }
 
