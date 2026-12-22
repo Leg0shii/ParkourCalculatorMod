@@ -42,7 +42,7 @@ final class PlanWholeSolver {
     private static final double[] INSIDE = {3.0e-3, 1.0e-3, 3.0e-4};
     private static final double ROOMY = 0.3;
     private static final double CLAMPED = 0.15F - 5.0e-10;
-    private static final double INSET = 1.0e-4;
+    private static final double INSET = 1.0e-9;
     private static final double DRAG = 0.91F;
     private static final double SOLVED = 2.0e-9;
     private static final double[] HOLDS = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-5, 1.0e-5, 1.0e-5};
@@ -695,10 +695,10 @@ final class PlanWholeSolver {
     }
 
     double relaxTo(int tick, double most) {
-        Piece piece = pool.get(0);
+        Piece piece = pool.get(count - 1);
         ticks = tick;
         done = most;
-        piece.rows.until = tick;
+        piece.rows.until = tick - piece.from;
         try {
             return relax(most);
         } finally {
