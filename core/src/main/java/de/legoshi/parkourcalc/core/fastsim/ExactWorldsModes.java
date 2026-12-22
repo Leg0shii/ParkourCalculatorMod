@@ -1,6 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -123,15 +123,22 @@ final class ExactWorldsModes {
     }
 
     int[] from(ProofNode node) {
-        int mode = mode(node);
-        int[] out = new int[1 + presses.length];
-        int n = 0;
-        out[n++] = mode;
-        for (int i = 0; i < presses.length; i++) {
-            if (digit(mode, i) >= OPEN || !reaches(node, presses[i].button())) continue;
-            out[n++] = with(mode, i, OPEN + Math.min(never, node.tick + presses[i].ticks()));
+        boolean coarse = node.set instanceof ProofBox;
+        List<Integer> out = new ArrayList<Integer>();
+        out.add(mode(node));
+        for (int i = 0; coarse && i < presses.length; i++) {
+            if (digit(mode(node), i) < OPEN || node.tick < presses[i].ticks()) continue;
+            for (int k = out.size() - 1; k >= 0; k--) out.add(with(out.get(k), i, stays[i] ? USED : UNTOUCHED));
         }
-        return Arrays.copyOf(out, n);
+        int kept = out.size();
+        for (int i = 0; i < presses.length; i++) {
+            if (!reaches(node, presses[i].button())) continue;
+            int digit = OPEN + (coarse ? never : Math.min(never, node.tick + presses[i].ticks()));
+            for (int k = 0; k < kept; k++) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
+        }
+        int[] all = new int[out.size()];
+        for (int k = 0; k < all.length; k++) all[k] = out.get(k);
+        return all;
     }
 
     private static boolean reaches(ProofNode node, int[] button) {

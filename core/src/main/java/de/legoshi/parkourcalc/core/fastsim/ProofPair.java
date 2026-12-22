@@ -6,61 +6,79 @@ final class ProofPair {
 
     static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.proofset.pair", "false"));
 
-    private static final int[] PICKS = picks(System.getProperty("pkc.proofset.picks", "-2 -1 0 1 2 3 4 5 6 7 8 9 10 11 15"));
-    private static final int N = PICKS.length;
-    private static final int STILL = still();
-    private static final int A = ProofSet.ANGLES;
-    private static final int LINE = A * N;
-    private static final int SIZE = N * LINE;
-    private static final int[] PROBES = {0, STILL, STILL + (N - STILL) / 2, N - 1};
-    private static final double[] C = leads();
-    private static final double[] COS = ProofSet.PX;
-    private static final double[] SIN = ProofSet.PZ;
-    private static final double[] REACH = reach();
-    private static final Stencils[] TABLES = new Stencils[2 * (ProofSet.COUNT + 1)];
+    private static final String PICKS = System.getProperty("pkc.proofset.picks", "-2 -1 0 1 2 3 4 5 6 7 8 9 10 11 15");
 
-    private static int[] picks(String text) {
+    private final ExactSetShape shape;
+    private final int[] picks;
+    private final int picked;
+    private final int angles;
+    private final int line;
+    private final int size;
+    private final int[] probes;
+    private final double[] leads;
+    private final double[] cos;
+    private final double[] sin;
+    private final double[] reach;
+    private final Stencils[] tables;
+
+    ProofPair(ExactSetShape shape) {
+        this.shape = shape;
+        picks = picks(PICKS);
+        picked = picks.length;
+        angles = shape.angles;
+        line = angles * picked;
+        size = picked * line;
+        int still = still();
+        probes = new int[] {0, still, still + (picked - still) / 2, picked - 1};
+        leads = leads();
+        cos = shape.px;
+        sin = shape.pz;
+        reach = reach();
+        tables = new Stencils[2 * (shape.count + 1)];
+    }
+
+    private int[] picks(String text) {
         int[] picks = Arrays.stream(text.trim().split(" +"))
-            .mapToInt(part -> ProofSet.ZERO + Integer.parseInt(part))
+            .mapToInt(part -> shape.zero + Integer.parseInt(part))
             .filter(pick -> pick >= 0)
-            .map(pick -> Math.min(ProofSet.COUNT - 1, pick))
+            .map(pick -> Math.min(shape.count - 1, pick))
             .sorted().distinct().toArray();
-        if (picks[picks.length - 1] != ProofSet.COUNT - 1) throw new IllegalArgumentException("the last lead is the limit of the air drag");
+        if (picks[picks.length - 1] != shape.count - 1) throw new IllegalArgumentException("the last lead is the limit of the air drag");
         return picks;
     }
 
-    private static int still() {
-        for (int k = 0; k < N; k++) if (PICKS[k] == ProofSet.ZERO) return k;
+    private int still() {
+        for (int k = 0; k < picked; k++) if (picks[k] == shape.zero) return k;
         throw new IllegalStateException();
     }
 
-    private static double[] leads() {
-        double[] leads = new double[N];
-        for (int k = 0; k < N; k++) leads[k] = ProofSet.LEADS[PICKS[k]];
+    private double[] leads() {
+        double[] leads = new double[picked];
+        for (int k = 0; k < picked; k++) leads[k] = shape.leads[picks[k]];
         return leads;
     }
 
-    private static double[] reach() {
-        double[] table = new double[SIZE];
-        for (int i = 0, at = 0; i < N; i++) {
-            for (int a = 0; a < A; a++) {
-                for (int j = 0; j < N; j++, at++) {
-                    table[at] = Math.sqrt(COS[a] * COS[a] * C[i] * C[i] + SIN[a] * SIN[a] * C[j] * C[j]) * (1 + 1e-14);
+    private double[] reach() {
+        double[] table = new double[size];
+        for (int i = 0, at = 0; i < picked; i++) {
+            for (int a = 0; a < angles; a++) {
+                for (int j = 0; j < picked; j++, at++) {
+                    table[at] = Math.sqrt(cos[a] * cos[a] * leads[i] * leads[i] + sin[a] * sin[a] * leads[j] * leads[j]) * (1 + 1e-14);
                 }
             }
         }
         return table;
     }
 
-    static double[] product(double[] bound) {
-        double[] g = new double[SIZE];
-        for (int i = 0, at = 0; i < N; i++) {
-            for (int a = 0; a < A; a++) {
-                double x = Math.abs(COS[a]) * bound[(COS[a] >= 0 ? 0 : ProofSet.HALF) * ProofSet.WIDTH + PICKS[i]];
-                int row = (SIN[a] >= 0 ? A / 4 : 3 * A / 4) * ProofSet.WIDTH;
-                double share = Math.abs(SIN[a]);
-                for (int j = 0; j < N; j++, at++) {
-                    double z = share * bound[row + PICKS[j]];
+    double[] product(double[] bound) {
+        double[] g = new double[size];
+        for (int i = 0, at = 0; i < picked; i++) {
+            for (int a = 0; a < angles; a++) {
+                double x = Math.abs(cos[a]) * bound[(cos[a] >= 0 ? 0 : shape.half) * shape.width + picks[i]];
+                int row = (sin[a] >= 0 ? angles / 4 : 3 * angles / 4) * shape.width;
+                double share = Math.abs(sin[a]);
+                for (int j = 0; j < picked; j++, at++) {
+                    double z = share * bound[row + picks[j]];
                     g[at] = x + z + 1e-15 * (Math.abs(x) + Math.abs(z));
                 }
             }
@@ -68,33 +86,33 @@ final class ProofPair {
         return g;
     }
 
-    static boolean contains(double[] g, double x, double z, double vx, double vz, double tolerance) {
-        for (int i = 0, at = 0; i < N; i++) {
-            double ownX = x + C[i] * vx;
-            for (int a = 0; a < A; a++) {
-                for (int j = 0; j < N; j++, at++) {
-                    double value = COS[a] * ownX + SIN[a] * (z + C[j] * vz);
-                    if (value > g[at] + tolerance * (1 + Math.max(Math.abs(C[i]), Math.abs(C[j])))) return false;
+    boolean contains(double[] g, double x, double z, double vx, double vz, double tolerance) {
+        for (int i = 0, at = 0; i < picked; i++) {
+            double ownX = x + leads[i] * vx;
+            for (int a = 0; a < angles; a++) {
+                for (int j = 0; j < picked; j++, at++) {
+                    double value = cos[a] * ownX + sin[a] * (z + leads[j] * vz);
+                    if (value > g[at] + tolerance * (1 + Math.max(Math.abs(leads[i]), Math.abs(leads[j])))) return false;
                 }
             }
         }
         return true;
     }
 
-    static double support(double[] g, double placeX, double placeZ, double speedX, double speedZ) {
+    double support(double[] g, double placeX, double placeZ, double speedX, double speedZ) {
         if (placeX == 0 || placeZ == 0) return Double.POSITIVE_INFINITY;
         double leadX = speedX / placeX;
         double leadZ = speedZ / placeZ;
-        if (leadX < C[0] || leadX > C[N - 1] || leadZ < C[0] || leadZ > C[N - 1]) return Double.POSITIVE_INFINITY;
-        int p = ProofSet.sector(placeX, placeZ);
-        int q = (p + 1) % A;
-        double whole = COS[p] * SIN[q] - SIN[p] * COS[q];
-        double first = Math.max(0, (placeX * SIN[q] - placeZ * COS[q]) / whole);
-        double second = Math.max(0, (COS[p] * placeZ - SIN[p] * placeX) / whole);
+        if (leadX < leads[0] || leadX > leads[picked - 1] || leadZ < leads[0] || leadZ > leads[picked - 1]) return Double.POSITIVE_INFINITY;
+        int p = shape.sector(placeX, placeZ);
+        int q = (p + 1) % angles;
+        double whole = cos[p] * sin[q] - sin[p] * cos[q];
+        double first = Math.max(0, (placeX * sin[q] - placeZ * cos[q]) / whole);
+        double second = Math.max(0, (cos[p] * placeZ - sin[p] * placeX) / whole);
         int i = segment(leadX);
         int j = segment(leadZ);
-        double s = (leadX - C[i]) / (C[i + 1] - C[i]);
-        double t = (leadZ - C[j]) / (C[j + 1] - C[j]);
+        double s = (leadX - leads[i]) / (leads[i + 1] - leads[i]);
+        double t = (leadZ - leads[j]) / (leads[j + 1] - leads[j]);
         double sum = 0;
         double size = 0;
         for (int end = 0; end < 2; end++) {
@@ -102,22 +120,22 @@ final class ProofPair {
             if (weight == 0) continue;
             int low = index(i, end == 0 ? p : q, j);
             double near = (1 - t) * g[low] + t * g[low + 1];
-            double far = (1 - t) * g[low + LINE] + t * g[low + LINE + 1];
+            double far = (1 - t) * g[low + line] + t * g[low + line + 1];
             sum += weight * ((1 - s) * near + s * far);
-            size += weight * (Math.abs(g[low]) + Math.abs(g[low + 1]) + Math.abs(g[low + LINE]) + Math.abs(g[low + LINE + 1]));
+            size += weight * (Math.abs(g[low]) + Math.abs(g[low + 1]) + Math.abs(g[low + line]) + Math.abs(g[low + line + 1]));
         }
         return sum + 1e-14 * size;
     }
 
-    private static int segment(double lead) {
-        int i = N - 2;
-        while (i > 0 && C[i] > lead) i--;
+    private int segment(double lead) {
+        int i = picked - 2;
+        while (i > 0 && leads[i] > lead) i--;
         return i;
     }
 
-    static boolean join(double[] mine, double[] theirs) {
+    boolean join(double[] mine, double[] theirs) {
         boolean grew = false;
-        for (int i = 0; i < SIZE; i++) {
+        for (int i = 0; i < size; i++) {
             if (theirs[i] > mine[i]) {
                 mine[i] = theirs[i];
                 grew = true;
@@ -126,59 +144,59 @@ final class ProofPair {
         return grew;
     }
 
-    static double[] push(double[] g, double radius) {
-        double[] out = new double[SIZE];
-        for (int i = 0; i < SIZE; i++) out[i] = g[i] + radius * REACH[i];
+    double[] push(double[] g, double radius) {
+        double[] out = new double[size];
+        for (int i = 0; i < size; i++) out[i] = g[i] + radius * reach[i];
         return out;
     }
 
-    static double[] fixSpeed(double[] g, int axis, double low, double high, double value, double pad) {
-        double[] out = new double[SIZE];
-        double[] best = new double[Math.max(LINE, N)];
+    double[] fixSpeed(double[] g, int axis, double low, double high, double value, double pad) {
+        double[] out = new double[size];
+        double[] best = new double[Math.max(line, picked)];
         if (axis == ProofSet.X) {
             Arrays.fill(best, Double.POSITIVE_INFINITY);
-            for (int i = 0; i < N; i++) {
-                for (int a = 0; a < A; a++) {
-                    double turn = -COS[a] * C[i];
+            for (int i = 0; i < picked; i++) {
+                for (int a = 0; a < angles; a++) {
+                    double turn = -cos[a] * leads[i];
                     double shift = Math.max(turn * low, turn * high);
                     int from = index(i, a, 0);
-                    int to = a * N;
-                    for (int j = 0; j < N; j++) best[to + j] = Math.min(best[to + j], g[from + j] + shift);
+                    int to = a * picked;
+                    for (int j = 0; j < picked; j++) best[to + j] = Math.min(best[to + j], g[from + j] + shift);
                 }
             }
-            for (int i = 0; i < N; i++) {
-                for (int a = 0; a < A; a++) {
-                    double shift = COS[a] * C[i] * value + pad;
+            for (int i = 0; i < picked; i++) {
+                for (int a = 0; a < angles; a++) {
+                    double shift = cos[a] * leads[i] * value + pad;
                     int to = index(i, a, 0);
-                    int from = a * N;
-                    for (int j = 0; j < N; j++) out[to + j] = best[from + j] + shift;
+                    int from = a * picked;
+                    for (int j = 0; j < picked; j++) out[to + j] = best[from + j] + shift;
                 }
             }
             return out;
         }
-        for (int row = 0, a = 0; row < SIZE; row += N, a = a + 1 == A ? 0 : a + 1) {
+        for (int row = 0, a = 0; row < size; row += picked, a = a + 1 == angles ? 0 : a + 1) {
             double least = Double.POSITIVE_INFINITY;
-            for (int j = 0; j < N; j++) {
-                double turn = -SIN[a] * C[j];
+            for (int j = 0; j < picked; j++) {
+                double turn = -sin[a] * leads[j];
                 least = Math.min(least, g[row + j] + Math.max(turn * low, turn * high));
             }
-            for (int j = 0; j < N; j++) out[row + j] = least + SIN[a] * C[j] * value + pad;
+            for (int j = 0; j < picked; j++) out[row + j] = least + sin[a] * leads[j] * value + pad;
         }
         return out;
     }
 
-    private static int index(int i, int a, int j) {
-        return i * LINE + a * N + j;
+    private int index(int i, int a, int j) {
+        return i * line + a * picked + j;
     }
 
-    static boolean meetDiagonal(double[] g, double[] bound) {
+    boolean meetDiagonal(double[] g, double[] bound) {
         boolean better = false;
-        for (int a = 0; a < A; a++) {
-            for (int k = 0; k < N; k++) {
+        for (int a = 0; a < angles; a++) {
+            for (int k = 0; k < picked; k++) {
                 double value = g[index(k, a, k)];
-                int at = a * ProofSet.WIDTH + PICKS[k];
+                int at = a * shape.width + picks[k];
                 if (value < bound[at]) {
-                    if (value < bound[at] - ProofSet.WORTH) better = true;
+                    if (value < bound[at] - ExactSetShape.WORTH) better = true;
                     bound[at] = value;
                 }
             }
@@ -186,35 +204,35 @@ final class ProofPair {
         return better;
     }
 
-    static void takeDiagonal(double[] g, double[] bound) {
-        for (int a = 0; a < A; a++) {
-            for (int k = 0; k < N; k++) {
+    void takeDiagonal(double[] g, double[] bound) {
+        for (int a = 0; a < angles; a++) {
+            for (int k = 0; k < picked; k++) {
                 int at = index(k, a, k);
-                g[at] = Math.min(g[at], bound[a * ProofSet.WIDTH + PICKS[k]]);
+                g[at] = Math.min(g[at], bound[a * shape.width + picks[k]]);
             }
         }
     }
 
-    static double[] advance(double[] g, double keepX, double keepZ, double pad) {
-        double[] half = new double[SIZE];
-        int[] from = new int[N];
-        double[] share = new double[N];
+    double[] advance(double[] g, double keepX, double keepZ, double pad) {
+        double[] half = new double[size];
+        int[] from = new int[picked];
+        double[] share = new double[picked];
         places(keepX, from, share);
-        for (int i = 0; i < N; i++) {
-            int first = from[i] * LINE;
-            int to = i * LINE;
+        for (int i = 0; i < picked; i++) {
+            int first = from[i] * line;
+            int to = i * line;
             double t = share[i];
             if (t == 0) {
-                System.arraycopy(g, first, half, to, LINE);
+                System.arraycopy(g, first, half, to, line);
             } else {
                 double rest = 1 - t;
-                for (int k = 0; k < LINE; k++) half[to + k] = rest * g[first + k] + t * g[first + LINE + k];
+                for (int k = 0; k < line; k++) half[to + k] = rest * g[first + k] + t * g[first + line + k];
             }
         }
         places(keepZ, from, share);
-        double[] out = new double[SIZE];
-        for (int row = 0; row < SIZE; row += N) {
-            for (int j = 0; j < N; j++) {
+        double[] out = new double[size];
+        for (int row = 0; row < size; row += picked) {
+            for (int j = 0; j < picked; j++) {
                 int at = row + from[j];
                 double t = share[j];
                 out[row + j] = (t == 0 ? half[at] : (1 - t) * half[at] + t * half[at + 1]) + pad;
@@ -223,71 +241,71 @@ final class ProofPair {
         return out;
     }
 
-    private static void places(double keep, int[] from, double[] share) {
-        for (int k = 0; k < N; k++) {
-            double lead = Math.min(C[N - 1], 1 + keep * C[k]);
-            int i = N - 1;
-            while (C[i] > lead) i--;
+    private void places(double keep, int[] from, double[] share) {
+        for (int k = 0; k < picked; k++) {
+            double lead = Math.min(leads[picked - 1], 1 + keep * leads[k]);
+            int i = picked - 1;
+            while (leads[i] > lead) i--;
             from[k] = i;
-            share[k] = C[i] == lead ? 0 : (lead - C[i]) / (C[i + 1] - C[i]);
+            share[k] = leads[i] == lead ? 0 : (lead - leads[i]) / (leads[i + 1] - leads[i]);
         }
     }
 
-    static double[] cut(double[] g, int axis, int column, boolean over, double limit, double pad) {
+    double[] cut(double[] g, int axis, int column, boolean over, double limit, double pad) {
         double[] in = axis == ProofSet.X ? g : swap(g);
         double[] out = in.clone();
         table(column, over).apply(in, out, limit, pad);
         return axis == ProofSet.X ? out : swap(out);
     }
 
-    private static double[] swap(double[] g) {
-        double[] out = new double[SIZE];
-        for (int i = 0, at = 0; i < N; i++) {
-            for (int a = 0; a < A; a++) {
-                int turned = (A / 4 - a + A) % A;
-                for (int j = 0, to = turned * N + i; j < N; j++, at++, to += LINE) out[to] = g[at];
+    private double[] swap(double[] g) {
+        double[] out = new double[size];
+        for (int i = 0, at = 0; i < picked; i++) {
+            for (int a = 0; a < angles; a++) {
+                int turned = (angles / 4 - a + angles) % angles;
+                for (int j = 0, to = turned * picked + i; j < picked; j++, at++, to += line) out[to] = g[at];
             }
         }
         return out;
     }
 
-    private static Stencils table(int column, boolean over) {
+    private Stencils table(int column, boolean over) {
         int at = 2 * column + (over ? 0 : 1);
-        Stencils table = TABLES[at];
+        Stencils table = tables[at];
         if (table == null) {
-            synchronized (TABLES) {
-                table = TABLES[at];
+            synchronized (tables) {
+                table = tables[at];
                 if (table == null) {
                     table = new Stencils(column, over);
-                    TABLES[at] = table;
-                    if (Boolean.getBoolean("pkc.proofset.show")) System.out.println("stencils " + column + " " + table.count + " of " + N * A);
+                    tables[at] = table;
+                    if (Boolean.getBoolean("pkc.proofset.show")) System.out.println("stencils " + column + " " + table.count + " of " + picked * angles);
                 }
             }
         }
         return table;
     }
 
-    private static final class Stencils {
+    private final class Stencils {
 
         private int count;
-        private final int[] first = new int[N * A + 1];
+        private final int[] first = new int[picked * angles + 1];
         private int[] rows = new int[5 * 1024];
         private double[] weights = new double[5 * 1024];
 
         Stencils(int column, boolean over) {
             double sign = over ? 1 : -1;
-            double wallPlace = column == ProofSet.SPEED ? 0 : sign;
-            double wallSpeed = column == ProofSet.SPEED ? sign : sign * ProofSet.LEADS[column];
-            double[] stops = new double[4 * N + 2 * A];
-            for (int i = 0; i < N; i++) {
-                for (int a = 0; a < A; a++) {
-                    double place = COS[a];
-                    double speed = COS[a] * C[i];
+            double wallPlace = column == shape.speed ? 0 : sign;
+            double wallSpeed = column == shape.speed ? sign : sign * shape.leads[column];
+            double[] stops = new double[4 * picked + 2 * angles];
+            for (int i = 0; i < picked; i++) {
+                for (int a = 0; a < angles; a++) {
+                    double place = cos[a];
+                    double speed = cos[a] * leads[i];
                     int n = 0;
-                    for (int v = 0; v < N; v++) {
-                        double whole = wallPlace * C[v] - wallSpeed;
+                    for (int v = 0; v < picked; v++) {
+                        double whole = wallPlace * leads[v] - wallSpeed;
                         if (Math.abs(whole) < 1e-9) continue;
-                        double weight = (place * C[v] - speed) / whole;
+                        double weight = (place * leads[v] - speed) / whole;
                         if (weight > 1e-9) stops[n++] = weight;
                     }
                     Arrays.sort(stops, 0, n);
@@ -297,33 +315,33 @@ final class ProofPair {
                     for (int piece = 0; piece <= lines; piece++) {
                         double low = piece == 0 ? 0 : stops[piece - 1];
                         double high = piece == lines ? far : stops[piece];
-                        if (high - low < 1e-9 || SIN[a] == 0) continue;
+                        if (high - low < 1e-9 || sin[a] == 0) continue;
                         double inside = 1e-7 * (high - low);
                         double first = size(place - (low + inside) * wallPlace, speed - (low + inside) * wallSpeed, cell);
                         double last = size(place - (high - inside) * wallPlace, speed - (high - inside) * wallSpeed, cell);
-                        for (int q = 1; q < A / 4; q++) {
-                            double wanted = Math.abs(SIN[a]) * COS[q] / SIN[q];
+                        for (int q = 1; q < angles / 4; q++) {
+                            double wanted = Math.abs(sin[a]) * cos[q] / sin[q];
                             double t = (wanted - first) / (last - first);
                             if (t > 1e-6 && t < 1 - 1e-6) stops[n++] = low + t * (high - low);
                         }
                     }
                     Arrays.sort(stops, 0, n);
-                    first[i * A + a] = count;
+                    first[i * angles + a] = count;
                     for (int s = 0; s < n; s++) if (s == 0 || stops[s] > stops[s - 1] + 1e-9) add(i, a, stops[s], place - stops[s] * wallPlace, speed - stops[s] * wallSpeed, cell);
                 }
             }
-            first[N * A] = count;
+            first[picked * angles] = count;
         }
 
-        private static double size(double place, double speed, double[] cell) {
+        private double size(double place, double speed, double[] cell) {
             double best = Double.NEGATIVE_INFINITY;
-            for (int v = 0; v < N; v++) {
-                int w = v + 1 == N ? 0 : v + 1;
-                double flip = v + 1 == N ? -1 : 1;
-                double whole = flip * (C[w] - C[v]);
+            for (int v = 0; v < picked; v++) {
+                int w = v + 1 == picked ? 0 : v + 1;
+                double flip = v + 1 == picked ? -1 : 1;
+                double whole = flip * (leads[w] - leads[v]);
                 if (whole <= 0) throw new IllegalStateException();
-                double first = flip * (place * C[w] - speed) / whole;
-                double second = (speed - place * C[v]) / whole;
+                double first = flip * (place * leads[w] - speed) / whole;
+                double second = (speed - place * leads[v]) / whole;
                 double side = first + second >= 0 ? 1 : -1;
                 first *= side;
                 second *= side;
@@ -344,53 +362,77 @@ final class ProofPair {
                 weights = Arrays.copyOf(weights, 2 * weights.length);
             }
             int at = 5 * count++;
-            rows[at] = i * LINE + a * N;
+            rows[at] = i * line + a * picked;
             weights[at] = weight;
             double size = size(place, speed, cell);
             for (int end = 0; end < 2; end++) {
                 double amount = cell[2 * end + 1];
                 double share = size < 1e-14 ? 1 - end : Math.abs(amount) / size;
                 double x = amount < 0 ? -size : size;
-                double z = SIN[a];
-                int q = ProofSet.sector(x, z);
-                int next = (q + 1) % A;
-                double whole = COS[q] * SIN[next] - SIN[q] * COS[next];
-                rows[at + 1 + 2 * end] = (int) cell[2 * end] * LINE + q * N;
-                rows[at + 2 + 2 * end] = (int) cell[2 * end] * LINE + next * N;
-                weights[at + 1 + 2 * end] = share * Math.max(0, (x * SIN[next] - z * COS[next]) / whole);
-                weights[at + 2 + 2 * end] = share * Math.max(0, (COS[q] * z - SIN[q] * x) / whole);
+                double z = sin[a];
+                int q = shape.sector(x, z);
+                int next = (q + 1) % angles;
+                double whole = cos[q] * sin[next] - sin[q] * cos[next];
+                rows[at + 1 + 2 * end] = (int) cell[2 * end] * line + q * picked;
+                rows[at + 2 + 2 * end] = (int) cell[2 * end] * line + next * picked;
+                weights[at + 1 + 2 * end] = share * Math.max(0, (x * sin[next] - z * cos[next]) / whole);
+                weights[at + 2 + 2 * end] = share * Math.max(0, (cos[q] * z - sin[q] * x) / whole);
             }
         }
 
         void apply(double[] in, double[] out, double limit, double pad) {
-            for (int d = 0; d < N * A; d++) {
+            for (int d = 0; d < picked * angles; d++) {
                 int from = first[d];
                 int end = first[d + 1];
-                if (from == end) continue;
-                int to = d * N;
+                if (from == end || !gains(from, in, d * picked, limit)) continue;
                 int low = end;
                 int high = from - 1;
-                for (int probe = 0; probe < PROBES.length; probe++) {
-                    int j = PROBES[probe];
-                    double least = in[to + j];
-                    int best = from - 1;
-                    for (int s = from; s < end; s++) {
-                        int at = 5 * s;
-                        double value = weights[at] * limit + weights[at + 1] * in[rows[at + 1] + j] + weights[at + 2] * in[rows[at + 2] + j]
-                            + weights[at + 3] * in[rows[at + 3] + j] + weights[at + 4] * in[rows[at + 4] + j];
-                        if (value < least) {
-                            least = value;
-                            best = s;
-                        }
-                    }
+                for (int j : probes) {
+                    int best = lowest(from, end, in, j, limit);
+                    if (value(best, in, j, limit) >= in[d * picked + j]) best = from - 1;
                     low = Math.min(low, best);
                     high = Math.max(high, best);
                 }
-                if (high < from) continue;
                 low = Math.max(from, low - 1);
                 high = Math.min(end - 1, high + 1);
                 for (int s = low; s <= high; s++) apply(s, in, out, limit, pad);
             }
+        }
+
+        private boolean gains(int s, double[] in, int to, double limit) {
+            int at = 5 * s;
+            double base = weights[at] * limit;
+            double w1 = weights[at + 1];
+            double w2 = weights[at + 2];
+            double w3 = weights[at + 3];
+            double w4 = weights[at + 4];
+            int r1 = rows[at + 1];
+            int r2 = rows[at + 2];
+            int r3 = rows[at + 3];
+            int r4 = rows[at + 4];
+            double most = 0;
+            for (int j = 0; j < picked; j++) {
+                double gain = in[to + j] - (base + w1 * in[r1 + j] + w2 * in[r2 + j] + w3 * in[r3 + j] + w4 * in[r4 + j]);
+                if (gain > most) most = gain;
+            }
+            return most > 0;
+        }
+
+        private double value(int s, double[] in, int j, double limit) {
+            int at = 5 * s;
+            return weights[at] * limit + weights[at + 1] * in[rows[at + 1] + j] + weights[at + 2] * in[rows[at + 2] + j]
+                + weights[at + 3] * in[rows[at + 3] + j] + weights[at + 4] * in[rows[at + 4] + j];
+        }
+
+        private int lowest(int from, int end, double[] in, int j, double limit) {
+            int low = from;
+            int high = end - 1;
+            while (low < high) {
+                int middle = low + high >>> 1;
+                if (value(middle, in, j, limit) <= value(middle + 1, in, j, limit)) high = middle;
+                else low = middle + 1;
+            }
+            return low;
         }
 
         private void apply(int s, double[] in, double[] out, double limit, double pad) {
@@ -405,7 +447,7 @@ final class ProofPair {
             int r2 = rows[at + 2];
             int r3 = rows[at + 3];
             int r4 = rows[at + 4];
-            for (int j = 0; j < N; j++) {
+            for (int j = 0; j < picked; j++) {
                 double value = base + w1 * in[r1 + j] + w2 * in[r2 + j] + w3 * in[r3 + j] + w4 * in[r4 + j];
                 if (value < out[to + j]) out[to + j] = value;
             }

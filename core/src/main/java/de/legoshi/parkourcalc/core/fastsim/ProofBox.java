@@ -34,6 +34,16 @@ final class ProofBox extends ProofSet {
         return out;
     }
 
+    static ProofBox around(ProofSet set) {
+        ProofBox out = new ProofBox(new double[SIDES], new double[SIDES], new double[SIDES]);
+        for (int d = 0; d < SIDES; d++) {
+            out.place[d] = set.support(DX[d], DZ[d], 0.0) + PAD;
+            out.next[d] = set.support(DX[d], DZ[d], 1.0) + PAD;
+            out.speed[d] = set.supportSpeed(DX[d], DZ[d]) + PAD;
+        }
+        return out;
+    }
+
     private static double most(double[] points, int d) {
         double most = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < points.length; i += 2) most = Math.max(most, DX[d] * points[i] + DZ[d] * points[i + 1]);
@@ -61,6 +71,24 @@ final class ProofBox extends ProofSet {
     private static boolean hollow(double[] a) {
         for (int d = 0; d < SIDES / 2; d++) if (a[d] + a[d + SIDES / 2] < -GAP) return true;
         return false;
+    }
+
+    @Override
+    boolean holds(ProofSet other) {
+        ProofBox o = (ProofBox) other;
+        for (int d = 0; d < SIDES; d++) if (o.place[d] > place[d] || o.next[d] > next[d] || o.speed[d] > speed[d]) return false;
+        return true;
+    }
+
+    @Override
+    ProofSet loosened(double grid) {
+        ProofBox out = (ProofBox) copy();
+        for (int d = 0; d < SIDES; d++) {
+            out.place[d] = Math.ceil(place[d] / grid) * grid;
+            out.next[d] = Math.ceil(next[d] / grid) * grid;
+            out.speed[d] = Math.ceil(speed[d] / grid) * grid;
+        }
+        return out;
     }
 
     @Override

@@ -49,8 +49,12 @@ final class ProofSearch {
         final double low;
         final double high;
         List<Entry> sources;
+        List<Entry> late;
+        int toGoal;
         double[] probe;
         boolean own;
+        int id;
+        volatile boolean hit;
         volatile boolean alive;
 
         Entry(ProofNode node, Entry parent, int joins, double low, double high) {
@@ -109,6 +113,7 @@ final class ProofSearch {
         long pruned;
         long doubled;
         long ahead;
+        long repeated;
         double seconds;
         boolean stopped;
         Entry goal;
@@ -137,12 +142,16 @@ final class ProofSearch {
     private final long deadline;
     private final boolean prune;
     private final Watch watch;
+    double once;
+    double[] frame;
+    private final Map<Key, List<Entry>> seen = new HashMap<Key, List<Entry>>();
     private final double[] least = new double[ANGLES];
     private final double[] dirX = new double[ANGLES];
     private final double[] dirZ = new double[ANGLES];
     ProofMap map;
     ExactLookAhead[] ahead = {};
     ProofTrail trail;
+    double[][] cuts;
     ProofTiles tiles;
     boolean through;
     BooleanSupplier stop;
@@ -279,6 +288,14 @@ final class ProofSearch {
         return false;
     }
 
+    private ProofSet framed(ProofSet set) {
+        boolean in = -set.support(-1, 0, 0) >= frame[0] && set.support(1, 0, 0) <= frame[3] && -set.support(0, -1, 0) >= frame[2] && set.support(0, 1, 0) <= frame[5];
+        if (in) return set;
+        ProofSet part = set.cutPlace(ProofSet.X, frame[0], frame[3]);
+        if (part != null) part = part.cutPlace(ProofSet.Z, frame[2], frame[5]);
+        return part == null || part.empty() ? null : part;
+    }
+
     private ProofNode trimmed(ProofNode node, double[] lines) {
         ProofSet set = node.set;
         for (int axis = 0; axis < 2; axis++) {
@@ -346,8 +363,27 @@ final class ProofSearch {
                     from = low + (node.y - at) - ROUNDING;
                     to = high + (node.y - at) + ROUNDING;
                 }
+                double[] bounds = cuts == null || node.tick >= cuts.length ? null : cuts[node.tick];
+                if (bounds != null) {
+                    ProofSet part = node.set.cutPlace(ProofSet.X, bounds[0], bounds[1]);
+                    if (part != null) part = part.cutPlace(ProofSet.Z, bounds[2], bounds[3]);
+                    if (part == null || part.empty()) {
+                        made.pruned++;
+                        return;
+                    }
+                    node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
+                }
+                if (frame != null) {
+                    ProofSet part = framed(node.set);
+                    if (part == null) {
+                        made.pruned++;
+                        return;
+                    }
+                    if (part != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
+                }
                 if (goal.possible(node, from, to)) {
                     if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
+                    parent.hit = true;
                     parent.alive = true;
                 }
                 if (trail != null) {
@@ -369,7 +405,7 @@ final class ProofSearch {
                         cut = null;
                         made.ahead++;
                     }
-                    if (cut != node && !(liquids != null && liquids.possible(node.set, from, to, node.vy, left))) node = cut;
+                    if (cut != node && !(liquids != null && liquids.possible(node, from, to, left))) node = cut;
                     if (node == null) {
                         made.pruned++;
                         return;
@@ -398,7 +434,7 @@ final class ProofSearch {
                     expand(now.get(index), own, made);
                 }
             }
-            if (own.unsupported) now.get(index).alive = true;
+            if (own.unsupported) now.get(index).hit = now.get(index).alive = true;
             own.unsupported |= before;
         }, new ExactCrew.Join<Made>() {
             @Override
@@ -419,6 +455,35 @@ final class ProofSearch {
                 if (into.hit == null) into.hit = from.hit;
             }
         }, this::over);
+    }
+
+    private List<Entry> fresh(List<Entry> layer, Result result) {
+        List<Entry> out = new ArrayList<Entry>(layer.size());
+        for (Entry e : layer) {
+            e.node.set = e.node.set.loosened(once);
+            Key key = new Key(e.node, e.low, wide, e.node.ground && (wide == ProofReach.WIDEST || tiles.level(e.node.y)));
+            List<Entry> list = seen.get(key);
+            if (list == null) {
+                list = new ArrayList<Entry>(2);
+                seen.put(key, list);
+            }
+            Entry holder = null;
+            for (Entry s : list) {
+                if (s.low > e.low || s.high < e.high || !s.node.set.holds(e.node.set)) continue;
+                holder = s;
+                break;
+            }
+            if (holder == null) {
+                list.add(e);
+                out.add(e);
+                continue;
+            }
+            result.repeated++;
+            if (e.sources == null) continue;
+            if (holder.late == null) holder.late = new ArrayList<Entry>(e.sources.size());
+            holder.late.addAll(e.sources);
+        }
+        return out;
     }
 
     private static List<Entry> ordered(Made made) {
@@ -496,6 +561,7 @@ final class ProofSearch {
                     result.goal = all.hit;
                 }
                 layer = ordered(all);
+                if (once > 0.0) layer = fresh(layer, result);
                 result.reachedLayers = tick + 1;
             }
             if (watch != null && !result.stopped && result.goalTick < 0) watch.layer(result.reachedLayers, layer);
