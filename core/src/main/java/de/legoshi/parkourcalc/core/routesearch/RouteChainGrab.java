@@ -19,9 +19,13 @@ final class RouteChainGrab {
         void at(FastPlayer player, int[] keys, float[] yaws);
     }
 
-    private static final double HIGH = 0.5;
+    private static final double HALF = 0.5;
+    private static final double LEAST_HIGH = 0.05;
+    private static final double JUMP = 0.42;
+    private static final double REACH = 1.2;
+    private static final double GRAVITY = 0.08;
+    private static final double DRAG = 0.98;
     private static final double SIDE = 0.24;
-    private static final BlockKind STEP = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{SIDE, 0, SIDE, 1 - SIDE, HIGH, 1 - SIDE});
     private static final double INSIDE = 0.05;
     private static final double SLIDE = 0.3;
     private static final int SPARE = 14;
@@ -32,12 +36,35 @@ final class RouteChainGrab {
     private final int x;
     private final int y;
     private final int z;
+    private final double high;
 
-    RouteChainGrab(FastWorld[] worlds, int x, int y, int z) {
+    RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor) {
         this.worlds = worlds;
         this.x = x;
         this.y = y;
         this.z = z;
+        this.high = high(floor - y);
+    }
+
+    static boolean above(double floor) {
+        return floor + REACH < HALF;
+    }
+
+    static double high(double floor) {
+        if (!above(floor)) {
+            return HALF;
+        }
+        double height = floor;
+        double speed = JUMP;
+        while (speed > 0.0 || height + speed >= 0.0) {
+            double next = (speed - GRAVITY) * DRAG;
+            if (speed < 0.0 && height + speed < 1.0 && height + speed + next < 0.0) {
+                return Math.max(LEAST_HIGH, Math.min(1.0 - LEAST_HIGH, height + HALF * speed));
+            }
+            height += speed;
+            speed = next;
+        }
+        return HALF;
     }
 
     void search(FastPlayer from, int least, BooleanSupplier stopped, Caught caught) {
@@ -66,7 +93,7 @@ final class RouteChainGrab {
 
     private FastWorld stepped(FastWorld world) {
         FastWorld out = world.copy();
-        out.set(x, y, z, STEP);
+        out.set(x, y, z, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{SIDE, 0, SIDE, 1 - SIDE, high, 1 - SIDE}));
         return out;
     }
 
@@ -92,8 +119,8 @@ final class RouteChainGrab {
         private final AABB region;
 
         Rung(FastPlayer from) {
-            region = new AABB(new Vec3dCore(x + low(from.posX - x), y + HIGH, z + low(from.posZ - z)),
-                    new Vec3dCore(x + 1.0 - low(x + 1.0 - from.posX), y + HIGH, z + 1.0 - low(z + 1.0 - from.posZ)));
+            region = new AABB(new Vec3dCore(x + low(from.posX - x), y + high, z + low(from.posZ - z)),
+                    new Vec3dCore(x + 1.0 - low(x + 1.0 - from.posX), y + high, z + 1.0 - low(z + 1.0 - from.posZ)));
         }
 
         private double low(double from) {
@@ -102,7 +129,7 @@ final class RouteChainGrab {
 
         @Override
         public boolean reached(RouteProbe probe) {
-            return probe.onGround && Math.abs(probe.position.y - y - HIGH) < 1.0e-3 && probe.position.x >= region.min.x && probe.position.x <= region.max.x
+            return probe.onGround && Math.abs(probe.position.y - y - high) < 1.0e-3 && probe.position.x >= region.min.x && probe.position.x <= region.max.x
                     && probe.position.z >= region.min.z && probe.position.z <= region.max.z;
         }
 

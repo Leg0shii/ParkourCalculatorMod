@@ -86,6 +86,7 @@ public final class RouteChain {
     private static final long GRAB_NANOS = 2_500_000_000L;
     private static final long GRAB_AFTER = 200_000L;
     private static final double GRIP = 0.3;
+    private static final long HARD_AFTER = 40_000_000_000L;
     private static final int MOST_GRABS = 4;
     private static final int MOST_TRIES = 24;
     private static final int[] LOOKS = {60, 90};
@@ -154,6 +155,7 @@ public final class RouteChain {
 
         final boolean further;
         boolean grabs;
+        double floor;
         boolean climbed;
 
         Leg(Stop from, RouteChainMap.Node to, int least, double hops) {
@@ -253,7 +255,7 @@ public final class RouteChain {
             if (grabs) {
                 PlanLadder ladder = map.map.ladders[to.ladder];
                 long until = t0 + GRAB_NANOS;
-                new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z).search(from.player, least,
+                new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z, floor).search(from.player, least,
                         () -> over() || System.nanoTime() > until, (player, keys, yaws) -> grabbed(this, player, keys, yaws));
                 nanos += System.nanoTime() - t0;
                 done = true;
@@ -516,13 +518,17 @@ public final class RouteChain {
         return least;
     }
 
+    private boolean stuck() {
+        return !result.found() && chaining.get() - moved >= config.stalled * config.threads * 1.0e9;
+    }
+
     private Leg front() {
         double least = least();
         if (least < furthest) {
             furthest = least;
             moved = chaining.get();
         }
-        if (chaining.get() - moved < config.stalled * config.threads * 1.0e9) {
+        if (!stuck()) {
             return null;
         }
         double most = least + config.frontier;
@@ -918,10 +924,10 @@ public final class RouteChain {
     private void climb(Leg failed) {
         Map<List<Object>, Rung> rungs = new HashMap<List<Object>, Rung>();
         for (RouteChainMap.Hop hop : failed.from.node.hops.values()) {
-            rung(rungs, failed.from, hop, 0);
+            rung(rungs, failed.from, hop, 0, failed.from.node.stands() ? failed.from.node.height : Double.NaN);
             if (hop.to.stands() && hop.to != failed.from.node) {
                 for (RouteChainMap.Hop next : hop.to.hops.values()) {
-                    rung(rungs, failed.from, next, hop.ticks);
+                    rung(rungs, failed.from, next, hop.ticks, hop.to.height);
                 }
             }
         }
@@ -931,14 +937,15 @@ public final class RouteChain {
             if (failed.from.grabbed.add(cell(rung.node))) {
                 Leg leg = new Leg(failed.from, rung.node, rung.ticks, 1.0);
                 leg.grabs = true;
+                leg.floor = rung.floor;
                 legs.add(leg);
             }
         }
     }
 
-    private void rung(Map<List<Object>, Rung> rungs, Stop from, RouteChainMap.Hop hop, int before) {
-        if (!hop.to.stands() && hop.to.ladder != from.node.ladder && hop.to.left < from.node.left) {
-            Rung rung = new Rung(hop.to, before + hop.ticks);
+    private void rung(Map<List<Object>, Rung> rungs, Stop from, RouteChainMap.Hop hop, int before, double floor) {
+        if (!hop.to.stands() && hop.to.ladder != from.node.ladder && hop.to.left < from.node.left && (!RouteChainGrab.above(floor - Math.floor(hop.to.height)) || stuck() || !result.found() && chaining.get() > HARD_AFTER)) {
+            Rung rung = new Rung(hop.to, before + hop.ticks, floor);
             rungs.merge(cell(hop.to), rung, (a, b) -> a.ticks <= b.ticks ? a : b);
         }
     }
@@ -951,10 +958,12 @@ public final class RouteChain {
     private static final class Rung {
         final RouteChainMap.Node node;
         final int ticks;
+        final double floor;
 
-        Rung(RouteChainMap.Node node, int ticks) {
+        Rung(RouteChainMap.Node node, int ticks, double floor) {
             this.node = node;
             this.ticks = ticks;
+            this.floor = floor;
         }
     }
 
