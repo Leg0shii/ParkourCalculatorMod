@@ -121,7 +121,7 @@ public final class RouteChainSeams {
     private static final double RETURN_MOTION = 0.08;
     private static final boolean CROSS = "true".equals(System.getProperty("pkc.route.cross"));
     private static final double CROSS_SHARE = 0.15;
-    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "0.15"));
+    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.poolShare", "0.15"));
     private static final double RETURN_FAR = 1.2;
     private static final double MOTION_WEIGHT = 5.0;
     private static final double SAME_STATE = 0.004;
