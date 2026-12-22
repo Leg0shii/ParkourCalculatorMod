@@ -200,6 +200,12 @@ public final class ExactLane implements Runnable {
         long since = System.nanoTime();
         full = false;
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
+        String click = config.presses ? unknownClick(horizon) : "";
+        if (!click.isEmpty()) {
+            unknown(horizon);
+            note("%d %s", horizon, click);
+            return;
+        }
         ExactCase problem;
         try {
             problem = new ExactCase(timeline, world, start, target(), horizon, true, modes(horizon), stop, () -> above(stop));
@@ -209,10 +215,7 @@ public final class ExactLane implements Runnable {
             return;
         }
         if (problem.leavesWorld || !covers(problem.region)) {
-            ceiling = Math.min(ceiling, horizon);
-            hunted = 0;
-            tried = config.most;
-            step = Math.max(1, step / 2);
+            unknown(horizon);
             note("%d leaves the known blocks %s", horizon, problem.leavesWorld ? problem.beyond : new ExactWorlds(timeline, world, horizon).unseen(problem.region));
             return;
         }
@@ -279,6 +282,18 @@ public final class ExactLane implements Runnable {
         return full;
     }
 
+    private void unknown(int horizon) {
+        ceiling = Math.min(ceiling, horizon);
+        hunted = 0;
+        tried = config.most;
+        step = Math.max(1, step / 2);
+    }
+
+    private String unknownClick(int horizon) {
+        if (ExactWorldsPresses.others(timeline, world, start, target(), horizon)) return "reaches a lever or a door by hand";
+        return pressedNear(horizon) ? "reaches a button that is already pressed" : "";
+    }
+
     private void unfinished(int horizon) {
         if (overtaken(horizon)) return;
         if (full || horizon >= cut) {
@@ -329,8 +344,6 @@ public final class ExactLane implements Runnable {
 
     private ExactWorldsModes modes(int horizon) {
         if (!config.presses) return null;
-        if (ExactWorldsPresses.others(timeline, world, start, target(), horizon)) throw new IllegalStateException("a lever or a door by hand in reach");
-        if (pressedNear(horizon)) throw new IllegalStateException("a button that is already pressed");
         return ExactWorldsPresses.modes(timeline, world, start, target(), horizon);
     }
 
