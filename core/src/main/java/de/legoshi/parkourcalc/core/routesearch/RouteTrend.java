@@ -625,6 +625,9 @@ public final class RouteTrend {
             double[] sorted = price[t].clone();
             Arrays.sort(sorted);
             double bar = sorted[MOST];
+            if (bar == sorted[0]) {
+                return;
+            }
             int kept = 0;
             for (int i = 0; i < count && kept < MOST; i++) {
                 if (price[t][i] < bar) {

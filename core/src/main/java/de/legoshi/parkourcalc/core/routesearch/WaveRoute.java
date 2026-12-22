@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.fastsim.EvenTurns;
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -59,6 +60,9 @@ public final class WaveRoute {
             {1.0, 10, 80_000, 1.0 / 256.0, 1.0 / 512.0},
             {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
     private static final double GUIDE_CELL = 1.0 / 16.0;
+    private static final long EVEN_NANOS = Long.getLong("pkc.route.evenMs", 2000L) * 1_000_000L;
+    private static final int EVEN_STEPS = 5;
+    private static final double EVEN_WORTH = 0.98;
     private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
@@ -638,6 +642,7 @@ public final class WaveRoute {
     private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionMs", 6000L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
     public volatile String calmNote = "";
+    public volatile String evenNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile CalmerLength.Result calmerLength;
     public volatile boolean seeksCalmerLength = CalmerLength.ON;
@@ -743,6 +748,69 @@ public final class WaveRoute {
         calmNote = trend.note();
         if (out == null) {
             return yaws;
+        }
+        System.arraycopy(out.keys, 0, keys, 0, keys.length);
+        return out.yaws;
+    }
+
+    private List<List<InputRow>> evened(List<List<InputRow>> choices, List<InputRow> rows) {
+        if (EVEN_NANOS <= 0L) {
+            return choices;
+        }
+        List<InputRow> best = choices.isEmpty() ? rows : choices.get(0);
+        double first = worth(best);
+        double least = first;
+        for (int step = 0; step < EVEN_STEPS && !cancelled; step++) {
+            int[] keys = new int[best.size()];
+            float[] yaws = new float[best.size()];
+            played(best, keys, yaws);
+            boolean windows = step % 2 == 0;
+            float[] calmer = windows ? evenTurns(keys, yaws, EVEN_NANOS) : trended(keys, yaws, TREND_NANOS);
+            List<InputRow> next = calmer == null ? null : calmRows(keys, calmer);
+            double worth = next == null ? least : worth(next);
+            if (worth < least) {
+                boolean clear = worth < EVEN_WORTH * least;
+                best = next;
+                least = worth;
+                choices = new ArrayList<List<InputRow>>(choices);
+                choices.add(0, best);
+                calmChoices = choices;
+                onCalmed.run();
+                if (clear) {
+                    continue;
+                }
+            }
+            if (windows) {
+                break;
+            }
+        }
+        calmNote += String.format(Locale.ROOT, " | even %.2f to %.2f", first, least);
+        return choices;
+    }
+
+    private float[] trended(int[] keys, float[] yaws, long nanos) {
+        if (nanos <= 0L) {
+            return null;
+        }
+        RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
+        trend.start(keys, yaws);
+        RouteTrend.Result out = trend.smooth(nanos, Math.max(1, threads));
+        if (out == null) {
+            return null;
+        }
+        System.arraycopy(out.keys, 0, keys, 0, keys.length);
+        return out.yaws;
+    }
+
+    public float[] evenTurns(int[] keys, float[] yaws, long nanos) {
+        FastPlayer origin = origin();
+        double before = RouteTrend.worth(world, worlds, origin, keys, yaws);
+        EvenTurns.Result out = EvenTurns.calm(world, worlds, origin, keys, yaws, reach(), nanos, Math.max(1, threads), () -> cancelled);
+        double after = out == null ? before : RouteTrend.worth(world, worlds, origin, out.keys, out.yaws);
+        evenNote = out == null ? "no gain" : String.format(Locale.ROOT, "watch %.2f to %.2f, own %.0f to %.0f, tried %d, taken %d",
+                before, after, out.before, out.after, out.tried, out.taken);
+        if (after >= before) {
+            return null;
         }
         System.arraycopy(out.keys, 0, keys, 0, keys.length);
         return out.yaws;
@@ -991,9 +1059,10 @@ public final class WaveRoute {
                     firstTravel, note);
         }
         if (!quick) {
+            onCalmed.run();
+            choices = evened(choices, rows);
             List<List<InputRow>> found = new ArrayList<List<InputRow>>(choices);
             found.add(rows);
-            onCalmed.run();
             lengthen(found);
         }
         return choices.isEmpty() ? null : choices.get(0);
