@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 
@@ -54,6 +55,8 @@ final class RouteChainBeam {
     private static final double WAITS = Double.parseDouble(System.getProperty("pkc.beam.waits", "5"));
     private static final double WORK = Double.parseDouble(System.getProperty("pkc.beam.work", "3.5e5"));
     private static final double SLOWER = WORK > 0.0 ? 2.0 : 1.0;
+    private static final int PAUSED = Integer.getInteger("pkc.beam.paused", 12);
+    private static final double OVERRUN = 2.0;
     private static final double RUN = 0.36;
     private static final double VISIT = Double.parseDouble(System.getProperty("pkc.beam.visit", "1.5"));
     private static final int MOST_VISITS = Integer.getInteger("pkc.beam.visits", 24);
@@ -391,6 +394,7 @@ final class RouteChainBeam {
         again.ledDone = a.ledDone;
         again.ownDone = a.ownDone;
         again.least = a.least;
+        System.arraycopy(a.paused, 0, again.paused, 0, a.paused.length);
         open.add(again);
     }
 
@@ -731,49 +735,44 @@ final class RouteChainBeam {
         c.ownOrders = own;
         c.whole = own;
         c.waterBeside = own;
-        final long began = System.nanoTime();
-        final long beganCpu = RowsReturn.cpu();
-        final double[] last = {Double.NaN, Double.NaN};
-        final PlanSearch[] search = new PlanSearch[1];
-        final boolean[] cut = {false};
-        c.cancelled = () -> {
-            double since = (System.nanoTime() - began) / SECOND;
-            double limit = Double.isNaN(last[0]) ? longest : last[0] + QUIET_SHARE * last[0] + QUIET;
-            double mostWork = Double.isNaN(last[1]) ? WORK * longest : last[1] + QUIET_SHARE * last[1] + QUIET * WORK;
-            cut[0] |= WORK > 0.0 && search[0] != null && search[0].work() > mostWork
-                    || since > SLOWER * limit && (since > WAITS * SLOWER * limit || (RowsReturn.cpu() - beganCpu) / SECOND > SLOWER * limit);
-            return stopped.getAsBoolean() || cut[0];
-        };
-        c.onRoute = (k, y) -> {
-            last[0] = (WAITS > 1.0 ? RowsReturn.cpu() - beganCpu : System.nanoTime() - began) / SECOND;
-            last[1] = search[0].work();
-            ways.add(0, new PlanSearch.Given(k, y));
-        };
-        if (a.shares && !PlanMedium.holds(a.at)) {
+        int kind = own ? 1 : 0;
+        Look look = a.paused[kind] == null || a.paused[kind].to != to || rest != null ? new Look(to) : a.paused[kind];
+        a.paused[kind] = null;
+        look.goesOn(longest);
+        c.pauses = PAUSED > 0;
+        c.cancelled = look;
+        c.onRoute = look;
+        if (look.search == null && a.shares && !PlanMedium.holds(a.at)) {
             a.mapped = own ? a.mapped : PlanSearch.mapped(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c);
             c.mapped = a.mapped;
         }
-        search[0] = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c);
-        PlanSearch.Result hit = search[0].run();
-        synchronized (this) {
-            work += hit.work;
+        if (look.search == null) {
+            look.search = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c);
         }
-        say(String.format(Locale.ROOT, "%d/%d (%d to %d%s%s in %.1f s of %.1f)", begins, a.passed, hit.keys == null ? 0 : hit.keys.length, to - begins, own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, last[0], (System.nanoTime() - began) / SECOND));
+        long before = look.search.work();
+        PlanSearch.Result hit = PAUSED > 0 ? look.search.slice(Math.max(1L, (long) (WORK * longest) - before)) : look.search.run();
+        synchronized (this) {
+            work += look.search.work() - before;
+        }
+        say(String.format(Locale.ROOT, "%d/%d (%d to %d%s%s%s in %.1f s of %.1f)", begins, a.passed, hit.keys == null ? 0 : hit.keys.length, to - begins, own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, before > 0L ? " again" : "", look.last, look.seconds()));
         if (rest == null && hit.firstPossibleTick > 0) {
             a.least = Math.max(a.least, hit.firstPossibleTick);
         }
         if (hit.keys == null) {
-            if (!cut[0] && !stopped.getAsBoolean() && j == a.aim(a.turn)) {
+            boolean over = !look.cut && !stopped.getAsBoolean() && (PAUSED <= 0 || look.search.idle());
+            if (over && j == a.aim(a.turn)) {
                 a.exhausted(own);
                 if (old) {
                     unknown(ends);
                 }
+            } else if (!over && old && PAUSED > 0 && !look.cut && !stopped.getAsBoolean() && pauses()) {
+                a.paused[kind] = look;
             }
             return new ArrayList<PlanSearch.Given>();
         }
         List<PlanSearch.Given> kept = new ArrayList<PlanSearch.Given>();
         kept.add(new PlanSearch.Given(hit.keys, hit.yaws));
-        for (PlanSearch.Given way : ways) {
+        for (PlanSearch.Given way : look.ways) {
             if (kept.size() < KEPT_WAYS && way.keys.length > hit.keys.length && way.keys.length <= hit.keys.length + WORSE_WAY) {
                 kept.add(way);
             }
@@ -798,6 +797,63 @@ final class RouteChainBeam {
             before = now;
         }
         return out;
+    }
+
+    private synchronized boolean pauses() {
+        int pausing = 0;
+        for (Arrival a : open) {
+            for (Look look : a.paused) {
+                pausing += look == null ? 0 : 1;
+            }
+        }
+        return pausing < PAUSED;
+    }
+
+    private final class Look implements BooleanSupplier, BiConsumer<int[], float[]> {
+        final int to;
+        final List<PlanSearch.Given> ways = new ArrayList<PlanSearch.Given>();
+        PlanSearch search;
+        volatile boolean cut;
+        volatile double last = Double.NaN;
+        volatile double lastWork;
+        double longest;
+        long began;
+        long beganCpu;
+
+        Look(int to) {
+            this.to = to;
+        }
+
+        void goesOn(double longest) {
+            this.longest = longest;
+            this.began = System.nanoTime();
+            this.beganCpu = RowsReturn.cpu();
+        }
+
+        double seconds() {
+            return (System.nanoTime() - began) / SECOND;
+        }
+
+        private double busy() {
+            return (RowsReturn.cpu() - beganCpu) / SECOND;
+        }
+
+        @Override
+        public boolean getAsBoolean() {
+            boolean none = Double.isNaN(last);
+            double limit = none ? longest : last + QUIET_SHARE * last + QUIET;
+            double mostWork = none ? (PAUSED > 0 ? OVERRUN : 1.0) * WORK * longest : lastWork + QUIET_SHARE * lastWork + QUIET * WORK;
+            double since = seconds();
+            cut |= WORK > 0.0 && search != null && search.work() > mostWork || since > SLOWER * limit && (since > WAITS * SLOWER * limit || busy() > SLOWER * limit);
+            return stopped.getAsBoolean() || cut;
+        }
+
+        @Override
+        public void accept(int[] k, float[] y) {
+            last = WAITS > 1.0 ? busy() : seconds();
+            lastWork = search.work();
+            ways.add(0, new PlanSearch.Given(k, y));
+        }
     }
 
     private boolean settled(List<Object> place) {
@@ -862,6 +918,7 @@ final class RouteChainBeam {
         boolean ownDone;
         boolean shares;
         PlanForward mapped;
+        final Look[] paused = new Look[2];
         boolean met;
         int flown;
 
