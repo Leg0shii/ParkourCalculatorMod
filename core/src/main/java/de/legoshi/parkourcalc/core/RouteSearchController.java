@@ -386,6 +386,7 @@ public final class RouteSearchController {
     private RowsBack.Fit backFit;
     private boolean backHeld;
     private int backTicks;
+    private boolean backCalm;
     private boolean earlier = Boolean.getBoolean("pkc.route.earlier");
     private boolean earlierWanted;
     private boolean earlierOpen;
@@ -1241,6 +1242,8 @@ public final class RouteSearchController {
         BackJob job = backJob;
         if (job == null) {
             RouteFeed.Candidate c = feed.take();
+            if (c != null && fast == null) return c;
+            if (c != null) back.start(fast);
             if (c != null) backJob = new BackJob(back, c, goal, () -> rowsBack != back);
             return null;
         }
@@ -1252,7 +1255,7 @@ public final class RouteSearchController {
     }
 
     private boolean losesReturn(RouteFeed.Candidate c) {
-        return rowsBack != null && backHeld && backFit == null && c.same;
+        return rowsBack != null && c.same && backHeld && (backFit == null || backCalm && !backFit.calm());
     }
 
     private void steerBack(List<InputRow> rows, int first) {
@@ -1261,6 +1264,7 @@ public final class RouteSearchController {
         RowsBack.Fit fit = backFit;
         backFit = null;
         backHeld = fit != null && fit.rows == rows;
+        backCalm = backHeld && fit.calm();
         backTicks = backHeld ? fit.ticksAfter() : 0;
         if (backHeld) fit.write(inputData.getRows(), first);
     }
@@ -1282,8 +1286,6 @@ public final class RouteSearchController {
         if (!RowsBack.ON || !fastModel || next >= inputData.size()) return;
         Checkpoint end = checkpointAt.apply(next);
         RowsBack back = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches);
-        if (back == null || fast == null) return;
-        back.start(fast);
         rowsBack = back;
     }
 

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.EvenTurns;
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -32,7 +33,12 @@ final class RowsBack {
     private static final int MOST_FOUND = 400;
     private static final int[] LEADS = {0, 12, 24, 40};
     private static final int CHECKED = 1000;
-    private static final int AGAIN = 4;
+    private static final int AGAIN = 6;
+    private static final double CALM = 60.0;
+    private static final double EVEN = 30.0;
+    private static final long EVEN_NANOS = 300_000_000L;
+    private static final long LOOK_NANOS = 250_000_000L;
+    private static final int EVEN_THREADS = 2;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final InputRow.Key[] STEPS = {InputRow.Key.W, InputRow.Key.A, InputRow.Key.S, InputRow.Key.D, InputRow.Key.SPRINT};
     private static final int[] BITS = {FastMovement.W, FastMovement.A, FastMovement.S, FastMovement.D, FastMovement.SPRINT};
@@ -137,6 +143,7 @@ final class RowsBack {
     }
 
     void start(FastRoute fast) {
+        if (origin == fast) return;
         origin = fast;
         before = null;
     }
@@ -156,34 +163,48 @@ final class RowsBack {
     }
 
     private Fit fit(List<InputRow> found, Predicate<RouteProbe> goal, BooleanSupplier stopped, StringBuilder tried) {
+        Fit best = null;
         int last = -1;
+        long until = System.nanoTime() + LOOK_NANOS;
         for (int lead : LEADS) {
             int k = Math.min(lead, found.size());
-            if (k == last || stopped.getAsBoolean()) return null;
+            if (k == last || stopped.getAsBoolean() || best != null && System.nanoTime() > until) break;
             last = k;
             Joined joined = new Joined(found, k);
-            RunReturn.Result back = joined.solve(1);
-            boolean good = false;
-            for (int again = 0; again < AGAIN && back.keys != null && !good; again++) {
-                good = joined.holds(back, goal);
-                if (!good && again + 1 < AGAIN && back.ticks - k < most) back = joined.solve(back.ticks - k + 1);
-            }
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
-            tried.append(String.format(Locale.ROOT, ", lead %d %s", k, good ? "in " + (back.ticks - k) + joined.turns(back) : back.keys == null ? "none" : "breaks"));
-            if (good) return new Fit(found, joined, back);
+            int least = 1;
+            for (int again = 0; again < AGAIN && least <= most && !stopped.getAsBoolean() && System.nanoTime() < until + LOOK_NANOS; again++) {
+                RunReturn.Result back = joined.solve(least);
+                if (back.keys == null) break;
+                least = back.ticks - k + 1 + 2 * again;
+                if (!joined.holds(back, goal)) continue;
+                Fit fit = new Fit(found, joined, back);
+                if (best == null || fit.turn < best.turn) best = fit;
+                if (best.calm()) break;
+            }
+            if (best != null && best.calm()) break;
         }
-        return null;
+        double rough = best == null ? 0.0 : best.turn;
+        if (best != null && rough > EVEN) best = best.joined.even(best, goal, stopped);
+        tried.append(best == null ? ", none" : String.format(Locale.ROOT, ", lead %d in %d (largest turn %.0f, %.0f, before %.0f)", best.joined.lead, best.ticksAfter(), rough, best.turn, best.joined.was));
+        return best;
     }
 
     final class Fit {
         final List<InputRow> rows;
         private final Joined joined;
         private final RunReturn.Result back;
+        private final double turn;
 
         private Fit(List<InputRow> rows, Joined joined, RunReturn.Result back) {
             this.rows = rows;
             this.joined = joined;
             this.back = back;
+            this.turn = joined.largest(back.yaws, back.ticks);
+        }
+
+        boolean calm() {
+            return turn <= CALM;
         }
 
         int ticksAfter() {
@@ -203,6 +224,7 @@ final class RowsBack {
         private final FastWorld[] worlds;
         private final FastPlayer from;
         private final FastPlayer came;
+        private final double was;
         private final List<InputRow> effects = new ArrayList<InputRow>();
 
         Joined(List<InputRow> found, int lead) {
@@ -247,6 +269,11 @@ final class RowsBack {
             System.arraycopy(keys, 0, allKeys, lead, old.size());
             System.arraycopy(yaws, 0, allYaws, lead, old.size());
             System.arraycopy(states, 0, all, lead, old.size() + 1);
+            double most = 0.0;
+            for (int i = 1; i < Math.min(allYaws.length, lead + RowsBack.this.most); i++) {
+                if (i != lead) most = Math.max(most, Math.abs(Math.IEEEremainder(allYaws[i] - allYaws[i - 1], 360.0)));
+            }
+            was = most;
         }
 
         RunReturn.Result solve(int least) {
@@ -275,15 +302,25 @@ final class RowsBack {
             return true;
         }
 
-        String turns(RunReturn.Result back) {
-            double now = 0.0;
-            double was = 0.0;
-            for (int i = 1; i <= Math.min(back.ticks, allYaws.length - 1); i++) {
-                float yaw = i < back.ticks ? back.yaws[i] : allYaws[i];
-                if (i != lead) was = Math.max(was, Math.abs(allYaws[i] - allYaws[i - 1]));
-                now = Math.max(now, Math.abs(Math.IEEEremainder(yaw - back.yaws[i - 1], 360.0)));
+        Fit even(Fit rough, Predicate<RouteProbe> goal, BooleanSupplier stopped) {
+            int n = rough.back.ticks;
+            EvenTurns.Result out = EvenTurns.calm(Arrays.copyOf(worlds, n), from.copy(), rough.back.keys, rough.back.yaws, null, EVEN_NANOS, EVEN_THREADS, stopped);
+            if (!out.calmer) return rough;
+            RunReturn.Result back = new RunReturn.Result();
+            back.keys = out.keys;
+            back.yaws = out.yaws;
+            back.ticks = n;
+            Fit fit = new Fit(rough.rows, this, back);
+            return fit.turn < rough.turn && holds(back, goal) ? fit : rough;
+        }
+
+        double largest(float[] turned, int ticks) {
+            double out = 0.0;
+            for (int i = 1; i <= Math.min(ticks, allYaws.length - 1); i++) {
+                double yaw = i < ticks ? turned[i] : allYaws[i];
+                out = Math.max(out, Math.abs(Math.IEEEremainder(yaw - turned[i - 1], 360.0)));
             }
-            return String.format(Locale.ROOT, " (largest turn %.0f, before %.0f)", now, was);
+            return out;
         }
 
         void write(List<InputRow> rows, int at, RunReturn.Result back) {
