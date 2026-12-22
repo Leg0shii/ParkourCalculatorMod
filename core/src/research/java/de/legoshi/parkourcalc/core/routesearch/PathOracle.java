@@ -41,7 +41,7 @@ public final class PathOracle {
         }
     }
 
-    private static List<PathOracleMaker.Path> stretches(FastWorld world, List<FastParityRun.OverrideRow> overrides) throws Exception {
+    static List<PathOracleMaker.Path> stretches(FastWorld world, List<FastParityRun.OverrideRow> overrides) throws Exception {
         String tas = System.getProperty("pkc.oracle.tas");
         if (tas == null) {
             return null;
