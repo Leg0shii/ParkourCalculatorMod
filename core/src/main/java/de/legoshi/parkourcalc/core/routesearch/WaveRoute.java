@@ -654,7 +654,13 @@ public final class WaveRoute {
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
         float from = origin().yaw;
-        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws)};
+        double largest = 0.0;
+        float before = from;
+        for (float yaw : yaws) {
+            largest = Math.max(largest, Math.abs(Math.IEEEremainder(yaw - before, 360.0)));
+            before = yaw;
+        }
+        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws), largest};
     }
 
     public double[] path(List<InputRow> rows) {
