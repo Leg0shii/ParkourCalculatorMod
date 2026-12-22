@@ -281,6 +281,7 @@ public class TickBench {
     private long sumNew;
 
     private static final int RUN = 24;
+    private static final boolean HOLD_YAW = Boolean.getBoolean("pkc.tick.holdYaw");
 
     private double speedRef(long ticks) {
         Movement189Ref model = new Movement189Ref(world);
@@ -294,7 +295,7 @@ public class TickBench {
             p.copyFrom(seeds[s]);
             int end = Math.min(n, s + RUN);
             for (int t = s; t < end; t++) {
-                p.yaw = yaws[t];
+                p.yaw = HOLD_YAW ? yaws[s] : yaws[t];
                 p.speed = speeds[t];
                 p.jumpBoost = boosts[t];
                 p.slowness = slows[t];
@@ -322,7 +323,7 @@ public class TickBench {
             p.copyFrom(seeds[s]);
             int end = Math.min(n, s + RUN);
             for (int t = s; t < end; t++) {
-                p.yaw = yaws[t];
+                p.yaw = HOLD_YAW ? yaws[s] : yaws[t];
                 p.speed = speeds[t];
                 p.jumpBoost = boosts[t];
                 p.slowness = slows[t];
