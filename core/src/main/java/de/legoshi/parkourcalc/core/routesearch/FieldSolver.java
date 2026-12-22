@@ -27,6 +27,7 @@ final class FieldSolver {
     private static final int LADDER = 8;
     private static final int FOOTING = 16;
     private static final int LEDGE = 32;
+    private static final int STRAIGHT = 1 << 1 | 1 << 3 | 1 << 4 | 1 << 6;
 
     private final int sx;
     private final int sy;
@@ -42,6 +43,10 @@ final class FieldSolver {
     private final byte[] support;
     private final float[] dist;
     private final int[] via;
+    private final int[] offset;
+    private final int[] wanted;
+    private final int pad;
+    private boolean settles;
     private long[] heap = new long[1 << 14];
     private int size;
 
@@ -61,7 +66,11 @@ final class FieldSolver {
         info = new byte[cells];
         steps = new byte[cells];
         airborne = new byte[cells];
+        offset = new int[]{-sx - 1, -sx, -sx + 1, -1, 1, sx - 1, sx, sx + 1};
+        pad = sx + 1;
+        wanted = new int[cells + 2 * pad];
         classify(kinds);
+        for (int c = 0; c < cells; c++) wanted[c + pad] = (airborne[c] & 0xff) * 0x01010101;
     }
 
     private void classify(byte[] kinds) {
@@ -159,7 +168,6 @@ final class FieldSolver {
                 push(0f, c * STATES + b);
             }
         }
-        int[] offset = {-sx - 1, -sx, -sx + 1, -1, 1, sx - 1, sx, sx + 1};
         int drift = Math.max(0, costs.drift);
         float fall = (float) costs.fall;
         float swim = (float) costs.swim;
@@ -174,6 +182,7 @@ final class FieldSolver {
             swimTo[i] = (float) (costs.swim * len);
             for (int k = 1; k <= drift; k++) driftTo[k * 8 + i] = (float) Math.max(costs.walk * len, k * costs.fall);
         }
+        settles = drift * costs.fall <= costs.walk;
         float max = 0f;
         while (size > 0) {
             long top = pop();
@@ -195,29 +204,27 @@ final class FieldSolver {
                 }
             }
             int open = steps[c] & 0xff;
-            for (int m = open; m != 0; m &= m - 1) {
+            int fresh = wanted[c + pad];
+            int near = held ? fresh >>> 8 | fresh >>> 16 | fresh >>> 24 : b < WALKED_OFF ? fresh >>> (b + 1) * 8 : 0;
+            for (int m = open & (~airborne[c] | near); m != 0; m &= m - 1) {
                 int i = Integer.numberOfTrailingZeros(m);
                 int from = c + offset[i];
                 int kind = info[from];
-                if ((kind & HELD) != 0) {
-                    if (held || b == ((kind & LEDGE) != 0 ? WALKED_OFF - 1 : WALKED_OFF)) {
-                        relax(s, d + ((kind & SWIM) != 0 ? swimTo[i] : walkTo[i]), from * STATES + GROUNDED);
-                    }
-                } else if (held) {
-                    float nd = d + walkTo[i];
-                    for (int a = 1; a <= WALKED_OFF; a++) relax(s, nd, from * STATES + a);
-                } else if (b < WALKED_OFF) {
-                    relax(s, d + walkTo[i], from * STATES + b + 1);
+                if ((kind & HELD) == 0) {
+                    spread(s, d + walkTo[i], from, fresh, i, held ? 1 : b + 1, held ? WALKED_OFF : b + 1);
+                } else if (held || b == ((kind & LEDGE) != 0 ? WALKED_OFF - 1 : WALKED_OFF)) {
+                    relax(s, d + ((kind & SWIM) != 0 ? swimTo[i] : walkTo[i]), from * STATES + GROUNDED);
                 }
             }
             int above = c + layer;
             if (above >= cells) continue;
-            int reach = drift > 0 ? open & airborne[above] : 0;
-            int first = held ? 0 : b < WALKED_OFF ? b : WALKED_OFF;
-            int last = held ? WALKED_OFF : first;
+            int lo = held ? 0 : b;
+            int hi = held ? WALKED_OFF : b;
+            fresh = wanted[above + pad];
+            int reach = drift > 0 ? open & among(fresh, lo, hi) : 0;
             for (int m = reach & 0x0f; m != 0; m &= m - 1) {
                 int i = Integer.numberOfTrailingZeros(m);
-                spread(s, d + driftTo[8 + i], (above + offset[i]) * STATES, first, last);
+                spread(s, d + driftTo[8 + i], above + offset[i], fresh, i, lo, hi);
             }
             int over = info[above];
             if ((over & HELD) != 0) {
@@ -225,32 +232,57 @@ final class FieldSolver {
                     relax(s, d + ((over & SWIM) != 0 ? swim : fall), above * STATES + GROUNDED);
                 }
             } else if ((over & PASSABLE) != 0) {
-                if (held) spread(s, d + fall, above * STATES, 0, WALKED_OFF);
-                else if (b > 0) spread(s, d + fall, above * STATES, b - 1, b == WALKED_OFF ? WALKED_OFF : b - 1);
+                int first = held ? 0 : b - 1;
+                int last = held || b == WALKED_OFF ? WALKED_OFF : b - 1;
+                for (int a = Math.max(0, first); a <= last; a++) relax(s, d + fall, above * STATES + a);
             }
             for (int m = reach & 0xf0; m != 0; m &= m - 1) {
                 int i = Integer.numberOfTrailingZeros(m);
-                spread(s, d + driftTo[8 + i], (above + offset[i]) * STATES, first, last);
+                spread(s, d + driftTo[8 + i], above + offset[i], fresh, i, lo, hi);
             }
             for (int k = 2; k <= drift; k++) {
                 open &= steps[above];
                 above += layer;
                 if (open == 0) break;
-                int lo = held ? 0 : b - k + 1;
-                int hi = held || b == WALKED_OFF ? WALKED_OFF : lo;
+                lo = held ? 0 : b - k + 1;
+                hi = held || b == WALKED_OFF ? WALKED_OFF : lo;
                 if (hi < 0) break;
                 if (lo < 0) lo = 0;
-                for (int m = open & airborne[above]; m != 0; m &= m - 1) {
+                fresh = wanted[above + pad];
+                for (int m = open & among(fresh, lo, hi); m != 0; m &= m - 1) {
                     int i = Integer.numberOfTrailingZeros(m);
-                    spread(s, d + driftTo[k * 8 + i], (above + offset[i]) * STATES, lo, hi);
+                    spread(s, d + driftTo[k * 8 + i], above + offset[i], fresh, i, lo, hi);
                 }
             }
         }
         return max;
     }
 
-    private void spread(int to, float nd, int from, int lo, int hi) {
-        for (int p = from + lo; p <= from + hi; p++) relax(to, nd, p);
+    private static int among(int fresh, int lo, int hi) {
+        int m = 0;
+        for (int b = lo; b <= hi; b++) m |= fresh >>> b * 8;
+        return m & 0xff;
+    }
+
+    private void spread(int to, float nd, int from, int fresh, int side, int lo, int hi) {
+        boolean done = settles && (STRAIGHT >>> side & 1) != 0;
+        for (int b = lo; b <= hi; b++) {
+            if ((fresh >>> b * 8 + side & 1) == 0) continue;
+            relax(to, nd, from * STATES + b);
+            if (done) settle(from + pad, b * 8);
+        }
+    }
+
+    private void settle(int at, int shift) {
+        int[] w = wanted;
+        w[at - sx - 1] &= ~(1 << shift + 7);
+        w[at - sx] &= ~(1 << shift + 6);
+        w[at - sx + 1] &= ~(1 << shift + 5);
+        w[at - 1] &= ~(1 << shift + 4);
+        w[at + 1] &= ~(1 << shift + 3);
+        w[at + sx - 1] &= ~(1 << shift + 2);
+        w[at + sx] &= ~(1 << shift + 1);
+        w[at + sx + 1] &= ~(1 << shift);
     }
 
     private void relax(int to, float nd, int from) {

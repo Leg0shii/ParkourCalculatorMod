@@ -20,6 +20,7 @@ public final class RouteWarmup {
     public static final long DEFAULT_NANOS = 4_000_000_000L;
     private static final long SLICE_NANOS = 100_000_000L;
     private static final int[][] COURSES = {{4, 0, 1}, {6, 1, 2}, {9, 3, 3}};
+    private static final int FIELDS = 12;
 
     private RouteWarmup() {
     }
@@ -35,6 +36,7 @@ public final class RouteWarmup {
     public static int run(long budgetNanos, int threads, AtomicBoolean cancel) {
         long end = System.nanoTime() + budgetNanos;
         int found = 0;
+        fields(end, cancel);
         for (int round = 0; System.nanoTime() < end && !cancel.get(); round++) {
             int[] course = COURSES[round % COURSES.length];
             long share = Math.max(SLICE_NANOS, (end - System.nanoTime()) / Math.max(1, COURSES.length - round));
@@ -47,6 +49,15 @@ public final class RouteWarmup {
             }
         }
         return found;
+    }
+
+    private static void fields(long end, AtomicBoolean cancel) {
+        int[] course = COURSES[0];
+        BlockGrid grid = grid(world(course));
+        AABB goal = new AABB(new Vec3dCore(course[0], course[1] + 1.0, course[2]), new Vec3dCore(course[0] + 1.0, course[1] + 1.0, course[2] + 1.0));
+        for (int i = 0; i < FIELDS && System.nanoTime() < end && !cancel.get(); i++) {
+            DistanceField.build(grid, new Vec3dCore(0.5, 1.0, 0.5), goal, 16, 24, new DistanceField.Costs());
+        }
     }
 
     private static boolean once(int[] course, long end, int threads, final AtomicBoolean cancel) throws Exception {
