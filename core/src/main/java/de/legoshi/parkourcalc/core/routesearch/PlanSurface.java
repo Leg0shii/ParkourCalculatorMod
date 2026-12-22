@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
 import java.util.ArrayDeque;
@@ -54,11 +55,11 @@ final class PlanSurface {
         return out;
     }
 
-    static List<PlanSurface> collect(List<FastWorld> versions, int[] low, int[] high, Map<double[], BitSet> times, PlanStop stop) {
+    static List<PlanSurface> collect(List<FastWorld> versions, int[] low, int[] high, FastPlayer start, Map<double[], BitSet> times, PlanStop stop) {
         Map<List<Comparable<?>>, List<double[]>> byKind = new TreeMap<List<Comparable<?>>, List<double[]>>(PlanSurface::compare);
         Map<List<Object>, double[]> known = new HashMap<List<Object>, double[]>();
         for (int v = 0; v < versions.size(); v++) {
-            collect(versions.get(v), low, high, (key, rect) -> byKind.computeIfAbsent(key, k -> new ArrayList<double[]>()).add(rect), known, times, versions.size() > 1 ? v : -1, stop);
+            collect(versions.get(v), low, high, start, (key, rect) -> byKind.computeIfAbsent(key, k -> new ArrayList<double[]>()).add(rect), known, times, versions.size() > 1 ? v : -1, stop);
         }
         List<PlanSurface> out = new ArrayList<PlanSurface>();
         for (Map.Entry<List<Comparable<?>>, List<double[]>> e : byKind.entrySet()) {
@@ -116,7 +117,7 @@ final class PlanSurface {
         return out.values();
     }
 
-    private static void collect(FastWorld world, int[] low, int[] high, BiConsumer<List<Comparable<?>>, double[]> to,
+    private static void collect(FastWorld world, int[] low, int[] high, FastPlayer start, BiConsumer<List<Comparable<?>>, double[]> to,
                                 Map<List<Object>, double[]> known, Map<double[], BitSet> times, int version, PlanStop stop) {
         for (int x = low[0]; x <= high[0]; x++) {
             stop.check();
@@ -129,7 +130,7 @@ final class PlanSurface {
                     for (int q = 0; q < kind.boxCount; q++) {
                         double top = y + kind.boxes[q * 6 + 4];
                         double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
-                        if (standable(world, rect, top)) {
+                        if (standable(world, rect, top, start)) {
                             for (float slip : PlanGrip.around(world, x, y, top, z)) {
                                 List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, PlanGrip.springs(top, slip));
                                 double[] own = rect.clone();
@@ -184,19 +185,19 @@ final class PlanSurface {
         return b[0] + body <= a[1] && b[1] >= a[0] + body && b[2] + body <= a[3] && b[3] >= a[2] + body;
     }
 
-    private static boolean standable(FastWorld world, double[] rect, double height) {
+    private static boolean standable(FastWorld world, double[] rect, double height, FastPlayer start) {
         double insetX = (rect[1] - rect[0] - 0.02) / (COARSE_PROBES - 1);
         double insetZ = (rect[3] - rect[2] - 0.02) / (COARSE_PROBES - 1);
         for (int i = 0; i < COARSE_PROBES; i++) {
             for (int j = 0; j < COARSE_PROBES; j++) {
-                if (free(world, rect[0] + 0.01 + insetX * i, height, rect[2] + 0.01 + insetZ * j)) {
+                if (free(world, rect[0] + 0.01 + insetX * i, height, rect[2] + 0.01 + insetZ * j, start)) {
                     return true;
                 }
             }
         }
         for (double x = rect[0] + 1.0e-3; x < rect[1]; x += FINE_PROBE) {
             for (double z = rect[2] + 1.0e-3; z < rect[3]; z += FINE_PROBE) {
-                if (free(world, x, height, z)) {
+                if (free(world, x, height, z, start)) {
                     return true;
                 }
             }
@@ -204,7 +205,7 @@ final class PlanSurface {
         return false;
     }
 
-    private static boolean free(FastWorld world, double x, double y, double z) {
+    private static boolean free(FastWorld world, double x, double y, double z, FastPlayer start) {
         double half = WindowScene.HALF_WIDTH;
         double low = y + SAME;
         double high = y + WindowScene.BODY - SAME;
@@ -215,7 +216,8 @@ final class PlanSurface {
                     for (int q = 0; q < kind.boxCount; q++) {
                         double[] rect = WindowScene.grown(kind.boxes, q * 6, bx, bz);
                         if (x > rect[0] + TOUCH && x < rect[1] - TOUCH && z > rect[2] + TOUCH && z < rect[3] - TOUCH
-                                && high > by + kind.boxes[q * 6 + 1] && low < by + kind.boxes[q * 6 + 4]) {
+                                && high > by + kind.boxes[q * 6 + 1] && low < by + kind.boxes[q * 6 + 4]
+                                && !PlanInside.holds(start, rect, 0, by + kind.boxes[q * 6 + 1], by + kind.boxes[q * 6 + 4])) {
                             return false;
                         }
                     }

@@ -31,6 +31,8 @@ public class PlanSearchTest {
 
     private static final BlockKind CARPET = BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1});
 
+    private static final BlockKind TRAPDOOR = BlockKind.of("minecraft:trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
+
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
@@ -288,6 +290,15 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertEquals(16, r.ticks);
         assertLands(r, 5, 0, 1.0);
+    }
+
+    @Test
+    public void jumpsOutOfATrapdoorThatClosedOnThePlayer() {
+        world.set(0, 0, 0, STONE);
+        world.set(0, 2, 0, TRAPDOOR);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 0, 2.1875), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 0, 0, 2.1875);
     }
 
     @Test
