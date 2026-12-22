@@ -57,7 +57,7 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
-        public int open = 16;
+        public int open = 8;
         public int openWhenFound = 2;
         public int newest = Integer.getInteger("pkc.route.chainNewest", 2);
         public BooleanSupplier crowded = () -> false;
@@ -903,7 +903,7 @@ public final class RouteChain {
             }
         }
         int spare = config.crowded.getAsBoolean() ? 0 : result.found() ? config.openWhenFound : config.open;
-        int most = spare + (result.found() ? 1 : 2) * config.threads;
+        int most = spare + config.threads;
         while (open.size() > most) {
             Leg worst = open.get(0);
             for (Leg leg : open) {
