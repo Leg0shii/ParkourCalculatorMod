@@ -63,6 +63,7 @@ final class ExactRun {
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
+    static final boolean FIELD = !"false".equals(System.getProperty("pkc.proof.field"));
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     ExactRun(ExactCase problem) {
@@ -111,6 +112,12 @@ final class ExactRun {
         report.unseen = problem.unseen();
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
+        if (FIELD && problem.map != null) {
+            ExactBackField field = new ExactBackField(problem);
+            ahead.add(field);
+            report.seconds += field.seconds;
+            tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
+        }
         int turns = passes.size() + (refine == null ? 0 : rounds);
         int before = Integer.MAX_VALUE;
         int again = AGAIN;

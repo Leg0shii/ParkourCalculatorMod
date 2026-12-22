@@ -127,8 +127,11 @@ final class ProofMap {
         }
 
         long falls(int pad) {
-            if (level.sticky) return later(tick + 1);
-            long ways = level.falls[pad];
+            long ways = shifted(level.falls[pad]);
+            return ways == 0 || !level.sticky ? ways : later(Long.numberOfTrailingZeros(ways));
+        }
+
+        private long shifted(long ways) {
             int more = tick - 1;
             if (more == 0 || ways == 0) return ways;
             if (more >= BITS) return 1L << BITS;
@@ -208,6 +211,7 @@ final class ProofMap {
                 }
             }
         }
+        pads = open(worlds, pads);
         if (ExactWater.ON) for (double[] b : ExactWater.pools(worlds, region)) {
             Pad pool = new Pad(b[0], b[3], b[2], b[5], b[1], b[4], false, false);
             pool.pool = true;
@@ -355,6 +359,69 @@ final class ProofMap {
             }
         }
         return ice;
+    }
+
+    private static List<Pad> open(List<FastWorld> worlds, List<Pad> pads) {
+        List<Pad> out = new ArrayList<Pad>();
+        for (Pad p : pads) {
+            Pad cut = open(worlds, p);
+            if (cut != null) out.add(cut);
+        }
+        return out;
+    }
+
+    private static Pad open(List<FastWorld> worlds, Pad p) {
+        double[] at = {p.x0, p.x1, p.z0, p.z1};
+        double half = p.ladder ? 0.0 : ProofRuleLines.HALF;
+        int x0 = floor(p.x0 + half);
+        int x1 = floor(p.x1 - half - EDGE);
+        int z0 = floor(p.z0 + half);
+        int z1 = floor(p.z1 - half - EDGE);
+        int y0 = floor(p.low);
+        boolean cut = false;
+        for (int round = 0; round < 2; round++) {
+            for (int x = x0 - 1; x <= x1 + 1; x++) {
+                for (int z = z0 - 1; z <= z1 + 1; z++) {
+                    for (int y = y0 - 1; y <= y0 + 2; y++) {
+                        BlockKind kind = worlds.get(0).at(x, y, z);
+                        if (kind.boxCount == 0) continue;
+                        boolean always = true;
+                        for (FastWorld w : worlds) always &= w.at(x, y, z) == kind;
+                        if (!always) continue;
+                        for (int i = 0; i < kind.boxCount; i++) {
+                            double[] b = ProofRuleLines.box(kind, i, x, y, z);
+                            if (b[1] >= p.low + BODY - EDGE || (p.ladder ? b[4] < p.high - 1.0e-9 : b[4] <= p.low + EDGE)) continue;
+                            boolean wideX = across(b[0], b[3], at[0], at[1]) || !p.ladder && b[0] <= p.x0 + half + 1.0e-9 && b[3] >= p.x1 - half - 1.0e-9;
+                            boolean wideZ = across(b[2], b[5], at[2], at[3]) || !p.ladder && b[2] <= p.z0 + half + 1.0e-9 && b[5] >= p.z1 - half - 1.0e-9;
+                            if (wideX && wideZ) return null;
+                            if (wideZ) cut |= shorten(at, 0, b[0], b[3]);
+                            if (wideX) cut |= shorten(at, 2, b[2], b[5]);
+                            if (at[0] >= at[1] || at[2] >= at[3]) return null;
+                        }
+                    }
+                }
+            }
+        }
+        return cut ? new Pad(at[0], at[1], at[2], at[3], p.low, p.high, p.ladder, p.slime) : p;
+    }
+
+    private static boolean across(double low, double high, double from, double to) {
+        double half = ProofRuleLines.HALF - 2.0e-6;
+        return low - half <= from && high + half >= to;
+    }
+
+    private static boolean shorten(double[] at, int side, double low, double high) {
+        double half = ProofRuleLines.HALF - 2.0e-6;
+        boolean cut = false;
+        if (low - half <= at[side] && high + half > at[side]) {
+            at[side] = high + half;
+            cut = true;
+        }
+        if (high + half >= at[side + 1] && low - half < at[side + 1]) {
+            at[side + 1] = low - half;
+            cut = true;
+        }
+        return cut;
     }
 
     private static boolean full(BlockKind kind) {
@@ -877,6 +944,89 @@ final class ProofMap {
         return Math.sqrt(dx * dx + dz * dz);
     }
 
+    double fastest() {
+        return overrun - AIR_PUSH - 0.001;
+    }
+
+    double past() {
+        return past;
+    }
+
+    double keep() {
+        return keep;
+    }
+
+    boolean close(Pad from, Pad to, int ticks) {
+        return ticks >= 1 && gap(from, to.x0, to.x1, to.z0, to.z1) <= walked[Math.min(LONGEST, ticks)] + overrun + EDGE;
+    }
+
+    void ways(Pad from, Pad to, long[] out) {
+        out[0] = 0;
+        out[1] = 0;
+        if (!from.slime && to.low - STEP > from.high + effects.apex + EDGE) return;
+        double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE - (from.ladder ? 0.0 : overrun);
+        double[] reach = from.ladder ? hung : walked;
+        int shift = to.plain() ? 1 : 0;
+        int need = shift;
+        while (need < LONGEST && reach[need - shift] < gap) need++;
+        long after = later(Math.max(1, need));
+        if (!from.ladder && !to.touch() && to.low <= from.high + STEP + EDGE && to.high >= from.low - EDGE && gap <= reach[1]) {
+            out[0] |= 2L;
+            out[1] |= 4L;
+        }
+        if (from.ladder) {
+            int first = earliest(HANG, from.low, from.high, to, 0.0);
+            int last = latest(HANG, from.high, to, 0.0);
+            int step = Math.min(steps(HANG, SLIP, from.low, from.high, to), steps(SLIP, SLIP, from.low, from.high, to));
+            if (step < NEVER) {
+                first = Math.min(first, Math.max(step, earliest(HANG, from.low, from.high, to, STEP)));
+                last = Math.max(last, latest(HANG, from.high, to, STEP));
+            }
+            if (first <= last) out[0] |= later(Math.min(BITS, first)) & upTo(last) & after;
+            return;
+        }
+        if (from.slime) {
+            if (to.low > highest) return;
+            int first = bounce(from.high, to);
+            if (first == NEVER) return;
+            if (to.high < from.low) first = Math.max(first, falls(DROP, from.low, to.high));
+            out[1] |= later(Math.min(BITS, first)) & after;
+        }
+        out[0] |= lands(DROP, 0, from.low, from.high, to) & after;
+        out[1] |= lands(jump, 0, from.low, from.high, to) & after;
+        for (Bump b : bumps(from)) {
+            if (!b.head.sticky && b.head.y < to.low - STEP - EDGE) continue;
+            double rest = gap(to, b.head.x0, b.head.x1, b.head.z0, b.head.z1) - overrun - EDGE;
+            int more = 0;
+            while (more < LONGEST && walked[Math.max(1, more)] < rest) more++;
+            out[1] |= lands(b, to) & after & later(Math.min(BITS, b.tick + more));
+        }
+    }
+
+    private static long upTo(int n) {
+        return n >= BITS ? -1L : (1L << n + 1) - 1L;
+    }
+
+    void ways(int index, ProofNode node, long[] out) {
+        Window window = window(node.low, node.high, node.vy, node.vy, node.ground);
+        Pad to = useful[index];
+        out[0] = lands(window.arc, 0, node.low, node.high, to);
+        out[1] = 0;
+        if (node.ground) {
+            out[0] |= lands(DROP, 0, node.low, node.high, to);
+            if (!to.touch() && to.low <= node.high + STEP + EDGE && to.high >= node.low - EDGE) {
+                out[0] |= 2L;
+                out[1] |= 4L;
+            }
+            out[1] |= lands(jump, 0, node.low, node.high, to);
+        }
+        for (Hit hit : window.hits) out[node.ground ? 1 : 0] |= hit.falls(index);
+    }
+
+    static boolean holds(Pad p, ProofNode node, double x0, double x1, double z0, double z1) {
+        return inside(p, node.low, node.high, node.ground, x0, x1, z0, z1);
+    }
+
     Pad[] useful() {
         return useful;
     }
@@ -1052,7 +1202,10 @@ final class ProofMap {
         double z1 = set.support(0, 1, 0);
         if (inside(to, window.low, window.high, window.ground, x0, x1, z0, z1)) return 0;
         long ways = ways(to, window.arc, window.under, window.low, window.high, window.ground);
-        for (Hit hit : window.hits) ways |= hit.level.sticky ? later(hit.tick + 1) : lands(DROP, hit.tick, hit.level.y, hit.level.y, to);
+        for (Hit hit : window.hits) {
+            long own = lands(DROP, hit.tick, hit.level.y, hit.level.y, to);
+            ways |= own == 0 || !hit.level.sticky ? own : later(Long.numberOfTrailingZeros(own));
+        }
         double[] leads = window.ground ? groundLeads : airLeads;
         double[] pushes = window.ground ? groundPushes : airPushes;
         double left = Math.max(0.0, set.supportSpeed(-1, 0));

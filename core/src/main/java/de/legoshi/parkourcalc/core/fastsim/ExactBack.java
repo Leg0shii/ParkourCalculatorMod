@@ -184,6 +184,8 @@ final class ExactBack {
         int z0 = floor(ExactBackPull.low(own, 1, ExactBackPull.ZERO));
         int z1 = floor(ExactBackPull.high(own, 1, ExactBackPull.ZERO));
         int near = world.near(x0 - 2, deepest, z0 - 2, x1 + 2, tallest, z1 + 2);
+        FastWorld before = rules.worldAt(Math.max(0, node.tick - 1));
+        if (before != world) near |= before.near(x0 - 2, deepest, z0 - 2, x1 + 2, tallest, z1 + 2) & BlockKind.WEB;
         boolean liquid = (near & LIQUID) != 0;
         if ((near & OWN_RULES) != 0 || liquid && rules.water == null) {
             worker.open++;
