@@ -10,6 +10,7 @@ final class PlanSprings {
 
     private static final boolean DEEP = !"false".equals(System.getProperty("pkc.plan.deepSlime"));
     private static final int MOST = 24;
+    private static final int FLOORS = Integer.getInteger("pkc.plan.floors", 1);
     private static final double LEAP = 1.25;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98;
@@ -24,13 +25,13 @@ final class PlanSprings {
                 return y;
             }
         }
-        return low[1];
+        return low[1] - FLOORS;
     }
 
     static List<PlanSurface> below(List<PlanSurface> stands, int height) {
         List<PlanSurface> out = new ArrayList<PlanSurface>();
         for (PlanSurface s : stands) {
-            if (s.bouncy && s.height <= height) {
+            if ((s.bouncy || s.height > height - FLOORS) && s.height <= height) {
                 out.add(s);
             }
         }
@@ -49,7 +50,7 @@ final class PlanSprings {
         int last = 0;
         for (int s = map.springsFrom; s < map.surfaces.length; s++) {
             double height = map.surfaces[s].height;
-            int left = back(from + LEAP - height, lowest - height);
+            int left = back(map.surfaces[s].bouncy ? from + LEAP - height : 0.0, lowest - height);
             while (left <= ticks && remaining[left][s] == null) {
                 left++;
             }
