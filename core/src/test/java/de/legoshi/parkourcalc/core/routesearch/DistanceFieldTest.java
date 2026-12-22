@@ -233,6 +233,31 @@ public class DistanceFieldTest {
         assertTrue(f.distance(nearer) < f.distance(near));
     }
 
+    @Test
+    public void aClimbColumnUnderTheGoalIsAStageWhenThePathSkipsIt() {
+        Grid g = floor().box(Kind.CLIMB, 3, 0, 0, 3, 0, 0);
+        DistanceField f = build(g, goalOnTop(3, 1, 0));
+        RouteProbe p = new RouteProbe(new Vec3dCore(0.5, 0.0, 0.5), Vec3dCore.ZERO, true, false, false, false,
+                null, 0f);
+        java.util.List<int[]> stages = f.anchors(p);
+        if (stages.isEmpty()) {
+            stages = f.anchorsBeside(p);
+        }
+        assertEquals(1, stages.size());
+        org.junit.Assert.assertArrayEquals(new int[]{DistanceField.ANCHOR_LADDER, 3, 0, 0, 1}, stages.get(0));
+    }
+
+    @Test
+    public void aClimbColumnThatTouchesTheStartIsNoStage() {
+        Grid g = floor().box(Kind.CLIMB, 1, 0, 0, 1, 0, 0);
+        DistanceField f = build(g, goalOnTop(6, 0, 0));
+        RouteProbe p = new RouteProbe(new Vec3dCore(0.5, 0.0, 0.5), Vec3dCore.ZERO, true, false, false, false,
+                null, 0f);
+        for (int[] stage : f.anchorsBeside(p)) {
+            assertFalse(stage[1] == 1 && stage[2] == 0);
+        }
+    }
+
     private static DistanceField build(Grid g, AABB goal) {
         return DistanceField.build(g, START, goal, 8, 8, new DistanceField.Costs());
     }

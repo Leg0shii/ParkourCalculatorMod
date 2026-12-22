@@ -1053,7 +1053,7 @@ public class RouteBenchSuite {
 
     static Result diffRows(Problem p, long budget) throws Exception {
         Result res = new Result();
-        List<InputRow> rows = loadRows(rowsPath(p));
+        List<InputRow> rows = "human".equals(System.getProperty("pkc.suite.rows")) ? new ArrayList<InputRow>(p.reference.subList(0, Math.max(0, p.target))) : loadRows(rowsPath(p));
         List<String> human = traceText(p, p.reference, p.target);
         List<String> ours = traceText(p, rows, rows.size());
         System.out.println("DIFF " + p.label + " human " + p.target + " ours " + rows.size());
@@ -1762,6 +1762,15 @@ public class RouteBenchSuite {
     static Result staged(final Problem p, long budget) throws Exception {
         Result r = new Result();
         long t0 = System.nanoTime();
+        if (Boolean.getBoolean("pkc.suite.chain")) {
+            FastSimulator at = p.newSim();
+            at.restoreCheckpoint(p.start);
+            StringBuilder sb = new StringBuilder("CHAIN");
+            for (int[] c : p.field.chain(RouteProbe.read(at))) {
+                sb.append(String.format(Locale.ROOT, " (%d %d %d s%d %s%s)", c[0], c[1], c[2], c[3], BlockGrid.Kind.values()[c[4]], c[5] == 1 ? " sup" : ""));
+            }
+            System.out.println(sb);
+        }
         de.legoshi.parkourcalc.core.routesearch.StagedRoute.Setup setup = new de.legoshi.parkourcalc.core.routesearch.StagedRoute.Setup() {
             @Override
             public RouteSearchConfig config(DistanceField field) {
