@@ -231,6 +231,7 @@ public class RouteEarlierPressTest {
     @Test
     public void theOfferedRowsAreNoRougherThanTheFoundOnes() {
         press.calms = true;
+        press.quickCalm = true;
         int ticks = idleThenRoute(8);
         start(8, ticks);
         await();
