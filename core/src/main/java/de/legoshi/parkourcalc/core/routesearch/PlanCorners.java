@@ -36,6 +36,9 @@ final class PlanCorners {
     private static final int SHORTEST_STEM = 2;
     private static final double LATER = Double.parseDouble(System.getProperty("pkc.route.cornerAgain", "0.5"));
     private static final double STANDING = Double.parseDouble(System.getProperty("pkc.route.cornerStanding", "0.1"));
+    private static final int MOST_STOPS = Integer.getInteger("pkc.route.cornerStops", 4000);
+    private static final double STOP_LOOK = 2.0e-2;
+    private static final double STOP_NEAR = 5.0e-3;
     private static final double SLOWLY = Double.parseDouble(System.getProperty("pkc.route.cornerSlowly", "0.5"));
     private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
@@ -180,9 +183,12 @@ final class PlanCorners {
         private void answerSlowly(Ask ask) {
             long began = System.nanoTime();
             long workBefore = work();
-            boolean open = solver.begin(Collections.singletonList(ask.plan)) && solver.slowed(POSSIBLE) < POSSIBLE;
-            boolean lands = open && solver.land(LANDINGS);
-            if (open && !lands && LATER > 0) {
+            List<PlanCandidate> way = Collections.singletonList(ask.plan);
+            boolean stood = stood(ask.root);
+            double miss = !solver.begin(way) ? Double.MAX_VALUE : stood ? solver.slowed(POSSIBLE) : solver.relax(STOP_LOOK);
+            boolean open = miss < (stood ? POSSIBLE : STOP_NEAR);
+            boolean lands = open && (miss < POSSIBLE && solver.land(LANDINGS) || !stood && solver.landLater(way, STOP_NEAR, LANDINGS));
+            if (open && !lands && stood && LATER > 0) {
                 ask.by.put(ask.plan, ask.root, ask.target, solver.worst);
             }
             ask.by.nanos.addAndGet(System.nanoTime() - began);
@@ -218,11 +224,15 @@ final class PlanCorners {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
             boolean refused = !open && (!begun || solver.proven);
-            if (begun && refused && SLOWLY > 0 && Math.hypot(root.start.motionX, root.start.motionZ) < STANDING) {
+            if (begun && refused && SLOWLY > 0 && (stood(root) || standing.size() < MOST_STOPS)) {
                 putSlowly(plan, root);
             }
             return refused;
         }
+    }
+
+    private static boolean stood(PlanRoot root) {
+        return Math.hypot(root.start.motionX, root.start.motionZ) < STANDING;
     }
 
     private static List<Object> stem(List<PlanTree.Landing> path, int landings) {
