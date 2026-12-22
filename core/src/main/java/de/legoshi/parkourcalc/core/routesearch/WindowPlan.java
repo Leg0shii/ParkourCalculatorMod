@@ -9,6 +9,7 @@ final class WindowPlan {
     final boolean startsOnGround;
     int maxTicks = WindowRollout.MAX_TICKS;
     String gap = "";
+    long over;
 
     WindowPlan(boolean startsOnGround) {
         this.startsOnGround = startsOnGround;

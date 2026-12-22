@@ -19,6 +19,7 @@ final class PlanDraft {
     WindowContact.Exit[] exits;
     double[] roofs;
     boolean[] bounces;
+    boolean[] quiet;
     int[] floors;
     PlanReach.Climb[] climbs;
     PlanReach.Leg[] legs;
@@ -58,6 +59,7 @@ final class PlanDraft {
         exits = new WindowContact.Exit[n];
         roofs = new double[n];
         bounces = new boolean[n];
+        quiet = new boolean[n];
         floors = new int[n];
         climbs = new PlanReach.Climb[n];
         legs = new PlanReach.Leg[n];
@@ -69,6 +71,7 @@ final class PlanDraft {
             surfaces[i] = in == null ? map.start : in.surface;
             roofs[i] = in == null ? Double.NaN : in.leg.roof;
             bounces[i] = in != null && in.bounce > PlanReach.BOUNCE;
+            quiet[i] = in != null && in.bounce < 0.0;
             floors[i] = in == null ? PlanMap.NONE : in.leg.floor;
             legs[i] = in == null ? null : in.leg;
             climbs[i] = in == null ? null : in.leg.climb;

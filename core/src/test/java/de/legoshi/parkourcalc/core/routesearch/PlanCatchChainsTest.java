@@ -8,8 +8,14 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -41,6 +47,35 @@ public class PlanCatchChainsTest {
     }
 
     @Test
+    public void aPlaceOfAShorterRouteGoesBeforeOneWithMoreWays() {
+        PlanWholeMap whole = tower();
+        FastPlayer end = origin.copy();
+        end.posX = 6.5;
+        end.posY = 5.0;
+        WindowScene scene = new WindowScene(t -> world, new FastPlayer[]{origin, end});
+        WindowRows.Target target = new WindowRows.Target(new double[]{5.7, 7.3, -0.3, 1.3});
+        PlanCatchChains chains = new PlanCatchChains(scene, target, origin, whole, false, 1, () -> LIMIT + 1, () -> false);
+        PlanTree tree = new PlanTree(whole.map, whole.forward.remaining(LIMIT), whole.forward.remainingWithoutLadders(LIMIT), LIMIT, whole.forward.climbs,
+                new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> false, 10, 1_000_000L, () -> false);
+        tree.grow();
+        List<PlanCandidate> ways = new ArrayList<PlanCandidate>();
+        for (PlanDraft draft : tree.grabs) {
+            WindowPlan plan = PlanCandidate.plan(draft, whole.map, scene);
+            if (plan != null) {
+                ways.add(new PlanCandidate(plan, draft, whole.map));
+            }
+        }
+        Map<Double, List<PlanCandidate>> places = ways.stream().collect(Collectors.groupingBy(way -> whole.forward.height(way.grab)));
+        assertTrue(places.size() > 1);
+        double few = Collections.min(places.keySet(), Comparator.comparingInt(height -> places.get(height).size()));
+        for (PlanCandidate way : ways) {
+            chains.ask(way, whole.forward.height(way.grab) == few ? LIMIT - 2 : LIMIT);
+        }
+        chains.run(1_000_000_000L, true, false, (keys, yaws) -> false, () -> true);
+        assertTrue(chains.toString(), chains.toString().contains(String.format(Locale.ROOT, " s, ladder %d at %.2f from %d ticks", places.get(few).get(0).grab.ladder, few, LIMIT - 2)));
+    }
+
+    @Test
     public void looksNoFurtherThanTheMapGoes() {
         PlanWholeMap whole = tower();
         assertEquals(LIMIT, whole.last());
@@ -49,7 +84,7 @@ public class PlanCatchChainsTest {
         end.posY = 5.0;
         WindowScene scene = new WindowScene(t -> world, new FastPlayer[]{origin, end});
         WindowRows.Target target = new WindowRows.Target(new double[]{5.7, 7.3, -0.3, 1.3});
-        PlanCatchChains chains = new PlanCatchChains(scene, target, origin, whole, false, () -> LIMIT + 1, () -> false);
+        PlanCatchChains chains = new PlanCatchChains(scene, target, origin, whole, false, 1, () -> LIMIT + 1, () -> false);
         PlanTree tree = new PlanTree(whole.map, whole.forward.remaining(LIMIT), whole.forward.remainingWithoutLadders(LIMIT), LIMIT, whole.forward.climbs,
                 new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> false, 10, 1_000_000L, () -> false);
         tree.grow();
@@ -61,7 +96,7 @@ public class PlanCatchChainsTest {
             }
         }
         long until = System.nanoTime() + 1_000_000_000L;
-        chains.run(1_000_000_000L, true, (keys, yaws) -> false, () -> System.nanoTime() > until);
+        chains.run(1_000_000_000L, true, false, (keys, yaws) -> false, () -> System.nanoTime() > until);
         assertTrue(chains.leads());
     }
 }

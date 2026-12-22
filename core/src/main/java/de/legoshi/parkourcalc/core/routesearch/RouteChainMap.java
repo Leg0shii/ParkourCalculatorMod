@@ -9,6 +9,7 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -194,7 +195,7 @@ final class RouteChainMap {
         this.crew = new ForkJoinPool(Math.max(1, threads));
         AABB area = around(origin, places);
         PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
-        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, perches, PlanStop.NEVER).atAnyTick()).join();
+        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, PlanStop.NEVER).atAnyTick()).join();
         this.fallen = new PlanForward.Fallen(map, LONGEST);
         this.wet = SWIMS ? swimming() : null;
         this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
@@ -880,13 +881,45 @@ final class RouteChainMap {
     List<Reached> guessed(Node from, int ticks, int spare) {
         double[] there = distances(from, true);
         List<Reached> out = new ArrayList<Reached>();
+        Set<Node> known = new HashSet<Node>();
         for (Node node : nodes) {
             if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
-                Hop hop = from.hops.get(node);
-                out.add(new Reached(node, (int) there[node.id], parts(from, node, there), hop != null && hop.swims));
+                if (!wet(from, node, there)) {
+                    out.add(new Reached(node, (int) there[node.id], parts(from, node, there), false));
+                    known.add(node);
+                }
             }
         }
+        out.addAll(swims(from, known, ticks, from.left + spare));
         return out;
+    }
+
+    private boolean wet(Node from, Node to, double[] there) {
+        for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
+            Hop last = null;
+            for (Hop hop : at.back.values()) {
+                if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
+                    last = hop;
+                    break;
+                }
+            }
+            if (last == null || last.swims) {
+                return last != null;
+            }
+            at = last.from;
+        }
+        return false;
+    }
+
+    private Collection<Reached> swims(Node from, Set<Node> known, double ticks, double most) {
+        Map<Integer, Reached> out = new HashMap<Integer, Reached>();
+        for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
+            Node to = swim.getKey();
+            if (to.stands() && to.left < Double.POSITIVE_INFINITY && !known.contains(to) && swim.getValue() <= ticks && swim.getValue() + to.left <= most) {
+                out.merge(to.surface, new Reached(to, swim.getValue(), 1.0, true), (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
+            }
+        }
+        return out.values();
     }
 
     List<Reached> reached(FastPlayer player, Node from, int[] looks, int spare, BooleanSupplier stopped) {
@@ -939,14 +972,7 @@ final class RouteChainMap {
                 }
             }
         }
-        Map<Integer, Reached> swims = new HashMap<Integer, Reached>();
-        for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
-            Node to = swim.getKey();
-            if (to.stands() && to.left < Double.POSITIVE_INFINITY && !known.contains(to)) {
-                swims.merge(to.surface, new Reached(to, swim.getValue(), 1.0, true), (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
-            }
-        }
-        out.addAll(swims.values());
+        out.addAll(swims(from, known, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
         return nearer(from, out);
     }
 

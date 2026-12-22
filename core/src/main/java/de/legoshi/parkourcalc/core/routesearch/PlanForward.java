@@ -124,6 +124,13 @@ final class PlanForward implements PlanReach.Landings {
         return firstGoalTick;
     }
 
+    synchronized boolean seeks() {
+        if (firstGoalTick < 0 && next <= limit) {
+            advance(next, limit);
+        }
+        return firstGoalTick < 0 && next <= limit;
+    }
+
     synchronized PlanCells[] reached(int tick) {
         advance(tick);
         return nodes[tick];
