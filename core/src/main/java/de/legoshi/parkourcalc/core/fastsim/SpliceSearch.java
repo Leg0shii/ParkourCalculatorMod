@@ -384,6 +384,29 @@ public final class SpliceSearch {
         return landed ? out : null;
     }
 
+    private static final class Kids {
+        final FastPlayer[] states;
+        final int[] parent;
+        final int[] key;
+        final float[] yaw;
+        final double[] full;
+        final double[] flat;
+        final double[] prog;
+        final double[] route;
+        int count;
+
+        Kids(int size, boolean ranked, boolean routed) {
+            states = new FastPlayer[size];
+            parent = new int[size];
+            key = new int[size];
+            yaw = new float[size];
+            full = new double[size];
+            flat = new double[size];
+            prog = ranked ? new double[size] : null;
+            route = routed ? new double[size] : null;
+        }
+    }
+
     private Found window(Movement189 movement, Work work, FastPlayer[] ref, int[] keys, float[] yaws, int a) {
         int n = keys.length;
         int depth = Math.min(this.depth, n - a - 1);
@@ -399,139 +422,18 @@ public final class SpliceSearch {
         first.size = 1;
         layers.add(first);
         List<Join> pool = new ArrayList<Join>();
-        FastPlayer scratch = new FastPlayer();
-        int[] keySet = new int[12];
-        float[] yawSet = new float[16];
-        long local = 0L;
         for (int t = 1; t <= depth && !stopped(); t++) {
             Layer from = layers.get(t - 1);
-            int tick = a + t - 1;
             int cap = from.size * (routePart > 0.0 ? 125 : 80);
-            FastPlayer[] kids = new FastPlayer[Math.min(cap, 1 << 16)];
-            int[] parent = new int[kids.length];
-            int[] key = new int[kids.length];
-            float[] yaw = new float[kids.length];
-            double[] full = new double[kids.length];
-            double[] flat = new double[kids.length];
-            double[] prog = fieldPart > 0.0 ? new double[kids.length] : null;
-            double[] route = routePart > 0.0 ? new double[kids.length] : null;
-            int count = 0;
+            Kids kids = new Kids(Math.min(cap, 1 << 16), fieldPart > 0.0, routePart > 0.0);
             work.fresh();
-            int r0 = Math.min(n - 1, tick);
-            int r1 = Math.min(n - 1, tick + 1);
-            FastPlayer aim = ref[Math.min(n, tick + 4)];
-            movement.world(WaveYaw.at(world, worlds, tick));
-            for (int s = 0; s < from.size; s++) {
-                FastPlayer p = from.states[s];
-                int nk = 0;
-                nk = add(keySet, nk, keys[r0]);
-                nk = add(keySet, nk, keys[r1]);
-                nk = add(keySet, nk, keys[r1] ^ JUMP);
-                nk = add(keySet, nk, W | SPRINT);
-                nk = add(keySet, nk, W | SPRINT | JUMP);
-                nk = add(keySet, nk, W | SPRINT | A);
-                nk = add(keySet, nk, W | SPRINT | D);
-                nk = add(keySet, nk, 0);
-                float heading = (float) Math.toDegrees(Math.atan2(-(aim.posX - p.posX), aim.posZ - p.posZ));
-                heading = near(heading, yaws[r1]);
-                int ny = 0;
-                ny = add(yawSet, ny, yaws[r0]);
-                ny = add(yawSet, ny, yaws[r1]);
-                ny = add(yawSet, ny, yaws[r1] + REF_TURN);
-                ny = add(yawSet, ny, yaws[r1] - REF_TURN);
-                ny = add(yawSet, ny, p.yaw);
-                for (float turn : TURNS) {
-                    ny = add(yawSet, ny, heading + turn);
-                }
-                if (route != null) {
-                    FastPlayer far = ref[routeAim(ref, p, a + t, n)];
-                    double fx = far.posX - p.posX;
-                    double fz = far.posZ - p.posZ;
-                    if (fx * fx + fz * fz > 0.09) {
-                        float direct = near((float) Math.toDegrees(Math.atan2(-fx, fz)), yaws[r1]);
-                        ny = add(yawSet, ny, direct);
-                        ny = add(yawSet, ny, direct + 45f);
-                        ny = add(yawSet, ny, direct - 45f);
-                        ny = add(yawSet, ny, direct + 10f);
-                        ny = add(yawSet, ny, direct - 10f);
-                    }
-                }
-                for (int ki = 0; ki < nk && count < kids.length; ki++) {
-                    for (int yi = 0; yi < ny && count < kids.length; yi++) {
-                        scratch.copyFrom(p);
-                        scratch.yaw = yawSet[yi];
-                        movement.tick(scratch, keySet[ki]);
-                        local++;
-                        if (goal.reached(scratch)) {
-                            sims.addAndGet(local);
-                            Found f = new Found();
-                            f.from = a;
-                            f.how = "goal in window at " + (a + t);
-                            int[] k = new int[a + t];
-                            float[] y = new float[a + t];
-                            System.arraycopy(keys, 0, k, 0, a);
-                            System.arraycopy(yaws, 0, y, 0, a);
-                            k[a + t - 1] = keySet[ki];
-                            y[a + t - 1] = yawSet[yi];
-                            path(layers, t - 1, s, k, y, a);
-                            f.keys = k;
-                            f.yaws = y;
-                            return f;
-                        }
-                        if (!work.add(cell(scratch))) {
-                            continue;
-                        }
-                        double bestFull = Double.POSITIVE_INFINITY;
-                        double bestFlat = Double.POSITIVE_INFINITY;
-                        for (int i = a + t + 1; i <= Math.min(n, a + t + ahead + 1); i++) {
-                            FastPlayer q = ref[i];
-                            double dx = scratch.posX - q.posX;
-                            double dz = scratch.posZ - q.posZ;
-                            double dy = Math.abs(scratch.posY - q.posY);
-                            double pos = Math.sqrt(dx * dx + dz * dz);
-                            double vx = scratch.motionX - q.motionX;
-                            double vz = scratch.motionZ - q.motionZ;
-                            double vy = Math.abs(scratch.motionY - q.motionY);
-                            double speed = Math.sqrt(vx * vx + vz * vz);
-                            boolean same = scratch.onGround == q.onGround && scratch.medium == q.medium
-                                    && scratch.inWater == q.inWater;
-                            double f = pos + 2.0 * dy + 4.0 * speed + 2.0 * vy + (same ? 0.0 : 0.5);
-                            double g = pos + flatSpeed * speed + 0.25 * dy - lead * (i - a - t);
-                            if (i <= a + t + ahead && f < bestFull) {
-                                bestFull = f;
-                            }
-                            if (g < bestFlat) {
-                                bestFlat = g;
-                            }
-                            if (i < n && same && dy < SYNC && vy < SYNC && pos < reachPos && speed < reachSpeed
-                                    && scratch.sneaking == q.sneaking) {
-                                Join j = new Join();
-                                j.layer = t;
-                                j.node = count;
-                                j.at = i;
-                                j.length = a + t + n - i;
-                                j.apart = pos + 4.0 * speed;
-                                pool.add(j);
-                            }
-                        }
-                        kids[count] = work.copy(scratch);
-                        parent[count] = s;
-                        key[count] = keySet[ki];
-                        yaw[count] = yawSet[yi];
-                        full[count] = bestFull;
-                        flat[count] = bestFlat;
-                        if (prog != null) {
-                            prog[count] = config.rank.remaining(scratch) - config.fieldSpeed
-                                    * Math.sqrt(scratch.motionX * scratch.motionX + scratch.motionZ * scratch.motionZ);
-                        }
-                        if (route != null) {
-                            route[count] = routeLeft(ref, scratch, a + t + 1, n);
-                        }
-                        count++;
-                    }
-                }
+            movement.world(WaveYaw.at(world, worlds, a + t - 1));
+            Found reached = expand(movement, work, ref, keys, yaws, a, layers, kids, pool);
+            if (reached != null) {
+                return reached;
             }
-            Layer next = select(kids, parent, key, yaw, full, flat, prog, route, count, pool, t, work);
+            Layer next = select(kids.states, kids.parent, kids.key, kids.yaw, kids.full, kids.flat, kids.prog, kids.route, kids.count,
+                    pool, t, work);
             if (t > 1) {
                 for (int i = 0; i < from.size; i++) {
                     work.spare.add(from.states[i]);
@@ -543,11 +445,163 @@ public final class SpliceSearch {
                 break;
             }
         }
-        sims.addAndGet(local);
         joins.addAndGet(pool.size());
-        if (pool.isEmpty()) {
-            return null;
+        return pool.isEmpty() ? null : land(layers, pool, keys, yaws, a);
+    }
+
+    private Found expand(Movement189 movement, Work work, FastPlayer[] ref, int[] keys, float[] yaws, int a, List<Layer> layers, Kids kids,
+                         List<Join> pool) {
+        int n = keys.length;
+        int t = layers.size();
+        Layer from = layers.get(t - 1);
+        FastPlayer scratch = new FastPlayer();
+        int[] keySet = new int[12];
+        float[] yawSet = new float[16];
+        long local = 0L;
+        Found reached = null;
+        for (int s = 0; s < from.size && reached == null; s++) {
+            FastPlayer p = from.states[s];
+            int nk = keysAt(keySet, keys, a + t - 1);
+            int ny = yawsAt(yawSet, ref, yaws, p, a + t);
+            for (int ki = 0; ki < nk && kids.count < kids.states.length && reached == null; ki++) {
+                for (int yi = 0; yi < ny && kids.count < kids.states.length; yi++) {
+                    scratch.copyFrom(p);
+                    scratch.yaw = yawSet[yi];
+                    movement.tick(scratch, keySet[ki]);
+                    local++;
+                    if (goal.reached(scratch)) {
+                        reached = straight(layers, keys, yaws, a, s, keySet[ki], yawSet[yi]);
+                        break;
+                    }
+                    if (work.add(cell(scratch))) {
+                        keep(work, ref, scratch, a, t, kids, pool, s, keySet[ki], yawSet[yi]);
+                    }
+                }
+            }
         }
+        sims.addAndGet(local);
+        return reached;
+    }
+
+    private static int keysAt(int[] keySet, int[] keys, int tick) {
+        int now = keys[Math.min(keys.length - 1, tick)];
+        int next = keys[Math.min(keys.length - 1, tick + 1)];
+        int nk = add(keySet, 0, now);
+        nk = add(keySet, nk, next);
+        nk = add(keySet, nk, next ^ JUMP);
+        nk = add(keySet, nk, W | SPRINT);
+        nk = add(keySet, nk, W | SPRINT | JUMP);
+        nk = add(keySet, nk, W | SPRINT | A);
+        nk = add(keySet, nk, W | SPRINT | D);
+        return add(keySet, nk, 0);
+    }
+
+    private int yawsAt(float[] yawSet, FastPlayer[] ref, float[] yaws, FastPlayer p, int tick) {
+        int n = yaws.length;
+        float now = yaws[Math.min(n - 1, tick - 1)];
+        float next = yaws[Math.min(n - 1, tick)];
+        FastPlayer aim = ref[Math.min(n, tick + 3)];
+        float heading = near((float) Math.toDegrees(Math.atan2(-(aim.posX - p.posX), aim.posZ - p.posZ)), next);
+        int ny = add(yawSet, 0, now);
+        ny = add(yawSet, ny, next);
+        ny = add(yawSet, ny, next + REF_TURN);
+        ny = add(yawSet, ny, next - REF_TURN);
+        ny = add(yawSet, ny, p.yaw);
+        for (float turn : TURNS) {
+            ny = add(yawSet, ny, heading + turn);
+        }
+        return routePart > 0.0 ? straightYaws(yawSet, ny, ref, p, tick, next, n) : ny;
+    }
+
+    private int straightYaws(float[] yawSet, int ny, FastPlayer[] ref, FastPlayer p, int tick, float next, int n) {
+        FastPlayer far = ref[routeAim(ref, p, tick, n)];
+        double fx = far.posX - p.posX;
+        double fz = far.posZ - p.posZ;
+        if (fx * fx + fz * fz <= 0.09) {
+            return ny;
+        }
+        float direct = near((float) Math.toDegrees(Math.atan2(-fx, fz)), next);
+        ny = add(yawSet, ny, direct);
+        ny = add(yawSet, ny, direct + 45f);
+        ny = add(yawSet, ny, direct - 45f);
+        ny = add(yawSet, ny, direct + 10f);
+        return add(yawSet, ny, direct - 10f);
+    }
+
+    private static Found straight(List<Layer> layers, int[] keys, float[] yaws, int a, int state, int key, float yaw) {
+        int t = layers.size();
+        Found f = new Found();
+        f.from = a;
+        f.how = "goal in window at " + (a + t);
+        f.keys = new int[a + t];
+        f.yaws = new float[a + t];
+        System.arraycopy(keys, 0, f.keys, 0, a);
+        System.arraycopy(yaws, 0, f.yaws, 0, a);
+        f.keys[a + t - 1] = key;
+        f.yaws[a + t - 1] = yaw;
+        path(layers, t - 1, state, f.keys, f.yaws, a);
+        return f;
+    }
+
+    private void keep(Work work, FastPlayer[] ref, FastPlayer scratch, int a, int t, Kids kids, List<Join> pool, int parent, int key,
+                      float yaw) {
+        int n = ref.length - 1;
+        int at = kids.count;
+        rate(ref, scratch, a, t, n, kids, pool);
+        kids.states[at] = work.copy(scratch);
+        kids.parent[at] = parent;
+        kids.key[at] = key;
+        kids.yaw[at] = yaw;
+        if (kids.prog != null) {
+            kids.prog[at] = config.rank.remaining(scratch) - config.fieldSpeed
+                    * Math.sqrt(scratch.motionX * scratch.motionX + scratch.motionZ * scratch.motionZ);
+        }
+        if (kids.route != null) {
+            kids.route[at] = routeLeft(ref, scratch, a + t + 1, n);
+        }
+        kids.count++;
+    }
+
+    private void rate(FastPlayer[] ref, FastPlayer scratch, int a, int t, int n, Kids kids, List<Join> pool) {
+        double bestFull = Double.POSITIVE_INFINITY;
+        double bestFlat = Double.POSITIVE_INFINITY;
+        for (int i = a + t + 1; i <= Math.min(n, a + t + ahead + 1); i++) {
+            FastPlayer q = ref[i];
+            double dx = scratch.posX - q.posX;
+            double dz = scratch.posZ - q.posZ;
+            double dy = Math.abs(scratch.posY - q.posY);
+            double pos = Math.sqrt(dx * dx + dz * dz);
+            double vx = scratch.motionX - q.motionX;
+            double vz = scratch.motionZ - q.motionZ;
+            double vy = Math.abs(scratch.motionY - q.motionY);
+            double speed = Math.sqrt(vx * vx + vz * vz);
+            boolean same = scratch.onGround == q.onGround && scratch.medium == q.medium
+                    && scratch.inWater == q.inWater;
+            double f = pos + 2.0 * dy + 4.0 * speed + 2.0 * vy + (same ? 0.0 : 0.5);
+            double g = pos + flatSpeed * speed + 0.25 * dy - lead * (i - a - t);
+            if (i <= a + t + ahead && f < bestFull) {
+                bestFull = f;
+            }
+            if (g < bestFlat) {
+                bestFlat = g;
+            }
+            if (i < n && same && dy < SYNC && vy < SYNC && pos < reachPos && speed < reachSpeed
+                    && scratch.sneaking == q.sneaking) {
+                Join j = new Join();
+                j.layer = t;
+                j.node = kids.count;
+                j.at = i;
+                j.length = a + t + n - i;
+                j.apart = pos + 4.0 * speed;
+                pool.add(j);
+            }
+        }
+        kids.full[kids.count] = bestFull;
+        kids.flat[kids.count] = bestFlat;
+    }
+
+    private Found land(List<Layer> layers, List<Join> pool, int[] keys, float[] yaws, int a) {
+        int n = keys.length;
         Collections.sort(pool, new Comparator<Join>() {
             @Override
             public int compare(Join x, Join y) {
@@ -625,26 +679,8 @@ public final class SpliceSearch {
 
     private Layer select(FastPlayer[] kids, int[] parent, int[] key, float[] yaw, final double[] full, final double[] flat,
                          final double[] prog, final double[] route, int count, List<Join> pool, int layer, Work work) {
-        Integer[] byFull = new Integer[count];
-        Integer[] byFlat = new Integer[count];
-        for (int i = 0; i < count; i++) {
-            byFull[i] = i;
-            byFlat[i] = i;
-        }
-        Arrays.sort(byFull, new Comparator<Integer>() {
-            @Override
-            public int compare(Integer x, Integer y) {
-                int c = Double.compare(full[x], full[y]);
-                return c != 0 ? c : Integer.compare(x, y);
-            }
-        });
-        Arrays.sort(byFlat, new Comparator<Integer>() {
-            @Override
-            public int compare(Integer x, Integer y) {
-                int c = Double.compare(flat[x], flat[y]);
-                return c != 0 ? c : Integer.compare(x, y);
-            }
-        });
+        int[] byFull = order(full, count);
+        int[] byFlat = order(flat, count);
         int[] slot = new int[count];
         Arrays.fill(slot, -1);
         Layer out = new Layer();
@@ -654,28 +690,14 @@ public final class SpliceSearch {
         out.key = new int[keep];
         out.yaw = new float[keep];
         if (route != null) {
-            Integer[] byRoute = byFull.clone();
-            Arrays.sort(byRoute, new Comparator<Integer>() {
-                @Override
-                public int compare(Integer x, Integer y) {
-                    int c = Double.compare(route[x], route[y]);
-                    return c != 0 ? c : Integer.compare(x, y);
-                }
-            });
+            int[] byRoute = order(route, count);
             int share = (int) (keep * routePart);
             for (int i = 0; i < count && out.size < share; i++) {
                 take(out, slot, byRoute[i], kids, parent, key, yaw);
             }
         }
         if (prog != null) {
-            Integer[] byProg = byFull.clone();
-            Arrays.sort(byProg, new Comparator<Integer>() {
-                @Override
-                public int compare(Integer x, Integer y) {
-                    int c = Double.compare(prog[x], prog[y]);
-                    return c != 0 ? c : Integer.compare(x, y);
-                }
-            });
+            int[] byProg = order(prog, count);
             int share = out.size + (int) (keep * fieldPart);
             for (int i = 0; i < count && out.size < share; i++) {
                 take(out, slot, byProg[i], kids, parent, key, yaw);
@@ -691,6 +713,17 @@ public final class SpliceSearch {
         for (int i = 0; i < count && out.size < keep; i++) {
             take(out, slot, byFull[i], kids, parent, key, yaw);
         }
+        thin(pool, layer);
+        join(out, slot, pool, layer, kids, parent, key, yaw);
+        for (int i = 0; i < count; i++) {
+            if (slot[i] < 0) {
+                work.spare.add(kids[i]);
+            }
+        }
+        return out;
+    }
+
+    private void thin(List<Join> pool, int layer) {
         int kept = 0;
         for (Join j : pool) {
             if (j.layer == layer && j.node >= 0) {
@@ -715,6 +748,9 @@ public final class SpliceSearch {
                 mine.get(i).node = -1;
             }
         }
+    }
+
+    private static void join(Layer out, int[] slot, List<Join> pool, int layer, FastPlayer[] kids, int[] parent, int[] key, float[] yaw) {
         for (Join j : pool) {
             if (j.layer != layer || j.node < 0) {
                 continue;
@@ -731,12 +767,35 @@ public final class SpliceSearch {
             }
             j.node = slot[j.node];
         }
+    }
+
+    static int[] order(double[] value, int count) {
+        int[] from = new int[count];
         for (int i = 0; i < count; i++) {
-            if (slot[i] < 0) {
-                work.spare.add(kids[i]);
+            from[i] = i;
+        }
+        int[] to = new int[count];
+        for (int width = 1; width < count; width *= 2) {
+            for (int low = 0; low < count; low += 2 * width) {
+                merge(value, from, to, low, Math.min(low + width, count), Math.min(low + 2 * width, count));
+            }
+            int[] swap = from;
+            from = to;
+            to = swap;
+        }
+        return from;
+    }
+
+    private static void merge(double[] value, int[] from, int[] to, int low, int middle, int high) {
+        int left = low;
+        int right = middle;
+        for (int i = low; i < high; i++) {
+            if (left < middle && (right >= high || Double.compare(value[from[left]], value[from[right]]) <= 0)) {
+                to[i] = from[left++];
+            } else {
+                to[i] = from[right++];
             }
         }
-        return out;
     }
 
     private static void take(Layer out, int[] slot, int i, FastPlayer[] kids, int[] parent, int[] key, float[] yaw) {

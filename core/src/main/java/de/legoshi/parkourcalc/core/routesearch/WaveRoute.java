@@ -623,7 +623,7 @@ public final class WaveRoute {
     private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "2.0"));
     private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 6000L) * 1_000_000L;
     private static final double SETTLED = 0.97;
-    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 1200L) * 1_000_000L;
+    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
@@ -1148,6 +1148,13 @@ public final class WaveRoute {
     public boolean swapResting(List<InputRow> rows) {
         ContactSwap swap = swapLane;
         return swap != null && swapSeen == rows && swap.resting();
+    }
+
+    public void swapThreads(int threads) {
+        ContactSwap swap = swapLane;
+        if (swap != null) {
+            swap.threads(threads);
+        }
     }
 
     public String swapNote() {

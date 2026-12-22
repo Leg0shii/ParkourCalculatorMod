@@ -35,6 +35,8 @@ final class PlanBackward {
     static final int SPARE_TICKS = 6;
 
     private final PlanMap map;
+    private final PlanBackward whole;
+    private PlanClimbs.Ends basis;
     private final PlanReach reach;
     private final Map<List<Object>, Flight> flights = new HashMap<List<Object>, Flight>();
     private final List<Flight> ordered = new ArrayList<Flight>();
@@ -49,7 +51,12 @@ final class PlanBackward {
     private double airSpeed;
 
     PlanBackward(PlanMap map) {
+        this(map, null);
+    }
+
+    PlanBackward(PlanMap map, PlanBackward whole) {
         this.map = map;
+        this.whole = whole;
         this.reach = new PlanReach(map, null, false);
     }
 
@@ -58,9 +65,10 @@ final class PlanBackward {
     }
 
     PlanCells[][] upTo(int ticks, double speed, PlanCells[][] reached, PlanClimbs climbs) {
-        if (ticks > horizon) {
+        if (whole == null ? ticks > horizon : basis != whole.ends) {
             this.climbs = climbs;
-            ends = climbs.ends();
+            basis = whole == null ? null : whole.ends;
+            ends = climbs.ends(basis);
             restart(ticks, Math.max(speed, groundSpeed), reached);
         }
         while (layers.size() <= ticks) {
@@ -71,7 +79,7 @@ final class PlanBackward {
 
     private void restart(int ticks, double speed, PlanCells[][] reached) {
         groundSpeed = speed;
-        horizon = Math.min(ticks + SPARE_TICKS, reached.length - 1);
+        horizon = whole == null ? Math.min(ticks + SPARE_TICKS, reached.length - 1) : whole.horizon;
         layers.clear();
         handed.clear();
         flights.clear();
@@ -114,7 +122,7 @@ final class PlanBackward {
     private PlanCells[] goal() {
         PlanCells[] out = new PlanCells[map.surfaces.length];
         for (int s = 0; s < out.length; s++) {
-            if (map.goals[s] && standing[horizon][s] != null) {
+            if (whole == null && map.goals[s] && standing[horizon][s] != null) {
                 out[s] = spare(reach.within(standing[horizon][s], map.goalCells));
             }
         }
@@ -247,7 +255,11 @@ final class PlanBackward {
             out.landsOn[i] = step[3] > 0.0 ? new int[0] : map.landings(step[0], step[1], leaves && i == 0);
             out.lifts[i] = step[3] > 0.0 || leaves && i == 0 ? new PlanLift[0] : map.liftsBetween(step[0], step[1]);
             double[] feet = step[3] > 0.0 ? map.ceilingsBetween(step[0], step[1]) : new double[0];
-            out.bumps[i] = new Flight[feet.length];
+            boolean ducks = i == 0 && leaves && motion > 0.0 && map.keepsHeight(height, step[1]);
+            out.bumps[i] = new Flight[feet.length + (ducks ? 1 : 0)];
+            if (ducks) {
+                out.bumps[i][feet.length] = fall(height);
+            }
             for (int k = 0; k < feet.length; k++) {
                 out.bumps[i][k] = fall(feet[k]);
             }
