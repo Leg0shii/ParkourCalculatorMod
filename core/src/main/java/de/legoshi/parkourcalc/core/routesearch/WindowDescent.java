@@ -22,6 +22,7 @@ final class WindowDescent {
     private static final double GATE_SPEED = 0.00525;
     private static final int GATE_ROUNDS = 4;
     private static final double WALL_REACH = 0.4;
+    private static final double SIDE_OPEN = 1.0e-3;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
     private static final double RELAX_FAR = 1.0e-2;
@@ -43,6 +44,7 @@ final class WindowDescent {
     private final WindowChain chain;
     boolean climbing;
     boolean alongWalls = true;
+    boolean intoWalls = !"false".equals(System.getProperty("pkc.route.intoWalls"));
     boolean hurried;
     DoublePredicate repeats = miss -> false;
     int longest = WindowRollout.MAX_TICKS;
@@ -87,7 +89,43 @@ final class WindowDescent {
         if (worst < (climbing ? 0.02 : 0.005) && !impossible && crossInertia(plan, headings, rounds)) {
             return true;
         }
-        return !climbing && alongWalls && worst < WALL_REACH && descendAlongWalls(plan, headings, rounds);
+        if (climbing || !alongWalls || worst >= WALL_REACH) {
+            return false;
+        }
+        return descendAlongWalls(plan, headings, rounds) || intoWalls && descendIntoWalls(plan, headings, rounds);
+    }
+
+    private boolean stopped(WindowPlan plan, double[] headings, int rounds, WindowSides.Side side) {
+        rollout.stop = side;
+        try {
+            return descend(plan, headings, rounds);
+        } finally {
+            rollout.stop = null;
+        }
+    }
+
+    private boolean descendIntoWalls(WindowPlan plan, double[] headings, int rounds) {
+        if (!measure(plan, headings)) {
+            return false;
+        }
+        double before = worst;
+        boolean ruledOut = impossible;
+        for (WindowSides.Side side : rows.sides.touched(rows, plan)) {
+            double[] through = headings.clone();
+            rows.sides.passed = side;
+            try {
+                if (descend(plan, through, rounds) || !impossible && worst < SIDE_OPEN && stopped(plan, through, rounds, side)) {
+                    before = 0.0;
+                    System.arraycopy(through, 0, headings, 0, headings.length);
+                    return true;
+                }
+            } finally {
+                rows.sides.passed = null;
+                worst = before;
+                impossible = ruledOut;
+            }
+        }
+        return false;
     }
 
     private boolean descendAlongWalls(WindowPlan plan, double[] headings, int rounds) {
