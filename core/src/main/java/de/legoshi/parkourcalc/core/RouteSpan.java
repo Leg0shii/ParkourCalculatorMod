@@ -248,6 +248,18 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         search.showPath(calmer ? 1 : 0);
     }
 
+    @Override
+    public boolean pressesButtons() {
+        return settings.routeButtons;
+    }
+
+    @Override
+    public void setPressesButtons(boolean presses) {
+        if (settings.routeButtons == presses) return;
+        settings.routeButtons = presses;
+        settingsChanged.run();
+    }
+
     private String refusal() {
         if (mode == RouteWindow.Mode.EXTEND) return hasPendingGoal() ? null : "Mark a goal first.";
         int ticks = end() - start();
