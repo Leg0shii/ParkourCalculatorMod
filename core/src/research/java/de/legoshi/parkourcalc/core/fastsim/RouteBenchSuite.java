@@ -647,6 +647,7 @@ public class RouteBenchSuite {
         c.listWork = Long.getLong("pkc.plan.listWork", c.listWork);
         c.mostPlans = Integer.getInteger("pkc.plan.plans", c.mostPlans);
         c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);
+        c.proves = Boolean.getBoolean("pkc.plan.proves");
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (keys, yaws) -> {
             double at = (System.nanoTime() - t0) / 1e9;
@@ -658,7 +659,7 @@ public class RouteBenchSuite {
         de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit =
                 new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c).run();
         res.total = (System.nanoTime() - t0) / 1e9;
-        res.note = steps + " " + hit.note;
+        res.note = steps + " BOUND " + (hit.bound.shortest(hit.ticks) ? "yes " : "no ") + hit.ticks + " [" + hit.bound.note(hit.ticks) + "] " + hit.note;
         if (hit.found) {
             res.rows = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(w0, p.start, p.goal, p.field, new InputRow())
                     .timeline(p.timeline).rows(hit.keys, hit.yaws);

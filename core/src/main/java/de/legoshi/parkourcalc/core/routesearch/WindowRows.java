@@ -520,6 +520,12 @@ final class WindowRows {
                 box[1] = Math.min(box[1], obstacles[i * 4]);
             } else if (most == east) {
                 box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
+            } else if (t == 1 && offset >= 0 && atFeet[i] && west < 0.0 && east < 0.0 && rollout.states[0].posZ > obstacles[i * 4 + 2] && rollout.states[0].posZ < obstacles[i * 4 + 3]) {
+                if (rollout.states[0].posX <= obstacles[i * 4]) {
+                    box[1] = Math.min(box[1], obstacles[i * 4]);
+                } else {
+                    box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
+                }
             } else {
                 boolean stopsNorth = most == north;
                 if (stopsNorth) {

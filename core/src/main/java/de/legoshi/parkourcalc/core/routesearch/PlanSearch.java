@@ -46,6 +46,7 @@ public final class PlanSearch {
         public int rounds = 7;
         public int mostTouches = 3;
         public boolean spreadTouches = !"false".equals(System.getProperty("pkc.route.spreadTouches"));
+        public boolean proves;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -60,6 +61,7 @@ public final class PlanSearch {
         public long work;
         public long sims;
         public String note = "";
+        public final RouteBound bound = new RouteBound();
     }
 
     interface End {
@@ -334,9 +336,26 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
+        result.bound.opens(firstPossibleTick);
         plan(Math.max(1, firstPossibleTick), BY_LADDER);
         searching = true;
         crewAndLead();
+        if (config.proves && result.bound.triedUnder(limit) && !stopped()) {
+            prove();
+        }
+    }
+
+    private void prove() {
+        int ticks = limit;
+        String unseen = RouteBound.unseen(forward, worldAt(0), timeline, origin, goal.region(), ticks);
+        result.bound.unseen(unseen);
+        if (unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
+            synchronized (this) {
+                limit = ticks + 1;
+            }
+            add(listing(new Level(first, ticks, 0, TO_GOAL), 0));
+            crewAndLead();
+        }
     }
 
     private void crewAndLead() {
@@ -434,6 +453,7 @@ public final class PlanSearch {
                 continue;
             }
             if (running == 0) {
+                result.bound.tried(Math.min(limit, firstPossibleTick + config.extraTicks + 1));
                 notifyAll();
                 return null;
             }
@@ -584,6 +604,9 @@ public final class PlanSearch {
                 }
                 synchronized (level) {
                     if (passes) {
+                        if (candidate.grab != null) {
+                            result.bound.climbs(level.target);
+                        }
                         level.passed.add(candidate);
                     }
                     if (--level.left == 0) {
@@ -648,6 +671,9 @@ public final class PlanSearch {
         if (tries) {
             replay.toward(candidate);
             solver.attempt(candidate, candidate.nextStart());
+            if (candidate.grab == null) {
+                result.bound.missed(level.target, candidate.nearest());
+            }
             if (replay.touch != null) {
                 Touch plain = replay.touch;
                 boolean leads = touched(level, candidate, plain, 0);
@@ -694,6 +720,8 @@ public final class PlanSearch {
             } else {
                 attempts(level, round + 1);
             }
+        } else if (level.cut) {
+            result.bound.cut(level.target);
         }
     }
 
@@ -789,6 +817,7 @@ public final class PlanSearch {
         result.ticks = keys.length;
         result.keys = keys;
         result.yaws = yaws;
+        result.bound.landed(keys.length);
         if (config.onRoute != null) {
             config.onRoute.accept(keys.clone(), yaws.clone());
         }
