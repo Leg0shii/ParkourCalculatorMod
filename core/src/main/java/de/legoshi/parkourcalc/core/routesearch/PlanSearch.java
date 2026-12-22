@@ -66,6 +66,7 @@ public final class PlanSearch {
         List<PlanKept.Contact> shifted;
         int shiftedWide;
         boolean shiftedOpen;
+        PlanGuide guide;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -1734,6 +1735,9 @@ public final class PlanSearch {
                 PlanCandidate candidate = plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null) {
                     candidate.draft = draft;
+                    if (config.guide != null && kept.from(level.root.offset) instanceof PlanShifted) {
+                        config.guide.lead(candidate, level.root.offset, ((PlanShifted) kept.from(level.root.offset)).first());
+                    }
                 }
                 boolean passes = candidate != null && solver.screen(candidate);
                 if (candidate != null) {

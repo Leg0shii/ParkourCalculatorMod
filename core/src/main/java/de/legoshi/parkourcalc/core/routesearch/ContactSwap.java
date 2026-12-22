@@ -50,6 +50,7 @@ public final class ContactSwap {
         public long shiftInnerAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerAfter", "13")));
         public long shiftLongAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftLongAfter", "16")));
         public long shiftWork = Long.getLong("pkc.route.swapShiftWork", 400_000L);
+        public boolean guides = !"false".equals(System.getProperty("pkc.route.swapGuides"));
         public int shiftWide = Integer.getInteger("pkc.route.swapShiftWide", 2);
         public double shiftInnerRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerRank", "0.1"));
         public double shiftWideRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftWideRank", "3"));
@@ -767,6 +768,7 @@ public final class ContactSwap {
             PlanSearch under = below == null ? null : below.search;
             c.kept = shifts ? null : kept;
             c.shifted = shifts ? kept : null;
+            c.guide = shifts && config.guides ? new PlanGuide(Arrays.copyOfRange(route.states, from, to + 1), Arrays.copyOfRange(route.keys, from, to), Arrays.copyOfRange(route.yaws, from, to), kept) : null;
             c.shiftedWide = wide;
             c.shiftedOpen = shifts && !route.states[to].onGround;
             c.keptCatch = caught;

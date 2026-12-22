@@ -31,6 +31,8 @@ final class PlanCandidate {
     Runnable paid = () -> { };
     double[] pull;
     double[] played;
+    double[][] guided;
+    double[] steer;
     PlanDraft draft;
     private static final int MOST_STARTS = 8;
     private static final double NEAR = 0.03;
