@@ -74,6 +74,7 @@ public final class RouteChain {
         }
     }
 
+    private static final double WORK_PER_NANO = 4.0e-4;
     private static final int MOST_TICKS = 100;
     private static final int MOST_TRIES = 24;
     private static final int[] LOOKS = {60, 90};
@@ -161,7 +162,11 @@ public final class RouteChain {
         }
 
         double effort() {
-            return RouteChain.this.effort(from, to, landed < Integer.MAX_VALUE ? landed : least, work);
+            return RouteChain.this.effort(from, to, landed < Integer.MAX_VALUE ? landed : least, spent());
+        }
+
+        long spent() {
+            return Math.max(work, (long) (WORK_PER_NANO * nanos));
         }
 
         boolean hopeless() {
@@ -780,8 +785,9 @@ public final class RouteChain {
         if (leg.further) {
             leg.blamed = true;
         } else if (leg.landed == Integer.MAX_VALUE) {
-            wasted(leg, worked.merge(key(leg.from.node, leg.to), leg.work - leg.booked, Long::sum));
-            leg.booked = leg.work;
+            long spent = leg.spent();
+            wasted(leg, worked.merge(key(leg.from.node, leg.to), spent - leg.booked, Long::sum));
+            leg.booked = spent;
         } else if (worked.remove(key(leg.from.node, leg.to)) != null) {
             wasted(leg, 0L);
         }
