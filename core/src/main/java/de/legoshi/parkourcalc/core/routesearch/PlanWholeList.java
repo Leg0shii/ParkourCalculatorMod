@@ -175,6 +175,20 @@ final class PlanWholeList {
         return false;
     }
 
+    private boolean leads(PlanReach.Climb grab, int low, int high, int fewest, int most) {
+        if (!whole.map.kicks() || whole.map.ladders[grab.ladder].wet()) {
+            return goesOn(at(grab.ladder, whole.forward.height(grab)), low, high, fewest, most);
+        }
+        for (int ticks = high; ticks >= Math.max(1, low); ticks--) {
+            for (int touches = fewest; touches <= most; touches++) {
+                if (whole.goesOn(grab.ladder, grab.height, ticks, touches)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private void search(PlanWholePlace from, int last, int low, int ticks, int fewest, int touches) {
         if (stopped.getAsBoolean() || !from.searched.add((last * TICKS + ticks) * TOUCHES + touches)) {
             return;
@@ -184,7 +198,7 @@ final class PlanWholeList {
             long key = PlanClimbs.key(grab) * TICKS + grab.touch;
             Boolean open = wanted.get(key);
             if (open == null) {
-                open = grab.touch <= last && !from.listed.contains(key) && !whole.refuses(from.map, grab) && goesOn(at(grab.ladder, whole.forward.height(grab)), low - grab.touch, ticks - grab.touch, fewest - 1, touches - 1);
+                open = grab.touch <= last && !from.listed.contains(key) && !whole.refuses(from.map, grab) && leads(grab, low - grab.touch, ticks - grab.touch, fewest - 1, touches - 1);
                 wanted.put(key, open);
             }
             return !open;
@@ -196,8 +210,7 @@ final class PlanWholeList {
             from.searched.remove(ticks * TOUCHES + touches);
         }
         for (PlanDraft draft : tree.grabs) {
-            boolean wet = from.map.ladders[draft.grab.ladder].wet();
-            PlanWholePiece piece = new PlanWholePiece(draft, from.map, wet ? draft.path.get(draft.path.size() - 1).cells.height : whole.forward.height(draft.grab));
+            PlanWholePiece piece = new PlanWholePiece(draft, from.map, whole.map.kicks() ? draft.path.get(draft.path.size() - 1).cells.height : whole.forward.height(draft.grab));
             from.add(piece, at(piece.ladder, piece.height));
             pieces++;
         }

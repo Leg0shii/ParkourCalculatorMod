@@ -83,6 +83,7 @@ final class WindowRows {
     final double[] normalX = new double[CAPACITY];
     final double[] normalZ = new double[CAPACITY];
     final double[] lead = new double[CAPACITY];
+    final boolean[] drifts = new boolean[CAPACITY];
     double[] ahead;
     final WindowSides sides = new WindowSides();
     PlanWholeSides chosen;
@@ -224,6 +225,7 @@ final class WindowRows {
             return;
         }
         lead[count] = 0.0;
+        drifts[count] = false;
         tick[count] = t;
         normalX[count] = nx;
         normalZ[count] = nz;
@@ -263,7 +265,7 @@ final class WindowRows {
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
         boolean swims = climbing && rollout.whole != null && PlanWholeWorlds.swims(flown);
         if (swims && !end && rollout.unpressed[t - 1]) {
-            kicksOff(flown.kicked, t);
+            kicksOff(flown, t);
             return;
         }
         if (climbing && !end && rollout.unpressed[t - 1]) {
@@ -516,7 +518,8 @@ final class WindowRows {
         }
     }
 
-    private void kicksOff(PlanLadder wall, int t) {
+    private void kicksOff(WindowContact flown, int t) {
+        PlanLadder wall = flown.kicked;
         FastPlayer p = rollout.states[t];
         lids(wall, t, rollout.states[t + 1].posY);
         boolean alongX = wall.normalX == 0;
@@ -525,6 +528,7 @@ final class WindowRows {
         if (dry != null) {
             stayDry(dry, alongX, t);
         }
+        stayWet(flown, alongX, t);
         int beside = alongX ? t : t - 1;
         double at = alongX ? p.posX : rollout.states[beside].posZ;
         add(t, -wall.normalX, -wall.normalZ, (alongX ? wall.normalZ * (wall.wall - p.posZ) : wall.normalX * (wall.wall - p.posX)) + PRESSED);
@@ -543,8 +547,13 @@ final class WindowRows {
         if (dry != null) {
             stayDry(dry, alongX, t);
         }
+        stayWet(flown, alongX, t);
+    }
+
+    private void stayWet(WindowContact flown, boolean alongX, int t) {
         if (t < flown.release) {
-            double[] wet = wall.column();
+            FastPlayer p = rollout.states[t];
+            double[] wet = flown.kicked.column();
             double at = alongX ? p.posX : p.posZ;
             add(t, alongX ? -1 : 0, alongX ? 0 : -1, wet[alongX ? 0 : 2] - at + HAIR);
             add(t, alongX ? 1 : 0, alongX ? 0 : 1, at - wet[alongX ? 1 : 3] + HAIR);
@@ -577,7 +586,13 @@ final class WindowRows {
         double low = next - (alongX ? dry[0] : dry[2]);
         double high = (alongX ? dry[1] : dry[3]) - next;
         int side = low < high ? 1 : -1;
-        add(t, alongX ? side : 0, alongX ? 0 : side, Math.min(low, high) + HAIR);
+        if (chosen == null || chosen.open || count >= CAPACITY) {
+            add(t, alongX ? side : 0, alongX ? 0 : side, Math.min(low, high) + HAIR);
+            drifts[count - 1] = true;
+            return;
+        }
+        add(t, alongX ? side : 0, alongX ? 0 : side, (Math.min(low, high) + HAIR) / (1.0 + PlanPool.DRAG));
+        lead[count - 1] = PlanPool.DRAG / (1.0 + PlanPool.DRAG);
     }
 
     private void collectClimb(WindowContact.Ladder ladder, int t, boolean climbs) {
