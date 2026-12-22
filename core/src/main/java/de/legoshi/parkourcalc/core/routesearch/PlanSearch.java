@@ -292,6 +292,7 @@ public final class PlanSearch {
         int lag;
         final List<PlanDraft> refused = new ArrayList<PlanDraft>();
         final List<PlanDraft> far = new ArrayList<PlanDraft>();
+        final List<PlanDraft> slow = new ArrayList<PlanDraft>();
         boolean again;
         final PlanWays ways = new PlanWays();
         final List<PlanCandidate> passed = new ArrayList<PlanCandidate>();
@@ -520,6 +521,7 @@ public final class PlanSearch {
     private static final int REFUSED_RANK = Integer.getInteger("pkc.route.cornerRank", 12);
     private static final boolean LISTS_STEMS = !"false".equals(System.getProperty("pkc.route.stemList"));
     private static final int SHORT_STAY = Integer.getInteger("pkc.plan.shortStay", 2);
+    private static final int SLOW_RANK = Integer.getInteger("pkc.plan.shortStayRank", 3);
     private static final int STEMMED_RANK = Integer.getInteger("pkc.route.stemRank", 30);
     private static final boolean STEMS_BY_LADDERS = "true".equals(System.getProperty("pkc.route.stemLadders"));
     private PlanCorners corners;
@@ -1899,16 +1901,21 @@ public final class PlanSearch {
     }
 
     private void again(Level level, int round) {
-        if (level.far.isEmpty()) {
+        again(level, round, level.far, PlanTimings.RANK);
+        again(level, round, level.slow, SLOW_RANK);
+    }
+
+    private void again(Level level, int round, List<PlanDraft> waiting, int rank) {
+        if (waiting.isEmpty()) {
             return;
         }
-        Level later = new Level(level.root, level.target, level.extra + PlanTimings.RANK, level.lane, level.aim);
+        Level later = new Level(level.root, level.target, level.extra + rank, level.lane, level.aim);
         later.again = true;
         later.late = level.late;
-        later.left = level.far.size();
+        later.left = waiting.size();
         later.listed = later.left;
-        List<PlanDraft> drafts = new ArrayList<PlanDraft>(level.far);
-        level.far.clear();
+        List<PlanDraft> drafts = new ArrayList<PlanDraft>(waiting);
+        waiting.clear();
         for (PlanDraft draft : drafts) {
             add(screening(later, round, draft));
         }
@@ -1939,9 +1946,10 @@ public final class PlanSearch {
                     return;
                 }
                 PlanTimings.Order timings = level.root.timings.of(draft, level.target);
-                if (PlanTimings.RANK > 0 && !level.again && !level.leaps() && (timings.far() || lingers(level.root, draft))) {
+                boolean far = timings.far();
+                if (PlanTimings.RANK > 0 && !level.again && !level.leaps() && (far || lingers(level.root, draft))) {
                     synchronized (level) {
-                        level.far.add(draft);
+                        (far ? level.far : level.slow).add(draft);
                         if (--level.left == 0) {
                             screened(level, round);
                         }
