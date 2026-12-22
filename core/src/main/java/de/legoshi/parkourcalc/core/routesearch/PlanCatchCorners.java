@@ -40,15 +40,19 @@ final class PlanCatchCorners {
     private static final long WORK_PER_LISTED = 6L;
     private static final int AT_ONCE = Integer.getInteger("pkc.route.catchAtOnce", 16);
 
+    private static final double FAR_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchFarShare", "30"));
+
     static final class Ask {
         final PlanCandidate way;
         final double height;
         final int target;
+        private final boolean far;
         private final long order;
         private int fails;
         private int from;
 
-        private Ask(PlanCandidate way, double height, int target, long order) {
+        private Ask(PlanCandidate way, double height, int target, boolean far, long order) {
+            this.far = far;
             this.way = way;
             this.height = height;
             this.target = target;
@@ -128,7 +132,7 @@ final class PlanCatchCorners {
     private final PlanWholeMap whole;
     private final boolean changes;
     private final PlanWholeTrunks shared = new PlanWholeTrunks(null, POSSIBLE, () -> false);
-    private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
+    private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.far ? 1 : 0).thenComparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final Set<List<Object>> seen = new HashSet<List<Object>>();
     private final Map<List<Object>, PlanMap> places = new ConcurrentHashMap<List<Object>, PlanMap>();
     private final Map<List<Object>, List<PlanCandidate>> rests = new ConcurrentHashMap<List<Object>, List<PlanCandidate>>();
@@ -207,11 +211,11 @@ final class PlanCatchCorners {
         return known;
     }
 
-    synchronized void ask(WindowPlan plan, PlanDraft draft, PlanMap map, int target) {
+    synchronized void ask(WindowPlan plan, PlanDraft draft, PlanMap map, int target, double miss) {
         if (seen.add(PlanDeadEnds.whole(draft.path))) {
             PlanCandidate way = new PlanCandidate(plan, draft, map);
             double height = whole.forward.height(way.grab);
-            asks.add(new Ask(way, height, target, orders++));
+            asks.add(new Ask(way, height, target, FAR_SHARE > 1.0 && miss > PlanSolver.CATCHES && miss < PlanNearby.LOST, orders++));
             PlanCatchChains fresh = chains[chainOf.size() % chains.length];
             chainOf.computeIfAbsent(Arrays.<Object>asList(whole.face(way.grab.ladder), height), k -> fresh).ask(way, target);
         }
@@ -221,8 +225,10 @@ final class PlanCatchCorners {
         while (!asks.isEmpty() && asks.peek().target >= limit) {
             asks.poll();
         }
-        double share = (found ? SHORTENING : SEARCHING) * (chainsLead() ? LEADING / chains.length : Math.max(1.0, barren / PATIENCE));
+        boolean leads = chainsLead();
+        double share = (found ? SHORTENING : SEARCHING) * (leads ? LEADING / chains.length : Math.max(1.0, barren / PATIENCE));
         share = bare() ? Math.max(share, BARE_SHARE) : share;
+        share *= !asks.isEmpty() && asks.peek().far && !leads ? FAR_SHARE : 1.0;
         return asks.isEmpty() || !idle && (asks.peek().target > reached || spent * share >= others) ? null : asks.poll();
     }
 
@@ -254,7 +260,7 @@ final class PlanCatchCorners {
         barren = open > 0 ? 0 : barren + tries;
         if (fits && !lands && ask.fails < MOST_FAILS) {
             boolean more = ask.from < listed;
-            Ask later = new Ask(ask.way, ask.height, more ? ask.target : ask.target + 1, orders++);
+            Ask later = new Ask(ask.way, ask.height, more ? ask.target : ask.target + 1, false, orders++);
             later.fails = ask.fails;
             later.from = more ? ask.from : 0;
             asks.add(later);

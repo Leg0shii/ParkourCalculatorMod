@@ -127,7 +127,7 @@ public class RouteChainBeamTest {
 
     private RouteChainBeam beam(List<PlanSearch.Given> offered, Set<List<Integer>> refused) {
         return new RouteChainBeam(t -> world, t -> null, new Top(PLATFORMS - 1), t -> new Top(block(states[t])), (a, b) -> a.posY == b.posY && block(a) == block(b),
-                this::late, (at, k, y, onto) -> null, (k, y) -> {
+                this::late, (at, k, y, onto, spare) -> null, (k, y) -> {
                     lands(new PlanSearch.Given(k, y));
                     if (refused.contains(stops(k))) {
                         return false;
