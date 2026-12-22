@@ -526,6 +526,8 @@ public final class PlanSearch {
     }
 
     private void resume(Given given) {
+        forward.remaining(given.keys.length);
+        forward.remainingWithoutLadders(given.keys.length);
         Movement189 movement = new Movement189(world);
         FastPlayer p = origin.copy();
         List<Integer> order = new ArrayList<Integer>();
