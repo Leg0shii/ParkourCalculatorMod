@@ -40,7 +40,8 @@ final class PlanCatchCorners {
     private static final long WORK_PER_LISTED = 6L;
     private static final int AT_ONCE = Integer.getInteger("pkc.route.catchAtOnce", 16);
 
-    private static final double FAR_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchFarShare", "30"));
+    private static final double FAR_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchFarShare", "3"));
+    private static final double FAR_SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchFarShortening", "30"));
 
     private static final double STOP_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchStops", "0.5"));
     private static final double STOP_BESIDE = Double.parseDouble(System.getProperty("pkc.route.catchStopsBeside", "0.1"));
@@ -298,7 +299,7 @@ final class PlanCatchCorners {
         boolean leads = chainsLead();
         double share = (found ? SHORTENING : SEARCHING) * (leads ? LEADING / chains.length : Math.max(1.0, barren / PATIENCE));
         share = bare() ? Math.max(share, BARE_SHARE) : share;
-        share *= !asks.isEmpty() && asks.peek().far && !leads ? FAR_SHARE : 1.0;
+        share *= !asks.isEmpty() && asks.peek().far && !leads ? found ? FAR_SHORTENING : FAR_SHARE : 1.0;
         if (!asks.isEmpty() && (idle || asks.peek().target <= reached && spent * share < others)) {
             return asks.poll();
         }
