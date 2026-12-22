@@ -35,6 +35,16 @@ final class ExactLandSet extends ProofSet {
     }
 
     @Override
+    boolean isPaired() {
+        return own.isPaired();
+    }
+
+    @Override
+    ProofSet paired() {
+        return with(own.paired(), step.copy());
+    }
+
+    @Override
     boolean empty() {
         return own.empty();
     }
