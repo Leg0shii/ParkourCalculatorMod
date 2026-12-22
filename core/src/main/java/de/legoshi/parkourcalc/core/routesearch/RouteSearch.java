@@ -346,6 +346,7 @@ public final class RouteSearch {
         final AtomicInteger cursor = new AtomicInteger();
         List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
         for (final Expander e : expanders) {
+            if (SIZED_CREW && tasks.size() >= count) break;
             tasks.add(new Callable<Void>() {
                 @Override
                 public Void call() {
@@ -610,8 +611,13 @@ public final class RouteSearch {
         void run(int part);
     }
 
-    private void eachPart(final int parts, final Part body) {
-        int workers = PART_CURSOR ? Math.min(parts, expanders.size()) : parts;
+    private int crew(long work, int grain) {
+        if (!SIZED_CREW) return expanders.size();
+        return (int) Math.max(1L, Math.min(expanders.size(), 1L + work / grain));
+    }
+
+    private void eachPart(final int parts, long work, final Part body) {
+        int workers = PART_CURSOR ? Math.min(parts, crew(work, PART_GRAIN)) : parts;
         if (workers <= 1) {
             for (int k = 0; k < parts; k++) body.run(k);
             return;
@@ -713,17 +719,20 @@ public final class RouteSearch {
             status = Status.FOUND;
             return;
         }
+        long arriving = 0;
+        for (Cands b : rows) arriving += b.size;
+        final long incoming = arriving;
         final long[][] winners = new long[SHARDS][];
         final int[] winnerCounts = new int[SHARDS];
         if (!rows.isEmpty()) {
-            eachPart(rows.size(), new Part() {
+            eachPart(rows.size(), incoming, new Part() {
                 @Override
                 public void run(int row) {
                     rows.get(row).byShard();
                 }
             });
             lap(0);
-            eachPart(SHARDS, new Part() {
+            eachPart(SHARDS, incoming, new Part() {
                 @Override
                 public void run(int shard) {
                     winnerCounts[shard] = mergeShard(rows, shard, winners);
@@ -761,7 +770,7 @@ public final class RouteSearch {
         final int[] shardBest = new int[SHARDS];
         final int[] shardLadders = new int[SHARDS];
         final int ladderMedium = Medium.LADDER.ordinal();
-        eachPart(SHARDS, new Part() {
+        eachPart(SHARDS, total, new Part() {
                 @Override
                 public void run(int shard) {
                     shardBest[shard] = -1;
@@ -986,7 +995,9 @@ public final class RouteSearch {
         final int clears = rows.size();
         final boolean mark = marked != null && marked.size() >= 512 && expanders.size() > 1;
         markedEarly = mark;
-        eachPart(clears + (mark ? CellShards.COUNT : 0), new Part() {
+        long releasing = 0;
+        for (Cands b : rows) releasing += b.size;
+        eachPart(clears + (mark ? CellShards.COUNT : 0), releasing, new Part() {
             @Override
             public void run(int row) {
                 if (row >= clears) {
@@ -1105,7 +1116,7 @@ public final class RouteSearch {
                           final int only, final boolean[] skip) {
         final int parts = PICK_PARTS;
         final int[][] counts = new int[parts][];
-        eachPart(parts, new Part() {
+        eachPart(parts, total, new Part() {
                 @Override
                 public void run(int part) {
                     int[] count = new int[parts];
@@ -1130,7 +1141,7 @@ public final class RouteSearch {
         }
         bucketStart[parts] = run;
         final int[] byBucket = new int[run];
-        eachPart(parts, new Part() {
+        eachPart(parts, total, new Part() {
                 @Override
                 public void run(int part) {
                     int[] at = counts[part];
@@ -1147,7 +1158,7 @@ public final class RouteSearch {
         final int[][] bucketStarts = new int[parts][];
         final int[][] bucketHeads = new int[parts][];
         final int[] bucketGroups = new int[parts];
-        eachPart(parts, new Part() {
+        eachPart(parts, total, new Part() {
                 @Override
                 public void run(int bucket) {
                     int from = bucketStart[bucket];
@@ -1266,7 +1277,7 @@ public final class RouteSearch {
         final int making = count;
         final AtomicInteger cursor = new AtomicInteger();
         final int row0 = startRow + depth;
-        int workers = making < 512 ? 1 : expanders.size();
+        int workers = SIZED_CREW ? crew(making, 128) : making < 512 ? 1 : expanders.size();
         final long[] replayed = new long[workers];
         List<Callable<Void>> makers = new ArrayList<Callable<Void>>();
         for (int w = 0; w < workers; w++) {
@@ -1412,7 +1423,7 @@ public final class RouteSearch {
         }
         final AtomicInteger cursor = new AtomicInteger(from);
         List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
-        for (int w = 0; w < expanders.size(); w++) {
+        for (int w = 0, crew = crew(starts[starts.length - 1], PART_GRAIN); w < crew; w++) {
             tasks.add(new Callable<Void>() {
                 @Override
                 public Void call() {
@@ -1817,6 +1828,8 @@ public final class RouteSearch {
     private static final boolean PICK_UNSORTED = !Boolean.getBoolean("pkc.route.sortedPick");
     private static final boolean SAME_PATCHES = !Boolean.getBoolean("pkc.route.patchEveryTick");
     private static final boolean EXACT_SCALE = !Boolean.getBoolean("pkc.route.divideCells");
+    private static final boolean SIZED_CREW = !Boolean.getBoolean("pkc.route.fullCrew");
+    private static final int PART_GRAIN = Integer.getInteger("pkc.route.partGrain", 4096);
     private static final boolean CALLER_RUNS = !Boolean.getBoolean("pkc.route.noCallerRuns");
     private static final boolean PART_CURSOR = !Boolean.getBoolean("pkc.route.taskPerPart");
     private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
