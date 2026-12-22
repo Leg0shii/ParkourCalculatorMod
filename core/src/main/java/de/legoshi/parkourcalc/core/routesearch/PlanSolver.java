@@ -680,6 +680,23 @@ final class PlanSolver {
                 return true;
             }
         }
+        return walks(c, edge.walks(c));
+    }
+
+    boolean alongEdge(PlanCandidate c, double[] along, double[] x, double[] z) {
+        prepare(c);
+        PlanEdgeWalks walks = edge.walks(c, along, x, z);
+        c.closed |= walks.closed;
+        return walks(c, walks);
+    }
+
+    private boolean walks(PlanCandidate c, PlanEdgeWalks walks) {
+        for (PlanEdgeWalks.Start start = walks.next(); start != null; start = walks.next()) {
+            System.arraycopy(start.eased, 0, rollout.eased, 0, start.eased.length);
+            if (descent.solve(c.plan, start.headings, SOLVE_ROUNDS) && replay.gained()) {
+                return true;
+            }
+        }
         return false;
     }
 
