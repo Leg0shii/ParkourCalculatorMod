@@ -16,6 +16,7 @@ final class PlanSolver {
     private static final int PATIENT_PASSES = 2;
     static final double SCREEN = 0.15;
     private static final double AGAIN = 0.25;
+    private static final double REFUSED = 0.17;
     private static final int STEER_FAR = 8;
     private static final int CHASED_AT_ONCE = 20;
     private static final double SHORT_BEAM = 10.0;
@@ -144,9 +145,10 @@ final class PlanSolver {
             return false;
         }
         if (!OLD && c.held == null) {
+            descent.quick.toGoal = c.grab == null;
             c.start = descent.relaxOnce(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
-            if (c.start != null && (c.miss >= SCREEN || c.grab != null)) {
+            if (c.start != null && (c.miss >= SCREEN && c.miss < REFUSED || c.grab != null)) {
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
             }
             if (c.miss > UNSURE) {
@@ -304,7 +306,6 @@ final class PlanSolver {
             }
             looked[i].tell(before, saved(before, c.miss));
         }
-        repeat(c, repeated);
         if (CIRCLES && c.grab == null && c.miss > UNSURE && circled.worth(c.miss)) {
             double before = c.miss;
             if (descent.play(c.plan, WindowSearch.CIRCLE) && rollout.length == c.ticks) {
@@ -320,6 +321,7 @@ final class PlanSolver {
                 return;
             }
         }
+        repeat(c, repeated);
         if (BY_TRAIL && c.miss >= SCREEN && trailed.worth(c.miss)) {
             double before = c.miss;
             alongTrail(c);
@@ -335,7 +337,7 @@ final class PlanSolver {
 
 
     private void repeat(PlanCandidate c, PlanOdds odds) {
-        if (!REPEATS || c.start == null || c.miss <= UNSURE || !odds.worth(c.miss)) {
+        if (!REPEATS || c.start == null || c.miss < SCREEN || !odds.worth(c.miss)) {
             return;
         }
         double before = c.miss;
