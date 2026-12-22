@@ -33,6 +33,14 @@ final class ExactRun {
         }
     }
 
+    interface Decide {
+        int UNKNOWN = 0;
+        int REFUSED = 1;
+        int FOUND = 2;
+
+        int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception;
+    }
+
     final ExactCase problem;
     final List<ExactLookAhead> ahead = new ArrayList<ExactLookAhead>();
     ExactRefine refine;
@@ -40,6 +48,7 @@ final class ExactRun {
     int threads = Integer.getInteger("pkc.proof.threads", 2);
     int rounds = Integer.getInteger("pkc.proof.rounds", 64);
     boolean prune = !"false".equals(System.getProperty("pkc.proof.prune"));
+    Decide decide;
     ProofSearch.Watch watch;
     Consumer<String> say;
     BooleanSupplier stopped;
@@ -106,7 +115,7 @@ final class ExactRun {
             search.frame = problem.region;
             search.once = problem.worlds.size() == 1 ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
-            search.through = i + 1 < turns || cell != null;
+            search.through = i + 1 < turns || cell != null || decide != null;
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
             report.passes++;
@@ -155,8 +164,17 @@ final class ExactRun {
                 for (ProofSearch.Entry e : r.layers.get(t)) if (e.alive) alive.add(e);
                 watch.layer(t, alive);
             }
-            r.layers.clear();
             tell("KEPT %s", trail.kept);
+            if (decide != null && i + 1 == passes.size()) {
+                int verdict = decide.decide(trail, r.layers, deadline - System.nanoTime());
+                tell("DECIDED %d", verdict);
+                if (verdict == Decide.REFUSED) {
+                    report.open = null;
+                    if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
+                }
+                break;
+            }
+            r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;
