@@ -260,7 +260,11 @@ final class PlanBackward {
             out.landsOn[i] = step[3] > 0.0 ? new int[0] : map.landings(step[0], step[1], leaves && i == 0);
             out.lifts[i] = step[3] > 0.0 || leaves && i == 0 ? new PlanLift[0] : map.liftsBetween(step[0], step[1]);
             double[] feet = step[3] > 0.0 ? map.ceilingsBetween(step[0], step[1]) : new double[0];
-            out.bumps[i] = new Flight[feet.length];
+            boolean ducks = i == 0 && leaves && map.ceilingsBetween(step[0] + 2.0 * PlanReach.SAME, step[1]).length > 0;
+            out.bumps[i] = new Flight[feet.length + (ducks ? 1 : 0)];
+            if (ducks) {
+                out.bumps[i][feet.length] = fall(height);
+            }
             for (int k = 0; k < feet.length; k++) {
                 out.bumps[i][k] = fall(feet[k]);
             }

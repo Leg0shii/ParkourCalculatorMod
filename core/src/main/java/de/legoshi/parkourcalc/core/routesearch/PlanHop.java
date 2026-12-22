@@ -5,7 +5,8 @@ import java.util.List;
 
 final class PlanHop {
 
-    static final int LEG = -3;
+    static final int ROOF = -3;
+    static final int LEG = -4;
     static final int TICKS = 2;
     private static final boolean ON = "true".equals(System.getProperty("pkc.route.cornerHops"));
     private static final double REACH = 0.7;
@@ -19,6 +20,7 @@ final class PlanHop {
     final double edge;
     final double low;
     final double high;
+    final List<double[]> roof;
     private final double top;
     private final long[] before;
     private final long[] after;
@@ -32,9 +34,28 @@ final class PlanHop {
         low = block[2];
         high = block[3];
         top = block[5];
+        roof = null;
         before = map.area(new double[]{Math.min(face, face - sideX * REACH), Math.max(face, face - sideX * REACH), low, high});
         after = map.area(new double[]{Math.min(face, face + sideX * REACH), Math.max(face, face + sideX * REACH),
                 Math.min(edge, edge + sideZ * REACH), Math.max(edge, edge + sideZ * REACH)});
+    }
+
+    private PlanHop(List<double[]> roof) {
+        this.roof = roof;
+        surface = PlanMap.NONE;
+        sideX = 0;
+        sideZ = 0;
+        face = 0.0;
+        edge = 0.0;
+        low = 0.0;
+        high = 0.0;
+        top = 0.0;
+        before = null;
+        after = null;
+    }
+
+    static PlanHop under(WindowContact.Ceiling ceiling) {
+        return new PlanHop(ceiling.rects);
     }
 
     static PlanHop[] collect(PlanMap map) {

@@ -557,11 +557,14 @@ final class PlanReach {
             if (vy > 0.0) {
                 if (!leg.bumped()) {
                     bump(leg, cells, t, y, nextY, distance, speed, limit);
+                    if (first > 0.0) {
+                        duck(leg, cells, t, y, nextY, distance, speed, limit);
+                    }
                 }
                 cells = within(cells, map.free(y, nextY + WindowScene.BODY));
             } else {
                 land(leg, cells, t, y, nextY, vy, distance, speed, first > 0.0);
-                if (first == 0.0) {
+                if (first == 0.0 && leg.floor == PlanMap.NONE) {
                     lift(leg, cells, t, y, nextY, distance, speed);
                 }
                 cells = within(cells, map.free(nextY, y + WindowScene.BODY));
@@ -986,6 +989,17 @@ final class PlanReach {
             }
             below = travelled(below, distance, speed, feet, feet, feet + WindowScene.BODY);
             fly(leg.under(feet), below, t + 1, feet, RESTING, 0.0, limit);
+        }
+    }
+
+    private void duck(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {
+        for (double feet : map.ceilingsBetween(y + 2.0 * SAME, nextY)) {
+            PlanCells open = within(cells, map.free(y, nextY + WindowScene.BODY));
+            PlanCells ahead = open == null ? null : travelled(open, distance, speed, y, y, y + WindowScene.BODY);
+            ahead = ahead == null ? null : under(ahead, y, feet);
+            if (ahead != null) {
+                fly(leg.under(feet).over(PlanHop.ROOF), ahead, t + 1, y, RESTING, 0.0, limit);
+            }
         }
     }
 
