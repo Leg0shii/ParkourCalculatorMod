@@ -2356,8 +2356,6 @@ public final class RouteSearch {
             long before = ticks;
             Checkpoint cp = n.checkpoint;
             holds(n, cp);
-            ladderApproach(n, cp);
-            ladderEntry(n, cp);
             single(n, cp);
             Expansion done = out;
             done.ticks = ticks - before;
@@ -2379,11 +2377,9 @@ public final class RouteSearch {
             long before = ticks;
             Checkpoint cp = n.checkpoint;
             funnel(n, cp);
-            if (!coarse) {
-                holds(n, cp);
-                ladderApproach(n, cp);
-                ladderEntry(n, cp);
-            }
+            if (!coarse) holds(n, cp);
+            ladderApproach(n, cp);
+            ladderEntry(n, cp);
             single(n, cp);
             random(n, cp);
             Expansion done = out;
