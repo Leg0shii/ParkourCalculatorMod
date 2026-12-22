@@ -154,7 +154,6 @@ public final class PlanSearch {
         volatile int lag;
         volatile boolean waited;
         PlanLeads.Lead lead = PlanLeads.NONE;
-        volatile boolean passes;
         volatile int barrenLag;
         final AtomicLong listed = new AtomicLong();
         final AtomicInteger landed = new AtomicInteger();
@@ -1318,7 +1317,8 @@ public final class PlanSearch {
         };
     }
 
-    private static final int BARREN_FROM = Integer.getInteger("pkc.route.barrenFrom", 1000);
+    private static final int BARREN_FROM = Integer.getInteger("pkc.route.barrenFrom", 4000);
+    private static final long LEADS_ON = Long.MIN_VALUE / 2;
     private final Map<List<Integer>, AtomicLong> barren = new ConcurrentHashMap<List<Integer>, AtomicLong>();
 
     private AtomicLong barren(Root root) {
@@ -1332,7 +1332,7 @@ public final class PlanSearch {
     private boolean waitsForBetter(Root root) {
         AtomicLong spent = barren(root);
         int lag = 0;
-        for (long most = BARREN_FROM; spent != null && !root.passes && spent.get() > most; most *= WAIT_GROWTH) {
+        for (long most = BARREN_FROM; spent != null && spent.get() > most; most *= WAIT_GROWTH) {
             lag++;
         }
         if (lag <= root.barrenLag) {
@@ -1346,8 +1346,7 @@ public final class PlanSearch {
     private void passed(Root root) {
         AtomicLong spent = barren(root);
         if (spent != null) {
-            spent.set(0L);
-            root.passes = true;
+            spent.set(LEADS_ON);
             root.lag -= root.barrenLag;
             root.barrenLag = 0;
         }
@@ -1559,7 +1558,7 @@ public final class PlanSearch {
             }
         }
         root.listed.addAndGet(tree.work());
-        AtomicLong spent = root.passes ? null : barren(root);
+        AtomicLong spent = barren(root);
         if (spent != null && tree.plans.isEmpty() && tree.grabs.isEmpty()) {
             spent.addAndGet(tree.work());
         }
