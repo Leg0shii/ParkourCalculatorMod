@@ -173,6 +173,8 @@ public final class RouteSearchController {
     private boolean hopListen = !"false".equals(System.getProperty("pkc.route.hopListen"));
     private boolean hopCarry = !"false".equals(System.getProperty("pkc.route.hopCarry"));
     private boolean improveLane = !"false".equals(System.getProperty("pkc.route.improveLane"));
+    private boolean windowLane = !"false".equals(System.getProperty("pkc.route.window"));
+    private boolean windowPlain = !"false".equals(System.getProperty("pkc.route.windowPlain"));
     private boolean improveSqueeze = !"false".equals(System.getProperty("pkc.route.improveSqueeze"));
     private boolean waveLate = !"false".equals(System.getProperty("pkc.route.waveLate"));
     private boolean shortenLate = !"false".equals(System.getProperty("pkc.route.shortenLate"));
@@ -214,6 +216,7 @@ public final class RouteSearchController {
     private final List<RouteSearch> frontSearches = new ArrayList<RouteSearch>();
     private volatile FieldJob fieldJob;
     private volatile WaveRoute splicing;
+    private volatile WaveRoute windowing;
     private List<InputRow> plainBest;
     private int plainVersion;
     private volatile String firstSource = "";
@@ -2059,6 +2062,8 @@ public final class RouteSearchController {
         stopFront();
         WaveRoute sp = splicing;
         if (sp != null) sp.cancel();
+        WaveRoute ww = windowing;
+        if (ww != null) ww.cancel();
     }
 
     private void closeLander() {
@@ -2143,7 +2148,7 @@ public final class RouteSearchController {
     private boolean submit(List<InputRow> rows, String source) {
         if (rows == null || rows.isEmpty()) return false;
         synchronized (laneLock) {
-            if (!"splice".equals(source) && !"improve".equals(source) && (plainBest == null || rows.size() < plainBest.size())) {
+            if (!"splice".equals(source) && !"improve".equals(source) && (windowPlain || !"window".equals(source)) && (plainBest == null || rows.size() < plainBest.size())) {
                 plainBest = rows;
                 plainVersion++;
                 plainSince = System.nanoTime();
@@ -2209,7 +2214,8 @@ public final class RouteSearchController {
         final int compressThreads = ownCompress ? Math.max(1, squeezeThreads / 2) : squeezeThreads;
         final int spliceThreads = Math.max(1, total / 4);
         final java.util.concurrent.atomic.AtomicIntegerArray doneOn = new java.util.concurrent.atomic.AtomicIntegerArray(
-                new int[] {-1, -1, -1, compressRuns ? -1 : Integer.MAX_VALUE, ownSplice ? -1 : Integer.MAX_VALUE});
+                new int[] {-1, -1, -1, compressRuns ? -1 : Integer.MAX_VALUE, ownSplice ? -1 : Integer.MAX_VALUE,
+                        windowLane ? -1 : Integer.MAX_VALUE});
         final java.util.concurrent.atomic.AtomicInteger waveOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         final java.util.concurrent.atomic.AtomicInteger secondOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         final boolean wavePlain = improving && !membersFirst && !"false".equals(System.getProperty("pkc.route.wavePlain"));
@@ -2492,7 +2498,9 @@ public final class RouteSearchController {
                 doneOn.set(4, Integer.MAX_VALUE);
             }
         }, "pkc-route-splice-lane");
-        Thread[] lanes = {waveLane, memberLane, squeezeLane, compressOwn, spliceOwn};
+        final java.util.concurrent.atomic.AtomicInteger windowOn = new java.util.concurrent.atomic.AtomicInteger(-1);
+        Thread windowOwn = new Thread(() -> runWindows(template, doneOn, windowOn, capEnd), "pkc-route-window-lane");
+        Thread[] lanes = {windowOwn, waveLane, memberLane, squeezeLane, compressOwn, spliceOwn};
         for (Thread t : lanes) {
             t.setDaemon(true);
             t.start();
@@ -2551,6 +2559,8 @@ public final class RouteSearchController {
                     }
                 }
                 if (ver != published) {
+                    WaveRoute ww = windowing;
+                    if (ww != null && windowOn.get() < ver) ww.cancel();
                     WaveRoute w = wave;
                     if (w != null && !wavePlain && waveOn.get() < ver) w.cancel();
                     stage("new best", System.nanoTime(), 0, rows.size());
@@ -2609,7 +2619,7 @@ public final class RouteSearchController {
                 boolean settled = true;
                 for (int i = 0; i < doneOn.length(); i++) {
                     int d = doneOn.get(i);
-                    if (d != Integer.MAX_VALUE && d != (i >= 2 || (i == 0 && wavePlain) ? plainVer : ver)) settled = false;
+                    if (d != Integer.MAX_VALUE && d != (i != 5 && (i >= 2 || (i == 0 && wavePlain)) ? plainVer : ver)) settled = false;
                 }
                 if (carry != null && carry.isAlive()) settled = false;
                 if (waveSecond && wavePlain && secondDue && secondOn.get() != ver && doneOn.get(0) != Integer.MAX_VALUE) settled = false;
@@ -2633,6 +2643,8 @@ public final class RouteSearchController {
             if (rc != null) rc.cancel();
             WaveRoute sp = splicing;
             if (sp != null) sp.cancel();
+            WaveRoute ww = windowing;
+            if (ww != null) ww.cancel();
             for (Thread t : lanes) t.join();
             shortener = null;
             compressor = null;
@@ -2655,10 +2667,53 @@ public final class RouteSearchController {
         if (lastVersion != published && (!portfolioStopped || userStopped)) offer(template, last, true);
     }
 
+    private void runWindows(InputRow template, java.util.concurrent.atomic.AtomicIntegerArray doneOn,
+                            java.util.concurrent.atomic.AtomicInteger windowOn, long capEnd) {
+        try {
+            while (windowLane && !laneStop && !portfolioStopped && System.nanoTime() < capEnd) {
+                List<InputRow> rows;
+                int ver;
+                synchronized (laneLock) {
+                    rows = laneBest;
+                    ver = laneVersion;
+                }
+                if (ver == doneOn.get(5)) {
+                    Thread.sleep(LANE_POLL_MILLIS);
+                    continue;
+                }
+                WaveRoute w = waveOn(template);
+                windowOn.set(ver);
+                windowing = w;
+                if (laneStop || portfolioStopped) break;
+                long tw = System.nanoTime();
+                SimTrace.enter("improve window");
+                List<InputRow> cut = null;
+                try {
+                    cut = w.window(rows, got -> {
+                        synchronized (laneLock) {
+                            if (submit(got, "window")) windowOn.set(laneVersion);
+                        }
+                    });
+                } finally {
+                    SimTrace.enter(null);
+                    windowing = null;
+                    stage("window [" + w.windowNote + ", " + w.windowSims / 1000L + "k sims]", tw, rows.size(), size(cut));
+                }
+                doneOn.set(5, windowOn.get());
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            SimTrace.enter(null);
+            windowing = null;
+            doneOn.set(5, Integer.MAX_VALUE);
+        }
+    }
+
     private boolean cheapDone(java.util.concurrent.atomic.AtomicIntegerArray doneOn) {
         int plainVer;
         synchronized (laneLock) {
             plainVer = plainVersion;
+            if (doneOn.get(5) != Integer.MAX_VALUE && doneOn.get(5) != laneVersion) return false;
         }
         for (int i = 3; i <= 4; i++) {
             int d = doneOn.get(i);

@@ -905,9 +905,13 @@ public final class WaveRoute {
     public volatile String windowNote = "";
     public volatile long windowSims;
     public volatile long windowWork;
-    public volatile long windowWorkCap = Long.getLong("pkc.route.windowWork", 40_000_000L);
+    public volatile long windowWorkCap = Long.getLong("pkc.route.windowWork", 12_000_000L);
 
     public List<InputRow> window(List<InputRow> rows) {
+        return window(rows, null);
+    }
+
+    public List<InputRow> window(List<InputRow> rows, final Consumer<List<InputRow>> onBest) {
         windowNote = "";
         windowSims = 0L;
         windowWork = 0L;
@@ -923,6 +927,19 @@ public final class WaveRoute {
                 finite(r.min.z, origin.posZ - UNRANKED), finite(r.max.z, origin.posZ + UNRANKED)};
         WindowSolver.Config config = new WindowSolver.Config();
         config.maxWork = windowWorkCap;
+        final List<List<InputRow>> best = new ArrayList<List<InputRow>>();
+        config.gained = new java.util.function.BiConsumer<int[], float[]>() {
+            @Override
+            public void accept(int[] k, float[] y) {
+                List<InputRow> built = rows(k, y);
+                if (built != null) {
+                    best.add(built);
+                    if (onBest != null) {
+                        onBest.accept(built);
+                    }
+                }
+            }
+        };
         config.cancelled = new BooleanSupplier() {
             @Override
             public boolean getAsBoolean() {
@@ -933,10 +950,7 @@ public final class WaveRoute {
         windowNote = result.note;
         windowSims = result.sims;
         windowWork = result.work;
-        if (result.keys.length >= rows.size()) {
-            return null;
-        }
-        return rows(result.keys, result.yaws);
+        return best.isEmpty() ? null : best.get(best.size() - 1);
     }
 
     public volatile String retimeNote = "";

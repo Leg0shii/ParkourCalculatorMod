@@ -7,12 +7,14 @@ import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 public final class WindowSolver {
 
     public static final class Config {
-        public long maxWork = 40_000_000L;
+        public long maxWork = 12_000_000L;
+        public BiConsumer<int[], float[]> gained;
         public BooleanSupplier cancelled = new BooleanSupplier() {
             @Override
             public boolean getAsBoolean() {
@@ -62,6 +64,9 @@ public final class WindowSolver {
             result.keys = foundKeys;
             result.yaws = foundYaws;
             note.append(" -> ").append(foundKeys.length).append(String.format(Locale.ROOT, " at %dk", sims / 1000L));
+            if (config.gained != null) {
+                config.gained.accept(foundKeys, foundYaws);
+            }
         }
         result.sims = sims;
         result.work = work();
