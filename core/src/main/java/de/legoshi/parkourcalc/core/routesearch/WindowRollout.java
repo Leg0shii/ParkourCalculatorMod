@@ -115,6 +115,11 @@ final class WindowRollout {
 
     Mark mark() {
         Mark out = new Mark();
+        mark(out);
+        return out;
+    }
+
+    void mark(Mark out) {
         out.player.copyFrom(player);
         out.at = at;
         out.ground = ground;
@@ -122,7 +127,6 @@ final class WindowRollout {
         out.t = t;
         out.hanging = hanging;
         out.airborne = airborne;
-        return out;
     }
 
     void resume(Mark mark) {
