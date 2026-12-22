@@ -35,6 +35,7 @@ final class PlanLadder {
     private double first;
     private double last;
     private boolean dry;
+    private boolean floored;
     private double[] region;
     private List<PlanLadder> faces;
 
@@ -150,6 +151,7 @@ final class PlanLadder {
                 piece.from = part[0];
                 piece.to = part[1];
                 piece.dry = i >= wet;
+                piece.floored = pool.floored();
                 piece.first = l.first;
                 piece.last = l.last;
                 piece.region = r;
@@ -210,6 +212,10 @@ final class PlanLadder {
         return enters ? high < (normalX != 0 ? region[2] : region[0]) : low > (normalX != 0 ? region[3] : region[1]);
     }
 
+    boolean floored() {
+        return floored;
+    }
+
     boolean dry() {
         return dry;
     }
@@ -225,6 +231,21 @@ final class PlanLadder {
 
     boolean besides(PlanLadder o) {
         return !wet() && !o.wet() && x == o.x && z == o.z && (normalX != 0) != (o.normalX != 0);
+    }
+
+    boolean sameFace(PlanLadder o) {
+        return wet() && pool == o.pool && normalX == o.normalX && normalZ == o.normalZ && wall == o.wall && first == o.first && last == o.last && bottom == o.bottom && top == o.top;
+    }
+
+    double[] dryFor(double feet, double motion) {
+        double raised = feet - motion + PlanPool.sinking(motion) + PlanPool.RAISED;
+        double wider = WindowScene.HALF_WIDTH - PlanPool.REACH;
+        return WindowScene.floor(raised) > high || WindowScene.floor(raised + WindowScene.BODY) < low ? null
+                : new double[]{region[0] - wider, region[1] + wider, region[2] - wider, region[3] + wider};
+    }
+
+    boolean floods(double feet) {
+        return pool >= 0 && WindowScene.floor(feet + PlanPool.INSET) <= high && WindowScene.floor(feet + WindowScene.BODY - PlanPool.INSET) >= low;
     }
 
     boolean sameColumn(PlanLadder o) {
@@ -309,7 +330,8 @@ final class PlanLadder {
         double x = p.posX + p.motionX + pushX;
         double z = p.posZ + p.motionZ + pushZ;
         double over = normalX != 0 ? normalX * (x - wall) : normalZ * (z - wall);
-        return over > 0.0 && spans(p.posY + p.motionY) && (normalX != 0 ? WindowScene.floor(z) == this.z : WindowScene.floor(x) == this.x);
+        double before = normalX != 0 ? normalX * (p.posX - wall) : normalZ * (p.posZ - wall);
+        return over > 0.0 && before < SAME && spans(p.posY + p.motionY) && (normalX != 0 ? WindowScene.floor(z) == this.z : WindowScene.floor(x) == this.x);
     }
 
     double[] column() {

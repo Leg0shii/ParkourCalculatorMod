@@ -9,6 +9,7 @@ import java.util.List;
 final class PlanWholeStands {
 
     private static final double INSIDE = -1.0e-3;
+    static final double[] ANYWHERE = {-1.0e9, 1.0e9, -1.0e9, 1.0e9};
 
     static final class Union {
         final List<double[]> hull;
@@ -16,10 +17,16 @@ final class PlanWholeStands {
         private double x;
         private double z;
         private double inset;
+        private final boolean steps;
 
-        Union(List<double[]> rects) {
+        Union(List<double[]> rects, boolean steps) {
             this.rects = rects;
-            double[] all = rects.get(0).clone();
+            this.steps = steps;
+            if (steps) {
+                this.hull = Collections.singletonList(ANYWHERE);
+                return;
+            }
+            double[] all = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
             for (double[] r : rects) {
                 all[0] = Math.min(all[0], r[0]);
                 all[1] = Math.max(all[1], r[1]);
@@ -29,8 +36,8 @@ final class PlanWholeStands {
             this.hull = Collections.singletonList(all);
         }
 
-        boolean same(List<double[]> other) {
-            boolean out = rects.size() == other.size();
+        boolean same(List<double[]> other, boolean steps) {
+            boolean out = steps == this.steps && rects.size() == other.size();
             for (int i = 0; out && i < rects.size(); i++) {
                 out = rects.get(i) == other.get(i) || Arrays.equals(rects.get(i), other.get(i));
             }
@@ -38,6 +45,9 @@ final class PlanWholeStands {
         }
 
         boolean within(double[] span) {
+            if (steps) {
+                return true;
+            }
             double west = Double.MAX_VALUE;
             double east = -Double.MAX_VALUE;
             double north = Double.MAX_VALUE;
@@ -75,12 +85,85 @@ final class PlanWholeStands {
         PlanWholeSides.Choice[] children(int tick) {
             List<double[]> order = new ArrayList<double[]>(rects);
             order.sort(Comparator.comparingDouble(this::off));
+            if (steps) {
+                order.add(ANYWHERE);
+            }
             PlanWholeSides.Choice[] out = new PlanWholeSides.Choice[order.size()];
             for (int i = 0; i < out.length; i++) {
                 out[i] = new PlanWholeSides.Choice(tick, order.get(i), PlanWholeSides.STAND);
             }
             return out;
         }
+    }
+
+    private static final double OVERLAP = 1.0e-3;
+    private static final double HAIR = 1.0e-9;
+
+    private final List<double[]>[] apart = lists();
+    private final List<double[]>[] together = lists();
+
+    @SuppressWarnings("unchecked")
+    private static List<double[]>[] lists() {
+        return new List[WindowRollout.MAX_TICKS + 1];
+    }
+
+    List<double[]> joined(int t, List<double[]> rects) {
+        if (rects.size() < 2) {
+            return rects;
+        }
+        if (apart[t] != rects) {
+            apart[t] = rects;
+            together[t] = joined(rects);
+        }
+        return together[t];
+    }
+
+    private static List<double[]> joined(List<double[]> rects) {
+        List<double[]> out = new ArrayList<double[]>(rects);
+        for (int i = 0; i < out.size(); i++) {
+            for (int k = 0; k < out.size(); k++) {
+                double[] both = k == i ? null : joined(out.get(i), out.get(k));
+                if (both != null) {
+                    out.set(i, both);
+                    out.remove(k);
+                    i = -1;
+                    break;
+                }
+            }
+        }
+        return out.size() == rects.size() ? rects : out;
+    }
+
+    private static double[] joined(double[] a, double[] b) {
+        boolean holds = covers(a, b);
+        if (holds) {
+            return a;
+        }
+        for (int axis = 0; axis < 4; axis += 2) {
+            int across = 2 - axis;
+            boolean level = Math.abs(a[across] - b[across]) < HAIR && Math.abs(a[across + 1] - b[across + 1]) < HAIR;
+            if (level && Math.min(a[axis + 1], b[axis + 1]) - Math.max(a[axis], b[axis]) > OVERLAP) {
+                double[] out = a.clone();
+                out[axis] = Math.min(a[axis], b[axis]);
+                out[axis + 1] = Math.max(a[axis + 1], b[axis + 1]);
+                return out;
+            }
+        }
+        return null;
+    }
+
+    private static boolean covers(double[] a, double[] b) {
+        return b[0] >= a[0] - HAIR && b[1] <= a[1] + HAIR && b[2] >= a[2] - HAIR && b[3] <= a[3] + HAIR;
+    }
+
+    static List<double[]> inside(List<double[]> rects, double[] of) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] r : rects) {
+            if (covers(of, r)) {
+                out.add(r);
+            }
+        }
+        return out;
     }
 
     private final Union[] known = new Union[WindowRollout.MAX_TICKS + 1];
@@ -97,15 +180,34 @@ final class PlanWholeStands {
         }
     }
 
+    double[] spread(int t) {
+        return first[t] == null || first[t].steps ? null : first[t].hull.get(0).clone();
+    }
+
+    void cut(int t, double[] blocks, int count) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : first[t].rects) {
+            double[] left = PlanWholeSides.without(rect, blocks, count);
+            if (left != null) {
+                out.add(left);
+            }
+        }
+        first[t] = new Union(out, false);
+    }
+
     boolean within(int t, double[] span) {
         return first[t] == null || first[t].within(span);
     }
 
     Union of(int t, List<double[]> rects) {
+        return of(t, rects, false);
+    }
+
+    Union of(int t, List<double[]> rects, boolean steps) {
         asked[t] = true;
         Union out = known[t];
-        if (out == null || !out.same(rects)) {
-            out = new Union(rects);
+        if (out == null || !out.same(rects, steps)) {
+            out = new Union(rects, steps);
             known[t] = out;
         }
         return out;

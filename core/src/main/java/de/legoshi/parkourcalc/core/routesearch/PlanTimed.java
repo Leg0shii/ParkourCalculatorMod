@@ -25,9 +25,6 @@ final class PlanTimed {
     }
 
     static PlanTimed of(FastWorld first, FastWorld[] timeline, int ticks, FastPlayer origin, AABB goal) {
-        if (timeline == null) {
-            return null;
-        }
         double[] here = {origin.posX, origin.posY, origin.posZ};
         AABB area = PlanArea.closed(goal, origin);
         double[] from = {area.min.x, area.min.y, area.min.z};
@@ -42,8 +39,8 @@ final class PlanTimed {
         List<Integer> since = new ArrayList<Integer>();
         versions.add(first);
         since.add(0);
-        FastWorld loose = null;
-        for (int t = 1; t < Math.min(ticks, timeline.length) && versions.size() < MOST_VERSIONS; t++) {
+        FastWorld loose = WindowShuts.without(first, origin);
+        for (int t = 1; timeline != null && t < Math.min(ticks, timeline.length) && versions.size() < MOST_VERSIONS; t++) {
             if (timeline[t] == timeline[t - 1]) {
                 continue;
             }

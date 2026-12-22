@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 
 final class RouteCrew {
 
-    private static final boolean RANKS = !"false".equals(System.getProperty("pkc.route.ranks"));
+    private static final boolean RANKS = Boolean.getBoolean("pkc.route.ranks");
     private static final int FIRST = Thread.NORM_PRIORITY;
     private static final int SECOND = Integer.getInteger("pkc.route.secondRank", 3);
     private static final int REST = Integer.getInteger("pkc.route.restRank", 1);
@@ -24,9 +24,15 @@ final class RouteCrew {
     private final ThreadGroup second;
     private final ThreadGroup rest;
     private final Map<String, Lane> lanes = new LinkedHashMap<String, Lane>();
+    private final boolean ranks;
     private boolean yielding;
 
     RouteCrew() {
+        this(RANKS);
+    }
+
+    RouteCrew(boolean ranks) {
+        this.ranks = ranks;
         ThreadGroup home = Thread.currentThread().getThreadGroup();
         second = group(home, "pkc-route-second");
         rest = group(home, "pkc-route-rest");
@@ -46,11 +52,11 @@ final class RouteCrew {
 
     <T> T make(Rank rank, Supplier<T> maker) {
         AtomicReference<T> made = new AtomicReference<T>();
-        AtomicReference<RuntimeException> failed = new AtomicReference<RuntimeException>();
+        AtomicReference<Throwable> failed = new AtomicReference<Throwable>();
         Thread t = thread(rank, "pkc-route-make", () -> {
             try {
                 made.set(maker.get());
-            } catch (RuntimeException e) {
+            } catch (Throwable e) {
                 failed.set(e);
             }
         });
@@ -64,7 +70,9 @@ final class RouteCrew {
             }
         }
         if (interrupted) Thread.currentThread().interrupt();
-        if (failed.get() != null) throw failed.get();
+        Throwable thrown = failed.get();
+        if (thrown instanceof RuntimeException) throw (RuntimeException) thrown;
+        if (thrown instanceof Error) throw (Error) thrown;
         return made.get();
     }
 
@@ -77,7 +85,7 @@ final class RouteCrew {
     }
 
     synchronized void yieldToLead() {
-        if (yielding || !RANKS) return;
+        if (yielding || !ranks) return;
         yielding = true;
         second.setMaxPriority(SECOND);
         rest.setMaxPriority(REST);

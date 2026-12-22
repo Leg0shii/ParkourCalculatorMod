@@ -28,6 +28,22 @@ final class PlanWholeSides {
             this.side = side;
         }
 
+        long key() {
+            long key = 31L * (31L * tick + side) + (stops ? 7L : 0L) + (feet ? 13L : 0L);
+            key = mixed(mixed(key, rect), aim);
+            key = (key ^ key >>> 30) * 0xBF58476D1CE4E5B9L;
+            key = (key ^ key >>> 27) * 0x94D049BB133111EBL;
+            return key ^ key >>> 31;
+        }
+
+        private static long mixed(long key, double[] values) {
+            long mixed = key * 1000003L + (values == null ? 1L : 2L);
+            for (int k = 0; values != null && k < values.length; k++) {
+                mixed = mixed * 1000003L + Double.doubleToLongBits(values[k]);
+            }
+            return mixed;
+        }
+
         private boolean on(int tick, double[] rects, int at) {
             return this.tick == tick && side != STAND && rect[0] == rects[at] && rect[1] == rects[at + 1] && rect[2] == rects[at + 2] && rect[3] == rects[at + 3];
         }
@@ -39,8 +55,10 @@ final class PlanWholeSides {
     static final int SOUTH = 3;
     static final int STAND = 4;
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.whole.turns"));
+    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.whole.joins"));
     private static final double TURNED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
+    private static final double BESIDE = "false".equals(System.getProperty("pkc.whole.pinched")) ? 0.0 : 2.0e-3;
 
     boolean open;
     int from;
@@ -49,21 +67,28 @@ final class PlanWholeSides {
     double deepest;
     int deepestTick;
     private boolean deepestFeet;
+    private boolean deepestStuck;
     final double[] deepestRect = new double[4];
     final double[] ways = new double[4];
     private final double[] now = new double[4];
     final PlanWholeStands stands = new PlanWholeStands();
     private PlanWholeStands.Union outside;
+    private Choice[] here = new Choice[16];
+    private int hereCount;
+    private int hereTick = -1;
+    private final Standing[] standings = new Standing[WindowRollout.MAX_TICKS + 1];
 
     void forget() {
         deepest = -Double.MAX_VALUE;
         Arrays.fill(asked, false);
+        hereTick = -1;
         stands.forget();
     }
 
     boolean takes(WindowRows rows, int t, FastPlayer p, double[] rects, int at, boolean atFeet, double[] box) {
-        for (int i = made.size() - 1; i >= 0; i--) {
-            Choice c = made.get(i);
+        gather(from + t);
+        for (int i = 0; i < hereCount; i++) {
+            Choice c = here[i];
             if (c.on(from + t, rects, at)) {
                 c.feet = atFeet;
                 limit(rows, t, p, c, atFeet, box);
@@ -78,7 +103,8 @@ final class PlanWholeSides {
         now[NORTH] = p.posZ - rects[at + 2];
         now[SOUTH] = rects[at + 3] - p.posZ;
         double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
-        if (TURNS && atFeet && t > 1 && rows.xFirst()) {
+        boolean stuck = false;
+        if (TURNS && atFeet && (t > 1 || from == 0) && rows.xFirst()) {
             double before = rows.before(t).posZ;
             double north = before - rects[at + 2];
             double south = rects[at + 3] - before;
@@ -87,12 +113,14 @@ final class PlanWholeSides {
                 depth = turned + rows.margin;
                 now[NORTH] = Math.max(now[NORTH], north);
                 now[SOUTH] = Math.max(now[SOUTH], south);
+                stuck = t == 1;
             }
         }
         if (depth > deepest) {
             deepest = depth;
             deepestTick = from + t;
             deepestFeet = atFeet;
+            deepestStuck = stuck;
             outside = null;
             System.arraycopy(rects, at, deepestRect, 0, 4);
             System.arraycopy(now, 0, ways, 0, 4);
@@ -101,19 +129,32 @@ final class PlanWholeSides {
     }
 
     List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset) {
+        return stands(t, p, rects, inset, false);
+    }
+
+    List<double[]> stands(int t, FastPlayer p, List<double[]> all, double inset, boolean steps) {
+        List<double[]> rects = JOINS ? stands.joined(t, all) : all;
         if (rects.size() < 2) {
             return rects;
         }
-        for (int i = made.size() - 1; i >= 0; i--) {
-            Choice c = made.get(i);
-            if (c.side == STAND && c.tick == from + t) {
+        gather(from + t);
+        for (int i = 0; i < hereCount; i++) {
+            Choice c = here[i];
+            if (c.side == STAND && (!JOINS || c.rect == PlanWholeStands.ANYWHERE)) {
                 return Collections.singletonList(c.rect);
             }
+            if (c.side == STAND) {
+                rects = PlanWholeStands.inside(rects, c.rect);
+                steps = false;
+            }
+        }
+        if (rects.size() < 2) {
+            return rects;
         }
         if (!open) {
             return rects;
         }
-        PlanWholeStands.Union union = stands.of(t, rects);
+        PlanWholeStands.Union union = stands.of(t, rects, steps && !steppedBeside(from + t));
         double out = union.outside(p.posX, p.posZ, inset);
         if (out > deepest) {
             deepest = out;
@@ -121,6 +162,64 @@ final class PlanWholeSides {
             outside = union;
         }
         return union.hull;
+    }
+
+    private boolean steppedBeside(int tick) {
+        for (Choice c : made) {
+            if (c.rect == PlanWholeStands.ANYWHERE && Math.abs(c.tick - tick) == 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void gather(int tick) {
+        if (hereTick == tick) {
+            return;
+        }
+        hereTick = tick;
+        hereCount = 0;
+        for (int i = made.size() - 1; i >= 0; i--) {
+            Choice c = made.get(i);
+            if (c.tick == tick) {
+                here = hereCount == here.length ? Arrays.copyOf(here, 2 * hereCount) : here;
+                here[hereCount++] = c;
+            }
+        }
+    }
+
+    private static final class Standing {
+        List<double[]> support;
+        double[] rects;
+        int count;
+        Choice[] choices;
+        List<double[]> left;
+
+        boolean same(List<double[]> support, double[] rects, int count, Choice[] here, int hereCount) {
+            boolean out = this.support == support && this.rects == rects && this.count == count && choices.length == hereCount;
+            for (int i = 0; out && i < hereCount; i++) {
+                out = choices[i] == here[i];
+            }
+            return out;
+        }
+    }
+
+    List<double[]> standing(int t, List<double[]> support, double[] rects, int count, boolean kept) {
+        if (!kept) {
+            return standing(t, support, rects, count);
+        }
+        gather(from + t);
+        Standing known = standings[t];
+        if (known == null || !known.same(support, rects, count, here, hereCount)) {
+            known = new Standing();
+            known.support = support;
+            known.rects = rects;
+            known.count = count;
+            known.choices = Arrays.copyOf(here, hereCount);
+            known.left = standing(t, support, rects, count);
+            standings[t] = known;
+        }
+        return known.left;
     }
 
     List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
@@ -139,12 +238,11 @@ final class PlanWholeSides {
     }
 
     private double[] left(int tick, double[] was, double[] rects, int count) {
-        double[] r = was;
-        for (int i = 0; i < count && r != null; i++) {
-            r = without(r, rects, 4 * i);
-        }
-        for (Choice c : made) {
-            if (r != null && c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
+        double[] r = without(was, rects, count);
+        gather(tick);
+        for (int i = 0; i < hereCount; i++) {
+            Choice c = here[i];
+            if (r != null && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
                     || c.side == NORTH && r[2] >= c.rect[2] - HAIR || c.side == SOUTH && r[3] <= c.rect[3] + HAIR)) {
                 return null;
             }
@@ -152,7 +250,15 @@ final class PlanWholeSides {
         return r;
     }
 
-    private static double[] without(double[] r, double[] rects, int at) {
+    static double[] without(double[] was, double[] rects, int count) {
+        double[] r = was;
+        for (int i = 0; i < count && r != null; i++) {
+            r = cut(r, rects, 4 * i);
+        }
+        return r;
+    }
+
+    private static double[] cut(double[] r, double[] rects, int at) {
         for (int axis = 0; axis < 4; axis += 2) {
             int across = 2 - axis;
             if (rects[at + across] > r[across] + HAIR || rects[at + across + 1] < r[across + 1] - HAIR || rects[at + axis] >= r[axis + 1] || rects[at + axis + 1] <= r[axis]) {
@@ -200,7 +306,7 @@ final class PlanWholeSides {
                 rows.add(tick, across == 0 ? -1 : 0, -across / 2, r[across] - at);
             }
         }
-        if (c.side >= NORTH && atFeet && t > 1 && p.posX > r[0] && p.posX < r[1]) {
+        if (c.side >= NORTH && atFeet && t > 1 && p.posX > r[0] - BESIDE && p.posX < r[1] + BESIDE) {
             double before = rows.before(t).posZ;
             rows.add(t - 1, 0, c.side == NORTH ? 1 : -1, (c.side == NORTH ? before - r[2] : r[3] - before) + HAIR);
         }
@@ -219,11 +325,14 @@ final class PlanWholeSides {
         }
         Integer[] order = {WEST, EAST, NORTH, SOUTH};
         Arrays.sort(order, (a, b) -> Double.compare(ways[a], ways[b]));
-        Choice[] out = new Choice[4];
-        for (int i = 0; i < 4; i++) {
-            out[i] = new Choice(tick, rect, order[i]);
-            out[i].feet = deepestFeet;
+        List<Choice> out = new ArrayList<Choice>();
+        for (int side : order) {
+            if (!deepestStuck || side < NORTH || ways[side] <= TURNED) {
+                Choice c = new Choice(tick, rect, side);
+                c.feet = deepestFeet;
+                out.add(c);
+            }
         }
-        return out;
+        return out.toArray(new Choice[0]);
     }
 }

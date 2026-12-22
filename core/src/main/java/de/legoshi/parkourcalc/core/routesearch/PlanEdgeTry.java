@@ -34,12 +34,19 @@ final class PlanEdgeTry {
     }
 
     Verdict ask(PlanCandidate c) {
+        return ask(c, c.start, null, null);
+    }
+
+    Verdict ask(PlanCandidate c, double[] headings, double[] alongX, double[] alongZ) {
         tight = false;
         rows.anyMotion = c.grab != null;
-        if (c.start == null || !rollout.play(c.plan, c.start) || rollout.length != c.ticks) {
+        if (headings == null || !rollout.play(c.plan, headings) || rollout.length != c.ticks) {
             return Verdict.UNKNOWN;
         }
         PlanEdge edge = new PlanEdge(Collections.singletonList(new PlanEdge.Part(scene, rollout, rows, c.plan)));
+        if (alongX != null) {
+            edge.along(alongX, alongZ);
+        }
         PlanEdgeSearch search = new PlanEdgeSearch(edge);
         search.run(NODES, ENOUGH, FAR);
         boolean open = search.best != null && search.best.room > 0.0;

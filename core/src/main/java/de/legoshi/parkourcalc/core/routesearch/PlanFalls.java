@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -15,7 +14,7 @@ final class PlanFalls {
 
     static final class Fall {
         private final PlanReach.Leg leg;
-        private final PlanCells cells;
+        private final Group group;
         private final int tick;
         private final double height;
         private final double motion;
@@ -23,11 +22,11 @@ final class PlanFalls {
         private final int pool;
         private final List<Dive> dives = new ArrayList<Dive>();
 
-        Fall(PlanMap map, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion, PlanReach.Landings to) {
+        Fall(PlanMap map, PlanReach.Leg leg, Group group, int tick, double height, double motion, PlanReach.Landings to) {
             this.motion = motion;
             this.pool = map.ladders[leg.climb.ladder].pool;
             this.leg = leg;
-            this.cells = cells;
+            this.group = group;
             this.tick = tick;
             this.height = height;
             this.to = to;
@@ -124,13 +123,19 @@ final class PlanFalls {
         }
     }
 
-    private static final class Outline {
-        private final PlanCells cells;
+    static final class Outline {
+        final PlanCells cells;
         private final int hash;
 
         Outline(PlanCells cells) {
             this.cells = cells;
-            this.hash = cells.hash();
+            long all = 31L * (31L * (31L * cells.low + cells.high) + cells.west) + cells.east;
+            all = 31L * (31L * all + Double.doubleToLongBits(cells.speed)) + Double.doubleToLongBits(cells.spill);
+            for (long word : cells.bits) {
+                all = 0x9E3779B97F4A7C15L * (all ^ word);
+                all ^= all >>> 32;
+            }
+            this.hash = (int) all;
         }
 
         @Override
@@ -339,12 +344,19 @@ final class PlanFalls {
         return reach.work() + across.work();
     }
 
-    static List<Group> alike(List<Fall> falls) {
-        Map<Outline, Group> out = new LinkedHashMap<Outline, Group>();
+    static Group group(Map<Outline, Group> known, PlanCells cells) {
+        Outline outline = new Outline(cells);
+        Group group = known.get(outline);
+        return group == null ? known.computeIfAbsent(outline, k -> new Group(cells)) : group;
+    }
+
+    static void gather(List<Fall> falls, List<Group> groups) {
         for (Fall fall : falls) {
-            out.computeIfAbsent(new Outline(fall.cells), k -> new Group(fall.cells)).add(fall);
+            if (fall.group.falls.isEmpty()) {
+                groups.add(fall.group);
+            }
+            fall.group.add(fall);
         }
-        return new ArrayList<Group>(out.values());
     }
 
     void fall(Group group) {
@@ -410,6 +422,7 @@ final class PlanFalls {
     }
 
     private void hold(int ladder, int from, int to, double[] y, PlanCells inside, int ticks, double vy) {
+        PlanAcross.Hover hover = across.hover(ladder, inside);
         for (int at = from; at < to; ) {
             int same = PlanReach.roughly(y[at], map);
             int end = at + 1;
@@ -418,10 +431,9 @@ final class PlanFalls {
             }
             double height = PlanReach.rough(y[at], map);
             if (map.ladders[ladder].spans(height)) {
-                for (PlanAcross.Catch caught : across.catches(falls.get(at).leg, ladder, inside, height, vy, limit - ticks)) {
-                    for (int i = at; i < end; i++) {
-                        falls.get(i).to.catches(caught, falls.get(i).tick + ticks, limit);
-                    }
+                PlanAcross.Catches caught = across.catches(hover, height, vy, limit - ticks);
+                for (int i = at; i < end; i++) {
+                    falls.get(i).to.catches(caught, falls.get(i).tick + ticks, limit);
                 }
             }
             at = end;
@@ -595,7 +607,7 @@ final class PlanFalls {
             for (int s : map.landings(here, next, false)) {
                 PlanCells out = landing(spot, s, here, distance, speed);
                 if (out != null) {
-                    land(from, to, s, ticks + 1, out, map.surfaces[s].bouncy ? PlanReach.bounce(vy) : 0.0);
+                    land(from, to, s, ticks + 1, out, reach.bounce(s, here, vy));
                 }
             }
             for (PlanLift lift : bumped ? new PlanLift[0] : map.liftsBetween(here, next)) {
@@ -614,7 +626,7 @@ final class PlanFalls {
             Fall fall = falls.get(i);
             if (fall.tick + ticks <= limit && !fall.leg.climb.across) {
                 if (last == null || last.to != fall.to || last.tick != fall.tick) {
-                    fall.to.land(fall.leg, surface, fall.tick + ticks, cells.copy(), bounce);
+                    fall.to.land(fall.leg, surface, fall.tick + ticks, cells, bounce);
                 }
                 last = fall;
             }

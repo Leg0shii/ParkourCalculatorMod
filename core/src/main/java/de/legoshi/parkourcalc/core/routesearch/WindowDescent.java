@@ -185,7 +185,7 @@ final class WindowDescent {
         return thrift == null ? hit : thrift.spent(stage, rollout.ticks - before, hit);
     }
 
-    private boolean stopped(WindowPlan plan, double[] headings, int rounds, WindowSides.Side side) {
+    boolean stopped(WindowPlan plan, double[] headings, int rounds, WindowSides.Side side) {
         rollout.stop = side;
         try {
             return descend(plan, headings, rounds);
@@ -281,7 +281,7 @@ final class WindowDescent {
                 }
             }
             rollout.chain(rows.gates, chain);
-            boolean bent = !climbing && round > 0 && cost > BENT_SHARE * costs[round - 1];
+            boolean bent = solving && !climbing && round > 0 && cost > BENT_SHARE * costs[round - 1];
             chain.load();
             if (!rollout.realWalls && !climbing && chain.ruledOut(rows.margin)) {
                 impossible = true;
@@ -753,6 +753,10 @@ final class WindowDescent {
     }
 
     private boolean slipped;
+
+    boolean mayPass(double miss) {
+        return !missesForSure(miss);
+    }
 
     private boolean missesForSure(double miss) {
         return !slipped && (miss > RELAX_MISSED && miss < RELAX_ASKED || miss > RELAX_HOPELESS);
