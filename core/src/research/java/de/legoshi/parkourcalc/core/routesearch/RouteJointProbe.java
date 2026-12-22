@@ -12,12 +12,12 @@ public final class RouteJointProbe {
     private RouteJointProbe() {
     }
 
-    public static void rows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, BiConsumer<int[], float[]> save) {
+    public static void rows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, List<Boolean> arrives, BiConsumer<int[], float[]> save) {
         long began = System.nanoTime();
         long end = began + Long.getLong("pkc.joint.seconds", 40L) * 1000000000L;
         RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, () -> System.nanoTime() > end);
         for (int i = 0; i < keys.size(); i++) {
-            rows.add(keys.get(i), yaws.get(i), true);
+            rows.add(keys.get(i), yaws.get(i), arrives.get(i));
         }
         while (rows.slice((k, y) -> {
             System.out.println("FOUND " + k.length + " ms " + (System.nanoTime() - began) / 1000000);

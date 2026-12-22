@@ -41,7 +41,7 @@ final class RouteJointCatch {
         this.like = like;
         this.path = path;
         this.thrust = thrust;
-        height = like[like.length - 1].to;
+        height = like.length == 0 ? 0.0 : like[like.length - 1].to;
     }
 
     static List<Way> others(FastWorld world, RouteJointScript.Step[] like, double[][] path, double[][] thrust) {

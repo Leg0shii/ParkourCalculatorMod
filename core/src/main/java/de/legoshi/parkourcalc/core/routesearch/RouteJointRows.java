@@ -83,7 +83,7 @@ public final class RouteJointRows {
     }
 
     private synchronized List<Given> take() {
-        if (busy || waiting.isEmpty() && (done || best == Integer.MAX_VALUE)) {
+        if (busy || stopped.getAsBoolean() || waiting.isEmpty() && (done || best == Integer.MAX_VALUE)) {
             return null;
         }
         busy = true;
