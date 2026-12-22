@@ -15,6 +15,7 @@ final class ProofRules {
     Wanted wanted;
     boolean unsupported;
     ProofLiquids liquids;
+    final ExactWater water;
     int horizon;
     boolean leftRegion;
     final ProofRuleLines linesX;
@@ -41,7 +42,8 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        if (start.inWater || start.inWeb || buried(worldAt(0), start)) unsupported = true;
+        this.water = Boolean.getBoolean("pkc.exact.water") && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
+        if (start.inWater && water == null || start.inWeb || buried(worldAt(0), start)) unsupported = true;
     }
 
     private static boolean buried(FastWorld world, FastPlayer p) {

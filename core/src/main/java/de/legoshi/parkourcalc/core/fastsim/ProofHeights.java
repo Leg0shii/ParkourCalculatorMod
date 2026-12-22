@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -19,6 +20,7 @@ final class ProofHeights {
     private final List<double[]> boxes = new ArrayList<double[]>();
     private boolean medium;
     private boolean ladder;
+    private boolean liquid;
 
     ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy) {
         int x0 = floor(-set.support(-1, 0, 0) - 1.5);
@@ -33,6 +35,7 @@ final class ProofHeights {
                     BlockKind kind = world.at(x, y, z);
                     if (kind.has(MEDIUM)) medium = true;
                     if (kind.has(BlockKind.LADDER)) ladder = true;
+                    if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
                     for (int i = 0; i < kind.boxCount; i++) {
                         boxes.add(ProofRuleLines.box(kind, i, x, y, z));
                         tops.add(y + kind.boxes[i * 6 + 4]);
@@ -73,15 +76,23 @@ final class ProofHeights {
         for (double y = Math.ceil(low + offset - SAME); y <= high + offset + SAME; y++) out.add(y - offset);
     }
 
+    private static double[] joined(double[] a, double[] b) {
+        double[] all = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, all, a.length, b.length);
+        return all;
+    }
+
     List<double[]> parts(double low, double high, double vy) {
         double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
         TreeSet<Double> found = new TreeSet<Double>();
         double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, (double) 0.42F, -0.15D} : new double[] {0.0, speed, STEP, (double) 0.42F};
+        if (liquid) moves = joined(moves, ExactWater.moves(vy));
         for (double move : moves) {
             add(found, tops, move, low, high);
             add(found, bottoms, move + HEIGHT, low, high);
             whole(found, move, low, high);
             whole(found, move - BELOW, low, high);
+            if (liquid) whole(found, move + HEIGHT, low, high);
             if (!medium) continue;
             for (double inset : FEET) {
                 whole(found, move + inset, low, high);
