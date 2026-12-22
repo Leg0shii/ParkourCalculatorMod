@@ -93,7 +93,7 @@ final class ExactLearn {
     private static final int MOST_LINES = 8;
     private static final boolean GROUPS = !"false".equals(System.getProperty("pkc.learn.kinds"));
     private static final boolean WHOLE = Boolean.getBoolean("pkc.learn.whole");
-    private static final boolean PLACES = !"false".equals(System.getProperty("pkc.learn.places"));
+    private static final boolean PLACES = Boolean.getBoolean("pkc.learn.places");
     private static final int MOST_ARRIVING = 12;
     private static final int MOST_PLACED = 300;
     private static final double REST_PUSH = 1.0e-6;
