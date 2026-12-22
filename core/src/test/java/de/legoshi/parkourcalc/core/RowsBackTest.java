@@ -121,4 +121,13 @@ public class RowsBackTest {
             assertEquals(rows.get(i).isKeyActive(InputRow.Key.A), all.get(i).isKeyActive(InputRow.Key.A));
         }
     }
+
+    @Test
+    public void theFirstRowAfterTheEndComesBackAlsoWhenNoWayBackWasFound() {
+        List<InputRow> all = new ArrayList<InputRow>(turned(3.0F));
+        for (InputRow r : rows.subList(SPAN, rows.size())) all.add(r.copy());
+        all.get(SPAN).setYaw(41.0F);
+        back().restore(all, SPAN);
+        assertEquals(rows.get(SPAN).getYaw(), all.get(SPAN).getYaw());
+    }
 }
