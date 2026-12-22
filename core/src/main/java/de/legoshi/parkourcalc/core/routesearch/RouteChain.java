@@ -84,8 +84,12 @@ public final class RouteChain {
     private static final double WORK_PER_NANO = 4.0e-4;
     private static final int MOST_TICKS = 100;
     private static final boolean GRABS = !"false".equals(System.getProperty("pkc.route.chainGrabs"));
+    private static final boolean GRAB_EARLY = !"false".equals(System.getProperty("pkc.route.grabEarly"));
+    private static final double DEPTH = Double.parseDouble(System.getProperty("pkc.route.frontDepth", "2.0"));
+    private static final boolean RECORD = !"false".equals(System.getProperty("pkc.route.record"));
     private static final double HIGH_GRAB = Double.parseDouble(System.getProperty("pkc.route.highGrab", "2.0"));
     private static final long GRAB_AFTER = 200_000L;
+    private static final long GRAB_NANOS = 1_500_000_000L;
     private static final double GRIP = 0.3;
     private static final int MOST_GRABS = 4;
     private static final int MOST_TRIES = 24;
@@ -120,6 +124,7 @@ public final class RouteChain {
         final Set<RouteChainMap.Node> tried = new HashSet<RouteChainMap.Node>();
         final Set<List<Object>> grabbed = new HashSet<List<Object>>();
         boolean looking;
+        boolean climbed;
         boolean beaten;
         int looks;
         boolean lent;
@@ -147,6 +152,7 @@ public final class RouteChain {
         long work;
         long booked;
         long nanos;
+        long sliced;
         boolean opened;
         boolean busy;
         boolean front;
@@ -208,7 +214,7 @@ public final class RouteChain {
             if (grabs) {
                 PlanLadder ladder = map.map.ladders[to.ladder];
                 turns.add(new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z, floor).search(from.player, least,
-                        RouteChain.this::over, (player, keys, yaws) -> grabbed(this, player, keys, yaws)));
+                        () -> over() || nanos + System.nanoTime() - sliced > GRAB_NANOS, (player, keys, yaws) -> grabbed(this, player, keys, yaws)));
                 return;
             }
             int wanted = least;
@@ -258,6 +264,7 @@ public final class RouteChain {
 
         void slice() {
             long t0 = System.nanoTime();
+            sliced = t0;
             if (looks) {
                 from.ahead = map.reached(from.player, from.node, from.looks == 0 ? LOOKS : FAR_LOOKS, config.sight << from.looks, RouteChain.this::over);
                 from.looks++;
@@ -286,7 +293,7 @@ public final class RouteChain {
                 } else if (search.idle()) {
                     turns.remove(search);
                 }
-                done = turns.isEmpty();
+                done = turns.isEmpty() || grabs && nanos + System.nanoTime() - t0 > GRAB_NANOS;
             }
             nanos += System.nanoTime() - t0;
         }
@@ -567,6 +574,17 @@ public final class RouteChain {
         return leg == null ? best : leg;
     }
 
+    private Leg record() {
+        Leg best = null;
+        double least = least();
+        for (Leg leg : legs) {
+            if (!leg.busy && !leg.done && !leg.opened && leg.spent() == 0L && leg.to.left < least && failures(leg.from.node, leg.to) == 0 && !leg.hopeless() && (best == null || leg.rank() < best.rank())) {
+                best = leg;
+            }
+        }
+        return best;
+    }
+
     private Leg newest() {
         Stop best = null;
         for (Stop stop : stops) {
@@ -581,6 +599,10 @@ public final class RouteChain {
         Leg newest = result.found() || ++turn % config.newest != 0 ? null : newest();
         if (newest != null) {
             return newest;
+        }
+        Leg record = !RECORD || result.found() ? null : record();
+        if (record != null) {
+            return record;
         }
         Leg first = result.found() ? null : front();
         if (first != null) {
@@ -606,12 +628,12 @@ public final class RouteChain {
     }
 
     private double effort(Stop from, RouteChainMap.Node to, int least, long work) {
-        return from.tick + least + to.left + config.deeper * Math.sqrt(Math.max(work, config.shared * worked.getOrDefault(key(from.node, to), 0L)) / config.stretch);
+        return from.tick + least + to.left + DEPTH * left(from) + config.deeper * Math.sqrt(Math.max(work, config.shared * worked.getOrDefault(key(from.node, to), 0L)) / config.stretch);
     }
 
     private double effort(Stop stop) {
         if (stop.ahead == null) {
-            return stop.tick + stop.node.left;
+            return stop.tick + stop.node.left + DEPTH * left(stop);
         }
         double least = Double.POSITIVE_INFINITY;
         for (RouteChainMap.Reached at : stop.ahead) {
@@ -644,6 +666,10 @@ public final class RouteChain {
         if (ahead(stop) == Double.POSITIVE_INFINITY && stop.looks < MOST_LOOKS) {
             stop.ahead = null;
             return new Leg(stop, null, 0, 0);
+        }
+        if (GRABS && GRAB_EARLY && !stop.climbed) {
+            stop.climbed = true;
+            climb(stop);
         }
         Leg leg = leg(stop);
         stop.tries++;
@@ -732,7 +758,7 @@ public final class RouteChain {
     }
 
     private static List<Object> key(RouteChainMap.Node from, RouteChainMap.Node to) {
-        return Arrays.<Object>asList(from.stands() ? -1 - from.part : from.id, to);
+        return Arrays.<Object>asList(from.stands() && to.stands() ? -1 - from.part : from.id, to);
     }
 
     private double[] harvested(Leg leg, FastPlayer player, int[] keys, float[] yaws) {
@@ -864,7 +890,7 @@ public final class RouteChain {
         }
         if (GRABS && leg.landed == Integer.MAX_VALUE && !leg.climbed && !leg.further && !leg.grabs && (leg.done || leg.spent() > GRAB_AFTER)) {
             leg.climbed = true;
-            climb(leg);
+            climb(leg.from);
         }
         if (leg.landed == Integer.MAX_VALUE && !leg.asked && !leg.further && !leg.grabs && (leg.done || leg.work > config.further)) {
             leg.asked = true;
@@ -885,7 +911,7 @@ public final class RouteChain {
         }
         if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 2 * config.windowWork) && !over()) {
             leg.blamed = true;
-            int blame = leg.done ? CLOSED : 1;
+            int blame = leg.done && (!leg.grabs || leg.nanos > GRAB_NANOS) ? CLOSED : 1;
             failed.merge(key(leg.from.node, leg.to), blame, Integer::sum);
             RouteChainMap.Hop hop = leg.from.node.hops.get(leg.to);
             if (hop != null) {
@@ -925,21 +951,21 @@ public final class RouteChain {
         }
     }
 
-    private void climb(Leg failed) {
+    private void climb(Stop from) {
         Map<List<Object>, Rung> rungs = new HashMap<List<Object>, Rung>();
-        for (RouteChainMap.Hop hop : failed.from.node.hops.values()) {
-            rung(rungs, failed.from, hop, 0, failed.from.node.stands() ? failed.from.node.height : Double.NaN);
-            if (hop.to.stands() && hop.to != failed.from.node) {
+        for (RouteChainMap.Hop hop : from.node.hops.values()) {
+            rung(rungs, from, hop, 0, from.node.stands() ? from.node.height : Double.NaN);
+            if (hop.to.stands() && hop.to != from.node) {
                 for (RouteChainMap.Hop next : hop.to.hops.values()) {
-                    rung(rungs, failed.from, next, hop.ticks, hop.to.height);
+                    rung(rungs, from, next, hop.ticks, hop.to.height);
                 }
             }
         }
         List<Rung> best = new ArrayList<Rung>(rungs.values());
         best.sort((a, b) -> Double.compare(a.ticks + a.node.left, b.ticks + b.node.left));
         for (Rung rung : best.subList(0, Math.min(MOST_GRABS, best.size()))) {
-            if (failed.from.grabbed.add(cell(rung.node))) {
-                Leg leg = new Leg(failed.from, rung.node, rung.ticks, RouteChainGrab.above(rung.floor - Math.floor(rung.node.height)) ? HIGH_GRAB : 1.0);
+            if (from.grabbed.add(cell(rung.node))) {
+                Leg leg = new Leg(from, rung.node, rung.ticks, RouteChainGrab.above(rung.floor - Math.floor(rung.node.height)) ? HIGH_GRAB : 1.0);
                 leg.grabs = true;
                 leg.floor = rung.floor;
                 legs.add(leg);
