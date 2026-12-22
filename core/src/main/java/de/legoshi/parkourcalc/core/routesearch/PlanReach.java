@@ -158,6 +158,7 @@ final class PlanReach {
 
     final PlanMap map;
     private final Landings landings;
+    int mostSlides = MOST_SLIDES;
     private final boolean linked;
     private final int words;
     private final long[] scratch;
@@ -562,7 +563,7 @@ final class PlanReach {
             hang(leg, i, 0, inside, t, y, vy, limit);
             if (vy < 0.0) {
                 hang(leg, i, ALL, inside, t, y, vy, limit);
-                for (int slides = 1; slides <= MOST_SLIDES; slides++) {
+                for (int slides = 1; slides <= mostSlides; slides++) {
                     hang(leg, i, ALL << slides, inside, t, y, vy, limit);
                 }
             }

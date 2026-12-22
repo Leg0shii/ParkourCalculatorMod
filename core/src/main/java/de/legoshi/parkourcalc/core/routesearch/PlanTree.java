@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -32,6 +33,8 @@ final class PlanTree implements PlanReach.Landings {
         }
     }
 
+    private static final int FEW_SLIDES = 2;
+    private static final int[] WAITS = {0, 1, 2, 3, 4, 6, 8, 11, 14, 18, 23};
     private static final int TICK_SPAN = 1000;
     private static final double BOUNCE_SCALE = 1000.0;
     private static final long BOUNCE_SPAN = 1_000_000L;
@@ -43,6 +46,9 @@ final class PlanTree implements PlanReach.Landings {
     PlanOrders.Guide guide;
     BitSet[] leaves;
     int mostRepeats = Integer.MAX_VALUE;
+    boolean coarse;
+    int mostAlike = Integer.MAX_VALUE;
+    private final Map<List<Integer>, Integer> alike = new HashMap<List<Integer>, Integer>();
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final PlanCells[][] direct;
@@ -80,6 +86,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     void grow() {
+        reach.mostSlides = coarse ? FEW_SLIDES : reach.mostSlides;
         if (map.origin.onGround) {
             descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
             return;
@@ -160,7 +167,11 @@ final class PlanTree implements PlanReach.Landings {
                 break;
             }
             if (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t)) {
+                if (coarse && Arrays.binarySearch(WAITS, t - landed) < 0) {
+                cut = true;
+            } else {
                 reach.leave(surface, t, now, target);
+            }
             }
             now = useful(surface, t + 1, reach.stay(surface, now));
         }
@@ -190,6 +201,12 @@ final class PlanTree implements PlanReach.Landings {
         }
         int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
         path.add(new Landing(leg.into(climb), PlanMap.NONE, climb.touch, cells, 0.0));
+        if (mostAlike != Integer.MAX_VALUE && alike.merge(PlanSpread.alike(path), 1, Integer::sum) > mostAlike) {
+            refused++;
+            cut = true;
+            path.remove(path.size() - 1);
+            return false;
+        }
         if (deadEnds.covers(path, before, climb.touch)) {
             refused++;
         } else if (grabbed.add(PlanDeadEnds.whole(path))) {

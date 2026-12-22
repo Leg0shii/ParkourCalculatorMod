@@ -11,18 +11,19 @@ public final class PlanLoose {
 
     public static final class Config {
         public long maxWork = 200_000_000L;
-        public long firstWork = 5_000_000L;
+        public long firstWork = 3_000_000L;
         public int workGrowth = 3;
         public long listWork = 100_000L;
         public int threads = 1;
         public boolean squeeze = true;
-        public double[] rooms = {1.65, 1.4, 1.9, 1.2};
+        public int[] spares = {24, 18, 34, 12};
         public double[] descents = {0.8, 0.55, 0.3};
         public boolean byOrder = false;
         public double dive = 0.1;
         public double spread = 1.0;
         public double tried = 0.15;
         public int repeats = 0;
+        public int alike = 6;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -90,26 +91,26 @@ public final class PlanLoose {
         for (long budget = config.firstWork; hungry && !routed && !spent(); budget *= config.workGrowth) {
             int before = 0;
             hungry = false;
-            for (int i = 0; i < config.rooms.length && !routed && !spent(); i++) {
-                int target = Math.min(MOST_TICKS, (int) Math.round(config.rooms[i] * least));
+            for (int i = 0; i < config.spares.length && !routed && !spent(); i++) {
+                int target = Math.min(MOST_TICKS, least + config.spares[i]);
                 if (least > 0 && target == before) {
                     continue;
                 }
                 before = target;
-                if (!search(least == 0 ? MOST_TICKS : target, config.rooms[i], budget)) {
+                if (!search(least == 0 ? MOST_TICKS : target, config.spares[i], budget)) {
                     return;
                 }
             }
         }
     }
 
-    private boolean search(int target, double room, long budget) {
+    private boolean search(int target, int spare, long budget) {
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxWork = Math.min(budget, config.maxWork - result.work);
         c.threads = config.threads;
         c.maxTicks = target;
         c.leastTicks = target;
-        c.room = room;
+        c.spare = spare;
         c.extraTicks = MOST_TICKS;
         c.listWork = config.listWork;
         c.eager = true;
@@ -118,6 +119,8 @@ public final class PlanLoose {
         c.dive = config.dive;
         c.spread = config.spread;
         c.mostRepeats = config.repeats;
+        c.coarse = true;
+        c.mostAlike = config.alike;
         final int before = limit;
         c.cancelled = () -> config.cancelled.getAsBoolean() || limit < before;
         c.onRoute = this::found;
@@ -130,7 +133,7 @@ public final class PlanLoose {
         result.work += hit.work;
         result.sims += hit.sims;
         hungry |= hit.work >= c.maxWork;
-        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", room > 0.0 ? "room " + room : "to " + target, hit.found ? hit.ticks + " ticks" : "none", hit.work / 1.0e6));
+        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", spare >= 0 ? "spare " + spare : "to " + target, hit.found ? hit.ticks + " ticks" : "none", hit.work / 1.0e6));
         least = Math.max(least, hit.firstPossibleTick);
         if (!hit.covered) {
             note.append(' ').append(hit.note);
@@ -149,7 +152,7 @@ public final class PlanLoose {
                 swapped = limit;
             } else if (i > 0) {
                 int target = least + (int) Math.round(config.descents[i - 1] * (before - least));
-                if (target < before && !search(target, 0.0, budget)) {
+                if (target < before && !search(target, -1, budget)) {
                     return;
                 }
             }
