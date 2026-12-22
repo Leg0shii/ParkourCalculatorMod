@@ -124,6 +124,7 @@ final class WindowContact implements Cloneable {
     double bumpMotion;
     PlanHop hop;
     long brushed;
+    boolean passes;
     double[] rung;
     FastWorld rungs;
 

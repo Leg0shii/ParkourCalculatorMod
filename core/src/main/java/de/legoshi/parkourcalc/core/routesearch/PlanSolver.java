@@ -91,6 +91,7 @@ final class PlanSolver {
     private final PlanOdds trailed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds repeated = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds passed = new PlanOdds();
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
@@ -177,6 +178,7 @@ final class PlanSolver {
         }
         if (!OLD) {
             holding(c);
+            passing(c);
             return c.miss < SCREEN;
         }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);
@@ -289,6 +291,19 @@ final class PlanSolver {
         } finally {
             rollout.realWalls = false;
         }
+    }
+
+    private void passing(PlanCandidate c) {
+        WindowContact first = c.plan.contact(0);
+        if (c.miss < FAILED || first.endsAtGrab || !passed.worth(c.miss)) {
+            return;
+        }
+        first.passes = true;
+        rollout.forget();
+        holding(c);
+        first.passes = c.miss < FAILED;
+        rollout.forget();
+        passed.tell(FAILED, c.miss < SCREEN);
     }
 
     private void holding(PlanCandidate c) {

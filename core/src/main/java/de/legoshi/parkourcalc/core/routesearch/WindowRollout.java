@@ -117,6 +117,10 @@ final class WindowRollout {
         }
     }
 
+    void forget() {
+        knownPlan = null;
+    }
+
     void startAt(FastPlayer start) {
         origin = start;
         knownPlan = null;
@@ -336,7 +340,7 @@ final class WindowRollout {
         }
         p.yaw = yaws[t];
         FastWorld world = ground ? groundWorld(plan, sinks ? at + 1 : at, leaves, steps) : airWorld(contact, p, hanging, t - airborne);
-        past[t] = !ground && contact.climbedTo && !contact.endsAtGrab && t >= contact.release && p.motionY < -SLIDE ? contact.fallsPast(p) : null;
+        past[t] = !ground && contact.passes && t >= contact.release && p.motionY < -SLIDE ? contact.fallsPast(p) : null;
         movement.world(past[t] == null ? world : scene.still(world));
         double before = p.posY;
         double fromX = p.posX;
