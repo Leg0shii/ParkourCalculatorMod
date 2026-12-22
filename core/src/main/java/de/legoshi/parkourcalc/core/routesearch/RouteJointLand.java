@@ -12,6 +12,7 @@ final class RouteJointLand {
     private static final int ROUNDS = 160;
     private static final double REST = 0.7;
     private static final int REFINES = 14;
+    private static final double BREAK = 1.0e-10;
     private static final double FINE = 1.0e-11;
     private static final double[] RIM_TRIES = {0.0, 0.002, -0.002, 0.01, -0.01, 0.05, -0.05};
     private static final double[] INNER_TRIES = {1.0, -1.0, 0.0, 0.5, -0.5};
@@ -43,6 +44,10 @@ final class RouteJointLand {
     private final boolean[] ownCutZ;
     private final double[] feed;
     double miss;
+    boolean landed;
+    int broke = -1;
+    double brokeAt;
+    double brokeWide;
     int rounds;
     String said = "";
 
@@ -336,6 +341,11 @@ final class RouteJointLand {
             c.radius[t + 1] = rests || walks ? afterRest : after;
             heading[t] = chosen;
             state = first;
+            if (broke < 0 && best > BREAK && best > 4.0 * before && !c.full[t]) {
+                broke = t;
+                brokeAt = at;
+                brokeWide = rim ? 0.0 : wide;
+            }
             if (TRACE && best > Math.max(1.0e-11, 1.5 * before)) {
                 RouteJointScript.Step s = plan.steps[t];
                 System.out.println(String.format(java.util.Locale.ROOT, "  walk %d %.2e > %.2e push %.4f of %.4f rest %b ladder %b climbs %b jump %b stop %b %b at %.5f %.5f move %.5f %.5f next x %.5f %.5f z %.5f %.5f", t, Math.sqrt(before), Math.sqrt(best), length, full, rests, s.ladder, s.climbs, s.jump, s.stopX, s.stopZ, state[0], state[1], state[2], state[3], c.low[2 * t + 2], c.high[2 * t + 2], c.low[2 * t + 3], c.high[2 * t + 3]) + plan.where(4));
@@ -551,6 +561,16 @@ final class RouteJointLand {
             }
         }
         said = "end";
-        return WaveRoute.reach(goal).reached(p);
+        landed = WaveRoute.reach(goal).reached(p) && ends(p);
+        return landed;
+    }
+
+    private boolean ends(FastPlayer p) {
+        double[] g = plan.goal;
+        return g.length <= 4 || within(p.posX, g[0], g[1]) && within(p.posZ, g[2], g[3]) && within(p.motionX, g[4], g[5]) && within(p.motionZ, g[6], g[7]);
+    }
+
+    private static boolean within(double v, double low, double high) {
+        return v >= low - 1.0e-6 && v <= high + 1.0e-6;
     }
 }
