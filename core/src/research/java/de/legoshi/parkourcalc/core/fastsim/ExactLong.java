@@ -243,6 +243,7 @@ final class ExactLong {
     ExactCase known;
     ExactLongAhead field;
     ExactLongLines lines;
+    double[] area;
     final List<double[]> facts = new ArrayList<double[]>();
     int hops = Integer.getInteger("pkc.long.hops", 0);
     final List<Place> pending = new ArrayList<Place>();
@@ -781,7 +782,22 @@ final class ExactLong {
         return first;
     }
 
-    private void begin(List<Place> layer) {
+    private void begin(final List<Place> layer) {
+        if (area != null) {
+            first = null;
+            final double fast = area[4];
+            standing(area[0], area[1], area[2], area[3], start.posY, start.posY, new java.util.function.BiConsumer<Place, double[]>() {
+                @Override
+                public void accept(Place p, double[] r) {
+                    p.set = ExactLongBox.around(r[0], r[1], r[2], r[3], -fast, fast, -fast, fast);
+                    p.gait = 0;
+                    p.since = 0;
+                    if (first == null) first = p;
+                    layer.add(p);
+                }
+            });
+            return;
+        }
         Block b = block(start.posX, start.posZ);
         ProofTiles.Partition partition = b.tiles.of(start.posY, start.motionY, start.onGround);
         double g = settings.grid;
