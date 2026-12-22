@@ -21,7 +21,7 @@ final class PlanCandidate {
     final AtomicInteger touches = new AtomicInteger();
     final Set<PlanSearch.Root> roots = ConcurrentHashMap.newKeySet();
     final PlanLadder beside;
-    boolean chase;
+    boolean rough;
     double miss = Double.MAX_VALUE;
     double[] start;
     boolean walls;
