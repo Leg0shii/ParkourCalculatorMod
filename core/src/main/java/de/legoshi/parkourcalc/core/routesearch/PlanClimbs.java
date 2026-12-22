@@ -14,6 +14,7 @@ final class PlanClimbs {
         final int id;
         final int ladder;
         final int height;
+        final boolean wet;
         private final Map<Node, long[]> next = new HashMap<Node, long[]>();
         private Node[] links = new Node[4];
         private long[][] delays = new long[4][];
@@ -22,7 +23,8 @@ final class PlanClimbs {
         private long[][] fallTicks = new long[2][];
         private int falls;
 
-        private Node(int id, PlanReach.Climb climb) {
+        private Node(int id, PlanReach.Climb climb, boolean wet) {
+            this.wet = wet;
             this.id = id;
             this.ladder = climb.ladder;
             this.height = climb.height;
@@ -93,11 +95,16 @@ final class PlanClimbs {
 
     final class Ends {
         private final int size = PlanClimbs.this.size;
+        private final Ends whole;
         private final Node[] nodes = all.toArray(new Node[0]);
         private final long[][] before = new long[nodes.length][PlanTicks.WORDS];
         private final long[][] ticks = new long[nodes.length][PlanTicks.WORDS];
         private final long[][] standing = new long[surfaces][PlanTicks.WORDS];
         private int left;
+
+        private Ends(Ends whole) {
+            this.whole = whole;
+        }
 
         private void add(PlanCells[] layer) {
             for (Node node : nodes) {
@@ -115,6 +122,9 @@ final class PlanClimbs {
         }
 
         private boolean ends(Node node) {
+            if (whole != null && node.wet) {
+                return node.id < whole.ticks.length && PlanTicks.has(whole.ticks[node.id], left);
+            }
             for (int i = 0; i < node.falls; i++) {
                 if (PlanTicks.meet(node.fallTicks[i], standing[node.fallsOn[i]])) {
                     return true;
@@ -141,8 +151,8 @@ final class PlanClimbs {
         }
     }
 
-    synchronized Ends ends() {
-        return new Ends();
+    synchronized Ends ends(Ends whole) {
+        return new Ends(whole);
     }
 
     synchronized boolean[] from(Ends ends, PlanCells[] last) {
@@ -155,14 +165,17 @@ final class PlanClimbs {
     }
 
     private final int surfaces;
+    private final PlanLadder[] ladders;
+    private final Map<PlanCells[][], PlanCells[][]> wholes = new WeakHashMap<PlanCells[][], PlanCells[][]>();
     private final Map<Long, Node> nodes = new HashMap<Long, Node>();
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
     private final Map<PlanCells[][], Ends> reaches = new WeakHashMap<PlanCells[][], Ends>();
     private volatile int size;
 
-    PlanClimbs(int surfaces) {
-        this.surfaces = surfaces;
+    PlanClimbs(PlanMap map) {
+        this.surfaces = map.surfaces.length;
+        this.ladders = map.ladders;
     }
 
     int size() {
@@ -172,7 +185,7 @@ final class PlanClimbs {
     synchronized Node node(PlanReach.Climb climb) {
         Node known = nodes.get(key(climb));
         if (known == null) {
-            known = new Node(all.size(), climb);
+            known = new Node(all.size(), climb, ladders[climb.ladder].wet());
             all.add(known);
             nodes.put(key(climb), known);
         }
@@ -215,12 +228,21 @@ final class PlanClimbs {
         }
         Ends ends = reaches.get(remaining);
         if (ends == null || ends.size != size) {
-            ends = new Ends();
-            for (PlanCells[] layer : remaining) {
-                ends.add(layer);
-            }
+            ends = over(remaining, wholes.containsKey(remaining) ? over(wholes.get(remaining), null) : null);
             reaches.put(remaining, ends);
         }
         return PlanTicks.has(ends.ticks[node.id], target - climb.touch);
+    }
+
+    private Ends over(PlanCells[][] remaining, Ends whole) {
+        Ends out = new Ends(whole);
+        for (PlanCells[] layer : remaining) {
+            out.add(layer);
+        }
+        return out;
+    }
+
+    synchronized void partOf(PlanCells[][] whole, PlanCells[][] part) {
+        wholes.put(part, whole);
     }
 }
