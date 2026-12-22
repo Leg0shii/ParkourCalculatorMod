@@ -20,20 +20,7 @@ final class ChainBench {
         start.jumpBoost = 0;
         FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
         if (Boolean.getBoolean("pkc.chain.hand")) {
-            FastSimulator sim = p.newSim();
-            sim.restoreCheckpoint(p.start);
-            StringBuilder way = new StringBuilder("HAND " + p.label);
-            boolean ground = true;
-            for (int i = 0; i < Math.min(p.target, p.reference.size()); i++) {
-                sim.applyInput(p.reference.get(i));
-                sim.tick();
-                FastPlayer at = sim.player();
-                if (at.onGround && !ground) {
-                    way.append(String.format(Locale.ROOT, "  %d:(%.2f %.2f %.2f v %.3f %.3f %.3f)", i + 1, at.posX, at.posY, at.posZ, at.motionX, at.motionY, at.motionZ));
-                }
-                ground = at.onGround;
-            }
-            System.out.println(way);
+            System.out.println("HAND " + p.label + way(p, p.reference, p.target));
         }
         final long t0 = System.nanoTime();
         final StringBuilder steps = new StringBuilder();
@@ -94,7 +81,27 @@ final class ChainBench {
             res.found = res.rows != null;
             res.ticks = hit.keys.length;
             res.valid = res.found && p.replays(res.rows);
+            if (res.found && Boolean.getBoolean("pkc.chain.hand")) {
+                System.out.println("FOUND " + p.label + way(p, res.rows, hit.keys.length));
+            }
         }
         return res;
+    }
+
+    private static String way(RouteBenchSuite.Problem p, java.util.List<InputRow> rows, int ticks) {
+        FastSimulator sim = p.newSim();
+        sim.restoreCheckpoint(p.start);
+        StringBuilder way = new StringBuilder();
+        boolean ground = true;
+        for (int i = 0; i < Math.min(ticks, rows.size()); i++) {
+            sim.applyInput(rows.get(i));
+            sim.tick();
+            FastPlayer at = sim.player();
+            if (at.onGround != ground) {
+                way.append(String.format(Locale.ROOT, "%n  %d %s (%.2f %.2f %.2f) v %.3f %.3f = %.3f", i + 1, at.onGround ? "land" : "off ", at.posX, at.posY, at.posZ, at.motionX, at.motionZ, Math.hypot(at.motionX, at.motionZ)));
+            }
+            ground = at.onGround;
+        }
+        return way.toString();
     }
 }
