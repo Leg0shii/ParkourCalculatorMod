@@ -3,6 +3,9 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class PlanSprings {
 
     private static final boolean DEEP = !"false".equals(System.getProperty("pkc.plan.deepSlime"));
@@ -10,6 +13,7 @@ final class PlanSprings {
     private static final double LEAP = 1.25;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98;
+    private static final double JUMP = 0.42;
 
     private PlanSprings() {
     }
@@ -23,13 +27,71 @@ final class PlanSprings {
         return low[1];
     }
 
-    static double rise(double drop) {
+    static List<PlanSurface> below(List<PlanSurface> stands, int height) {
+        List<PlanSurface> out = new ArrayList<PlanSurface>();
+        for (PlanSurface s : stands) {
+            if (s.bouncy && s.height <= height) {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
+    static int last(PlanMap map, PlanCells[][] remaining, int ticks) {
+        double lowest = Double.MAX_VALUE;
+        double from = map.origin.posY;
+        for (int s = 0; s < map.surfaces.length; s++) {
+            if (map.goals[s]) {
+                lowest = Math.min(lowest, map.surfaces[s].height);
+                from = Math.max(from, map.surfaces[s].height);
+            }
+        }
+        int last = 0;
+        for (int s = map.springsFrom; s < map.surfaces.length; s++) {
+            double height = map.surfaces[s].height;
+            int left = back(from + LEAP - height, lowest - height);
+            while (left <= ticks && remaining[left][s] == null) {
+                left++;
+            }
+            last = Math.max(last, ticks - left);
+        }
+        return last;
+    }
+
+    static int back(double drop, double height) {
+        int out = 0;
+        double left = height;
+        for (double up = bounce(drop); up > 0.0 && left > 0.0; up = (up - GRAVITY) * DRAG) {
+            left -= up;
+            out++;
+        }
+        return out + (int) Math.ceil(Math.max(0.0, left) / JUMP);
+    }
+
+    static boolean wants(PlanMap map, List<PlanTree.Landing> path, int contact, int tick, int last) {
+        return contact >= map.springsFrom || contact >= 0 && tick < last || !misses(map, path);
+    }
+
+    static boolean misses(PlanMap map, List<PlanTree.Landing> path) {
+        for (PlanTree.Landing landing : path) {
+            if (landing.surface >= map.springsFrom) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static double bounce(double drop) {
         double motion = 0.0;
         for (double left = drop; left > 0.0; left -= motion) {
             motion = (motion + GRAVITY) * DRAG;
         }
+        return (motion - GRAVITY) * DRAG;
+    }
+
+    static double rise(double drop) {
         double out = 0.0;
-        for (double up = (motion - GRAVITY) * DRAG; up > 0.0; up = (up - GRAVITY) * DRAG) {
+        for (double up = bounce(drop); up > 0.0; up = (up - GRAVITY) * DRAG) {
             out += up;
         }
         return out;

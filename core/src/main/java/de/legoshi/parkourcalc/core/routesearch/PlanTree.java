@@ -87,6 +87,7 @@ final class PlanTree implements PlanReach.Landings {
     PlanEarlier.Late late;
     PlanCatches catches;
     PlanKept kept;
+    int lastSpring = PlanMap.NONE;
     Predicate<PlanReach.Climb> only;
     int lastCatch = Integer.MAX_VALUE;
     private long asked;
@@ -285,7 +286,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return tick <= lastCatch && (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path, contact, tick)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+        return tick <= lastCatch && (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
     }
 
     @Override
