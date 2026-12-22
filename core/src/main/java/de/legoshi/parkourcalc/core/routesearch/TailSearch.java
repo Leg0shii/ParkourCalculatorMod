@@ -136,9 +136,31 @@ public final class TailSearch {
         return best != had;
     }
 
+    public RouteSearch beam() {
+        return beam;
+    }
+
+    public boolean advance() {
+        if (beam.status() != RouteSearch.Status.RUNNING || beam.depth() + 1 >= bound()) return false;
+        aim();
+        if (beam.step(1L) == RouteSearch.Status.FOUND) publish(beam.rows(), "the beam itself");
+        return beam.status() == RouteSearch.Status.RUNNING;
+    }
+
     public void close() {
         if (pool != null) pool.shutdownNow();
         pool = null;
+        if (beam.status() == RouteSearch.Status.RUNNING) {
+            beam.cancel();
+            beam.run(1_000_000L);
+        }
+    }
+
+    private void publish(List<InputRow> rows, String from) {
+        if (rows == null || rows.size() >= bound() || !build.lands(rows)) return;
+        best = rows;
+        how = from;
+        if (config.onRoute != null) config.onRoute.accept(rows);
     }
 
     public void shorterThan(int ticks) {
@@ -249,11 +271,8 @@ public final class TailSearch {
                 System.arraycopy(t.tail.yaws, 0, yaws, prefix, t.tail.ticks);
             }
             if (!lander.land(start, keys, yaws)) continue;
-            List<InputRow> rows = build.rows(lander.landedKeys(), lander.landedYaws());
-            if (rows == null || rows.size() >= bound()) continue;
-            best = rows;
-            how = String.format(Locale.ROOT, "%s at depth %d, %.3f off", t.from, aimedDepth, t.miss);
-            if (config.onRoute != null) config.onRoute.accept(rows);
+            publish(build.rows(lander.landedKeys(), lander.landedYaws()),
+                    String.format(Locale.ROOT, "%s at depth %d, %.3f off", t.from, aimedDepth, t.miss));
         }
     }
 

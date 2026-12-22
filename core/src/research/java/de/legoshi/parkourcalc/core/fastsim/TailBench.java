@@ -43,23 +43,16 @@ final class TailBench {
             tc.layerTries = Integer.getInteger("pkc.tails.tries", tc.layerTries);
             tc.layerShare = Double.parseDouble(System.getProperty("pkc.tails.share", String.valueOf(tc.layerShare)));
             TailSearch tails = new TailSearch(beam, start, base, p.timeline, p.goal, build, tc);
-            List<InputRow> got = null;
             if (r.rows != null) tails.shorterThan(r.rows.size());
-            while (System.nanoTime() < end && beam.simTicks() < cap && beam.status() == RouteSearch.Status.RUNNING
-                    && (r.rows == null || beam.depth() + 1 < r.rows.size())) {
-                if (tails.aim() && (r.rows == null || tails.best().size() < r.rows.size())) {
-                    got = tails.best();
-                    note.append(gain(p, r, got, spent + beam.simTicks() + tails.ticks(), tails.how(), width, began));
-                    if (!carryOn) break;
-                }
-                beam.step(1L);
-            }
-            if (beam.status() == RouteSearch.Status.FOUND && (r.rows == null || beam.rows().size() < r.rows.size())) {
-                note.append(gain(p, r, beam.rows(), spent + beam.simTicks() + tails.ticks(), "beam itself", width, began));
+            List<InputRow> had = null;
+            boolean running = true;
+            while (running && System.nanoTime() < end && beam.simTicks() < cap && (carryOn || r.rows == null)) {
+                running = tails.advance();
+                if (tails.best() == had) continue;
+                had = tails.best();
+                note.append(gain(p, r, had, spent + beam.simTicks() + tails.ticks(), tails.how(), width, began));
             }
             tails.close();
-            beam.cancel();
-            beam.run(1_000_000L);
             spent += beam.simTicks() + tails.ticks();
             note.append(String.format(Locale.ROOT, " | b%d depth %d %.2fM %s", width, beam.depth(), beam.simTicks() / 1e6, tails.note()));
             if (r.rows != null && !carryOn) break;
