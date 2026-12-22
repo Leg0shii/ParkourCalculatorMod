@@ -315,6 +315,10 @@ final class ExactLearn {
             }
         }
 
+        int rank() {
+            return to == null ? 0 : !ORDERED ? 1 : all.creeps() ? 3 : all.speed != null ? 2 : 1;
+        }
+
         boolean within(Set<Edge> some) {
             for (Edge e = this; e != null; e = e.parent) if (some.contains(e)) return true;
             return false;
@@ -449,6 +453,7 @@ final class ExactLearn {
     private int jump;
     private long jumps;
     private long refined;
+    private static final boolean ORDERED = !"false".equals(System.getProperty("pkc.learn.ordered"));
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private long eases;
     private long skipped;
@@ -602,7 +607,7 @@ final class ExactLearn {
         }
         List<Edge> out = new ArrayList<Edge>();
         for (Map.Entry<String, List<Move>> e : kinds.entrySet()) for (List<Move> near : together(e.getValue())) out.add(new Edge(targets.get(e.getKey()), new Bunch(near)));
-        out.sort((a, b) -> Boolean.compare(a.to != null, b.to != null));
+        out.sort((a, b) -> Integer.compare(a.rank(), b.rank()));
         s.edges = out.toArray(new Edge[0]);
     }
 
