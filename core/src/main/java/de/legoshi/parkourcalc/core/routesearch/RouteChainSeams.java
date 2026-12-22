@@ -39,6 +39,8 @@ public final class RouteChainSeams {
         public double shared = 0.1;
         public int others = 4;
         public double strides = 0.75;
+        public double tiredStrides = 0.3;
+        public long tiredNanos = 6_000_000_000L;
         public int skips = 8;
         public int strideTicks = 70;
         public long strideWork = 40_000L;
@@ -112,6 +114,7 @@ public final class RouteChainSeams {
     private final List<Stride> strides = new ArrayList<Stride>();
     private final AtomicLong strode = new AtomicLong();
     private final AtomicLong hunted = new AtomicLong();
+    private volatile long strodeAtGain;
     private final Map<FastPlayer, Bound> bounds = new IdentityHashMap<FastPlayer, Bound>();
     private final List<FastPlayer> steep = new ArrayList<FastPlayer>();
     private Mark[] marks = new Mark[0];
@@ -204,6 +207,7 @@ public final class RouteChainSeams {
         }
         hunts = plan(hunts);
         if (shorter) {
+            strodeAtGain = strode.get();
             remark();
         }
         seed(route);
@@ -225,7 +229,7 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
-        if (strode.get() <= config.strides * (strode.get() + hunted.get())) {
+        if (strode.get() <= (strode.get() - strodeAtGain > config.tiredNanos ? config.tiredStrides : config.strides) * (strode.get() + hunted.get())) {
             long t0 = System.nanoTime();
             if (rate()) {
                 strode.addAndGet(System.nanoTime() - t0);
@@ -353,6 +357,7 @@ public final class RouteChainSeams {
             }
         }
         hunts = plan(hunts);
+        strodeAtGain = strode.get();
         remark();
         seed(best);
     }
