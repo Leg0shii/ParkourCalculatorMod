@@ -421,6 +421,7 @@ public final class PlanSearch {
     private volatile int limit;
     private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
+    private volatile int reached;
     private volatile long crewUntil;
     private volatile long mostWork;
     private volatile int firstPossibleTick = -1;
@@ -937,6 +938,7 @@ public final class PlanSearch {
             void run(PlanSolver solver, Replay replay) {
                 forward.remaining(target);
                 forward.remainingWithoutLadders(target);
+                reached = Math.max(reached, target);
                 if (splitAt(target)) {
                     plan(target, TO_GOAL, PlanAlive.Aim.TO_GOAL, 0L);
                     plan(target, BY_LADDER, PlanAlive.Aim.TO_LADDER, 0L);
@@ -1027,7 +1029,7 @@ public final class PlanSearch {
         if (ask != null) {
             return corner(ask);
         }
-        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos, running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), limit, result.found);
+        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos, running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), reached, limit, result.found);
         if (caught != null) {
             return corner(caught);
         }
