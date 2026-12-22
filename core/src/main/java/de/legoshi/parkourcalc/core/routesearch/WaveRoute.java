@@ -946,7 +946,7 @@ public final class WaveRoute {
             TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS, () -> cancelled);
             note.append(String.format(Locale.ROOT, " | solve watch=%.2f to %.2f steps=%d", settled.watchBefore,
                     settled.watchAfter, settled.steps));
-            if (settled.watchAfter < settled.watchBefore) {
+            if (settled.watchAfter < settled.watchBefore && PlanCalm.rate(origin.yaw, settled.yaws) < PlanCalm.rate(origin.yaw, nowYaws)) {
                 nowKeys = settled.keys;
                 nowYaws = settled.yaws;
                 keySteps.add(nowKeys);
