@@ -207,6 +207,7 @@ final class PlanReach {
     static final int NEVER = -1;
     static final int ALL = -1;
     private static final int MOST_SURGES = 3;
+    private static final int STEADY_SURGES = 6;
     private static final double SWUM = 2.6;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
@@ -750,7 +751,7 @@ final class PlanReach {
 
     boolean meetsLadder(Leg leg, PlanCells cells, int i, double low, double high) {
         PlanLadder ladder = map.ladders[i];
-        return crosses(leg) && !ladder.wet() && free(leg, i) && low < ladder.high + 1 && high >= ladder.low;
+        return leg.climb != null && !ladder.wet() && free(leg, i) && low < ladder.high + 1 && high >= ladder.low;
     }
 
     private boolean across(int face, int tick, double y) {
@@ -1079,7 +1080,7 @@ final class PlanReach {
         PlanPool pool = map.pools[index];
         List<Stroke> now = new ArrayList<Stroke>();
         now.add(new Stroke(from, height, PlanPool.KICK, 0, 0));
-        for (int n = 0; n < MOST_SURGES && tick + n < limit && !now.isEmpty(); n++) {
+        for (int n = 0; n < STEADY_SURGES && tick + n < limit && !now.isEmpty(); n++) {
             Map<List<Long>, Stroke> next = new LinkedHashMap<List<Long>, Stroke>();
             for (Stroke s : now) {
                 for (int jump = 0; jump < 2; jump++) {
@@ -1101,7 +1102,8 @@ final class PlanReach {
             now = new ArrayList<Stroke>();
             for (Stroke s : next.values()) {
                 emerge(leg, index, held.until(tick + n + 1, s.presses, s.kicks), s, tick + n + 1, limit);
-                PlanCells inside = pool.spans(s.y) ? within(s.cells, pool.outer) : null;
+                boolean goesOn = n + 1 < MOST_SURGES || Integer.bitCount(s.kicks) >= n;
+                PlanCells inside = goesOn && pool.spans(s.y) ? within(s.cells, pool.outer) : null;
                 if (inside != null) {
                     now.add(new Stroke(inside, s.y, s.vy, s.presses, s.kicks));
                 }
