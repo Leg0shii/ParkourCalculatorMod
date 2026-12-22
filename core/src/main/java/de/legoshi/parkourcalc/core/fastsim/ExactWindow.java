@@ -19,6 +19,8 @@ final class ExactWindow {
     private static final double BESIDE = 1.5;
     private static final int WIDE = 36;
     private static final int EARLY = 2;
+    private static final boolean FIRST = !"false".equals(System.getProperty("pkc.rail.close"));
+    static final String CLOSE = "cut close by";
     private static final double TUBE = 0.8;
 
     final FastWorld[] timeline;
@@ -49,6 +51,10 @@ final class ExactWindow {
         return wide >= WIDE;
     }
 
+    private boolean close() {
+        return FIRST && round == 0 && !tube;
+    }
+
     static long nanos(long most, int round) {
         return most >> (ROUNDS - 1 - round);
     }
@@ -74,7 +80,7 @@ final class ExactWindow {
             if (part) guide = along(moves, less);
             moves = Collections.emptyList();
             if (!part) {
-                said = answer == ExactRun.Decide.REFUSED ? "no" : System.nanoTime() < until && !stop.getAsBoolean() ? "no way" : "cut";
+                said = said(answer, System.nanoTime() < until && !stop.getAsBoolean(), "cut");
                 return;
             }
             until = System.nanoTime() + nanos;
@@ -85,9 +91,13 @@ final class ExactWindow {
         }
         int answer = ask(path, goal, from, to, less, null, until - System.nanoTime());
         if (answer == ExactRun.Decide.FOUND) said = "found";
-        else if (answer == ExactRun.Decide.REFUSED) said = "no";
-        else if (System.nanoTime() < until && !stop.getAsBoolean()) said = "no way";
-        else said = guide != null ? "cut behind it" : "cut";
+        else said = said(answer, System.nanoTime() < until && !stop.getAsBoolean(), guide != null ? "cut behind it" : "cut");
+    }
+
+    private String said(int answer, boolean inTime, String cut) {
+        if (answer != ExactRun.Decide.REFUSED && !inTime) return cut;
+        if (close()) return CLOSE;
+        return answer == ExactRun.Decide.REFUSED ? "no" : "no way";
     }
 
     private int joint(int to, int less) {
@@ -143,7 +153,7 @@ final class ExactWindow {
         run.watch = watch;
         run.say = say;
         run.decide = end;
-        if (tube) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, TUBE, TUBE));
+        if (tube || close()) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, TUBE, TUBE));
         run.ahead.add(rail);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
