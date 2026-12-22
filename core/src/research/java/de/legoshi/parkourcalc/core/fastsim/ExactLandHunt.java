@@ -15,18 +15,20 @@ final class ExactLandHunt {
         List<ExactRun.Pass> plain = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : run.passes) if (!pass.paired) plain.add(pass);
         run.passes = plain;
-        ExactLandDecide decide = new ExactLandDecide(c, () -> false, learnNanos);
+        ExactDuel duel = new ExactDuel(c, () -> false, learnNanos, System.getProperty("pkc.proof.decide", ExactDuel.WALK));
+        ExactLandDecide decide = duel.walk;
         decide.say = System.out::println;
+        if (duel.tree != null) duel.tree.say = System.out::println;
         if (known != null) decide.before = learn -> {
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
             System.out.println("HUNT known route followed to tick " + judge.follow(known));
         };
-        run.decide = decide;
+        run.decide = duel;
         ExactReport report = run.run(nanos);
         System.out.println(String.format(Locale.ROOT, "HUNT horizon %d refused %d stopped %s unsupported %s left region %s landed %s setup %.1f s sets %.1f s", c.horizon, report.refused, report.stopped, report.unsupported, report.leftRegion,
-                !decide.found.isEmpty(), c.seconds, report.seconds));
-        return decide.found.isEmpty() ? null : decide.found;
+                !duel.found().isEmpty(), c.seconds, report.seconds));
+        return duel.found().isEmpty() ? null : duel.found();
     }
 
     public static void main(String[] args) throws Exception {
