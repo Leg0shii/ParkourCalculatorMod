@@ -138,6 +138,7 @@ final class PlanReach {
 
     static final double BOUNCE = 0.1;
     private static final long PHASES = 64L;
+    private static final boolean LONG_CATCHES = !"false".equals(System.getProperty("pkc.route.longCatches"));
     private static final int MOST_SLIDES = Integer.getInteger("pkc.plan.slides", 6);
     static final double DEPTH = 0.1;
     private static final double GRAVITY = 0.08;
@@ -156,6 +157,7 @@ final class PlanReach {
     static final double SLIDE = 0.15F;
     private static final double HANGING_REACH = SLIDE * Math.sqrt(2.0);
     private static final double SNEAKING = 0.3;
+    private static final int LATE_SLIDES = LONG_CATCHES ? 1 : 0;
     private static final int MOST_HANGING = 12;
     static final int NEVER = -1;
     static final int ALL = -1;
@@ -163,7 +165,7 @@ final class PlanReach {
     private static final double SWUM = 0.5;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
-    private static final int EARLY_RELEASES = 3;
+    private static final int EARLY_RELEASES = LONG_CATCHES ? 8 : 3;
     static final double CLIMB = falling(0.2);
     static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
@@ -571,6 +573,9 @@ final class PlanReach {
                 for (int slides = 1; slides <= MOST_SLIDES; slides++) {
                     hang(leg, i, ALL << slides, inside, t, y, vy, limit);
                 }
+                for (int slides = 1; slides <= LATE_SLIDES; slides++) {
+                    hang(leg, i, ALL << slides + 1 | 1, inside, t, y, vy, limit);
+                }
             }
             if (vy < -SLIDE) {
                 left = without(left, map.columns[i]);
@@ -594,7 +599,7 @@ final class PlanReach {
 
     private void hang(Leg leg, int ladder, int sneaks, PlanCells from, int tick, double height, double motion, int limit) {
         int settledAfter = sneaks == 0 || sneaks == ALL ? 0 : Integer.SIZE - Integer.numberOfLeadingZeros(~sneaks);
-        int phase = sneaks == 0 ? 0 : sneaks == ALL ? 1 : 2 + settledAfter;
+        int phase = sneaks == 0 ? 0 : sneaks == ALL ? 1 : 2 + 2 * settledAfter + (sneaks & 1);
         if (leg.climb != null && known(ladder, phase, tick, height, from)) {
             return;
         }
