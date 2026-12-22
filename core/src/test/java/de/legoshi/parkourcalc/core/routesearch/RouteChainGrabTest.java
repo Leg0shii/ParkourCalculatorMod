@@ -63,7 +63,7 @@ public class RouteChainGrabTest {
             assertEquals(p.posY, player.posY, 0.0);
             assertEquals(p.posZ, player.posZ, 0.0);
             caught.add(player);
-        });
+        }).run();
         assertFalse(caught.isEmpty());
         FastPlayer last = caught.get(caught.size() - 1);
         assertFalse(last.onGround);
@@ -87,7 +87,7 @@ public class RouteChainGrabTest {
         }
         long end = System.nanoTime() + 1_000_000_000L;
         List<FastPlayer> caught = new ArrayList<FastPlayer>();
-        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0, 1.0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> caught.add(player));
+        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0, 1.0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> caught.add(player)).run();
         assertTrue(caught.isEmpty());
     }
 

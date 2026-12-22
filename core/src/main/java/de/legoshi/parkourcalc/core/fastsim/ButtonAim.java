@@ -35,7 +35,7 @@ public final class ButtonAim {
         public final int[] keys;
         public final float[] yaws;
         public final FastPlayer after;
-        final double loss;
+        public final double loss;
 
         Start(int click, int[] keys, float[] yaws, FastPlayer after, double loss) {
             this.click = click;
@@ -69,9 +69,21 @@ public final class ButtonAim {
     private static final double[] LOSS = {0.0, 0.0, 0.0, 6.0, 6.0, 8.0, 8.0, 8.0, 25.0};
     private static final double SCAN = 1.0;
     private static final int LOOKS = 5;
+    private static final int SPOTS = 16;
     private static final int[] LEADS = {0, 5, 12, 24};
     private static final int STEPS = 60;
     private static final double INSIDE = 0.2;
+    private static final int EASED_BEFORE = 8;
+    private static final int EASED_TICKS = 7;
+    private static final int EASED_LATER = 5;
+    private static final int EASED_WAYS = 24;
+    private static final int EASED_EACH = 3;
+    private static final double EASED_MOST = 58.0;
+    private static final double EASED_INSIDE = 1.5;
+    private static final double SPEED = 5.0;
+    private static final double LEVEL = 1.0e-6;
+    private static final int AS_BEFORE = -2;
+    private static final int[] BACK = {4, 6, 9, 13, 18, 24, 32};
 
     private final FastPlayer origin;
     private final WaveSearch.Goal goal;
@@ -83,7 +95,7 @@ public final class ButtonAim {
         this.press = press;
     }
 
-    static FastPlayer[] play(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws) {
+    public static FastPlayer[] play(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws) {
         FastPlayer[] out = new FastPlayer[keys.length + 1];
         Movement189 movement = new Movement189(worlds[0]);
         out[0] = from.copy();
@@ -182,6 +194,13 @@ public final class ButtonAim {
         return out;
     }
 
+    public Start pressed(FastWorld[] plain, Pressed route) {
+        int n = route.click + 1;
+        int[] keys = Arrays.copyOf(route.keys, n);
+        float[] yaws = Arrays.copyOf(route.yaws, n);
+        return new Start(route.click, keys, yaws, play(Arrays.copyOf(press.timeline(plain, route.click), n), origin, keys, yaws)[n], 0.0);
+    }
+
     public Pressed joined(FastWorld[] plain, Start start, int[] keys, float[] yaws) {
         int n = start.keys.length;
         int[] allKeys = Arrays.copyOf(start.keys, n + keys.length);
@@ -194,6 +213,253 @@ public final class ButtonAim {
             return null;
         }
         return new Pressed(allKeys, allYaws, start.click, pitch, EvenTurnsFit.whole(origin.yaw, allKeys, allYaws), press);
+    }
+
+    public Pressed after(FastWorld[] plain, int[] keys, float[] yaws, Pressed later) {
+        int n = keys.length;
+        int[] allKeys = Arrays.copyOf(keys, n + later.keys.length);
+        float[] allYaws = Arrays.copyOf(yaws, n + later.keys.length);
+        System.arraycopy(later.keys, 0, allKeys, n, later.keys.length);
+        System.arraycopy(later.yaws, 0, allYaws, n, later.keys.length);
+        Pressed out = new Pressed(allKeys, allYaws, n + later.click, later.pitch, EvenTurnsFit.whole(origin.yaw, allKeys, allYaws), press);
+        return holds(plain, out) ? out : null;
+    }
+
+    public double[] seenFrom(FastWorld world, double west, double east, double y, double north, double south) {
+        double[] out = null;
+        FastPlayer at = origin.copy();
+        Movement189 movement = new Movement189(world);
+        for (int i = 0; i <= SPOTS; i++) {
+            for (int k = 0; k <= SPOTS; k++) {
+                double x = west + (east - west) * i / SPOTS;
+                double z = north + (south - north) * k / SPOTS;
+                movement.setPosition(at, x, y, z);
+                if (sees(world, at)) {
+                    out = out == null ? new double[]{x, x, z, z} : new double[]{Math.min(out[0], x), Math.max(out[1], x), Math.min(out[2], z), Math.max(out[3], z)};
+                }
+            }
+        }
+        return out;
+    }
+
+    public List<Start> openings(FastWorld[] plain) {
+        List<Start> out = new ArrayList<Start>();
+        float ahead = origin.yaw;
+        for (int before = 0; before <= 1; before++) {
+            for (int jump = 0; jump <= before + 1; jump++) {
+                for (int first = 0; first < SETS.length; first++) {
+                    for (int second = 0; second < SETS.length; second++) {
+                        int click = before + 1;
+                        int[] keys = new int[click + 1];
+                        float[] yaws = new float[click + 1];
+                        Arrays.fill(yaws, ahead);
+                        keys[0] = FastMovement.W | FastMovement.SPRINT;
+                        keys[click - 1] = SETS[first] | FastMovement.SPRINT;
+                        keys[click] = SETS[second] | FastMovement.SPRINT;
+                        if ((keys[jump] & FastMovement.W) == 0) {
+                            continue;
+                        }
+                        keys[jump] |= FastMovement.JUMP;
+                        Start start = opening(plain, keys, yaws, click, before * SETS.length + LOSS[first] + LOSS[second] + first + second);
+                        if (start != null) {
+                            out.add(start);
+                        }
+                    }
+                }
+            }
+        }
+        Collections.sort(out, (x, y) -> Double.compare(x.loss, y.loss));
+        return out;
+    }
+
+    private Start opening(FastWorld[] plain, int[] keys, float[] yaws, int click, double loss) {
+        FastWorld[] worlds = Arrays.copyOf(press.timeline(plain, click), click + 1);
+        FastWorld seen = plain[click - 1];
+        FastPlayer[] played = play(worlds, origin, keys, yaws);
+        for (int again = 0; again < 2; again++) {
+            double[] span = span(seen, played[click]);
+            if (span == null) {
+                return null;
+            }
+            yaws[click - 1] = (float) (yaws[click - 1] + EvenTurnsFit.turn(yaws[click - 1], (span[0] + span[1]) / 2.0));
+            yaws[click] = yaws[click - 1];
+            played = play(worlds, origin, keys, yaws);
+        }
+        return !played[0].onGround || Double.isNaN(pitch(seen, played, yaws, click)) ? null : new Start(click, keys, yaws, played[click + 1], loss);
+    }
+
+    public int easedParts(Pressed route) {
+        return Math.min(EASED_BEFORE, Math.max(1, route.click));
+    }
+
+    public List<Start> eased(FastWorld[] plain, Pressed route, int ticks, int part) {
+        int length = route.keys.length;
+        FastPlayer[] states = play(Arrays.copyOf(press.timeline(plain, route.click), length), origin, route.keys, route.yaws);
+        List<Start> out = new ArrayList<Start>();
+        int from = Math.max(1, route.click) - 1 - part;
+        for (int k = 1; k <= EASED_TICKS; k++) {
+            int click = from + k;
+            if (click > ticks - 2 || click > route.click + EASED_LATER) {
+                break;
+            }
+            if (!ButtonRay.near(states[Math.min(length, click)], press.button, 1.0)) {
+                continue;
+            }
+            FastWorld[] worlds = Arrays.copyOf(press.timeline(plain, click), click + 1);
+            for (int jump = AS_BEFORE; jump <= k; jump++) {
+                List<Start> each = new ArrayList<Start>();
+                Start same = eased(plain, worlds, route, states, ticks, from, click, jump, Double.NaN);
+                if (same != null) {
+                    out.add(same);
+                }
+                for (int way = 0; way < EASED_WAYS; way++) {
+                    Start start = eased(plain, worlds, route, states, ticks, from, click, jump, way * 360.0 / EASED_WAYS);
+                    if (start != null) {
+                        each.add(start);
+                    }
+                }
+                Collections.sort(each, (x, y) -> Double.compare(x.loss, y.loss));
+                out.addAll(each.subList(0, Math.min(EASED_EACH, each.size())));
+            }
+        }
+        return out;
+    }
+
+    private Start eased(FastWorld[] plain, FastWorld[] worlds, Pressed route, FastPlayer[] states, int ticks, int from, int click, int jump, double way) {
+        FastWorld seen = plain[click - 1];
+        int[] keys = Arrays.copyOf(route.keys, click + 1);
+        float[] yaws = Arrays.copyOf(route.yaws, click + 1);
+        double before = from == 0 ? origin.yaw : route.yaws[from - 1];
+        double turn = 0.0;
+        FastPlayer[] played = null;
+        for (int again = 0; again < 3; again++) {
+            for (int t = from; t <= click; t++) {
+                double camera = before + turn * Math.min(1.0, (t - from + 1.0) / (click - from));
+                yaws[t] = (float) camera;
+                int row = Math.max(0, Math.min(route.keys.length - 1, t - ticks + route.keys.length));
+                boolean jumps = jump == AS_BEFORE ? (route.keys[row] & FastMovement.JUMP) != 0 : t - from == jump;
+                double heading = Double.isNaN(way) ? route.yaws[row] + EvenTurnsFit.side(route.keys[row]) : way;
+                keys[t] = toward(camera, heading) | FastMovement.SPRINT | (jumps ? FastMovement.JUMP : 0);
+            }
+            played = play(worlds, origin, keys, yaws);
+            if (again == 2) {
+                break;
+            }
+            double[] span = again == 0 ? ButtonRay.facing(seen, played[click], press.button) : span(seen, played[click]);
+            if (span == null) {
+                return null;
+            }
+            double low = Math.min(span[0] + EASED_INSIDE, (span[0] + span[1]) / 2.0);
+            double high = Math.max(span[1] - EASED_INSIDE, (span[0] + span[1]) / 2.0);
+            double middle = EvenTurnsFit.turn(before, (low + high) / 2.0);
+            double half = (high - low) / 2.0;
+            turn = middle > half ? middle - half : middle < -half ? middle + half : 0.0;
+            if (Math.abs(turn) > EASED_MOST * (click - from + 1 - again)) {
+                return null;
+            }
+        }
+        if (Double.isNaN(pitch(seen, played, yaws, click))) {
+            return null;
+        }
+        double least = Double.POSITIVE_INFINITY;
+        FastPlayer after = played[click + 1];
+        for (int q = Math.max(1, route.keys.length - ticks + click + 1); q <= Math.min(route.keys.length, route.keys.length - ticks + click + 3); q++) {
+            FastPlayer o = states[q];
+            least = Math.min(least, Math.abs(after.posX - o.posX) + Math.abs(after.posY - o.posY) + Math.abs(after.posZ - o.posZ)
+                    + SPEED * (Math.abs(after.motionX - o.motionX) + Math.abs(after.motionY - o.motionY) + Math.abs(after.motionZ - o.motionZ)));
+        }
+        return new Start(click, keys, yaws, after, least);
+    }
+
+    public Pressed rejoined(FastWorld[] plain, Pressed route, Start start, int ticks) {
+        int length = route.keys.length;
+        int shift = ticks - length;
+        int a = start.keys.length;
+        FastPlayer[] states = play(Arrays.copyOf(press.timeline(plain, route.click), length), origin, route.keys, route.yaws);
+        FastPlayer there = states[Math.max(0, Math.min(length, a - shift))];
+        if (a - shift < 0 || Math.abs(start.after.posY - there.posY) > LEVEL || Math.abs(start.after.motionY - there.motionY) > LEVEL || start.after.onGround != there.onGround) {
+            return null;
+        }
+        FastPlayer[] aims = new FastPlayer[ticks + 1];
+        int[] keys = Arrays.copyOf(start.keys, ticks);
+        float[] yaws = Arrays.copyOf(start.yaws, ticks);
+        for (int i = 0; i <= ticks; i++) {
+            aims[i] = states[Math.max(0, i - shift)];
+            if (i >= a && i < ticks) {
+                keys[i] = route.keys[i - shift];
+                yaws[i] = route.yaws[i - shift];
+            }
+        }
+        FastWorld[] worlds = Arrays.copyOf(press.timeline(plain, start.click), ticks);
+        Pressed best = null;
+        EvenTurnsFit fit = new EvenTurnsFit(worlds, aims);
+        for (int k = 0; k <= BACK.length; k++) {
+            int n = k == BACK.length || a + BACK[k] >= ticks ? ticks - a : BACK[k];
+            if (n > EvenTurnsFit.MOST || n < 1) {
+                break;
+            }
+            Pressed next = rejoined(plain, worlds, fit, start, keys, yaws, a, n);
+            best = next == null || best != null && best.cost <= next.cost ? best : next;
+            if (a + n >= ticks) {
+                break;
+            }
+        }
+        return best;
+    }
+
+    private Pressed rejoined(FastWorld[] plain, FastWorld[] worlds, EvenTurnsFit fit, Start start, int[] keys, float[] yaws, int a, int n) {
+        int m = a + n;
+        fit.goal = m == keys.length ? goal : null;
+        fit.open = m == keys.length;
+        fit.trace[0].copyFrom(start.after);
+        double last = yaws[a - 1];
+        for (int t = 0; t < n; t++) {
+            fit.keys[t] = keys[a + t];
+            fit.yaw[t] = last + EvenTurnsFit.turn(last, yaws[a + t]);
+            last = fit.yaw[t];
+        }
+        int next = Math.min(m, keys.length - 1);
+        if (!fit.fit(a, n, yaws[a - 1], keys[a - 1], yaws[next], keys[next], Double.MAX_VALUE, STEPS)) {
+            return null;
+        }
+        int[] outKeys = keys.clone();
+        float[] outYaws = yaws.clone();
+        System.arraycopy(fit.keys, 0, outKeys, a, n);
+        System.arraycopy(fit.cast, 0, outYaws, a, n);
+        FastPlayer[] played = play(worlds, origin, outKeys, outYaws);
+        double pitch = pitch(plain[start.click - 1], played, outYaws, start.click);
+        if (Double.isNaN(pitch) || !goal.reached(played[keys.length])) {
+            return null;
+        }
+        return new Pressed(outKeys, outYaws, start.click, pitch, EvenTurnsFit.whole(origin.yaw, outKeys, outYaws), press);
+    }
+
+    private static int toward(double camera, double way) {
+        int best = SETS[0];
+        double least = Double.POSITIVE_INFINITY;
+        for (int k = 0; k < SETS.length - 1; k++) {
+            double off = Math.abs(EvenTurnsFit.turn(camera + EvenTurnsFit.side(SETS[k]), way)) + LOSS[k];
+            if (off < least) {
+                least = off;
+                best = SETS[k];
+            }
+        }
+        return best;
+    }
+
+    private double[] span(FastWorld world, FastPlayer at) {
+        double[] span = ButtonRay.facing(world, at, press.button);
+        double[] out = null;
+        for (double to = span[0]; to <= span[1]; to += SCAN) {
+            if (!Double.isNaN(ButtonRay.pitch(world, at, press.button, (float) to, (float) to))) {
+                out = out == null ? new double[]{to, to} : new double[]{out[0], to};
+            }
+        }
+        return out;
+    }
+
+    private boolean sees(FastWorld world, FastPlayer at) {
+        return span(world, at) != null;
     }
 
     private List<Look> looks(FastWorld world, FastPlayer at, FastPlayer moving, int keys, float yaw) {
