@@ -69,7 +69,23 @@ final class ChainBench {
                 }
             };
         }
-        RouteChain.Result hit = new RouteChain(w0, p.timeline, start, p.goal, c).run();
+        RouteChain chain = new RouteChain(w0, p.timeline, start, p.goal, c);
+        if (System.getProperty("pkc.chain.given") != null) {
+            try {
+                java.util.List<String> text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(System.getProperty("pkc.chain.given")), java.nio.charset.StandardCharsets.UTF_8);
+                int[] keys = new int[text.size()];
+                float[] yaws = new float[text.size()];
+                for (int i = 0; i < keys.length; i++) {
+                    int gap = text.get(i).indexOf(' ');
+                    keys[i] = SwapBench.keys(text.get(i).substring(0, gap));
+                    yaws[i] = Float.parseFloat(text.get(i).substring(gap + 1));
+                }
+                chain.shorten(keys, yaws);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+        RouteChain.Result hit = chain.run();
         if (shortKeys[0] != null) {
             hit.keys = shortKeys[0];
             hit.yaws = shortYaws[0];

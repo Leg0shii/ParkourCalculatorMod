@@ -249,6 +249,8 @@ public final class RouteChain {
     private final RouteChainSeams seams;
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
+    private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
+    private boolean mapped;
     private int busy;
 
     public RouteChain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
@@ -276,18 +278,26 @@ public final class RouteChain {
         }
     }
 
-    public synchronized boolean shorten(int[] keys, float[] yaws) {
-        if (!seams.add(keys, yaws)) {
-            return false;
+    public synchronized void shorten(int[] keys, float[] yaws) {
+        if (!mapped) {
+            given.add(new PlanSearch.Given(keys.clone(), yaws.clone()));
+            return;
         }
-        if (seams.ticks() < limit) {
-            boolean first = !result.found();
-            shortened(keys, yaws);
-            for (Stop stop : first ? stops : new ArrayList<Stop>()) {
-                seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
-            }
+        boolean first = !result.found();
+        if (seams.add(keys, yaws) && seams.ticks() < limit) {
+            limit = seams.ticks();
+            result.keys = Arrays.copyOf(keys, limit);
+            result.yaws = Arrays.copyOf(yaws, limit);
+            note("GIVEN " + limit);
+            handOver(first);
+            notifyAll();
         }
-        return true;
+    }
+
+    private void handOver(boolean first) {
+        for (Stop stop : first ? stops : new ArrayList<Stop>()) {
+            seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
+        }
     }
 
     private void sew() {
@@ -312,6 +322,12 @@ public final class RouteChain {
         result.left = map.start.left;
         note(String.format(Locale.ROOT, "map %s left %.0f", map, map.start.left));
         stops.add(new Stop(null, origin.copy(), new int[0], new float[0], map.start));
+        synchronized (this) {
+            mapped = true;
+            for (PlanSearch.Given route : given) {
+                shorten(route.keys, route.yaws);
+            }
+        }
         PlanLoose.together(config.threads, () -> {
             for (Leg leg = take(); leg != null; leg = take()) {
                 long t0 = System.nanoTime();
@@ -667,9 +683,7 @@ public final class RouteChain {
         result.keys = keys;
         result.yaws = yaws;
         seams.add(keys, yaws);
-        for (Stop other : first ? stops : new ArrayList<Stop>()) {
-            seams.reached(other.player, keys(other), yaws(other), other.node.left);
-        }
+        handOver(first);
         note("ROUTE " + keys.length);
         if (config.onRoute != null) {
             config.onRoute.accept(keys.clone(), yaws.clone());

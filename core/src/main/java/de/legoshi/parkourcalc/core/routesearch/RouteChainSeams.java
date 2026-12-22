@@ -46,7 +46,7 @@ public final class RouteChainSeams {
         public double crowded = 2.0;
         public int crowd = 6;
         public int rated = 64;
-        public long rateNanos = 400_000_000L;
+        public long rateNanos = 600_000_000L;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -929,7 +929,7 @@ public final class RouteChainSeams {
         work.addAndGet(mapped.work());
         synchronized (this) {
             System.arraycopy(first, 0, bound.first, 0, first.length);
-            if (left > 0) {
+            if (left == areas.length) {
                 steep.add(from);
             }
             for (Stand s : stands) {
