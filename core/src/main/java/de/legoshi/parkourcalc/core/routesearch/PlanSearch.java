@@ -84,6 +84,9 @@ public final class PlanSearch {
         public BooleanSupplier cancelled = () -> false;
         public boolean siblings;
         Given near;
+        int nearCatch;
+        int nearFrom;
+        int nearTo = NEAR_TICKS;
         public BiConsumer<int[], float[]> onRoute;
     }
 
@@ -630,6 +633,9 @@ public final class PlanSearch {
         }
         if (config.near != null) {
             caught(config.near);
+            if (config.nearCatch > 0 && catchLadder < 0) {
+                return;
+            }
         }
         for (Given g : config.given) {
             if (config.siblings) {
@@ -865,8 +871,9 @@ public final class PlanSearch {
     }
 
     private void caught(Given given) {
+        int skips = config.nearCatch;
         for (int[] contact : PlanOrders.contacts(map, world, this::worldAt, origin, given.keys, given.yaws)) {
-            if (contact[0] < 0) {
+            if (contact[0] < 0 && skips-- == 0) {
                 catchLadder = PlanOrders.ladderOf(contact[0]);
                 catchTick = contact[1];
                 return;
@@ -880,14 +887,17 @@ public final class PlanSearch {
         Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<Integer> order = new ArrayList<Integer>();
-        int last = PlanMap.NONE;
+        boolean hung = (origin.medium & Movement189.MEDIUM_LADDER) != 0;
+        int last = hung ? map.ladderUnder(origin) : PlanMap.NONE;
+        List<Runnable> opened = new ArrayList<Runnable>();
         for (int t = 0; t + 1 < given.keys.length; t++) {
             boolean grounded = p.onGround;
             p.yaw = given.yaws[t];
             movement.world(worldAt(t));
             movement.tick(p, given.keys[t]);
-            int ladder = !p.onGround && WindowScene.holds(p) ? map.ladderUnder(p) : PlanMap.NONE;
-            boolean grabs = ladder >= 0 && !map.ladders[ladder].wet() && (last < 0 || ladder != last && !map.ladders[last].sameColumn(map.ladders[ladder]));
+            int ladder = !p.onGround && (WindowScene.holds(p) || WindowScene.kicked(p)) ? map.ladderUnder(p) : PlanMap.NONE;
+            boolean wet = ladder >= 0 && map.ladders[ladder].wet();
+            boolean grabs = wet || ladder >= 0 && (last < 0 || ladder != last && !map.ladders[last].sameColumn(map.ladders[ladder]));
             int ground = p.onGround && !grounded ? map.surfaceUnder(p) : PlanMap.NONE;
             if (grabs || ground >= 0) {
                 order = new ArrayList<Integer>(order);
@@ -896,13 +906,12 @@ public final class PlanSearch {
                 Root root = new Root(at, Arrays.copyOf(given.keys, t + 1), Arrays.copyOf(given.yaws, t + 1), ways,
                         (grabs ? map.holding(at, ladder) : map.standing(at, ground)).since(t + 1), null, order);
                 roots.incrementAndGet();
-                if (grabs) {
-                    open(root, given.keys.length, 0);
-                } else {
-                    add(listing(new Level(root, given.keys.length, 0, TO_GOAL), 0));
-                }
+                opened.add(grabs ? () -> open(root, given.keys.length, 0) : () -> add(listing(new Level(root, given.keys.length, 0, TO_GOAL), 0)));
             }
             last = ladder >= 0 ? ladder : p.onGround ? PlanMap.NONE : last;
+        }
+        for (int i = opened.size() - 1; i >= 0; i--) {
+            opened.get(i).run();
         }
     }
 
@@ -1425,8 +1434,8 @@ public final class PlanSearch {
             return;
         }
         grabs.addAndGet(tree.grabs.size());
-        if (config.near != null && level.root == first) {
-            tree.grabs.removeIf(d -> Math.abs(d.grab.touch - catchTick) > NEAR_TICKS || catchLadder < 0 || !map.ladders[catchLadder].sameColumn(map.ladders[d.grab.ladder]));
+        if (config.near != null && level.root.offset == 0) {
+            tree.grabs.removeIf(d -> !nearCatch(d.grab.touch) || catchLadder < 0 || !map.ladders[catchLadder].sameColumn(map.ladders[d.grab.ladder]));
             if (tree.grabs.isEmpty()) {
                 return;
             }
@@ -1463,6 +1472,11 @@ public final class PlanSearch {
         for (Level at : columns.values()) {
             further(at, round);
         }
+    }
+
+    private boolean nearCatch(int touch) {
+        int away = Math.abs(touch - catchTick);
+        return away >= config.nearFrom && away <= config.nearTo;
     }
 
     private boolean further(Level level, int round) {
@@ -1870,7 +1884,7 @@ public final class PlanSearch {
     }
 
     private synchronized void found(int[] keys, float[] yaws) {
-        if (keys.length >= limit) {
+        if (keys.length >= limit || config.siblings && keys.length < config.leastTicks) {
             return;
         }
         limit = config.siblings ? keys.length + 1 : keys.length;

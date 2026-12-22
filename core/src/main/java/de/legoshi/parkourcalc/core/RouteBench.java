@@ -96,6 +96,7 @@ public final class RouteBench {
         this.inputData = inputData;
         this.solverState = solverState;
         this.routes = routes;
+        routes.keepSearch();
         this.onUserChange = onUserChange;
     }
 

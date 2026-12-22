@@ -511,7 +511,7 @@ public final class RouteFewTurns {
             }
             learned = true;
             model.learn(next.played, next.path);
-            model.tighten(next.played);
+            model.tighten(next.played, next.path);
         }
         if (learned) {
             rebase();

@@ -22,6 +22,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -95,6 +96,61 @@ public class RouteSearchSafetyTest {
         rig.poll(60.0);
         assertFalse(rig.controller.isRunning());
         assertEquals(Collections.emptySet(), rig.foreign);
+    }
+
+    @Test
+    public void manyPressesLeaveNeitherMemoryNorThreadsBehind() throws Exception {
+        Rig rig = new Rig(20);
+        long first = 0L;
+        long last = 0L;
+        for (int press = 0; press < 8; press++) {
+            rig.controller.search();
+            rig.poll(1.0);
+            assertTrue(rig.controller.isRunning());
+            WeakReference<RouteSearch> search = new WeakReference<RouteSearch>(rig.controller.lastSearch());
+            assertNotNull(rig.controller.lastSearch());
+            rig.controller.cancel();
+            rig.poll(10.0);
+            assertFalse(rig.controller.isRunning());
+            for (int i = 0; i < 200 && routeThreads() > 0; i++) Thread.sleep(20L);
+            assertEquals(0, routeThreads());
+            rig.controller.poll();
+            last = liveBytes();
+            assertNull("press " + press, search.get());
+            if (press == 1) first = last;
+        }
+        assertTrue(first + " to " + last, last - first < 8L << 20);
+    }
+
+    @Test
+    public void aFullHeapStopsTheSearch() throws Exception {
+        Rig rig = new Rig(20);
+        rig.controller.setHeapShare(() -> 0.95);
+        rig.controller.search();
+        rig.poll(10.0);
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals("Stopped: the game is almost out of memory", rig.controller.failure());
+        rig.controller.setHeapShare(() -> 0.5);
+        rig.controller.search();
+        rig.poll(1.0);
+        assertTrue(rig.controller.isRunning());
+        rig.controller.cancel();
+        rig.poll(10.0);
+        assertEquals("Stopped", rig.controller.failure());
+    }
+
+    private static int routeThreads() {
+        int n = 0;
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("pkc-route")) n++;
+        return n;
+    }
+
+    private static long liveBytes() throws InterruptedException {
+        for (int i = 0; i < 3; i++) {
+            System.gc();
+            Thread.sleep(30L);
+        }
+        return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
     }
 
     @Test
