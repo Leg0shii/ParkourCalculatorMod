@@ -171,8 +171,11 @@ final class PlanSolver {
     }
 
     private void again(PlanCandidate c) {
-        better(c, steeredFreely(c));
-        if (c.miss > SCREEN) {
+        boolean passed = c.miss < SCREEN;
+        if (!passed) {
+            better(c, steeredFreely(c));
+        }
+        if (passed || c.miss >= SCREEN) {
             better(c, chased(c));
         }
     }
