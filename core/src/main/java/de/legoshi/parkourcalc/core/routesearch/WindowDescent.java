@@ -173,6 +173,15 @@ final class WindowDescent {
         return false;
     }
 
+    boolean solveAlongWalls(WindowPlan plan, double[] headings, int rounds) {
+        rollout.realWalls = true;
+        try {
+            return descend(plan, headings, rounds);
+        } finally {
+            rollout.realWalls = false;
+        }
+    }
+
     private boolean descendAlongWalls(WindowPlan plan, double[] headings, int rounds) {
         double before = worst;
         boolean ruledOut = impossible;
