@@ -61,6 +61,8 @@ final class ProofSearch {
             this.node = node;
             this.parent = parent;
             this.joins = joins;
+            node.low = low;
+            node.high = high;
         }
     }
 
@@ -70,6 +72,7 @@ final class ProofSearch {
         final boolean ground;
         final int cellX;
         final int cellZ;
+        final int gait;
 
         Key(ProofNode n, double low, double wide, boolean exact) {
             y = exact ? Double.doubleToLongBits(n.y + 0.0) : (long) Math.floor(low / wide);
@@ -77,18 +80,19 @@ final class ProofSearch {
             ground = n.ground;
             cellX = n.cellX;
             cellZ = n.cellZ;
+            gait = n.gait;
         }
 
         @Override
         public boolean equals(Object o) {
             Key k = (Key) o;
-            return y == k.y && vy == k.vy && ground == k.ground && cellX == k.cellX && cellZ == k.cellZ;
+            return y == k.y && vy == k.vy && ground == k.ground && cellX == k.cellX && cellZ == k.cellZ && gait == k.gait;
         }
 
         @Override
         public int hashCode() {
             long h = y * 0x9E3779B97F4A7C15L + vy;
-            h = (h ^ h >>> 31) * 0xBF58476D1CE4E5B9L + cellX * 40503L + cellZ;
+            h = (h ^ h >>> 31) * 0xBF58476D1CE4E5B9L + cellX * 40503L + cellZ * 5L + gait;
             h = (h ^ h >>> 27) * 0x94D049BB133111EBL;
             return (int) (h >>> 32) ^ (ground ? 1 : 0);
         }
@@ -102,6 +106,7 @@ final class ProofSearch {
         long joins;
         long pruned;
         long doubled;
+        long ahead;
         double seconds;
         boolean stopped;
         Entry goal;
@@ -115,7 +120,7 @@ final class ProofSearch {
 
     private static final double ROUNDING = 1.0e-12;
     private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
-    static final int ANGLES = 32;
+    static final int ANGLES = ProofSet.ANGLES;
     private static final double[] LEADS = {0.0, 2.0, 6.0};
 
     private final Supplier<ProofRules> rules;
@@ -132,6 +137,7 @@ final class ProofSearch {
     private final double[] dirX = new double[ANGLES];
     private final double[] dirZ = new double[ANGLES];
     ProofMap map;
+    ExactLookAhead[] ahead = {};
     ProofTrail trail;
     ProofTiles tiles;
     boolean through;
@@ -175,6 +181,7 @@ final class ProofSearch {
         long joins;
         long pruned;
         long doubled;
+        long ahead;
     }
 
     private static final double[] PROBE_X = new double[8];
@@ -245,6 +252,13 @@ final class ProofSearch {
         made.joins++;
     }
 
+    private boolean dead(ProofNode node, double low, double high, int left) {
+        node.low = low;
+        node.high = high;
+        for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
+        return false;
+    }
+
     private ProofNode trimmed(ProofNode node, double[] lines) {
         ProofSet set = node.set;
         for (int axis = 0; axis < 2; axis++) {
@@ -262,7 +276,7 @@ final class ProofSearch {
             set = set.cutPlace(axis, low, high);
             if (set == null) return null;
         }
-        return set == node.set ? node : new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, set, node.tile);
+        return set == node.set ? node : new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, set, node.tile);
     }
 
     private ProofRules.Wanted wanted(final int tick, final double below, final double above) {
@@ -288,7 +302,7 @@ final class ProofSearch {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             made.doubled++;
             own.wanted = wanted(n.tick + 1, part[0] - part[2], part[1] - part[2]);
-            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.set, n.tile), sink(from, part[0], part[1], part[2], heights, made, hit));
+            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, part[0], part[1], part[2], heights, made, hit));
         }
     }
 
@@ -319,6 +333,10 @@ final class ProofSearch {
                     if (map == null || map.alive(node.set, from, to, node.vy, node.ground, left)) {
                         double[] lines = left > EARLY && node.set instanceof ProofBox ? null : reach.ways(left, from, to, node.vy, node.ground);
                         cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
+                    }
+                    if (cut != null && dead(cut, from, to, left)) {
+                        cut = null;
+                        made.ahead++;
                     }
                     if (cut != node && !(liquids != null && liquids.possible(node.set, from, to, node.vy, left))) node = cut;
                     if (node == null) {
@@ -366,6 +384,7 @@ final class ProofSearch {
             all.joins += part.joins;
             all.pruned += part.pruned;
             all.doubled += part.doubled;
+            all.ahead += part.ahead;
             for (Map.Entry<Key, List<Entry>> e : part.map.entrySet()) {
                 for (Entry entry : e.getValue()) add(all, e.getKey(), entry);
             }
@@ -411,6 +430,7 @@ final class ProofSearch {
                 result.joins += all.joins;
                 result.pruned += all.pruned;
                 result.doubled += all.doubled;
+                result.ahead += all.ahead;
                 for (Entry[] hit : hits) {
                     if (hit[0] == null || result.goalTick >= 0) continue;
                     result.goalTick = tick + 1;
@@ -443,7 +463,7 @@ final class ProofSearch {
         double[] sz = {t.z0, t.z1};
         ProofSet s = n.set;
         return String.format(Locale.ROOT, "%3d y %.4f..%.4f vy %+.4f %s cell x %.3f..%.3f z %.3f..%.3f | x %.4f..%.4f z %.4f..%.4f vx %+.4f..%+.4f vz %+.4f..%+.4f joins %d",
-                n.tick, entry.low, entry.high, n.vy, n.ground ? "g" : "a", sx[0], sx[1], sz[0], sz[1],
+                n.tick, entry.low, entry.high, n.vy, (n.ground ? "g" : "a") + (n.contact() ? "c" : "") + (n.slow() ? "s" : ""), sx[0], sx[1], sz[0], sz[1],
                 -s.support(-1, 0, 0), s.support(1, 0, 0), -s.support(0, -1, 0), s.support(0, 1, 0),
                 -speed(s, -1, 0), speed(s, 1, 0), -speed(s, 0, -1), speed(s, 0, 1), entry.joins);
     }

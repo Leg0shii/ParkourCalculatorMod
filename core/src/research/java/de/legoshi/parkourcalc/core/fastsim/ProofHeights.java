@@ -76,7 +76,7 @@ final class ProofHeights {
     List<double[]> parts(double low, double high, double vy) {
         double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
         TreeSet<Double> found = new TreeSet<Double>();
-        double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, -0.15D} : new double[] {0.0, speed, STEP};
+        double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, (double) 0.42F, -0.15D} : new double[] {0.0, speed, STEP, (double) 0.42F};
         for (double move : moves) {
             add(found, tops, move, low, high);
             add(found, bottoms, move + HEIGHT, low, high);

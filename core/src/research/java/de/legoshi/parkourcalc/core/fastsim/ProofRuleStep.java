@@ -20,6 +20,7 @@ final class ProofRuleStep {
     private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
     private static final double BOOST = 0.2F;
     private static final double AIR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
+    private static final double WALK_AIR = 0.02F;
     private static final double SNEAK_BACK = 0.0501;
     private static final double[] FREE = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
 
@@ -50,6 +51,7 @@ final class ProofRuleStep {
     private double friction;
     private boolean slime;
     private boolean special;
+    private boolean slower;
 
     private static final class Part {
         final ProofSet set;
@@ -158,7 +160,7 @@ final class ProofRuleStep {
         double push = AIR;
         double leap = 0.0;
         if (node.ground) {
-            push = sprintSpeed() * (0.16277136F / FASTEST) + BOOST;
+            push = walkSpeed() * (1.0D + 0.30000001192092896D) * (0.16277136F / FASTEST) + BOOST;
             leap = leap();
         }
         push = push * SINE + 0.005D + 1.0e-6;
@@ -210,19 +212,22 @@ final class ProofRuleStep {
         boolean ladder = at(from[0], floor(feet), from[1]).has(BlockKind.LADDER);
         float keep = 0.91F;
         double walk = 0;
+        double stroll = 0;
         if (node.ground) {
             keep = at(from[0], floor(feet) - 1, from[1]).slipperiness * 0.91F;
-            walk = sprintSpeed() * (0.16277136F / (keep * keep * keep));
+            stroll = walkSpeed() * (0.16277136F / (keep * keep * keep));
+            walk = node.contact() ? stroll : stroll * (1.0D + 0.30000001192092896D);
         }
         friction = (double) keep;
         double vy = Math.abs(node.vy) < 0.005D ? 0.0D : node.vy;
         ProofSet slow = set.stopSlow(0.005D);
-        double push = node.ground ? walk : AIR;
-        go(slow, push, push * SNEAK_INPUT, vy, ladder);
+        double push = node.ground ? walk : node.slow() ? WALK_AIR : AIR;
+        double sneakPush = (node.ground ? stroll : push) * SNEAK_INPUT;
+        go(slow, push, sneakPush, vy, ladder);
         if (node.ground) {
             double straight = BOOST + 0.98 * push;
             double side = Math.sqrt(BOOST * BOOST + push * push + 2 * BOOST * push * Math.sqrt(0.5));
-            go(slow, Math.max(push, Math.max(straight, side)), push * SNEAK_INPUT, leap(), ladder);
+            go(slow, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
         }
     }
 
@@ -230,10 +235,10 @@ final class ProofRuleStep {
         return cells[axis];
     }
 
-    private double sprintSpeed() {
+    private double walkSpeed() {
         int speed = Math.max(0, Math.min(rules.constants.speed, 15));
         int slow = Math.max(0, Math.min(rules.constants.slowness, 15));
-        double value = 0.10000000149011612D * (1.0D + 0.30000001192092896D) * (1.0D + 0.20000000298023224D * speed)
+        double value = 0.10000000149011612D * (1.0D + 0.20000000298023224D * speed)
                 * (1.0D - 0.15000000596046448D * slow);
         return Math.max(0.0D, value);
     }
@@ -363,6 +368,7 @@ final class ProofRuleStep {
     }
 
     private void walk(ProofSet moved, double vy, boolean sneaking) {
+        slower = sneaking || node.contact();
         double dy = rise(from[0], from[1], feet, head, vy);
         double low = feet + dy;
         double high = head + dy;
@@ -373,7 +379,7 @@ final class ProofRuleStep {
             for (Part z : split(x.set, 1, wallsZ)) {
                 land(z.set, x, z, low, high, dy, vy, sneaking);
                 if (canStep && x.free() && !z.free()) {
-                    climb(z.set, null, z.side > 0 ? new double[] {Double.NEGATIVE_INFINITY, z.stop} : new double[] {z.stop, Double.POSITIVE_INFINITY}, vy, sneaking);
+                    climb(z.set, x, z.side > 0 ? new double[] {Double.NEGATIVE_INFINITY, z.stop} : new double[] {z.stop, Double.POSITIVE_INFINITY}, vy, sneaking);
                 }
             }
             if (canStep && !x.free()) climb(x.set, x, wallsZ, vy, sneaking);
@@ -396,12 +402,13 @@ final class ProofRuleStep {
         return lifts;
     }
 
-    private void climb(ProofSet piece, Part blockedX, double[] firstZ, double vy, boolean sneaking) {
+    private void climb(ProofSet piece, Part firstX, double[] firstZ, double vy, boolean sneaking) {
         for (double lift : lifts()) {
             double low = feet + lift;
             double high = head + lift;
             for (Part x : split(piece, 0, walls(0, from[0], from[1], low, high))) {
-                boolean shortX = blockedX == null || x.side == blockedX.side && x.noFurther(blockedX.stop);
+                if (firstX.free() && x.free() && x.cell != firstX.cell) continue;
+                boolean shortX = firstX.free() || x.side == firstX.side && x.noFurther(firstX.stop);
                 double[] wallsZ = walls(1, from[1], x.rep, low, high);
                 if (!shortX) {
                     for (Part z : split(x.set, 1, wallsZ)) settle(z.set, x, z, low, high, lift, vy, sneaking);
@@ -498,6 +505,8 @@ final class ProofRuleStep {
         if (rules.wanted != null && !rules.wanted.level(low, after, ground)) return;
         ProofSet next = spread == null ? set.advance(x.stop, z.stop, keep, keep) : ProofRuleSpread.product(spread[0], spread[1], keep, node.set instanceof ProofBox);
         if (next == null) return;
+        if (node.set.isPaired() && !next.isPaired()) next = next.paired();
+        int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower ? ProofNode.SLOW : 0);
         ProofTiles.Partition partition = rules.tiles.of(low, after, ground);
         double[] spanX = span(0, x, next);
         double[] spanZ = span(1, z, next);
@@ -509,7 +518,7 @@ final class ProofRuleStep {
                 if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
                 if (part == null) continue;
             }
-            out.accept(new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, part, t));
+            out.accept(new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, gait, part, t));
         }
     }
 
@@ -521,6 +530,7 @@ final class ProofRuleStep {
     }
 
     private void edge(ProofSet crept, double vy) {
+        slower = true;
         double[] reachLow = {Math.min(placeLow[0], nextLow[0]), Math.min(placeLow[1], nextLow[1])};
         double[] reachHigh = {Math.max(placeHigh[0], nextHigh[0]), Math.max(placeHigh[1], nextHigh[1])};
         if (!openIn(reachLow[0], reachHigh[0], reachLow[1], reachHigh[1])) return;

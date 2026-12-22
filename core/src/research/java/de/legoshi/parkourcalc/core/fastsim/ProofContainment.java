@@ -213,7 +213,7 @@ public final class ProofContainment {
     }
 
     private static String key(ProofNode n) {
-        return Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy) + " " + n.ground + " " + n.cellX + " " + n.cellZ;
+        return Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy) + " " + n.ground + " " + n.cellX + " " + n.cellZ + " " + n.gait;
     }
 
     private static ProofSet spot(double x, double z, double vx, double vz) {
@@ -221,8 +221,8 @@ public final class ProofContainment {
     }
 
     private ProofNode pointNode(ProofRules rules, FastPlayer p, int tick) {
-        return new ProofNode(tick, p.posY, p.motionY, p.onGround, rules.cellX(p), rules.cellZ(p),
-                spot(p.posX, p.posZ, p.motionX, p.motionZ));
+        return new ProofNode(tick, p.posY, p.motionY, p.onGround, rules.cellX(p), rules.cellZ(p), ProofNode.gait(p),
+                spot(p.posX, p.posZ, p.motionX, p.motionZ), null);
     }
 
     private List<ProofNode> step(ProofRules rules, ProofNode node) {
@@ -239,7 +239,7 @@ public final class ProofContainment {
     }
 
     private static boolean cell(ProofRules rules, ProofNode n, FastPlayer p) {
-        return rules.inTile(n, p);
+        return rules.inTile(n, p) && n.carries(p);
     }
 
     private static boolean holds(ProofRules rules, ProofNode n, FastPlayer p) {
@@ -423,7 +423,7 @@ public final class ProofContainment {
         if (!cell(rules, point, other) || !ProofWalks.free(world, other.posX, other.posY, other.posZ)) return;
         ProofSet set = point.set.copy();
         set.join(spot(other.posX, other.posZ, other.motionX, other.motionZ));
-        ProofNode node = new ProofNode(tick, point.y, point.vy, point.ground, point.cellX, point.cellZ, set, point.tile);
+        ProofNode node = new ProofNode(tick, point.y, point.vy, point.ground, point.cellX, point.cellZ, point.gait, set, point.tile);
         List<ProofNode> both = step(rules, node);
         tryInputs(scene, model, world, node, both, base, tick, 12, null);
         tryInputs(scene, model, world, node, both, other, tick, 12, null);
@@ -500,7 +500,7 @@ public final class ProofContainment {
         String k = key(found);
         Place place = layer.get(k);
         if (place == null) {
-            place = new Place(new ProofNode(found.tick, found.y, found.vy, found.ground, found.cellX, found.cellZ, found.set.copy(), found.tile));
+            place = new Place(new ProofNode(found.tick, found.y, found.vy, found.ground, found.cellX, found.cellZ, found.gait, found.set.copy(), found.tile));
             layer.put(k, place);
         } else {
             place.node.set.join(found.set);
@@ -586,7 +586,18 @@ public final class ProofContainment {
     }
 
     private ProofSet mutate(ProofSet set, List<double[]> cloud, StringBuilder done, double[] keeps) {
-        int kind = random.nextInt(8);
+        int kind = random.nextInt(9);
+        if (kind == 8) {
+            done.append(";meet");
+            ProofSet one = set.copy();
+            ProofSet two = set.copy();
+            double[] far = cloud.get(0);
+            for (ProofSet grown : new ProofSet[] {one, two}) {
+                grown.join(ProofSet.point(far[0] + (random.nextDouble() - 0.5) * 0.2, far[1] + (random.nextDouble() - 0.5) * 0.2,
+                        far[2] + (random.nextDouble() - 0.5) * 0.1, far[3] + (random.nextDouble() - 0.5) * 0.1));
+            }
+            return one.meets(two) ? one.meet(two) : null;
+        }
         double[] pick = cloud.get(random.nextInt(cloud.size()));
         int axis = random.nextInt(2);
         if (kind == 0) {
@@ -756,7 +767,7 @@ public final class ProofContainment {
             lost[1] = tick;
             if (lost[0] >= 0) return;
             for (ProofSearch.Entry e : entries) {
-                if (q.posY < e.low - 1e-9 || q.posY > e.high + 1e-9 || Math.abs(e.node.vy - q.motionY) > 1e-9 || e.node.ground != q.onGround) continue;
+                if (q.posY < e.low - 1e-9 || q.posY > e.high + 1e-9 || Math.abs(e.node.vy - q.motionY) > 1e-9 || e.node.ground != q.onGround || !e.node.carries(q)) continue;
                 if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, TOLERANCE)) return;
                 miss[0] = Math.min(miss[0], miss(e.node, q));
             }
@@ -774,6 +785,10 @@ public final class ProofContainment {
         }
         if (result.goalTick >= 0 && lost[0] < 0) {
             count(result.goalTick == last ? "goal found at the path's own tick" : "goal found sooner");
+            return;
+        }
+        if (search.unsupported) {
+            count("lost, search says unsupported");
             return;
         }
         String name = lost[0] >= 0 ? "PATH LOST" : "GOAL NOT FOUND";
@@ -1220,7 +1235,7 @@ public final class ProofContainment {
                     if (list != null) {
                         for (int k = 0; k < list.size() && !held; k++) {
                             ProofSearch.Entry e = list.get(k);
-                            held = q.posY >= e.low - 1e-9 && q.posY <= e.high + 1e-9 && e.node.ground == q.onGround && scene.rules().inTile(e.node, q)
+                            held = q.posY >= e.low - 1e-9 && q.posY <= e.high + 1e-9 && e.node.ground == q.onGround && scene.rules().inTile(e.node, q) && e.node.carries(q)
                                     && e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, TOLERANCE);
                         }
                     }
