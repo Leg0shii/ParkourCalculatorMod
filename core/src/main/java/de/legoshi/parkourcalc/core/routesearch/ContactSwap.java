@@ -31,6 +31,7 @@ public final class ContactSwap {
         public Consumer<ContactSwap> routes;
         public int lines = 3;
         public double dive = Double.parseDouble(System.getProperty("pkc.route.swapDive", "0.5"));
+        public double diveRank = Double.parseDouble(System.getProperty("pkc.route.swapDiveRank", "2"));
         public int diveSpan = Integer.getInteger("pkc.route.swapDiveSpan", 8);
         public int leadsFrom = Integer.getInteger("pkc.route.swapLeads", 73);
         public BooleanSupplier stay;
@@ -110,6 +111,9 @@ public final class ContactSwap {
         }
         for (Line line : lines) {
             for (Hunt h : line.hunts.values()) {
+                h.describe();
+            }
+            for (Hunt h : line.dives) {
                 h.describe();
             }
         }
@@ -204,7 +208,7 @@ public final class ContactSwap {
                     }
                 }
                 for (Hunt h : line.dives) {
-                    if (!h.busy && !h.done && h.below.searched() && (next == null || h.rank() < next.rank())) {
+                    if (!h.busy && !h.done && !h.below.done && h.below.searched() && (next == null || h.rank() < next.rank())) {
                         next = h;
                     }
                 }
@@ -425,6 +429,7 @@ public final class ContactSwap {
         Lead lead;
         int least = 1;
         Hunt below;
+        long nanos;
         int lowest;
         Line line;
         final List<Object> name;
@@ -452,7 +457,7 @@ public final class ContactSwap {
 
         double rank() {
             int size = (to - from) / config.quickTicks;
-            return Math.max(used, config.firstWork * (double) (size * size));
+            return Math.max(used, config.firstWork * (double) (size * size)) * (below == null ? 1.0 : config.diveRank);
         }
 
         void shorterThan(int tick) {
@@ -464,6 +469,7 @@ public final class ContactSwap {
         }
 
         PlanSearch.Result slice() {
+            long began = System.nanoTime();
             if (search == null && !open()) {
                 done = true;
                 return null;
@@ -476,6 +482,7 @@ public final class ContactSwap {
             used += Math.max(1L, cost);
             work.addAndGet(cost);
             sims.addAndGet(search.sims() - simmed);
+            nanos += System.nanoTime() - began;
             lowest = Math.max(lowest, search.firstPossibleTick());
             done = !hit.found && search.idle();
             if (done) {
@@ -495,6 +502,7 @@ public final class ContactSwap {
             c.waterWork = 0L;
             c.maxTicks = to - from - 1;
             c.cancelled = config.cancelled;
+            c.twin = below == null ? null : below.search;
             c.leastTicks = below == null ? least : below.lowest + (int) Math.round(config.dive * (to - from - below.lowest));
             RouteGoal aim = goal;
             if (loose) {
@@ -535,7 +543,7 @@ public final class ContactSwap {
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%s%d-%d%s %.1fM", below != null ? "dive " : loose ? "loose " : lead == null ? "" : "lead ", from, to, climbs ? " climbs" : "", used / 1.0e6);
+            return String.format(Locale.ROOT, "%s%d-%d%s %.1fM", below != null ? "dive " : loose ? "loose " : lead == null ? "" : "lead ", from, to, climbs ? " climbs" : "", used / 1.0e6) + String.format(Locale.ROOT, " %.2fs", nanos / 1.0e9);
         }
     }
 

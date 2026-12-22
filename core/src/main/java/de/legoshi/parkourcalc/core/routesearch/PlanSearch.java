@@ -47,6 +47,7 @@ public final class PlanSearch {
         int mostRepeats = Integer.MAX_VALUE;
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
+        PlanSearch twin;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -370,6 +371,12 @@ public final class PlanSearch {
     }
 
     private String plan(boolean swims) {
+        if (config.twin != null) {
+            map = config.twin.map;
+            forward = config.twin.forward;
+            firstPossibleTick = config.twin.firstPossibleTick;
+            return "";
+        }
         map = new PlanMap(worldAt(0), origin, goal.region(), swims);
         if (swims && !map.kicks()) {
             return NO_WAY;
