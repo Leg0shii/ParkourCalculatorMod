@@ -983,6 +983,22 @@ final class RouteJointPool {
         return false;
     }
 
+    double[] wish(Row row, int k) {
+        if (row.counts[k] < 2) {
+            return null;
+        }
+        Row sooner = with(row, k, row.counts[k] - 1);
+        exact = true;
+        RouteJointPlan plan = best(sooner, FREE, lessons(sooner), false);
+        int from = 0;
+        int to = row.legs[0].steps.length;
+        for (int i = 0; i <= k; i++) {
+            from = i == k - 1 ? to : from;
+            to += row.counts[i] - 1 + row.legs[i + 1].steps.length;
+        }
+        return new double[]{from, to, to - from - 1, Math.sqrt(plan.cost), plan.x[to - 1], plan.z[to - 1], plan.chain.goneX[to - 1], plan.chain.goneZ[to - 1]};
+    }
+
     RouteJointPlan solve(Row row) {
         RouteJointPlan plan = whole(row, false);
         if (plan.cost >= CLEAN && !learn(row, plan)) {

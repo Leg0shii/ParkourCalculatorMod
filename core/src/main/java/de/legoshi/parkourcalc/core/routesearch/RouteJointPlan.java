@@ -53,6 +53,7 @@ final class RouteJointPlan {
     int n;
     int first;
     boolean loose;
+    private int lost;
     boolean warm;
     boolean whole;
     RouteJointScript.Step[] steps;
@@ -303,7 +304,7 @@ final class RouteJointPlan {
             cutsAsMoved();
             collect();
             chain.hold = 0.0;
-            cost = chain.follow() + clash();
+            cost = chain.follow() + clash() + lost;
             if (cost < enough) {
                 return cost;
             }
@@ -382,6 +383,7 @@ final class RouteJointPlan {
             why = new Choice[4 * n + 8];
         }
         Arrays.fill(why, null);
+        lost = 0;
         carries();
         for (int t = first + 1; t <= n; t++) {
             RouteJointScript.Step before = loose && t <= first + 2 ? NOTHING : steps[t - 1];
@@ -397,6 +399,7 @@ final class RouteJointPlan {
                 box[3] = goal[3];
             } else {
                 if (s.ladder) {
+                    lost += script.rungs(s, t) ? 0 : 1;
                     cut(s.cell);
                 }
             }
@@ -408,6 +411,9 @@ final class RouteJointPlan {
             }
             if (before.rises) {
                 pick(script.ends(before, px, pz, t - 1), px, pz);
+            }
+            if (before.slips) {
+                pick(script.edges(before, px, pz, t - 1), px, pz);
             }
             boolean ends = t == steps.length;
             if (!ends && s.bumps) {
@@ -460,6 +466,7 @@ final class RouteJointPlan {
     private void pick(double[][] rects, double px, double pz) {
         double best = -1.0e18;
         double[] held = null;
+        lost += rects.length == 0 ? 1 : 0;
         for (double[] r : rects) {
             double a = Math.min(px - r[0], r[1] - px);
             double b = Math.min(pz - r[2], r[3] - pz);
@@ -476,6 +483,7 @@ final class RouteJointPlan {
 
     private void stand(int t, double[][] rects, double[][] walls, double px, double pz, RouteJointScript.Step before) {
         boolean open = false;
+        lost += rects.length == 0 ? 1 : 0;
         for (double[] r : rects) {
             open |= !banned(t, SUPPORT, r);
         }
