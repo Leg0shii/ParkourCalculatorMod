@@ -20,6 +20,7 @@ final class PlanStarts {
     private static final int FAR = 3;
     private static final double CLOSE = 0.03;
     private static final int FAR_FIRST = Integer.getInteger("pkc.plan.startFarFirst", 8);
+    private static final int FAR_TRIES = Integer.getInteger("pkc.plan.startFarTries", 100);
     private static final int FAR_AGAIN = Integer.getInteger("pkc.plan.startFarAgain", 4096);
     private static final int AGAIN = Integer.getInteger("pkc.plan.startAgain", 8);
 
@@ -42,7 +43,7 @@ final class PlanStarts {
         }
         double usual = USUAL[missed][startClass(start)];
         double share = (landed.get(at) + SURE * usual) / (tried.get(at) + SURE);
-        int every = missed >= FAR && c.nearest() > CLOSE ? FAR_AGAIN : start == 1 ? AGAIN : SELDOM;
+        int every = missed >= FAR && c.nearest() > CLOSE && tried.get(at) >= FAR_TRIES ? FAR_AGAIN : start == 1 ? AGAIN : SELDOM;
         return share >= WORTH || asked.getAndIncrement(at) % every == 0;
     }
 
