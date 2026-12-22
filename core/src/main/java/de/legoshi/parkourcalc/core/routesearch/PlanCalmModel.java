@@ -178,7 +178,7 @@ final class PlanCalmModel {
             }
             wet[t] = (b.medium & Movement189.MEDIUM_WATER) != 0;
             ground[t] = a.onGround && !wet[t];
-            jumps[t] = ground[t] && (keys[t] & FastMovement.JUMP) != 0 && b.posY > a.posY && b.jumpTicks == 10;
+            jumps[t] = ground[t] && (keys[t] & FastMovement.JUMP) != 0 && b.jumpTicks == 10;
             sneaks[t] = (keys[t] & FastMovement.SNEAK) != 0;
             blocked[t] = a.collidedHorizontally;
             double slip = wet[t] ? WATER : a.onGround ? worldAt(t).at(floor(a.posX), floor(a.minY) - 1, floor(a.posZ)).slipperiness * AIR : AIR;
@@ -296,12 +296,24 @@ final class PlanCalmModel {
                 }
             }
         }
+        if (jumps[t] && bumps && !over(floor, a)) {
+            gap = "clipped jump at " + t;
+        }
         bodies.add(body);
         sweeps.add(sweep);
         floors.add(floor);
         rungs.add(ladders);
         pools.add(pool);
         tops.add(over);
+    }
+
+    private static boolean over(List<double[]> rects, FastPlayer p) {
+        for (double[] r : rects) {
+            if (p.posX > r[0] && p.posX < r[1] && p.posZ > r[2] && p.posZ < r[3]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean[][] held;
