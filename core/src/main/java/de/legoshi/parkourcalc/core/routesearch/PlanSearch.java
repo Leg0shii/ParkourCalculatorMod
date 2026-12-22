@@ -14,6 +14,8 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -165,6 +167,7 @@ public final class PlanSearch {
     private static final int MOST_ORDER_RANK = 8;
     private static final double MOST_SPARE = 0.95;
     private static final int LEAST_SPARE = 20;
+    private static final boolean FEWER_HOPS = !"false".equals(System.getProperty("pkc.route.fewerHops"));
     private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
     private static final boolean WAYS = !"false".equals(System.getProperty("pkc.route.ways"));
@@ -884,6 +887,21 @@ public final class PlanSearch {
         if (config.tally != null) {
             config.tally.given(contacts, map);
         }
+        follow(order);
+        if (config.expected > 0 && FEWER_HOPS) {
+            Set<List<Integer>> fewer = new LinkedHashSet<List<Integer>>();
+            for (int i = 0; i < order.size(); i++) {
+                if (order.get(i) >= 0 && order.get(i) == (i == 0 ? map.start : order.get(i - 1).intValue())) {
+                    List<Integer> without = new ArrayList<Integer>(order);
+                    without.remove(i);
+                    fewer.add(without);
+                }
+            }
+            fewer.forEach(this::follow);
+        }
+    }
+
+    private void follow(List<Integer> order) {
         PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
         root.alive = first.alive;
         int from = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
