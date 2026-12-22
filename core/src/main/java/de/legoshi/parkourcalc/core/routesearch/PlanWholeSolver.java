@@ -105,6 +105,8 @@ final class PlanWholeSolver {
     private static final int MOST_CUTS = 3;
     private static final int CUT_NODES = 40;
     private static final double SLOW = 0.04;
+    private static final double STILL_LOOK = Double.parseDouble(System.getProperty("pkc.whole.still", "0.012"));
+    private static final double STILL_OPEN = 1.0e-4;
     private static final boolean STEADY = !"false".equals(System.getProperty("pkc.whole.steady"));
     private static final boolean SAME_ROWS = !"false".equals(System.getProperty("pkc.whole.sameRows"));
     private static final boolean CLOSES = !"false".equals(System.getProperty("pkc.whole.close"));
@@ -171,6 +173,8 @@ final class PlanWholeSolver {
     boolean dives;
     boolean stopsTwice;
     boolean slows;
+    boolean looks;
+    private boolean near;
     private boolean splits = SPLITS;
     private final int[] cutAxis = new int[MOST_CUTS];
     private final int[] cutTick = new int[MOST_CUTS];
@@ -705,7 +709,7 @@ final class PlanWholeSolver {
     double relax(double most) {
         apart(true);
         try {
-            return relaxed(most);
+            return looked(most);
         } finally {
             apart(false);
         }
@@ -715,6 +719,33 @@ final class PlanWholeSolver {
         if (worlds.flights != (on && PlanWholeWorlds.APART)) {
             worlds.flights = on && PlanWholeWorlds.APART;
             pool.get(0).rollout.startAt(origin);
+        }
+    }
+
+    private double looked(double most) {
+        near = false;
+        double best = relaxed(most);
+        if (best < most || !near) {
+            return best;
+        }
+        again();
+        slows = true;
+        try {
+            double still = relaxed(STILL_LOOK);
+            return still < Math.max(STILL_OPEN, 1.01 * done) ? Math.min(best, still) : Math.max(best, most);
+        } finally {
+            slows = false;
+        }
+    }
+
+    private void again() {
+        pool.get(0).rollout.startAt(origin);
+        for (Piece piece : pool.subList(0, count)) {
+            piece.sides.made.clear();
+            piece.sides.open = false;
+            if (known == null) {
+                toward(piece);
+            }
         }
     }
 
@@ -776,7 +807,15 @@ final class PlanWholeSolver {
                     collect();
                 }
             }
-            branch(root, settle(HOLDS));
+            if (looks && coasting && most < STILL_LOOK && !slows && hint == null) {
+                least = STILL_LOOK * STILL_LOOK;
+                double cost = settle(HOLDS);
+                near = cost < least || cost < FAR * FAR && tooFast() != null;
+                least = most * most;
+                branch(root, cost);
+            } else {
+                branch(root, settle(HOLDS));
+            }
             if (coasting && leaf && slows && least > done * done) {
                 slowed();
             }
@@ -793,7 +832,7 @@ final class PlanWholeSolver {
                 pieceAt(c.tick).sides.made.add(c);
             }
             opened(false);
-            boolean settled = walled || miss > SAME_MISS * best || miss < done;
+            boolean settled = walled || cuts > 0 || miss > SAME_MISS * best || miss < done;
             best = Math.min(best, miss);
             if (miss <= best) {
                 ease();
@@ -1944,7 +1983,7 @@ final class PlanWholeSolver {
             place();
             cost = collect();
             for (int j = 0; j < ticks; j++) {
-                cost += chain.over(j);
+                cost += chain.over(j) + (cuts > 0 ? chain.hurried(j) : 0.0);
             }
             cost = Math.max(cost, 0.0);
             refused = chain.floor > least;

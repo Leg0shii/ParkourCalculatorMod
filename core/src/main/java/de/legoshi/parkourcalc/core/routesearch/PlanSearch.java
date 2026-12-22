@@ -374,6 +374,7 @@ public final class PlanSearch {
     private static final double AHEAD = Double.parseDouble(System.getProperty("pkc.route.ahead", "1.5"));
     private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "4"));
     private static final double SECOND_LOOK = 0.01;
+    private static final boolean SLOW_LOOKS = !"false".equals(System.getProperty("pkc.route.slowLooks"));
     private static final double BESIDE_SHARE = 10.0;
     private static final double BARREN_SHARE = Double.parseDouble(System.getProperty("pkc.route.barren", "1.0"));
     private static final double OPENING_SHARE = Double.parseDouble(System.getProperty("pkc.route.opening", "5.0"));
@@ -452,6 +453,7 @@ public final class PlanSearch {
     private final Result result = new Result();
     private final Object limits = new Object();
     private volatile int limit;
+    private int slowTarget;
     private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
     private volatile int reached;
@@ -789,11 +791,35 @@ public final class PlanSearch {
                 search.landing(target, () -> target >= limit || abandoned());
                 if (lengths.get() < limit && target < least + config.extraTicks) {
                     add(whole(search, lengths));
+                } else if (SLOW_LOOKS) {
+                    slowed();
                 }
             }
         };
         task.whole = true;
         return task;
+    }
+
+    private synchronized void slowed() {
+        final int target = limit - 1;
+        if (!result.found || target < firstPossibleTick || target == slowTarget || stopped()) {
+            return;
+        }
+        slowTarget = target;
+        PlanWhole.Config c = new PlanWhole.Config();
+        c.slows = true;
+        c.onRoute = this::found;
+        c.mapped = timed == null ? forward : null;
+        final PlanWhole search = new PlanWhole(world, timeline, origin, goal, c);
+        Task task = new Task(Stage.SOLVE, new Level(first, target, 0, BY_LADDER), 0) {
+            @Override
+            void run(PlanSolver solver, Replay replay) {
+                search.landing(target, () -> target >= limit || abandoned());
+                slowed();
+            }
+        };
+        task.whole = true;
+        add(task);
     }
 
     private boolean onRims() {
