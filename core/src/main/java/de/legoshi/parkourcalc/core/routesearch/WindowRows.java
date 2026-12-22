@@ -293,7 +293,7 @@ final class WindowRows {
             }
         }
         int gatheredCount = obstacleCount;
-        if (chosen != null && support != null && !stepped) {
+        if (chosen != null && support != null) {
             support = chosen.standing(t, support, obstacles, obstacleCount);
         }
         obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;

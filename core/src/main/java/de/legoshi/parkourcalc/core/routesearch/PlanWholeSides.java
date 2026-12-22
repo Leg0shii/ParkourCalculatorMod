@@ -36,7 +36,6 @@ final class PlanWholeSides {
     static final int SOUTH = 3;
     private static final double HAIR = 1.0e-9;
 
-    private static final boolean hides = !"false".equals(System.getProperty("pkc.whole.hides"));
     boolean open;
     int from;
     final List<Choice> made = new ArrayList<Choice>();
@@ -80,30 +79,50 @@ final class PlanWholeSides {
     List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
         List<double[]> out = null;
         for (int k = 0; k < support.size(); k++) {
-            boolean stands = stands(from + t, support.get(k), rects, count);
-            if (!stands && out == null) {
+            double[] was = support.get(k);
+            double[] left = left(from + t, was, rects, count);
+            if (left != was && out == null) {
                 out = new ArrayList<double[]>(support.subList(0, k));
-            } else if (stands && out != null) {
-                out.add(support.get(k));
+            }
+            if (left != null && out != null) {
+                out.add(left);
             }
         }
-        return out == null || out.isEmpty() && !hides ? support : out;
+        return out == null ? support : out;
     }
 
-    private boolean stands(int tick, double[] r, double[] rects, int count) {
-        for (int i = 0; i < count; i++) {
-            int at = 4 * i;
-            if (rects[at] <= r[0] + HAIR && rects[at + 1] >= r[1] - HAIR && rects[at + 2] <= r[2] + HAIR && rects[at + 3] >= r[3] - HAIR) {
-                return false;
-            }
+    private double[] left(int tick, double[] was, double[] rects, int count) {
+        double[] r = was;
+        for (int i = 0; i < count && r != null; i++) {
+            r = without(r, rects, 4 * i);
         }
         for (Choice c : made) {
-            if (c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
+            if (r != null && c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
                     || c.side == NORTH && r[2] >= c.rect[2] - HAIR || c.side == SOUTH && r[3] <= c.rect[3] + HAIR)) {
-                return false;
+                return null;
             }
         }
-        return true;
+        return r;
+    }
+
+    private static double[] without(double[] r, double[] rects, int at) {
+        for (int axis = 0; axis < 4; axis += 2) {
+            int across = 2 - axis;
+            if (rects[at + across] > r[across] + HAIR || rects[at + across + 1] < r[across + 1] - HAIR || rects[at + axis] >= r[axis + 1] || rects[at + axis + 1] <= r[axis]) {
+                continue;
+            }
+            boolean low = rects[at + axis] <= r[axis] + HAIR;
+            boolean high = rects[at + axis + 1] >= r[axis + 1] - HAIR;
+            if (low && high) {
+                return null;
+            }
+            if (low || high) {
+                double[] out = r.clone();
+                out[low ? axis : axis + 1] = rects[at + (low ? axis + 1 : axis)];
+                return out;
+            }
+        }
+        return r;
     }
 
     private static void limit(WindowRows rows, int t, FastPlayer p, Choice c, boolean atFeet, double[] box) {
