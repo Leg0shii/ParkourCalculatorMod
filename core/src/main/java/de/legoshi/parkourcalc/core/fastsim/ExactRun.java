@@ -15,14 +15,20 @@ final class ExactRun {
         final double near;
         final double coarse;
         final double tile;
+        final ExactSetShape shape;
 
         Pass(boolean box, boolean paired, int sets, double near, double coarse, double tile) {
+            this(box, paired, sets, near, coarse, tile, ExactSetShape.USUAL);
+        }
+
+        Pass(boolean box, boolean paired, int sets, double near, double coarse, double tile, ExactSetShape shape) {
             this.box = box;
             this.paired = paired;
             this.sets = sets;
             this.near = near;
             this.coarse = coarse;
             this.tile = tile;
+            this.shape = shape;
         }
     }
 
@@ -38,7 +44,8 @@ final class ExactRun {
     BooleanSupplier stopped;
     ProofSearch.Result last;
     ProofTrail trail;
-    Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2")).get(0);
+    private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
+    Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
     static final boolean FIELD = !"false".equals(System.getProperty("pkc.proof.field"));
     private static final String SPLIT = System.getProperty("pkc.proof.split");
@@ -49,11 +56,12 @@ final class ExactRun {
 
     static List<Pass> passes() {
         return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.02,0.01,0.01,0.004,0.004"),
-                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"));
+                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
     }
 
-    private static List<Pass> passes(String set, String near, String coarse, String tile) {
+    private static List<Pass> passes(String set, String near, String coarse, String tile, String form) {
         String[] sets = set.split(",");
+        String[] shapes = form.split(",");
         String[] nears = near.split(",");
         String[] wides = coarse.split(",");
         String[] tiles = tile.split(",");
@@ -61,9 +69,14 @@ final class ExactRun {
         for (int i = 0; i < sets.length; i++) {
             boolean box = sets[i].startsWith("b");
             boolean paired = sets[i].startsWith("p");
-            out.add(new Pass(box, paired, Integer.parseInt(box || paired ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i)));
+            out.add(new Pass(box, paired, Integer.parseInt(box || paired ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i), shape(shapes[Math.min(i, shapes.length - 1)])));
         }
         return out;
+    }
+
+    private static ExactSetShape shape(String text) {
+        String[] parts = text.split("x");
+        return ExactSetShape.of(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
     }
 
     private static double number(String[] list, int i) {
@@ -94,7 +107,7 @@ final class ExactRun {
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = i + 1 < turns || cell != null;
-            ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired));
+            ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
             report.passes++;
             report.nodes += r.nodes;
