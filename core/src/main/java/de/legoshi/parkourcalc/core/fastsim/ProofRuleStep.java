@@ -670,11 +670,12 @@ final class ProofRuleStep {
         for (ProofTiles.Tile t : tiles) {
             ProofSet part = next;
             if (tiles.size() > 1) {
-                if (x.free()) part = part.cutPlace(0, t.x0 - SLACK, t.x1 + SLACK);
-                if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
+                if (x.free() && z.free()) part = part.cutPlaces(t.x0 - SLACK, t.x1 + SLACK, t.z0 - SLACK, t.z1 + SLACK);
+                else if (x.free()) part = part.cutPlace(0, t.x0 - SLACK, t.x1 + SLACK);
+                else if (z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
                 if (part == null) continue;
             }
-            ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, gait, part, t);
+            ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(gait, node.tick + 1), part, t);
             made.byV = byV;
             made.keepV = keepV;
             out.accept(made);

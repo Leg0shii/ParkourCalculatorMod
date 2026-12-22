@@ -50,6 +50,8 @@ final class ProofSearch {
         final double low;
         final double high;
         List<Entry> sources;
+        List<Entry> late;
+        int toGoal;
         double[] probe;
         boolean own;
         int id;
@@ -127,6 +129,7 @@ final class ProofSearch {
         long pruned;
         long doubled;
         long ahead;
+        long repeated;
         double seconds;
         boolean stopped;
         Entry goal;
@@ -156,6 +159,9 @@ final class ProofSearch {
     private final long deadline;
     private final boolean prune;
     private final Watch watch;
+    double once;
+    double[] frame;
+    private final Map<Key, List<Entry>> seen = new HashMap<Key, List<Entry>>();
     private final double[] least = new double[ANGLES];
     private final double[] dirX = new double[ANGLES];
     private final double[] dirZ = new double[ANGLES];
@@ -250,6 +256,28 @@ final class ProofSearch {
         return Math.min(over, under);
     }
 
+    private Key key(ProofNode node, double low, ExactHeights shape) {
+        return shape == null ? new Key(node, low, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))) : new Key(node, shape, wide, speeds);
+    }
+
+    private static boolean covers(Entry e, ProofSet set, double low, double high, ExactHeights shape) {
+        if (e.low > low || e.high < high) return false;
+        return (shape == null ? e.shape == null : e.shape != null && e.shape.holds(shape)) && e.node.set.holds(set);
+    }
+
+    private static boolean held(Made made, Key key, ProofSet set, double low, double high, ExactHeights shape, Entry parent) {
+        int shard = key.shard();
+        List<Entry> list = made.shards.get(shard).get(key);
+        if (list == null) return false;
+        for (Entry e : list) {
+            if (!covers(e, set, low, high, shape)) continue;
+            made.joinsOf[shard]++;
+            if (e.sources != null && e.sources.get(e.sources.size() - 1) != parent) e.sources.add(parent);
+            return true;
+        }
+        return false;
+    }
+
     private void add(Made made, Key key, Entry entry) {
         int shard = key.shard();
         Map<Key, List<Entry>> map = made.shards.get(shard);
@@ -299,6 +327,14 @@ final class ProofSearch {
         node.high = high;
         for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
         return false;
+    }
+
+    private ProofSet framed(ProofSet set) {
+        boolean in = -set.support(-1, 0, 0) >= frame[0] && set.support(1, 0, 0) <= frame[3] && -set.support(0, -1, 0) >= frame[2] && set.support(0, 1, 0) <= frame[5];
+        if (in) return set;
+        ProofSet part = set.cutPlace(ProofSet.X, frame[0], frame[3]);
+        if (part != null) part = part.cutPlace(ProofSet.Z, frame[2], frame[5]);
+        return part == null || part.empty() ? null : part;
     }
 
     private ProofNode trimmed(ProofNode node, double[] lines) {
@@ -361,7 +397,7 @@ final class ProofSearch {
 
     private static ProofNode eased(ProofNode n) {
         if (n.set == null || n.gait == 0) return n;
-        int gait = n.set instanceof ProofBox ? 0 : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
+        int gait = n.set instanceof ProofBox ? n.gait & ~(ProofNode.CONTACT | ProofNode.SLOW) : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
         return gait == n.gait ? n : new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, gait, n.set, n.tile);
     }
 
@@ -428,11 +464,21 @@ final class ProofSearch {
             }
             node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
         }
+        if (frame != null) {
+            ProofSet part = framed(node.set);
+            if (part == null) {
+                made.pruned++;
+                return;
+            }
+            if (part != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
+        }
         if (goal.possible(node, from, to)) {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;
             parent.alive = true;
         }
+        Key key = key(node, from, shape);
+        if (held(made, key, node.set, from, to, shape, parent)) return;
         double slow = shape == null ? node.vy : shape.slowest();
         double fast = shape == null ? node.vy : shape.fastest();
         if (trail != null) {
@@ -469,7 +515,7 @@ final class ProofSearch {
             entry.sources = new ArrayList<Entry>(2);
             entry.sources.add(parent);
         }
-        add(made, shape == null ? new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))) : new Key(node, shape, wide, speeds), entry);
+        add(made, key, entry);
     }
 
     private Made spread(final List<Entry> now, final List<ProofRules> workers, ExactCrew crew) {
@@ -477,7 +523,14 @@ final class ProofSearch {
             ProofRules own = workers.get(worker);
             boolean before = own.unsupported;
             own.unsupported = false;
-            expand(now.get(index), own, made);
+            if (own.modes == null) {
+                expand(now.get(index), own, made);
+            } else {
+                for (int mode : own.modes.from(now.get(index).node)) {
+                    own.mode = mode;
+                    expand(now.get(index), own, made);
+                }
+            }
             if (own.unsupported) now.get(index).hit = now.get(index).alive = true;
             own.unsupported |= before;
         }, new ExactCrew.Join<Made>() {
@@ -499,6 +552,35 @@ final class ProofSearch {
                 if (into.hit == null) into.hit = from.hit;
             }
         }, this::over);
+    }
+
+    private List<Entry> fresh(List<Entry> layer, Result result) {
+        List<Entry> out = new ArrayList<Entry>(layer.size());
+        for (Entry e : layer) {
+            e.node.set = e.node.set.loosened(once);
+            Key key = key(e.node, e.low, e.shape);
+            List<Entry> list = seen.get(key);
+            if (list == null) {
+                list = new ArrayList<Entry>(2);
+                seen.put(key, list);
+            }
+            Entry holder = null;
+            for (Entry s : list) {
+                if (!covers(s, e.node.set, e.low, e.high, e.shape)) continue;
+                holder = s;
+                break;
+            }
+            if (holder == null) {
+                list.add(e);
+                out.add(e);
+                continue;
+            }
+            result.repeated++;
+            if (e.sources == null) continue;
+            if (holder.late == null) holder.late = new ArrayList<Entry>(e.sources.size());
+            holder.late.addAll(e.sources);
+        }
+        return out;
     }
 
     private static List<Entry> ordered(Made made) {
@@ -578,6 +660,7 @@ final class ProofSearch {
                     result.goal = all.hit;
                 }
                 layer = ordered(all);
+                if (once > 0.0) layer = fresh(layer, result);
                 result.reachedLayers = tick + 1;
             }
             if (watch != null && !result.stopped && result.goalTick < 0) watch.layer(result.reachedLayers, layer);

@@ -1,0 +1,174 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
+
+final class ExactPads {
+
+    interface Hop {
+
+        int ticks(int known, int open, int most);
+
+        int least(double gap);
+
+        boolean rises(double knownLow, double knownHigh, double openLow, double openHigh, boolean springs);
+    }
+
+    private static final double SIDE = 4.0;
+    private static final double TALL = 4.0;
+    private static final int ASK = 256;
+
+    private static final class Bucket {
+        final List<Integer> pads = new ArrayList<Integer>();
+        final double[] box = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
+                Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        boolean springs;
+        int open;
+    }
+
+    private final ProofMap.Pad[] pads;
+    private final Bucket[] of;
+    private final List<Bucket> buckets = new ArrayList<Bucket>();
+    private final BooleanSupplier stop;
+    private int asked;
+
+    ExactPads(List<ProofMap.Pad> all, BooleanSupplier stop) {
+        this.stop = stop;
+        pads = all.toArray(new ProofMap.Pad[0]);
+        of = new Bucket[pads.length];
+        Map<Long, Bucket> found = new HashMap<Long, Bucket>();
+        for (int i = 0; i < pads.length; i++) {
+            ProofMap.Pad p = pads[i];
+            long x = (long) Math.floor((p.x0 + p.x1) / 2.0 / SIDE);
+            long y = (long) Math.floor(p.low / TALL);
+            long z = (long) Math.floor((p.z0 + p.z1) / 2.0 / SIDE);
+            long key = (x << 42) ^ ((z & 0x1FFFFF) << 21) ^ (y & 0x1FFFFF);
+            Bucket b = found.get(key);
+            if (b == null) {
+                b = new Bucket();
+                found.put(key, b);
+                buckets.add(b);
+            }
+            b.pads.add(i);
+            of[i] = b;
+        }
+        bound();
+    }
+
+    void bound() {
+        for (Bucket b : buckets) {
+            Arrays.fill(b.box, 0, 3, Double.POSITIVE_INFINITY);
+            Arrays.fill(b.box, 3, 6, Double.NEGATIVE_INFINITY);
+            b.springs = false;
+            for (int i : b.pads) {
+                ProofMap.Pad p = pads[i];
+                b.box[0] = Math.min(b.box[0], p.x0);
+                b.box[1] = Math.min(b.box[1], p.low);
+                b.box[2] = Math.min(b.box[2], p.z0);
+                b.box[3] = Math.max(b.box[3], p.x1);
+                b.box[4] = Math.max(b.box[4], p.high);
+                b.box[5] = Math.max(b.box[5], p.z1);
+                b.springs |= p.slime;
+            }
+        }
+    }
+
+    void check() {
+        if ((++asked & ASK - 1) == 0 && stop != null && stop.getAsBoolean()) throw new CancellationException();
+    }
+
+    List<ProofMap.Pad> around(ProofMap.Pad p, double away, double low, double high) {
+        check();
+        List<ProofMap.Pad> out = new ArrayList<ProofMap.Pad>();
+        for (Bucket b : buckets) {
+            if (b.box[1] > high || b.box[4] < low || p.x0 - b.box[3] > away || b.box[0] - p.x1 > away || p.z0 - b.box[5] > away || b.box[2] - p.z1 > away) continue;
+            for (int i : b.pads) out.add(pads[i]);
+        }
+        return out;
+    }
+
+    int[] spread(int[] first, int[] atLeast, int most, Hop hop) {
+        int[] value = first.clone();
+        boolean[] done = new boolean[pads.length];
+        int count = buckets.size();
+        List<List<Integer>> waiting = new ArrayList<List<Integer>>();
+        for (int t = 0; t <= most; t++) waiting.add(null);
+        for (Bucket b : buckets) b.open = b.pads.size();
+        for (int i = 0; i < pads.length; i++) wait(waiting, i, value[i], 0, most);
+        Map<Bucket, Integer> index = new HashMap<Bucket, Integer>();
+        for (int k = 0; k < count; k++) index.put(buckets.get(k), k);
+        int[][][] rings = new int[count][][];
+        List<int[]> waves = new ArrayList<int[]>();
+        List<List<Integer>> settled = new ArrayList<List<Integer>>();
+        for (int t = 0; t <= most; t++) {
+            for (int w = 0; w < waves.size(); w++) {
+                int k = waves.get(w)[0];
+                int since = waves.get(w)[1];
+                int[][] ring = rings[k];
+                if (t - since >= ring.length || ring[t - since] == null) continue;
+                for (int o : ring[t - since]) {
+                    Bucket open = buckets.get(o);
+                    if (open.open == 0) continue;
+                    for (int known : settled.get(w)) {
+                        check();
+                        for (int i : open.pads) {
+                            if (done[i]) continue;
+                            int limit = Math.min(most, value[i] - 1) - since;
+                            if (limit < 1 || atLeast[i] >= value[i]) continue;
+                            int n = hop.ticks(known, i, limit);
+                            if (n > limit) continue;
+                            value[i] = Math.max(atLeast[i], since + n);
+                            wait(waiting, i, value[i], t, most);
+                        }
+                    }
+                }
+            }
+            if (waiting.get(t) == null) continue;
+            Map<Integer, List<Integer>> now = new HashMap<Integer, List<Integer>>();
+            for (int i : waiting.get(t)) {
+                if (done[i]) continue;
+                done[i] = true;
+                of[i].open--;
+                now.computeIfAbsent(index.get(of[i]), any -> new ArrayList<Integer>()).add(i);
+            }
+            for (Map.Entry<Integer, List<Integer>> e : now.entrySet()) {
+                if (rings[e.getKey()] == null) rings[e.getKey()] = rings(buckets.get(e.getKey()), most, hop);
+                waves.add(new int[] {e.getKey(), t});
+                settled.add(e.getValue());
+            }
+        }
+        for (int i = 0; i < value.length; i++) if (!done[i]) value[i] = ProofMap.NEVER;
+        return value;
+    }
+
+    private static void wait(List<List<Integer>> waiting, int pad, int value, int now, int most) {
+        if (value > most) return;
+        int at = Math.max(now, value);
+        if (waiting.get(at) == null) waiting.set(at, new ArrayList<Integer>());
+        waiting.get(at).add(pad);
+    }
+
+    private int[][] rings(Bucket known, int most, Hop hop) {
+        check();
+        List<List<Integer>> out = new ArrayList<List<Integer>>();
+        for (int o = 0; o < buckets.size(); o++) {
+            Bucket open = buckets.get(o);
+            if (!hop.rises(known.box[1], known.box[4], open.box[1], open.box[4], known.springs || open.springs)) continue;
+            double dx = Math.max(0.0, Math.max(known.box[0] - open.box[3], open.box[0] - known.box[3]));
+            double dz = Math.max(0.0, Math.max(known.box[2] - open.box[5], open.box[2] - known.box[5]));
+            int n = Math.max(1, hop.least(Math.sqrt(dx * dx + dz * dz)));
+            if (n > most) continue;
+            while (out.size() <= n) out.add(null);
+            if (out.get(n) == null) out.set(n, new ArrayList<Integer>());
+            out.get(n).add(o);
+        }
+        int[][] rings = new int[out.size()][];
+        for (int n = 0; n < rings.length; n++) if (out.get(n) != null) rings[n] = out.get(n).stream().mapToInt(Integer::intValue).toArray();
+        return rings;
+    }
+}
