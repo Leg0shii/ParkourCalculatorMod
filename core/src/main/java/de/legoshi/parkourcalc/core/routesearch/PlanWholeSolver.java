@@ -43,6 +43,7 @@ final class PlanWholeSolver {
     private static final double ROOMY = 0.3;
     private static final double CLAMPED = 0.15F - 5.0e-10;
     private static final double INSET = 1.0e-9;
+    private static final double NEAR_WALL = 0.01;
     private static final double DRAG = 0.91F;
     private static final double SOLVED = 2.0e-9;
     private static final double[] HOLDS = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-5, 1.0e-5, 1.0e-5};
@@ -2141,6 +2142,25 @@ final class PlanWholeSolver {
         System.arraycopy(strong, 0, strength, 0, ticks);
         System.arraycopy(stopX, 0, heldX, 0, ticks);
         System.arraycopy(stopZ, 0, heldZ, 0, ticks);
+        for (int i = 0; i < count; i++) {
+            if (pool.get(i).plan.held != null && pool.get(i).plan.ladder.wet()) {
+                pressed(pool.get(i));
+            }
+        }
+    }
+
+    private void pressed(Piece piece) {
+        PlanLadder wall = piece.plan.ladder;
+        boolean alongX = wall.normalX == 0;
+        double[] path = alongX ? pathZ : pathX;
+        double[] held = alongX ? heldZ : heldX;
+        for (int j = 0; j < Math.min(piece.plan.held.release, piece.plan.ticks); j++) {
+            int t = piece.from + j;
+            if (wall.touches(piece.plan.trail[j + 1][2]) && Math.abs(path[t] - wall.wall) < NEAR_WALL) {
+                held[t] = wall.normalX + wall.normalZ;
+                path[t + 1] = wall.wall;
+            }
+        }
     }
 
     private void steer(int lean) {
