@@ -5,11 +5,13 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -26,6 +28,7 @@ final class ExactLearn {
     static final int FREE = 0;
     static final int DEAD = 1;
     static final int OVER = 2;
+    private static final int JUMP = 3;
 
     interface Judge {
         void way(Edge[] path, int tick, double[] reason);
@@ -54,6 +57,8 @@ final class ExactLearn {
     private static final int SIDES = 16;
     private static final double[] LEADS = {0.0, 1.0, 1.91, 2.7381, 3.4917, 4.8014, 6.4354, 8.3, 11.0, Double.POSITIVE_INFINITY};
     private static final int[] SLIDES = {FITS, RIGHT, LEFT};
+    private static final int[] TURNS = {LEFT, RIGHT};
+    private static final int[] STOPS = {RESTS, KEEPS};
     private static final double FAR = Double.POSITIVE_INFINITY;
 
     static final class Move {
@@ -261,11 +266,48 @@ final class ExactLearn {
         final Bunch all;
         final List<double[][]> dead = new ArrayList<double[][]>();
         final List<double[]> cuts = new ArrayList<double[]>();
+        final int[] fixed = new int[6];
+        Edge parent;
         boolean closed;
 
         Edge(Spot to, Bunch all) {
             this.to = to;
             this.all = all;
+        }
+
+        void parts(Set<Bunch> cut, boolean[] cases, Bunch b, List<Edge> into) {
+            if (b.moves.length > 1 && cut.contains(b)) {
+                parts(cut, cases, b.half(0), into);
+                parts(cut, cases, b.half(1), into);
+                return;
+            }
+            parts(cases, 0, b, fixed.clone(), into);
+        }
+
+        private void parts(boolean[] cases, int at, Bunch b, int[] now, List<Edge> into) {
+            if (at == 6) {
+                Edge e = new Edge(to, b);
+                System.arraycopy(now, 0, e.fixed, 0, 6);
+                e.parent = this;
+                e.cuts.addAll(cuts);
+                e.dead.addAll(dead);
+                into.add(e);
+                return;
+            }
+            if (!cases[at] || now[at] != OPEN) {
+                parts(cases, at + 1, b, now, into);
+                return;
+            }
+            for (int how : at < 2 ? TURNS : at < 4 ? STOPS : SLIDES) {
+                int[] next = now.clone();
+                next[at] = how;
+                parts(cases, at + 1, b, next, into);
+            }
+        }
+
+        boolean within(Set<Edge> some) {
+            for (Edge e = this; e != null; e = e.parent) if (some.contains(e)) return true;
+            return false;
         }
 
         double least(double[] row) {
@@ -381,6 +423,13 @@ final class ExactLearn {
     private static final int SLIDE = 3;
     private final List<Split> levels = new ArrayList<Split>();
     private BitSet blame = new BitSet();
+    private static final boolean REFINE = !"false".equals(System.getProperty("pkc.learn.refine"));
+    private final Set<Bunch> cut = Collections.newSetFromMap(new IdentityHashMap<Bunch, Boolean>());
+    private static final boolean CASES = Boolean.getBoolean("pkc.learn.cases");
+    private final Set<Integer> cutCases = new HashSet<Integer>();
+    private int jump;
+    private long jumps;
+    private long refined;
     private long eases;
     private long skipped;
     private final List<double[]> picks = new ArrayList<double[]>();
@@ -755,12 +804,50 @@ final class ExactLearn {
             unsure = true;
             return OVER;
         }
-        for (Edge e : s.edges) {
-            if (e.closed) continue;
-            int end = step(e, t, reasons);
-            if (end != DEAD) return end;
+        Set<Edge> done = Collections.newSetFromMap(new IdentityHashMap<Edge, Boolean>());
+        while (true) {
+            boolean again = false;
+            for (Edge e : s.edges) {
+                if (e.closed || e.within(done)) continue;
+                int end = step(e, t, reasons);
+                if (end == JUMP && jump == t) {
+                    again = true;
+                    break;
+                }
+                if (end != DEAD) return end;
+                done.add(e);
+            }
+            if (!again) return DEAD;
         }
-        return DEAD;
+    }
+
+    private boolean refine(int t) {
+        jump = t;
+        for (int k = t; k >= 0; k--) {
+            Edge e = path[k];
+            boolean[] cases = new boolean[6];
+            boolean any = cut.contains(e.all);
+            for (int i = 0; i < 6; i++) any |= cases[i] = cases[i] || e.fixed[i] == OPEN && cutCases.contains(6 * k + i);
+            if (!any) continue;
+            Spot from = k == 0 ? start : path[k - 1].to;
+            List<Edge> out = new ArrayList<Edge>();
+            boolean here = false;
+            for (Edge o : from.edges) {
+                if (o == e) {
+                    e.parts(cut, cases, e.all, out);
+                    here = true;
+                } else {
+                    out.add(o);
+                }
+            }
+            if (!here) continue;
+            from.edges = out.toArray(new Edge[0]);
+            refined++;
+            jump = k;
+        }
+        cut.clear();
+        cutCases.clear();
+        return jump < t;
     }
 
     private int step(Edge e, int t, Reason reasons) {
@@ -791,12 +878,21 @@ final class ExactLearn {
         take(t, e);
         if (failed == before) learn(e, t, own);
         reasons.parts.add(own);
+        if (REFINE && base == 0 && e.to == null && failed == before && refine(t)) {
+            jumps++;
+            return JUMP;
+        }
         return DEAD;
     }
 
     private void take(int t, Edge e) {
         path[t] = e;
         part[t] = e.all;
+        for (int axis = 0; axis < 2; axis++) {
+            signs[2 * t + axis] = e.fixed[axis];
+            rests[2 * t + axis] = e.fixed[2 + axis];
+            slides[2 * t + axis] = e.fixed[4 + axis];
+        }
         used.get(t).clear();
     }
 
@@ -1026,6 +1122,10 @@ final class ExactLearn {
             }
             all.or(blame);
         }
+        if (all.get(level)) {
+            if (s.kind == HALVES) cut.add(s.whole);
+            else if (CASES) cutCases.add(6 * (s.index / 2) + 2 * (s.kind - 1) + s.index % 2);
+        }
         s.open();
         levels.remove(level);
         all.clear(level);
@@ -1035,6 +1135,8 @@ final class ExactLearn {
 
     private int open(int length, Reason into) {
         levels.clear();
+        cut.clear();
+        cutCases.clear();
         return choose(length, into);
     }
 
@@ -1153,7 +1255,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps);
     }
 }

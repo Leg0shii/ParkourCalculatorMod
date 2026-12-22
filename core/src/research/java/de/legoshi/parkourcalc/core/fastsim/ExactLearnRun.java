@@ -27,6 +27,33 @@ final class ExactLearnRun implements ExactLearn.Judge {
 
     private final Map<ExactLearn.Edge, double[]> truth = new IdentityHashMap<ExactLearn.Edge, double[]>();
 
+    private final Map<ExactLearn.Edge, FastPlayer> after = new IdentityHashMap<ExactLearn.Edge, FastPlayer>();
+
+    private double[] truth(ExactLearn.Edge e) {
+        ExactLearn.Edge root = e;
+        while (root != null && !truth.containsKey(root)) root = root.parent;
+        if (root == null) return null;
+        double[] s = truth.get(root);
+        for (ExactLearn.Move m : e.all.moves) if (real(m, s, after.get(root)) && fits(e, m, s, after.get(root))) return s;
+        return null;
+    }
+
+    private static boolean fits(ExactLearn.Edge e, ExactLearn.Move m, double[] s, FastPlayer b) {
+        for (int axis = 0; axis < 2; axis++) {
+            double to = axis == 0 ? b.posX : b.posZ;
+            double go = to - s[axis];
+            double held = (axis == 0 ? b.motionX : b.motionZ) / m.step.keep[axis] - go;
+            int sign = e.fixed[axis];
+            int rest = e.fixed[2 + axis];
+            int slide = e.fixed[4 + axis];
+            if (sign != ExactLearn.OPEN && Math.min(sign * go, sign * held) < -1.0e-9) return false;
+            if (rest != ExactLearn.OPEN && Math.abs(s[2 + axis]) < SLOW != (rest == ExactLearn.RESTS)) return false;
+            if (slide == ExactLearn.LEFT && go > 1.0e-9 - m.step.clamp || slide == ExactLearn.RIGHT && go < m.step.clamp - 1.0e-9) return false;
+            if (slide == ExactLearn.FITS && Math.abs(go) > m.step.clamp - 1.0e-9) return false;
+        }
+        return true;
+    }
+
     int follow(List<FastPlayer> real) {
         Set<ExactLearn.Spot> here = new LinkedHashSet<ExactLearn.Spot>();
         here.add(learn.start);
@@ -49,6 +76,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
                     fits = true;
                     truth.put(e, s);
                     now.put(e, p);
+                    after.put(e, b);
                     if (e.to != null) then.add(e.to);
                 }
             }
@@ -101,7 +129,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
 
     @Override
     public void way(ExactLearn.Edge[] path, int tick, double[] reason) {
-        for (int k = tick; k >= 0 && truth.containsKey(path[k]); k--) judge(path[k], k, Collections.singletonList(reason), "way of " + (tick + 1));
+        for (int k = tick; k >= 0 && truth(path[k]) != null; k--) judge(path[k], k, Collections.singletonList(reason), "way of " + (tick + 1));
     }
 
     @Override
@@ -110,7 +138,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
     }
 
     private void judge(ExactLearn.Edge e, int t, List<double[]> reasons, String what) {
-        double[] s = truth.get(e);
+        double[] s = truth(e);
         if (s == null) return;
         judged++;
         double least = FAR;
@@ -122,7 +150,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
 
     @Override
     public void closed(ExactLearn.Edge edge) {
-        double[] s = truth.get(edge);
+        double[] s = truth(edge);
         if (s == null) return;
         broken++;
         System.out.println("BROKEN closed a step the real way takes at tick " + edgeTick(s));
@@ -130,7 +158,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
 
     private int edgeTick(double[] s) {
         int tick = -1;
-        for (ExactLearn.Spot p : learn.spots.values()) if (p != null && p.edges != null) for (ExactLearn.Edge e : p.edges) if (truth.get(e) == s) tick = p.tick;
+        for (ExactLearn.Spot p : learn.spots.values()) if (p != null && p.edges != null) for (ExactLearn.Edge e : p.edges) if (truth(e) == s) tick = p.tick;
         return tick;
     }
 
