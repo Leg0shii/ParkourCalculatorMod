@@ -507,6 +507,19 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void bouncesOffSlimeFarBelowTheGoal() {
+        world.set(0, 9, 0, STONE);
+        for (int x = 3; x <= 6; x++) {
+            world.set(x, -6, 0, SLIME);
+        }
+        world.set(10, 0, 0, STONE);
+        new Movement189(world).setPosition(from, 0.5, 10.0, 0.5);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(10, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 10, 0, 1.0);
+    }
+
+    @Test
     public void saysWhatItDoesNotCover() {
         PlanSearch.Result r = search(on(20, 0, 25.0)).run();
         assertFalse(r.covered);
