@@ -140,9 +140,12 @@ final class ExactBackReason {
         speeds(then, kind, n, d, Math.max(then.speeds[d], fast - SPARE));
     }
 
+    boolean skips(int kind, int n, int to, double[] need) {
+        return ExactBackField.falls(limit, field.pushed(kind, n, to), need);
+    }
+
     void fails(int kind, int n, int to, double[] need, ExactBackField.Most then, ExactBackField.Most refused) {
         ExactBackField.Push p = field.pushed(kind, n, to);
-        if (ExactBackField.falls(limit, p, need)) return;
         if (then == null) {
             falls(p, to, need);
             return;
