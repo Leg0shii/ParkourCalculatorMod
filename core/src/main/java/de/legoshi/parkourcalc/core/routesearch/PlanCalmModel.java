@@ -645,6 +645,10 @@ final class PlanCalmModel {
         return path.clamped[i][t] ? Math.signum(path.move[i][t]) * RUNG_SPEED : path.move[i][t];
     }
 
+    int end(int k) {
+        return kind[k] == PLACE ? tick[k] : tick[k] + 1;
+    }
+
     void slope(int k, Path path, double[] line, double[] pull) {
         Arrays.fill(line, 0.0);
         Arrays.fill(pull, 0.0);
