@@ -21,13 +21,13 @@ final class PlanCatchCorners {
     private static final double POSSIBLE = 1.0e-3;
     private static final int LANDINGS = Integer.getInteger("pkc.route.catchRounds", 40);
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.catchShare", "1.0"));
-    private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "4.0"));
+    private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "1.5"));
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.catchPatience", "100"));
     private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
     private static final int MOST_RESTS = 2000;
     private static final long REST_WORK = 2_000_000L;
-    private static final long WORK_PER_ROUND = 35L;
-    private static final long WORK_PER_REACH = 65L;
+    private static final long WORK_PER_ROUND = 45L;
+    private static final long WORK_PER_REACH = 25L;
     private static final int AT_ONCE = Integer.getInteger("pkc.route.catchAtOnce", 16);
 
     static final class Ask {

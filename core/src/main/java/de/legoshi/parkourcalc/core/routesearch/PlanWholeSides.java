@@ -105,6 +105,10 @@ final class PlanWholeSides {
     }
 
     List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset) {
+        return stands(t, p, rects, inset, false);
+    }
+
+    List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset, boolean steps) {
         if (rects.size() < 2) {
             return rects;
         }
@@ -117,7 +121,7 @@ final class PlanWholeSides {
         if (!open) {
             return rects;
         }
-        PlanWholeStands.Union union = stands.of(t, rects);
+        PlanWholeStands.Union union = stands.of(t, rects, steps && !steppedBeside(from + t));
         double out = union.outside(p.posX, p.posZ, inset);
         if (out > deepest) {
             deepest = out;
@@ -125,6 +129,15 @@ final class PlanWholeSides {
             outside = union;
         }
         return union.hull;
+    }
+
+    private boolean steppedBeside(int tick) {
+        for (Choice c : made) {
+            if (c.rect == PlanWholeStands.ANYWHERE && Math.abs(c.tick - tick) == 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
