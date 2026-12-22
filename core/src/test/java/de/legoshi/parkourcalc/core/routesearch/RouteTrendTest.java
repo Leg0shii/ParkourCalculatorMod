@@ -1,0 +1,84 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class RouteTrendTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+    private static final double[] RECT = {8.7, 10.3, 0.7, 2.3};
+
+    private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+    private final FastPlayer from = new FastPlayer();
+
+    private ConstraintGoal climb() {
+        new Movement189(world).setPosition(from, 0.5, 1.0, 0.5);
+        from.motionY = -0.0784000015258789;
+        from.onGround = true;
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(6, 0, 0, STONE);
+        for (int y = 0; y <= 4; y++) {
+            world.set(9, y, 1, STONE);
+            if (y > 0) {
+                world.set(8, y, 1, LADDER);
+            }
+        }
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, RECT[0], RECT[1], true, true));
+        box.add(Constraint.range(Constraint.Field.Z, RECT[2], RECT[3], true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 5.0));
+        return new ConstraintGoal(box, 5.0);
+    }
+
+    private double[] turns(float[] yaws) {
+        double[] out = new double[yaws.length];
+        for (int t = 0; t < out.length; t++) {
+            out[t] = PlanCalm.wrap(yaws[t] - (t == 0 ? from.yaw : yaws[t - 1]));
+        }
+        return out;
+    }
+
+    @Test
+    public void aFoundRouteTurnsEvenlyAndStillLandsInTheSameTick() {
+        ConstraintGoal goal = climb();
+        PlanSearch.Result route = new PlanSearch(world, null, from, goal, new PlanSearch.Config()).run();
+        assertTrue(route.note, route.found);
+        RouteTrend trend = new RouteTrend(world, null, from, WaveRoute.reach(goal), RECT, () -> false);
+        trend.start(route.keys, route.yaws);
+        RouteTrend.Result even = trend.smooth(2_000_000_000L, 2);
+        assertEquals(route.keys.length, even.keys.length);
+        double before = RouteTrend.worth(world, null, from, route.keys, route.yaws);
+        assertTrue(trend.note(), even.score < 0.5 * before);
+        assertEquals(even.score, RouteTrend.worth(world, null, from, even.keys, even.yaws), 0.0);
+        assertTrue(trend.note(), EvenTurn.stutters(turns(even.yaws)) < EvenTurn.stutters(turns(route.yaws)));
+        FastPlayer p = from.copy();
+        Movement189 movement = new Movement189(world);
+        for (int t = 0; t < even.keys.length; t++) {
+            p.yaw = even.yaws[t];
+            movement.tick(p, even.keys[t]);
+        }
+        assertTrue(WaveRoute.reach(goal).reached(p));
+    }
+
+    @Test
+    public void aRouteThatMissesIsNoStart() {
+        ConstraintGoal goal = climb();
+        RouteTrend trend = new RouteTrend(world, null, from, WaveRoute.reach(goal), RECT, () -> false);
+        trend.start(new int[5], new float[5]);
+        assertNull(trend.smooth(10_000_000L, 1));
+    }
+}

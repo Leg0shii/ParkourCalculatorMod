@@ -42,10 +42,13 @@ public final class RouteTrend {
     private static final int TRIES = 5;
     private static final int STEPS = 40;
     private static final double CLOSE = 1.0e-3;
+    private static final double SAME = 1.0e-3;
+    private static final int MOST = Integer.getInteger("pkc.route.trendWays", 18);
     private static final double SETTLED = 1.0e-7;
     private static final int LAND_TURNS = 10;
     private static final double GAIN = 1.0e-4;
-    private static final double WORTH = 1.0;
+    private static final double HEAT = Double.parseDouble(System.getProperty("pkc.route.trendHeat", "0.5"));
+    private static final int IDLE = Integer.getInteger("pkc.route.trendIdle", 40);
     private static final double[] SLACK = {-16.0, -8.0, 0.0, 8.0, 16.0};
     private static final double FREE_STEP = 15.0;
     private static final double[][] STENCILS = {{1.0, -1.0}, {1.0, -2.0, 1.0}, {1.0, -3.0, 3.0, -1.0}};
@@ -83,6 +86,7 @@ public final class RouteTrend {
     private final List<Start> starts = new ArrayList<Start>();
     private volatile String note = "";
     private long until;
+    private long whole;
 
     RouteTrend(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect,
                BooleanSupplier cancelled) {
@@ -117,6 +121,7 @@ public final class RouteTrend {
 
     Result smooth(long nanos, int threads) {
         until = System.nanoTime() + nanos;
+        whole = nanos;
         if (starts.isEmpty()) {
             note = "no route lands";
             return null;
@@ -252,6 +257,10 @@ public final class RouteTrend {
         int[] set;
         PlanCalmModel.Path path;
         PlanCalmModel.Path next;
+        Result now;
+        double[][] place;
+        int idle;
+        double dared = NONE;
 
         Worker(PlanCalmModel model, Start from) {
             this.model = model;
@@ -278,11 +287,18 @@ public final class RouteTrend {
         void run(int seed) {
             Random random = new Random(97L * seed + 13L);
             Result known = lead.get();
-            Result from = known.set == null || seed < CHAINS.length || random.nextInt(6) == 0 ? given : known;
+            if (now == null || idle > IDLE) {
+                now = known.set == null || random.nextInt(3) == 0 ? given : known;
+                place = start;
+                idle = 0;
+                dared = NONE;
+            }
+            Result from = seed < CHAINS.length ? given : now;
+            double[][] around = from == now && random.nextBoolean() ? place : start;
             yaw = from.yaw.clone();
             set = from.set.clone();
             model.forget();
-            model.freeze(start);
+            model.freeze(around);
             model.run(yaw, set, path);
             if (seed >= CHAINS.length) {
                 rekey(random);
@@ -292,8 +308,23 @@ public final class RouteTrend {
             for (Weights w : chain) {
                 solve(w, STEPS);
             }
-            if (path.missed < CLOSE && score(origin.yaw, yaw, path.place) < known.score + WORTH) {
-                close.incrementAndGet();
+            idle++;
+            if (path.missed >= CLOSE) {
+                return;
+            }
+            close.incrementAndGet();
+            double score = score(origin.yaw, yaw, path.place);
+            double heat = HEAT * Math.max(0.0, (until - System.nanoTime()) / (double) whole);
+            if (score < now.score - heat * Math.log(1.0 - random.nextDouble())) {
+                idle = score < now.score - SAME ? 0 : idle;
+                now = new Result();
+                now.score = score;
+                now.yaw = yaw.clone();
+                now.set = set.clone();
+                place = new double[][]{path.place[0].clone(), path.place[1].clone()};
+            }
+            if (score < Math.min(known.score, dared) - SAME) {
+                dared = score;
                 land(chain[chain.length - 1]);
             }
         }
@@ -476,6 +507,7 @@ public final class RouteTrend {
             int[][] sets = new int[n][];
             for (int t = 0; t < n; t++) {
                 options(t, t >= first && t < last, random, taste, strict, weak, band, at, price, sets);
+                cheapest(t, at, price, sets);
             }
             choose(at, price, sets, reverse);
         }
@@ -520,6 +552,28 @@ public final class RouteTrend {
                     sets[t][slot] = s;
                 }
             }
+        }
+
+        private void cheapest(int t, double[][] at, double[][] price, int[][] sets) {
+            int count = price[t].length;
+            if (count <= MOST) {
+                return;
+            }
+            double[] sorted = price[t].clone();
+            Arrays.sort(sorted);
+            double bar = sorted[MOST];
+            int kept = 0;
+            for (int i = 0; i < count && kept < MOST; i++) {
+                if (price[t][i] < bar) {
+                    at[t][kept] = at[t][i];
+                    price[t][kept] = price[t][i];
+                    sets[t][kept++] = sets[t][i];
+                }
+            }
+            kept = Math.max(1, kept);
+            at[t] = Arrays.copyOf(at[t], kept);
+            price[t] = Arrays.copyOf(price[t], kept);
+            sets[t] = Arrays.copyOf(sets[t], kept);
         }
 
         private void choose(double[][] at, double[][] price, int[][] sets, double reverse) {

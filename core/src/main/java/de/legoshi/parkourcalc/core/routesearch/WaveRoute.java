@@ -800,7 +800,7 @@ public final class WaveRoute {
             largest = Math.max(largest, Math.abs(Math.IEEEremainder(yaw - before, 360.0)));
             before = yaw;
         }
-        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws), largest};
+        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws), largest, worth(rows)};
     }
 
     public double[] path(List<InputRow> rows) {
@@ -1067,14 +1067,7 @@ public final class WaveRoute {
     private List<InputRow> calmRows(int[] keys, float[] yaws) {
         List<InputRow> held = rows(keys, yaws);
         List<InputRow> turned = build(keys, yaws, origin().yaw, TURN);
-        return lands(turned) && (held == null || rate(turned) < rate(held)) ? turned : held;
-    }
-
-    private double rate(List<InputRow> rows) {
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        played(rows, keys, yaws);
-        return PlanCalm.rate(origin().yaw, yaws);
+        return lands(turned) && (held == null || worth(turned) < worth(held)) ? turned : held;
     }
 
     private List<InputRow> settledTurns(int[] keys, float[] yaws, float startYaw) {
