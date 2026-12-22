@@ -60,7 +60,7 @@ public final class RouteJointSweep {
                 try {
                     one(p, c[0], files, most);
                 } catch (Throwable e) {
-                    System.out.println(c[0] + " FAILED " + e);
+                    System.out.println(c[0] + " FAILED " + e + " at " + java.util.Arrays.toString(java.util.Arrays.copyOf(e.getStackTrace(), 12)));
                 }
             });
         }

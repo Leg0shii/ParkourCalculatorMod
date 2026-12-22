@@ -104,6 +104,7 @@ public final class ExactPieces {
         run.decide = race;
         StringBuilder nodes = new StringBuilder();
         run.say = line -> {
+            if (Boolean.getBoolean("pkc.pieces.say")) System.out.println("SAY " + line);
             if (!line.startsWith("PASS")) return;
             String[] f = line.split("\\s+");
             first[0] = Math.max(first[0], Integer.parseInt(f[4]));
@@ -126,8 +127,13 @@ public final class ExactPieces {
 
     static List<String> read(Path file) throws Exception {
         List<String> out = new ArrayList<String>();
-        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) if (!line.trim().isEmpty()) out.add(line);
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) if (!line.trim().isEmpty()) out.add(plain(line));
         return out;
+    }
+
+    private static String plain(String line) {
+        int gap = line.indexOf(' ');
+        return gap == 0 || gap > 0 && Character.isDigit(line.charAt(0)) ? (gap == 0 ? "0" : "") + line : SwapBench.keys(line.substring(0, gap)) + line.substring(gap);
     }
 
     public static void main(String[] args) throws Exception {
