@@ -254,6 +254,25 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void recalculateOnTheEndRowLeavesNoIdleRowBehindTheLastRoute() {
+        Rig rig = new Rig(1, new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10));
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 2.0, 3.0, -0.5, 0.5);
+        rig.controller.recalculate(1, 0);
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int size = rig.inputs.size();
+        int end = rig.controller.addEnd();
+        rig.state.setFootprint(end, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.recalculate(end, end - 1);
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(size + rig.controller.foundTicks(), rig.inputs.size());
+        assertEquals(size - 1, rig.controller.insertedAt());
+        assertEquals(2, rig.rangeCount(size - 1));
+    }
+
+    @Test
     public void recalculateNamesWhatIsMissing() {
         Rig rig = new Rig(5);
         rig.controller.recalculate(2, 1);

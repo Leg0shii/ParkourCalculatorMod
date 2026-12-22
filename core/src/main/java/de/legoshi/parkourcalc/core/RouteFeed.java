@@ -473,7 +473,7 @@ final class RouteFeed {
         try {
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
             if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
-            w.onCalmed = () -> early[0] = offered(w, rows, from);
+            w.onCalmed = () -> early[0] |= offered(w, rows, from);
             w.calm(rows, next < FULL);
             choices.addAll(sized(w, rows));
             if (choices.isEmpty() && next > FIRST) {

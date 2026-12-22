@@ -151,8 +151,8 @@ public final class ControllerBench {
             else c.shortenBothRoutes();
         } else if (SHORTEN > 0) {
             int from = rig.before.size() - SHORTEN - 1;
-            if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, from + SHORTEN - 1);
-            else c.shorten(from, from + SHORTEN - 1);
+            if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, rig.before.size() - 2);
+            else c.shortenSpan(from, rig.before.size() - 2);
         } else {
             c.search();
         }

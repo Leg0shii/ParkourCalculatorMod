@@ -975,6 +975,10 @@ public final class RouteSearchController {
 
     public void recalculate(int first, int last) {
         if (isRunning()) return;
+        if (last < first && isEnd(first) && canSearch()) {
+            search();
+            return;
+        }
         ahead.pause();
         spanFirst = Math.max(0, first);
         spanRows = Math.max(0, last - first + 1);
@@ -2687,6 +2691,11 @@ public final class RouteSearchController {
         int[] both = bothRoutes();
         if (both == null) return;
         shorten(both[0], both[1]);
+        freesMiddle = phase == Phase.RUNNING;
+    }
+
+    public void shortenSpan(int first, int last) {
+        shorten(first, last);
         freesMiddle = phase == Phase.RUNNING;
     }
 
@@ -4428,7 +4437,11 @@ public final class RouteSearchController {
         SimTrace.enter("shorten plan");
         beside.start();
         try {
-            plan.run(old);
+            try {
+                plan.run(old);
+            } catch (RuntimeException e) {
+                calmNote += " | plan search stopped: " + e;
+            }
             long planOver = System.nanoTime();
             while (!plan.shortest() && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
                     && System.nanoTime() - planOver < TRIM_SWAP_NANOS) {
