@@ -604,6 +604,15 @@ public final class PlanCalm {
             now = kept;
             judge(now);
         }
+        if (random.nextDouble() < KICK) {
+            Draft kicked = now.copy();
+            if (unwind(kicked, random)) {
+                refine(kicked, QUICK, 20, NONE);
+                if (kicked.path.missed < KICKED) {
+                    now = kicked;
+                }
+            }
+        }
         Draft least = now;
         for (int round = 0; round < rounds && !spent(); round++) {
             double heat = warmth * Math.pow(0.02, (double) round / rounds);
@@ -612,7 +621,11 @@ public final class PlanCalm {
             drafts++;
             boolean mixed = random.nextDouble() < MIX && mix(next, random);
             if (!mixed && random.nextDouble() < HOLD) {
-                straighten(next, random);
+                if (random.nextDouble() < CHAIN) {
+                    rekey(next, random);
+                } else {
+                    straighten(next, random);
+                }
                 mixed = true;
             }
             if (!mixed && random.nextDouble() < FLIP) {
@@ -686,13 +699,128 @@ public final class PlanCalm {
 
     private static final double HOLD = 0.5;
 
+    private boolean unwind(Draft next, Random random) {
+        double[] sum = new double[n + 1];
+        for (int t = 0; t < n; t++) {
+            sum[t + 1] = sum[t] + wrap(next.yaw[t] - (t == 0 ? origin.yaw : next.yaw[t - 1]));
+        }
+        int first = -1;
+        int until = -1;
+        double most = SPINS * (0.8 + 0.7 * random.nextDouble());
+        int found = 0;
+        for (int a = 0; a < n; a++) {
+            for (int b = a + 1; b <= n; b++) {
+                if (Math.abs(sum[b] - sum[a]) > most && random.nextInt(++found) == 0) {
+                    first = a;
+                    until = b;
+                }
+            }
+        }
+        if (first < 0) {
+            return false;
+        }
+        straighten(next, first, until);
+        return true;
+    }
+
+    private static final double SPINS = 180.0;
+    private static final double KICK = 0.7;
+    private static final double KICKED = 1.0;
+    private static final double CHAIN = 0.4;
+    private static final int LEANS = 3;
+
+    private void rekey(Draft next, Random random) {
+        int size = 3 + (int) (random.nextDouble() * n * SPAN);
+        int at = turnAt(next, random);
+        int first = Math.max(0, at - random.nextInt(size));
+        int until = Math.min(n, first + size);
+        int sets = PlanCalmModel.STILL;
+        int states = sets * LEANS;
+        double lean = 2.0 + 20.0 * random.nextDouble();
+        double worth = Math.pow(10.0, 0.5 + 2.0 * random.nextDouble());
+        double[] taste = new double[sets];
+        for (int set = 0; set < sets; set++) {
+            taste[set] = SET_COST[set] - Math.log(1.0 - random.nextDouble());
+        }
+        double[] cost = new double[states];
+        double[] facing = new double[states];
+        double[] cost2 = new double[states];
+        double[] facing2 = new double[states];
+        int[][] from = new int[until - first][states];
+        double[] want = new double[2];
+        double[] get = new double[2];
+        double start = first == 0 ? origin.yaw : next.yaw[first - 1];
+        int before = first == 0 ? 0 : next.set[first - 1];
+        Arrays.fill(facing, start);
+        for (int t = first; t < until; t++) {
+            int now = next.set[t];
+            if (now == PlanCalmModel.STILL) {
+                for (int k = 0; k < states; k++) {
+                    from[t - first][k] = k;
+                }
+                continue;
+            }
+            boolean fast = t == 0 ? model.sprintsAtStart : (PlanCalmModel.SETS[next.set[t - 1]] & PlanCalmModel.W) != 0;
+            double push = next.yaw[t] + PlanCalmModel.SIDE[now];
+            model.thrust(t, next.yaw[t], now, fast, want);
+            double full = want[0] * want[0] + want[1] * want[1];
+            for (int k = 0; k < states; k++) {
+                int set = k / LEANS;
+                double yaw = push - PlanCalmModel.SIDE[set] + lean * (k % LEANS - 1);
+                model.thrust(t, yaw, set, fast, get);
+                double x = get[0] - want[0];
+                double z = get[1] - want[1];
+                double least = NONE;
+                int best = 0;
+                for (int q = 0; q < states; q++) {
+                    int old = t == first ? before : q / LEANS;
+                    double c = cost[q] + softCost(wrap(yaw - facing[q])) + (old == set ? 0.0 : SWAP);
+                    if (c < least) {
+                        least = c;
+                        best = q;
+                    }
+                }
+                from[t - first][k] = best;
+                facing2[k] = yaw;
+                cost2[k] = least + taste[set] + worth * (x * x + z * z) / full;
+            }
+            double[] swap = cost;
+            cost = cost2;
+            cost2 = swap;
+            swap = facing;
+            facing = facing2;
+            facing2 = swap;
+        }
+        int best = 0;
+        double least = NONE;
+        for (int k = 0; k < states; k++) {
+            double c = cost[k] + (until < n ? softCost(wrap(next.yaw[until] - facing[k])) + (next.set[until] == k / LEANS ? 0.0 : SWAP) : 0.0);
+            if (c < least) {
+                least = c;
+                best = k;
+            }
+        }
+        for (int t = until - 1; t >= first; t--) {
+            int now = next.set[t];
+            if (now != PlanCalmModel.STILL) {
+                int set = best / LEANS;
+                next.yaw[t] = next.yaw[t] + PlanCalmModel.SIDE[now] - PlanCalmModel.SIDE[set] + lean * (best % LEANS - 1);
+                next.set[t] = set;
+            }
+            best = from[t - first][best];
+        }
+    }
+
     private static final double SPAN = 1.0;
 
     private void straighten(Draft next, Random random) {
         int size = 2 + (int) (random.nextDouble() * random.nextDouble() * n * SPAN);
         int at = turnAt(next, random);
         int first = Math.max(0, at - random.nextInt(size));
-        int until = Math.min(n, first + size);
+        straighten(next, first, Math.min(n, first + size));
+    }
+
+    private void straighten(Draft next, int first, int until) {
         double from = first == 0 ? origin.yaw : next.yaw[first - 1];
         double over = until < n ? wrap(next.yaw[until] - from) / (until - first + 1) : 0.0;
         for (int t = first; t < until; t++) {
