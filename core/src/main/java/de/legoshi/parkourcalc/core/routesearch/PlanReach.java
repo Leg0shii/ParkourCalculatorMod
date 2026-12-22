@@ -24,12 +24,16 @@ final class PlanReach {
         final Climb climb;
         final Climb grab;
         final int floor;
+        final long brushed;
+        final int rung;
 
         Leg(int from, int leave, WindowContact.Exit exit) {
-            this(from, leave, exit, Double.NaN, null, null, PlanMap.NONE);
+            this(from, leave, exit, Double.NaN, null, null, PlanMap.NONE, 0L, PlanMap.NONE);
         }
 
-        private Leg(int from, int leave, WindowContact.Exit exit, double roof, Climb climb, Climb grab, int floor) {
+        private Leg(int from, int leave, WindowContact.Exit exit, double roof, Climb climb, Climb grab, int floor, long brushed, int rung) {
+            this.brushed = brushed;
+            this.rung = rung;
             this.from = from;
             this.leave = leave;
             this.exit = exit;
@@ -44,23 +48,31 @@ final class PlanReach {
         }
 
         Leg under(double feet) {
-            return new Leg(from, leave, exit, feet, climb, grab, floor);
+            return new Leg(from, leave, exit, feet, climb, grab, floor, brushed, rung);
         }
 
         Leg on(Climb climb) {
-            return new Leg(from, leave, exit, roof, climb, grab, floor);
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, rung);
         }
 
         Leg over(int floor) {
-            return new Leg(from, leave, exit, roof, climb, grab, floor);
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, rung);
         }
 
         Leg into(Climb grab) {
-            return new Leg(from, leave, exit, roof, climb, grab, floor);
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, rung);
+        }
+
+        Leg brushing(int ladder, int tick) {
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, ladder);
+        }
+
+        boolean brushes(int tick) {
+            return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
         }
 
         boolean same(Leg o) {
-            return from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0 && floor == o.floor
+            return brushed == o.brushed && rung == o.rung && from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0 && floor == o.floor
                     && (climb == null ? o.climb == null : o.climb != null && climb.same(o.climb));
         }
     }
@@ -401,6 +413,10 @@ final class PlanReach {
 
     PlanCells standing(PlanCells cells, int surface) {
         PlanCells out = PlanRim.standing(this, map, cells, surface);
+        if (out == null && cells != null && cells.drift != null && cells.spill > 0.0) {
+            PlanCells caught = caughtUp(cells);
+            out = caught == null ? null : PlanRim.standing(this, map, caught, surface);
+        }
         if (out == null || out.drift == null) {
             return out;
         }
@@ -414,6 +430,16 @@ final class PlanReach {
         }
         out.drift = drift;
         return out;
+    }
+
+    private PlanCells caughtUp(PlanCells cells) {
+        PlanCells out = grow.grown(cells, 1, null);
+        if (out == null) {
+            return null;
+        }
+        out.describe(cells);
+        out.spill = Math.max(0.0, cells.spill - 1.0);
+        return clipped(out, cells.drift);
     }
 
     static PlanCells slowed(PlanCells cells, double most) {
@@ -792,6 +818,9 @@ final class PlanReach {
     }
 
     private PlanCells grab(Leg leg, PlanCells cells, int t, double y, double vy, int limit) {
+        if (leg.brushes(t)) {
+            return cells;
+        }
         PlanCells left = cells;
         boolean crosses = crosses(leg);
         for (int i = 0; i < map.ladders.length; i++) {
@@ -809,6 +838,7 @@ final class PlanReach {
                 continue;
             }
             if (vy < -SLIDE) {
+                brush(leg, i, inside, t, y, limit);
                 left = without(left, map.columns[i]);
             } else {
                 left = slowed(left, SLIDE);
@@ -826,6 +856,27 @@ final class PlanReach {
             }
         }
         return left;
+    }
+
+    private void brush(Leg leg, int ladder, PlanCells inside, int tick, double height, int limit) {
+        boolean asks = leg.from < 0 && map.held == null && leg.climb == null && tick < Long.SIZE;
+        if (!asks || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
+            return;
+        }
+        for (int i = 0; i < ladder; i++) {
+            if (!map.ladders[i].wet() && map.ladders[i].sameColumn(map.ladders[ladder]) && map.ladders[i].spans(height)) {
+                return;
+            }
+        }
+        Flight slowed = new Flight(leg.brushing(ladder, tick), inside, tick, height, -SLIDE, 0.0, limit);
+        step(slowed);
+        if (aloft != null) {
+            aloft.add(slowed);
+            return;
+        }
+        while (flies(slowed)) {
+            step(slowed);
+        }
     }
 
     private void hang(Leg leg, int ladder, PlanCells from, int tick, double height, double motion, int limit) {
