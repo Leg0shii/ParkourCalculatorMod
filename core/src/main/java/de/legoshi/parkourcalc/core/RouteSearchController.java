@@ -57,6 +57,9 @@ public final class RouteSearchController {
     private static final int STAGED_LANDERS = 2;
     private static final long STAGED_BESIDE_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedBesideSims", "40")) * 1e6);
     private static final long STAGED_BESIDE_HOLD_NANOS = Long.getLong("pkc.route.stagedBesideHoldMs", 2000L) * 1_000_000L;
+    private static final int STAGED_RETRY_ROWS = Integer.getInteger("pkc.route.stagedRetryRows", 4);
+    private static final long STAGED_RETRY_QUICK_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedRetryQuickSims", "3")) * 1e6);
+    private static final long STAGED_RETRY_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedRetrySims", "15")) * 1e6);
     private static final int STAGED_SHARE = Math.max(1, Integer.getInteger("pkc.route.stagedShare", 2));
     private static final long PROBE_MAX_ROW_NANOS = 64_000_000_000L;
     private static final long PROBE_FIRST_PASS_NANOS = 2_000_000_000L;
@@ -137,6 +140,7 @@ public final class RouteSearchController {
     private volatile boolean laneStop;
     private volatile RouteSearch racePartner;
     private volatile StagedRoute staged;
+    private volatile StagedRoute stagedRetryRun;
     private volatile List<InputRow> stagedRows;
     private volatile String stagedNote = "";
     private volatile int stagedShare;
@@ -1642,6 +1646,7 @@ public final class RouteSearchController {
                     Thread.sleep(10L);
                 }
                 if (rows != null && staged == st) stagedRows = rows;
+                if (rows == null && st.onPath() && STAGED_RETRY_ROWS > 0) stagedRetry(st, g, patches, lane[0]);
             } catch (Throwable e) {
                 stagedNote = "staged failed: " + e;
             } finally {
@@ -1653,10 +1658,91 @@ public final class RouteSearchController {
         t.start();
     }
 
+    private void stagedRetry(StagedRoute main, final ConstraintGoal g, final RouteSearch.Patches patches, final int share) {
+        if (!fastModel || retryRow >= 0 || retryRange().isEmpty()) return;
+        StringBuilder log = new StringBuilder();
+        List<Integer> order = retryOrder();
+        long quick = Math.min(STAGED_RETRY_QUICK_SIMS, STAGED_RETRY_SIMS);
+        boolean done = stagedRetryPass(main, order, quick, g, patches, share, log);
+        if (!done && STAGED_RETRY_SIMS > quick) stagedRetryPass(main, order, STAGED_RETRY_SIMS, g, patches, share, log);
+        stagedNote = stagedNote + ", earlier rows:" + (log.length() == 0 ? " none staged" : log.toString());
+    }
+
+    private boolean stagedRetryPass(StagedRoute main, List<Integer> order, long cap, final ConstraintGoal g,
+                                    final RouteSearch.Patches patches, final int share, StringBuilder log) {
+        int tried = 0;
+        for (final int row : order) {
+            RetryProbe live = probe;
+            if (staged != main || portfolioStopped || offeredTicks > 0 || frontRows != null || (live != null && live.foundRows != null)) {
+                return true;
+            }
+            if (tried >= STAGED_RETRY_ROWS) break;
+            final Checkpoint cp = checkpointAt.apply(row);
+            if (cp == null) continue;
+            InputRow rowTemplate = inputData.get(Math.max(0, row - 1));
+            final AABB region = g.region();
+            final FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, patches, row, MAX_TICKS));
+            if (f == null) continue;
+            FastPlayer at = ((FastSimulator.State) f.start).player;
+            final Vec3dCore from = new Vec3dCore(at.posX, at.posY, at.posZ);
+            DistanceField rowField = mc.runOnServerThread(() -> DistanceField.build(worldGrid(), from, region, FIELD_MARGIN,
+                    FIELD_BELOW, new DistanceField.Costs()));
+            StagedRoute.Setup setup = new StagedRoute.Setup() {
+                @Override
+                public RouteSearchConfig config(DistanceField stageField) {
+                    RouteSearchConfig c = baseConfig();
+                    c.field = stageField;
+                    return c;
+                }
+
+                @Override
+                public List<Simulator> workers() {
+                    return f.workers(share);
+                }
+
+                @Override
+                public DistanceField field(final Vec3dCore start, final AABB target) {
+                    return mc.runOnServerThread(() -> DistanceField.build(worldGrid(), start, target, FIELD_MARGIN, FIELD_BELOW,
+                            new DistanceField.Costs()));
+                }
+            };
+            FastWorld[] timeline = f.timeline(patches, row, MAX_TICKS);
+            FastWorld base = timeline != null ? timeline[0] : f.world;
+            StagedRoute st = new StagedRoute(f.workers(1).get(0), base, timeline, f.start, row, rowTemplate, g, rowField, patches,
+                    setup, STAGED_LANDERS);
+            if (!st.onPath()) continue;
+            tried++;
+            stagedRetryRun = st;
+            if (staged != main) st.cancel();
+            List<InputRow> rows = st.run(findDeadline == Long.MAX_VALUE ? STAGED_NANOS : Math.max(1L, untilDeadline()), cap);
+            stagedRetryRun = null;
+            if (rows != null && !new WaveRoute(base, f.start, g, rowField, rowTemplate).timeline(timeline).lands(rows)) rows = null;
+            log.append(String.format(Locale.ROOT, " tick %d: %s, %.2fM sims;", row + 1, rows == null ? "none" : rows.size() + " ticks",
+                    st.simTicks() / 1e6));
+            if (rows == null || staged != main || portfolioStopped || offeredTicks > 0 || frontRows != null) continue;
+            RetryProbe p = probe;
+            if (p == null) {
+                p = new RetryProbe(Collections.singletonList(row), Collections.singletonList(cp),
+                        Collections.singletonList(rowTemplate), baseConfig(), g, patches);
+                p.found(row, cp, rows, "front staged");
+                synchronized (frontLock) {
+                    if (probe == null) probe = p;
+                    else probe.found(row, cp, rows, "front staged");
+                }
+            } else {
+                p.found(row, cp, rows, "front staged");
+            }
+            return true;
+        }
+        return false;
+    }
+
     private void stopStaged() {
         StagedRoute st = staged;
         staged = null;
         stagedShare = 0;
+        StagedRoute retry = stagedRetryRun;
+        if (retry != null) retry.cancel();
         if (st == null) return;
         st.cancel();
         if (stagedNote.isEmpty()) stagedNote = st.stages() + " stages, " + st.note() + ", stopped, trail " + st.trail();
