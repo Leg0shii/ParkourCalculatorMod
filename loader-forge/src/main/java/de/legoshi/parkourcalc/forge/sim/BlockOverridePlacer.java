@@ -18,6 +18,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
 public final class BlockOverridePlacer {
@@ -26,6 +27,7 @@ public final class BlockOverridePlacer {
     private static final Map<String, String> DEFAULT_STATES = new HashMap<String, String>();
     private static final Map<IBlockState, String> DESCRIBED = Collections.synchronizedMap(new IdentityHashMap<IBlockState, String>());
     private static List<String> sortedIds;
+    public static final ReentrantLock PLACING = new ReentrantLock(true);
 
     private BlockOverridePlacer() {
     }
@@ -56,6 +58,39 @@ public final class BlockOverridePlacer {
     public static Runnable place(World world, List<BlockPatch> blocks) {
         if (world == null || blocks.isEmpty()) return null;
         final List<Placed> placed = new ArrayList<Placed>(blocks.size());
+        PLACING.lock();
+        boolean done = false;
+        try {
+            put(world, blocks, placed);
+            done = !placed.isEmpty();
+        } finally {
+            if (!done) {
+                restore(placed);
+                PLACING.unlock();
+            }
+        }
+        if (!done) return null;
+        return new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    restore(placed);
+                } finally {
+                    PLACING.unlock();
+                }
+            }
+        };
+    }
+
+    private static void restore(List<Placed> placed) {
+        for (int i = placed.size() - 1; i >= 0; i--) {
+            Placed p = placed.get(i);
+            p.section.set(p.x, p.y, p.z, p.previous);
+            if (p.created && p.storage[p.index] == p.section) p.storage[p.index] = null;
+        }
+    }
+
+    private static void put(World world, List<BlockPatch> blocks, List<Placed> placed) {
         for (BlockPatch b : blocks) {
             IBlockState state = state(b.block);
             if (state == null) continue;
@@ -81,17 +116,6 @@ public final class BlockOverridePlacer {
             section.set(lx, ly, lz, state);
             placed.add(new Placed(storage, index, section, created, lx, ly, lz, previous));
         }
-        if (placed.isEmpty()) return null;
-        return new Runnable() {
-            @Override
-            public void run() {
-                for (int i = placed.size() - 1; i >= 0; i--) {
-                    Placed p = placed.get(i);
-                    p.section.set(p.x, p.y, p.z, p.previous);
-                    if (p.created && p.storage[p.index] == p.section) p.storage[p.index] = null;
-                }
-            }
-        };
     }
 
     public static IBlockState state(String spec) {

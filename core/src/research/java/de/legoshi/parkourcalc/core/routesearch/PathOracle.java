@@ -41,7 +41,7 @@ public final class PathOracle {
         }
     }
 
-    private static List<PathOracleMaker.Path> stretches(FastWorld world, List<FastParityRun.OverrideRow> overrides) throws Exception {
+    static List<PathOracleMaker.Path> stretches(FastWorld world, List<FastParityRun.OverrideRow> overrides) throws Exception {
         String tas = System.getProperty("pkc.oracle.tas");
         if (tas == null) {
             return null;
@@ -97,6 +97,7 @@ public final class PathOracle {
         final int count = given == null ? Integer.getInteger("pkc.oracle.paths", 200) : given.size();
         final long seed = Long.getLong("pkc.oracle.seed", 1L);
         final int one = Integer.getInteger("pkc.oracle.one", -1);
+        final String only = System.getProperty("pkc.oracle.only", "");
         final boolean solves = !"false".equals(System.getProperty("pkc.oracle.solves"));
         long began = System.nanoTime();
         final PathOracleMaker first = new PathOracleMaker(world);
@@ -116,7 +117,10 @@ public final class PathOracle {
                     while (path == null) {
                         path = maker.make(random);
                     }
-                    if (path.name != null && (k + seed) % Integer.getInteger("pkc.oracle.every", 1) != 0 && one < 0) {
+                    if (!only.isEmpty() && !("," + only + ",").contains("," + k + ",")) {
+                        continue;
+                    }
+                    if (only.isEmpty() && path.name != null && (k + seed) % Integer.getInteger("pkc.oracle.every", 1) != 0 && one < 0) {
                         continue;
                     }
                     long at = System.nanoTime();

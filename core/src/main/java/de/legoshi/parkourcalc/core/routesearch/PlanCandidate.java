@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,10 +27,17 @@ final class PlanCandidate {
     double miss = Double.MAX_VALUE;
     double[] start;
     boolean walls;
+    WindowSides.Side side;
+    boolean finer;
+    List<PlanPress.Start> pressed = Collections.emptyList();
     boolean blocked;
+    Boolean fits;
+    boolean aside;
     Runnable paid = () -> { };
     double[] pull;
     double[] played;
+    double[][] guided;
+    double[] steer;
     PlanDraft draft;
     private static final int MOST_STARTS = 8;
     private static final double NEAR = 0.03;
@@ -38,7 +46,8 @@ final class PlanCandidate {
     private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
     private static final double TOUCHING = 1.0e-6;
-    private static final double NO_ROOM = 1.0e-7;
+    static final double NO_ROOM = 1.0e-7;
+    private static final int TIGHT_PATIENCE = Integer.getInteger("pkc.plan.tightPatience", 2);
     private static final int NO_ROOM_PATIENCE = Integer.getInteger("pkc.plan.noRoomPatience", 5);
     private static final int TOUCH_REPAIRS = 3;
     private static final int TOUCH_PATIENCE = 60;
@@ -55,13 +64,16 @@ final class PlanCandidate {
     private int repairs;
     private int starts;
     volatile boolean closed;
+    volatile boolean tight;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
     private double[] nearestHeadings;
     private byte[] nearestEased;
+    byte[] eased;
 
     PlanCandidate(WindowPlan plan, PlanDraft draft, PlanMap map) {
         this.plan = plan;
+        this.draft = draft;
         this.ticks = draft.ticks;
         this.trail = draft.trail;
         this.others = draft.others;
@@ -86,6 +98,9 @@ final class PlanCandidate {
             if (c.kind == null && !grabs) {
                 return null;
             }
+            if (!grabs && !stood.perch) {
+                c.rects = map.standsOn(draft.surfaces[i], c.rects);
+            }
             c.ground = draft.ground[i];
             int middle = PlanVault.middle(draft.floors[i]);
             int under = Math.max(draft.floors[i], middle);
@@ -102,6 +117,9 @@ final class PlanCandidate {
             }
             if (c.lower != null && c.lower.kind == null) {
                 return null;
+            }
+            if (c.lower != null) {
+                c.lower.rects = map.standsOn(under, c.lower.rects);
             }
             c.exit = draft.exits[i];
             c.climbedTo = i == 0 && map.held != null;
@@ -156,6 +174,7 @@ final class PlanCandidate {
         }
         int patience = nearest <= NO_ROOM ? NO_ROOM_PATIENCE : nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
         patience = held != null && ladder.wet() ? Math.min(patience, KICK_PATIENCE) : patience;
+        patience = tight ? Math.min(patience, TIGHT_PATIENCE) : patience;
         return idle >= patience << Math.max(0, round - CALM_ROUNDS);
     }
 
@@ -183,6 +202,10 @@ final class PlanCandidate {
 
     synchronized int starts() {
         return starts;
+    }
+
+    synchronized boolean roomless() {
+        return closed || tight && idle >= TIGHT_PATIENCE;
     }
 
     synchronized int nextStart() {

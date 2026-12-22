@@ -100,7 +100,7 @@ public final class PathOracleCheck {
                 return;
             }
         }
-        map = new PlanMap(world, states[0], goal.region(), false);
+        map = mapped(0, false);
         out.events = events(0, ticks);
         if (states[0].onGround && map.start < 0) {
             out.verdict = Verdict.NO_START;
@@ -109,7 +109,7 @@ public final class PathOracleCheck {
         }
         if (!map.hasGoal()) {
             goal = goal(states[ticks], PAST_THE_EDGE);
-            map = new PlanMap(world, states[0], goal.region(), false);
+            map = mapped(0, false);
         }
         if (!map.hasGoal()) {
             out.verdict = Verdict.NO_GOAL;
@@ -163,7 +163,19 @@ public final class PathOracleCheck {
             high.posY = Math.max(high.posY, s.posY + 3);
             high.posZ = Math.max(high.posZ, s.posZ + 3);
         }
-        return new WindowScene(timeline, new FastPlayer[]{low, high});
+        return new WindowScene(timeline, new FastPlayer[]{low, high}, timed(0));
+    }
+
+    private PlanTimed timed(int from) {
+        FastWorld[] worlds = new FastWorld[ticks - from + 3];
+        for (int t = 0; t < worlds.length; t++) {
+            worlds[t] = timeline.at(from + t);
+        }
+        return PlanTimed.of(worlds[0], worlds, worlds.length, states[from], goal.region());
+    }
+
+    private PlanMap mapped(int from, boolean wet) {
+        return new PlanMap(timeline.at(from), timed(from), states[from], goal.region(), wet, PlanStop.NEVER);
     }
 
     List<Answer> everyPart() {
@@ -178,7 +190,7 @@ public final class PathOracleCheck {
             out = new Answer();
             parts.add(out);
             out.from = from;
-            map = new PlanMap(world, states[from], goal.region(), wet);
+            map = mapped(from, wet);
             if (!map.hasGoal() || states[from].onGround && map.start < 0) {
                 out.verdict = map.hasGoal() ? Verdict.NO_START : Verdict.NO_GOAL;
                 return parts;
@@ -441,11 +453,65 @@ public final class PathOracleCheck {
         out.verdict = miss > RELAXED ? Verdict.RELAXED_MISS : Verdict.NOT_LANDED;
         out.cause = best.same < to - from ? "model parts at" + around(from + best.same + 1, from, to) : (best.walls ? "walls stop it, " : "") + (best.broken > 0 ? "row" + best.cause : "own keys fit, " + shape(from, to));
         out.say("plan%s", text(best.draft.path, map));
+        StringBuilder touches = new StringBuilder();
+        for (int t = from + 1; t <= to; t++) {
+            if (states[t].collidedHorizontally) {
+                touches.append(' ').append(t - from);
+            }
+        }
+        out.say("walls touched at%s", touches.length() == 0 ? " no tick" : touches);
         out.say("%d drafts, own keys same up to %d of %d, broken rows %d worst %.4g, relaxed miss %.4g nearest %.4g %s", drafts.size(), best.same, to - from, best.broken, best.worst, miss, nearest, best.cause);
+        if (best.same == to - from) {
+            out.say("from its own path: free %s, along walls %s, screen's trail %s", fromOwnPath(best.candidate, from, false, ownTrail(best.candidate, from)),
+                    fromOwnPath(best.candidate, from, true, ownTrail(best.candidate, from)), fromOwnPath(best.candidate, from, false, best.candidate.trail));
+        }
         if (!landed.parted.isEmpty()) {
             out.say("%s", landed.parted);
         }
         return false;
+    }
+
+    private double[][] ownTrail(PlanCandidate c, int from) {
+        double[][] trail = new double[c.ticks + 1][];
+        for (int t = 0; t <= c.ticks; t++) {
+            trail[t] = new double[]{states[from + t].posX, states[from + t].posZ};
+        }
+        return trail;
+    }
+
+    private String fromOwnPath(PlanCandidate c, int from, boolean walls, double[][] trail) {
+        WindowRollout rollout = new WindowRollout(states[from], scene);
+        WindowRows rows = new WindowRows(scene, rollout, target(states[from]));
+        rows.margin = 2.0e-5;
+        rows.stepsFromEdge = true;
+        rows.anyMotion = c.grab != null;
+        rows.offset = from;
+        WindowDescent descent = new WindowDescent(rollout, rows, new Landed(from), () -> false);
+        descent.quick = new PlanRelax(WindowRollout.MAX_TICKS);
+        descent.climbing = c.held != null;
+        rollout.realWalls = walls;
+        double[] start = WindowSearch.CIRCLE;
+        if (walls) {
+            start = new double[WindowRollout.MAX_TICKS];
+            for (int t = 0; t < c.ticks; t++) {
+                start[t] = path.yaws[from + t] - WindowRollout.turn(path.keys[from + t]);
+            }
+        }
+        double[] found = descent.relaxQuickly(c.plan, start, walls ? null : trail);
+        if (found == null) {
+            return "none";
+        }
+        double worst = 0.0;
+        String row = "";
+        for (int i = 0; i < rows.count; i++) {
+            if (rows.value[i] > worst) {
+                worst = rows.value[i];
+                FastPlayer p = rollout.states[rows.tick[i]];
+                FastPlayer q = states[from + rows.tick[i]];
+                row = String.format(Locale.ROOT, " tick %d normal %.0f %.0f by %.4f at %.4f %.4f %.4f, own %.4f %.4f", rows.tick[i], rows.normalX[i], rows.normalZ[i], worst, p.posX, p.posY, p.posZ, q.posX, q.posZ);
+            }
+        }
+        return String.format(Locale.ROOT, "%.4g%s", descent.relaxedMiss, row);
     }
 
     private String shape(int from, int to) {

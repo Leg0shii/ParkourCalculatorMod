@@ -250,14 +250,21 @@ public class PlanWholeWallsTest {
     }
 
     private static void isPossible(String text, Scene scene, FastPlayer from, ConstraintGoal goal, int ticks, int touches) {
-        PlanWhole.Misses misses = new PlanWhole(scene.world, null, from, goal, config(ticks, touches)).misses(ticks, () -> false);
+        isPossible(text, scene, from, goal, ticks, touches, false);
+    }
+
+    private static void isPossible(String text, Scene scene, FastPlayer from, ConstraintGoal goal, int ticks, int touches, boolean twice) {
+        PlanWhole.Config config = config(ticks, touches);
+        config.twoWalls = twice;
+        PlanWhole.Misses misses = new PlanWhole(scene.world, null, from, goal, config).misses(ticks, () -> false);
         assertTrue("refused by misses: " + text, !misses.open.isEmpty() || misses.unsettled > 0 || misses.cut);
-        List<String> notes = notes(scene, from, goal, ticks, touches, true);
+        List<String> notes = notes(scene, from, goal, ticks, touches, true, twice);
         assertTrue("refused by run: " + text + " " + notes, possible(notes));
     }
 
-    private static List<String> notes(Scene scene, FastPlayer from, ConstraintGoal goal, int ticks, int touches, boolean walls) {
+    private static List<String> notes(Scene scene, FastPlayer from, ConstraintGoal goal, int ticks, int touches, boolean walls, boolean twice) {
         PlanWhole.Config config = config(ticks, touches);
+        config.twoWalls = twice;
         config.leastTicks = ticks;
         config.lands = false;
         config.walls = walls;
@@ -270,6 +277,14 @@ public class PlanWholeWallsTest {
             possible |= note.contains("list cut") || count(OPEN, note) + count(UNSETTLED, note) > 0;
         }
         return possible;
+    }
+
+    private static boolean open(List<String> notes) {
+        boolean open = false;
+        for (String note : notes) {
+            open |= note.contains("list cut") || count(OPEN, note) > 0;
+        }
+        return open;
     }
 
     private static int count(Pattern pattern, String note) {
@@ -309,7 +324,7 @@ public class PlanWholeWallsTest {
             FastPlayer from = standing(scene, 0.2 + 0.6 * random.nextDouble(), 0.2 + 0.6 * random.nextDouble());
             Played played = new Played(scene, from, LONGEST, least, most, random.nextInt(3) == 0 ? 0.5 * Math.PI * random.nextInt(4) : 2.0 * Math.PI * random.nextDouble());
             if (!scene.hits(from) && lands(played, random) && played.climbs(random, rounds)) {
-                isPossible(scene.blocks + " world " + k + " ticks " + played.ticks, scene, from, played.goal(), played.ticks, 1);
+                isPossible(scene.blocks + " world " + k + " ticks " + played.ticks, scene, from, played.goal(), played.ticks, 1, most > 1);
                 asked++;
             }
         }
@@ -337,8 +352,37 @@ public class PlanWholeWallsTest {
             if (scene.hits(from) || !lands(played, random) || !played.climbs(random, rounds)) {
                 continue;
             }
-            if (!possible(notes(scene, from, played.goal(), played.ticks, 1, false))) {
+            List<String> without = notes(scene, from, played.goal(), played.ticks, 1, false, false);
+            assertTrue(scene.blocks + " brakes " + k, possible(without));
+            if (!open(without)) {
                 isPossible(scene.blocks + " brakes " + k + " ticks " + played.ticks, scene, from, played.goal(), played.ticks, 1);
+                needed++;
+            }
+        }
+        return needed;
+    }
+
+    private static int brakesTwice(long seed, int worlds, int rounds) {
+        int needed = 0;
+        for (int k = 0; k < worlds; k++) {
+            Random random = new Random(seed + SPREAD * k);
+            int gap = 2 + random.nextInt(2);
+            Scene scene = new Scene("S0,0,0", "S" + gap + ",0,0");
+            for (int y = 1; y <= 2; y++) {
+                for (int x = -1; x <= gap + 1; x++) {
+                    scene.add('S', x, y, 1);
+                }
+                for (int z = -2; z <= 0; z++) {
+                    scene.add('S', gap + 1, y, z);
+                }
+            }
+            FastPlayer from = moving(scene, 0.2 + 0.4 * random.nextDouble(), 1.0, 0.2 + 0.6 * random.nextDouble(), 0.35 * gap + 0.2 * random.nextDouble(), RESTING, 0.5 + 0.2 * random.nextDouble(), true);
+            Played played = new Played(scene, from, LONGEST, 2, 2, 2.0 * Math.PI * random.nextDouble());
+            if (scene.hits(from) || !lands(played, random) || !played.climbs(random, rounds)) {
+                continue;
+            }
+            if (!possible(notes(scene, from, played.goal(), played.ticks, 1, true, false))) {
+                isPossible(scene.blocks + " brakes twice " + k + " ticks " + played.ticks, scene, from, played.goal(), played.ticks, 1, true);
                 needed++;
             }
         }
@@ -389,6 +433,12 @@ public class PlanWholeWallsTest {
     public void allowsPlayedJumpsThatRunIntoOneWall() {
         int asked = asks(4000L, 60, "SSSP", 1, 1, 800);
         assertTrue("asked " + asked, asked >= 20);
+    }
+
+    @Test
+    public void allowsStopsAtTwoWallsThatOneStopDoesNotReplace() {
+        int needed = brakesTwice(11000L, 80, 700);
+        assertTrue("needed " + needed, needed >= 3);
     }
 
     @Test

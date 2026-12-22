@@ -8,9 +8,11 @@ import java.util.Map;
 
 final class PlanWholeWorlds {
 
+    static final boolean APART = !"false".equals(System.getProperty("pkc.whole.apart"));
     private static final int SPREAD = 3;
     private static final int BODY = 3;
 
+    boolean flights;
     private final WindowScene scene;
     private final Map<PlanLadder, Map<PlanLadder, FastWorld>> walls = new IdentityHashMap<PlanLadder, Map<PlanLadder, FastWorld>>();
     private final Map<PlanLadder, FastWorld> rungs = new IdentityHashMap<PlanLadder, FastWorld>();
@@ -20,11 +22,47 @@ final class PlanWholeWorlds {
     }
 
     FastWorld at(WindowContact contact, int tick) {
+        if (contact.kicked != null) {
+            return tick < contact.release ? water(contact.kicked) : contact.endsAtGrab && tick >= contact.ladder.since ? water(contact.ladder.plan) : scene.empty;
+        }
         return tick < contact.release ? wall(contact.grip, contact.beside) : rungs(contact.grip);
     }
 
     boolean covers(WindowContact contact) {
-        return contact.climbedTo && contact.grip != null && !contact.endsAtGrab;
+        return contact.climbedTo && contact.grip != null && !contact.endsAtGrab || swims(contact);
+    }
+
+    static boolean swims(WindowContact contact) {
+        return contact.climbedTo && contact.kicked != null && (!contact.endsAtGrab || contact.ladder.wet());
+    }
+
+    private FastWorld water(PlanLadder l) {
+        FastWorld known = rungs.get(l);
+        if (known == null) {
+            known = scene.empty.copy();
+            double[] pool = l.column();
+            for (int y = l.low; y <= l.high; y++) {
+                for (int x = WindowScene.floor(pool[0]) - SPREAD; x <= WindowScene.floor(pool[1]) + SPREAD; x++) {
+                    for (int z = WindowScene.floor(pool[2]) - SPREAD; z <= WindowScene.floor(pool[3]) + SPREAD; z++) {
+                        known.set(x, y, z, bare(scene.real.at(l.x, y, l.z)));
+                    }
+                }
+            }
+            rungs.put(l, known);
+        }
+        return known;
+    }
+
+    boolean flies(WindowContact contact) {
+        return flights && contact.climbedTo && contact.grip != null && contact.endsAtGrab && !contact.ladder.wet();
+    }
+
+    FastWorld flight(WindowContact contact, int tick) {
+        return tick <= contact.release ? at(contact, tick) : tick >= contact.ladder.since ? scene.rungs(contact.ladder.plan) : scene.empty;
+    }
+
+    boolean waits(WindowContact contact, int tick) {
+        return APART && contact.climbedTo && contact.grip != null && tick < contact.release;
     }
 
     private FastWorld wall(PlanLadder l, PlanLadder beside) {

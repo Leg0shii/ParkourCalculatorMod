@@ -18,6 +18,7 @@ final class WindowScene {
     static final double HALF_WIDTH = 0.3F;
     static final double BODY = 1.8F;
     private static final int SUPPORT_REACH = 3;
+    private static final int SUPPORT_CELLS = 2 * SUPPORT_REACH + 1;
     private static final int LADDER_SPREAD = 5;
     private static final int MARGIN = 10;
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -36,6 +37,7 @@ final class WindowScene {
     final FastWorld real;
     final FastWorld empty;
     private final Timeline timeline;
+    final WindowShuts shuts;
     private final PlanTimed timed;
     private final Map<List<Object>, FastWorld[]> planes = new HashMap<List<Object>, FastWorld[]>();
     private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
@@ -68,6 +70,7 @@ final class WindowScene {
         maxZ = floor(z1) + MARGIN;
         empty = blank();
         real = blank();
+        shuts = WindowShuts.of(timeline, timed == null ? null : timed.loose, new int[]{minX, minY, minZ}, new int[]{maxX, maxY, maxZ});
         FastWorld world = timed == null ? at(0) : timed.loose;
         for (int y = minY; y <= maxY; y++) {
             for (int z = minZ; z <= maxZ; z++) {
@@ -206,20 +209,25 @@ final class WindowScene {
                         double[] rect = grown(kind.boxes, q * 6, bx, bz);
                         c.rects.add(rect);
                         double d = distance(rect, x, z);
-                        if (bounces && kind.has(BlockKind.SLIME)) {
-                            c.bounces.add(new double[]{bx, bx + 1.0, bz, bz + 1.0});
-                        } else if (bounces) {
+                        if (bounces && !PlanGrip.around(world, bx, by, height, bz).contains(PlanGrip.SLIME)) {
                             continue;
                         }
                         float under = PlanGrip.under(world, bx, height, bz);
                         if (d < best && (Float.isNaN(grip) || grip == under || PlanGrip.around(world, bx, by, height, bz).contains(grip))) {
                             best = d;
-                            c.slip = Float.isNaN(grip) ? under : grip;
+                            c.slip = !Float.isNaN(grip) ? grip : bounces ? PlanGrip.SLIME : under;
                             c.kind = PlanGrip.still(kind, c.slip);
                             c.cell = by;
                         }
                     }
                 }
+            }
+        }
+        for (int cell = 0; bounces && c.kind != null && cell < SUPPORT_CELLS * SUPPORT_CELLS; cell++) {
+            int bx = floor(x) - SUPPORT_REACH + cell % SUPPORT_CELLS;
+            int bz = floor(z) - SUPPORT_REACH + cell / SUPPORT_CELLS;
+            if (PlanGrip.springsAt(world, bx, height, bz)) {
+                c.bounces.add(new double[]{bx, bx + 1.0, bz, bz + 1.0});
             }
         }
         if (c.kind != null) {
@@ -376,8 +384,12 @@ final class WindowScene {
 
     synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean[] presses) {
         WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry, presses);
-        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
+        out.bare = rungs(l);
         return out;
+    }
+
+    synchronized FastWorld rungs(PlanLadder l) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
     }
 
     synchronized FastWorld drained(PlanPool pool) {
@@ -404,9 +416,9 @@ final class WindowScene {
 
     private FastWorld bareRungs(PlanLadder l) {
         FastWorld out = empty.copy();
-        for (int y = l.low; y <= l.high; y++) {
+        for (int y = l.floored() ? l.low - 1 : l.low; y <= l.high; y++) {
             BlockKind own = real.at(l.x, y, l.z);
-            BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
+            BlockKind bare = y < l.low ? own : new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
             for (int x = l.x - LADDER_SPREAD; x <= l.x + LADDER_SPREAD; x++) {
                 for (int z = l.z - LADDER_SPREAD; z <= l.z + LADDER_SPREAD; z++) {
                     out.set(x, y, z, bare);
@@ -558,7 +570,7 @@ final class WindowScene {
     }
 
     private FastWorld slipperyAir(float slipperiness, int cell) {
-        return layer(new BlockKind("minecraft:air", 1, 0, slipperiness, new double[0]), cell);
+        return layer(new BlockKind("minecraft:air", 1, slipperiness == PlanGrip.SLIME ? BlockKind.SLIME : 0, slipperiness, new double[0]), cell);
     }
 
     private FastWorld carried(FastWorld plane, WindowContact c) {

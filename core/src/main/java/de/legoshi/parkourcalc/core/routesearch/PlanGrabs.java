@@ -29,6 +29,12 @@ final class PlanGrabs {
         };
     }
 
+    void forget(List<PlanDraft> dropped, int target) {
+        for (PlanDraft draft : dropped) {
+            shortest.remove(PlanDeadEnds.whole(draft.path), target);
+        }
+    }
+
     Listed upTo(int target) {
         return new Listed() {
             @Override
