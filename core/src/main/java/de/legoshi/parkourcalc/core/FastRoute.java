@@ -28,7 +28,9 @@ final class FastRoute {
 
     static final int MARGIN = 24;
     static final int ABOVE = 16;
-    static final int BELOW = Integer.getInteger("pkc.route.below", Boolean.getBoolean("pkc.route.exact") ? 48 : 24);
+    static final int BELOW = 24;
+    static final int WIDE_MARGIN = Integer.getInteger("pkc.route.wide", Boolean.getBoolean("pkc.route.exact") ? 40 : MARGIN);
+    static final int WIDE_BELOW = Integer.getInteger("pkc.route.below", Boolean.getBoolean("pkc.route.exact") ? 48 : BELOW);
     private static final double PART = 1.0e-9;
     private static final long MOST_CELLS = 32_000_000L;
     private static final int MOST_SIDE = 1024;
@@ -266,9 +268,14 @@ final class FastRoute {
     }
 
     static int[] box(Vec3dCore pos, AABB goal) {
-        double[] x = side(pos.x, goal.min.x, goal.max.x, MARGIN, MARGIN);
-        double[] y = side(pos.y, goal.min.y, goal.max.y, BELOW, ABOVE);
-        double[] z = side(pos.z, goal.min.z, goal.max.z, MARGIN, MARGIN);
+        int[] wide = box(pos, goal, WIDE_MARGIN, WIDE_BELOW);
+        return wide != null ? wide : box(pos, goal, MARGIN, BELOW);
+    }
+
+    private static int[] box(Vec3dCore pos, AABB goal, int margin, int below) {
+        double[] x = side(pos.x, goal.min.x, goal.max.x, margin, margin);
+        double[] y = side(pos.y, goal.min.y, goal.max.y, below, ABOVE);
+        double[] z = side(pos.z, goal.min.z, goal.max.z, margin, margin);
         double dx = x[1] - x[0] + 1.0;
         double dy = y[1] - y[0] + 1.0;
         double dz = z[1] - z[0] + 1.0;

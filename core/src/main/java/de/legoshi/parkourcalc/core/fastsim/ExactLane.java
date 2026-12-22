@@ -158,7 +158,9 @@ public final class ExactLane implements Runnable {
         if (top == best - 1 && best <= GLANCE_MOST && glanced > top) return top;
         int limit = Math.min(top, cut - 1);
         if (limit <= refused) return top - refused <= STEP ? top : refused + 1;
-        return Math.min(limit, Math.max(refused, hopeless) + step);
+        int from = Math.max(refused, hopeless);
+        int most = cut == NONE || from >= cut ? step : Math.min(step, Math.max(1, (cut - from) / 2));
+        return Math.min(limit, from + most);
     }
 
     private void put(int horizon, long nanos, boolean glance) throws Exception {
