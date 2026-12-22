@@ -328,7 +328,7 @@ final class ExactLearn {
 
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
-        ProofNode first = problem.first(rules, false, false);
+        ProofNode first = problem.first(rules, false, false, ExactSetShape.USUAL);
         start = new Place(first);
         List<double[]> reasons = new ArrayList<double[]>();
         return visit(start, 0, reasons);
