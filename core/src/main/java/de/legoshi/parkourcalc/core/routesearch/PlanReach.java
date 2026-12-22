@@ -123,6 +123,8 @@ final class PlanReach {
     }
 
     static final double BOUNCE = 0.1;
+    private static final long PHASES = 64L;
+    private static final int MOST_SLIDES = Integer.getInteger("pkc.plan.slides", 6);
     static final double DEPTH = 0.1;
     private static final double GRAVITY = 0.08;
     private static final double VERTICAL_DRAG = 0.9800000190734863;
@@ -557,9 +559,12 @@ final class PlanReach {
             if (inside == null) {
                 continue;
             }
-            hang(leg, i, false, inside, t, y, vy, limit);
+            hang(leg, i, 0, inside, t, y, vy, limit);
             if (vy < 0.0) {
-                hang(leg, i, true, inside, t, y, vy, limit);
+                hang(leg, i, ALL, inside, t, y, vy, limit);
+                for (int slides = 1; slides <= MOST_SLIDES; slides++) {
+                    hang(leg, i, ALL << slides, inside, t, y, vy, limit);
+                }
             }
             if (vy < -SLIDE) {
                 left = without(left, map.columns[i]);
@@ -581,20 +586,23 @@ final class PlanReach {
         return left;
     }
 
-    private void hang(Leg leg, int ladder, boolean sneaks, PlanCells from, int tick, double height, double motion, int limit) {
-        if (known(ladder, sneaks ? 1 : 0, tick, height, from)) {
+    private void hang(Leg leg, int ladder, int sneaks, PlanCells from, int tick, double height, double motion, int limit) {
+        int settledAfter = sneaks == 0 || sneaks == ALL ? 0 : Integer.SIZE - Integer.numberOfLeadingZeros(~sneaks);
+        int phase = sneaks == 0 ? 0 : sneaks == ALL ? 1 : 2 + settledAfter;
+        if (known(ladder, phase, tick, height, from)) {
             return;
         }
         PlanCells cells = from;
         double y = height;
         double vy = motion;
         for (int t = tick; cells != null && t < limit && t - tick < MOST_HANGING && map.ladders[ladder].spans(y); t++) {
-            double move = sneaks && vy < 0.0 ? 0.0 : Math.max(settled(vy), -SLIDE);
+            boolean sneaking = (sneaks >> Math.min(t - tick, 31) & 1) != 0;
+            double move = sneaking && vy < 0.0 ? 0.0 : Math.max(settled(vy), -SLIDE);
             double nextY = y + move;
-            cells = crept(cells, y, nextY, sneaks ? AIR_PUSH * SNEAKING : AIR_PUSH, HANGING_REACH);
-            PlanCells touching = map.ladders[ladder].spans(nextY) ? within(cells, map.strips[ladder]) : null;
+            cells = crept(cells, y, nextY, sneaking ? AIR_PUSH * SNEAKING : AIR_PUSH, HANGING_REACH);
+            PlanCells touching = t - tick >= settledAfter && map.ladders[ladder].spans(nextY) ? within(cells, map.strips[ladder]) : null;
             if (touching != null) {
-                climb(leg, new Climb(ladder, tick, sneaks ? ALL : 0, t + 1, rounded(nextY), NEVER), touching, t + 1, nextY, limit);
+                climb(leg, new Climb(ladder, tick, sneaks, t + 1, rounded(nextY), NEVER), touching, t + 1, nextY, limit);
             }
             cells = within(cells, map.columns[ladder]);
             y = nextY;
@@ -764,7 +772,7 @@ final class PlanReach {
         if (linked) {
             return false;
         }
-        long key = ((ladder * 3L + phase) * 1000L + tick) * 1_000_000L + rounded(height);
+        long key = ((ladder * PHASES + phase) * 1000L + tick) * 1_000_000L + rounded(height);
         PlanCells before = climbed.get(key);
         if (before != null && cells.inside(before)) {
             return true;

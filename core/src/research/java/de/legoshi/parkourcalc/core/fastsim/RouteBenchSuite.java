@@ -603,6 +603,7 @@ public class RouteBenchSuite {
         if (name.equals("repairrows")) return (p, budget) -> repairRows(p, budget, false);
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         if (name.equals("hop")) return (p, budget) -> hop(p, budget);
+        if (name.equals("plancalm")) return (p, budget) -> PlanCalmBench.run(p, budget);
         if (name.equals("plan")) return (p, budget) -> plan(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
