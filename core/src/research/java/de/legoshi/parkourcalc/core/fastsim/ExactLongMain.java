@@ -26,12 +26,35 @@ public final class ExactLongMain {
         run.say = System.out::println;
         Follow follow = new Follow(System.getProperty("pkc.proof.route") != null ? ProofMain.route(p, System.getProperty("pkc.proof.route")) : ProofMain.path(p, Math.max(p.target, 1)));
         run.watch = follow;
+        long before = System.nanoTime();
+        ExactLongNeed need = new ExactLongNeed(run.all, start, goal, horizon);
+        say("NEED spots %d settled %d from start %d seconds %.1f", need.size(), need.settled, need.of(point(start), start.posY, start.posY, start.motionY, start.onGround), (System.nanoTime() - before) / 1e9);
+        StringBuilder left = new StringBuilder("LEFT tick/need");
+        int wrong = 0;
+        int whole = 0;
+        while (whole < follow.path.size() && !goal(goal, follow.path.get(whole))) whole++;
+        for (int i = 0; i < whole; i++) {
+            FastPlayer q = follow.path.get(i);
+            int n = need.of(point(q), q.posY, q.posY, q.motionY, q.onGround);
+            if (n > whole - i) wrong++;
+            if (i % 5 == 0 || n > whole - i) left.append(String.format(Locale.ROOT, " %d/%d%s", whole - i, n, n > whole - i ? "!" : ""));
+        }
+        System.out.println(left + " wrong " + wrong);
+        if (Boolean.getBoolean("pkc.long.only")) return;
         run.run(horizon, deadline);
         int reached = run.goalTick < 0 ? 0 : run.backward();
         say("RESULT %s horizon %d first goal %d stopped %s at %d places %d blocks %d wet %d first %d left at %d back %d need %d", p.label, horizon, run.goalTick,
                 run.stopped, run.tick, run.places.size(), run.blocks(), run.wet, run.firstWet, run.firstLeft, reached, run.first.need);
         census(run);
         follow.print();
+    }
+
+    private static ProofTiles.Tile point(FastPlayer q) {
+        return new ProofTiles.Tile(0, q.posX, q.posX, q.posZ, q.posZ);
+    }
+
+    private static boolean goal(ProofSearch.Goal goal, FastPlayer q) {
+        return q.onGround && Math.abs(q.posY - goal.y) < 1.0e-6 && q.posX >= goal.minX && q.posX <= goal.maxX && q.posZ >= goal.minZ && q.posZ <= goal.maxZ;
     }
 
     static final class Follow implements ExactLong.Watch {
@@ -116,6 +139,27 @@ public final class ExactLongMain {
         StringBuilder count = new StringBuilder("EXACT heights per speed");
         for (java.util.Map.Entry<Double, java.util.Set<Long>> e : exact.entrySet()) count.append(String.format(Locale.ROOT, " %.4f:%d", e.getKey(), e.getValue().size()));
         System.out.println(count);
+        java.util.Map<Integer, java.util.Set<String>> per = new java.util.HashMap<Integer, java.util.Set<String>>();
+        java.util.Map<Integer, Integer> sum = new java.util.HashMap<Integer, Integer>();
+        java.util.Map<Integer, Integer> floors = new java.util.TreeMap<Integer, Integer>();
+        long opened = 0;
+        for (ExactLong.Place place : run.places.values()) {
+            if (place.set == null) continue;
+            java.util.Set<String> set = per.get(place.key.cell);
+            if (set == null) per.put(place.key.cell, set = new java.util.HashSet<String>());
+            set.add(place.key.y + " " + place.key.scale + " " + place.vy + " " + place.key.ground);
+            sum.merge(place.key.cell, 1, Integer::sum);
+            floors.merge((int) Math.floor(place.low), 1, Integer::sum);
+            opened += place.opened;
+        }
+        List<java.util.Map.Entry<Integer, Integer>> most = new ArrayList<java.util.Map.Entry<Integer, Integer>>(sum.entrySet());
+        most.sort((a, b) -> b.getValue() - a.getValue());
+        StringBuilder text = new StringBuilder("CELLS x z places heights");
+        for (int i = 0; i < Math.min(12, most.size()); i++) {
+            int cell = most.get(i).getKey();
+            text.append(String.format(Locale.ROOT, " (%.0f %.0f %d %d)", (cell >> 16) * run.settings.grid, (cell & 0x7FFF) * run.settings.grid, most.get(i).getValue(), per.get(cell).size()));
+        }
+        System.out.println(text + " opened " + opened + " floors " + floors);
         say("CENSUS reached %d heights %d speeds %d cells %d kinds %s", reached, levels.size(), speeds.size(), cells.size(), kinds);
     }
 }

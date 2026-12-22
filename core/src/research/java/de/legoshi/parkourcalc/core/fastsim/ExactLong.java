@@ -45,6 +45,7 @@ final class ExactLong {
         double broad = Double.parseDouble(System.getProperty("pkc.long.broad", "0.23520000428"));
         double slop = Double.parseDouble(System.getProperty("pkc.long.slop", "1e-3"));
         double slip = Double.parseDouble(System.getProperty("pkc.long.slip", "1e-4"));
+        boolean rough = Boolean.getBoolean("pkc.long.rough");
         int threads = Integer.getInteger("pkc.long.threads", 3);
     }
 
@@ -407,12 +408,12 @@ final class ExactLong {
         double y = node.ground || node.vy == HOLD ? snap(node.y) : node.y;
         boolean climbs = node.vy == CLIMB || node.vy == SLIDE || node.vy == HOLD && w.ladder;
         boolean hangs = node.ground && Double.isNaN(near(y));
-        if (y0 == y1 && !climbs && !hangs) {
+        if (y0 == y1 && !climbs && !hangs && (node.ground || !settings.rough)) {
             Key like = new Key(Double.doubleToLongBits(y + 0.0), 0, node.vy, node.ground, 0, 0, 0, 0);
             spread(book, y == node.y ? b : null, like, node, y, y, set, x0, x1, z0, z1, until);
             return;
         }
-        int scale = hangs ? 2 : climbs ? 1 : w.scale;
+        int scale = hangs ? 2 : climbs ? 1 : settings.rough ? 2 : w.scale;
         double wide = scale == 2 ? settings.broad : settings.wide;
         double flight = flight(node.ground ? LEAP : node.vy);
         long first = (long) Math.floor((y0 + flight + TIE) / wide);
@@ -492,9 +493,10 @@ final class ExactLong {
 
     private static double slippery(FastWorld world, Place from) {
         double most = 0.6F;
-        int y = floor(from.low) - 1;
-        for (int x = floor(from.tile.x0); x <= floor(from.tile.x1); x++) {
-            for (int z = floor(from.tile.z0); z <= floor(from.tile.z1); z++) most = Math.max(most, world.at(x, y, z).slipperiness);
+        for (int y = floor(from.low) - 1; y <= floor(from.high) - 1; y++) {
+            for (int x = floor(from.tile.x0); x <= floor(from.tile.x1); x++) {
+                for (int z = floor(from.tile.z0); z <= floor(from.tile.z1); z++) most = Math.max(most, world.at(x, y, z).slipperiness);
+            }
         }
         return most * 0.91F * 1.000001;
     }
