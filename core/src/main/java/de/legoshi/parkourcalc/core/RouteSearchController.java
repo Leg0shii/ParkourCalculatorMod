@@ -3047,8 +3047,8 @@ public final class RouteSearchController {
 
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
-        long few = workerCount() < 16 ? 1L : 2L;
-        if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / few || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / few) return false;
+        long pace = workerCount() < 16 ? 1L : 2L;
+        if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
 
