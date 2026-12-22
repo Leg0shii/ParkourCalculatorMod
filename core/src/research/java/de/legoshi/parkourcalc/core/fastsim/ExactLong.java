@@ -98,6 +98,11 @@ final class ExactLong {
         int since = NEVER;
         int opened;
         int need = NEVER;
+        int least = -1;
+        int icyLeast = -1;
+        int slick = -1;
+        boolean icy;
+        boolean freshIcy;
         ExactLongTape tape;
 
         Place(Key key, ProofTiles.Tile tile, double vy, double low, double high) {
@@ -136,6 +141,7 @@ final class ExactLong {
         long played;
         long reached;
         long dominated;
+        long cut;
         long recording;
         long wet;
         int firstWet = NEVER;
@@ -173,12 +179,14 @@ final class ExactLong {
     Watch watch;
     Place first;
     int limit = NEVER;
+    ExactLongNeed left;
     int goalTick = -1;
     int tick;
     long wet;
     int firstWet = NEVER;
     int firstLeft = NEVER;
     boolean stopped;
+    int open;
     Consumer<String> say;
 
     ExactLong(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, Settings settings) {
@@ -291,6 +299,11 @@ final class ExactLong {
         from.opened++;
         w.played++;
         tape.play(from.set, w.desk);
+        if (from.slick < 0) {
+            from.slick = 0;
+            if (from.key.ground) for (FastWorld one : all) if (slippery(one, from) > 0.6001 * 0.91) from.slick = 1;
+        }
+        boolean icy = from.key.ground ? from.slick > 0 : from.icy;
         for (ExactLongTape.Edge e : tape.edges) {
             double[] set = w.desk.value[e.op];
             if (set == null || e.until < now) continue;
@@ -299,15 +312,28 @@ final class ExactLong {
                 w.hit = true;
                 continue;
             }
-            if (limit < NEVER && now + e.target.need > limit) continue;
+            if (limit < NEVER && now + 1 + least(e.target, limit - now - 1, icy) > limit) {
+                w.cut++;
+                continue;
+            }
             w.reached++;
-            take(w, e, set);
+            take(w, e, set, icy);
         }
     }
 
-    private void take(Worker w, ExactLongTape.Edge e, double[] set) {
+    private int least(Place p, int most, boolean icy) {
+        if (left == null) return p.need;
+        if (icy) {
+            if (p.icyLeast < 0) p.icyLeast = left.of(p, settings.grid, most, true);
+            return p.icyLeast;
+        }
+        if (p.least < 0) p.least = left.of(p, settings.grid, most, false);
+        return p.least;
+    }
+
+    private void take(Worker w, ExactLongTape.Edge e, double[] set, boolean icy) {
         Place place = e.target;
-        if (place.set != null && (place.gait & ~e.gait) == 0 && ExactLongBox.within(set, place.set)) {
+        if (place.set != null && (place.icy || !icy) && (place.gait & ~e.gait) == 0 && ExactLongBox.within(set, place.set)) {
             w.dominated++;
             return;
         }
@@ -315,11 +341,13 @@ final class ExactLong {
             if (place.fresh == null) {
                 place.fresh = set.clone();
                 place.freshGait = e.gait;
+                place.freshIcy = icy;
                 w.touched.add(place);
                 return;
             }
             ExactLongBox.join(place.fresh, set);
             place.freshGait &= e.gait;
+            place.freshIcy |= icy;
         }
     }
 
@@ -339,6 +367,7 @@ final class ExactLong {
         set[6] = Math.min(set[6], SLACK - t.z0);
         s.set = set;
         s.gait = gait;
+        s.icy |= s.freshIcy;
         s.since = Math.min(s.since, now);
     }
 
@@ -534,6 +563,7 @@ final class ExactLong {
             p.set = null;
             p.fresh = null;
             p.since = NEVER;
+            p.icy = false;
             if (p.tape != null) for (ExactLongTape.Edge e : p.tape.edges) e.seen = false;
         }
         goalTick = -1;
@@ -602,6 +632,7 @@ final class ExactLong {
             wet += w.wet;
             firstWet = Math.min(firstWet, w.firstWet);
         }
+        open = layer.size();
         if (say != null) say.accept(line(workers, layer, tick, begin));
     }
 
@@ -613,6 +644,7 @@ final class ExactLong {
         long reached = 0;
         long dominated = 0;
         long recording = 0;
+        long cut = 0;
         for (Worker w : workers) {
             tapes += w.tapes;
             edges += w.edges;
@@ -621,11 +653,12 @@ final class ExactLong {
             reached += w.reached;
             dominated += w.dominated;
             recording += w.recording;
+            cut += w.cut;
         }
         int old = 0;
         for (Place s : layer) if (s.since < at - 10) old++;
-        return String.format(Locale.ROOT, "TICK %d open %d old %d places %d tapes %d edges %.1f ops %.1f played %d reached %.1f dominated %.2f goal %d recording %.1f of %.1f s memory %d MB", at, layer.size(), old, places.size(), tapes,
-                edges / (double) Math.max(1, tapes), ops / (double) Math.max(1, tapes), played, reached / (double) Math.max(1, played), dominated / (double) Math.max(1, reached), goalTick, recording / 1e9 / workers.size(),
+        return String.format(Locale.ROOT, "TICK %d open %d old %d places %d tapes %d edges %.1f ops %.1f played %d reached %.1f cut %.2f dominated %.2f goal %d recording %.1f of %.1f s memory %d MB", at, layer.size(), old, places.size(), tapes,
+                edges / (double) Math.max(1, tapes), ops / (double) Math.max(1, tapes), played, reached / (double) Math.max(1, played), cut / (double) Math.max(1, reached + cut), dominated / (double) Math.max(1, reached), goalTick, recording / 1e9 / workers.size(),
                 (System.nanoTime() - begin) / 1e9, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20);
     }
 

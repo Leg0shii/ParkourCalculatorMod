@@ -28,20 +28,24 @@ public final class ExactLongMain {
         run.watch = follow;
         long before = System.nanoTime();
         ExactLongNeed need = new ExactLongNeed(run.all, start, goal, horizon);
-        say("NEED spots %d settled %d from start %d seconds %.1f", need.size(), need.settled, need.of(point(start), start.posY, start.posY, start.motionY, start.onGround), (System.nanoTime() - before) / 1e9);
+        say("NEED spots %d settled %d from start %d seconds %.1f", need.size(), need.settled, need.of(point(start), start.posY, start.posY, start.motionY, start.onGround, false), (System.nanoTime() - before) / 1e9);
         StringBuilder left = new StringBuilder("LEFT tick/need");
         int wrong = 0;
         int whole = 0;
         while (whole < follow.path.size() && !goal(goal, follow.path.get(whole))) whole++;
         for (int i = 0; i < whole; i++) {
             FastPlayer q = follow.path.get(i);
-            int n = need.of(point(q), q.posY, q.posY, q.motionY, q.onGround);
+            int n = need.of(point(q), q.posY, q.posY, q.motionY, q.onGround, false);
             if (n > whole - i) wrong++;
             if (i % 5 == 0 || n > whole - i) left.append(String.format(Locale.ROOT, " %d/%d%s", whole - i, n, n > whole - i ? "!" : ""));
         }
         System.out.println(left + " wrong " + wrong);
         if (Boolean.getBoolean("pkc.long.only")) return;
+        run.limit = Integer.getInteger("pkc.long.limit", ExactLong.NEVER);
+        run.left = need;
         run.run(horizon, deadline);
+        boolean dry = !run.stopped && run.goalTick < 0 && run.open == 0;
+        say("BOUND %s limit %d %s at least %d", p.label, run.limit, dry ? "nothing left" : run.goalTick >= 0 ? "goal met" : "not finished", dry ? run.limit + 1 : run.goalTick);
         int reached = run.goalTick < 0 ? 0 : run.backward();
         say("RESULT %s horizon %d first goal %d stopped %s at %d places %d blocks %d wet %d first %d left at %d back %d need %d", p.label, horizon, run.goalTick,
                 run.stopped, run.tick, run.places.size(), run.blocks(), run.wet, run.firstWet, run.firstLeft, reached, run.first.need);
