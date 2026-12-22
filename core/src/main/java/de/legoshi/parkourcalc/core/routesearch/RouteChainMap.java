@@ -368,6 +368,10 @@ final class RouteChainMap {
         return best;
     }
 
+    Node under(FastPlayer player) {
+        return on(map.surfaceUnder(player), player.posX, player.posZ);
+    }
+
     private List<List<Node>> tile(int surface) {
         List<List<Node>> out = new ArrayList<List<Node>>();
         PlanCells left = whole(surface);

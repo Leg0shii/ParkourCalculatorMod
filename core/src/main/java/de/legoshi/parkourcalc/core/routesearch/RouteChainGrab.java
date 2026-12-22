@@ -21,11 +21,12 @@ final class RouteChainGrab {
     private static final double HALF = 0.5;
     private static final double LEAST_HIGH = 0.05;
     private static final double JUMP = 0.42;
+    private static final double LOWER = 0.1;
     private static final double REACH = 1.2;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98;
-    private static final double SIDE = 0.24;
-    private static final double INSIDE = 0.05;
+    private static final double SIDE = 0.0;
+    private static final double INSIDE = 0.002;
     private static final double SLIDE = 0.3;
     private static final int SPARE = 14;
     private static final int CLIMBS = 24;
@@ -34,14 +35,26 @@ final class RouteChainGrab {
     private final int x;
     private final int y;
     private final int z;
+    private final double floor;
     private final double high;
 
     RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor) {
+        this(worlds, x, y, z, floor, high(floor - y));
+    }
+
+    private RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor, double high) {
         this.worlds = worlds;
         this.x = x;
         this.y = y;
         this.z = z;
-        this.high = high(floor - y);
+        this.floor = floor;
+        this.high = high;
+    }
+
+    RouteChainGrab lower() {
+        double low = falling(floor - y);
+        boolean lowest = !worlds[0].at(x, y - 1, z).has(BlockKind.LADDER);
+        return lowest && low < high - LOWER ? new RouteChainGrab(worlds, x, y, z, floor, low) : null;
     }
 
     static boolean above(double floor) {
@@ -49,9 +62,20 @@ final class RouteChainGrab {
     }
 
     static double high(double floor) {
-        if (!above(floor)) {
-            return HALF;
+        return above(floor) || past(floor) ? falling(floor) : HALF;
+    }
+
+    private static boolean past(double floor) {
+        double height = floor;
+        double speed = JUMP;
+        while (speed > 0.0 || height >= HALF) {
+            height += speed;
+            speed = (speed - GRAVITY) * DRAG;
         }
+        return height < 0.0;
+    }
+
+    private static double falling(double floor) {
         double height = floor;
         double speed = JUMP;
         while (speed > 0.0 || height + speed >= 0.0) {
