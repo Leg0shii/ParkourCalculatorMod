@@ -1227,9 +1227,9 @@ final class ProofMap {
     }
 
     void ways(int index, ProofNode node, boolean trips, long[] out) {
-        Window window = window(node.low, node.high, node.vy, node.vy, node.ground);
+        Window window = window(node.low, node.high, node.slow, node.fast, node.ground);
         Pad to = useful[index];
-        out[0] = lands(window.arc, 0, node.low, node.high, to);
+        out[0] = lands(window.arc, window.under, 0, window.low, window.high, to);
         out[1] = 0;
         if (node.ground) {
             out[0] |= lands(DROP, 0, node.low, node.high, to);

@@ -21,6 +21,8 @@ final class ProofNode {
     ProofSet set;
     double low;
     double high;
+    double slow;
+    double fast;
     final ProofTiles.Tile tile;
     double byV;
     double keepV;
@@ -59,6 +61,8 @@ final class ProofNode {
         this.low = y;
         this.high = y;
         this.vy = vy;
+        this.slow = vy;
+        this.fast = vy;
         this.ground = ground;
         this.cellX = cellX;
         this.cellZ = cellZ;
