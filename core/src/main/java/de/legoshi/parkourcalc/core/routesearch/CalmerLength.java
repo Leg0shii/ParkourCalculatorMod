@@ -33,12 +33,12 @@ public final class CalmerLength {
         BooleanSupplier cancelled = () -> false;
     }
 
-    static final boolean ON = "true".equals(System.getProperty("pkc.route.calmerLength"));
+    public static final boolean ON = "true".equals(System.getProperty("pkc.route.calmerLength"));
     static final double MOST_TURN = 60.0;
     private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 1);
     private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", "2.5"));
     private static final double WORTH_A_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShare", "0.75"));
-    private static final double LEAST_GAIN = 1.0;
+    private static final double SMALLER_TURN = 8.0;
     private static final double FIRST_SHARE = 0.7;
     private static final double EDGE = 0.01;
     private static final double HELPED = 5.0;
@@ -65,8 +65,12 @@ public final class CalmerLength {
         return turns[2] <= MOST_TURN && turns[3] <= CALM;
     }
 
-    static boolean worthATick(double[] turns, double[] shortest) {
-        return turns[2] <= MOST_TURN + EDGE && turns[3] <= WORTH_A_TICK * shortest[3] && turns[3] <= shortest[3] - LEAST_GAIN;
+    public static boolean worthATick(double[] turns, double[] shortest) {
+        if (turns[2] > MOST_TURN + EDGE || turns[3] >= shortest[3]) {
+            return false;
+        }
+        return turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= shortest[1]
+                || turns[1] <= WORTH_A_TICK * shortest[1];
     }
 
     String note() {

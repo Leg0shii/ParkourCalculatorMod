@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
 import de.legoshi.parkourcalc.core.routesearch.HopSearch;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
@@ -868,6 +869,7 @@ public final class RouteSearchController {
         shortener = null;
         if (liveTicks > 0) {
             trimBest = liveTicks;
+            offerCalmerPath(trimFirst);
             phase = Phase.FOUND;
             failure = null;
             return;
@@ -881,6 +883,91 @@ public final class RouteSearchController {
             return;
         }
         fail("No shorter path found");
+    }
+
+    public static final class PathChoice {
+        private final List<List<InputRow>> rows = new ArrayList<List<InputRow>>();
+        private final List<double[]> turns = new ArrayList<double[]>();
+        private int shown;
+
+        public int ticks(int path) {
+            return rows.get(path).size();
+        }
+
+        public double turned(int path) {
+            return turns.get(path)[1];
+        }
+
+        public double largest(int path) {
+            return turns.get(path)[2];
+        }
+
+        public int shown() {
+            return shown;
+        }
+    }
+
+    public PathChoice pathChoice() {
+        return phase == Phase.FOUND && pathChoice != null && tasSignature() == rowsSignature ? pathChoice : null;
+    }
+
+    private PathChoice pathChoice;
+    private int pathFirst;
+
+    private void offerCalmerPath(int first) {
+        CalmerLength.Result longer = feed.longer();
+        if (longer == null || fast == null || first + liveTicks > inputData.size()) return;
+        List<InputRow> shortest = new ArrayList<InputRow>(liveTicks);
+        for (InputRow r : inputData.getRows().subList(first, first + liveTicks)) shortest.add(r.copy());
+        double[] now = waveOn(feedTemplate).turns(shortest);
+        boolean better = longer.rows.size() > liveTicks && CalmerLength.worthATick(longer.turns, now);
+        if (better && verify(longer.rows) == null) offerPath(first, shortest, now, longer.rows, longer.turns);
+    }
+
+    void offerPath(int first, List<InputRow> shortest, double[] now, List<InputRow> longer, double[] turns) {
+        PathChoice choice = new PathChoice();
+        choice.rows.add(shortest);
+        choice.turns.add(now);
+        choice.rows.add(longer);
+        choice.turns.add(turns);
+        pathFirst = first;
+        pathChoice = choice;
+        rowsSignature = tasSignature();
+    }
+
+    public void showPath(int path) {
+        PathChoice choice = pathChoice();
+        if (choice == null || path == choice.shown || path < 0 || path >= choice.rows.size()) return;
+        List<InputRow> fresh = new ArrayList<InputRow>(choice.ticks(path));
+        for (InputRow r : choice.rows.get(path)) fresh.add(r.copy());
+        int first = pathFirst;
+        int current = choice.ticks(choice.shown);
+        int same = Math.min(current, fresh.size());
+        boolean later = mode == Mode.SHORTEN || spanFirst >= 0;
+        double pitchSum = later ? pitchOf(first, current) : 0.0;
+        float newYaw = later ? played(fresh, searchStart, searchPatches, first).yaw : 0.0F;
+        List<InputRow> all = inputData.getRows();
+        for (int i = 0; i < same; i++) all.set(first + i, fresh.get(i));
+        if (fresh.size() > same) {
+            all.addAll(first + same, fresh.subList(same, fresh.size()));
+            solverState.onRowsInserted(first + same, fresh.size() - same, inputData.size());
+        } else if (current > same) {
+            List<Integer> drop = new ArrayList<Integer>(current - same);
+            for (int i = first + current - 1; i >= first + same; i--) drop.add(i);
+            inputData.removeRows(drop);
+            solverState.onRowsRemoved(drop);
+        }
+        if (later) {
+            keepLater(first + fresh.size(), newYaw, pitchSum);
+            shiftOverrides(first, first + current - 1, fresh.size());
+        }
+        choice.shown = path;
+        liveTicks = fresh.size();
+        foundTicks = fresh.size();
+        liveRows = choice.rows.get(path);
+        if (spanFirst >= 0) spanCurrent = fresh.size();
+        onUserChange.accept(first);
+        rowsSignature = tasSignature();
     }
 
     private void replaceTrim(List<InputRow> rows) {
@@ -2808,6 +2895,7 @@ public final class RouteSearchController {
         }
         if (fast != null && !changed) publishRoute();
         if (liveTicks > 0) {
+            if (!changed) offerCalmerPath(searchEnd);
             search = null;
             compressor = null;
             shortener = null;
@@ -3760,6 +3848,7 @@ public final class RouteSearchController {
     }
 
     private void resetOffers(int ceiling) {
+        pathChoice = null;
         feed.stop(false);
         crew = new RouteCrew();
         final long began = System.nanoTime();

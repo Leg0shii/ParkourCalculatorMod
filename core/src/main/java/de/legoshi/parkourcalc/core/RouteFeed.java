@@ -24,6 +24,7 @@ final class RouteFeed {
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
     private static final long SETTLE_NANOS = Long.getLong("pkc.route.settleMs", 6000L) * 1_000_000L;
     private static final long LAST_NANOS = Long.getLong("pkc.route.lastCalmMs", 1500L) * 1_000_000L;
+    private static final long LONGER_NANOS = Long.getLong("pkc.route.longerWaitMs", 7000L) * 1_000_000L;
     private static final double SAME_RATE = 1.0e-6;
 
     private static final long CUT_AGAIN_MILLIS = 100L;
@@ -365,10 +366,14 @@ final class RouteFeed {
         if (w == null) return;
         boolean interrupted = false;
         long left = closingNanos();
+        boolean waited = !CalmerLength.ON;
         while (w.isAlive()) {
             try {
                 if (left > 0L) {
                     w.join(Math.max(1L, left / 1_000_000L));
+                } else if (!waited) {
+                    waited = true;
+                    awaitLonger(w);
                 } else {
                     synchronized (this) {
                         overdue = true;
@@ -382,6 +387,16 @@ final class RouteFeed {
             }
         }
         if (interrupted) Thread.currentThread().interrupt();
+    }
+
+    private void awaitLonger(Thread w) throws InterruptedException {
+        long end = System.nanoTime() + LONGER_NANOS;
+        while (w.isAlive() && System.nanoTime() < end) {
+            synchronized (this) {
+                if (stops > 0 || settled()) return;
+            }
+            w.join(CUT_AGAIN_MILLIS);
+        }
     }
 
     private synchronized long closingNanos() {
