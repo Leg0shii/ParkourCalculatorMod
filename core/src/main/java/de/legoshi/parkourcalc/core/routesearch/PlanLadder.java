@@ -35,7 +35,6 @@ final class PlanLadder {
     private double first;
     private double last;
     private boolean dry;
-    private boolean leans;
     private double[] region;
     private List<PlanLadder> faces;
 
@@ -209,16 +208,6 @@ final class PlanLadder {
     boolean behind(double low, double high) {
         boolean enters = from + to < (normalX != 0 ? region[2] + region[3] : region[0] + region[1]);
         return enters ? high < (normalX != 0 ? region[2] : region[0]) : low > (normalX != 0 ? region[3] : region[1]);
-    }
-
-    boolean leaves() {
-        return dry || leans;
-    }
-
-    void leans(long[] strip, long[] core) {
-        for (int i = 0; i < strip.length && !leans; i++) {
-            leans = (strip[i] & ~core[i]) != 0L;
-        }
     }
 
     boolean dry() {
