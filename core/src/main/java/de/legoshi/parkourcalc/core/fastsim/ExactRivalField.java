@@ -58,6 +58,7 @@ final class ExactRivalField {
     final byte[] mode;
     final byte[] fixed;
     final double[] drive;
+    final double[] whole;
     final int[] base;
     private final double[] spot = new double[2];
     private int[] prior;
@@ -78,6 +79,7 @@ final class ExactRivalField {
         byte[] mode;
         byte[] fixed;
         double[] drive;
+        double[] whole;
         int[] base;
 
         static More of(int edges) {
@@ -103,6 +105,7 @@ final class ExactRivalField {
         mode = more.mode;
         fixed = more.fixed;
         drive = more.drive;
+        whole = more.whole == null ? push : more.whole;
         base = more.base;
         this.nodes = tick.length;
         this.edges = from.length;
@@ -240,6 +243,7 @@ final class ExactRivalField {
         out.mode = mode;
         out.fixed = fixed;
         out.drive = drive;
+        out.whole = whole;
         out.base = base;
         return out;
     }
@@ -254,6 +258,7 @@ final class ExactRivalField {
         more.mode = mode.clone();
         more.fixed = fixed.clone();
         more.drive = drive.clone();
+        more.whole = whole.clone();
         double[] newRows = rows.clone();
         more.jump = jump.clone();
         for (ExactRivalCut cut : cuts) cut.on(this, newBox, shut, own, more, newPush, newRows);
@@ -926,6 +931,7 @@ final class ExactRivalField {
         double[] newClamp = new double[m];
         boolean[] newSoft = new boolean[m];
         More more = More.of(m);
+        more.whole = new double[m];
         if (base != null) more.base = new int[m];
         double[] newLift = lift == null ? null : new double[LIFT * m];
         int k = 0;
@@ -942,6 +948,7 @@ final class ExactRivalField {
             System.arraycopy(mode, 2 * e, more.mode, 2 * k, 2);
             System.arraycopy(fixed, 2 * e, more.fixed, 2 * k, 2);
             System.arraycopy(drive, 4 * e, more.drive, 4 * k, 4);
+            more.whole[k] = whole[e];
             if (base != null) more.base[k] = base[e];
             if (lift != null) System.arraycopy(lift, LIFT * e, newLift, LIFT * k, LIFT);
             k++;
