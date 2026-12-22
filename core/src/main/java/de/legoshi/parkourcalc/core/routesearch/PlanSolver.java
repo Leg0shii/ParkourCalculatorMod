@@ -334,7 +334,7 @@ final class PlanSolver {
     }
 
     private static PlanLadder face(PlanCandidate c, int tick) {
-        return STEERS_TURNS && c.held.beside >= 0 && tick >= c.held.turn ? c.beside : c.ladder;
+        return STEERS_TURNS && c.held.beside >= 0 && tick >= c.held.turn - WindowRollout.SOONER ? c.beside : c.ladder;
     }
 
     private static int holdsUntil(PlanCandidate c, int tick, int end) {
