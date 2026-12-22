@@ -55,6 +55,13 @@ final class ExactRun {
         default void pace(double seconds) {
         }
 
+        default Decide aside(BooleanSupplier over, long nanos) {
+            return null;
+        }
+
+        default void halt(BooleanSupplier over) {
+        }
+
         default int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
             return UNKNOWN;
         }
@@ -93,8 +100,91 @@ final class ExactRun {
     static final boolean FIELD = !"false".equals(System.getProperty("pkc.proof.field"));
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
+    private static final boolean RACES = !"false".equals(System.getProperty("pkc.proof.race"));
+    private Race race;
+
+    private static final class Race {
+        volatile int verdict = Decide.UNKNOWN;
+        volatile boolean off;
+        volatile Throwable broken;
+        double seconds;
+        Thread thread;
+
+        boolean over() {
+            return verdict != Decide.UNKNOWN;
+        }
+
+        void end(long millis) throws InterruptedException {
+            if (millis > 0) thread.join(millis);
+            off = true;
+            thread.join();
+        }
+    }
+
     ExactRun(ExactCase problem) {
         this.problem = problem;
+    }
+
+    private boolean raced() {
+        return race != null && race.over();
+    }
+
+    private boolean halted() {
+        return stopped != null && stopped.getAsBoolean() || raced();
+    }
+
+    private Race race(ProofSearch.Result r, long nanos) {
+        if (!RACES || problem.modes != null || nanos <= 0) return null;
+        final Race own = new Race();
+        final Decide walk = decide.aside(() -> own.off || stopped != null && stopped.getAsBoolean(), nanos);
+        if (walk == null) return null;
+        final ProofTrail held = trail;
+        final List<List<ProofSearch.Entry>> open = new ArrayList<List<ProofSearch.Entry>>(r.layers);
+        final long begin = System.nanoTime();
+        own.thread = new Thread(() -> {
+            try {
+                int answer = walk.decide(held, open, nanos);
+                own.seconds = (System.nanoTime() - begin) / 1e9;
+                if (!own.off) own.verdict = answer;
+            } catch (Throwable e) {
+                own.broken = e;
+            }
+        }, "route-exact-race");
+        own.thread.setDaemon(true);
+        own.thread.setPriority(Thread.currentThread().getPriority());
+        own.thread.start();
+        decide.halt(this::raced);
+        return own;
+    }
+
+    ExactReport run(long nanos) throws Exception {
+        long deadline = System.nanoTime() + nanos;
+        race = null;
+        ExactReport report = null;
+        try {
+            report = passes(nanos);
+            if (race == null) return report;
+            long begin = System.nanoTime();
+            boolean settled = report.refused == problem.horizon || report.found || stopped != null && stopped.getAsBoolean();
+            race.end(settled ? 0 : (deadline - begin) / 1000000L);
+            if (race.broken != null) throw new IllegalStateException(race.broken);
+            if (settled || !race.over()) return report;
+            report.seconds += (System.nanoTime() - begin) / 1e9;
+            report.found = race.verdict == Decide.FOUND;
+            report.stopped = false;
+            settle(report, race.verdict);
+            tell("DECIDED %s seconds %.2f", report.found ? "found by the race" : "refused by the race", race.seconds);
+            return report;
+        } finally {
+            if (race != null) race.off = true;
+            if (decide != null) decide.halt(null);
+        }
+    }
+
+    private void settle(ExactReport report, int verdict) {
+        if (verdict != Decide.REFUSED) return;
+        report.open = null;
+        if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
     }
 
     static List<Pass> passes() {
@@ -136,7 +226,7 @@ final class ExactRun {
         return Double.parseDouble(list[Math.min(i, list.length - 1)]);
     }
 
-    ExactReport run(long nanos) throws Exception {
+    private ExactReport passes(long nanos) throws Exception {
         long deadline = System.nanoTime() + nanos;
         ExactReport report = new ExactReport();
         report.problem = problem;
@@ -165,7 +255,7 @@ final class ExactRun {
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
-            search.stop = stopped;
+            search.stop = this::halted;
             search.branches = pass.parted;
             search.sectors = pass.parted ? SECTORS : 0;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
@@ -237,12 +327,14 @@ final class ExactRun {
                 r.layers.clear();
                 continue;
             }
+            if (raced()) break;
             boolean end = i + 1 >= passes.size();
             boolean soon = !late && !end && passes.get(i + 1).parted && trail.size() <= SOON_MOST;
             if (EARLY && decide != null && i > 0 && !pass.rough() && trail.size() <= THIN_MOST) {
                 long left = deadline - System.nanoTime();
                 long share = late || end ? (long) (THIN_LATE * left) : Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, THIN_SHARE * report.seconds)));
                 if (decided(report, r, share, true) != Decide.UNKNOWN) break;
+                if (raced()) break;
                 boolean worth = trail.size() < WORTH_LATE * (asked == pass ? rest : before);
                 asked = pass;
                 rest = trail.size();
@@ -258,7 +350,8 @@ final class ExactRun {
                 decided(report, r, deadline - System.nanoTime(), false);
                 break;
             }
-            if (EARLY && decide != null && !pass.rough() && (soon || late && trail.size() <= DECIDED_MOST)) {
+            if (EARLY && soon && decide != null && !pass.rough() && race == null) race = race(r, deadline - System.nanoTime());
+            if (EARLY && decide != null && !pass.rough() && (soon && race == null || late && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
                 if (decided(report, r, soon ? (long) (SOON_SHARE * left) : trail.size() > PAIRED_MOST ? left : left / 3, false) != Decide.UNKNOWN) break;
             }
@@ -279,10 +372,7 @@ final class ExactRun {
             trail = new ProofTrail(r.layers, true);
             tell("THINNED %s", trail.kept);
         }
-        if (verdict == Decide.REFUSED) {
-            report.open = null;
-            if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
-        }
+        settle(report, verdict);
         return verdict;
     }
 
