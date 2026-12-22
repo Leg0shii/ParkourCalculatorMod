@@ -14,6 +14,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.BooleanSupplier;
 
 final class ProofMap {
@@ -148,7 +149,7 @@ final class ProofMap {
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
-    private static final double SOAKED = 0.03;
+    private static final double SOAKED = 0.001;
     private static final int SLICES = Integer.getInteger("pkc.back.slices", 8);
     private static final double LOW = 1.65F;
     private static final Bump[] FREE = new Bump[0];
@@ -1143,7 +1144,7 @@ final class ProofMap {
     }
 
     long freed(Pad web, Pad to) {
-        double top = web.high + SOAKED;
+        double top = web.high + ExactBlocks.WEB_FALL * rise + SOAKED;
         double step = to.touch() ? 0.0 : STEP;
         if (to.low > top + step + EDGE) return 0;
         int first = Math.max(1, sinking(web.low - to.high));
@@ -1278,19 +1279,28 @@ final class ProofMap {
         return n >= BITS ? -1L : (1L << n + 1) - 1L;
     }
 
-    void ways(int index, ProofNode node, boolean trips, long[] out) {
+    long[] ways(int index, ProofNode node, boolean trips) {
         Window window = window(node.low, node.high, node.slow, node.fast, node.ground);
+        int slot = 2 * index + (trips ? 1 : 0);
+        long[] out = window.own.get(slot);
+        if (out == null) window.own.set(slot, out = ways(window, index, node, trips));
+        return out;
+    }
+
+    private long[] ways(Window window, int index, ProofNode node, boolean trips) {
+        long[] out = new long[2];
         Pad to = useful[index];
         out[0] = lands(window.arc, window.under, 0, window.low, window.high, to);
         out[1] = 0;
         if (node.ground) {
-            out[0] |= lands(DROP, 0, node.low, node.high, to);
-            if (!to.touch() && to.low <= node.high + STEP + EDGE && to.high >= node.low - EDGE) {
+            out[0] |= lands(DROP, 0, window.low, window.high, to);
+            if (!to.touch() && to.low <= window.high + STEP + EDGE && to.high >= window.low - EDGE) {
                 out[0] |= 2L;
             }
-            out[1] |= leaps(node.low, node.high, to, trips);
+            out[1] |= leaps(window.low, window.high, to, trips);
         }
         for (Hit hit : window.hits) out[node.ground ? 1 : 0] |= hit.falls(index);
+        return out;
     }
 
     static boolean holds(Pad p, ProofNode node, double x0, double x1, double z0, double z1) {
@@ -1511,6 +1521,7 @@ final class ProofMap {
         long[] falls;
         Hit[] hits = CLEAR;
         volatile int ready;
+        AtomicReferenceArray<long[]> own;
 
         Window(double low, double high, double slow, double vy, boolean ground) {
             this.slow = slow;
@@ -1526,6 +1537,7 @@ final class ProofMap {
             under = slow == vy ? arc : arc(Math.abs(slow) < cut ? Math.min(slow, 0.0D) : slow, cut);
             trips = ground && map.trips(low, high);
             ways = new long[pads];
+            own = new AtomicReferenceArray<long[]>(2 * pads);
             List<Hit> out = new ArrayList<Hit>();
             if (arc[1] > 0.0) map.hits(out, arc, under, low, high);
             if (ground) map.hits(out, map.jump, map.jump, low, high);
