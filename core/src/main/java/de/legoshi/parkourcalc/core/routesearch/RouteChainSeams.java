@@ -211,6 +211,7 @@ public final class RouteChainSeams {
 
     private void finished(Hunt h, PlanSearch.Result hit, Throwable problem) {
         Route from;
+        Route told = null;
         int at;
         synchronized (this) {
             from = best;
@@ -229,6 +230,7 @@ public final class RouteChainSeams {
                 int saved = best.ticks() - shorter.ticks();
                 note(String.format(Locale.ROOT, "-> %d by %s at %d", shorter.ticks(), h, hit.keys.length));
                 adopt(h, shorter, saved);
+                told = shorter;
             } else if (hit != null && hit.found) {
                 note(String.format(Locale.ROOT, "no join of %s at %d, %d ends %s", h, hit.keys.length, h.into == null ? 0 : h.into.ends.size(), shorter == null ? "none" : "" + shorter.ticks()));
                 if (h.moved) {
@@ -237,6 +239,9 @@ public final class RouteChainSeams {
                 }
             }
             notifyAll();
+        }
+        if (told != null && config.onRoute != null) {
+            config.onRoute.accept(told.keys.clone(), told.yaws.clone());
         }
     }
 
@@ -260,9 +265,6 @@ public final class RouteChainSeams {
             }
         }
         hunts = plan(hunts);
-        if (config.onRoute != null) {
-            config.onRoute.accept(best.keys.clone(), best.yaws.clone());
-        }
     }
 
     private List<Hunt> plan(List<Hunt> known) {
