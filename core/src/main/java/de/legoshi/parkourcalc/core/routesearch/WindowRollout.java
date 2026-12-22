@@ -23,6 +23,8 @@ final class WindowRollout {
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
+    private static final boolean GRIPS = !"false".equals(System.getProperty("pkc.route.grips"));
+    private static final double LEAST_PRESS = 0.01;
     private static final double SLIDE = 0.15F - 1.0e-9;
 
     static final class Phase {
@@ -61,6 +63,9 @@ final class WindowRollout {
     boolean capped;
     long ticks;
     final byte[] eased = new byte[MAX_TICKS + 1];
+    private final double[] pushX = new double[MAX_TICKS];
+    private final double[] pushZ = new double[MAX_TICKS];
+    private final boolean[] pushed = new boolean[MAX_TICKS];
 
     private FastPlayer origin;
     private final WindowScene scene;
@@ -194,7 +199,9 @@ final class WindowRollout {
         if (contact.climbedTo && t == contact.slack) {
             keys[t] &= ~(FastMovement.W | FastMovement.A);
         }
-        yaws[t] = (float) (heading + turn(keys[t]));
+        pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
+        double toward = pushed[t] ? press(contact, p, heading) : heading;
+        yaws[t] = (float) (toward + turn(keys[t]));
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
         double before = p.posY;
@@ -250,6 +257,57 @@ final class WindowRollout {
         t++;
         states[t].copyFrom(p);
         return true;
+    }
+
+    private double press(WindowContact contact, FastPlayer p, double heading) {
+        double push = p.jumpMovementFactor * ((keys[t] & FastMovement.SNEAK) != 0 ? SNEAKING : 1.0);
+        double x = -Math.sin(Math.toRadians(heading));
+        double z = Math.cos(Math.toRadians(heading));
+        double[] way = {x, z};
+        if (contact.grip != null && contact.climbedTo) {
+            if (t < contact.release) {
+                boolean turned = t >= contact.turn && contact.beside.within(p, push);
+                hold(turned ? contact.beside : contact.grip, turned ? contact.grip : null, p, push, way);
+            } else {
+                letGo(contact.grip, p, push, way);
+                letGo(contact.beside, p, push, way);
+            }
+        }
+        x = way[0];
+        z = way[1];
+        pushX[t] = push * x;
+        pushZ[t] = push * z;
+        return Math.toDegrees(Math.atan2(-x, z));
+    }
+
+    private static void hold(PlanLadder face, PlanLadder left, FastPlayer p, double push, double[] way) {
+        boolean alongX = face.normalX == 0;
+        double motion = alongX ? p.motionX : p.motionZ;
+        double kept = Math.abs(motion) < INERTIA ? 0.0 : motion;
+        double low = (-SLIDE - kept) / push;
+        double high = (SLIDE - kept) / push;
+        if (left != null) {
+            int side = left.normalX + left.normalZ;
+            double most = side * (left.wall - (alongX ? p.posX : p.posZ) - kept) / push - LEAST_PRESS;
+            low = side < 0 ? Math.max(low, -most) : low;
+            high = side > 0 ? Math.min(high, most) : high;
+        }
+        double along = Math.max(low, Math.min(high, alongX ? way[0] : way[1]));
+        along = Math.max(-1.0 + LEAST_PRESS, Math.min(1.0 - LEAST_PRESS, along));
+        double into = Math.sqrt(1.0 - along * along);
+        way[0] = alongX ? along : face.normalX * into;
+        way[1] = alongX ? face.normalZ * into : along;
+    }
+
+    private static void letGo(PlanLadder face, FastPlayer p, double push, double[] way) {
+        if (face == null || !face.climbsAt(p, push * way[0], push * way[1])) {
+            return;
+        }
+        boolean alongX = face.normalX == 0;
+        double along = Math.max(-1.0 + LEAST_PRESS, Math.min(1.0 - LEAST_PRESS, alongX ? way[0] : way[1]));
+        double off = -Math.sqrt(1.0 - along * along);
+        way[0] = alongX ? along : face.normalX * off;
+        way[1] = alongX ? face.normalZ * off : along;
     }
 
     static double turn(int keys) {
@@ -319,8 +377,8 @@ final class WindowRollout {
             boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
             boolean stopsX = hitX || slides && Math.abs(dx) >= SLIDE;
             boolean stopsZ = hitZ || slides && Math.abs(dz) >= SLIDE;
-            thrustX[i] = hitX ? pushed(i, true) : dx - keepX * a.motionX;
-            thrustZ[i] = hitZ ? pushed(i, false) : dz - keepZ * a.motionZ;
+            thrustX[i] = pushed[i] ? pushX[i] : hitX ? pushed(i, true) : dx - keepX * a.motionX;
+            thrustZ[i] = pushed[i] ? pushZ[i] : hitZ ? pushed(i, false) : dz - keepZ * a.motionZ;
             chain.freeX[i] = stopsX ? 0.0 : 1.0;
             chain.freeZ[i] = stopsZ ? 0.0 : 1.0;
             chain.carryX[i] = stopsX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
@@ -366,8 +424,8 @@ final class WindowRollout {
                 if (i == j) {
                     moveX = 1.0;
                     moveZ = 1.0;
-                    thrustX[j] = hitX ? pushed(j, true) : dx - keepX * a.motionX;
-                    thrustZ[j] = hitZ ? pushed(j, false) : dz - keepZ * a.motionZ;
+                    thrustX[j] = pushed[j] ? pushX[j] : hitX ? pushed(j, true) : dx - keepX * a.motionX;
+                    thrustZ[j] = pushed[j] ? pushZ[j] : hitZ ? pushed(j, false) : dz - keepZ * a.motionZ;
                 } else {
                     moveX = passes(gates, i, true, a.motionX, keepX) * vx;
                     moveZ = passes(gates, i, false, a.motionZ, keepZ) * vz;
@@ -403,8 +461,8 @@ final class WindowRollout {
         out[1] = stopsZ || i == 0 ? 0.0 : (ignoreInertia ? 1.0 : passes(NO_GATES, i, false, a.motionZ, keepZ)) * dragged(i - 1, false);
         out[2] = stopsX ? 0.0 : 1.0;
         out[3] = stopsZ ? 0.0 : 1.0;
-        out[4] = stopsX ? pushed(i, true) : dx - keepX * a.motionX;
-        out[5] = stopsZ ? pushed(i, false) : dz - keepZ * a.motionZ;
+        out[4] = pushed[i] ? pushX[i] : stopsX ? pushed(i, true) : dx - keepX * a.motionX;
+        out[5] = pushed[i] ? pushZ[i] : stopsZ ? pushed(i, false) : dz - keepZ * a.motionZ;
     }
 
     private double pushed(int tick, boolean alongX) {
@@ -444,7 +502,7 @@ final class WindowRollout {
         }
         for (WindowRows.Gate g : gates) {
             if (g.tick == tick && g.alongX == alongX) {
-                return 1.0;
+                return g.sign == 0 ? 0.0 : 1.0;
             }
         }
         return keep;
