@@ -98,6 +98,23 @@ public final class RouteShortener {
         return this;
     }
 
+    private Consumer<List<InputRow>> onBest;
+    private long stallSims;
+    private long idleSims;
+    private volatile long liveSims;
+    private static final long STALL_SLICE_NANOS = 200_000_000L;
+    private static final long STALL_STRETCH = 3L;
+
+    public RouteShortener stallSims(long sims) {
+        stallSims = Math.max(0L, sims);
+        return this;
+    }
+
+    public RouteShortener onBest(Consumer<List<InputRow>> listener) {
+        onBest = listener;
+        return this;
+    }
+
     public long lastImprovedNanos() {
         return lastImprovedNanos;
     }
@@ -112,6 +129,7 @@ public final class RouteShortener {
         long t0 = System.nanoTime();
         startedNanos = t0;
         lastImprovedNanos = 0L;
+        idleSims = 0L;
         int index = 0;
         for (Consumer<RouteSearchConfig> v : variants) {
             index++;
@@ -119,12 +137,14 @@ public final class RouteShortener {
             RouteSearchConfig c = config(best.size() - 1);
             v.accept(c);
             c.maxTicks = best.size() - 1;
-            List<InputRow> r = run(start, startRow, c, limit(deadline));
+            List<InputRow> r = run(start, startRow, c, deadline);
             if (r != null && r.size() < best.size()) {
                 best = r;
                 improvements++;
                 lastImprovedNanos = System.nanoTime() - t0;
                 history.add(String.format(java.util.Locale.ROOT, "variant %d -> %d at %.1f s", index, best.size(), (System.nanoTime() - t0) / 1e9));
+                idleSims = 0L;
+                if (onBest != null) onBest.accept(best);
             }
         }
         boolean again = true;
@@ -137,7 +157,7 @@ public final class RouteShortener {
                 c.beamWidth *= suffixWider;
                 for (Consumer<RouteSearchConfig> t : suffixTweaks) t.accept(c);
                 c.maxTicks = best.size() - k - 1;
-                List<InputRow> r = run(at, startRow + k, c, limit(deadline));
+                List<InputRow> r = run(at, startRow + k, c, deadline);
                 if (r != null && k + r.size() < best.size()) {
                     List<InputRow> joined = new ArrayList<InputRow>(best.subList(0, k));
                     joined.addAll(r);
@@ -145,6 +165,8 @@ public final class RouteShortener {
                     improvements++;
                     lastImprovedNanos = System.nanoTime() - t0;
                     history.add(String.format(java.util.Locale.ROOT, "suffix from %d -> %d at %.1f s", k, best.size(), (System.nanoTime() - t0) / 1e9));
+                    idleSims = 0L;
+                    if (onBest != null) onBest.accept(best);
                     again = true;
                     break;
                 }
@@ -159,7 +181,8 @@ public final class RouteShortener {
 
     private long limit(long deadline) {
         if (stallNanos <= 0L) return deadline;
-        return Math.min(deadline, startedNanos + lastImprovedNanos + stallNanos);
+        long stretch = stallSims > 0L && idleSims + liveSims < stallSims ? STALL_STRETCH : 1L;
+        return Math.min(deadline, startedNanos + lastImprovedNanos + stretch * stallNanos);
     }
 
     private RouteSearchConfig config(int maxTicks) {
@@ -176,7 +199,15 @@ public final class RouteShortener {
         current = s;
         runs++;
         if (cancelled) s.cancel();
-        RouteSearch.Status st = s.run(Math.max(0L, deadline - System.nanoTime()));
+        RouteSearch.Status st = s.status();
+        while (st == RouteSearch.Status.RUNNING && !cancelled) {
+            long left = limit(deadline) - System.nanoTime();
+            if (left <= 0L) break;
+            st = s.run(stallSims > 0L ? Math.min(left, STALL_SLICE_NANOS) : left);
+            liveSims = s.simTicks();
+        }
+        idleSims += s.simTicks();
+        liveSims = 0L;
         if (st == RouteSearch.Status.RUNNING) {
             s.cancel();
             s.run(1_000_000L);
