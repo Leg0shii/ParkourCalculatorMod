@@ -741,7 +741,13 @@ final class PlanWholeSolver {
         apart(true);
         try {
             double out = relaxed(most);
-            return out >= most && most < WIDE && hint == null && !slows && lowest < BESIDE * BESIDE ? relaxed(WIDE) : out;
+            if (out < most || most >= WIDE || hint != null || slows || lowest >= BESIDE * BESIDE) {
+                return out;
+            }
+            boolean refused = proven;
+            double again = relaxed(WIDE);
+            proven = again >= most && refused;
+            return again;
         } finally {
             apart(false);
         }

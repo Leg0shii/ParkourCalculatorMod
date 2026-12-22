@@ -438,6 +438,6 @@ final class PlanCatchChains {
 
     @Override
     public String toString() {
-        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos) + (open ? ", still open" : "") + first();
+        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos) + first() + (open ? ", still open" : "");
     }
 }

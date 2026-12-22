@@ -38,6 +38,8 @@ final class PlanCorners {
     private static final double STANDING = Double.parseDouble(System.getProperty("pkc.route.cornerStanding", "0.1"));
     private static final double STOP_LOOK = 2.0e-2;
     private static final double STOP_NEAR = 5.0e-3;
+    private static final boolean NEAR_SLOWLY = !"false".equals(System.getProperty("pkc.route.nearSlowly"));
+    private static final double STEM_NEAR = Double.parseDouble(System.getProperty("pkc.route.stemNear", "0.001"));
     private static final double SLOWLY = Double.parseDouble(System.getProperty("pkc.route.cornerSlowly", "0.5"));
     private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
@@ -149,7 +151,7 @@ final class PlanCorners {
             }
             solver.guesses = stemsAsked.incrementAndGet() > GUESSES_FROM;
             solver.dives = DIVES;
-            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= STOP_NEAR && solver.proven;
+            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= STEM_NEAR && solver.proven;
             solver.dives = false;
             solver.guesses = false;
             if (out) {
@@ -213,7 +215,7 @@ final class PlanCorners {
             double miss = begun ? solver.relax(POSSIBLE) : Double.MAX_VALUE;
             boolean open = miss < POSSIBLE;
             boolean near = !open && miss < STOP_NEAR;
-            answers.put(path, new Answer(plan.ticks, !open && !near && (!begun || solver.proven)));
+            answers.put(path, new Answer(plan.ticks, !open && !(near && miss < STEM_NEAR) && (!begun || solver.proven)));
             double[] headings = open ? solver.all() : null;
             byte[] eased = open ? solver.eased() : null;
             boolean walked = open && (solver.landAtOnce(LANDINGS) || ground.walk(plan, headings, solver.pathX, solver.pathZ));
@@ -225,7 +227,7 @@ final class PlanCorners {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
             boolean refused = !open && (!begun || solver.proven);
-            if (SLOWLY > 0 && (near || begun && refused && stood(root))) {
+            if (SLOWLY > 0 && (near && NEAR_SLOWLY || begun && refused && stood(root))) {
                 putSlowly(plan, root);
             }
             return refused;
