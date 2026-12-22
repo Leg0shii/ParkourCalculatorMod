@@ -174,6 +174,7 @@ final class ProofSearch {
     ProofTiles tiles;
     boolean through;
     boolean branches;
+    int sectors;
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
     double speeds;
@@ -696,6 +697,7 @@ final class ProofSearch {
             own.liquids = liquids;
             own.horizon = horizon;
             own.branches |= branches;
+            if (branches) own.sectors = sectors;
             if (tiles == null) tiles = own.tiles;
             own.tiles = tiles;
             workers.add(own);

@@ -63,6 +63,7 @@ final class ExactRun {
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
     private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "0.5"));
+    private static final int SECTORS = Integer.getInteger("pkc.proof.sectors", 8);
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
@@ -143,6 +144,7 @@ final class ExactRun {
             search.trail = trail;
             search.stop = stopped;
             search.branches = pass.parted;
+            search.sectors = pass.parted ? SECTORS : 0;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;

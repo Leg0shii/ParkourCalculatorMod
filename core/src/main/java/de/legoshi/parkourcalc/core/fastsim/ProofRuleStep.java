@@ -26,7 +26,7 @@ final class ProofRuleStep {
     private static final double SINE = 1.00006;
     private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
     private static final double BOOST = 0.2F;
-    private static final int LEAP = 128;
+    private static final int LEAP = ProofNode.LEAP;
     private static final double AIR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
     private static final double WALK_AIR = 0.02F;
     private static final double SNEAK_BACK = 0.0501;

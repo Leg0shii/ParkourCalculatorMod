@@ -21,7 +21,7 @@ final class ExactWorldsModes {
         FastWorld used(FastWorld world);
     }
 
-    static final int SHIFT = 7;
+    static final int SHIFT = 11;
     static final int GAIT = (1 << SHIFT) - 1;
     private static final int LARGEST = 1 << 30 - SHIFT;
     private static final double ARM = 5.1;
