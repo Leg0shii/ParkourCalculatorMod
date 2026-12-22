@@ -13,7 +13,18 @@ public class RouteBoundTest {
         bound.opens(27);
         bound.landed(found);
         bound.tried(found);
+        bound.unseen("");
         return bound;
+    }
+
+    @Test
+    public void withoutTheLastCheckThereIsNoVerdict() {
+        RouteBound bound = new RouteBound();
+        bound.opens(27);
+        bound.landed(30);
+        bound.tried(30);
+        assertFalse(bound.shortest(30));
+        assertEquals("open under 30, not checked", bound.note(30));
     }
 
     @Test
