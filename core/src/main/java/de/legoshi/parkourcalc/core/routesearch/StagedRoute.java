@@ -28,12 +28,14 @@ public final class StagedRoute {
     private static final long SLICE_NANOS = 200_000_000L;
     private static final double[][] MEMBERS = members(System.getProperty("pkc.route.stagedMembers", "0,1;4,1;4,0.34"));
 
-    private static final int[] LADDER_WIDTHS = widths(System.getProperty("pkc.route.stagedLadder", ""));
+    private static final int[] LADDER_WIDTHS = widths(System.getProperty("pkc.route.stagedLadder", "100,300"));
     private static final double[] LADDER_CAPS = caps(System.getProperty("pkc.route.stagedLadderCaps", "1,2"));
     private static final int LADDER_TICKS = Integer.getInteger("pkc.route.stagedLadderTicks", 80);
-    private static final boolean CATCH = Boolean.parseBoolean(System.getProperty("pkc.route.stagedCatch", "false"));
+    private static final boolean CATCH = Boolean.parseBoolean(System.getProperty("pkc.route.stagedCatch", "true"));
     private static final int SETTLE_TICKS = Integer.getInteger("pkc.route.stagedSettleTicks", 24);
     private static final float[] SETTLE_TURNS = {0f, 22.5f};
+    private static final int SETTLE_FAST = Integer.getInteger("pkc.route.stagedSettleFast", 6);
+    private static final long SETTLE_RETRY = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedSettleRetry", "1")) * 1e6);
     private static final long LADDER_SLICE_NANOS = 30_000_000L;
     private static final long LADDER_WAIT_NANOS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedLadderWait", "0.3")) * 1e9);
 
@@ -313,6 +315,7 @@ public final class StagedRoute {
         private boolean loose;
         private DistanceField toward;
         private int towardIndex = -1;
+        private List<InputRow> backup;
 
         Plan(int id, List<int[]> targets, long began, long end) {
             this.id = id;
@@ -332,13 +335,24 @@ public final class StagedRoute {
                     toward = last ? field : setup.field(at, target.region());
                     towardIndex = index;
                 }
-                leg = new Leg(from, rows.size(), target, toward, end);
+                leg = new Leg(from, rows.size(), target, toward, end, backup == null ? 0L : SETTLE_RETRY);
                 stage = Math.max(stage, index);
             }
             leg.step();
+            if (leg.rows == null && leg.over && backup != null && !cancelled) {
+                leg.rows = backup;
+                leg.how = "kept the slow catch";
+            }
             if (leg.rows != null) {
                 List<InputRow> found = leg.rows;
-                if (loose) {
+                if (backup != null) {
+                    if (backup.size() < found.size()) {
+                        found = backup;
+                        leg.rows = found;
+                        leg.how = leg.how + ", the slow catch is shorter";
+                    }
+                    backup = null;
+                } else if (loose) {
                     RouteGoal strict = target(targets.get(index), false);
                     sim.restoreCheckpoint(from);
                     for (int k = 0; k < found.size(); k++) {
@@ -360,6 +374,13 @@ public final class StagedRoute {
                     found = new ArrayList<InputRow>(found);
                     found.addAll(more);
                     leg.rows = found;
+                    if (more.size() > SETTLE_FAST && SETTLE_RETRY > 0L) {
+                        backup = found;
+                        leg.how = leg.how + ", trying the strict goal for a shorter one";
+                        closeLeg();
+                        strictOnly = true;
+                        return null;
+                    }
                 }
                 closeLeg();
                 strictOnly = false;
@@ -417,6 +438,7 @@ public final class StagedRoute {
         private final RouteSearch[] ranked = new RouteSearch[LADDER_WIDTHS.length];
         private final RouteLander lander;
         private final long end;
+        private final long cap;
         private final Checkpoint from;
         private final int offset;
         private final RouteGoal target;
@@ -432,8 +454,9 @@ public final class StagedRoute {
         private int live = MEMBERS.length;
         private boolean over;
 
-        Leg(Checkpoint from, int offset, RouteGoal target, DistanceField toward, long end) {
+        Leg(Checkpoint from, int offset, RouteGoal target, DistanceField toward, long end, long cap) {
             this.end = end;
+            this.cap = cap;
             this.from = from;
             this.offset = offset;
             this.target = target;
@@ -533,7 +556,7 @@ public final class StagedRoute {
                     rows = landed;
                     how = lander.note() + " w" + LADDER_WIDTHS[Math.min(rung, ranked.length - 1)];
                 }
-                over = rows != null || cancelled || System.nanoTime() >= end;
+                over = rows != null || cancelled || System.nanoTime() >= end || (cap > 0L && used() >= cap);
                 return;
             }
             if (!built) {
@@ -564,7 +587,7 @@ public final class StagedRoute {
                 rows = landed;
                 how = lander.note();
             }
-            over = rows != null || live <= 0 || cancelled || System.nanoTime() >= end;
+            over = rows != null || live <= 0 || cancelled || System.nanoTime() >= end || (cap > 0L && used() >= cap);
         }
 
         long used() {
