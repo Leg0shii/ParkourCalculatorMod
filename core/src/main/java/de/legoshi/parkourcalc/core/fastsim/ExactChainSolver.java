@@ -55,6 +55,7 @@ final class ExactChainSolver {
     private final double[][] bend = new double[KINDS][];
     private final double[][] pull = new double[KINDS][];
     double[] thrust;
+    double[] force;
     private double[] thrustFirst;
     private double[] thrustSecond;
     private static final int CONE = 16;
@@ -111,6 +112,7 @@ final class ExactChainSolver {
             pull[k] = new double[2 * most + 2];
         }
         thrust = new double[2 * most];
+        force = new double[2 * most];
         thrustFirst = new double[2 * most];
         thrustSecond = new double[2 * most];
         cone = new double[CONE * most];
@@ -1083,6 +1085,8 @@ final class ExactChainSolver {
                 }
             }
             flat -= reach(t, fx, fz);
+            force[i] = Math.abs(fx);
+            force[i + 1] = Math.abs(fz);
             flat += least(fx, i, DRIFT, drifts) + least(fz, i + 1, DRIFT, drifts);
             flat += cost[t];
             px = nx + pull[PLACE][i] + cutPull[4 * t];
