@@ -55,11 +55,11 @@ final class PlanLeaps {
     }
 
     static final int SHARE = Integer.getInteger("pkc.route.leapShare", 1);
-    static final long WORK = Long.getLong("pkc.route.leapWork", 60_000L);
-    static final int PLANS = Integer.getInteger("pkc.route.leapPlans", 200);
-    static final double TRIES = Double.parseDouble(System.getProperty("pkc.route.leapTries", "0.02"));
-    private static final int AT_ONCE = Integer.getInteger("pkc.route.leaps", 4);
-    private static final int WIDTH = Integer.getInteger("pkc.route.leapWidth", 3);
+    static final long WORK = 60_000L;
+    static final int PLANS = 200;
+    static final double TRIES = 0.02;
+    private static final int AT_ONCE = 4;
+    private static final int WIDTH = 3;
     private static final int KEPT = 4 * WIDTH;
     private static final double STUCK = 0.004;
     private static final double USUAL_DROP = 0.06;

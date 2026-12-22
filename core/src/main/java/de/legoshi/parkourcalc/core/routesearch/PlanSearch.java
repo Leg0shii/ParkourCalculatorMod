@@ -346,16 +346,13 @@ public final class PlanSearch {
     private static final int BY_LADDER = 1;
     private static final int BESIDE = 2;
     private static final int WHOLE = 3;
+    private static final int LEAP = 4;
     private static final int MOST_WHOLE = Integer.getInteger("pkc.route.wholes", 2);
     private static final double SECOND_LOOK = 0.01;
     private static final double BESIDE_SHARE = 10.0;
     private static final double BARREN_SHARE = 2.0;
     private static final int PLANS_PER_TRY = Integer.getInteger("pkc.plan.plansPerTry", 4);
     private static final boolean SHARED = !"false".equals(System.getProperty("pkc.plan.lanes"));
-
-    private static final boolean TRACE = Boolean.getBoolean("pkc.route.traceLists");
-    private static final boolean ONCE = !"false".equals(System.getProperty("pkc.route.listOnce"));
-    private static final long TR0 = System.nanoTime();
 
     private enum Stage { MAP, LIST, SCREEN, SOLVE }
 
@@ -365,7 +362,6 @@ public final class PlanSearch {
     private final AtomicInteger put = new AtomicInteger();
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
     private final PlanCrew crew;
-    private static final int LEAP = 4;
     private final PlanLeaps leaps = PlanLeaps.SHARE > 0 ? new PlanLeaps() : null;
     private long leapNanos;
     private final int[] heavyFrom = new int[PlanAlive.Aim.values().length];
@@ -1175,11 +1171,9 @@ public final class PlanSearch {
                 int ticks = level.target - root.offset;
                 PlanOrderTree tree = new PlanOrderTree(root.map, alive(level), ticks, root.ways.catches, config.mostOrders << round, config.orderWork << 2 * round,
                         () -> level.target >= limit || stopped());
-                long tr0 = System.nanoTime();
                 tree.grow();
                 listed = tree.work();
                 work.addAndGet(tree.work());
-                if (TRACE) System.out.println(String.format(java.util.Locale.ROOT, "TR %.2f ORDERS %d r%d %s orders %d nodes %d work %d cut %b %.0f ms", (tr0 - TR0) / 1e9, level.target, round, level.aim, tree.orders.size(), tree.nodes, tree.work(), tree.cut, (System.nanoTime() - tr0) / 1e6));
                 tree.orders.sort(Comparator.<PlanOrderTree.Order>comparingInt(o -> o.repeats).thenComparingInt(o -> -o.room));
                 int place = 0;
                 for (PlanOrderTree.Order order : tree.orders) {
@@ -1235,9 +1229,7 @@ public final class PlanSearch {
                     }
                     return;
                 }
-                long tr0 = System.nanoTime();
                 PlanTree tree = grown(level, round);
-                if (TRACE) System.out.println(String.format(java.util.Locale.ROOT, "TR %.2f LIST %d off %d r%d %s all %b guide %s plans %d grabs %d work %d cut %b %.0f ms", (tr0 - TR0) / 1e9, level.target, root.offset, round, level.aim, level.all, root.guide == null ? "-" : root.order.toString(), tree.plans.size(), tree.grabs.size(), tree.work(), tree.cut, (System.nanoTime() - tr0) / 1e6));
                 if (round == 0 && root == first && !level.all) {
                     heard(level.target, level.aim, tree.work());
                 }
@@ -1293,7 +1285,7 @@ public final class PlanSearch {
     }
 
     private void split(Level level, long listed, boolean dry) {
-        long direct = dry && ONCE ? Math.max(listed, config.orderFrom + 1L) : 0L;
+        long direct = dry ? Math.max(listed, config.orderFrom + 1L) : 0L;
         splitFrom(level.target);
         heard(level.target, PlanAlive.Aim.TO_LADDER, listed);
         heard(level.target, PlanAlive.Aim.TO_GOAL, direct);
@@ -1538,7 +1530,6 @@ public final class PlanSearch {
                 boolean passes = candidate != null && solver.screen(candidate);
                 dryPasses |= passes && candidate.grab == null && !level.root.ways.beside;
                 tally(level, draft, passes ? PlanTally.PASSED : PlanTally.REFUSED, candidate == null ? Double.NaN : candidate.miss);
-                if (TRACE && candidate != null) System.out.println("TR SC " + level.target + " " + (level.root.guide != null) + " " + (draft.grab == null) + " " + candidate.miss + " " + PlanOrders.after(level.root.order, draft.path).toString().replace(" ", ""));
                 if (leaps != null && candidate != null && draft.grab == null && (level.root == first || level.lane == LEAP || level.root.guide != null && level.root.offset == 0)) {
                     leaps.tell(PlanOrders.after(level.root.order, draft.path), level.target, candidate.miss, draft);
                 }
@@ -1684,11 +1675,6 @@ public final class PlanSearch {
             replay.toward(candidate);
             boolean ok = attempt(solver, candidate);
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
-            if (TRACE && candidate.grab == null && candidate.draft != null) {
-                StringBuilder tr = new StringBuilder("TR TRY " + level.target + " lane " + level.lane + " ok " + ok + " starts " + candidate.starts() + " miss " + candidate.miss + " near " + candidate.nearest() + " ");
-                for (PlanTree.Landing l : candidate.draft.path) tr.append(l.leg.leave).append(l.leg.exit.name().charAt(0)).append(l.leg.bumped() ? "r" : "").append(l.tick).append('@').append(l.surface).append(' ');
-                System.out.println(tr);
-            }
             if (leaps != null && !ok && candidate.grab == null && candidate.draft != null && candidate.roomless()
                     && leaps.refuse(PlanOrders.after(level.root.order, candidate.draft.path), level.target, candidate.draft)) {
                 leap(level);
@@ -1739,13 +1725,14 @@ public final class PlanSearch {
         if (further(level, Math.min(round + 1, config.rounds - 1))) {
             return;
         }
-        if (round + 1 < config.rounds && (level.cut || !level.passed.isEmpty())) {
-            if (level.cut) {
+        boolean cut = level.cut && level.lane != LEAP;
+        if (round + 1 < config.rounds && (cut || !level.passed.isEmpty())) {
+            if (cut) {
                 add(listing(level, round + 1));
             } else {
                 attempts(level, round + 1);
             }
-        } else if (level.cut) {
+        } else if (cut) {
             result.bound.cut(level.target);
         }
     }

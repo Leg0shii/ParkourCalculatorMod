@@ -67,7 +67,6 @@ final class PlanOrderTree implements PlanReach.Landings {
         final Node before;
         final Map<Long, Arrival> arrivals = new LinkedHashMap<Long, Arrival>();
         final int repeats;
-        final int depth;
         int room = Integer.MAX_VALUE;
         long number;
         int open = 1;
@@ -76,7 +75,6 @@ final class PlanOrderTree implements PlanReach.Landings {
         Node(int contact, Node before) {
             this.contact = contact;
             this.before = before;
-            this.depth = before == null ? 0 : before.depth + 1;
             this.repeats = before == null ? 0 : before.repeats + (before.has(contact) ? 1 : 0);
         }
 
@@ -144,7 +142,6 @@ final class PlanOrderTree implements PlanReach.Landings {
     final List<Order> orders = new ArrayList<Order>();
     boolean cut;
     int nodes;
-    List<Integer> only;
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final PlanAlive alive;
@@ -299,9 +296,6 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     private void ends(Node node, List<Strand> strands) {
-        if (only != null && node.depth != only.size()) {
-            return;
-        }
         Set<Arrival> ends = Collections.newSetFromMap(new IdentityHashMap<Arrival, Boolean>());
         for (Strand strand : strands) {
             if (alive.aim.goals() && map.goals[node.contact] && reach.within(strand.cells, map.goalCells) != null) {
@@ -328,18 +322,11 @@ final class PlanOrderTree implements PlanReach.Landings {
         strands.add(fresh);
     }
 
-    private boolean allows(int contact) {
-        return only == null || parent.depth < only.size() && only.get(parent.depth) == contact;
-    }
-
     private PlanCells useful(int surface, int tick, PlanCells cells) {
         return cells == null ? null : reach.within(cells, tick > target ? null : remaining[target - tick][surface]);
     }
 
     private void arrive(int contact, int leave, int tick, double bounce, PlanCells cells) {
-        if (!allows(contact)) {
-            return;
-        }
         Node child = children.computeIfAbsent(contact, k -> new Node(contact, parent));
         long key = tick + TICK_SPAN * Math.round(bounce * BOUNCE_SCALE);
         Arrival known = child.arrivals.get(key);
@@ -354,7 +341,7 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return allows(contact) && wants.contact(contact, tick);
+        return wants.contact(contact, tick);
     }
 
     @Override
