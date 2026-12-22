@@ -73,6 +73,7 @@ final class PlanTrial {
         states[0] = origin;
         int last = 0;
         int ends = 0;
+        boolean landed = origin.onGround;
         for (int t = 0; t + 1 < under; t++) {
             int keys = FastMovement.W | FastMovement.SPRINT;
             if (p.onGround && t >= jumps) {
@@ -84,7 +85,8 @@ final class PlanTrial {
             heading += turn;
             p.yaw = (float) (heading + WindowRollout.turn(keys));
             movement.tick(p, keys);
-            if ((p.medium & ELSEWHERE) != 0 || p.inWater || p.inWeb) {
+            landed |= p.onGround;
+            if ((p.medium & ELSEWHERE) != 0 && (landed || !fallsThrough(p)) || p.inWater || p.inWeb) {
                 break;
             }
             states[t + 1] = p.copy();
@@ -93,6 +95,10 @@ final class PlanTrial {
             }
         }
         return last == 0 ? null : Arrays.copyOf(states, last + 1);
+    }
+
+    private static boolean fallsThrough(FastPlayer p) {
+        return (p.medium & ELSEWHERE) == Movement189.MEDIUM_LADDER && p.motionY < 0.0 && !p.collidedHorizontally;
     }
 
     private static double middle(double low, double high, double at) {
