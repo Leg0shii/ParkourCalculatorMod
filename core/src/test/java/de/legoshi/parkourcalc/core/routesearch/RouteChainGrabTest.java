@@ -12,6 +12,8 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RouteChainGrabTest {
@@ -96,5 +98,18 @@ public class RouteChainGrabTest {
         assertEquals(0.10, RouteChainGrab.high(-1.0), 0.01);
         assertEquals(0.5, RouteChainGrab.high(0.0), 0.0);
         assertEquals(0.5, RouteChainGrab.high(-2.0), 0.0);
+        assertEquals(0.87, RouteChainGrab.high(2.0), 0.01);
+        assertEquals(0.5, RouteChainGrab.high(1.0), 0.0);
+    }
+
+    @Test
+    public void aLowerPostStandsOnlyInTheLowestCellOfALadder() {
+        FastWorld world = world();
+        int low = 0;
+        while (!world.at(5, low, 0).has(BlockKind.LADDER)) {
+            low++;
+        }
+        assertNotNull(new RouteChainGrab(new FastWorld[]{world}, 5, low, 0, low).lower());
+        assertNull(new RouteChainGrab(new FastWorld[]{world}, 5, low + 1, 0, low + 1.0).lower());
     }
 }

@@ -62,7 +62,8 @@ final class RouteChainFirst {
         final int since;
         volatile boolean done;
         boolean dry;
-        boolean linked;
+        boolean dropped;
+        final Set<Head> links = new HashSet<Head>();
         int workers;
         long nanos;
         long idle;
@@ -75,7 +76,16 @@ final class RouteChainFirst {
         }
 
         double load(long now) {
-            return now < idle ? Double.POSITIVE_INFINITY : workers + nanos / SHARE_NANOS + (linked ? LINKED : 0.0);
+            return now < idle ? Double.POSITIVE_INFINITY : workers + nanos / SHARE_NANOS + (waits() ? WAITS : 0.0);
+        }
+
+        private boolean waits() {
+            for (Head head : links) {
+                if (!head.done && !head.dry) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -84,16 +94,19 @@ final class RouteChainFirst {
     private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
     private static final int LEAST_THREADS = 3;
     private static final int MOST_HEADS = 12;
+    private static final double PER_THREAD = 0.75;
     private static final double APART = 15.0;
     private static final double FROM = 60.0;
-    private static final double SHARE_NANOS = 1.0e9;
-    private static final double LINKED = 3.0;
+    private static final double SHARE_NANOS = 2.0e9;
+    private static final double WAITS = 4.0;
     private static final long REST_MILLIS = 5L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final double SWAY = 0.7;
     private static final int WIDE = 150;
     private static final int BESIDE_WAY = 12;
     private static final double SPEED = 0.2;
+    private static final double RUNNING = 0.26;
+    private static final int WET_THREADS = Integer.getInteger("pkc.route.chainWetThreads", 8);
     private static final double RESTING = -0.0784000015258789;
     private static final double HEIGHT = 1.0e-6;
     private static final double FAR = 3.0;
@@ -125,7 +138,7 @@ final class RouteChainFirst {
             return ON && left < Double.POSITIVE_INFINITY ? config.heads : 0;
         }
         boolean few = !ON || left == Double.POSITIVE_INFINITY || left < FROM || config.threads < LEAST_THREADS;
-        return few ? 0 : Math.min(HEADS > 0 ? HEADS : MOST_HEADS, (int) (left / APART) - 1);
+        return few ? 0 : Math.min(HEADS > 0 ? HEADS : Math.min(MOST_HEADS, (int) (config.threads * PER_THREAD)), (int) (left / APART) - 1);
     }
 
     RouteChainFirst(RouteChain main, RouteChainMap map, FastPlayer origin, RouteGoal goal, RouteChain.Config config, int ahead) {
@@ -140,7 +153,7 @@ final class RouteChainFirst {
         List<RouteChainMap.Node> way = map.way(BESIDE_WAY);
         Set<RouteChainMap.Node> used = new HashSet<RouteChainMap.Node>();
         for (int i = 1; i <= ahead; i++) {
-            RouteChainMap.Node node = anchor(way, map.start.left, i / (ahead + 1.0), 1.0 / (ahead + 1.0), used);
+            RouteChainMap.Node node = anchor(way, map.start.left, i / (ahead + 1.0), 1.0 / (ahead + 1.0), used, config.threads >= WET_THREADS);
             if (node != null) {
                 used.add(node);
                 heads.add(new Head(null, node, standing(main.worldAt(0), origin, node, map, 0.0), (int) (SLOWER * (map.start.left - node.left))));
@@ -161,25 +174,34 @@ final class RouteChainFirst {
                 own.cancelled = main::finished;
                 own.onRoute = (keys, yaws) -> found(at, keys, yaws);
                 RouteChain chain = new RouteChain(main.worldAt(head.since), main.later(head.since), head.root, goal, own);
-                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, SPEED), this, at);
+                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, swims(head.node) ? RUNNING : SPEED), this, at);
                 head.chain = chain;
             }
             return head.chain;
         }
     }
 
-    private static RouteChainMap.Node anchor(List<RouteChainMap.Node> way, double all, double share, double step, Set<RouteChainMap.Node> used) {
+    private static RouteChainMap.Node anchor(List<RouteChainMap.Node> way, double all, double share, double step, Set<RouteChainMap.Node> used, boolean wet) {
         RouteChainMap.Node best = null;
         double most = 0.0;
         for (RouteChainMap.Node node : way) {
             double off = Math.abs(1.0 - node.left / all - share) / step;
             double size = Math.min(node.cells == null ? 0 : node.cells.count(), WIDE) * (1.0 - off);
-            if (off < SWAY && node.stands() && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
+            if (off < SWAY && node.stands() && (wet || !swims(node)) && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
                 best = node;
                 most = size;
             }
         }
         return best;
+    }
+
+    private static boolean swims(RouteChainMap.Node node) {
+        for (RouteChainMap.Hop hop : node.hops.values()) {
+            if (hop.swims) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static FastPlayer standing(FastWorld world, FastPlayer origin, RouteChainMap.Node node, RouteChainMap map, double speed) {
@@ -208,9 +230,10 @@ final class RouteChainFirst {
             return;
         }
         Landing landing = new Landing(stop, head);
-        for (int ahead = head + 1; ahead < heads.size() && !heads.get(head).linked; ahead++) {
-            FastPlayer root = heads.get(ahead).root;
-            heads.get(head).linked = Math.abs(root.posY - stop.player.posY) < HEIGHT && Math.hypot(root.posX - stop.player.posX, root.posZ - stop.player.posZ) < FAR;
+        for (Head ahead : heads.subList(head + 1, heads.size())) {
+            if (Math.abs(ahead.root.posY - stop.player.posY) < HEIGHT && Math.hypot(ahead.root.posX - stop.player.posX, ahead.root.posZ - stop.player.posZ) < FAR) {
+                heads.get(head).links.add(ahead);
+            }
         }
         landings.add(landing);
         for (Tail tail : tails) {
@@ -345,6 +368,7 @@ final class RouteChainFirst {
 
     void work() {
         while (!main.finished() && !spent()) {
+            drop(idle());
             if (join()) {
                 continue;
             }
@@ -380,26 +404,51 @@ final class RouteChainFirst {
         }
     }
 
-    private synchronized void release() {
-        if (released) {
-            return;
+    private void release() {
+        synchronized (this) {
+            if (released) {
+                return;
+            }
+            released = true;
+            landings.clear();
+            tails.clear();
+            pairs.clear();
         }
-        released = true;
-        landings.clear();
-        tails.clear();
-        pairs.clear();
         for (Head head : heads.subList(1, heads.size())) {
-            if (head.chain == null) {
-                continue;
-            }
-            if (NOTES) {
-                note.append("\n--- head ").append(heads.indexOf(head)).append(head.chain.notes()).append("\n---");
-            }
-            head.chain.drop();
+            RouteChain chain = head.chain;
+            drop(chain == null || head.dropped ? null : head);
         }
     }
 
+    private synchronized Head idle() {
+        for (Head head : heads.subList(1, heads.size())) {
+            if (head.done && head.workers == 0 && head.chain != null && !head.dropped) {
+                head.dropped = true;
+                return head;
+            }
+        }
+        return null;
+    }
+
+    private void drop(Head head) {
+        if (head == null) {
+            return;
+        }
+        if (NOTES) {
+            String text = head.chain.notes();
+            synchronized (this) {
+                note.append("\n--- head ").append(heads.indexOf(head)).append(text).append("\n---");
+            }
+        }
+        head.chain.drop();
+    }
+
+    int size() {
+        return heads.size();
+    }
+
     synchronized String note() {
-        return String.format(Locale.ROOT, "heads %d%s, %d landings, %d joins tried, %d joined", heads.size(), note, landings.size(), tries, joined);
+        double worked = heads.stream().mapToLong(head -> head.nanos).sum();
+        return String.format(Locale.ROOT, "heads %d%s, %d landings, %d joins tried, %d joined, %.0f%% of %d threads", heads.size(), note, landings.size(), tries, joined, 100.0 * worked / Math.max(1L, System.nanoTime() - began) / config.threads, config.threads);
     }
 }

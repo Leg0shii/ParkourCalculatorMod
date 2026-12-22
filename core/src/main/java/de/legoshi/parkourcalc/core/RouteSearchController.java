@@ -169,6 +169,7 @@ public final class RouteSearchController {
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
     private static final long TRIM_NANOS = 40_000_000_000L;
+    private static final long LONG_GOES_ON_NANOS = Long.getLong("pkc.route.longGoesOnMs", 240_000L) * 1_000_000L;
     private static final long IMPROVE_AFTER_WAVE_NANOS = 25_000_000_000L;
     private static final long TRIM_STAGE_NANOS = 10_000_000_000L;
     private static final long TRIM_STALL_NANOS = 4_000_000_000L;
@@ -3710,7 +3711,7 @@ public final class RouteSearchController {
                 if (tailLanes.get() > 0 || chainLanes.get() > 0) settled = false;
                 if (!swapped) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
-                if (settled || System.nanoTime() > capEnd) break;
+                if (settled || System.nanoTime() > (chainAlone() ? capEnd + LONG_GOES_ON_NANOS : capEnd)) break;
                 Thread.sleep(LANE_POLL_MILLIS);
             }
         } finally {
