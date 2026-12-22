@@ -23,7 +23,7 @@ final class PlanForward implements PlanReach.Landings {
     final PlanMap map;
     volatile int firstGoalTick = PlanMap.NONE;
     private final PlanReach reach;
-    private final int limit;
+    final int limit;
     private final int threads;
     private final PlanCells[][] nodes;
     private final PlanBackward backward;

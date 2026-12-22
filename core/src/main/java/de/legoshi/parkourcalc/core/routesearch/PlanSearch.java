@@ -451,6 +451,7 @@ public final class PlanSearch {
         if (config.mapped != null) {
             forward = config.mapped;
             map = forward.map;
+            limit = Math.min(limit, forward.limit + 1);
             firstPossibleTick = forward.firstGoalTick;
             return "";
         }
