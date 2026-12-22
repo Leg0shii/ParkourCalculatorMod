@@ -41,6 +41,7 @@ final class PlanCatchChains {
     private static final int AHEAD = 16;
     private static final int FURTHER = Integer.getInteger("pkc.route.chainFurther", 4);
     private static final long LIST_WORK = 2_000_000L;
+    private static final long WORK_PER_TURN = 100L;
 
     private static final class Step {
         final PlanWholePlace.Touch touch;
@@ -155,6 +156,7 @@ final class PlanCatchChains {
     private int found;
     private int landed;
     private int furthest;
+    boolean counts;
 
     PlanCatchChains(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap from, boolean changes, int beside, IntSupplier limit, BooleanSupplier stopped) {
         this.limit = limit;
@@ -197,11 +199,11 @@ final class PlanCatchChains {
             double until = Math.max(share * others - UNTIL / beside, bare && landed == 0 ? nanos + BARE_AT_ONCE : 0.0);
             take();
             for (Ways ways = next(); nanos < until && ways != null && !spent.getAsBoolean(); ways = next()) {
-                long since = System.nanoTime();
+                long since = clock();
                 long listed = listing;
                 Chain chain = ways.open.poll();
                 boolean waits = turn(chain);
-                long took = System.nanoTime() - since;
+                long took = clock() - since;
                 chain.cost += BEHIND ? took : took - (listing - listed);
                 ways.cost += took;
                 nanos += took;
@@ -214,6 +216,10 @@ final class PlanCatchChains {
             busy.unlock();
         }
         return PlanCatchCorners.work(solver) - began;
+    }
+
+    private long clock() {
+        return counts ? PlanCatchCorners.nanos(PlanCatchCorners.work(solver) + PlanCatchCorners.WORK_PER_LISTED * list.work + WORK_PER_TURN * turns) : System.nanoTime();
     }
 
     boolean leads() {
@@ -336,7 +342,7 @@ final class PlanCatchChains {
     }
 
     private List<Step> steps(Chain chain) {
-        long began = System.nanoTime();
+        long began = clock();
         if (BEHIND && chain.trunks == null) {
             chain.trunks = trunks.after(chain.stem, chain.place.trunks);
             chain.place = new PlanWholePlace(chain.place, chain.trunks);
@@ -353,7 +359,7 @@ final class PlanCatchChains {
                 }
             }
         }
-        listing += System.nanoTime() - began;
+        listing += clock() - began;
         return out;
     }
 

@@ -38,6 +38,7 @@ final class PlanWholeList {
     private final BooleanSupplier stopped;
     private final Map<List<Object>, PlanWholePlace> places = new HashMap<List<Object>, PlanWholePlace>();
     private int horizon;
+    long work;
     BiPredicate<PlanWholePlace, Integer> closes = this::endsAt;
 
     PlanWholeList(PlanWholeMap whole, int mostPlans, long startWork, long laterWork, BooleanSupplier stopped) {
@@ -86,6 +87,7 @@ final class PlanWholeList {
     }
 
     private List<PlanWholePiece> pieces(PlanTree tree, PlanWholePlace from) {
+        work += tree.work() + tree.alive.work();
         cut |= tree.cut;
         List<PlanWholePiece> out = new ArrayList<PlanWholePiece>(tree.plans.size());
         for (PlanDraft draft : tree.plans) {
@@ -210,6 +212,7 @@ final class PlanWholeList {
             return !open;
         };
         PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, atOnce > 0 ? atOnce : mostPlans, work(from));
+        work += tree.work() + tree.alive.work();
         cut |= tree.cut;
         more = atOnce > 0 && tree.cut && !tree.grabs.isEmpty();
         if (more || tree.cut && stopped.getAsBoolean()) {

@@ -37,7 +37,8 @@ final class PlanCatchCorners {
     private static final long REST_WORK = 2_000_000L;
     private static final long WORK_PER_ROUND = 45L;
     private static final long WORK_PER_REACH = 25L;
-    private static final long WORK_PER_LISTED = 6L;
+    static final long WORK_PER_LISTED = 6L;
+    private static final long NANOS_PER_WORK = Long.getLong("pkc.route.catchWorkNanos", 1200L);
     private static final int AT_ONCE = Integer.getInteger("pkc.route.catchAtOnce", 16);
 
     private static final double FAR_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchFarShare", "3"));
@@ -136,6 +137,7 @@ final class PlanCatchCorners {
                 return;
             }
             long began = System.nanoTime();
+            long before = work();
             List<PlanCandidate> rests = rests(ask, this);
             long listed = System.nanoTime();
             boolean fits = rests.isEmpty() || fits(ask.way);
@@ -170,7 +172,7 @@ final class PlanCatchCorners {
             }
             tell(ask, rests.size(), fits, tries, open, landed);
             timed(listed - began, fitted - listed, System.nanoTime() - fitted);
-            chained += chain(System.nanoTime() - began, lander, spent);
+            chained += chain(chains[0].counts ? nanos(work() - before) : System.nanoTime() - began, lander, spent);
         }
     }
 
@@ -223,7 +225,12 @@ final class PlanCatchCorners {
         chains = new PlanCatchChains[Math.max(1, Math.min(MOST_CHAINS, threads / 2))];
         for (int i = 0; i < chains.length; i++) {
             chains[i] = new PlanCatchChains(scene, target, origin, whole, changes, chains.length, limit, stopped);
+            chains[i].counts = threads == 1;
         }
+    }
+
+    static long nanos(long work) {
+        return NANOS_PER_WORK * work;
     }
 
     private long chain(long single, PlanCorners.Lander lander, BooleanSupplier spent) {
