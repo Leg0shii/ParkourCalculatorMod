@@ -44,7 +44,6 @@ final class WindowDescent {
     final WindowMath math = new WindowMath();
     private final WindowChain chain;
     boolean climbing;
-    boolean alongWalls = true;
     boolean hurried;
     WindowThrift thrift;
     DoublePredicate repeats = miss -> false;
@@ -100,7 +99,7 @@ final class WindowDescent {
                 return true;
             }
         }
-        if (climbing || !alongWalls || worst >= WALL_REACH || !pays(WindowThrift.WALLS)) {
+        if (worst >= WALL_REACH || !pays(WindowThrift.WALLS)) {
             return false;
         }
         long before = rollout.ticks;
@@ -162,7 +161,7 @@ final class WindowDescent {
             }
             rollout.chain(rows.gates, chain);
             chain.load();
-            if (!rollout.realWalls && !climbing && alongWalls && chain.ruledOut(rows.margin)) {
+            if (!rollout.realWalls && !climbing && chain.ruledOut(rows.margin)) {
                 impossible = true;
                 break;
             }

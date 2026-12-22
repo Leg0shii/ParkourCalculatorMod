@@ -58,6 +58,7 @@ final class WindowRollout {
     boolean ignoreInertia;
     boolean capped;
     long ticks;
+    int slides;
     final byte[] eased = new byte[MAX_TICKS + 1];
 
     private FastPlayer origin;
@@ -179,7 +180,7 @@ final class WindowRollout {
             airborne = t + 1;
         } else if (hanging > 0 || hanging == 0 && t - airborne >= contact.ladder.entry) {
             hanging = WindowScene.holds(p) && !contact.grabsBare() ? -1 : hanging + 1;
-            if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
+            if (hanging > slides && contact.ladder.sneaksAt(hanging - 1)) {
                 keys[t] |= contact.ladder.key;
             }
         }
@@ -272,7 +273,7 @@ final class WindowRollout {
 
     private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
         if (contact.grabsBare()) {
-            return hanging == 0 ? scene.empty : contact.ladder.bare;
+            return hanging != 0 ? contact.ladder.bare : realWalls ? scene.real : scene.empty;
         }
         if (contact.climbedTo && contact.endsAtGrab) {
             return scene.real;
