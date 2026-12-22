@@ -7,4 +7,8 @@ interface ExactLookAhead {
     default boolean swims() {
         return false;
     }
+
+    default boolean always() {
+        return false;
+    }
 }

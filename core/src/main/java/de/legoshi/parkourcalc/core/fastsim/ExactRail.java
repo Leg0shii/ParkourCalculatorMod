@@ -68,6 +68,11 @@ final class ExactRail implements ExactLookAhead {
     }
 
     @Override
+    public boolean always() {
+        return true;
+    }
+
+    @Override
     public boolean dead(ProofNode node, int ticksLeft) {
         int tick = horizon - ticksLeft;
         if (tick <= from) return off(node, path.get(tick));
@@ -96,6 +101,10 @@ final class ExactRail implements ExactLookAhead {
             }
             Arrays.sort(spot.edges, Comparator.comparingDouble(away::get));
         }
+    }
+
+    ExactLearn.Order along(int kind) {
+        return (from, edge) -> away(edge, kind);
     }
 
     private double away(ExactLearn.Edge edge, int kind) {

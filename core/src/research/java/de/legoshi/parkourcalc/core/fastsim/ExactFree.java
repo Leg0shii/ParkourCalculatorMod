@@ -20,6 +20,7 @@ public final class ExactFree {
     private static final int AGAIN_BEFORE = Integer.getInteger("pkc.free.againBefore", 45);
     private static final int KIND = Integer.getInteger("pkc.free.kind", ExactRail.NEAREST);
     private static final int AGAIN_KIND = Integer.getInteger("pkc.free.againKind", ExactRail.AHEAD);
+    private static final boolean ORDER = Boolean.getBoolean("pkc.free.order");
     private static final int THIN = 3;
     private static final int THREADS = Integer.getInteger("pkc.free.threads", 1);
     private static final int LESS = Integer.getInteger("pkc.free.less", 1);
@@ -74,7 +75,8 @@ public final class ExactFree {
             ExactRail rail = new ExactRail(times, world, path.subList(from, path.size()), at - from, to - from, LESS, stop);
             ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
             ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), System.getProperty("pkc.proof.decide", ExactDuel.WALK));
-            if (decide.walk != null) decide.walk.before = walk -> rail.lead(walk, again ? AGAIN_KIND : KIND, stop);
+            if (decide.walk != null && ORDER) decide.walk.orders = worker -> rail.along(((again ? AGAIN_KIND : KIND) + worker) % ExactRail.KINDS);
+            else if (decide.walk != null) decide.walk.before = walk -> rail.lead(walk, again ? AGAIN_KIND : KIND, stop);
             if (LOUD && decide.walk != null) decide.walk.say = System.out::println;
             ExactRun run = new ExactRun(c);
             run.threads = 1;
