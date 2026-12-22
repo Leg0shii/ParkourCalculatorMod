@@ -36,9 +36,9 @@ public class RouteChainKickTest {
         return world;
     }
 
-    private static FastPlayer start() {
+    private static FastPlayer start(double height) {
         FastPlayer p = new FastPlayer();
-        new Movement189(new FastWorld(0, 0, 0, 1, 1, 1)).setPosition(p, 0.5, 1.0, 0.5);
+        new Movement189(new FastWorld(0, 0, 0, 1, 1, 1)).setPosition(p, 0.5, height, 0.5);
         p.motionY = -0.0784000015258789;
         p.onGround = true;
         return p;
@@ -52,14 +52,49 @@ public class RouteChainKickTest {
         return new ConstraintGoal(box, 5.0);
     }
 
+    private static FastWorld twoWaters() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -3; x <= 2; x++) {
+            world.set(x, 1, 0, STONE);
+        }
+        world.set(4, 2, 0, WATER);
+        for (int y = 1; y <= 3; y++) {
+            world.set(4, y, 1, STONE);
+        }
+        world.set(7, 2, 0, WATER);
+        for (int y = 1; y <= 4; y++) {
+            world.set(8, y, 0, STONE);
+        }
+        world.set(7, 3, 0, LADDER);
+        world.set(7, 4, 0, LADDER);
+        return world;
+    }
+
+    private static ConstraintGoal farTop() {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, 7.7, 9.3, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 5.0));
+        return new ConstraintGoal(box, 5.0);
+    }
+
     @Test
     public void aKickOutOfTheWaterReachesTheLadderAndTheStandAboveIt() {
-        FastWorld world = world(true);
-        RouteChainKick kick = new RouteChainKick(new FastWorld[]{world}, start(), top(), 400);
+        lands(world(true), 1.0, top(), false);
+    }
+
+    @Test
+    public void theFirstWaterLeadsToTheSecondOneAndUpFromThere() {
+        lands(twoWaters(), 2.0, farTop(), true);
+    }
+
+    private static void lands(FastWorld world, double height, ConstraintGoal goal, boolean chained) {
+        RouteChainKick kick = new RouteChainKick(new FastWorld[]{world}, start(height), goal, 400, 24);
         assertTrue(kick.possible());
+        assertEquals(chained, kick.chained());
         List<FastPlayer> ends = new ArrayList<FastPlayer>();
         int ticks = kick.search(80, () -> kick.work() > 4_000_000L, (player, keys, yaws) -> {
-            FastPlayer p = start();
+            FastPlayer p = start(height);
             Movement189 movement = new Movement189(world);
             for (int i = 0; i < keys.length; i++) {
                 p.yaw = yaws[i];
@@ -80,6 +115,6 @@ public class RouteChainKickTest {
 
     @Test
     public void withoutWaterThereIsNoKick() {
-        assertFalse(new RouteChainKick(new FastWorld[]{world(false)}, start(), top(), 400).possible());
+        assertFalse(new RouteChainKick(new FastWorld[]{world(false)}, start(1.0), top(), 400, 24).possible());
     }
 }
