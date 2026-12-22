@@ -249,7 +249,6 @@ final class PlanLift {
             }
             open.clear();
             corners = Collections.emptyList();
-            along = new Corner[surfaces.size()][];
             for (Map.Entry<Long, Sides> e : found.entrySet()) {
                 if (!seen.contains(e.getKey())) {
                     open.put(e.getValue().height, e.getValue().rects());
@@ -342,16 +341,6 @@ final class PlanLift {
         if (!sides.byRect.isEmpty()) {
             found.computeIfAbsent(Math.round(y / SAME), k -> new Sides(y)).addAll(sides);
         }
-    }
-
-    private static double[][] beside(PlanSurface floor, double[][] blocks) {
-        List<double[]> out = new ArrayList<double[]>();
-        for (double[] b : blocks) {
-            if (b[5] > floor.height + SAME && b[4] < floor.height + WindowScene.BODY && near(floor.rects, b, NEAR)) {
-                out.add(b);
-            }
-        }
-        return out.toArray(new double[0][]);
     }
 
     private static boolean near(List<double[]> a, List<double[]> b) {
