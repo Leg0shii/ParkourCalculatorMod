@@ -248,8 +248,7 @@ final class RouteChainKick {
         }
 
         double after(double y, double vy) {
-            double ticks = rise == null ? NEVER : read(rise, low, y, vy);
-            return ticks < NEVER ? ticks : after + (lift > -NEVER ? 1 : 0);
+            return rise == null ? after + (lift > -NEVER ? 1 : 0) : read(rise, low, y, vy);
         }
     }
 
