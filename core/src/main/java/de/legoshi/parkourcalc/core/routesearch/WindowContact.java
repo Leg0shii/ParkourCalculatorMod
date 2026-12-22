@@ -29,16 +29,40 @@ final class WindowContact implements Cloneable {
         final int normalZ;
         final double wall;
         final double[] cell;
+        final FastWorld approach;
+        final FastWorld threshold;
         final FastWorld rising;
         final FastWorld falling;
+        final int entry;
+        final boolean[] sneaks;
+        Ladder freeEntry;
 
-        Ladder(int normalX, int normalZ, double wall, double[] cell, FastWorld rising, FastWorld falling) {
+        Ladder(int normalX, int normalZ, double wall, double[] cell, FastWorld approach, FastWorld threshold,
+               FastWorld rising, FastWorld falling, int entry, boolean[] sneaks) {
             this.normalX = normalX;
             this.normalZ = normalZ;
             this.wall = wall;
             this.cell = cell;
+            this.approach = approach;
+            this.threshold = threshold;
             this.rising = rising;
             this.falling = falling;
+            this.entry = entry;
+            this.sneaks = sneaks;
+        }
+
+        Ladder sneaking(boolean[] pattern) {
+            Ladder out = new Ladder(normalX, normalZ, wall, cell, approach, threshold, rising, falling, entry, pattern);
+            out.freeEntry = freeEntry;
+            return out;
+        }
+
+        boolean entersFreely() {
+            return freeEntry == null;
+        }
+
+        boolean sneaksAt(int tick) {
+            return sneaks.length > 0 && sneaks[Math.min(tick, sneaks.length - 1)];
         }
     }
 
@@ -56,6 +80,7 @@ final class WindowContact implements Cloneable {
     Ceiling ceiling;
     Ladder ladder;
     WindowContact lower;
+    boolean endsAtGrab;
     double bumpHeight = Double.NaN;
     double bumpMotion;
 
@@ -66,7 +91,7 @@ final class WindowContact implements Cloneable {
     }
 
     boolean supported() {
-        return kind != null;
+        return kind != null || endsAtGrab;
     }
 
     boolean bumpsAtTakeoff() {

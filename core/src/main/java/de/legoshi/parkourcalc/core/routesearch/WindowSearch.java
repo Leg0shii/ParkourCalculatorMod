@@ -36,11 +36,12 @@ final class WindowSearch {
     private final WindowRows rows;
     private final WindowDescent descent;
     private final WindowDescent.Replay replay;
-    private final WindowPlan plan;
+    private WindowPlan plan;
     private final double[] headings;
     private final double[] targetCenter;
     private final BooleanSupplier spent;
     private int schedules;
+    private boolean untracked;
     private double closest = Double.MAX_VALUE;
 
     WindowSearch(FastPlayer[] trace, int[] keys, float[] yaws, WindowScene.Timeline timeline, WindowRows.Target target,
@@ -68,7 +69,7 @@ final class WindowSearch {
     }
 
     String note() {
-        return plan.text() + (plan.covered() ? "" : " uncovered" + plan.gap) + " " + schedules + " schedules"
+        return plan.text() + (plan.covered() ? "" : " uncovered" + plan.gap) + (untracked ? " untracked" : "") + " " + schedules + " schedules"
                 + (closest < Double.MAX_VALUE ? String.format(java.util.Locale.ROOT, " miss %.4f", closest) : "");
     }
 
@@ -76,7 +77,19 @@ final class WindowSearch {
         if (!plan.covered()) {
             return false;
         }
-        return plan.hasLadder() ? climb() : shorten();
+        if (!plan.hasLadder()) {
+            return shorten();
+        }
+        WindowPlan timed = plan;
+        if (!plan.contact(plan.size() - 1).endsAtGrab) {
+            plan = timed.enteringFreely();
+            boolean found = climb();
+            plan = timed;
+            if (found) {
+                return true;
+            }
+        }
+        return climb();
     }
 
     private double[] headings(float[] yaws) {
@@ -309,11 +322,18 @@ final class WindowSearch {
         double[] base = headings.clone();
         Arrays.fill(base, ticks, base.length, base[ticks - 1]);
         rows.margin = 0.0;
+        rows.grabs.clear();
         descent.climbing = true;
-        if ((!descent.play(plan, base) || rollout.length != ticks) && !(track(base, ticks) && rollout.length == ticks)) {
+        boolean endsAtGrab = plan.contact(plan.size() - 1).endsAtGrab;
+        if (endsAtGrab) {
+            rows.grabs.add(ticks);
+            if (!descent.play(plan, base) || rollout.length != ticks) {
+                track(base, ticks);
+            }
+        } else if ((!descent.play(plan, base) || rollout.length != ticks) && !(track(base, ticks) && rollout.length == ticks)) {
+            untracked = true;
             return false;
         }
-        int grab = rollout.grabTick();
         descent.longest = ticks;
         if (descent.solve(plan, base, ROUNDS) && replay.gained()) {
             return true;
@@ -323,12 +343,21 @@ final class WindowSearch {
         if (!descent.play(plan, base)) {
             return false;
         }
-        List<WindowRollout.Phase> phases = rollout.phases();
-        int grabPhase = -1;
-        for (int i = 0; i < phases.size(); i++) {
-            if (phases.get(i).from == grab) {
-                grabPhase = i;
+        List<WindowRollout.Phase> phases = endsAtGrab ? tracedPhases() : rollout.phases();
+        List<Integer> grabs = new ArrayList<Integer>();
+        for (int i = 1; !endsAtGrab && i < phases.size(); i++) {
+            if (rollout.grabTicks().contains(phases.get(i).from)) {
+                grabs.add(i);
             }
+        }
+        List<WindowPlan> bases = new ArrayList<WindowPlan>();
+        bases.add(plan);
+        WindowPlan hanging = plan.sneakingOnLadders();
+        if (hanging != null) {
+            bases.add(hanging);
+        }
+        if (endsAtGrab) {
+            grabs.add(phases.size());
         }
         List<int[]> shifts = new ArrayList<int[]>();
         shifts.add(new int[plan.size()]);
@@ -339,27 +368,47 @@ final class WindowSearch {
             for (int v : shift) {
                 sum += v;
             }
-            WindowPlan candidate = plan.shifted(shift);
-            candidate.maxTicks = ticks + 1;
-            schedules++;
-            for (int early = sum < 0 ? 0 : 1; early <= (sum < 0 ? 1 : 2); early++) {
-                if ((early == 0 || grabPhase >= 0) && climbSchedule(candidate, shift, phases, base, grabPhase, early)) {
+            for (WindowPlan from : bases) {
+                WindowPlan candidate = from.shifted(shift);
+                candidate.maxTicks = ticks + 1;
+                schedules++;
+                if (sum < 0 && climbSchedule(candidate, shift, phases, base, grabs, -1, 0)) {
                     return true;
                 }
-                if (spent.getAsBoolean()) {
-                    return false;
+                for (int earlier = grabs.size() - 1; earlier >= 0; earlier--) {
+                    for (int early = 1; early <= (sum < 0 ? 1 : 2); early++) {
+                        if (climbSchedule(candidate, shift, phases, base, grabs, grabs.get(earlier), early)) {
+                            return true;
+                        }
+                        if (spent.getAsBoolean()) {
+                            return false;
+                        }
+                    }
                 }
             }
         }
         return false;
     }
 
+    private List<WindowRollout.Phase> tracedPhases() {
+        List<WindowRollout.Phase> out = new ArrayList<WindowRollout.Phase>();
+        int from = 0;
+        for (int t = 1; t <= keys.length; t++) {
+            if (t == keys.length || trace[t].onGround != trace[from].onGround
+                    || trace[t].onGround && Math.abs(trace[t].posY - trace[t - 1].posY) > 1.0e-6 && t - 1 > from) {
+                out.add(new WindowRollout.Phase(from, t, trace[from].onGround));
+                from = t;
+            }
+        }
+        return out;
+    }
+
     private boolean climbSchedule(WindowPlan candidate, int[] shift, List<WindowRollout.Phase> phases, double[] base,
-                                  int grabPhase, int early) {
+                                  List<Integer> grabs, int earlier, int early) {
         List<WindowRollout.Phase> wanted = new ArrayList<WindowRollout.Phase>();
         int from = 0;
         int contact = plan.startsOnGround ? 0 : -1;
-        rows.grab = WindowRollout.NONE;
+        rows.grabs.clear();
         for (int i = 0; i < phases.size(); i++) {
             WindowRollout.Phase phase = phases.get(i);
             int length = phase.ticks();
@@ -369,20 +418,29 @@ final class WindowSearch {
                     length += shift[at];
                 }
             }
-            if (i == grabPhase - 1) {
+            if (i == earlier - 1) {
                 length -= early;
             }
-            if (i == grabPhase) {
-                rows.grab = from;
+            if (from + length < 0) {
+                return false;
+            }
+            if (grabs.contains(i)) {
+                rows.grabs.add(from);
             }
             wanted.add(new WindowRollout.Phase(from, from + length, phase.ground));
             from += length;
+        }
+        if (grabs.contains(phases.size())) {
+            rows.grabs.add(from);
         }
         if (from <= 0) {
             return false;
         }
         for (int start = 0; start < STARTS && !spent.getAsBoolean(); start++) {
             double[] headings = warped(base, phases, wanted);
+            if (headings == null) {
+                return false;
+            }
             Arrays.fill(headings, from, headings.length, headings[from - 1]);
             if (start > 1) {
                 disturb(headings, from, CLIMB_NOISE * start, start);

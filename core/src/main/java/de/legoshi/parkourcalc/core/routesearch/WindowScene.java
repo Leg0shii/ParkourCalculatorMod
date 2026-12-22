@@ -20,7 +20,10 @@ final class WindowScene {
     private static final double FAR = 1.0e9;
     private static final double CENTER_PULL = 1.0e-3;
     private static final double CLIMB_MOTION = 0.1;
+    private static final double CLIMB_SPEED = (0.2 - 0.08) * 0.98;
     private static final int MEDIUM_BLOCKS = BlockKind.LADDER | BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
+
+    private enum Rungs { NONE, OWN, WIDE }
 
     interface Timeline {
         FastWorld at(int tick);
@@ -117,7 +120,7 @@ final class WindowScene {
                     if (bumped >= 0) {
                         current.ceiling = ceiling(states[bumped + 1].posY, states[bumped].posX, states[bumped].posZ, bumped);
                     }
-                    current.ladder = ladder(current, states, airborne, i + 1);
+                    current.ladder = ladder(current, states, keys, airborne, i + 1);
                     if (current.ladder != null) {
                         current.ceiling = null;
                     }
@@ -127,7 +130,14 @@ final class WindowScene {
             }
         }
         if (!states[keys.length].onGround) {
-            plan.gap += " ends in the air";
+            WindowContact grab = new WindowContact(states[keys.length].posX, states[keys.length].posY, states[keys.length].posZ);
+            grab.endsAtGrab = holds(states[keys.length]);
+            grab.ladder = grab.endsAtGrab ? ladder(grab, states, keys, airborne, keys.length) : null;
+            if (grab.ladder == null) {
+                plan.gap += " ends in the air";
+            } else {
+                plan.contacts.add(grab);
+            }
         }
         for (WindowContact c : plan.contacts) {
             if (!c.supported()) {
@@ -216,7 +226,7 @@ final class WindowScene {
         return new WindowContact.Ceiling(feet, rects, phantom, merged(real, phantom, cell));
     }
 
-    private WindowContact.Ladder ladder(WindowContact contact, FastPlayer[] states, int from, int to) {
+    private WindowContact.Ladder ladder(WindowContact contact, FastPlayer[] states, int[] keys, int from, int to) {
         int entry = -1;
         for (int i = from; i < to && entry < 0; i++) {
             if ((states[i + 1].medium & Movement189.MEDIUM_LADDER) != 0) {
@@ -243,7 +253,7 @@ final class WindowScene {
             nz = b[2] > 0.5 ? 1 : -1;
         }
         int grab = -1;
-        for (int i = Math.max(1, entry); i < to && grab < 0; i++) {
+        for (int i = Math.max(1, entry); i <= to && grab < 0; i++) {
             if (states[i].collidedHorizontally && states[i].motionY > CLIMB_MOTION) {
                 grab = i;
             }
@@ -261,12 +271,39 @@ final class WindowScene {
             }
             wall = nx != 0 ? held.posX : held.posZ;
         }
-        double[] cell = nx != 0 ? new double[]{-FAR, FAR, z, z + 1} : new double[]{x, x + 1, -FAR, FAR};
-        FastWorld rising = widened(world, x, y, z, nx, nz);
-        return new WindowContact.Ladder(nx, nz, wall, cell, rising, merged(rising, contact.plane, contact.cell));
+        double[] cell = {x, x + 1, z, z + 1};
+        FastWorld approach = widened(world, x, y, z, nx, nz, Rungs.NONE);
+        FastWorld threshold = widened(world, x, y, z, nx, nz, Rungs.OWN);
+        FastWorld rising = widened(world, x, y, z, nx, nz, Rungs.WIDE);
+        WindowContact.Ladder out = new WindowContact.Ladder(nx, nz, wall, cell, approach, threshold, rising,
+                onto(contact, rising), states[from].onGround ? entry - from - 1 : entry - from, sneaks(states, keys, entry, to));
+        double[] lane = nx != 0 ? new double[]{-FAR, FAR, z, z + 1} : new double[]{x, x + 1, -FAR, FAR};
+        out.freeEntry = new WindowContact.Ladder(nx, nz, wall, lane, threshold, threshold, threshold,
+                onto(contact, threshold), 0, new boolean[0]);
+        return out;
     }
 
-    private FastWorld widened(FastWorld world, int x, int y, int z, int nx, int nz) {
+    private FastWorld onto(WindowContact contact, FastWorld ladder) {
+        return contact.plane == null ? ladder : merged(ladder, contact.plane, contact.cell);
+    }
+
+    static boolean holds(FastPlayer p) {
+        return p.collidedHorizontally && Math.abs(p.motionY - CLIMB_SPEED) < 1.0e-6;
+    }
+
+    private static boolean[] sneaks(FastPlayer[] states, int[] keys, int entry, int to) {
+        int end = entry;
+        while (end < to && !holds(states[end])) {
+            end++;
+        }
+        boolean[] out = new boolean[end - entry];
+        for (int i = entry; i < end; i++) {
+            out[i - entry] = (keys[i] & FastMovement.SNEAK) != 0;
+        }
+        return out;
+    }
+
+    private FastWorld widened(FastWorld world, int x, int y, int z, int nx, int nz, Rungs rungs) {
         int low = y;
         int high = y;
         while (world.at(x, low - 1, z).has(BlockKind.LADDER)) {
@@ -276,14 +313,29 @@ final class WindowScene {
             high++;
         }
         FastWorld out = real.copy();
+        BlockKind own = world.at(x, y, z);
+        BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
+        BlockKind smooth = new BlockKind(own.id, own.meta, own.flags & ~BlockKind.LADDER, own.slipperiness, own.boxes);
+        boolean flat = nx != 0 ? own.boxes[3] - own.boxes[0] < 0.5 : own.boxes[5] - own.boxes[2] < 0.5;
         int sideX = nx != 0 ? 0 : 1;
         int sideZ = nx != 0 ? 1 : 0;
         for (int by = low - 1; by <= high + 1; by++) {
             BlockKind behind = world.at(x + nx, by, z + nz);
+            boolean rung = by >= low && by <= high;
             for (int d = -LADDER_SPREAD; d <= LADDER_SPREAD; d++) {
                 if (d != 0) {
                     out.set(x + nx + d * sideX, by, z + nz + d * sideZ, behind);
                 }
+                for (int away = 0; rung && rungs == Rungs.WIDE && away <= LADDER_SPREAD; away++) {
+                    int cx = x + d * sideX - away * nx;
+                    int cz = z + d * sideZ - away * nz;
+                    if ((d != 0 || away != 0) && out.at(cx, by, cz).boxCount == 0) {
+                        out.set(cx, by, cz, away == 0 && flat ? own : bare);
+                    }
+                }
+            }
+            if (rung && rungs == Rungs.NONE) {
+                out.set(x, by, z, smooth);
             }
         }
         return out;

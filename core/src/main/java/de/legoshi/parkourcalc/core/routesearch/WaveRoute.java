@@ -946,7 +946,7 @@ public final class WaveRoute {
                 return cancelled;
             }
         };
-        WindowSolver.Result result = new WindowSolver(world, worlds, origin, rect, reach(), config).solve(keys, yaws);
+        WindowSolver.Result result = new WindowSolver(world, worlds, origin, rect, r.min.y, reach(), config).solve(keys, yaws);
         windowNote = result.note;
         windowSims = result.sims;
         windowWork = result.work;

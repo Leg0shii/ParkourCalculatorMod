@@ -6,7 +6,9 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 final class WindowRows {
 
@@ -50,7 +52,7 @@ final class WindowRows {
 
     final List<Gate> gates = new ArrayList<Gate>();
     double margin;
-    int grab = WindowRollout.NONE;
+    final Set<Integer> grabs = new HashSet<Integer>();
     int count;
     final double[] value = new double[CAPACITY];
     final int[] tick = new int[CAPACITY];
@@ -161,7 +163,7 @@ final class WindowRows {
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
         if (climbing) {
-            collectClimb(plan.contact(climb >= 0 ? climb : climbBefore).ladder, t, climb >= 0);
+            collectClimb(plan.contact(climb >= 0 ? climb : climbBefore).ladder, t, climb >= 0 || end);
             if (!end && !stands) {
                 return;
             }
@@ -197,15 +199,16 @@ final class WindowRows {
         boolean holds = (p.medium & Movement189.MEDIUM_LADDER) != 0 && p.collidedHorizontally;
         if (entersNext || holds) {
             double[] cell = ladder.cell;
-            if (ladder.normalX == 0) {
+            if (cell[1] < FAR) {
                 add(t, -1, 0, cell[0] - p.posX);
                 add(t, 1, 0, p.posX - cell[1]);
-            } else {
+            }
+            if (cell[3] < FAR) {
                 add(t, 0, -1, cell[2] - p.posZ);
                 add(t, 0, 1, p.posZ - cell[3]);
             }
         }
-        if (grab > 0 && t == grab && climbs) {
+        if (climbs && grabs.contains(t)) {
             double short0 = ladder.normalX != 0 ? ladder.normalX * (ladder.wall - p.posX) : ladder.normalZ * (ladder.wall - p.posZ);
             add(t, -ladder.normalX, -ladder.normalZ, short0 - margin - HAIR);
         }

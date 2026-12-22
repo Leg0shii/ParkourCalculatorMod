@@ -77,11 +77,16 @@ final class WindowRollout {
         boolean ground = plan.startsOnGround;
         int left = ground ? plan.contact(0).ground : 0;
         int t = 0;
+        int hanging = 0;
+        int airborne = 0;
         while (!(ground && at == last && left == 0) && t < stopAt) {
+            WindowContact contact = plan.contact(at);
             if (t >= plan.maxTicks || t >= MAX_TICKS) {
+                if (!ground && contact.endsAtGrab) {
+                    break;
+                }
                 return false;
             }
-            WindowContact contact = plan.contact(at);
             boolean leaves = ground && left == 1 && at != last;
             boolean steps = leaves && contact.exit == WindowContact.Exit.STEP;
             standsOn[t] = ground && (!leaves || steps) ? at : NONE;
@@ -90,9 +95,18 @@ final class WindowRollout {
             bumpsUnder[t] = NONE;
             climbsTo[t] = !ground && contact.ladder != null ? at : NONE;
             keys[t] = leaves && contact.exit == WindowContact.Exit.JUMP ? LEAP : RUN;
-            yaws[t] = (float) (headings[t] + (keys[t] == RUN ? 45.0 : 0.0));
+            if (climbsTo[t] < 0) {
+                hanging = 0;
+                airborne = t + 1;
+            } else if (hanging > 0 || hanging == 0 && t - airborne >= contact.ladder.entry) {
+                hanging = WindowScene.holds(p) ? -1 : hanging + 1;
+                if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
+                    keys[t] |= FastMovement.SNEAK;
+                }
+            }
+            yaws[t] = (float) (headings[t] + ((keys[t] & FastMovement.A) != 0 ? 45.0 : 0.0));
             p.yaw = yaws[t];
-            movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p));
+            movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
             double before = p.posY;
             movement.tick(p, keys[t]);
             ticks++;
@@ -135,6 +149,12 @@ final class WindowRollout {
                 }
                 ground = true;
                 left = contact.ground;
+            } else if (contact.endsAtGrab) {
+                if (WindowScene.holds(p)) {
+                    t++;
+                    states[t].copyFrom(p);
+                    break;
+                }
             } else if (contact.ladder == null && p.motionY < 0.0 && p.posY < support(contact).height - 1.0e-9) {
                 return false;
             }
@@ -170,9 +190,12 @@ final class WindowRollout {
         return realWalls && contact.exit == WindowContact.Exit.JUMP ? scene.real : contact.open;
     }
 
-    private FastWorld airWorld(WindowContact contact, FastPlayer p) {
+    private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
         if (contact.ladder != null) {
-            return p.posY >= contact.height - 1.0e-9 && p.motionY <= 0.0 ? contact.ladder.falling : contact.ladder.rising;
+            if (hanging == 0) {
+                return flown == contact.ladder.entry - 1 ? contact.ladder.threshold : contact.ladder.approach;
+            }
+            return (hanging < 0 || contact.ladder.entersFreely()) && p.posY >= contact.height - 1.0e-9 && p.motionY <= 0.0 ? contact.ladder.falling : contact.ladder.rising;
         }
         WindowContact support = support(contact);
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
@@ -258,13 +281,14 @@ final class WindowRollout {
         return true;
     }
 
-    int grabTick() {
+    List<Integer> grabTicks() {
+        List<Integer> out = new ArrayList<Integer>();
         for (int t = 1; t < length; t++) {
             if (climbsTo[t] >= 0 && states[t].collidedHorizontally && states[t].motionY > CLIMB_MOTION && firstGrab(t)) {
-                return t;
+                out.add(t);
             }
         }
-        return NONE;
+        return out;
     }
 
     List<Phase> phases() {

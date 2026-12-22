@@ -46,6 +46,29 @@ final class WindowPlan {
         return out;
     }
 
+    WindowPlan enteringFreely() {
+        WindowPlan out = shifted(new int[contacts.size()]);
+        for (WindowContact c : out.contacts) {
+            c.ladder = c.ladder == null ? null : c.ladder.freeEntry;
+        }
+        return out;
+    }
+
+    WindowPlan sneakingOnLadders() {
+        WindowPlan out = shifted(new int[contacts.size()]);
+        boolean changed = false;
+        for (WindowContact c : out.contacts) {
+            if (c.ladder == null) {
+                continue;
+            }
+            for (boolean sneak : c.ladder.sneaks) {
+                changed |= !sneak;
+            }
+            c.ladder = c.ladder.sneaking(new boolean[]{true});
+        }
+        return changed ? out : null;
+    }
+
     WindowPlan without(int index, WindowContact.Ceiling ceiling) {
         WindowPlan out = new WindowPlan(startsOnGround);
         out.maxTicks = maxTicks;
