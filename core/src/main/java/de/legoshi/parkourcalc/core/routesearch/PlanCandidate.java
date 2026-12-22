@@ -130,6 +130,7 @@ final class PlanCandidate {
             PlanReach.Leg leg = draft.legs[i];
             if (leg != null && leg.brushed != 0L) {
                 c.brushed = leg.brushed;
+                c.sneaked = leg.sneaked;
                 c.rung = map.ladders[leg.rung].column();
                 c.rungs = scene.rungs(map.ladders[leg.rung]);
             }

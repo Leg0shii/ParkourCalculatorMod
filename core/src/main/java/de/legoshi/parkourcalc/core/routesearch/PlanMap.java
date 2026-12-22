@@ -132,7 +132,7 @@ final class PlanMap implements Cloneable {
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
         int[] near = low.clone();
-        spring = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY));
+        spring = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY + PlanSprings.fallen(origin.motionY)));
         low[1] = springs ? spring : low[1];
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
         List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), world, low, high, times, stop);
