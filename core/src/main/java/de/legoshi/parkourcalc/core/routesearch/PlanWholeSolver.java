@@ -826,12 +826,14 @@ final class PlanWholeSolver {
             pieceAt(c.tick).sides.made.add(c);
         }
         chain.aimless();
-        for (PlanWholeSides.Choice c : aims) {
-            aim(c);
-        }
         for (Node at = node; at.before != null; at = at.before) {
             if (at.choice.aim != null && chain.aimLeast[at.choice.tick] == 0.0) {
                 aim(at.choice);
+            }
+        }
+        for (PlanWholeSides.Choice c : aims) {
+            if (chain.aimLeast[c.tick] == 0.0) {
+                aim(c);
             }
         }
         for (Node at = node; at != null; at = at.before) {
