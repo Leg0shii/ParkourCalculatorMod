@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,7 +39,7 @@ public final class RouteLander {
     private static final double STAGE_FAR = Double.parseDouble(System.getProperty("pkc.route.stageFar", "0.3"));
     private static final double STAGE_LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageLateShare", "0.35"));
     private static final double REPEAT_GAIN = 0.5;
-    private static final float SAME_YAW = 1000.0F;
+    private static final double SAME_MISS = 1.0e4;
     private static final double STAGE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageShare", "1"));
 
     private final WaveRoute route;
@@ -59,6 +60,7 @@ public final class RouteLander {
     private final List<ModelLander> models = new ArrayList<ModelLander>();
     private final FastPlayer start;
     private final boolean grounded;
+    private final int threads;
     private final AtomicInteger running = new AtomicInteger();
     private final AtomicLong lateNanos = new AtomicLong();
     private final AtomicLong slowNanos = new AtomicLong();
@@ -73,6 +75,7 @@ public final class RouteLander {
         this.grounded = route.landsOnGround();
         this.repairTicksBefore = route.repairTicks.get();
         int n = Math.max(1, threads);
+        this.threads = n;
         this.pool = new ScheduledThreadPoolExecutor(n);
         for (int i = 0; i < n && MODEL; i++) {
             ModelLander model = route.modelLander();
@@ -252,7 +255,7 @@ public final class RouteLander {
     private Attempt pick(boolean raw) {
         Attempt best = null;
         long passed = System.nanoTime() - firstOffer;
-        boolean noLate = lateNanos.get() > (grounded ? LATE_SHARE : STAGE_LATE_SHARE) * passed;
+        boolean noLate = lateNanos.get() > (grounded ? LATE_SHARE : STAGE_LATE_SHARE * threads) * passed;
         boolean noSlow = slowNanos.get() > STAGE_SHARE * passed;
         for (Attempt a : pending) {
             if (a.late ? noLate : a.slow && noSlow) {
@@ -289,6 +292,7 @@ public final class RouteLander {
         private int round;
         private double value;
         private double rest;
+        private double modelMiss;
         private long contacts;
         private int[] keys;
         private float[] yaws;
@@ -332,6 +336,7 @@ public final class RouteLander {
                 } else if (model.bestKeys() != null && model.missAfter() < closest && model.restError() <= MODEL_START) {
                     keys = model.bestKeys();
                     yaws = model.bestYaws();
+                    modelMiss = model.missAfter();
                 }
                 if (!Double.isNaN(model.restError())) {
                     value = Math.min(value, model.restError());
@@ -371,15 +376,6 @@ public final class RouteLander {
             return true;
         }
 
-        private List<Object> startPath() {
-            List<Object> path = new ArrayList<Object>();
-            for (int i = 0; i < keys.length; i++) {
-                path.add(keys[i]);
-                path.add(Math.round(yaws[i] * SAME_YAW));
-            }
-            return path;
-        }
-
         private void again() {
             synchronized (pending) {
                 if (!closed) {
@@ -399,7 +395,7 @@ public final class RouteLander {
                     return closed || !shorter(miss.ticks);
                 }
             };
-            boolean fromModel = round == 0 && !raw && keys != null && (grounded || modelStarts.add(startPath()));
+            boolean fromModel = round == 0 && !raw && keys != null && (grounded || modelStarts.add(Arrays.<Object>asList(keys.length, Math.round(modelMiss * SAME_MISS))));
             if (round == 0 && !fromModel) {
                 startedRaw = true;
                 keys = new int[miss.rows.size()];
@@ -450,7 +446,7 @@ public final class RouteLander {
             } else if (!startedRaw) {
                 keys = null;
                 round = 0;
-                late = true;
+                late = grounded;
                 value = miss.distance;
                 again();
             } else if (RETIME && !retime && shorter(miss.ticks + 1)) {

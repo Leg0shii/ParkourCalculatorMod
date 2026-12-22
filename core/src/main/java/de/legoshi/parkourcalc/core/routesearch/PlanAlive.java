@@ -15,7 +15,7 @@ final class PlanAlive implements PlanReach.Landings {
     private static final double BOUNCE_SCALE = 1000.0;
 
     private final PlanMap map;
-    private final PlanCells[][] remaining;
+    final PlanCells[][] remaining;
     private final int target;
     private final PlanClimbs climbs;
     private final BooleanSupplier stopped;
@@ -23,6 +23,9 @@ final class PlanAlive implements PlanReach.Landings {
     private final PlanCells[][] reached;
     private final List<Map<List<Integer>, PlanCells>> bounces = new ArrayList<Map<List<Integer>, PlanCells>>();
     private final BitSet[] sources;
+    private final BitSet stays = new BitSet();
+    private final BitSet leaves = new BitSet();
+    private PlanCells[][] mask;
     private final BitSet alive = new BitSet();
     private final Deque<Integer> open = new ArrayDeque<Integer>();
     private int from;
@@ -46,7 +49,16 @@ final class PlanAlive implements PlanReach.Landings {
         return reach.work();
     }
 
-    PlanCells[][] mask() {
+    synchronized PlanCells[][] mask() {
+        mask = mask == null ? made() : mask;
+        return mask;
+    }
+
+    boolean leaves(int surface, int at) {
+        return leaves.get(place(surface, at));
+    }
+
+    private PlanCells[][] made() {
         from = PlanMap.NONE;
         if (map.origin.onGround) {
             arrive(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
@@ -55,6 +67,7 @@ final class PlanAlive implements PlanReach.Landings {
         }
         for (tick = 0; tick < target; tick++) {
             if (stopped.getAsBoolean()) {
+                leaves.set(0, sources.length);
                 return remaining;
             }
             for (Map.Entry<List<Integer>, PlanCells> e : bounces.get(tick).entrySet()) {
@@ -66,6 +79,8 @@ final class PlanAlive implements PlanReach.Landings {
                 if (cells != null) {
                     from = s;
                     reach.leave(s, tick, cells, target);
+                    from = PlanMap.NONE;
+                    stays.set(place(s, tick + 1));
                     land(null, s, tick + 1, reach.stay(s, cells), 0.0);
                 }
             }
@@ -76,9 +91,14 @@ final class PlanAlive implements PlanReach.Landings {
             }
         }
         while (!open.isEmpty()) {
-            BitSet before = sources[open.poll()];
+            int place = open.poll();
+            BitSet before = sources[place];
             for (int at = before == null ? -1 : before.nextSetBit(0); at >= 0; at = before.nextSetBit(at + 1)) {
+                leaves.set(at);
                 keep(at);
+            }
+            if (stays.get(place)) {
+                keep(place - map.surfaces.length);
             }
         }
         PlanCells[][] out = new PlanCells[target + 1][map.surfaces.length];
@@ -136,6 +156,7 @@ final class PlanAlive implements PlanReach.Landings {
             return true;
         }
         if (from >= 0 && expects(climb)) {
+            leaves.set(place(from, tick));
             keep(place(from, tick));
         }
         return false;
