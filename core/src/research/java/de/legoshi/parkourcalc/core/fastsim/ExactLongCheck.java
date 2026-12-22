@@ -36,6 +36,8 @@ final class ExactLongCheck implements ExactBackField.Check {
     private final int threads;
     private final long deadline;
     private final int patience;
+    private final boolean full;
+    private Map<Integer, List<Start>> arrived;
     private final Map<Integer, List<Start>> starts = new ConcurrentHashMap<Integer, List<Start>>();
     private final List<ExactLong.Worker> workers = new ArrayList<ExactLong.Worker>();
     private Map<Long, List<Integer>> cells;
@@ -50,12 +52,13 @@ final class ExactLongCheck implements ExactBackField.Check {
     double seconds;
     int late = ExactLong.NEVER;
 
-    ExactLongCheck(ExactLong run, ExactCase known, int threads, long deadline, int patience) {
+    ExactLongCheck(ExactLong run, ExactCase known, int threads, long deadline, int patience, boolean full) {
         this.run = run;
         this.known = known;
         this.threads = threads;
         this.deadline = deadline;
         this.patience = patience;
+        this.full = full;
         map = known.map;
         fastest = map.fastest();
         overrun = map.past();
@@ -91,17 +94,18 @@ final class ExactLongCheck implements ExactBackField.Check {
                 }
             }
             ahead = new ExactLongAhead(known, field);
+            if (full) arrive(field);
         }
         final AtomicInteger next = new AtomicInteger();
-        final boolean[] dead = new boolean[fresh.size()];
+        final java.util.Set<?>[] good = new java.util.Set<?>[fresh.size()];
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
             List<Future<?>> jobs = new ArrayList<Future<?>>();
             for (final ExactLong.Worker w : workers) {
                 jobs.add(pool.submit(() -> {
-                    for (int i = next.getAndIncrement(); i < dead.length; i = next.getAndIncrement()) {
+                    for (int i = next.getAndIncrement(); i < good.length; i = next.getAndIncrement()) {
                         if (System.nanoTime() > deadline) return;
-                        dead[i] = !real(w, field, fresh.get(i), left);
+                        good[i] = real(w, field, fresh.get(i), left);
                     }
                 }));
             }
@@ -111,10 +115,12 @@ final class ExactLongCheck implements ExactBackField.Check {
         } finally {
             pool.shutdownNow();
         }
-        for (int i = 0; i < dead.length; i++) {
-            if (!dead[i]) continue;
-            field.needs[fresh.get(i)][left] = null;
-            refused.incrementAndGet();
+        for (int i = 0; i < good.length; i++) {
+            if (good[i] == null) continue;
+            @SuppressWarnings("unchecked")
+            java.util.Set<Long> options = (java.util.Set<Long>) good[i];
+            field.renew(fresh.get(i), left, options);
+            if (options.isEmpty()) refused.incrementAndGet();
         }
         seconds += (System.nanoTime() - begin) / 1e9;
     }
@@ -135,7 +141,51 @@ final class ExactLongCheck implements ExactBackField.Check {
         return false;
     }
 
+    private void arrive(ExactBackField field) {
+        arrived = new HashMap<Integer, List<Start>>();
+        for (ExactLong.Place place : run.places.values()) {
+            if (place.set == null) continue;
+            for (int i : under(field, place, place.set)) {
+                Start s = new Start();
+                s.place = place;
+                arrived.computeIfAbsent(i, any -> new ArrayList<Start>()).add(s);
+            }
+        }
+    }
+
+    private List<Integer> under(ExactBackField field, ExactLong.Place at, double[] set) {
+        double x0 = -set[ExactLongBox.SIDES / 2];
+        double x1 = set[0];
+        double z0 = -set[3 * ExactLongBox.QUARTER];
+        double z1 = set[ExactLongBox.QUARTER];
+        List<Integer> out = new ArrayList<Integer>();
+        ProofNode node = null;
+        for (int x = floor(x0 - overrun); x <= floor(x1 + overrun); x++) {
+            for (int z = floor(z0 - overrun); z <= floor(z1 + overrun); z++) {
+                List<Integer> here = cells.get(cell(x, z));
+                if (here == null) continue;
+                for (int i : here) {
+                    if (out.contains(i)) continue;
+                    ProofMap.Pad p = field.pads[i];
+                    double wide = wide(p);
+                    if (p.foot > at.high + EDGE || p.high < at.low - EDGE || p.x0 > x1 + wide || p.x1 < x0 - wide || p.z0 > z1 + wide || p.z1 < z0 - wide) continue;
+                    if (p.touch()) {
+                        if (node == null) {
+                            node = new ProofNode(0, (at.low + at.high) / 2, at.vy, at.key.ground, 0, 0, 0, null, null);
+                            node.low = at.low;
+                            node.high = at.high;
+                        }
+                        if (!ProofMap.holds(p, node, x0, x1, z0, z1)) continue;
+                    } else if (!at.key.ground || p.slime && !ProofMap.springs(p, at.vy)) continue;
+                    out.add(i);
+                }
+            }
+        }
+        return out;
+    }
+
     private List<Start> starts(ExactBackField field, int i) {
+        if (full) return arrived.getOrDefault(i, new ArrayList<Start>());
         List<Start> out = starts.get(i);
         if (out != null) return out;
         ProofMap.Pad p = field.pads[i];
@@ -154,11 +204,13 @@ final class ExactLongCheck implements ExactBackField.Check {
         return made;
     }
 
-    private boolean real(ExactLong.Worker w, ExactBackField field, int i, int left) {
+    private java.util.Set<Long> real(ExactLong.Worker w, ExactBackField field, int i, int left) {
+        java.util.Set<Long> good = new java.util.HashSet<Long>();
         List<Start> from = starts(field, i);
+        if (from.isEmpty() && full) return good;
         if (from.isEmpty()) {
             skipped.incrementAndGet();
-            return true;
+            return null;
         }
         asked.incrementAndGet();
         double[] need = field.needs[i][left];
@@ -166,16 +218,18 @@ final class ExactLongCheck implements ExactBackField.Check {
         for (int part = 0; part < 4; part++) {
             Map<ExactLong.Place, Load> layer = new IdentityHashMap<ExactLong.Place, Load>();
             for (Start s : from) {
+                if (full && s.place.since + left > run.limit) continue;
                 double[] set = begin(s, need, (part & 1) == 0, (part & 2) == 0);
-                if (set != null) add(layer, s.place, set, 0);
+                if (set != null) add(layer, s.place, set, full ? s.place.gait : 0);
             }
-            if (flies(w, field, layer, left, tries)) return true;
+            if (!flies(w, field, layer, left, tries, good)) return null;
         }
-        return false;
+        return good;
     }
 
     private double[] begin(Start s, double[] need, boolean east, boolean south) {
-        double[] set = ExactLongBox.around(s.at[0] - EDGE, s.at[1] + EDGE, s.at[2] - EDGE, s.at[3] + EDGE, east ? -EDGE : -fastest, east ? fastest : EDGE, south ? -EDGE : -fastest, south ? fastest : EDGE);
+        double[] set = full ? arrived(s.place.set, east, south) : ExactLongBox.around(s.at[0] - EDGE, s.at[1] + EDGE, s.at[2] - EDGE, s.at[3] + EDGE, east ? -EDGE : -fastest, east ? fastest : EDGE, south ? -EDGE : -fastest, south ? fastest : EDGE);
+        if (set == null) return null;
         int sides = ExactLongBox.SIDES;
         double[] leads = ExactBackField.LEADS;
         for (int d = 0; d < 8; d++) {
@@ -204,7 +258,14 @@ final class ExactLongCheck implements ExactBackField.Check {
         return ExactLongBox.tighten(set) ? set : null;
     }
 
-    private boolean flies(ExactLong.Worker w, ExactBackField field, Map<ExactLong.Place, Load> layer, int left, int[] tries) {
+    private static double[] arrived(double[] set, boolean east, boolean south) {
+        double[] half = set.clone();
+        double[] out = set.clone();
+        if (!ExactLongBox.cut(set, half, ExactLongBox.SPEED, 0, east ? -EDGE : Double.NEGATIVE_INFINITY, east ? Double.POSITIVE_INFINITY : EDGE)) return null;
+        return ExactLongBox.cut(half, out, ExactLongBox.SPEED, 1, south ? -EDGE : Double.NEGATIVE_INFINITY, south ? Double.POSITIVE_INFINITY : EDGE) ? out : null;
+    }
+
+    private boolean flies(ExactLong.Worker w, ExactBackField field, Map<ExactLong.Place, Load> layer, int left, int[] tries, java.util.Set<Long> good) {
         for (int n = 1; n <= left && !layer.isEmpty(); n++) {
             int rest = left - n;
             Map<ExactLong.Place, Load> then = new IdentityHashMap<ExactLong.Place, Load>();
@@ -215,59 +276,49 @@ final class ExactLongCheck implements ExactBackField.Check {
                 ExactLongTape tape = run.tape(w, e.getKey(), e.getValue().gait, speed, 0);
                 if (tape.risky) {
                     risky.incrementAndGet();
-                    return true;
+                    return false;
                 }
                 if (--tries[0] < 0) {
                     tired.incrementAndGet();
-                    return true;
+                    return false;
                 }
                 played.increment();
                 tape.play(set, w.desk);
                 for (ExactLongTape.Edge edge : tape.edges) {
                     double[] made = w.desk.value[edge.op];
                     if (made == null) continue;
-                    if (edge.target == null) return true;
-                    ExactLong.Place to = edge.target;
-                    if (!to.key.ground) {
-                        add(then, to, made.clone(), edge.gait);
+                    if (edge.target == null) {
+                        for (int g = 0; g < field.pads.length; g++) if (field.pads[g].goal) good.add(ExactBackField.option(g, n));
                         continue;
                     }
-                    if (lands(field, to, made, rest) && !ahead.dead(to, made, rest)) return true;
+                    ExactLong.Place to = edge.target;
+                    lands(field, to, made, rest, n, good);
+                    if (!to.key.ground) add(then, to, made.clone(), edge.gait);
                 }
             }
             then.entrySet().removeIf(e -> ahead.dead(e.getKey(), e.getValue().set, rest));
             layer = then;
         }
-        return false;
+        return true;
     }
 
-    private boolean lands(ExactBackField field, ExactLong.Place at, double[] set, int rest) {
-        double x0 = -set[ExactLongBox.SIDES / 2];
-        double x1 = set[0];
-        double z0 = -set[3 * ExactLongBox.QUARTER];
-        double z1 = set[ExactLongBox.QUARTER];
+    private void lands(ExactBackField field, ExactLong.Place at, double[] set, int rest, int n, java.util.Set<Long> good) {
         ExactBackField.Look look = null;
-        boolean any = false;
-        for (int x = floor(x0); x <= floor(x1); x++) {
-            for (int z = floor(z0); z <= floor(z1); z++) {
-                List<Integer> here = cells.get(cell(x, z));
-                if (here == null) continue;
-                for (int i : here) {
-                    ProofMap.Pad p = field.pads[i];
-                    if (p.touch() && !p.pool) continue;
-                    double wide = wide(p);
-                    if (p.foot > at.high + EDGE || p.high < at.low - EDGE || p.x0 > x1 + wide || p.x1 < x0 - wide || p.z0 > z1 + wide || p.z1 < z0 - wide) continue;
-                    if (p.goal || p.pool || p.slime) return true;
-                    any = true;
-                    double[] need = field.needs[i][rest];
-                    if (need == null) continue;
-                    if (look == null) look = new ExactBackField.Look(new ExactLongView(set));
-                    if (ExactBackField.meets(look, need)) return true;
-                }
+        boolean asked = false;
+        for (int i : under(field, at, set)) {
+            double[] need = field.needs[i][rest];
+            if (need == null) continue;
+            long option = ExactBackField.option(i, n);
+            if (good.contains(option)) continue;
+            ProofMap.Pad p = field.pads[i];
+            if (!p.goal && !p.pool) {
+                if (look == null) look = new ExactBackField.Look(new ExactLongView(set));
+                if (!ExactBackField.meets(look, need)) continue;
+                if (!asked && at.key.ground && ahead.dead(at, set, rest)) return;
+                asked = true;
             }
+            good.add(option);
         }
-        if (!any) strange.incrementAndGet();
-        return false;
     }
 
     private static void add(Map<ExactLong.Place, Load> layer, ExactLong.Place place, double[] set, int gait) {

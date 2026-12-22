@@ -53,7 +53,21 @@ public final class ExactLongMain {
             ExactLong.Settings plain = new ExactLong.Settings();
             plain.root = 0.0;
             long end = System.nanoTime() + Long.getLong("pkc.long.checkSeconds", 60) * 1_000_000_000L;
-            check = new ExactLongCheck(new ExactLong(p.timeline, p.world, start, goal, horizon, plain), known, run.settings.threads, end, patience);
+            ExactLong wide = new ExactLong(p.timeline, p.world, start, goal, horizon, plain);
+            boolean full = false;
+            long firstSeconds = Long.getLong("pkc.long.first", 0);
+            if (firstSeconds > 0) {
+                wide.known = known;
+                wide.field = new ExactLongAhead(known, new ExactBackField(known));
+                wide.limit = limit;
+                wide.through = true;
+                wide.say = System.out::println;
+                wide.run(limit, System.nanoTime() + firstSeconds * 1_000_000_000L);
+                full = !wide.stopped && wide.firstWet == ExactLong.NEVER && wide.firstLeft == ExactLong.NEVER;
+                say("FIRST goal %d places %d stopped %s wet %d left %d", wide.goalTick, wide.places.size(), wide.stopped, wide.firstWet, wide.firstLeft);
+                end = System.nanoTime() + Long.getLong("pkc.long.checkSeconds", 60) * 1_000_000_000L;
+            }
+            check = new ExactLongCheck(wide, known, run.settings.threads, end, patience, full);
         }
         ExactBackField field = new ExactBackField(known, check);
         if (check != null) say("CHECK %s", check.told());

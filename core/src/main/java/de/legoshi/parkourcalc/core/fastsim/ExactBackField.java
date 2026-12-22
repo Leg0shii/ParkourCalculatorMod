@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -286,7 +287,7 @@ final class ExactBackField implements ExactLookAhead {
                 }
                 if (check == null || k == 0) continue;
                 List<Integer> fresh = new ArrayList<Integer>();
-                for (int i = 0; i < pads.length; i++) if (!pads[i].goal && !pads[i].pool && needs[i][k - 1] == null && needs[i][k] != null) fresh.add(i);
+                for (int i = 0; i < pads.length; i++) if (!pads[i].goal && !pads[i].pool && needs[i][k] != needs[i][k - 1]) fresh.add(i);
                 if (!fresh.isEmpty()) check.settle(this, k, fresh);
             }
         } catch (InterruptedException e) {
@@ -297,6 +298,15 @@ final class ExactBackField implements ExactLookAhead {
             if (pool != null) pool.shutdownNow();
         }
         options = taken.get();
+    }
+
+    void renew(int i, int k, Set<Long> good) {
+        needs[i][k] = needs[i][k - 1];
+        if (!good.isEmpty()) take(i, k, new double[SIDES * COUNT], good);
+    }
+
+    static long option(int to, int n) {
+        return (long) to << 20 | n;
     }
 
     private long level(int k, int first, int step, double[] nothing) {
@@ -316,18 +326,25 @@ final class ExactBackField implements ExactLookAhead {
                 continue;
             }
             needs[i][k] = needs[i][k - 1];
-            for (Way w : ways[i]) {
-                int most = k - pads[w.to].toGoal;
-                for (int n = 1; n <= most; n++) {
-                    int bit = Math.min(LAST_BIT, n);
-                    boolean walk = (w.walk >>> bit & 1L) != 0;
-                    if (!walk && (w.jump >>> bit & 1L) == 0) continue;
-                    double[] then = needs[w.to][k - n];
-                    if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1]) continue;
-                    for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
-                        taken++;
-                        if (made(i, pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, grip, made)) join(i, k, made);
-                    }
+            taken += take(i, k, made, null);
+        }
+        return taken;
+    }
+
+    private long take(int i, int k, double[] made, Set<Long> good) {
+        long taken = 0;
+        for (Way w : ways[i]) {
+            int most = k - pads[w.to].toGoal;
+            for (int n = 1; n <= most; n++) {
+                int bit = Math.min(LAST_BIT, n);
+                boolean walk = (w.walk >>> bit & 1L) != 0;
+                if (!walk && (w.jump >>> bit & 1L) == 0) continue;
+                double[] then = needs[w.to][k - n];
+                if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1]) continue;
+                if (good != null && !good.contains(option(w.to, n))) continue;
+                for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
+                    taken++;
+                    if (made(i, pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, grip, made)) join(i, k, made);
                 }
             }
         }

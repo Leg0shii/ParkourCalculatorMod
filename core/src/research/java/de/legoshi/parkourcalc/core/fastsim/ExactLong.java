@@ -217,6 +217,7 @@ final class ExactLong {
     int firstWet = NEVER;
     int firstLeft = NEVER;
     boolean stopped;
+    boolean through;
     int open;
     Consumer<String> say;
 
@@ -770,7 +771,7 @@ final class ExactLong {
                 if (field != null) layer.removeIf(s -> s.late);
                 if (watch != null) watch.layer(then, layer);
                 if (say != null && (tick % 10 == 9 || goalTick == then)) say.accept(line(workers, layer, then, begin));
-                if (goalTick >= 0) {
+                if (goalTick >= 0 && !through) {
                     tick = then;
                     break;
                 }
