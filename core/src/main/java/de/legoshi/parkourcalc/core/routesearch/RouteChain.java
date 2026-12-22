@@ -491,7 +491,7 @@ public final class RouteChain {
         if (map == null) {
             map = new RouteChainMap(world, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
             map.aim(goal.region());
-            seams.map(map.map, map.fallen);
+            seams.map(map.map, map.fallen, map);
         }
         return map.start.left;
     }

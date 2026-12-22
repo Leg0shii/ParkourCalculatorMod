@@ -101,6 +101,7 @@ public final class RouteSearchController {
     private static final long PLAN_QUIET_NANOS = Long.getLong("pkc.route.planQuietMs", 10000L) * 1_000_000L;
     private static final long SWAP_QUIET_NANOS = Long.getLong("pkc.route.swapQuietMs", 10000L) * 1_000_000L;
     private static final int CALM_TAKES_LONG = 100;
+    private static final boolean CHAIN_ALONE = !"false".equals(System.getProperty("pkc.route.chainAlone"));
     private static final long LONG_QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 20000L) * 1_000_000L;
     private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.quietShare", "1.5"));
@@ -168,6 +169,7 @@ public final class RouteSearchController {
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
     private static final long TRIM_NANOS = 40_000_000_000L;
+    private static final long LONG_GOES_ON_NANOS = Long.getLong("pkc.route.longGoesOnMs", 240_000L) * 1_000_000L;
     private static final long IMPROVE_AFTER_WAVE_NANOS = 25_000_000_000L;
     private static final long TRIM_STAGE_NANOS = 10_000_000_000L;
     private static final long TRIM_STALL_NANOS = 4_000_000_000L;
@@ -3476,7 +3478,7 @@ public final class RouteSearchController {
                         rows = plainBest;
                         ver = plainVersion;
                     }
-                    if (ver == doneOn.get(2)) {
+                    if (ver == doneOn.get(2) || chainAlone()) {
                         Thread.sleep(LANE_POLL_MILLIS);
                         continue;
                     }
@@ -3539,7 +3541,7 @@ public final class RouteSearchController {
                         rows = plainBest;
                         ver = plainVersion;
                     }
-                    if (ver == doneOn.get(3)) {
+                    if (ver == doneOn.get(3) || chainAlone()) {
                         Thread.sleep(LANE_POLL_MILLIS);
                         continue;
                     }
@@ -3572,6 +3574,10 @@ public final class RouteSearchController {
                     synchronized (laneLock) {
                         rows = plainBest;
                         ver = plainVersion;
+                    }
+                    if (chainAlone()) {
+                        Thread.sleep(LANE_POLL_MILLIS);
+                        continue;
                     }
                     if (ver == doneOn.get(4)) {
                         List<InputRow> extra = improving && extras < BASIN_EXTRAS ? nextBasin() : null;
@@ -3705,7 +3711,7 @@ public final class RouteSearchController {
                 if (tailLanes.get() > 0 || chainLanes.get() > 0) settled = false;
                 if (!swapped) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
-                if (settled || System.nanoTime() > capEnd) break;
+                if (settled || System.nanoTime() > (chainAlone() ? capEnd + LONG_GOES_ON_NANOS : capEnd)) break;
                 Thread.sleep(LANE_POLL_MILLIS);
             }
         } finally {
@@ -3740,7 +3746,12 @@ public final class RouteSearchController {
         return Math.max(1, total / (tailLanes.get() > 0 ? BESIDE_SHARE : 2));
     }
 
+    private boolean chainAlone() {
+        return CHAIN_ALONE && chainLanes.get() > 0 && feed.ticks() >= CALM_TAKES_LONG;
+    }
+
     private int swapShare(int total) {
+        if (chainAlone()) return 1;
         if (tailLanes.get() == 0) return Math.max(1, total * 3 / 4);
         String source = laneSource;
         boolean planLeads = source != null && (source.startsWith("plan") || source.startsWith("loose"));
@@ -3787,7 +3798,7 @@ public final class RouteSearchController {
                     rows = laneBest;
                     ver = laneVersion;
                 }
-                if (ver == doneOn.get(5)) {
+                if (ver == doneOn.get(5) || chainAlone()) {
                     Thread.sleep(LANE_POLL_MILLIS);
                     continue;
                 }

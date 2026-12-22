@@ -25,6 +25,7 @@ public class RouteTurnsTest {
     private final double[] edgeOff = new double[TICKS];
     private final double[] edgeOn = new double[TICKS];
     private int gaps;
+    private double spare = SPARE;
 
     private static BlockKind floor(double from, double to) {
         return BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{from, 0, 0, to, 1, 1});
@@ -68,10 +69,10 @@ public class RouteTurnsTest {
             p.yaw = relative ? p.yaw + FacingTurn.to(p.yaw, facings[t]) : facings[t];
             movement.tick(p, keys[t]);
             if (measure && before && !p.onGround) {
-                edgeOff[gaps] = held - 0.3 + SPARE;
+                edgeOff[gaps] = held - 0.3 + spare;
             }
             if (measure && !before && p.onGround) {
-                edgeOn[gaps++] = last + 0.3 - SPARE;
+                edgeOn[gaps++] = last + 0.3 - spare;
             }
             before = p.onGround;
             held = last;
@@ -106,8 +107,22 @@ public class RouteTurnsTest {
     }
 
     @Test
+    public void edgesTenTimesTighterStillLandWithManyStatesPerTick() {
+        spare = Double.parseDouble(System.getProperty("pkc.test.spare", "1.0e-6"));
+        course();
+        FastWorld world = world(true);
+        FastPlayer end = run(world, yaws, false, false);
+        assertTrue(gaps > 10 && end.onGround);
+        WaveSearch.Goal goal = p -> p.onGround && p.posX >= end.posX - SPARE;
+        float[] settled = new RouteTurnsBeam(world, null, origin(world), keys, yaws, goal, 3_000_000L, () -> false).settle();
+        assertNotNull(settled);
+        assertTrue(goal.reached(run(world, settled, true, false)));
+    }
+
+    @Test
     public void theWorkIsLimited() {
         course();
         assertNull(settled(world(true), p -> false, 100_000L));
+        assertNull(new RouteTurnsBeam(world(true), null, origin(world(true)), keys, yaws, p -> false, 100_000L, () -> false).settle());
     }
 }
