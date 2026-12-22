@@ -47,12 +47,16 @@ public final class PlanSearch {
         boolean eager = !"false".equals(System.getProperty("pkc.route.eager"));
         boolean slices;
         int leastTicks = 1;
-        double room;
+        int spare = -1;
         double dive;
+        boolean ways = WAYS;
         double spread = Double.parseDouble(System.getProperty("pkc.route.spread", "0"));
         int mostRepeats = Integer.MAX_VALUE;
+        boolean coarse;
+        int mostAlike = Integer.MAX_VALUE;
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
+        PlanForward mapped;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -134,6 +138,7 @@ public final class PlanSearch {
         PlanOpening opening;
         int lag;
         PlanKicks.Kick kick;
+        double turn;
         int pools;
         Level under;
         PlanCandidate by;
@@ -163,6 +168,7 @@ public final class PlanSearch {
                 known = new Root(start, keys, yaws, ways, map, new PlanOrders.Guide(contacts, 0), order);
                 known.deadEnds = deadEnds;
                 known.kick = kick;
+                known.turn = turn;
                 known.wades = wades;
                 known.alive = offset == 0 ? alive : known.alive;
                 known.pools = pools;
@@ -251,6 +257,8 @@ public final class PlanSearch {
     private static final int BEHIND_RANK = 8;
     private static final double POOL_DIVE = 20.0;
     private static final int MOST_ORDER_RANK = 8;
+    private static final double MOST_SPARE = 0.95;
+    private static final int LEAST_SPARE = 20;
     private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
     private static final int MOST_KICKS = 3;
@@ -325,6 +333,7 @@ public final class PlanSearch {
     private volatile Root wading;
     private Ways ways;
     private final PlanKicks firstKicks = new PlanKicks();
+    private final PlanSpread chains = new PlanSpread();
     private final AtomicInteger grabs = new AtomicInteger();
     private final Map<List<Object>, Integer> touches = new ConcurrentHashMap<List<Object>, Integer>();
     private PlanForward forward;
@@ -360,7 +369,7 @@ public final class PlanSearch {
 
     long work() {
         Root wet = wading;
-        return work.get() + (forward == null ? 0L : forward.work()) + (wet == null ? 0L : wet.ways.forward.work());
+        return work.get() + (forward == null || forward == config.mapped ? 0L : forward.work()) + (wet == null ? 0L : wet.ways.forward.work());
     }
 
     long sims() {
@@ -429,7 +438,18 @@ public final class PlanSearch {
         return plan(true);
     }
 
+    static PlanForward mapped(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
+        PlanSearch search = new PlanSearch(world, timeline, start, goal, config);
+        return search.prepare().isEmpty() ? search.forward : null;
+    }
+
     private String plan(boolean swims) {
+        if (config.mapped != null) {
+            forward = config.mapped;
+            map = forward.map;
+            firstPossibleTick = forward.firstGoalTick;
+            return "";
+        }
         map = new PlanMap(worldAt(0), origin, goal.region(), swims);
         if (swims && !map.kicks()) {
             return NO_WAY;
@@ -459,8 +479,8 @@ public final class PlanSearch {
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
         least = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
-        if (config.room > 0.0) {
-            limit = Math.min(limit, (int) Math.round(config.room * firstPossibleTick) + 1);
+        if (config.spare >= 0) {
+            limit = Math.min(limit, firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
             least = Math.max(firstPossibleTick, limit - 1);
         }
         result.bound.opens(firstPossibleTick);
@@ -471,7 +491,7 @@ public final class PlanSearch {
         for (Given g : config.given) {
             follow(g);
         }
-        if (config.waterBeside && !config.slices && config.end == null && config.room <= 0.0 && map.pools.length == 0) {
+        if (config.waterBeside && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
             besideNanos = nanos.get(Stage.MAP.ordinal());
             add(wading());
         }
@@ -816,10 +836,10 @@ public final class PlanSearch {
             List<PlanDraft> fresh = tree.plans.subList(Math.min(level.listed, tree.plans.size()), tree.plans.size());
             level.listed = tree.plans.size();
             level.left = fresh.size();
-            double[] turns = config.spread > 0.0 ? PlanSpread.turns(fresh) : null;
+            double[] turn = config.spread > 0.0 ? chains.turns(fresh, root.order) : null;
             for (int i = 0; i < fresh.size(); i++) {
                 tally(level, fresh.get(i), PlanTally.LISTED, 0.0);
-                add(later(screening(level, round, fresh.get(i)), turns, i));
+                add(later(screening(level, round, fresh.get(i)), turn, i));
             }
             if (fresh.isEmpty()) {
                 attempts(level, round);
@@ -873,6 +893,8 @@ public final class PlanSearch {
         tree.alive = alive;
         tree.guide = root.guide;
         tree.leaves = level.leaves;
+        tree.coarse = config.coarse && round == 0;
+        tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
         tree.grow();
         work.addAndGet(tree.work());
@@ -895,22 +917,22 @@ public final class PlanSearch {
             boolean wet = level.root.map.ladders[draft.grab.ladder].wet();
             int variant = wet ? variants.merge(PlanDeadEnds.way(draft), 1, Integer::sum) - 1 : 0;
             int behind = Math.min(variant * VARIANT_RANK, MOST_VARIANT_RANK) + (draft.climbsAgain ? CLIMB_RANK : 0);
-            if (WAYS && !wet) {
+            if (config.ways && !wet) {
                 PlanLadder ladder = level.root.map.ladders[draft.grab.ladder];
                 columns.computeIfAbsent(Arrays.asList(behind, ladder.x, ladder.z), k -> new Level(level.root, level.target, extra + behind, BY_LADDER)).ways.add(draft, ladder);
                 order.add(null);
                 continue;
             }
-            int later = behind + later(place++ / GRABS_AT_ONCE);
+            int later = behind + (config.spread > 0.0 ? 0 : later(place++ / GRABS_AT_ONCE));
             Level at = ranks.computeIfAbsent(later, k -> new Level(level.root, level.target, extra + k, BY_LADDER));
             at.left++;
             order.add(at);
         }
-        double[] turns = config.spread > 0.0 ? PlanSpread.turns(tree.grabs) : null;
+        double[] turn = config.spread > 0.0 ? chains.turns(tree.grabs, level.root.order) : null;
         for (int i = 0; i < order.size(); i++) {
             if (order.get(i) != null) {
                 tally(order.get(i), tree.grabs.get(i), PlanTally.LISTED, 0.0);
-                add(later(screening(order.get(i), round, tree.grabs.get(i)), turns, i));
+                add(later(screening(order.get(i), round, tree.grabs.get(i)), turn, i));
             }
         }
         for (Level at : columns.values()) {
@@ -961,7 +983,7 @@ public final class PlanSearch {
                 if (config.eager && passes && candidate.miss < config.eagerMiss) {
                     tackle(solver, replay, level, candidate, round);
                 }
-                if (WAYS && draft.grab != null) {
+                if (config.ways && draft.grab != null) {
                     level.ways.screened(draft, candidate == null ? Double.MAX_VALUE : candidate.miss);
                     dull.screened(level.root.map, draft, passes);
                 }
@@ -1156,14 +1178,15 @@ public final class PlanSearch {
         boolean wades = touch.ladder >= root.ways.map.ladders.length;
         Ways after = wades ? wading.ways : root.ways;
         PlanLadder column = map.ladders[touch.ladder];
-        if (WAYS && !column.wet()) {
+        if (config.ways && !column.wet()) {
             later += Math.min(MOST_AGAIN, touches.merge(Arrays.<Object>asList(column.x, column.z, root.offset + touch.keys.length), 1, Integer::sum) / SAME_AGAIN);
         }
         Root next = new Root(player, joined(root.keys, touch.keys), joined(root.yaws, touch.yaws), after, after.map.holding(player, touch.ladder),
                 next(root, candidate), PlanOrders.after(root.order, candidate.path));
-        next.lag = WAYS && !column.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(column.x, column.z), 1, Integer::sum)) : 0;
+        next.lag = config.ways && !column.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(column.x, column.z), 1, Integer::sum)) : 0;
         next.wades = root.wades && !map.ladders[touch.ladder].wet();
         roots.incrementAndGet();
+        next.turn = config.spread > 0.0 ? chains.turn(next.order) : 0.0;
         PlanLadder wall = map.ladders[touch.ladder];
         next.kick = wall.wet() ? firstKicks.add(map, wall, player, next.offset) : null;
         next.under = level;
