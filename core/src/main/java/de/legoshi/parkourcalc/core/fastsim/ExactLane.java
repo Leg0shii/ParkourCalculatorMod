@@ -43,8 +43,7 @@ public final class ExactLane implements Runnable {
         public long tailNanos;
         public long otherNanos = 1_500_000_000L;
         public long freeNanos;
-        public int freeWide = 18;
-        public int freeStep = 10;
+        public int[] freeWide = {18, 30, 45, 70};
         public Supplier<List<List<InputRow>>> others = Collections::emptyList;
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
@@ -71,6 +70,8 @@ public final class ExactLane implements Runnable {
     private static final int TAIL_LEAP = 20;
     private static final int OTHER_STEP = 10;
     private static final int FREE_BEFORE = 15;
+    private static final int FREE_LEAST = 5;
+    private static final int FREE_PASSES = 3;
     private static final double TAIL_QUICK = 1.0;
     private static final double QUICK_SECONDS = 0.25;
     private static final double SLOW_SECONDS = 4.0;
@@ -118,8 +119,9 @@ public final class ExactLane implements Runnable {
     private int handedAt;
     private final Map<List<InputRow>, Integer> othersAsked = new IdentityHashMap<List<InputRow>, Integer>();
     private int handed;
-    private int freed;
-    private int freeAt = -1;
+    private int freeLevel;
+    private int freeAt;
+    private int freeNext;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
@@ -322,7 +324,9 @@ public final class ExactLane implements Runnable {
         int from = askedFrom;
         boolean same = tailed != null && from > 0 && from < way.ticks() - TAIL_LEAST && from < tailed.ticks() && same(way.states.get(from), tailed.states.get(from));
         if (tailed == null || tailed.ticks() != way.ticks()) othersAsked.clear();
-        freed = 0;
+        freeLevel = 0;
+        freeAt = freeNext;
+        freeNext = 0;
         tailed = way;
         left = same ? way.ticks() - from : Math.min(config.tailFirst, way.ticks());
         leap = same ? TAIL_STEP : TAIL_LEAP;
@@ -344,13 +348,16 @@ public final class ExactLane implements Runnable {
 
     private boolean frees(Way way) throws Exception {
         int best = way.ticks();
-        if (config.freeNanos <= 0L || way.clicks || best <= config.freeWide) return false;
-        int places = Math.max(1, (best - config.freeWide / 2) / config.freeStep);
-        if (freed >= places) return false;
-        freed++;
-        freeAt = freeAt < 0 ? 0 : (freeAt + config.freeStep) % (places * config.freeStep);
+        if (config.freeNanos <= 0L || way.clicks) return false;
+        if (freeAt > best - FREE_LEAST) {
+            freeLevel++;
+            freeAt = 0;
+        }
+        if (freeLevel >= config.freeWide.length || config.freeWide[freeLevel] >= best) return false;
+        int wide = config.freeWide[freeLevel];
         int at = freeAt;
-        int to = Math.min(best, at + config.freeWide);
+        freeAt += wide * 2 / 3;
+        int to = Math.min(best, at + wide);
         while (to < best && !way.states.get(to).onGround) to++;
         int from = Math.max(0, at - FREE_BEFORE);
         asked = best - 1;
@@ -372,12 +379,13 @@ public final class ExactLane implements Runnable {
         ExactDuel end = new ExactDuel(problem, stop, config.freeNanos, config.decides);
         ExactRun run = run(problem, stop, end);
         run.ahead.add(rail);
+        run.passes = run.passes.stream().filter(pass -> pass.sets == 1).limit(FREE_PASSES).collect(Collectors.toList());
         ExactReport report = run.run(Math.max(1L, config.freeNanos - (System.nanoTime() - since)));
         double seconds = (System.nanoTime() - since) / 1.0e9;
         boolean found = !end.found().isEmpty();
         note("free %d to %d %s %.2fs", at, to, found ? open(end.found(), from, way) ? "found" : "found but not taken" : report.refused >= problem.horizon ? "no" : stop.getAsBoolean() ? "cut" : "open", seconds);
         if (found) {
-            freeAt = Math.max(-1, freeAt - config.freeStep);
+            freeNext = Math.max(0, at - wide);
             handed = best == handedAt ? handed + 1 : 1;
             handedAt = best;
         }
