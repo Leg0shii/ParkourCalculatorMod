@@ -56,6 +56,7 @@ final class PlanMap implements Cloneable {
     private final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
+    private final double[] floors;
     private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
 
     private static final double SAME_HANG = 1.0e4;
@@ -90,6 +91,7 @@ final class PlanMap implements Cloneable {
         }
         surfaces = stands.toArray(new PlanSurface[0]);
         lifts = PlanLift.collect(surfaces);
+        floors = Arrays.stream(surfaces).mapToDouble(s -> s.height).sorted().toArray();
         bottoms = heights(4);
         tops = heights(5);
         ceilings = bottoms.clone();
@@ -356,10 +358,32 @@ final class PlanMap implements Cloneable {
         return low;
     }
 
+    private long openKey(double from, double to) {
+        return (long) rank(bottoms, to - SAME) << 32 | rank(tops, from + SAME + ROUNDING);
+    }
+
+    boolean sameStep(double y, double other, double motion) {
+        double next = y + motion;
+        double after = other + motion;
+        return openKey(Math.min(y, next), Math.max(y, next) + WindowScene.BODY) == openKey(Math.min(other, after), Math.max(other, after) + WindowScene.BODY)
+                && openKey(next, next + WindowScene.BODY) == openKey(after, after + WindowScene.BODY)
+                && (motion > 0.0 ? sameRank(ceilings, y - SAME, other - SAME) && sameRank(ceilings, next - SAME, after - SAME)
+                : sameFloors(y, other) && sameFloors(next, after) && sameRank(floors, y + PlanReach.STEP, other + PlanReach.STEP));
+    }
+
+    private boolean sameFloors(double y, double other) {
+        return sameRank(floors, y - SAME, other - SAME) && sameRank(floors, y - HAIR, other - HAIR) && sameRank(floors, y - PlanLift.HAIR, other - PlanLift.HAIR)
+                && sameRank(floors, y + HAIR, other + HAIR) && sameRank(floors, y + SAME, other + SAME);
+    }
+
+    private static boolean sameRank(double[] sorted, double a, double b) {
+        return rank(sorted, a) == rank(sorted, b) && rank(sorted, Math.nextUp(a)) == rank(sorted, Math.nextUp(b));
+    }
+
     long[] free(double from, double to) {
         final double low = from + SAME;
         final double high = to - SAME;
-        long key = (long) rank(bottoms, high) << 32 | rank(tops, low + ROUNDING);
+        long key = openKey(from, to);
         return open.computeIfAbsent(key, k -> freeBetween(low, high));
     }
 
