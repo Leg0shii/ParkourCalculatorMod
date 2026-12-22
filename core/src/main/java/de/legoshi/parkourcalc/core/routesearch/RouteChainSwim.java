@@ -12,6 +12,9 @@ final class RouteChainSwim {
     static final long SLICE = 100_000L;
     static final long JOINS = 100_000L;
     static final long SHORTENS = 1_500_000L;
+    static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.chainKicks"));
+    static final int KEPT = 400;
+    static final long KICK_WORK = 2_500_000L;
     static final double SECOND = 25.0;
     static final double ELSEWHERE = 150.0;
     static final int RUN_UP = 8;
@@ -30,6 +33,14 @@ final class RouteChainSwim {
         c.cancelled = stopped;
         c.onRoute = (keys, yaws) -> landed.at(after(world, timeline, from, keys, yaws), keys.clone(), yaws.clone());
         return new PlanSearch(world, timeline, from, aim, c);
+    }
+
+    static long kicks(FastWorld world, FastWorld[] timeline, FastPlayer from, RouteGoal aim, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
+        RouteChainKick kick = new RouteChainKick(timeline == null ? new FastWorld[]{world} : timeline, from, aim, KEPT);
+        if (KICKS && kick.possible()) {
+            kick.search(MOST_TICKS, () -> stopped.getAsBoolean() || kick.work() > KICK_WORK, landed);
+        }
+        return kick.work();
     }
 
     private static FastPlayer after(FastWorld world, FastWorld[] timeline, FastPlayer from, int[] keys, float[] yaws) {
