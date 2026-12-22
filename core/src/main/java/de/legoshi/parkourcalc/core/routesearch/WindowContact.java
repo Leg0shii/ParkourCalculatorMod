@@ -90,6 +90,7 @@ final class WindowContact implements Cloneable {
     final double x;
     final double z;
     final List<double[]> rects = new ArrayList<double[]>();
+    final List<double[]> bounces = new ArrayList<double[]>();
     BlockKind kind;
     int cell;
     int ground;

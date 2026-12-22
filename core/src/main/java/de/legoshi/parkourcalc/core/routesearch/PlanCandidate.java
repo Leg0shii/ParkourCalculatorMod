@@ -20,7 +20,7 @@ final class PlanCandidate {
     double miss = Double.MAX_VALUE;
     double[] start;
     private static final int PATIENCE = 5;
-    private static final int LATE_SHARE = 32;
+    private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
     private static final double TOUCHING = 1.0e-6;
     private static final int TOUCH_REPAIRS = 3;
@@ -36,6 +36,7 @@ final class PlanCandidate {
     private final List<Double> misses = new ArrayList<Double>();
     private int idle;
     private int repairs;
+    private int starts;
     private double nearest = Double.MAX_VALUE;
     private double[] nearestHeadings;
 
@@ -58,12 +59,12 @@ final class PlanCandidate {
             boolean grabs = draft.surfaces[i] < 0;
             double height = grabs ? draft.trail[draft.ticks][2] : map.surfaces[draft.surfaces[i]].height;
             PlanSurface stood = grabs ? null : map.surfaces[draft.surfaces[i]];
-            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1]);
+            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1], draft.bounces[i]);
             if (c.kind == null && !grabs) {
                 return null;
             }
             c.ground = draft.ground[i];
-            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1]);
+            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
             }
@@ -96,9 +97,9 @@ final class PlanCandidate {
         return out;
     }
 
-    synchronized boolean hopeless(int start) {
+    synchronized boolean hopeless(int round) {
         int patience = nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
-        return start % LATE_SHARE != 0 && idle >= patience;
+        return idle >= patience << Math.max(0, round - CALM_ROUNDS);
     }
 
     synchronized boolean repeats(double miss) {
@@ -115,6 +116,14 @@ final class PlanCandidate {
         }
         misses.add(miss);
         return false;
+    }
+
+    synchronized int starts() {
+        return starts;
+    }
+
+    synchronized int nextStart() {
+        return starts++;
     }
 
     synchronized void failed() {
