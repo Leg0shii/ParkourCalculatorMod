@@ -26,6 +26,15 @@ public class RouteSearchControllerTest {
     private static final int POLL_LIMIT = 100_000;
 
     @Test
+    public void aFailedSearchNamesWhatItTried() {
+        assertEquals("No route found. Planned routes of 33 to 57 ticks were tried. The free search got 214 ticks far.",
+                RouteSearchController.searchedNote(33, 57, 214));
+        assertEquals("No route found. Planned routes of 33 ticks were tried.", RouteSearchController.searchedNote(33, 33, 0));
+        assertEquals("No route found. The free search got 214 ticks far.", RouteSearchController.searchedNote(-1, 0, 214));
+        assertEquals("No route found.", RouteSearchController.searchedNote(-1, 0, 0));
+    }
+
+    @Test
     public void addEndAppendsOneEndRowAfterTheLastTick() {
         Rig rig = new Rig(4);
         rig.state.tickConstraints(2).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 1.0));

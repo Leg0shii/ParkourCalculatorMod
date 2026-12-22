@@ -418,6 +418,7 @@ public final class PlanSearch {
     private volatile long crewUntil;
     private volatile long mostWork;
     private volatile int firstPossibleTick = -1;
+    private volatile int longestTried;
     private volatile PlanMap map;
     private PlanTimed timed;
     private PlanKept kept;
@@ -530,6 +531,9 @@ public final class PlanSearch {
         }
     }
 
+    public int longestTried() {
+        return longestTried;
+    }
 
     public int firstPossibleTick() {
         return firstPossibleTick;
@@ -1088,6 +1092,9 @@ public final class PlanSearch {
             if (task != null) {
                 if (task.level.target < limit) {
                     running++;
+                    if (!task.whole) {
+                        longestTried = Math.max(longestTried, task.level.target);
+                    }
                     return task;
                 }
                 continue;

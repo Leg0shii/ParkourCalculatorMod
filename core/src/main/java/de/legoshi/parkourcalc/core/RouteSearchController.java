@@ -112,9 +112,11 @@ public final class RouteSearchController {
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
     private static final long PLAN_WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
+    private static final boolean RETRY_PLAN_WAITS = !"false".equals(System.getProperty("pkc.route.retryPlanWaits"));
+    private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
     private static final String PLAN_TASK = "plan";
     private static final String LOOSE_TASK = "loose";
-    private static final int LOOSE_THREADS = Integer.getInteger("pkc.route.looseThreads", 1);
+    private static final int LOOSE_THREADS = Integer.getInteger("pkc.route.looseThreads", 0);
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
     private static final long RETRY_SMALL_ROW_NANOS = Long.getLong("pkc.route.retrySmallRowMs", 250L) * 1_000_000L;
@@ -168,6 +170,7 @@ public final class RouteSearchController {
 
     private int endRowId = -1;
     private boolean startsInAir;
+    private volatile boolean endInAir;
     private volatile RouteLander lander;
     private volatile RetryProbe probe;
     private volatile List<InputRow> seedRows;
@@ -295,6 +298,8 @@ public final class RouteSearchController {
     private long baseExpanded;
     private long baseElapsed;
     private int depth;
+    private int deepest;
+    private volatile PlanSearch planned;
     private List<InputRow> reference = Collections.emptyList();
     private RouteSearch lastSearch;
     private Consumer<RouteSearchConfig> tuning;
@@ -662,6 +667,8 @@ public final class RouteSearchController {
         elapsedNanos = 0;
         expanded = 0;
         depth = 0;
+        deepest = 0;
+        planned = null;
         foundTicks = 0;
         String refused = lastRunOver() ? trimRefusal(first, last) : STILL_STOPPING;
         if (refused != null) {
@@ -1033,6 +1040,8 @@ public final class RouteSearchController {
         baseExpanded = 0;
         baseElapsed = 0;
         depth = 0;
+        deepest = 0;
+        planned = null;
         search = null;
         fast = null;
         phase = Phase.RUNNING;
@@ -1562,6 +1571,7 @@ public final class RouteSearchController {
             StringBuffer note = new StringBuffer();
             long t0 = System.nanoTime();
             try {
+                while (RETRY_PLAN_WAITS && !endInAir && carriedPlanRuns() && tailsWanted(run)) Thread.sleep(TAIL_POLL_MILLIS);
                 frontPlan(run, f, template, g, note);
             } catch (Throwable e) {
                 note.append(" failed: ").append(e);
@@ -1573,6 +1583,11 @@ public final class RouteSearchController {
         });
         t.setDaemon(true);
         t.start();
+    }
+
+    private boolean carriedPlanRuns() {
+        Object carried = carriedRun;
+        return carried != null && planRun == carried;
     }
 
     private String nextFront(Object run, java.util.Queue<String> queue) {
@@ -1707,7 +1722,8 @@ public final class RouteSearchController {
         c.maxWork = PLAN_WORK;
         c.crewWork = PLAN_CREW_WORK;
         c.waterWork = PLAN_WATER_WORK;
-        c.threads = PLAN_THREADS > 0 ? Math.min(PLAN_THREADS, workerCount()) : workerCount();
+        int most = PLAN_THREADS > 0 ? Math.min(PLAN_THREADS, workerCount()) : workerCount();
+        c.threads = carriedRun != null && carriedRun != run ? Math.max(1, most / RETRY_PLAN_SHARE) : most;
         c.cancelled = () -> {
             int best = feed.ticks() - leadTicks(run);
             if (best > 0 && best < known[0]) {
@@ -1739,6 +1755,7 @@ public final class RouteSearchController {
                 r = ahead.press(request, c.threads, () -> !planWanted(run), () -> Math.max(0, feed.ticks() - leadTicks(run)), landing);
             } else {
                 search[0] = new PlanSearch(base, timeline, start, g, c);
+                planned = search[0];
                 r = search[0].run();
             }
         } catch (InterruptedException e) {
@@ -2783,7 +2800,7 @@ public final class RouteSearchController {
         final boolean improving = improveLane && ownSplice;
         final boolean compressRuns = ownCompress && !(improving && improveSqueeze);
         final boolean lateShorten = shortenLate && (compressRuns || ownSplice);
-        final int improveThreads = compressRuns || ownSplice ? Math.max(1, total / 2) : Math.max(1, total / 4);
+        final boolean improveWide = compressRuns || ownSplice;
         final int shortenThreads = ownCompress ? Math.max(1, squeezeThreads - squeezeThreads / 2) : squeezeThreads;
         final int compressThreads = ownCompress ? Math.max(1, squeezeThreads / 2) : squeezeThreads;
         final int spliceThreads = Math.max(1, total / 4);
@@ -2907,7 +2924,7 @@ public final class RouteSearchController {
                         doneOn.set(4, -2);
                         improvingBasin = true;
                         try {
-                            runImprove(template, extra, improveThreads, left, null, "basin");
+                            runImprove(template, extra, improveWide ? besidePlan(total) : Math.max(1, total / 4), left, null, "basin");
                         } finally {
                             improvingBasin = false;
                         }
@@ -2929,7 +2946,7 @@ public final class RouteSearchController {
                                 compressor = null;
                             }
                         };
-                        runImprove(template, rows, improveThreads, budget, squeeze, "improve");
+                        runImprove(template, rows, improveWide ? besidePlan(total) : Math.max(1, total / 4), budget, squeeze, "improve");
                         doneOn.set(4, ver);
                         continue;
                     }
@@ -3056,6 +3073,12 @@ public final class RouteSearchController {
 
     private static final long SWAP_WAIT_NANOS = Long.getLong("pkc.route.swapWaitMs", 2000L) * 1_000_000L;
     private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
+
+    private static final int BESIDE_SHARE = Integer.getInteger("pkc.route.besideShare", 4);
+
+    private int besidePlan(int total) {
+        return Math.max(1, total / (tailLanes.get() > 0 ? BESIDE_SHARE : 2));
+    }
 
     private int swapShare(int total) {
         if (tailLanes.get() == 0) return Math.max(1, total * 3 / 4);
@@ -3336,7 +3359,7 @@ public final class RouteSearchController {
         List<InputRow> cut = null;
         String was = SimTrace.enter("unloop");
         try {
-            if (!portfolioStopped) cut = w.unloop(rows, Math.max(1, workerCount() / 2), UNLOOP_NANOS);
+            if (!portfolioStopped) cut = w.unloop(rows, besidePlan(workerCount()), UNLOOP_NANOS);
         } catch (Throwable ignored) {
             cut = null;
         } finally {
@@ -4245,6 +4268,15 @@ public final class RouteSearchController {
             elapsedNanos += System.nanoTime() - waveStarted;
             depth = w.depth();
         }
+        deepest = Math.max(deepest, depth);
+    }
+
+    static String searchedNote(int shortest, int longest, int deepest) {
+        String planned = longest <= 0 ? "" : shortest == longest
+                ? String.format(Locale.ROOT, " Planned routes of %d ticks were tried.", longest)
+                : String.format(Locale.ROOT, " Planned routes of %d to %d ticks were tried.", shortest, longest);
+        String free = deepest <= 0 ? "" : String.format(Locale.ROOT, " The free search got %d ticks far.", deepest);
+        return "No route found." + planned + free;
     }
 
     private void settle() {
@@ -4267,6 +4299,7 @@ public final class RouteSearchController {
                 seedSource = p.source;
                 retryRow = p.foundRow;
                 seedRows = p.foundRows;
+                endInAir = startsInAir;
                 startsInAir = false;
                 carryPlan(p.foundRow);
                 startAt(p.foundRow, p.foundCp, Long.MAX_VALUE, p.foundFast);
@@ -4359,7 +4392,7 @@ public final class RouteSearchController {
         fail(startsInAir
                 ? String.format(Locale.ROOT, "No route found. The search starts in the air at tick %d, check the row before it",
                         searchEnd + 1)
-                : String.format(Locale.ROOT, "No route found within %d ticks", MAX_TICKS));
+                : searchedNote(planned == null ? 0 : planned.firstPossibleTick(), planned == null ? 0 : planned.longestTried(), deepest));
     }
 
     private String verify(List<InputRow> rows) {
