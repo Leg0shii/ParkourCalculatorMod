@@ -1105,6 +1105,10 @@ public class RouteBenchSuite {
     static Result windowRows(final Problem p) throws Exception {
         Result res = new Result();
         String path = System.getProperty("pkc.suite.rows");
+        if (!"human".equals(path) && !Files.exists(Paths.get(rowsPath(p)))) {
+            res.note = "no rows file";
+            return res;
+        }
         List<InputRow> rows = "human".equals(path) ? new ArrayList<InputRow>(p.reference.subList(0, Math.max(0, p.target)))
                 : loadRows(rowsPath(p));
         de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
