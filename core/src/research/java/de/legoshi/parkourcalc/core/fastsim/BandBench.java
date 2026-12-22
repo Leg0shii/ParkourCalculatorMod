@@ -59,7 +59,7 @@ public class BandBench {
                 DepthBands.Result r = DepthBands.run(makers, band, RouteSearchController.MAX_TICKS, slice,
                         () -> end - System.nanoTime(), new DepthBands.Runner() {
                             @Override
-                            public void run(RouteSearch m, long nanos, int bandEnd) {
+                            public long run(RouteSearch m, long nanos, int bandEnd) {
                                 long stop = System.nanoTime() + nanos;
                                 while (true) {
                                     long left = stop - System.nanoTime();
@@ -72,6 +72,7 @@ public class BandBench {
                                     }
                                     if (m.status() != RouteSearch.Status.RUNNING) break;
                                 }
+                                return 0L;
                             }
 
                             @Override

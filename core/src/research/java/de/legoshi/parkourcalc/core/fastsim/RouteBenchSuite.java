@@ -605,7 +605,10 @@ public class RouteBenchSuite {
         if (name.equals("hop")) return (p, budget) -> hop(p, budget);
         if (name.equals("plancalm")) return (p, budget) -> PlanCalmBench.run(p, budget);
         if (name.equals("plankeys")) return (p, budget) -> PlanKeysBench.run(p);
+        if (name.equals("flow")) return (p, budget) -> RouteFlowBench.run(p, budget);
         if (name.equals("plan")) return (p, budget) -> plan(p, budget);
+        if (name.equals("wholerows")) return (p, budget) -> WholeBench.rows(p);
+        if (name.equals("whole")) return (p, budget) -> WholeBench.search(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("firstland")) return (p, budget) -> firstLand(p, budget);
@@ -621,7 +624,12 @@ public class RouteBenchSuite {
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
         if (name.equals("loose")) return (p, budget) -> loose(p, budget);
+        if (name.equals("ahead")) return (p, budget) -> AheadBench.run(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
+        if (name.equals("seams")) return (p, budget) -> SeamsBench.run(p, budget);
+        if (name.equals("chain")) return (p, budget) -> ChainBench.run(p, budget);
+        if (name.equals("probe")) return (p, budget) -> WindowBench.run(p);
+        if (name.equals("oracle")) return (p, budget) -> oracle(p);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
         if (name.equals("graftrows")) return (p, budget) -> graftRows(p, budget);
@@ -653,6 +661,9 @@ public class RouteBenchSuite {
         c.repeats = Integer.getInteger("pkc.loose.repeats", c.repeats);
         c.ways = !"false".equals(System.getProperty("pkc.loose.ways"));
         c.squeeze = !Boolean.getBoolean("pkc.loose.firstOnly");
+        if (System.getProperty("pkc.loose.descents") != null) {
+            c.descents = java.util.Arrays.stream(System.getProperty("pkc.loose.descents").split(",")).mapToDouble(Double::parseDouble).toArray();
+        }
         if (System.getProperty("pkc.loose.spares") != null) {
             c.spares = java.util.Arrays.stream(System.getProperty("pkc.loose.spares").split(",")).mapToInt(Integer::parseInt).toArray();
         }
@@ -664,7 +675,9 @@ public class RouteBenchSuite {
             res.best = at;
             steps.append(String.format(Locale.ROOT, " [%d at %.2f s]", keys.length, at));
         };
-        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Result hit = new de.legoshi.parkourcalc.core.routesearch.PlanLoose(w0, p.timeline, start, p.goal, c).run();
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose search = new de.legoshi.parkourcalc.core.routesearch.PlanLoose(w0, p.timeline, start, p.goal, c);
+        search.shorterThan(Integer.getInteger("pkc.loose.below", Integer.MAX_VALUE));
+        de.legoshi.parkourcalc.core.routesearch.PlanLoose.Result hit = search.run();
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + " " + hit.note;
         if (hit.found()) {
@@ -672,6 +685,33 @@ public class RouteBenchSuite {
             res.found = res.rows != null;
             res.ticks = hit.keys.length;
             res.valid = res.found && p.replays(res.rows);
+        }
+        return res;
+    }
+
+    static Result oracle(final Problem p) throws Exception {
+        Result res = new Result();
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes routes = new de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes(
+                p.label, p.timeline != null ? p.timeline : new FastWorld[]{p.world}, start, p.goal);
+        boolean trial = Boolean.getBoolean("pkc.oracle.trial");
+        if (trial && System.getProperty("pkc.oracle.rows", "").isEmpty()) {
+            routes.trial("human", p.reference);
+        } else if (!trial) {
+            routes.check("human", p.reference);
+        }
+        for (String path : System.getProperty("pkc.oracle.rows", "").split(",")) {
+            if (!path.isEmpty()) {
+                String name = path.substring(path.lastIndexOf('/', path.lastIndexOf('/') - 1) + 1);
+                if (trial) {
+                    routes.trial(name, de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.read(path));
+                } else {
+                    routes.check(name, de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.read(path));
+                }
+            }
         }
         return res;
     }
@@ -688,21 +728,27 @@ public class RouteBenchSuite {
         de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config c = new de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config();
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
         c.maxWork = Long.getLong("pkc.plan.work", c.maxWork);
+        c.leastTicks = Integer.getInteger("pkc.plan.least", c.leastTicks);
+        c.maxTicks = Integer.getInteger("pkc.plan.most", c.maxTicks);
         c.listWork = Long.getLong("pkc.plan.listWork", c.listWork);
         c.mostPlans = Integer.getInteger("pkc.plan.plans", c.mostPlans);
         c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);
         c.proves = Boolean.getBoolean("pkc.plan.proves");
         OrderBench.prepare(p, c);
-        c.cancelled = () -> System.nanoTime() - t0 > budget;
+        final int enough = Integer.getInteger("pkc.plan.enough", 0);
+        final int[] shortest = {Integer.MAX_VALUE};
+        final de.legoshi.parkourcalc.core.routesearch.PlanSearch[] search = new de.legoshi.parkourcalc.core.routesearch.PlanSearch[1];
+        c.cancelled = () -> System.nanoTime() - t0 > budget || shortest[0] <= enough;
         c.onRoute = (keys, yaws) -> {
             double at = (System.nanoTime() - t0) / 1e9;
             if (res.first <= 0.0 || !res.found) res.first = at;
             res.found = true;
             res.best = at;
-            steps.append(String.format(Locale.ROOT, " [%d at %.2f s]", keys.length, at));
+            shortest[0] = keys.length;
+            steps.append(String.format(Locale.ROOT, " [%d at %.2f s, %.2fM]", keys.length, at, de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.work(search[0]) / 1.0e6));
         };
-        de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit =
-                new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c).run();
+        search[0] = new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c);
+        de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit = search[0].run();
         OrderBench.report(c);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + " BOUND " + (hit.bound.shortest(hit.ticks) ? "yes " : "no ") + hit.ticks + " [" + hit.bound.note(hit.ticks) + "] " + hit.note;

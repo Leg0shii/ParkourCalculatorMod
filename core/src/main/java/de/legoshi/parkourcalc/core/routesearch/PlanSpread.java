@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -52,9 +53,9 @@ final class PlanSpread {
         return out;
     }
 
-    static int repeats(List<PlanTree.Landing> path) {
+    static int repeats(Collection<Integer> stood, List<PlanTree.Landing> path) {
         int out = 0;
-        Set<Integer> known = new HashSet<Integer>();
+        Set<Integer> known = new HashSet<Integer>(stood);
         for (PlanTree.Landing landing : path) {
             out += landing.surface >= 0 && !known.add(landing.surface) ? 1 : 0;
         }

@@ -8,7 +8,9 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -17,6 +19,7 @@ final class WindowScene {
     static final double HALF_WIDTH = 0.3F;
     static final double BODY = 1.8F;
     private static final int SUPPORT_REACH = 3;
+    private static final int SUPPORT_CELLS = 2 * SUPPORT_REACH + 1;
     private static final int LADDER_SPREAD = 5;
     private static final int MARGIN = 10;
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -35,14 +38,23 @@ final class WindowScene {
     final FastWorld real;
     final FastWorld empty;
     private final Timeline timeline;
+    final WindowShuts shuts;
+    private final PlanTimed timed;
     private final Map<List<Object>, FastWorld[]> planes = new HashMap<List<Object>, FastWorld[]>();
     private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
+    private final Map<List<Object>, FastWorld> roofs = new HashMap<List<Object>, FastWorld>();
     private final Map<List<Object>, WindowContact.Ceiling> ceilings = new HashMap<List<Object>, WindowContact.Ceiling>();
+    private final Map<FastWorld, FastWorld> stills = new IdentityHashMap<FastWorld, FastWorld>();
     private final Map<List<Object>, FastWorld> rungs = new HashMap<List<Object>, FastWorld>();
     private final int minX, minY, minZ, maxX, maxY, maxZ;
 
     WindowScene(Timeline timeline, FastPlayer[] trace) {
+        this(timeline, trace, null);
+    }
+
+    WindowScene(Timeline timeline, FastPlayer[] trace, PlanTimed timed) {
         this.timeline = timeline;
+        this.timed = timed;
         double x0 = FAR, y0 = FAR, z0 = FAR, x1 = -FAR, y1 = -FAR, z1 = -FAR;
         for (FastPlayer p : trace) {
             x0 = Math.min(x0, p.posX);
@@ -60,7 +72,8 @@ final class WindowScene {
         maxZ = floor(z1) + MARGIN;
         empty = blank();
         real = blank();
-        FastWorld world = at(0);
+        shuts = WindowShuts.of(timeline, timed == null ? null : timed.loose, new int[]{minX, minY, minZ}, new int[]{maxX, maxY, maxZ});
+        FastWorld world = timed == null ? at(0) : timed.loose;
         for (int y = minY; y <= maxY; y++) {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int x = minX; x <= maxX; x++) {
@@ -176,8 +189,15 @@ final class WindowScene {
     }
 
     private WindowContact contact(double x, double height, double z, int tick, boolean bounces) {
+        return contact(x, height, z, at(tick), bounces);
+    }
+
+    private WindowContact contact(double x, double height, double z, FastWorld world, boolean bounces) {
+        return contact(x, height, z, world, bounces, Float.NaN);
+    }
+
+    private WindowContact contact(double x, double height, double z, FastWorld world, boolean bounces, float grip) {
         WindowContact c = new WindowContact(x, height, z);
-        FastWorld world = at(tick);
         double best = FAR;
         int top = floor(height - SAME_HEIGHT);
         for (int by = top; by >= top - 1; by--) {
@@ -191,22 +211,30 @@ final class WindowScene {
                         double[] rect = grown(kind.boxes, q * 6, bx, bz);
                         c.rects.add(rect);
                         double d = distance(rect, x, z);
-                        if (bounces && kind.has(BlockKind.SLIME)) {
-                            c.bounces.add(new double[]{bx, bx + 1.0, bz, bz + 1.0});
-                        } else if (bounces) {
+                        if (bounces && !PlanGrip.around(world, bx, by, height, bz).contains(PlanGrip.SLIME)) {
                             continue;
                         }
-                        if (d < best) {
+                        float under = PlanGrip.under(world, bx, height, bz);
+                        if (d < best && (Float.isNaN(grip) || grip == under || PlanGrip.around(world, bx, by, height, bz).contains(grip))) {
                             best = d;
-                            c.kind = kind;
+                            c.slip = !Float.isNaN(grip) ? grip : bounces ? PlanGrip.SLIME : under;
+                            c.kind = PlanGrip.still(kind, c.slip);
                             c.cell = by;
                         }
                     }
                 }
             }
         }
+        for (int cell = 0; bounces && c.kind != null && cell < SUPPORT_CELLS * SUPPORT_CELLS; cell++) {
+            int bx = floor(x) - SUPPORT_REACH + cell % SUPPORT_CELLS;
+            int bz = floor(z) - SUPPORT_REACH + cell / SUPPORT_CELLS;
+            if (PlanGrip.springsAt(world, bx, height, bz)) {
+                c.bounces.add(new double[]{bx, bx + 1.0, bz, bz + 1.0});
+            }
+        }
         if (c.kind != null) {
-            FastWorld[] shared = planes.computeIfAbsent(Arrays.<Object>asList(c.kind, height), k -> planes(c));
+            c.foreign = PlanGrip.foreign(world, x, height, z, c.slip);
+            FastWorld[] shared = planes.computeIfAbsent(Arrays.<Object>asList(c.kind, height, c.slip), k -> planes(c));
             c.plane = shared[0];
             c.planeInReal = shared[1];
             c.planeOverReal = shared[2];
@@ -218,17 +246,40 @@ final class WindowScene {
     private FastWorld[] planes(WindowContact c) {
         FastWorld plane = plane(c);
         return new FastWorld[]{plane, merged(real, plane, c.cell), carried(plane, c),
-                c.slippery() ? slipperyAir(c.kind.slipperiness, floor(c.height + 1.0e-9) - 1) : empty};
+                c.slippery() ? slipperyAir(c.slip, PlanGrip.cell(c.height)) : empty};
     }
 
-    synchronized WindowContact contactAt(double x, double height, double z, boolean bounces) {
-        List<Object> key = Arrays.<Object>asList(floor(x), height, floor(z), bounces);
-        return contacts.computeIfAbsent(key, k -> contact(x, height, z, 0, bounces)).copy();
+    synchronized WindowContact contactAt(double x, double height, double z, boolean bounces, float grip) {
+        List<Object> key = Arrays.<Object>asList(floor(x), height, floor(z), bounces, grip);
+        return contacts.computeIfAbsent(key, k -> widest(x, height, z, bounces, grip)).copy();
+    }
+
+    private WindowContact widest(double x, double height, double z, boolean bounces, float grip) {
+        WindowContact out = contact(x, height, z, at(0), bounces, grip);
+        for (FastWorld version : timed == null ? Collections.<FastWorld>emptyList() : timed.versions()) {
+            WindowContact other = contact(x, height, z, version, bounces, grip);
+            out = other.kind != null && (out.kind == null || other.rects.size() > out.rects.size()) ? other : out;
+        }
+        return out;
+    }
+
+    private WindowContact.Ceiling lid(double feet, double x, double z) {
+        WindowContact.Ceiling out = ceiling(feet, x, z, at(0));
+        for (FastWorld version : timed == null ? Collections.<FastWorld>emptyList() : timed.versions()) {
+            WindowContact.Ceiling other = ceiling(feet, x, z, version);
+            out = other.rects.size() > out.rects.size() ? other : out;
+        }
+        return out;
+    }
+
+    synchronized FastWorld roofed(WindowContact.Ceiling ceiling, WindowContact from) {
+        int under = PlanGrip.cell(from.height);
+        return roofs.computeIfAbsent(Arrays.<Object>asList(ceiling.phantom, from.slip, under), k -> merged(ceiling.phantom, slipperyAir(from.slip, under), under));
     }
 
     synchronized WindowContact.Ceiling ceilingAt(double feet, double x, double z) {
         List<Object> key = Arrays.<Object>asList(floor(x), feet, floor(z));
-        return ceilings.computeIfAbsent(key, k -> ceiling(feet, x, z, 0));
+        return ceilings.computeIfAbsent(key, k -> lid(feet, x, z));
     }
 
     static double[] grown(double[] boxes, int o, int x, int z) {
@@ -237,9 +288,12 @@ final class WindowScene {
     }
 
     private WindowContact.Ceiling ceiling(double feet, double x, double z, int tick) {
+        return ceiling(feet, x, z, at(tick));
+    }
+
+    private WindowContact.Ceiling ceiling(double feet, double x, double z, FastWorld world) {
         double head = feet + BODY;
         int cell = floor(head + SAME_HEIGHT);
-        FastWorld world = at(tick);
         List<double[]> rects = new ArrayList<double[]>();
         for (int bx = floor(x) - SUPPORT_REACH; bx <= floor(x) + SUPPORT_REACH; bx++) {
             for (int bz = floor(z) - SUPPORT_REACH; bz <= floor(z) + SUPPORT_REACH; bz++) {
@@ -332,8 +386,29 @@ final class WindowScene {
 
     synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean[] presses) {
         WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry, presses);
-        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
+        out.bare = rungs(l);
         return out;
+    }
+
+    synchronized FastWorld still(FastWorld world) {
+        return stills.computeIfAbsent(world, k -> {
+            FastWorld out = k.copy();
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    for (int x = minX; x <= maxX; x++) {
+                        BlockKind kind = k.at(x, y, z);
+                        if (kind.has(BlockKind.LADDER)) {
+                            out.set(x, y, z, new BlockKind(kind.id, kind.meta, kind.flags & ~BlockKind.LADDER, kind.slipperiness, kind.boxes));
+                        }
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
+    synchronized FastWorld rungs(PlanLadder l) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
     }
 
     synchronized FastWorld drained(PlanPool pool) {
@@ -360,9 +435,9 @@ final class WindowScene {
 
     private FastWorld bareRungs(PlanLadder l) {
         FastWorld out = empty.copy();
-        for (int y = l.low; y <= l.high; y++) {
+        for (int y = l.floored() ? l.low - 1 : l.low; y <= l.high; y++) {
             BlockKind own = real.at(l.x, y, l.z);
-            BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
+            BlockKind bare = y < l.low ? own : new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
             for (int x = l.x - LADDER_SPREAD; x <= l.x + LADDER_SPREAD; x++) {
                 for (int z = l.z - LADDER_SPREAD; z <= l.z + LADDER_SPREAD; z++) {
                     out.set(x, y, z, bare);
@@ -478,7 +553,7 @@ final class WindowScene {
     }
 
     private FastWorld blank() {
-        return new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
+        return new FastWorld(minX, minY, minZ, maxX, maxY, maxZ).play(at(0).rules());
     }
 
     private FastWorld layer(BlockKind kind, int cell) {
@@ -493,12 +568,28 @@ final class WindowScene {
 
     private FastWorld plane(WindowContact c) {
         double top = c.height - c.cell;
-        return layer(new BlockKind(c.kind.id, c.kind.meta, c.kind.flags & ~MEDIUM_BLOCKS, c.kind.slipperiness,
+        FastWorld out = layer(new BlockKind(c.kind.id, c.kind.meta, c.kind.flags & ~MEDIUM_BLOCKS, c.slip,
                 new double[]{0, Math.min(0.0, top - 0.1), 0, 1, top, 1}), c.cell);
+        if (c.kind.has(BlockKind.SOUL_SAND)) {
+            slowOnlyOnSoulSand(out, c.cell);
+        }
+        int under = PlanGrip.cell(c.height);
+        return c.slippery() && under != c.cell ? merged(out, slipperyAir(c.slip, under), under) : out;
+    }
+
+    private void slowOnlyOnSoulSand(FastWorld plane, int cell) {
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                BlockKind there = plane.at(x, cell, z);
+                if (!real.at(x, cell, z).has(BlockKind.SOUL_SAND)) {
+                    plane.set(x, cell, z, new BlockKind(there.id, there.meta, there.flags & ~BlockKind.SOUL_SAND, there.slipperiness, there.boxes));
+                }
+            }
+        }
     }
 
     private FastWorld slipperyAir(float slipperiness, int cell) {
-        return layer(new BlockKind("minecraft:air", 1, 0, slipperiness, new double[0]), cell);
+        return layer(new BlockKind("minecraft:air", 1, slipperiness == PlanGrip.SLIME ? BlockKind.SLIME : 0, slipperiness, new double[0]), cell);
     }
 
     private FastWorld carried(FastWorld plane, WindowContact c) {

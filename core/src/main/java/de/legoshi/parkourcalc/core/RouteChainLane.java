@@ -1,0 +1,155 @@
+package de.legoshi.parkourcalc.core;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.routesearch.RouteChain;
+import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
+import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
+
+final class RouteChainLane {
+
+    static final boolean ON = !"false".equals(System.getProperty("pkc.route.chain"));
+    private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 8);
+    private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
+    private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
+    private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
+    private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
+    private static final long POLL_MILLIS = 20L;
+    private static final long LEND_MILLIS = 100L;
+    private static final boolean LENDS = !"false".equals(System.getProperty("pkc.route.chainLends"));
+    private static final double CROWDED = 0.5;
+    private static final double RUN = 0.36;
+    private static final double CLEARLY_LONG = 45.0;
+    private static final double AT_ONCE = 60.0;
+
+    private final FastWorld base;
+    private final FastWorld[] timeline;
+    private final FastPlayer start;
+    private final RouteGoal goal;
+    private final WaveRoute build;
+    private final int threads;
+    private final IntSupplier known;
+    private final Supplier<List<InputRow>> best;
+    private final BooleanSupplier wanted;
+    private final Consumer<List<InputRow>> onRoute;
+    private final StringBuffer gains = new StringBuffer();
+    private volatile int shortest = Integer.MAX_VALUE;
+    private volatile int lent;
+
+    RouteChainLane(FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, int workers,
+                   IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
+        this.base = base;
+        this.timeline = timeline;
+        this.start = start;
+        this.goal = goal;
+        this.build = build;
+        this.threads = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / 2));
+        this.known = known;
+        this.best = best;
+        this.wanted = wanted;
+        this.onRoute = onRoute;
+    }
+
+    String run() {
+        long t0 = System.nanoTime();
+        if (!clearlyLong() && !waited(t0, WAIT_NANOS)) {
+            return " chain[stopped]";
+        }
+        if (enough()) {
+            return " chain[not needed]";
+        }
+        final RouteChain[] chain = new RouteChain[1];
+        RouteChain.Config c = new RouteChain.Config();
+        c.threads = threads;
+        c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
+        c.crowded = () -> RouteHeap.shareAfterCollection() > CROWDED;
+        c.cancelled = () -> {
+            int best = known.getAsInt();
+            if (best > 0) {
+                chain[0].shorterThan(best);
+            }
+            return enough() || best == 0 && System.nanoTime() - t0 > EMPTY_NANOS;
+        };
+        c.onRoute = (keys, yaws) -> {
+            List<InputRow> rows = build.rows(keys, yaws);
+            boolean lands = rows != null && build.lands(rows);
+            gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
+            if (lands) {
+                shortest = Math.min(shortest, keys.length);
+                onRoute.accept(rows);
+            }
+        };
+        chain[0] = new RouteChain(base, timeline, start, goal, c);
+        AtomicBoolean over = new AtomicBoolean();
+        Thread lender = new Thread(() -> lend(chain[0], over), "pkc-route-chain-lend");
+        lender.setDaemon(true);
+        if (LENDS) {
+            lender.start();
+        }
+        RouteChain.Result r;
+        try {
+            r = chain[0].run();
+            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
+                c.leastLeft = 0.0;
+                r = chain[0].run();
+            }
+        } finally {
+            over.set(true);
+        }
+        return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs]", r.left, r.windows, lent, gains, r.work / 1e6,
+                (System.nanoTime() - t0) / 1e9);
+    }
+
+    private boolean waited(long from, long nanos) {
+        while (known.getAsInt() == 0 && wanted.getAsBoolean() && System.nanoTime() - from < nanos) {
+            try {
+                Thread.sleep(POLL_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void lend(RouteChain chain, AtomicBoolean over) {
+        try {
+            while (!over.get() && wanted.getAsBoolean()) {
+                List<InputRow> rows = best.get();
+                if (rows != null && rows.size() < shortest) {
+                    shortest = rows.size();
+                    int[] keys = new int[rows.size()];
+                    float[] yaws = new float[rows.size()];
+                    build.played(rows, keys, yaws);
+                    chain.shorten(keys, yaws);
+                    lent++;
+                }
+                Thread.sleep(LEND_MILLIS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private boolean enough() {
+        int best = known.getAsInt();
+        return !wanted.getAsBoolean() || best > 0 && best <= LONG_TICKS;
+    }
+
+    private boolean clearlyLong() {
+        AABB region = goal.region();
+        double x = Math.max(0.0, Math.max(region.min.x - start.posX, start.posX - region.max.x));
+        double z = Math.max(0.0, Math.max(region.min.z - start.posZ, start.posZ - region.max.z));
+        return Math.hypot(x, z) / RUN >= AT_ONCE;
+    }
+}
