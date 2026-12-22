@@ -82,7 +82,6 @@ final class PlanSolver {
         descent.repeats = c::repeats;
         descent.thrift = c.grab == null ? landings : catches;
         descent.climbing = c.held != null;
-        descent.alongWalls = c.grab == null;
         descent.longest = c.held != null ? c.ticks : WindowRollout.MAX_TICKS;
     }
 
