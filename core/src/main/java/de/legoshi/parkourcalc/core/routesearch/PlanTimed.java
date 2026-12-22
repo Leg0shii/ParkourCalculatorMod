@@ -90,6 +90,18 @@ final class PlanTimed {
         return new BlockKind(like.id, like.meta, like.flags & ~BlockKind.AIR, like.slipperiness, Arrays.copyOf(boxes, n));
     }
 
+    PlanTimed changing(Integer... ticks) {
+        return new PlanTimed(loose, versions, Arrays.asList(ticks));
+    }
+
+    PlanTimed later(int tick) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int at : since) {
+            out.add(at - tick);
+        }
+        return new PlanTimed(loose, versions, out);
+    }
+
     List<FastWorld> versions() {
         return versions;
     }

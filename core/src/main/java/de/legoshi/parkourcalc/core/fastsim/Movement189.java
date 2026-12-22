@@ -141,6 +141,10 @@ public class Movement189 implements FastMovement {
     @Override
     public void tick(FastPlayer p, int keys) {
         if (SimTrace.ON) SimTrace.tick();
+        if (p.follows) {
+            p.yaw = FacingTurn.follow(p.facing, p.yaw);
+            p.facing = p.yaw;
+        }
         FastWorld w = world;
         int near;
         if (seenWorld == w && seenVersion == w.version() && p.minX == seenMinX && p.minY == seenMinY && p.minZ == seenMinZ
@@ -475,6 +479,12 @@ public class Movement189 implements FastMovement {
         } else {
             p.inWater = false;
         }
+    }
+
+    public double[] waterPush(FastPlayer p) {
+        FastPlayer q = p.copy();
+        handleWaterMovement(q);
+        return new double[]{q.motionX - p.motionX, q.motionZ - p.motionZ};
     }
 
     private int liquidEnd(double max) {

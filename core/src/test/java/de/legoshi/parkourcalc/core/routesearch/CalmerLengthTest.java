@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -92,6 +93,23 @@ public class CalmerLengthTest {
         long began = System.nanoTime();
         assertNull(longer().seek(Collections.singletonList(new PlanSearch.Given(shortest.keys, shortest.yaws)), null));
         assertTrue(System.nanoTime() - began < 1_000_000_000L);
+    }
+
+    @Test
+    public void aTickMoreIsOfferedOnlyWhenItIsClearlyCalmer() {
+        double[] shortest = {4.5, 140.0, 39.2, 5.85};
+        assertTrue(CalmerLength.worthATick(new double[]{4.0, 118.0, 25.4, 4.95}, shortest));
+        assertTrue(CalmerLength.worthATick(new double[]{4.0, 100.0, 38.0, 5.0}, shortest));
+        assertTrue(CalmerLength.worthATick(new double[]{2.0, 150.0, 45.0, 3.0}, shortest));
+        assertTrue(CalmerLength.worthATick(new double[]{4.0, 143.0, 32.0, 5.4}, shortest));
+        assertTrue(CalmerLength.worthATick(new double[]{4.0, 150.0, 25.0, 5.4}, shortest));
+        assertFalse(CalmerLength.worthATick(new double[]{4.0, 175.0, 25.0, 5.4}, shortest));
+        assertFalse(CalmerLength.worthATick(new double[]{4.0, 150.0, 32.0, 5.4}, shortest));
+        assertFalse(CalmerLength.worthATick(new double[]{4.0, 135.0, 36.0, 5.6}, shortest));
+        assertFalse(CalmerLength.worthATick(new double[]{4.0, 90.0, 20.0, 6.0}, shortest));
+        assertFalse(CalmerLength.worthATick(new double[]{1.0, 90.0, 61.0, 2.0}, shortest));
+        assertTrue(CalmerLength.worthATick(new double[]{4.0, 420.0, 52.0, 17.0}, new double[]{4.0, 380.0, 85.0, 18.0}));
+        assertFalse(CalmerLength.worthATick(new double[]{4.0, 420.0, 52.0, 19.0}, new double[]{4.0, 380.0, 85.0, 18.0}));
     }
 
     @Test

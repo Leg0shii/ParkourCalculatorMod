@@ -130,6 +130,7 @@ public final class Application {
     private RouteSearchController routeSearch;
     private RouteBench routeBench;
     private RouteSpan routeSpan;
+    private java.util.function.Supplier<String> constraintKeyName = () -> null;
     private final BlockOverrideWorld blockOverrideWorld;
     private final BlockPlacing blockPlacing;
 
@@ -339,26 +340,14 @@ public final class Application {
         routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
-        inputOverlay.setRouteSearch(routeSearch, () -> {
-            if (RouteSpan.SHOWN) {
-                settings.viewRoute = true;
-                saveSettings();
-            } else if (!settings.viewAngleSolver) {
-                settings.viewAngleSolver = true;
-                saveSettings();
-            }
-        });
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
-        if (RouteSpan.SHOWN) {
-            routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, () -> settings.viewRoute, row -> {
-                TickState state = boxController.getState(row);
-                return state == null ? null : state.onGround;
-            }, inputOverlay::addRouteEnd, saveController::markDirty);
-            angleSolverTable.setRouteMarks(routeSpan);
-            inputOverlay.setRouteSpanMenu(routeSpan);
-        }
-        constraintKeyController.setHeightRow(row -> routeSearch.isEnd(row) || routeSpan != null && routeSpan.end() == row);
-        if (routeSpan == null) angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
+        routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, boxController::getState,
+                boxController::getPitch, this::constraintKeyName, saveController::markDirty, this::saveSettings);
+        routeSpan.setSelection(selection::getSelectedRows);
+        angleSolverTable.setRouteMarks(routeSpan);
+        inputOverlay.setRouteSpanMenu(routeSpan);
+        constraintKeyController.setGoalRow(routeSpan);
+        constraintKeyController.setHeightRow(row -> routeSpan.isGoal(row));
         routeBench = RouteBench.fromSystemProperty(saveController, inputData, angleSolverState, routeSearch,
                 this::onUserChange, mc);
         de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow stratfinderWindow =
@@ -475,12 +464,9 @@ public final class Application {
             }
             stratfinderWindow.open();
         });
-        mainWindow.setRouteWindow(routeSpan != null);
         overlayManager.register(mainWindow);
         overlayManager.register(angleSolverWindow);
-        if (routeSpan != null) {
-            overlayManager.register(new de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow(routeSpan, settings, this::saveSettings));
-        }
+        overlayManager.register(new de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow(routeSpan, settings, this::saveSettings));
         overlayManager.register(graphEditorWindow);
         overlayManager.register(stratfinderWindow);
         overlayManager.register(turnProfileWindow);
@@ -1073,6 +1059,14 @@ public final class Application {
         angleSolverState.setStartTick(tick);
         saveController.markDirty();
         pushHudMessage("Solver start · T" + (tick + 1));
+    }
+
+    public void setConstraintKeyName(java.util.function.Supplier<String> name) {
+        constraintKeyName = name;
+    }
+
+    private String constraintKeyName() {
+        return constraintKeyName.get();
     }
 
     public void setRouteStartFromSelection() {

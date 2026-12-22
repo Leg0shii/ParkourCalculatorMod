@@ -47,6 +47,7 @@ public final class BlockKind {
     public final float slipperiness;
     public final double[] boxes;
     public final int boxCount;
+    final double[] sight;
     private final boolean overhangs;
 
     public BlockKind(String id, int meta, int flags, float slipperiness, double[] boxes) {
@@ -57,6 +58,7 @@ public final class BlockKind {
         this.boxes = boxes;
         this.boxCount = boxes.length / 6;
         this.overhangs = overhangs(boxes);
+        this.sight = SightBoxes.of(id, meta, boxes);
     }
 
     private static boolean overhangs(double[] boxes) {

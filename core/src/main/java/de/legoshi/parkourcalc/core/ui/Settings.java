@@ -242,6 +242,8 @@ public final class Settings {
     public boolean viewTurnProfile = DEFAULT_VIEW_TURN_PROFILE;
     public boolean viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
     public boolean viewRoute = DEFAULT_VIEW_ROUTE;
+    public boolean routeCalmer = false;
+    public boolean routeButtons = false;
     public boolean senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
     public boolean viewOnejumpSetup = false;
     public boolean viewOnejumpKeys = false;
@@ -383,6 +385,8 @@ public final class Settings {
         viewTurnProfile = DEFAULT_VIEW_TURN_PROFILE;
         viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
         viewRoute = DEFAULT_VIEW_ROUTE;
+        routeCalmer = false;
+        routeButtons = false;
         senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
         viewOnejumpSetup = false;
         viewOnejumpKeys = false;

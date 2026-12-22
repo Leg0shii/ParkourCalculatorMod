@@ -151,7 +151,7 @@ public final class RouteChainCalm {
             out.note = "route misses";
             return out;
         }
-        double before = PlanCalm.rate(origin.yaw, yaws);
+        double before = rate(route);
         rate = before;
         paced = before;
         pacedAt = began;
@@ -241,14 +241,18 @@ public final class RouteChainCalm {
     }
 
     private boolean better(Route next) {
-        double now = PlanCalm.rate(origin.yaw, next.yaws);
-        Route played = now < rate && next.ticks() == route.ticks() ? play(next) : null;
-        if (played == null) {
+        Route played = next.ticks() == route.ticks() && PlanCalm.rate(origin.yaw, next.yaws) < rate ? play(next) : null;
+        double now = played == null ? PlanCalm.NONE : rate(played);
+        if (now >= rate) {
             return false;
         }
         route = played;
         rate = now;
         return true;
+    }
+
+    private double rate(Route on) {
+        return PlanCalm.rate(origin.yaw, on.yaws, on.states);
     }
 
     private static Route mixed(Route head, int until, Route tail, int from) {
@@ -457,7 +461,7 @@ public final class RouteChainCalm {
             Route next = landed ? play(spliced(w, hit)) : null;
             next = landed && next == null && route != w.route ? rejoined(w, hit) : next;
             if (next != null && next.ticks() == route.ticks()) {
-                double now = PlanCalm.rate(origin.yaw, next.yaws);
+                double now = rate(next);
                 if (now < rate) {
                     route = next;
                     remember(new Known(next, now, goalAt));

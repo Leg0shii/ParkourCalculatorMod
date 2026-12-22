@@ -10,6 +10,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 class PlanDeadEnds {
 
+    static final int FIELDS = 11;
+    static final int LADDER = 3;
+    static final int SURFACE = 7;
+    static final int CLIMB_FIELDS = 9;
     private static final int WITNESSES = Integer.getInteger("pkc.route.witnesses", 8);
 
     private final Map<Integer, Map<List<Object>, Set<List<Object>>>> openings = new ConcurrentHashMap<Integer, Map<List<Object>, Set<List<Object>>>>();
@@ -59,7 +63,7 @@ class PlanDeadEnds {
     }
 
     private static List<Object> opening(Collection<PlanTree.Landing> path, int tick) {
-        Object[] out = new Object[10 * path.size()];
+        Object[] out = new Object[FIELDS * path.size()];
         int n = 0;
         for (PlanTree.Landing landing : path) {
             if (landing.leg.leave > tick) {
@@ -78,6 +82,7 @@ class PlanDeadEnds {
             out[n++] = landing.surface;
             out[n++] = landing.leg.floor;
             out[n++] = landing.tick;
+            out[n++] = landing.bounce < 0.0;
         }
         return Arrays.asList(Arrays.copyOf(out, n));
     }

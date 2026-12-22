@@ -233,6 +233,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
         application.getRecorder().setKeyCodes("glfw");
         application.setBlockPicker(new FabricBlockPicker());
         application.setPhysicsVariant(de.legoshi.parkourcalc.fabric.sim.BpkModBridge.physicsVariant());
+        application.setConstraintKeyName(() -> landingConstraintsKeyBinding == null ? null
+                : landingConstraintsKeyBinding.getTranslatedKeyMessage().getString());
         application.setupUi();
 
         //? if >=26.1 {

@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.RunReturn;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
@@ -21,8 +22,10 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -32,12 +35,14 @@ final class RowsBack {
     private static final int MOST = 60;
     private static final int MOST_FOUND = 400;
     private static final int[] LEADS = {0, 12, 24, 40};
+    private static final int[] MORE_LEADS = {0, 12, 24, 40, 6, 18, 32, 52};
     private static final int CHECKED = 1000;
     private static final int AGAIN = 6;
     private static final double CALM = 60.0;
     private static final double EVEN = 30.0;
     private static final long EVEN_NANOS = 300_000_000L;
     private static final long LOOK_NANOS = 250_000_000L;
+    private static final long PATIENT_NANOS = 1_800_000_000L;
     private static final int EVEN_THREADS = 2;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final InputRow.Key[] STEPS = {InputRow.Key.W, InputRow.Key.A, InputRow.Key.S, InputRow.Key.D, InputRow.Key.SPRINT};
@@ -48,20 +53,22 @@ final class RowsBack {
     private final int[] keys;
     private final float[] yaws;
     private final FastPlayer[] states;
-    private final FastWorld[] timeline;
+    private final FastWorld[] after;
     private final int most;
     private FastRoute origin;
     private FastWorld[] before;
     private final RouteSearch.Patches patches;
     private final int spanFirst;
+    private final RowsBack root;
     private int changed;
     private volatile String note = "";
 
-    private RowsBack(FastRoute world, List<InputRow> old, FastWorld[] timeline, RouteSearch.Patches patches, int spanFirst) {
+    private RowsBack(FastRoute world, List<InputRow> old, FastWorld[] timeline, FastWorld[] after, RouteSearch.Patches patches, int spanFirst) {
         this.patches = patches;
         this.spanFirst = spanFirst;
+        this.root = this;
         this.old = old;
-        this.timeline = timeline;
+        this.after = after;
         int n = old.size();
         keys = new int[n];
         yaws = new float[n];
@@ -86,7 +93,33 @@ final class RowsBack {
         most = room;
     }
 
+    private RowsBack(RowsBack from, FastRoute origin, FastWorld[] before, FastWorld[] after) {
+        root = from.root;
+        endYaw = from.endYaw;
+        old = from.old;
+        keys = from.keys;
+        yaws = from.yaws;
+        states = from.states;
+        most = from.most;
+        spanFirst = from.spanFirst;
+        patches = from.patches;
+        this.origin = origin;
+        this.before = before;
+        this.after = after;
+    }
+
+    RowsBack pressed(FastRoute origin, FastWorld[] worlds, PressedBlocks press, int left) {
+        FastWorld[] route = Arrays.copyOf(worlds, MOST_FOUND + 1);
+        for (int i = worlds.length; i < route.length; i++) route[i] = worlds[worlds.length - 1];
+        return new RowsBack(this, origin, route, press.openFor(after, left));
+    }
+
     static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first, RouteSearch.Patches patches) {
+        return of(mc, real, end, rows, spanFirst, first, patches, patches, patches);
+    }
+
+    static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first,
+                       RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays) {
         List<InputRow> old = new ArrayList<InputRow>();
         for (int i = first; i < rows.size() && old.size() < CHECKED; i++) {
             if (rows.get(i).isTeleportEnabled()) break;
@@ -97,18 +130,26 @@ final class RowsBack {
             FastRoute.Start start = FastRoute.Start.read(real, end);
             for (int n = old.size(); n >= 2; n = n > MOST ? Math.max(MOST, n / 2) : 0) {
                 List<InputRow> part = old.subList(0, n);
-                AABB region = region(real, end, part, first, patches);
-                FastRoute world = FastRoute.build(mc, start, region, patches, first, n);
+                AABB region = region(real, end, part, first, was);
+                FastRoute world = FastRoute.build(mc, start, region, was, first, n);
                 if (world == null) continue;
-                FastWorld[] timeline = world.timeline(patches, first, n);
-                if (timeline == null) {
-                    timeline = new FastWorld[n + 1];
-                    Arrays.fill(timeline, world.world);
-                }
-                return new RowsBack(world, part, timeline, patches, spanFirst);
+                FastRoute later = was == stays ? world : FastRoute.build(mc, start, region, stays, first, n);
+                if (later == null) continue;
+                FastWorld[] timeline = worlds(world, was, first, n);
+                FastWorld[] after = was == stays ? timeline : worlds(later, stays, first, n);
+                return new RowsBack(world, part, timeline, after, patches, spanFirst);
             }
             return null;
         });
+    }
+
+    private static FastWorld[] worlds(FastRoute world, RouteSearch.Patches patches, int first, int count) {
+        FastWorld[] out = world.timeline(patches, first, count);
+        if (out == null) {
+            out = new FastWorld[count + 1];
+            Arrays.fill(out, world.world);
+        }
+        return out;
     }
 
     private static AABB region(Simulator real, Checkpoint end, List<InputRow> old, int first, RouteSearch.Patches patches) {
@@ -134,12 +175,20 @@ final class RowsBack {
     }
 
     void restore(List<InputRow> rows, int first) {
+        putOld(rows, first);
+        changed = 0;
+    }
+
+    void putOld(List<InputRow> rows, int first) {
         for (int i = 0; i < Math.min(Math.max(1, changed), old.size()); i++) {
             InputRow row = rows.get(first + i);
             row.setYaw(old.get(i).getYaw());
             for (InputRow.Key k : STEPS) row.setKeyActive(k, old.get(i).isKeyActive(k));
         }
-        changed = 0;
+    }
+
+    static int touched() {
+        return MOST + 1;
     }
 
     void start(FastRoute fast) {
@@ -149,6 +198,10 @@ final class RowsBack {
     }
 
     Fit fit(List<List<InputRow>> choices, Predicate<RouteProbe> goal, BooleanSupplier stopped) {
+        return fit(choices, goal, stopped, () -> false);
+    }
+
+    Fit fit(List<List<InputRow>> choices, Predicate<RouteProbe> goal, BooleanSupplier stopped, BooleanSupplier patient) {
         long began = System.nanoTime();
         StringBuilder tried = new StringBuilder();
         Fit out = null;
@@ -156,21 +209,23 @@ final class RowsBack {
             List<InputRow> found = choices.get(i);
             if (found.isEmpty()) continue;
             tried.append(i == 0 ? "" : " / ");
-            out = fit(found, goal, stopped, tried);
+            out = fit(found, goal, stopped, began + PATIENT_NANOS, patient, tried);
         }
         note = String.format(Locale.ROOT, "back %s, %.0f ms", tried, (System.nanoTime() - began) / 1.0e6);
         return out;
     }
 
-    private Fit fit(List<InputRow> found, Predicate<RouteProbe> goal, BooleanSupplier stopped, StringBuilder tried) {
+    private Fit fit(List<InputRow> found, Predicate<RouteProbe> goal, BooleanSupplier stopped, long latest, BooleanSupplier patient,
+                    StringBuilder tried) {
         Fit best = null;
-        int last = -1;
+        Set<Integer> seen = new HashSet<Integer>();
         long until = System.nanoTime() + LOOK_NANOS;
-        BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() > until + LOOK_NANOS;
-        for (int lead : LEADS) {
+        BooleanSupplier late = () -> stopped.getAsBoolean()
+                || System.nanoTime() > until + LOOK_NANOS && (System.nanoTime() > latest || !patient.getAsBoolean());
+        for (int lead : patient.getAsBoolean() ? MORE_LEADS : LEADS) {
             int k = Math.min(lead, found.size());
-            if (k == last || late.getAsBoolean() || best != null && System.nanoTime() > until) break;
-            last = k;
+            if (late.getAsBoolean() || best != null && System.nanoTime() > until) break;
+            if (!seen.add(k)) continue;
             Joined joined = new Joined(found, k);
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
             int least = 1;
@@ -246,7 +301,7 @@ final class RowsBack {
             }
             worlds = new FastWorld[n + 1];
             for (int i = 0; i < lead; i++) worlds[i] = before[Math.min(MOST_FOUND, skipped + i)];
-            System.arraycopy(timeline, 0, worlds, lead, old.size() + 1);
+            System.arraycopy(after, 0, worlds, lead, old.size() + 1);
             FastPlayer p = origin.startPlayer();
             FastPlayer at = null;
             Movement189 movement = Movement189.on(before[0]);
@@ -341,7 +396,7 @@ final class RowsBack {
                     facing += turn;
                 }
             }
-            changed = back.ticks - lead + 1;
+            root.changed = back.ticks - lead + 1;
         }
     }
 

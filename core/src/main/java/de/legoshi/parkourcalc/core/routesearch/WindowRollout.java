@@ -90,6 +90,8 @@ final class WindowRollout {
     boolean capped;
     long ticks;
     final byte[] eased = new byte[MAX_TICKS + 1];
+    private final boolean[][] rests = new boolean[2][MAX_TICKS + 1];
+    private boolean resting;
     private final double[] pushX = new double[MAX_TICKS];
     private final double[] pushZ = new double[MAX_TICKS];
     private final boolean[] pushOpen = new boolean[MAX_TICKS];
@@ -150,6 +152,32 @@ final class WindowRollout {
         private int t;
         private int hanging;
         private int airborne;
+    }
+
+    void rest(int tick, boolean alongX) {
+        rests[alongX ? 0 : 1][tick] = true;
+        resting = true;
+        knownPlan = null;
+    }
+
+    void moveOn() {
+        if (resting) {
+            Arrays.fill(rests[0], false);
+            Arrays.fill(rests[1], false);
+            resting = false;
+            knownPlan = null;
+        }
+    }
+
+    private boolean rests() {
+        if (!resting || !rests[0][t] && !rests[1][t]) {
+            return false;
+        }
+        player.motionX = rests[0][t] ? 0.0 : player.motionX;
+        player.motionZ = rests[1][t] ? 0.0 : player.motionZ;
+        states[t].motionX = player.motionX;
+        states[t].motionZ = player.motionZ;
+        return true;
     }
 
     void begin(WindowPlan plan) {
@@ -325,6 +353,7 @@ final class WindowRollout {
             snappedX[t] = p.posX;
             snappedZ[t] = p.posZ;
         }
+        boolean rests = rests();
         int last = plan.size() - 1;
         WindowContact contact = plan.contact(at);
         boolean leaves = ground && left == 1 && at != last;
@@ -396,7 +425,7 @@ final class WindowRollout {
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
-        if (stop != null || unpressed[t] || past[t] != null || !ground && contact.brushes(t) || snaps || lifted) {
+        if (stop != null || unpressed[t] || past[t] != null || !ground && contact.brushes(t) || snaps || lifted || rests) {
             track.refuse(t);
         } else {
             track.record(t, states[t], p, keys[t], world, room(plan, contact, world));

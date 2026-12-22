@@ -112,7 +112,7 @@ final class RouteAheadCalm {
         known.keys = route.keys;
         known.yaws = route.yaws;
         known.found = true;
-        known.cost = PlanCalm.rate(r.start.yaw, route.yaws);
+        known.cost = PlanCalm.rate(r.world, r.timeline, r.start, route.keys, route.yaws);
         PlanCalm.Result best = new RouteSiblings(r.world, r.timeline, r.start, r.goal, this::solve, config).calmest(route.keys, route.yaws, known);
         if (best != null && best.found && best != known) {
             memory.keep(place, new RouteMemory.Route(best.keys, best.yaws));

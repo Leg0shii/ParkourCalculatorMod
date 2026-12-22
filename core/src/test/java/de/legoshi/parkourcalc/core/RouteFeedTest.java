@@ -217,6 +217,65 @@ public class RouteFeedTest {
     }
 
     @Test
+    public void aRouteThatStaysShownIsCalmedAtTheEndInsteadOfTheShorterOne() throws Exception {
+        List<InputRow> shown = route(10, 100.0);
+        List<InputRow> shorter = route(8, 50.0);
+        List<InputRow> calmer = route(10, 40.0);
+        feed.found(shown, "a");
+        assertSame(shown, feed.take().plain);
+        awaitCalm(0);
+        feed.found(shorter, "b");
+        assertSame(shorter, feed.take().plain);
+        feed.keeps(shown, "a");
+        awaitCalm(1);
+        plays.clear();
+        for (int i = 0; i < 6; i++) {
+            plays.add(c -> {
+                if (feed.best() == shown) c.choose(calmer);
+            });
+        }
+        feed.finish();
+        assertEquals(10, feed.ticks());
+        assertSame(shown, feed.best());
+        assertSame(calmer, feed.calmest());
+        RouteFeed.Candidate c = feed.take();
+        assertTrue(c.same);
+        assertSame(shown, c.plain);
+        assertSame(calmer, c.choices.get(0));
+    }
+
+    @Test
+    public void theKeptRouteIsForgottenOnceTheShorterOneIsShown() throws Exception {
+        List<InputRow> shorter = route(8, 60.0);
+        List<InputRow> shown = route(10, 100.0);
+        feed.found(shown, "a");
+        feed.take();
+        feed.found(shorter, "b");
+        feed.take();
+        feed.keeps(shown, "a");
+        feed.shown(8);
+        feed.finish();
+        assertEquals(8, feed.ticks());
+        assertSame(shorter, feed.best());
+    }
+
+    @Test
+    public void aNewShorterRouteEndsTheKeptOne() throws Exception {
+        List<InputRow> shown = route(10, 100.0);
+        List<InputRow> shorter = route(7, 50.0);
+        feed.found(shown, "a");
+        feed.take();
+        feed.found(route(8, 60.0), "b");
+        feed.take();
+        feed.keeps(shown, "a");
+        feed.found(shorter, "c");
+        feed.take();
+        feed.finish();
+        assertEquals(7, feed.ticks());
+        assertSame(shorter, feed.best());
+    }
+
+    @Test
     public void finishCutsACalmThatHangsAndKeepsItsResult() throws Exception {
         List<InputRow> shown = route(8, 50.0);
         List<InputRow> calmer = route(8, 40.0);

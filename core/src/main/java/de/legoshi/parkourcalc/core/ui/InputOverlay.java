@@ -14,7 +14,6 @@ import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TeleportCommand;
-import de.legoshi.parkourcalc.core.RouteSearchController;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
 import imgui.ImGui;
@@ -116,14 +115,9 @@ public final class InputOverlay {
 
     private static final String MENU_DUPLICATE = "Duplicate selected";
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
-    private static final String MENU_ADD_END = "Add End row";
-    private static final String MENU_SHORTEN = "Shorten selection";
-    private static final String ROUTE_ADD_END_TIP = "Adds an End row after the last tick, to search a new route from where your TAS stops.";
     private static final String MENU_ROUTE_START = "Set Route Start to tick %d";
     private static final String MENU_ROUTE_END = "Set Route End to tick %d";
     private static final String MENU_ROUTE_SPAN = "Set Route Start and End to ticks %d and %d";
-    private static final String SHORTEN_TIP = "Searches a path with fewer ticks from the first selected tick to where your path stands after the last one (the X or Z constraints of the row after the selection, else within 0.1 blocks of your landing), and replaces the selection with it once it holds on the real simulation. The rows after it move up; Ctrl+Z brings your path back.";
-    private static final String ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route in the Angle Solver to search the ticks up to it.";
 
     private static final String MENU_SET_OBJECTIVE_TICK = "Set solver objective tick";
     private static final String MENU_RESET_OBJECTIVE_TICK = "Objective tick back to the goal tick";
@@ -313,20 +307,6 @@ public final class InputOverlay {
 
     private AngleSolverTable angleSolver;
     private RouteSpanMenu routeSpan;
-
-    public void setRouteSearch(RouteSearchController routeSearch, Runnable openSolver) {
-        this.routeSearch = routeSearch;
-        this.openSolverForRoute = openSolver;
-    }
-
-    public void addRouteEnd() {
-        if (routeSearch == null || !routeSearch.canAddEnd()) return;
-        openSolverForRoute.run();
-        int end = routeSearch.addEnd();
-        if (end < 0) return;
-        selection.selectOnly(end + 1);
-        selection.requestScrollIntoView();
-    }
 
     public void setAngleSolver(AngleSolverTable angleSolver) {
         this.angleSolver = angleSolver;
@@ -2194,8 +2174,6 @@ public final class InputOverlay {
         renderAddRowOptions();
         renderDuplicateOption();
         renderSaveAsNewTasOption();
-        renderAddEndOption();
-        renderShortenOption();
         renderRouteSpanOptions();
 
         // Segment 2: position / yaw state for the current rows.
@@ -2540,30 +2518,6 @@ public final class InputOverlay {
         }
     }
 
-    private void renderAddEndOption() {
-        if (routeSearch == null || !routeSearch.canAddEnd() || routeSpan != null) return;
-        if (contextButton(MENU_ADD_END)) addRouteEnd();
-        TooltipUtil.onHover(ADD_END_TIP);
-    }
-
-    private void renderShortenOption() {
-        if (routeSearch == null || !routeSearch.canShorten() || routeSpan != null) return;
-        java.util.Set<Integer> rows = selection.getSelectedRows();
-        if (rows.size() < 2) return;
-        int first = Integer.MAX_VALUE;
-        int last = -1;
-        for (int r : rows) {
-            first = Math.min(first, r);
-            last = Math.max(last, r);
-        }
-        if (last - first + 1 != rows.size()) return;
-        if (contextButton(MENU_SHORTEN)) {
-            openSolverForRoute.run();
-            routeSearch.shorten(first, last);
-        }
-        TooltipUtil.onHover(SHORTEN_TIP);
-    }
-
     public interface RouteSpanMenu {
         boolean shown();
 
@@ -2571,7 +2525,7 @@ public final class InputOverlay {
 
         void setEnd(int row);
 
-        void addEndRow();
+        boolean isRunning();
     }
 
     public void setRouteSpanMenu(RouteSpanMenu routeSpan) {
@@ -2581,7 +2535,7 @@ public final class InputOverlay {
     private void renderRouteSpanOptions() {
         if (routeSpan == null || !routeSpan.shown()) return;
         java.util.Set<Integer> rows = selection.getSelectedRows();
-        if (rows.isEmpty() || routeSearch.isRunning()) return;
+        if (rows.isEmpty() || routeSpan.isRunning()) return;
         int first = java.util.Collections.min(rows);
         int last = java.util.Collections.max(rows);
         ThemeManager.paddedSeparator();
@@ -2594,9 +2548,6 @@ public final class InputOverlay {
         }
         if (contextButton(String.format(MENU_ROUTE_START, first + 1))) routeSpan.setStart(first);
         if (contextButton(String.format(MENU_ROUTE_END, first + 1))) routeSpan.setEnd(first);
-        if (!routeSearch.canAddEnd()) return;
-        if (contextButton(MENU_ADD_END)) routeSpan.addEndRow();
-        TooltipUtil.onHover(ROUTE_ADD_END_TIP);
     }
 
     private void renderRowCountInput() {
@@ -2690,8 +2641,6 @@ public final class InputOverlay {
         insertRowsAt(selectedRow >= 0 ? selectedRow : data.size(), count);
     }
 
-    private RouteSearchController routeSearch;
-    private Runnable openSolverForRoute = () -> { };
 
     private static class DragDropState {
         int moveTo = -1;

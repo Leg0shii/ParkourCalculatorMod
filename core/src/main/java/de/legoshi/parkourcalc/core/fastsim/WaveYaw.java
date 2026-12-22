@@ -65,7 +65,7 @@ public final class WaveYaw {
     }
 
     static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
-        if (worlds == null) {
+        if (worlds == null || worlds.length == 0) {
             return world;
         }
         return worlds[Math.min(tick, worlds.length - 1)];
@@ -95,6 +95,20 @@ public final class WaveYaw {
             movement.tick(p, keys[i]);
         }
         return goal.reached(p);
+    }
+
+    public static FastPlayer[] trace(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
+        Movement189 movement = Movement189.on(at(world, worlds, 0));
+        FastPlayer p = start.copy();
+        FastPlayer[] out = new FastPlayer[keys.length + 1];
+        out[0] = p.copy();
+        for (int t = 0; t < keys.length; t++) {
+            p.yaw = yaws[t];
+            movement.world(at(world, worlds, t));
+            movement.tick(p, keys[t]);
+            out[t + 1] = p.copy();
+        }
+        return out;
     }
 
     public static int dropIdleJumps(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {

@@ -13,6 +13,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -277,12 +278,12 @@ public class RouteSearchControllerTest {
         Rig rig = new Rig(5);
         rig.controller.recalculate(2, 1);
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("The Route End needs X or Z constraints, or rows before it that land there", rig.controller.failure());
+        assertEquals("End needs X or Z constraints, or rows before it that land there", rig.controller.failure());
         rig.controller.recalculate(2, 4);
-        assertEquals("The Route End has to be a tick after the Route Start", rig.controller.failure());
+        assertEquals("End has to be a tick after Start", rig.controller.failure());
         rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
         rig.controller.recalculate(2, 3);
-        assertEquals("Tick 4 clicks; select the ticks before or after it", rig.controller.failure());
+        assertEquals("Tick 4 has a click in it. Set Start after it or End before it", rig.controller.failure());
         assertEquals(5, rig.inputs.size());
         assertEquals(5, rig.controller.addEnd());
         assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
@@ -403,6 +404,87 @@ public class RouteSearchControllerTest {
         assertSame(raw, rig.controller.firstPassing(none, r -> null));
     }
 
+    private static String described(Rig rig) {
+        StringBuilder out = new StringBuilder();
+        for (InputRow r : rig.inputs.getRows()) {
+            for (InputRow.Key k : InputRow.Key.values()) out.append(r.isKeyActive(k) ? k.name() : "");
+            out.append(r.getYaw()).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static void offerATickMore(Rig rig, int first) {
+        int ticks = rig.controller.foundTicks();
+        List<InputRow> shortest = new ArrayList<InputRow>();
+        for (InputRow r : rig.inputs.getRows().subList(first, first + ticks)) shortest.add(r.copy());
+        List<InputRow> longer = new ArrayList<InputRow>();
+        longer.add(new InputRow());
+        for (InputRow r : shortest) longer.add(r.copy());
+        rig.controller.offerPath(first, shortest, new double[]{4.0, 140.0, 39.0, 5.8}, longer, new double[]{3.0, 117.0, 25.0, 4.9}, null);
+    }
+
+    @Test
+    public void theCalmerPathCanBeShownAndTakenBack() {
+        Rig rig = new Rig(2);
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 5.001, 6.999, -0.999, 0.999);
+        int first = rig.controller.endIndex();
+        rig.controller.search();
+        rig.finish();
+        int ticks = rig.controller.foundTicks();
+        int rows = rig.inputs.size();
+        String before = described(rig);
+        offerATickMore(rig, first);
+        RouteSearchController.PathChoice choice = rig.controller.pathChoice();
+        assertEquals(0, choice.shown());
+        assertEquals(ticks, choice.ticks(0));
+        assertEquals(ticks + 1, choice.ticks(1));
+        assertEquals(25.0, choice.largest(1), 0.0);
+
+        rig.controller.showPath(1);
+        assertEquals(1, rig.controller.pathChoice().shown());
+        assertEquals(ticks + 1, rig.controller.foundTicks());
+        assertEquals(rows + 1, rig.inputs.size());
+        assertEquals(2, rig.rangeCount(first + ticks + 1));
+        assertEquals(0, rig.rangeCount(first + ticks));
+        Vec3dCore at = rig.positionAtStartOf(first + ticks + 1);
+        assertTrue(at.x >= 5.001 && at.x <= 6.999);
+
+        rig.controller.showPath(0);
+        assertEquals(0, rig.controller.pathChoice().shown());
+        assertEquals(before, described(rig));
+        assertEquals(2, rig.rangeCount(first + ticks));
+
+        rig.inputs.get(0).setYaw(5f);
+        assertNull(rig.controller.pathChoice());
+        rig.controller.showPath(1);
+        assertEquals(rows, rig.inputs.size());
+    }
+
+    @Test
+    public void theRowsBehindKeepTheirFacingWhenTheCalmerPathIsShown() {
+        Rig rig = routeWithIdleRows(6);
+        int landing = rig.inputs.size() - 1;
+        for (int i = 0; i < 3; i++) rig.inputs.getRows().add(new InputRow());
+        rig.state.onRowsInserted(landing + 1, 3, rig.inputs.size());
+        rig.inputs.get(landing + 1).setYaw(12f);
+        rig.checkpointAt(landing + 2);
+        float facing = rig.sim.getCurrentYaw();
+        rig.controller.recalculate(2, landing - 1);
+        rig.finish();
+        int ticks = rig.controller.foundTicks();
+        int rows = rig.inputs.size();
+        offerATickMore(rig, 2);
+        for (int path = 1; path >= 0; path--) {
+            rig.controller.showPath(path);
+            assertEquals(path, rig.controller.pathChoice().shown());
+            assertEquals(rows + path, rig.inputs.size());
+            assertEquals(2, rig.rangeCount(2 + ticks + path));
+            rig.checkpointAt(2 + ticks + path + 2);
+            assertEquals(0.0, Math.IEEEremainder(facing - rig.sim.getCurrentYaw(), 360.0), 1.0e-3);
+        }
+    }
+
     private static List<InputRow> rowsOf(int n) {
         List<InputRow> rows = new ArrayList<InputRow>();
         for (int i = 0; i < n; i++) rows.add(new InputRow());
@@ -430,6 +512,22 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void aTickThatPressesAButtonNamesTheButtonsRow() {
+        Rig rig = new Rig(6);
+        rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        BlockOverride hatch = new BlockOverride(5, 24, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
+        rig.inputs.getBlockOverrides().add(hatch);
+        assertTrue(rig.controller.pressesIn(1, 4));
+        assertFalse(rig.controller.pressesIn(4, 5));
+        rig.controller.recalculate(1, 4);
+        assertEquals("Tick 4 presses a button. Set Buttons to Press, or leave that tick out", rig.controller.failure());
+        rig.inputs.getBlockOverrides().replaceAll(Collections.singletonList(hatch.withTicks(4, BlockOverride.NO_END)));
+        assertFalse(rig.controller.pressesIn(1, 4));
+        rig.inputs.getBlockOverrides().replaceAll(Collections.singletonList(hatch.withTicks(7, 26)));
+        assertFalse(rig.controller.pressesIn(1, 4));
+    }
+
+    @Test
     public void shortenRefusesASelectionThatClicks() {
         Rig rig = new Rig(6);
         rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
@@ -437,7 +535,7 @@ public class RouteSearchControllerTest {
         rig.controller.shorten(1, 4);
         assertEquals(RouteSearchController.Mode.SHORTEN, rig.controller.mode());
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("Tick 4 clicks; select the ticks before or after it", rig.controller.failure());
+        assertEquals("Tick 4 has a click in it. Set Start after it or End before it", rig.controller.failure());
         assertEquals(6, rig.inputs.size());
     }
 
@@ -447,7 +545,7 @@ public class RouteSearchControllerTest {
         rig.inputs.get(2).setKeyActive(InputRow.Key.JUMP, true);
         rig.controller.shorten(1, 3);
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("The selection has to end on the ground, or the row after it needs X or Z constraints",
+        assertEquals("Your path is in the air at End. Pick a tick on the ground or put X or Z constraints on it",
                 rig.controller.failure());
         rig.controller.clearStatus();
         assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());

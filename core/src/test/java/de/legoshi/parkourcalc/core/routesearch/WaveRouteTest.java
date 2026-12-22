@@ -318,6 +318,22 @@ public class WaveRouteTest {
     }
 
     @Test
+    public void theFullCalmGoesOnFromTheQuickOne() throws Exception {
+        FastWorld world = step();
+        Checkpoint start = start(world, 0f);
+        ConstraintGoal goal = onStep();
+        List<InputRow> rows = found();
+        WaveRoute quick = new WaveRoute(world, start, goal, null, null).threads(2);
+        List<InputRow> first = quick.calm(rows, true);
+        assertCalmed(world, start, goal, rows, first);
+        WaveRoute full = new WaveRoute(world, start, goal, null, null).threads(2);
+        full.continues(quick);
+        List<InputRow> calm = full.calm(rows, false);
+        assertCalmed(world, start, goal, rows, calm);
+        assertTrue(full.calmNote, full.worth(calm) <= full.worth(first) + 1.0e-9);
+    }
+
+    @Test
     public void aWallThatOpensLaterIsWaitedForAndThenPassed() throws Exception {
         FastWorld shut = shut();
         FastWorld[] worlds = openingLater(shut);

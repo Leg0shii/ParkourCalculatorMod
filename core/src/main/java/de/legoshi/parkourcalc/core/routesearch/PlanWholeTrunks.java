@@ -45,6 +45,7 @@ final class PlanWholeTrunks {
     private PlanWholeTails tails;
     private FastPlayer from;
     private List<PlanCandidate> stem = Collections.emptyList();
+    private PlanWholeTrunks under;
     private boolean grabs;
     private final Deque<Visit> open = new ArrayDeque<Visit>();
     private final Map<List<Object>, List<PlanCells>> barren = new HashMap<List<Object>, List<PlanCells>>();
@@ -70,8 +71,13 @@ final class PlanWholeTrunks {
     }
 
     PlanWholeTrunks after(List<PlanCandidate> stem) {
+        return after(stem, null);
+    }
+
+    PlanWholeTrunks after(List<PlanCandidate> stem, PlanWholeTrunks under) {
         PlanWholeTrunks out = later(null, null);
         out.stem = stem;
+        out.under = under;
         return out;
     }
 
@@ -144,23 +150,23 @@ final class PlanWholeTrunks {
             at = landing.surface;
         }
         List<Object> out = PlanDeadEnds.whole(kept);
-        for (int i = 0, n = 6; i < kept.size() && kept.get(i).surface >= 0; i++, n += 9) {
+        for (int i = 0, n = PlanDeadEnds.SURFACE; i < kept.size() && kept.get(i).surface >= 0; i++, n += PlanDeadEnds.FIELDS) {
             out.set(n, like[kept.get(i).surface]);
         }
         return faces == null ? out : wet(kept, out);
     }
 
     private List<Object> wet(List<PlanTree.Landing> kept, List<Object> out) {
-        int n = 9 * kept.size();
+        int n = PlanDeadEnds.FIELDS * kept.size();
         for (int i = 0; i < kept.size(); i++) {
             PlanReach.Leg leg = kept.get(i).leg;
             if (leg.grab != null) {
-                out.set(9 * i + 3, faces[leg.grab.ladder]);
+                out.set(PlanDeadEnds.FIELDS * i + PlanDeadEnds.LADDER, faces[leg.grab.ladder]);
             }
             for (PlanReach.Climb climb : new PlanReach.Climb[]{leg.climb, leg.grab}) {
                 if (climb != null) {
                     out.set(n, faces[climb.ladder]);
-                    n += 9;
+                    n += PlanDeadEnds.CLIMB_FIELDS;
                 }
             }
         }
@@ -212,7 +218,7 @@ final class PlanWholeTrunks {
             return false;
         }
         List<Object> trunk = plain(path.subList(0, path.size() - 1));
-        trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, faces == null ? leg.grab.ladder : faces[leg.grab.ladder], leg.grab.enter));
+        trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, faces == null ? leg.grab.ladder : faces[leg.grab.ladder], leg.grab.enter, leg.brushed, leg.floor));
         return refuses(trunk, path.subList(0, path.size() - 1), path, leg.grab.enter, way);
     }
 
@@ -259,8 +265,15 @@ final class PlanWholeTrunks {
         if (stopped.getAsBoolean()) {
             return false;
         }
+        if (under != null && under.refuses(key, stem, path, until, way)) {
+            refused.put(key, true);
+            return true;
+        }
         PlanCandidate first = way.get();
         boolean out = first == null || !fits(first, path, until);
+        if (out && first != null && stopped.getAsBoolean()) {
+            return false;
+        }
         shut += out ? 1 : 0;
         if (out && (first == null || tails == null && !solver.proven)) {
             doubtful.add(own);

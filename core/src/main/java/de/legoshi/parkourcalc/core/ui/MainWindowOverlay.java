@@ -44,7 +44,6 @@ public final class MainWindowOverlay implements RenderInterface {
     private final Settings settings;
     private final Runnable onSettingsChanged;
     private java.util.function.BooleanSupplier stratfinderOpen = () -> false;
-    private boolean routeWindow;
     private Runnable toggleStratfinder = () -> { };
     private final TickInfoPanel tickInfoPanel;
     private final PerfOverlay perfOverlay;
@@ -107,10 +106,6 @@ public final class MainWindowOverlay implements RenderInterface {
 
     public void setReplayKeystrokesPanel(ReplayKeystrokesPanel panel) {
         this.replayKeystrokesPanel = panel;
-    }
-
-    public void setRouteWindow(boolean routeWindow) {
-        this.routeWindow = routeWindow;
     }
 
     public void setStratfinderMenu(java.util.function.BooleanSupplier isOpen, Runnable toggle) {
@@ -378,7 +373,7 @@ public final class MainWindowOverlay implements RenderInterface {
             settings.viewAngleSolver = !settings.viewAngleSolver;
             onSettingsChanged.run();
         }
-        if (routeWindow && ImGui.menuItem("Route", null, settings.viewRoute)) {
+        if (ImGui.menuItem("Route", null, settings.viewRoute)) {
             settings.viewRoute = !settings.viewRoute;
             onSettingsChanged.run();
         }

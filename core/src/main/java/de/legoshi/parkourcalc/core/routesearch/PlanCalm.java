@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,6 +43,7 @@ public final class PlanCalm {
         public boolean flickOnly;
         List<Result> hints = Collections.emptyList();
         List<Result> shorts;
+        RouteShelf shelf;
     }
 
     public static final class Result {
@@ -122,6 +124,7 @@ public final class PlanCalm {
     private PlanKeysRelax relax;
     private int n;
     private Result best = new Result();
+    private RouteLook look;
     private int landings;
     private AtomicReference<Island> isles;
     private Island isle;
@@ -246,6 +249,7 @@ public final class PlanCalm {
         }
         model = new PlanCalmModel(world, worlds, trace, keys, yaws, goalRect);
         model.motion = config.motion;
+        look = RouteLook.WORTH > 0.0 ? RouteLook.along(trace) : null;
         if (!model.gap.isEmpty()) {
             note = "not covered: " + model.gap + ", ";
             return;
@@ -628,7 +632,7 @@ public final class PlanCalm {
         } else {
             relax.run(at.yaw, at.set, at.path, at.gates);
         }
-        at.total = turns(at.yaw) + held(at) + WATCH * watch(at.yaw);
+        at.total = turns(at.yaw) + held(at) + WATCH * watch(at.yaw) + (look == null ? 0.0 : look.cost(at.yaw));
     }
 
     private boolean endsFast() {
@@ -1324,7 +1328,7 @@ public final class PlanCalm {
         FastPlayer[] played = play(out.keys, out.yaws);
         boolean whole = played[n] != null && model.breaks(played) == 0;
         out.found = whole && (goal.reached(played[n]) || config.mend != null && config.mend.test(out));
-        out.cost = out.found ? rate(origin.yaw, out.yaws) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
+        out.cost = out.found ? rate(origin.yaw, out.yaws, played) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
         return played;
     }
 
@@ -1333,6 +1337,9 @@ public final class PlanCalm {
             best = result;
         }
         isle.take(result);
+        if (config.shelf != null) {
+            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin.yaw, result.yaws, play(result.keys, result.yaws)));
+        }
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
             result.before = known;
@@ -1348,6 +1355,14 @@ public final class PlanCalm {
 
     private static double wholeTurn(double d) {
         return Math.abs(d) + steep(Math.abs(d));
+    }
+
+    static double rate(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws) {
+        return rate(origin.yaw, yaws, WaveYaw.trace(world, worlds, origin, keys, yaws));
+    }
+
+    static double rate(float from, float[] yaws, FastPlayer[] played) {
+        return rate(from, yaws) + (RouteLook.WORTH > 0.0 ? RouteLook.along(played).cost(yaws) : 0.0);
     }
 
     public static double rate(float from, float[] yaws) {

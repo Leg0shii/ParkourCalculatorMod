@@ -24,6 +24,7 @@ final class EvenTurnsFit {
     private static final double SWAP = 3.0;
     private static final double ROOM = 2.0e-4;
     private static final double LONGEST = 35.0;
+    private static final double HELD = 1.0e9;
     private static final double RAD = Math.PI / 180.0;
     private static final double[] SIDE = {0.0, 0.0, 180.0, 0.0, -90.0, -45.0, -135.0, -90.0, 90.0, 45.0, 135.0, 90.0, 0.0, 0.0, 180.0, 0.0};
 
@@ -37,6 +38,9 @@ final class EvenTurnsFit {
     double[] tail = new double[0];
     double trail;
     boolean open;
+    int heldFrom = -1;
+    int heldTo = -2;
+    double[] stay;
     WaveSearch.Goal goal;
     double off;
     int broke;
@@ -93,6 +97,16 @@ final class EvenTurnsFit {
 
     static double even(double before, double now) {
         return EVEN * BEND * Math.log(1.0 + Math.abs(now - before) / BEND);
+    }
+
+    static double whole(double first, int[] keys, float[] yaws) {
+        double[] turns = new double[keys.length];
+        double sum = 0.0;
+        for (int i = 0; i < turns.length; i++) {
+            turns[i] = turn(i == 0 ? first : yaws[i - 1], yaws[i]);
+            sum += price(turns[i]) + even(i == 0 ? 0.0 : turns[i - 1], turns[i]) + (i == 0 ? 0.0 : swap(keys[i - 1], keys[i]));
+        }
+        return sum + watch(turns);
     }
 
     static double swap(int before, int after) {
@@ -343,8 +357,13 @@ final class EvenTurnsFit {
             }
         }
         Arrays.fill(far, 0, n, 0.0);
+        for (int t = 0; stay != null && t < n; t++) {
+            main[t] = 1.0;
+            beside[t] = 0.0;
+            pull[t] = turn(stay[t], yaw[t]);
+        }
         double way = lead;
-        for (int t = -1; t < (open ? n - 1 : n + 1); t++) {
+        for (int t = -1; stay == null && t < (open ? n - 1 : n + 1); t++) {
             double next = t == n ? trail : turn(t < 0 ? before : yaw[t], t + 1 >= n ? after : yaw[t + 1]);
             if (t == -1) {
                 next = turn(before, yaw[0]);
@@ -373,6 +392,10 @@ final class EvenTurnsFit {
                     far[t + 1] += w;
                 }
             }
+        }
+        for (int t = Math.max(0, heldFrom); t <= Math.min(heldTo, n - 1); t++) {
+            main[t] += HELD;
+            pull[t] = 0.0;
         }
         factor(n);
         solve(n, pull, sent[rows]);
