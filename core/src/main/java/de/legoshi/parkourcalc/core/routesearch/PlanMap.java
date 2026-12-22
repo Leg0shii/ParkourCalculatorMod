@@ -77,6 +77,7 @@ final class PlanMap implements Cloneable {
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
     private final Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
+    private final Map<PlanAcross.Entry, List<PlanAcross.Catch>> across = new ConcurrentHashMap<PlanAcross.Entry, List<PlanAcross.Catch>>();
 
     PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
         this(world, null, origin, goal, swims, PlanStop.NEVER);
@@ -269,6 +270,20 @@ final class PlanMap implements Cloneable {
         out.held = new PlanReach.Climb(climb.ladder, 0, 0, 0, climb.height, PlanReach.NEVER);
         out.anywhere = strip(climb.ladder, height);
         return out;
+    }
+
+    Map<PlanAcross.Entry, List<PlanAcross.Catch>> acrossFrom() {
+        return across;
+    }
+
+    double lowestBeside(int face) {
+        double low = Double.MAX_VALUE;
+        for (PlanLadder ladder : ladders) {
+            if (!ladder.wet() && !ladder.sameColumn(ladders[face]) && PlanAcross.ticks(ladders[face], ladder) > 0) {
+                low = Math.min(low, ladder.low);
+            }
+        }
+        return low;
     }
 
     private PlanReach.Climb grip(FastPlayer player, int ladder) {
