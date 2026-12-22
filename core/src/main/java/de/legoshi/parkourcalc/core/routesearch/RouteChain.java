@@ -1025,8 +1025,9 @@ public final class RouteChain {
         while (at.before != null && ticks + at.keys.length <= JOINT_TICKS) {
             ticks += at.keys.length;
             at = at.before;
-            if (at.tried.add(failed.to)) {
+            if (!at.tried.contains(failed.to)) {
                 if (joints.merge(key(at.node, failed.to), 1, Integer::sum) <= MOST_JOINT) {
+                    at.tried.add(failed.to);
                     Leg leg = new Leg(at, failed.to, ticks, 1.0);
                     leg.joint = true;
                     legs.add(leg);
