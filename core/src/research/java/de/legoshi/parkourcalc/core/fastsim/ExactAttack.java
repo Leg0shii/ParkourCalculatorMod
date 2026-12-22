@@ -21,6 +21,7 @@ public final class ExactAttack {
     private final long begin = System.nanoTime();
     private long end;
     private ExactAttackCases cases;
+    private static final boolean WALK = Boolean.getBoolean("pkc.attack.walk");
     private final double each = Double.parseDouble(System.getProperty("pkc.attack.each", "3"));
     private final int show = Integer.getInteger("pkc.attack.show", 3);
     private final boolean shrink = !"false".equals(System.getProperty("pkc.attack.shrink"));
@@ -93,7 +94,7 @@ public final class ExactAttack {
             shown.put(kind, n == null ? 1 : n + 1);
             if (n != null && n >= show) return;
         }
-        ExactAttackWitness small = shrink && cases == null ? shrink(w, choice, kind) : w;
+        ExactAttackWitness small = shrink && cases == null && w.presses == null ? shrink(w, choice, kind) : w;
         String now = tried(small, choice, false);
         show(small, now == null ? fault : now, choice);
     }
@@ -125,7 +126,7 @@ public final class ExactAttack {
     private String test(ExactAttackWitness w, Random random, boolean count) throws Exception {
         final List<FastPlayer> path = w.path();
         final int last = w.ticks();
-        final ExactCase c = new ExactCase(w.times.length == 1 ? null : w.times, w.times[0], w.start, w.goal(), last, true);
+        final ExactCase c = w.problem();
         List<ExactLookAhead> ahead = looks(c);
         ProofRules rules = c.rules();
         ProofSearch search = new ProofSearch(c::rules, c.reach, c.goal, last, 1, 1, 0.0, true, 1L, null);
@@ -145,6 +146,7 @@ public final class ExactAttack {
         run.ahead.addAll(ahead);
         run.threads = 1 + random.nextInt(2);
         run.passes = plan(random);
+        if (WALK) run.decide = new ExactLandDecide(c, () -> false, (long) (each * 1e9));
         final int[] pass = {-1};
         final int[] lost = {-1, -1};
         final String[] why = {""};

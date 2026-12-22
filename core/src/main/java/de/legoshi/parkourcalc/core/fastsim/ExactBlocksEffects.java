@@ -2,10 +2,11 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 final class ExactBlocksEffects {
 
-    static final ExactBlocksEffects NONE = new ExactBlocksEffects(0, 0, 0);
+    static final ExactBlocksEffects NONE = new ExactBlocksEffects(0, 0, 0, ExactBlocksGame.V1_8_9);
     private static final double SINE = 1.00006;
     private static final int LONGEST = 200;
 
+    final ExactBlocksGame game;
     final double walk;
     final double run;
     final double leap;
@@ -18,7 +19,8 @@ final class ExactBlocksEffects {
     final double stride;
     final double[] rises;
 
-    private ExactBlocksEffects(int speed, int slowness, int jumpBoost) {
+    private ExactBlocksEffects(int speed, int slowness, int jumpBoost, ExactBlocksGame game) {
+        this.game = game;
         walk = walkSpeed(speed, slowness);
         leap = leap(jumpBoost);
         boolean fast = walk > walkSpeed(0, 0);
@@ -31,7 +33,7 @@ final class ExactBlocksEffects {
         double[] found = new double[LONGEST];
         int n = 1;
         double v = leap;
-        while (v > 0.005D) {
+        while (v >= game.speedCut) {
             found[n] = found[n - 1] + v;
             v = (v - 0.08D) * 0.9800000190734863D;
             n++;
@@ -41,9 +43,13 @@ final class ExactBlocksEffects {
         climb = Math.max(0.6, leap + 0.2);
     }
 
-    static ExactBlocksEffects of(FastPlayer start) {
-        if (start.speed == 0 && start.slowness == 0 && start.jumpBoost == 0) return NONE;
-        return new ExactBlocksEffects(start.speed, start.slowness, start.jumpBoost);
+    static ExactBlocksEffects of(FastPlayer start, FastWorld world) {
+        return of(start, ExactBlocksGame.of(world));
+    }
+
+    static ExactBlocksEffects of(FastPlayer start, ExactBlocksGame game) {
+        if (game == ExactBlocksGame.V1_8_9 && start.speed == 0 && start.slowness == 0 && start.jumpBoost == 0) return NONE;
+        return new ExactBlocksEffects(start.speed, start.slowness, start.jumpBoost, game);
     }
 
     static double leap(int jumpBoost) {

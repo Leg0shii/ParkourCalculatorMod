@@ -143,6 +143,7 @@ final class ProofMap {
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
+    private static final double LOW = 1.65F;
     private static final Bump[] FREE = new Bump[0];
     private static final Hit[] CLEAR = new Hit[0];
     private Level[] levels;
@@ -163,6 +164,7 @@ final class ProofMap {
     private final ProofSearch.Goal goal;
     private final double keep;
     private final double overrun;
+    final double fastest;
     private final double past;
     private List<Pad> pads = new ArrayList<Pad>();
     private static final double LEAP = 6.0;
@@ -183,6 +185,10 @@ final class ProofMap {
     private final double[] groundPushes = new double[LONGEST + 1];
 
     private static double[] arc(double speed) {
+        return arc(speed, MovementRules.SPEED_CUT_1_8);
+    }
+
+    private static double[] arc(double speed, double cut) {
         double[] out = new double[LONGEST + 1];
         double y = 0.0;
         double v = speed;
@@ -190,7 +196,7 @@ final class ProofMap {
             y += v;
             out[n] = y;
             v = (v - 0.08D) * 0.9800000190734863D;
-            if (Math.abs(v) < 0.005D) v = 0.0D;
+            if (Math.abs(v) < cut) v = 0.0D;
         }
         return out;
     }
@@ -201,6 +207,8 @@ final class ProofMap {
 
     ProofMap(List<FastWorld> worlds, double[] region, ProofSearch.Goal goal, FastPlayer start, BooleanSupplier stop) {
         this.stop = stop;
+        effects = ExactBlocksEffects.of(start, worlds.get(0));
+        jump = arc(effects.leap, effects.game.speedCut);
         boolean ice = false;
         double top = region[4];
         for (int x = floor(region[0]); x <= floor(region[3]); x++) {
@@ -217,14 +225,13 @@ final class ProofMap {
             pool.pool = true;
             pads.add(pool);
         }
-        effects = ExactBlocksEffects.of(start);
-        jump = arc(effects.leap);
         highest = Math.max(top + Math.max(2.0, effects.apex + 0.5), start.posY + fallen(start.motionY));
         this.goal = goal;
         double fast = Math.max(effects.topSpeed, Math.hypot(start.motionX, start.motionZ));
         keep = ice ? 0.8919 : slippery() ? 0.7281 : 0.5461;
         if (slippery()) fast = Math.max(fast, effects.slimeSpeed);
         if (ice) fast = Math.max(fast, effects.iceSpeed);
+        fastest = fast;
         overrun = fast + AIR_PUSH + 0.001;
         past = Math.max(overrun, (fast + AIR_PUSH) * 0.9101 + Math.max(0.1313, (effects.jumpPush - 0.2) * 1.03) + 0.001);
         double speed = fast + effects.jumpPush;
@@ -342,10 +349,10 @@ final class ProofMap {
         Set<BlockKind> seen = new HashSet<BlockKind>();
         for (FastWorld w : worlds) {
             BlockKind kind = w.at(x, y, z);
-            if (!seen.add(kind)) continue;
+            if (!seen.add(kind) && !effects.game.hatchLadders) continue;
             if (kind.slipperiness > 0.9F) ice = true;
             if (kind.has(ExactWater.ON ? BlockKind.WEB : BlockKind.WEB | BlockKind.WATER | BlockKind.LAVA)) media.add(new Head(x - WET, x + 1 + WET, z - WET, z + 1 + WET, y, false));
-            if (kind.has(BlockKind.LADDER)) {
+            if (effects.game.climbs(w, x, y, z)) {
                 for (double at = y; at < y + 1; at += RUNG) {
                     pads.add(new Pad(x, x + 1, z, z + 1, at, Math.min(y + 1, at + RUNG), true, false));
                 }
@@ -354,6 +361,7 @@ final class ProofMap {
             for (int i = 0; i < kind.boxCount; i++) {
                 double[] b = ProofRuleLines.box(kind, i, x, y, z);
                 if (!(held && b[1] <= y)) heads.add(new Head(b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[1] - BODY, slimeUnder(worlds, x, floor(b[1] - BODY - 0.20000000298023224D), z)));
+                if (effects.game.lowSneak && !(held && b[1] <= y)) heads.add(new Head(b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[1] - LOW, slimeUnder(worlds, x, floor(b[1] - LOW - 0.20000000298023224D), z)));
                 if (covered && b[4] >= y + 1) continue;
                 pads.add(new Pad(b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[4], b[4], false, slimeUnder(worlds, x, floor(b[4] - 0.20000000298023224D), z)));
             }
@@ -429,10 +437,10 @@ final class ProofMap {
                 && kind.boxes[3] >= 1 && kind.boxes[4] >= 1 && kind.boxes[5] >= 1;
     }
 
-    private static boolean slimeUnder(List<FastWorld> worlds, int x, int y, int z) {
+    private boolean slimeUnder(List<FastWorld> worlds, int x, int y, int z) {
         for (FastWorld w : worlds) {
             for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) if (w.at(x + dx, y, z + dz).has(BlockKind.SLIME)) return true;
+                for (int dz = -1; dz <= 1; dz++) if (effects.game.bounces(w.at(x + dx, y, z + dz))) return true;
             }
         }
         return false;
@@ -815,7 +823,7 @@ final class ProofMap {
 
     private double apex(ProofNode start) {
         double apex = start.y + fallen(start.vy);
-        double[] own = arc(Math.max(start.ground ? effects.leap : 0.0, start.vy));
+        double[] own = arc(Math.max(start.ground ? effects.leap : 0.0, start.vy), effects.game.speedCut);
         for (int n = 1; n < LONGEST; n++) apex = Math.max(apex, start.y + own[n]);
         return apex;
     }
@@ -1156,8 +1164,9 @@ final class ProofMap {
         }
 
         void open(ProofMap map, int pads) {
-            arc = arc(Math.abs(vy) >= 0.005D ? vy : slow == vy ? 0.0D : Math.max(vy, 0.0D));
-            under = slow == vy ? arc : arc(Math.abs(slow) < 0.005D ? Math.min(slow, 0.0D) : slow);
+            double cut = map.effects.game.speedCut;
+            arc = arc(Math.abs(vy) >= cut ? vy : slow == vy ? 0.0D : Math.max(vy, 0.0D), cut);
+            under = slow == vy ? arc : arc(Math.abs(slow) < cut ? Math.min(slow, 0.0D) : slow, cut);
             ways = new long[pads];
             List<Hit> out = new ArrayList<Hit>();
             if (arc[1] > 0.0) map.hits(out, arc, under, low, high);

@@ -63,6 +63,7 @@ final class ExactLearn {
         final double[] place;
         final double[] after;
         final double[] speed;
+        int mode;
 
         Move(ProofNode from, double[] box, ProofTiles.Tile tile, ProofNode to, ExactLandStep step, double[] goal, double[] speed) {
             this.from = from;
@@ -434,8 +435,12 @@ final class ExactLearn {
         return end == DEAD && failed == 0 && !unsure;
     }
 
+    private static int walked(int gait) {
+        return gait & ~(flat ? ProofNode.BRANCHES | ProofNode.FLAGS : ProofNode.BRANCHES);
+    }
+
     private Spot spot(ProofNode n) {
-        int gait = flat ? 0 : n.gait & ProofNode.FLAGS;
+        int gait = walked(n.gait);
         String key = n.tick + " " + Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy + 0.0) + " " + n.ground + " " + gait;
         Spot s = spots.get(key);
         if (s != null || spots.containsKey(key)) return s;
@@ -443,8 +448,7 @@ final class ExactLearn {
         if (n.tick < layers.size()) {
             for (ProofSearch.Entry e : layers.get(n.tick)) {
                 ProofNode m = e.node;
-                if (!e.alive || m.ground != n.ground || !flat && (m.gait & ProofNode.FLAGS & ~gait) != 0) continue;
-                if (e.shape == null ? m.vy != n.vy || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT : !e.shape.holds(n.y, n.vy, HEIGHT)) continue;
+                if (!e.alive || m.ground != n.ground || (m.gait & (flat ? ProofNode.LOW : ProofNode.SHAPE) & ~gait) != 0 || (e.shape == null ? m.vy != n.vy || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT : !e.shape.holds(n.y, n.vy, HEIGHT))) continue;
                 ProofTiles.Tile o = rules.tile(m);
                 String at = o.x0 + " " + o.x1 + " " + o.z0 + " " + o.z1;
                 ProofNode same = tiles.get(at);
@@ -475,31 +479,36 @@ final class ExactLearn {
             ProofNode from = new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, n.gait, ExactLandSet.of(n.set), n.tile);
             final double[] box = box(n.set);
             final ProofTiles.Tile tile = rules.tile(n);
-            rules.step(from, next -> {
-                if (next.set == null || next.set.empty()) return;
-                ProofSet plain = ExactLandSet.inner(next.set);
-                ProofNode bare = new ProofNode(next.tick, next.y, next.vy, next.ground, next.cellX, next.cellZ, next.gait, plain, next.tile);
-                ExactLandStep step = ExactLandSet.step(next.set);
-                double[] speed = null;
-                if (step == null || step.unknown) {
-                    step = ExactLandWay.step(rules, from, bare);
-                    if (step.unknown) {
-                        double[] all = box(plain);
-                        speed = new double[] {all[4], all[5], all[6], all[7]};
+            for (final int mode : rules.modesOf(n)) {
+                rules.mode = mode;
+                rules.step(from, next -> {
+                    if (next.set == null || next.set.empty()) return;
+                    ProofSet plain = ExactLandSet.inner(next.set);
+                    ProofNode bare = new ProofNode(next.tick, next.y, next.vy, next.ground, next.cellX, next.cellZ, next.gait, plain, next.tile);
+                    ExactLandStep step = ExactLandSet.step(next.set);
+                    double[] speed = null;
+                    if (step == null || step.unknown) {
+                        step = ExactLandWay.step(rules, from, bare);
+                        if (step.unknown) {
+                            double[] all = box(plain);
+                            speed = new double[] {all[4], all[5], all[6], all[7]};
+                        }
                     }
-                }
-                if (problem.goal.possible(bare, next.y, next.y)) {
-                    Move m = new Move(n, box, tile, bare, step, goal, speed);
-                    kinds.computeIfAbsent("goal " + m.kind(), k -> new ArrayList<Move>()).add(m);
-                }
-                if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
-                Spot to = spot(bare);
-                if (to == null) return;
-                Move m = new Move(n, box, tile, bare, step, null, speed);
-                String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (flat ? 0 : next.gait & ProofNode.FLAGS) + " " + m.kind();
-                targets.put(key, to);
-                kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
-            });
+                    if (problem.goal.possible(bare, next.y, next.y)) {
+                        Move m = new Move(n, box, tile, bare, step, goal, speed);
+                        m.mode = mode;
+                        kinds.computeIfAbsent("goal " + m.kind(), k -> new ArrayList<Move>()).add(m);
+                    }
+                    if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
+                    Spot to = spot(bare);
+                    if (to == null) return;
+                    Move m = new Move(n, box, tile, bare, step, null, speed);
+                    m.mode = mode;
+                    String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + walked(next.gait) + " " + m.kind();
+                    targets.put(key, to);
+                    kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
+                });
+            }
         }
         List<Edge> out = new ArrayList<Edge>();
         for (Map.Entry<String, List<Move>> e : kinds.entrySet()) for (List<Move> near : together(e.getValue())) out.add(new Edge(targets.get(e.getKey()), new Bunch(near)));
@@ -729,7 +738,7 @@ final class ExactLearn {
         if (halted()) return OVER;
         tell();
         if (s.edges == null) expand(s);
-        if (rules.unsupported || rules.leftRegion || problem.modes != null) {
+        if (rules.unsupported || rules.leftRegion || rules.game != ExactBlocksGame.V1_8_9) {
             unsure = true;
             return OVER;
         }
@@ -994,9 +1003,11 @@ final class ExactLearn {
 
     private ExactLandWay hand(int length) {
         ExactLandWay way = new ExactLandWay();
+        if (rules.modes != null) way.modes = new int[length];
         for (int t = 0; t < length; t++) {
             Move m = part[t].fitting(place(t, 0), place(t, 1), aim(t, 0), aim(t, 1));
             way.nodes.add(m.from);
+            if (way.modes != null) way.modes[t] = m.mode;
             way.steps.add(m.step);
             if (t + 1 == length) way.nodes.add(m.to);
         }
