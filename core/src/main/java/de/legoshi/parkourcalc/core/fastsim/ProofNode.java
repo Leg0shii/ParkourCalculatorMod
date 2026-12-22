@@ -25,6 +25,8 @@ final class ProofNode {
     double fast;
     final ProofTiles.Tile tile;
     double byV;
+    boolean sprung;
+    boolean crouching;
     double keepV;
     double[] past;
     int backs = 15;
