@@ -246,9 +246,15 @@ final class ExactWaterBodies {
         boolean wet();
     }
 
-    boolean dry(double x0, double x1, double z0, double z1, double low, double high) {
-        for (Core c : cores) if (c.touches(x0, x1, z0, z1, low, high)) return false;
-        return true;
+    boolean soaked(ProofMap.Pad[] useful, double[] place, double[] speed, double low, double high, double slow, double fast, boolean ground, int ticks) {
+        double slip = 2.0D * OVER;
+        for (Core c : cores) {
+            if (!c.touches(-place[1], place[0], -place[3], place[2], low, high)) continue;
+            double[] own = new double[4];
+            for (int side = 0; side < 4; side++) own[side] = Math.min(place[side], c.edge(side) + slip);
+            if (leaves(useful, c, own, speed, Math.max(low, c.low[1] - slip), Math.min(high, c.high[1] + slip), slow, fast, ground, ticks, 1)) return true;
+        }
+        return false;
     }
 
     Object body(ProofMap.Pad pool) {
@@ -269,7 +275,8 @@ final class ExactWaterBodies {
             if (c.body != body) continue;
             double flow = c.body.flows ? ExactWater.FLOW : 0.0D;
             double slip = 2.0D * OVER;
-            for (int n = 1; n < ticks; n++) {
+            int last = ticks - least(c.body);
+            for (int n = 1; n < ticks && n <= last; n++) {
                 double low = Math.max(lowest[n], c.low[1] - slip);
                 double high = Math.min(highest[n], c.high[1] + slip);
                 if (low > high) continue;
@@ -302,6 +309,12 @@ final class ExactWaterBodies {
             }
         }
         return false;
+    }
+
+    private static int least(Body body) {
+        int least = ProofMap.NEVER;
+        for (ProofMap.Pad p : body.pads) least = Math.min(least, p.toGoal);
+        return least;
     }
 
     private boolean leaves(ProofMap.Pad[] useful, Core core, double[] place, double[] speed, double low, double high, double slow, double fast, boolean ground, int ticks, int more) {
@@ -471,11 +484,23 @@ final class ExactWaterBodies {
         double[] highest = way.rise.highest;
         double[] lowest = way.rise.lowest;
         List<Body> tried = null;
+        int at = -1;
+        double x1 = 0.0D;
+        double x0 = 0.0D;
+        double z1 = 0.0D;
+        double z0 = 0.0D;
         for (ProofMap.Pad p : useful) {
             int n = ticks - p.toGoal;
             if (n < 1) break;
+            if (n != at) {
+                at = n;
+                x1 = way.most(0, n);
+                x0 = way.most(1, n);
+                z1 = way.most(2, n);
+                z0 = way.most(3, n);
+            }
+            if (x1 < p.x0 || x0 < -p.x1 || z1 < p.z0 || z0 < -p.z1) continue;
             if (p.pool && way.body.pads.contains(p) || !meets(p, highest, lowest, low, high, ground, n)) continue;
-            if (way.most(0, n) < p.x0 || way.most(1, n) < -p.x1 || way.most(2, n) < p.z0 || way.most(3, n) < -p.z1) continue;
             Object body = p.pool && more > 0 ? body(p) : null;
             if (body == null) return true;
             if (tried == null) tried = new ArrayList<Body>(2);
