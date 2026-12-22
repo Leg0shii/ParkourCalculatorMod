@@ -378,8 +378,12 @@ final class WindowScene {
 
     synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean[] presses) {
         WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry, presses);
-        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
+        out.bare = rungs(l);
         return out;
+    }
+
+    synchronized FastWorld rungs(PlanLadder l) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
     }
 
     synchronized FastWorld drained(PlanPool pool) {
@@ -406,9 +410,9 @@ final class WindowScene {
 
     private FastWorld bareRungs(PlanLadder l) {
         FastWorld out = empty.copy();
-        for (int y = l.low; y <= l.high; y++) {
+        for (int y = l.floored() ? l.low - 1 : l.low; y <= l.high; y++) {
             BlockKind own = real.at(l.x, y, l.z);
-            BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
+            BlockKind bare = y < l.low ? own : new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
             for (int x = l.x - LADDER_SPREAD; x <= l.x + LADDER_SPREAD; x++) {
                 for (int z = l.z - LADDER_SPREAD; z <= l.z + LADDER_SPREAD; z++) {
                     out.set(x, y, z, bare);

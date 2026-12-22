@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 final class PlanHangs {
 
@@ -30,44 +31,60 @@ final class PlanHangs {
 
     final double height;
     final double motion;
-    private final List<List<Way>> ways = new ArrayList<List<Way>>();
-    private final List<List<Way>> apart = new ArrayList<List<Way>>();
-    private PlanAcross.Held[] held;
+    private final Map<Integer, List<Way>> ways = new ConcurrentHashMap<Integer, List<Way>>();
+    private final Map<Integer, List<Way>> apart = new ConcurrentHashMap<Integer, List<Way>>();
+    private final Map<Integer, PlanAcross.Held> held = new ConcurrentHashMap<Integer, PlanAcross.Held>();
 
     PlanHangs(double height, double motion) {
         this.height = height;
         this.motion = motion;
-        ways.add(Collections.singletonList(new Way(0, height, motion)));
+        ways.put(0, Collections.singletonList(new Way(0, height, motion)));
     }
 
     static double move(double motion, boolean sneaks) {
         return sneaks && motion < 0.0 ? 0.0 : Math.max(PlanReach.settled(motion), -PlanReach.SLIDE);
     }
 
-    synchronized List<Way> ways(int ticks) {
-        while (ways.size() <= ticks) {
-            ways.add(next(ways.get(ways.size() - 1), ways.size() - 1));
+    List<Way> ways(int ticks) {
+        List<Way> known = ways.get(ticks);
+        return known == null ? grown(ticks) : known;
+    }
+
+    private synchronized List<Way> grown(int ticks) {
+        for (int made = ways.size(); made <= ticks; made++) {
+            ways.put(made, next(ways.get(made - 1), made - 1));
         }
         return ways.get(ticks);
     }
 
-    synchronized List<Way> apart(int ticks, double lowest) {
-        while (apart.size() <= ticks) {
+    List<Way> apart(int ticks, double lowest) {
+        List<Way> known = apart.get(ticks);
+        return known == null ? parted(ticks, lowest) : known;
+    }
+
+    private synchronized List<Way> parted(int ticks, double lowest) {
+        for (int made = apart.size(); made <= ticks; made++) {
             Map<Integer, Way> out = new LinkedHashMap<Integer, Way>();
-            for (Way way : ways(apart.size())) {
+            for (Way way : ways(made)) {
                 out.putIfAbsent(PlanReach.coarse(way.height, lowest), way);
             }
-            apart.add(new ArrayList<Way>(out.values()));
+            apart.put(made, new ArrayList<Way>(out.values()));
         }
         return apart.get(ticks);
     }
 
-    synchronized PlanAcross.Held held(PlanMap map, int ladder) {
-        held = held == null ? new PlanAcross.Held[map.ladders.length] : held;
-        if (held[ladder] == null) {
-            held[ladder] = new PlanAcross.Held(map, ladder, this);
+    PlanAcross.Held held(PlanMap map, int ladder) {
+        PlanAcross.Held known = held.get(ladder);
+        return known == null ? made(map, ladder) : known;
+    }
+
+    private synchronized PlanAcross.Held made(PlanMap map, int ladder) {
+        PlanAcross.Held known = held.get(ladder);
+        if (known == null) {
+            known = new PlanAcross.Held(map, ladder, this);
+            held.put(ladder, known);
         }
-        return held[ladder];
+        return known;
     }
 
     double lowest(int ticks) {

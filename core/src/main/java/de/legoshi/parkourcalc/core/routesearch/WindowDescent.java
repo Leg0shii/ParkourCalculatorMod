@@ -59,6 +59,7 @@ final class WindowDescent {
     private static final double SIDE_OPEN = 1.0e-3;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
+    private static final boolean STAYS_CLOSE = !"false".equals(System.getProperty("pkc.route.staysClose"));
     private static final double STRAYS = 0.3;
     private static final int STRAY_ROUNDS = Integer.getInteger("pkc.route.strayRounds", 2);
     private static final int LEAN_OUTER = 2;
@@ -183,6 +184,11 @@ final class WindowDescent {
 
     private boolean counted(int stage, long before, boolean hit) {
         return thrift == null ? hit : thrift.spent(stage, rollout.ticks - before, hit);
+    }
+
+    void against(WindowSides.Side side) {
+        rollout.stop = side;
+        rows.sides.passed = side;
     }
 
     boolean stopped(WindowPlan plan, double[] headings, int rounds, WindowSides.Side side) {
@@ -771,6 +777,30 @@ final class WindowDescent {
         return false;
     }
 
+    private final PlanOdds close = new PlanOdds();
+
+    private double settleClose(WindowPlan plan) {
+        quick.take(rollout);
+        quick.afresh();
+        for (int t = 1; t <= rollout.length; t++) {
+            rollout.states[t].posX = meant[t][0];
+            rollout.states[t].posZ = meant[t][1];
+        }
+        double[] stages = quick.stages();
+        quick.stayFirm();
+        double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
+        quick.stages(stages);
+        rows.until = Integer.MAX_VALUE;
+        return cost;
+    }
+
+    double[] relaxFirmly(WindowPlan plan, double[] headings, double[][] trail) {
+        quick.stayFirm();
+        double[] out = relaxOnce(plan, headings, trail);
+        quick.hurry(false);
+        return out;
+    }
+
     double[] relaxOnce(WindowPlan plan, double[] headings, double[][] trail) {
         double[] kept = null;
         double[] now = headings;
@@ -788,14 +818,24 @@ final class WindowDescent {
             rollout.ignoreInertia = false;
             if (follows || strays) {
                 quick.along(follows ? trail : meant, rollout);
+                for (int t = 1; follows && quick.firm() && t <= rollout.length; t++) {
+                    rollout.states[t].posX = trail[t][0];
+                    rollout.states[t].posZ = trail[t][1];
+                }
             }
             if (quick.sameChain() && outer > 0) {
                 break;
             }
             quick.afresh();
             quick.mayGiveUp(outer == 0, trail != null);
+            rows.sides.relaxed = true;
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
+            rows.sides.relaxed = false;
             rows.until = Integer.MAX_VALUE;
+            if (STAYS_CLOSE && !climbing && outer > 0 && !strays && cost > RELAX_FAR && close.worth(1.0) && play(plan, now)) {
+                cost = settleClose(plan);
+                close.tell(1.0, cost <= RELAX_FAR);
+            }
             relaxedMiss = Math.sqrt(cost);
             now = quick.headings(headings);
             kept = now;
