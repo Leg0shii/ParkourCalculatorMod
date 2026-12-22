@@ -137,6 +137,22 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void climbsAStairByTheVeryEdgeOfEveryStep() {
+        BlockKind step = BlockKind.of("minecraft:stone_slab", 8, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
+        world.set(0, 0, 0, step);
+        for (int i = 0; i < 4; i++) {
+            world.set(0, 1 + i, 1 + 3 * i, step);
+        }
+        world.set(0, 5, 15, step);
+        new Movement189(world).setPosition(from, 0.4992758342632, 1.0, -0.2524187936971);
+        config.proves = true;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 15, 6.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 0, 15, 6.0);
+        assertEquals(r.note, 45, r.ticks);
+    }
+
+    @Test
     public void landsTwoJumpsAndRepeats() {
         PlanSearch.Result first = search(on(9, 1, 2.0)).run();
         assertTrue(first.note, first.found);
