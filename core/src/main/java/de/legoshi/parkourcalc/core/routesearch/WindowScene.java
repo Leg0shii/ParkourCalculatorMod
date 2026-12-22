@@ -1,0 +1,347 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+
+import java.util.ArrayList;
+import java.util.List;
+
+final class WindowScene {
+
+    static final double HALF_WIDTH = 0.3F;
+    static final double BODY = 1.8F;
+    private static final int SUPPORT_REACH = 3;
+    private static final int LADDER_SPREAD = 5;
+    private static final int MARGIN = 10;
+    private static final double SAME_HEIGHT = 1.0e-6;
+    private static final double FAR = 1.0e9;
+    private static final double CENTER_PULL = 1.0e-3;
+    private static final double CLIMB_MOTION = 0.1;
+    private static final int MEDIUM_BLOCKS = BlockKind.LADDER | BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
+
+    interface Timeline {
+        FastWorld at(int tick);
+    }
+
+    final FastWorld real;
+    final FastWorld empty;
+    private final Timeline timeline;
+    private final int minX, minY, minZ, maxX, maxY, maxZ;
+
+    WindowScene(Timeline timeline, FastPlayer[] trace) {
+        this.timeline = timeline;
+        double x0 = FAR, y0 = FAR, z0 = FAR, x1 = -FAR, y1 = -FAR, z1 = -FAR;
+        for (FastPlayer p : trace) {
+            x0 = Math.min(x0, p.posX);
+            y0 = Math.min(y0, p.posY);
+            z0 = Math.min(z0, p.posZ);
+            x1 = Math.max(x1, p.posX);
+            y1 = Math.max(y1, p.posY);
+            z1 = Math.max(z1, p.posZ);
+        }
+        minX = floor(x0) - MARGIN;
+        minY = floor(y0) - MARGIN;
+        minZ = floor(z0) - MARGIN;
+        maxX = floor(x1) + MARGIN;
+        maxY = floor(y1) + MARGIN;
+        maxZ = floor(z1) + MARGIN;
+        empty = blank();
+        real = blank();
+        FastWorld world = at(0);
+        for (int y = minY; y <= maxY; y++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int x = minX; x <= maxX; x++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (!kind.has(BlockKind.AIR)) {
+                        real.set(x, y, z, kind);
+                    }
+                }
+            }
+        }
+    }
+
+    FastWorld at(int tick) {
+        return timeline.at(Math.max(0, tick));
+    }
+
+    static int floor(double v) {
+        return (int) Math.floor(v);
+    }
+
+    static double distance(double[] rect, double x, double z) {
+        double dx = Math.max(0.0, Math.max(rect[0] - x, x - rect[1]));
+        double dz = Math.max(0.0, Math.max(rect[2] - z, z - rect[3]));
+        return Math.hypot(dx, dz) + CENTER_PULL * Math.hypot(x - (rect[0] + rect[1]) / 2.0, z - (rect[2] + rect[3]) / 2.0);
+    }
+
+    WindowPlan read(FastPlayer[] states, int[] keys) {
+        WindowPlan plan = new WindowPlan(states[0].onGround);
+        WindowContact current = null;
+        if (plan.startsOnGround) {
+            current = contact(states[0].posX, states[0].posY, states[0].posZ, 0);
+            plan.contacts.add(current);
+        }
+        int bumped = -1;
+        int airborne = 0;
+        for (int i = 0; i < keys.length; i++) {
+            FastPlayer a = states[i];
+            FastPlayer b = states[i + 1];
+            if (!b.onGround && b.collidedVertically && b.posY > a.posY) {
+                bumped = i;
+            }
+            if (a.onGround) {
+                current.ground++;
+                airborne = i;
+                if (b.onGround) {
+                    if (Math.abs(b.posY - a.posY) > SAME_HEIGHT) {
+                        current.exit = WindowContact.Exit.STEP;
+                        current = contact(b.posX, b.posY, b.posZ, i);
+                        plan.contacts.add(current);
+                    }
+                } else if (takeOff(current, a, b, keys[i])) {
+                    bumped = -1;
+                }
+            } else if (b.onGround) {
+                current = landing(a, b, i);
+                if (current.supported()) {
+                    if (b.posY > a.posY + SAME_HEIGHT && a.medium == 0) {
+                        double top = topBelow(a, i);
+                        current.lower = top < -FAR / 2.0 ? null : contact(a.posX, top, a.posZ, i);
+                        if (current.lower == null || !current.lower.supported()) {
+                            plan.gap += " step up at " + i;
+                        }
+                    }
+                    if (bumped >= 0) {
+                        current.ceiling = ceiling(states[bumped + 1].posY, states[bumped].posX, states[bumped].posZ, bumped);
+                    }
+                    current.ladder = ladder(current, states, airborne, i + 1);
+                    if (current.ladder != null) {
+                        current.ceiling = null;
+                    }
+                }
+                bumped = -1;
+                plan.contacts.add(current);
+            }
+        }
+        if (!states[keys.length].onGround) {
+            plan.gap += " ends in the air";
+        }
+        for (WindowContact c : plan.contacts) {
+            if (!c.supported()) {
+                plan.gap += " no support at " + c.height;
+            }
+        }
+        return plan;
+    }
+
+    private boolean takeOff(WindowContact contact, FastPlayer before, FastPlayer after, int keys) {
+        boolean jumps = (keys & FastMovement.JUMP) != 0;
+        boolean bumps = jumps && after.motionY < 0.0 && before.motionY <= 0.0 && after.posY > before.posY - 1.0e-9;
+        if (bumps) {
+            contact.bumpHeight = after.posY;
+            contact.bumpMotion = after.motionY;
+        }
+        contact.exit = bumps || jumps && after.posY > before.posY ? WindowContact.Exit.JUMP : WindowContact.Exit.WALK;
+        return bumps;
+    }
+
+    private WindowContact landing(FastPlayer before, FastPlayer after, int tick) {
+        WindowContact c = contact(before.posX, after.posY, before.posZ, tick);
+        return c.supported() ? c : contact(after.posX, after.posY, after.posZ, tick);
+    }
+
+    private WindowContact contact(double x, double height, double z, int tick) {
+        WindowContact c = new WindowContact(x, height, z);
+        FastWorld world = at(tick);
+        double best = FAR;
+        int top = floor(height - SAME_HEIGHT);
+        for (int by = top; by >= top - 1; by--) {
+            for (int bx = floor(x) - SUPPORT_REACH; bx <= floor(x) + SUPPORT_REACH; bx++) {
+                for (int bz = floor(z) - SUPPORT_REACH; bz <= floor(z) + SUPPORT_REACH; bz++) {
+                    BlockKind kind = world.at(bx, by, bz);
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        if (Math.abs(by + kind.boxes[q * 6 + 4] - height) > SAME_HEIGHT) {
+                            continue;
+                        }
+                        double[] rect = grown(kind.boxes, q * 6, bx, bz);
+                        c.rects.add(rect);
+                        double d = distance(rect, x, z);
+                        if (d < best) {
+                            best = d;
+                            c.kind = kind;
+                            c.cell = by;
+                        }
+                    }
+                }
+            }
+        }
+        if (c.kind != null) {
+            c.plane = plane(c);
+            c.planeInReal = merged(real, c.plane, c.cell);
+            c.open = c.slippery() ? slipperyAir(c.kind.slipperiness, floor(height + 1.0e-9) - 1) : empty;
+        }
+        return c;
+    }
+
+    static double[] grown(double[] boxes, int o, int x, int z) {
+        return new double[]{x + boxes[o] - HALF_WIDTH, x + boxes[o + 3] + HALF_WIDTH,
+                z + boxes[o + 2] - HALF_WIDTH, z + boxes[o + 5] + HALF_WIDTH};
+    }
+
+    private WindowContact.Ceiling ceiling(double feet, double x, double z, int tick) {
+        double head = feet + BODY;
+        int cell = floor(head + SAME_HEIGHT);
+        FastWorld world = at(tick);
+        List<double[]> rects = new ArrayList<double[]>();
+        for (int bx = floor(x) - SUPPORT_REACH; bx <= floor(x) + SUPPORT_REACH; bx++) {
+            for (int bz = floor(z) - SUPPORT_REACH; bz <= floor(z) + SUPPORT_REACH; bz++) {
+                BlockKind kind = world.at(bx, cell, bz);
+                for (int q = 0; q < kind.boxCount; q++) {
+                    if (Math.abs(cell + kind.boxes[q * 6 + 1] - head) <= SAME_HEIGHT) {
+                        rects.add(grown(kind.boxes, q * 6, bx, bz));
+                    }
+                }
+            }
+        }
+        double low = head - cell;
+        if (Math.abs(low) < SAME_HEIGHT) {
+            low = 0.0;
+        }
+        BlockKind lid = new BlockKind("minecraft:stone", 0, BlockKind.SOLID | BlockKind.BLOCKS_MOVEMENT, 0.6F,
+                new double[]{0, low, 0, 1, low + 0.1, 1});
+        FastWorld phantom = layer(lid, cell);
+        return new WindowContact.Ceiling(feet, rects, phantom, merged(real, phantom, cell));
+    }
+
+    private WindowContact.Ladder ladder(WindowContact contact, FastPlayer[] states, int from, int to) {
+        int entry = -1;
+        for (int i = from; i < to && entry < 0; i++) {
+            if ((states[i + 1].medium & Movement189.MEDIUM_LADDER) != 0) {
+                entry = i;
+            }
+        }
+        if (entry < 0) {
+            return null;
+        }
+        int x = floor(states[entry].posX);
+        int y = floor(states[entry].posY);
+        int z = floor(states[entry].posZ);
+        FastWorld world = at(entry);
+        BlockKind kind = world.at(x, y, z);
+        if (!kind.has(BlockKind.LADDER) || kind.boxCount == 0) {
+            return null;
+        }
+        double[] b = kind.boxes;
+        int nx = 0;
+        int nz = 0;
+        if (b[3] - b[0] < 0.5) {
+            nx = b[0] > 0.5 ? 1 : -1;
+        } else {
+            nz = b[2] > 0.5 ? 1 : -1;
+        }
+        int grab = -1;
+        for (int i = Math.max(1, entry); i < to && grab < 0; i++) {
+            if (states[i].collidedHorizontally && states[i].motionY > CLIMB_MOTION) {
+                grab = i;
+            }
+        }
+        double wall = nx != 0 ? (nx > 0 ? x + b[0] - HALF_WIDTH : x + b[3] + HALF_WIDTH)
+                : (nz > 0 ? z + b[2] - HALF_WIDTH : z + b[5] + HALF_WIDTH);
+        if (grab >= 0) {
+            FastPlayer held = states[grab];
+            FastPlayer before = states[grab - 1];
+            int hitX = held.motionX == 0.0 ? (int) Math.signum(before.motionX) : 0;
+            int hitZ = held.motionZ == 0.0 && hitX == 0 ? (int) Math.signum(before.motionZ) : 0;
+            if (hitX != 0 || hitZ != 0) {
+                nx = hitX;
+                nz = hitZ;
+            }
+            wall = nx != 0 ? held.posX : held.posZ;
+        }
+        double[] cell = nx != 0 ? new double[]{-FAR, FAR, z, z + 1} : new double[]{x, x + 1, -FAR, FAR};
+        FastWorld rising = widened(world, x, y, z, nx, nz);
+        return new WindowContact.Ladder(nx, nz, wall, cell, rising, merged(rising, contact.plane, contact.cell));
+    }
+
+    private FastWorld widened(FastWorld world, int x, int y, int z, int nx, int nz) {
+        int low = y;
+        int high = y;
+        while (world.at(x, low - 1, z).has(BlockKind.LADDER)) {
+            low--;
+        }
+        while (world.at(x, high + 1, z).has(BlockKind.LADDER)) {
+            high++;
+        }
+        FastWorld out = real.copy();
+        int sideX = nx != 0 ? 0 : 1;
+        int sideZ = nx != 0 ? 1 : 0;
+        for (int by = low - 1; by <= high + 1; by++) {
+            BlockKind behind = world.at(x + nx, by, z + nz);
+            for (int d = -LADDER_SPREAD; d <= LADDER_SPREAD; d++) {
+                if (d != 0) {
+                    out.set(x + nx + d * sideX, by, z + nz + d * sideZ, behind);
+                }
+            }
+        }
+        return out;
+    }
+
+    private double topBelow(FastPlayer p, int tick) {
+        double best = -FAR;
+        FastWorld world = at(tick);
+        for (int by = floor(p.posY) - 2; by <= floor(p.posY); by++) {
+            for (int bx = floor(p.posX - HALF_WIDTH); bx <= floor(p.posX + HALF_WIDTH); bx++) {
+                for (int bz = floor(p.posZ - HALF_WIDTH); bz <= floor(p.posZ + HALF_WIDTH); bz++) {
+                    BlockKind kind = world.at(bx, by, bz);
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        double[] rect = grown(kind.boxes, q * 6, bx, bz);
+                        double top = by + kind.boxes[q * 6 + 4];
+                        if (p.posX > rect[0] && p.posX < rect[1] && p.posZ > rect[2] && p.posZ < rect[3] && top <= p.posY + 1.0e-9) {
+                            best = Math.max(best, top);
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private FastWorld blank() {
+        return new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private FastWorld layer(BlockKind kind, int cell) {
+        FastWorld out = blank();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                out.set(x, cell, z, kind);
+            }
+        }
+        return out;
+    }
+
+    private FastWorld plane(WindowContact c) {
+        double top = c.height - c.cell;
+        return layer(new BlockKind(c.kind.id, c.kind.meta, c.kind.flags & ~MEDIUM_BLOCKS, c.kind.slipperiness,
+                new double[]{0, Math.min(0.0, top - 0.1), 0, 1, top, 1}), c.cell);
+    }
+
+    private FastWorld slipperyAir(float slipperiness, int cell) {
+        return layer(new BlockKind("minecraft:air", 1, 0, slipperiness, new double[0]), cell);
+    }
+
+    private FastWorld merged(FastWorld base, FastWorld layer, int cell) {
+        FastWorld out = base.copy();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (out.at(x, cell, z).boxCount == 0) {
+                    out.set(x, cell, z, layer.at(x, cell, z));
+                }
+            }
+        }
+        return out;
+    }
+}
