@@ -55,6 +55,8 @@ public final class RouteSearchController {
     private static final int WAVE_LANE_THREADS = 16;
     private static final int NARROW_BEAM = 1000;
     private static final int STAGED_LANDERS = 2;
+    private static final long STAGED_BESIDE_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedBesideSims", "40")) * 1e6);
+    private static final long STAGED_BESIDE_HOLD_NANOS = Long.getLong("pkc.route.stagedBesideHoldMs", 2000L) * 1_000_000L;
     private static final int STAGED_SHARE = Math.max(1, Integer.getInteger("pkc.route.stagedShare", 2));
     private static final long PROBE_MAX_ROW_NANOS = 64_000_000_000L;
     private static final long PROBE_FIRST_PASS_NANOS = 2_000_000_000L;
@@ -1632,9 +1634,13 @@ public final class RouteSearchController {
         Thread t = new Thread(() -> {
             SimTrace.enter("staged");
             try {
-                List<InputRow> rows = st.run(findDeadline == Long.MAX_VALUE ? STAGED_NANOS : Math.max(1L, untilDeadline()));
-                stagedNote = String.format(Locale.ROOT, "%d stages, %s, %s in %.1fs", count, st.note(),
-                        rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9) + ", trail " + st.trail();
+                List<InputRow> rows = st.run(findDeadline == Long.MAX_VALUE ? STAGED_NANOS : Math.max(1L, untilDeadline()),
+                        st.onPath() ? Long.MAX_VALUE : STAGED_BESIDE_SIMS);
+                stagedNote = String.format(Locale.ROOT, "%d stages%s, %s, %s in %.1fs", count, st.onPath() ? "" : " beside the path",
+                        st.note(), rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9) + ", trail " + st.trail();
+                while (rows != null && !st.onPath() && staged == st && System.nanoTime() - t0 < STAGED_BESIDE_HOLD_NANOS) {
+                    Thread.sleep(10L);
+                }
                 if (rows != null && staged == st) stagedRows = rows;
             } catch (Throwable e) {
                 stagedNote = "staged failed: " + e;
