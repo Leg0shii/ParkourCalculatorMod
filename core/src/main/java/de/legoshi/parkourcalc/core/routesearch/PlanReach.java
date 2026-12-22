@@ -166,7 +166,7 @@ final class PlanReach {
             return false;
         }
 
-        default void catches(Climb climb, int ticks) {
+        default void catches(PlanAcross.Catch caught, int tick, int limit) {
         }
 
         boolean touch(Leg leg, Climb climb, PlanCells cells);
@@ -202,7 +202,7 @@ final class PlanReach {
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.plan.turns"));
     private static final int TURN_STEP = 2;
     private static final boolean CROSSES = !"false".equals(System.getProperty("pkc.plan.crosses"));
-    private static final int ACROSS_TICKS = 7;
+    private static final int ACROSS_TICKS = PlanAcross.TICKS_HELD;
     private static final int COARSE = 20;
     static final double CLIMB = falling(0.2);
     static final double PEAK = CLIMB + falling(CLIMB) + SAME;
@@ -634,10 +634,16 @@ final class PlanReach {
 
     private void touchWalls(Leg leg, PlanCells cells, int tick, double height, int limit) {
         for (int i = 0; i < map.ladders.length && (leg.climb == null || crosses(leg)); i++) {
-            PlanCells touching = !free(leg, i) || map.ladders[i].wet() || !map.ladders[i].spans(height) || !landings.wants(PlanOrders.ladder(i), tick) ? null : within(cells, map.strips[i]);
-            if (touching != null) {
-                climb(leg, new Climb(i, tick, 0, tick, rounded(height, crosses(leg)), NEVER), touching, tick, height, limit);
+            if (free(leg, i) && !map.ladders[i].wet() && map.ladders[i].spans(height) && landings.wants(PlanOrders.ladder(i), tick)) {
+                touchWall(leg, i, cells, tick, height, limit);
             }
+        }
+    }
+
+    private void touchWall(Leg leg, int ladder, PlanCells cells, int tick, double height, int limit) {
+        PlanCells touching = within(cells, map.strips[ladder]);
+        if (touching != null) {
+            climb(leg, new Climb(ladder, tick, 0, tick, rounded(height, crosses(leg)), NEVER), touching, tick, height, limit);
         }
     }
 
@@ -649,21 +655,16 @@ final class PlanReach {
         return leg.climb == null || map.ladders[leg.climb.ladder].wet() || CROSSES && !map.ladders[leg.climb.ladder].sameColumn(map.ladders[ladder]);
     }
 
-    boolean meetsLadder(Leg leg, PlanCells cells, double low, double high) {
-        for (int i = 0; i < map.ladders.length && crosses(leg); i++) {
-            PlanLadder ladder = map.ladders[i];
-            if (!ladder.wet() && free(leg, i) && low < ladder.high + 1 && high >= ladder.low && within(cells, map.columns[i]) != null) {
-                return true;
-            }
-        }
-        return false;
+    boolean meetsLadder(Leg leg, PlanCells cells, int i, double low, double high) {
+        PlanLadder ladder = map.ladders[i];
+        return crosses(leg) && !ladder.wet() && free(leg, i) && low < ladder.high + 1 && high >= ladder.low;
     }
 
-    void caught(Leg leg, PlanCells cells, int tick, double y, double vy, int limit) {
+    void catches(Leg leg, int ladder, PlanCells inside, double y, double vy, int limit) {
         climbed.clear();
         hung.clear();
-        touchWalls(leg, cells, tick, y, limit);
-        grab(leg, cells, tick, y, vy, limit);
+        touchWall(leg, ladder, inside, 0, y, limit);
+        hang(leg, ladder, inside, 0, y, vy, limit);
     }
 
     private boolean across(int face, int tick, double y) {
