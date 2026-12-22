@@ -344,6 +344,7 @@ final class WindowRollout {
         }
         if (stop != null) {
             stop.hit(scene.real, p, fromX, fromZ);
+            movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
         if (stop != null || unpressed[t]) {
