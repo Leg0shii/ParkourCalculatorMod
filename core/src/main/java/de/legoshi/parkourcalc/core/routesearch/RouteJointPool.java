@@ -322,7 +322,7 @@ final class RouteJointPool {
             if (catches && leg.like == leg.id && !leg.varied && !leg.to.springs) {
                 leg.varied = true;
                 Leg in = leg.from == source ? null : into(found, leg.from);
-                Leg out = leg.to == sink ? null : leg.to.out.get(0);
+                Leg out = leg.to == sink || leg.to.out.isEmpty() ? null : leg.to.out.get(0);
                 int asks = PATIENT_CLIMBS;
                 List<RouteJointCatch.Way> ways = RouteJointCatch.others(world, leg.steps, leg.path, leg.thrust, leg.from == source && start.motionY < 0.0 && !start.onGround ? start.motionY : Double.NaN, leg.steps.length - 1);
                 for (int i = ways.size() - 1; i >= 0 && !over.getAsBoolean(); i--) {

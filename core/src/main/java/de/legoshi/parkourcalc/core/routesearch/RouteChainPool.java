@@ -10,8 +10,12 @@ import java.util.function.Supplier;
 final class RouteChainPool {
     private static final int RENEWALS = Integer.getInteger("pkc.route.poolRenewals", 3);
     private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 8);
+    private static final int FEW = Integer.getInteger("pkc.route.poolFew", 4);
     private static final int MOST_ROWS = 2000;
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "2.5"));
+
+    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "3"));
+    private static final double LEAST = Double.parseDouble(System.getProperty("pkc.route.poolLeast", "1.2"));
 
     private static final class Given {
         final int[] keys;
@@ -63,7 +67,7 @@ final class RouteChainPool {
     boolean slice(BiConsumer<int[], float[]> found) {
         boolean first;
         synchronized (this) {
-            first = renewedNanos <= grownNanos;
+            first = renewedNanos <= FRESH * grownNanos;
         }
         return first ? renewedSlice(found) || grownSlice(found) : grownSlice(found) || renewedSlice(found);
     }
@@ -97,12 +101,16 @@ final class RouteChainPool {
         return ran;
     }
 
+    private boolean fresh() {
+        return flights >= asked + Math.max(FEW, Math.min(ENOUGH_NEW, asked));
+    }
+
     private boolean due() {
-        return RENEWALS > 0 && arrived && (flights >= asked + ENOUGH_NEW || asked > 0 && round < RENEWALS);
+        return RENEWALS > 0 && arrived && (fresh() || asked > 0 && round < RENEWALS);
     }
 
     private boolean working() {
-        return renewed != null && spent < SECONDS * 1.0e9 && renewed.busy();
+        return renewed != null && spent < (fresh() ? LEAST : SECONDS) * 1.0e9 && renewed.busy();
     }
 
     private synchronized RouteJointRows again() {
@@ -112,7 +120,7 @@ final class RouteChainPool {
         if (!due()) {
             return null;
         }
-        round = flights >= asked + ENOUGH_NEW ? 0 : round;
+        round = fresh() ? 0 : round;
         asked = flights;
         List<Given> order = new ArrayList<Given>(all);
         if (round == 1) {
