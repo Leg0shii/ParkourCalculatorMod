@@ -65,9 +65,8 @@ public final class PlanCalm {
     static final double WARM = 12.0;
     private static final int COLD = 1;
     private static final int SWEEPS = 8;
-    private static final int LOST = 8;
     private static final double HARD_PRICE = 1.0e7;
-    private static final double[] HARD_QUICKS = {1.0e7, 1.0e9};
+    private static final double ENOUGH = 0.35;
     private static final int STALE = 6;
     private static final int JOIN = 3;
     private static final int QUICK_ROUNDS = 100;
@@ -80,7 +79,7 @@ public final class PlanCalm {
     private static final double WORTH_IT = 0.2;
     static final double NONE = 1.0e18;
     private static final double[] STIFFS = {1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10};
-    private static final double[][] QUICKS = {{1.0e5, 1.0e7}, {1.0e6, 1.0e8}};
+    private static final double[][] QUICKS = {{1.0e5, 1.0e7}, {1.0e6, 1.0e8}, {1.0e7, 1.0e9}};
     private static final int TRUST = 4;
     private static final int ROUGH_STEPS = 6;
     private static final double[] LAST = {1.0e7, 1.0e8, 1.0e9, 1.0e10};
@@ -134,7 +133,7 @@ public final class PlanCalm {
         PlanCalm[] crew = new PlanCalm[Math.max(1, config.threads)];
         Thread[] threads = new Thread[crew.length];
         AtomicInteger seeds = new AtomicInteger();
-        AtomicIntegerArray fate = new AtomicIntegerArray(4);
+        AtomicIntegerArray fate = new AtomicIntegerArray(2 * QUICKS.length);
         AtomicReference<Island> isles = new AtomicReference<Island>(new Island());
         AtomicReference<Result> lead = new AtomicReference<Result>();
         for (int i = 0; i < crew.length; i++) {
@@ -215,8 +214,6 @@ public final class PlanCalm {
             if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
                 isle = isles.get();
             }
-            boolean hard = seed >= LOST && lead.get() == null;
-            lastPrice = hard ? HARD_PRICE : seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE;
             model.forget();
             model.freeze(place);
             tried++;
@@ -231,12 +228,11 @@ public final class PlanCalm {
             Random random = new Random(31L * (config.seed + seed) + 5L);
             firm = firmness(seed);
             quicks = QUICKS[firm];
+            boolean hard = firm == QUICKS.length - 1;
+            lastPrice = hard ? HARD_PRICE : seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE;
             fate.incrementAndGet(firm);
-            if (hard) {
-                quicks = HARD_QUICKS;
-            }
             Result route = null;
-            if (hard && seed % 2 != 0) {
+            if (hard && seed % 2 != 0 && known == null) {
                 route = new Result();
                 route.keys = routeKeys;
                 route.yaws = routeYaws;
@@ -249,10 +245,24 @@ public final class PlanCalm {
         if (seed < config.threads) {
             return 0;
         }
-        double loose = (fate.get(2) + 1.0) / (fate.get(0) + 1.0);
-        double firm = (fate.get(3) + 1.0) / (fate.get(1) + 1.0);
-        int better = fate.get(0) < TRUST || loose > 0.35 || loose >= firm ? 0 : 1;
-        return seed % 4 == 3 && loose < 0.35 ? 1 - better : better;
+        int best = 0;
+        double most = 0.0;
+        boolean none = true;
+        for (int k = 0; k < QUICKS.length; k++) {
+            none &= fate.get(QUICKS.length + k) == 0;
+            double rate = (fate.get(QUICKS.length + k) + 1.0) / (fate.get(k) + 1.0);
+            if (fate.get(k) < (k == 0 ? TRUST : TRUST / 2) || rate > ENOUGH) {
+                return k;
+            }
+            if (rate > most) {
+                most = rate;
+                best = k;
+            }
+        }
+        if (none) {
+            best = QUICKS.length - 1;
+        }
+        return seed % 4 == 3 ? (seed / 4) % QUICKS.length : best;
     }
 
     private FastPlayer[] play(int[] keys, float[] yaws) {
@@ -713,7 +723,7 @@ public final class PlanCalm {
             FastPlayer[] played = play(least, landed);
             if (landed.found) {
                 landings++;
-                fate.incrementAndGet(2 + firm);
+                fate.incrementAndGet(QUICKS.length + firm);
                 offer(sharpen(least, landed), lead);
                 return;
             }
