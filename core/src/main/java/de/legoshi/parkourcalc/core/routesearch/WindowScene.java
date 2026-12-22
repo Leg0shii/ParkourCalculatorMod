@@ -166,11 +166,16 @@ final class WindowScene {
     }
 
     private WindowContact landing(FastPlayer before, FastPlayer after, int tick) {
-        WindowContact c = contact(before.posX, after.posY, before.posZ, tick);
-        return c.supported() ? c : contact(after.posX, after.posY, after.posZ, tick);
+        boolean bounces = after.motionY > PlanReach.BOUNCE;
+        WindowContact c = contact(before.posX, after.posY, before.posZ, tick, bounces);
+        return c.supported() ? c : contact(after.posX, after.posY, after.posZ, tick, bounces);
     }
 
     private WindowContact contact(double x, double height, double z, int tick) {
+        return contact(x, height, z, tick, false);
+    }
+
+    private WindowContact contact(double x, double height, double z, int tick, boolean bounces) {
         WindowContact c = new WindowContact(x, height, z);
         FastWorld world = at(tick);
         double best = FAR;
@@ -186,6 +191,11 @@ final class WindowScene {
                         double[] rect = grown(kind.boxes, q * 6, bx, bz);
                         c.rects.add(rect);
                         double d = distance(rect, x, z);
+                        if (bounces && kind.has(BlockKind.SLIME)) {
+                            c.bounces.add(new double[]{bx, bx + 1.0, bz, bz + 1.0});
+                        } else if (bounces) {
+                            continue;
+                        }
                         if (d < best) {
                             best = d;
                             c.kind = kind;
@@ -210,9 +220,9 @@ final class WindowScene {
                 c.slippery() ? slipperyAir(c.kind.slipperiness, floor(c.height + 1.0e-9) - 1) : empty};
     }
 
-    synchronized WindowContact contactAt(double x, double height, double z) {
-        List<Object> key = Arrays.<Object>asList(floor(x), height, floor(z));
-        return contacts.computeIfAbsent(key, k -> contact(x, height, z, 0)).copy();
+    synchronized WindowContact contactAt(double x, double height, double z, boolean bounces) {
+        List<Object> key = Arrays.<Object>asList(floor(x), height, floor(z), bounces);
+        return contacts.computeIfAbsent(key, k -> contact(x, height, z, 0, bounces)).copy();
     }
 
     synchronized WindowContact.Ceiling ceilingAt(double feet, double x, double z) {
