@@ -11,6 +11,8 @@ final class ExactRivalCut {
     static final int JUMP = 1;
     static final int LEAPT = 2;
     static final int SMALL = 4;
+    static final int MOVES = 1;
+    static final int STANDS = 2;
     static final double LESS = 0.42;
     static final double MORE = 0.752;
     static final double PLAIN = 0.7705;
@@ -26,6 +28,8 @@ final class ExactRivalCut {
     private static final int CREEP = 5;
     private static final int FULL = 6;
     private static final int EVEN = 7;
+    private static final int CLIP = 8;
+    static final double STEP = 0.05;
     private static final double BOOST = 0.2;
     private static final double SLOW_AIR = 0.02001;
 
@@ -74,6 +78,37 @@ final class ExactRivalCut {
 
     static ExactRivalCut walk(int tick, String name) {
         return new ExactRivalCut(WALK, tick, name);
+    }
+
+    static ExactRivalCut clip(int tick, int axis, int kind, String name) {
+        ExactRivalCut out = new ExactRivalCut(CLIP, tick, name);
+        out.axis = axis;
+        out.low = kind;
+        return out;
+    }
+
+    private void clip(ExactRivalField f, int e, boolean[] openEdges, ExactRivalField.More more, double[] rows) {
+        int kind = (int) low;
+        int i = 2 * e + axis;
+        if (!f.soft[e]) {
+            if (kind != MOVES) openEdges[e] = false;
+            return;
+        }
+        if (rows[i * ExactRivalField.ROW + ExactRivalField.HOLD] == 0) return;
+        if (more.fixed[i] != 0) {
+            if (more.fixed[i] != kind) openEdges[e] = false;
+            return;
+        }
+        more.fixed[i] = (byte) kind;
+        int r = i * ExactRivalField.ROW;
+        rows[r + ExactRivalField.GAIN] = kind == STANDS ? 0 : 1;
+        if (kind == MOVES || kind == STANDS) return;
+        double by = STEP * (kind > 0 ? kind - STANDS : kind);
+        rows[r + ExactRivalField.SHIFT] -= by;
+        rows[r + ExactRivalField.NEXT_LOW] += by;
+        rows[r + ExactRivalField.NEXT_HIGH] += by;
+        if (by > 0) more.drive[2 * i] = by - 1.0e-6;
+        else more.drive[2 * i + 1] = by + 1.0e-6;
     }
 
     static ExactRivalCut creep(int tick, String name) {
@@ -131,7 +166,7 @@ final class ExactRivalCut {
         return f.jump != null && f.jump[e] == JUMP && f.push[e] > BOOST;
     }
 
-    void on(ExactRivalField f, double[] box, boolean[] shutNodes, boolean[] openEdges, ExactRivalField.More more, double[] push) {
+    void on(ExactRivalField f, double[] box, boolean[] shutNodes, boolean[] openEdges, ExactRivalField.More more, double[] push, double[] rows) {
         if (kind == SPEED) {
             for (int n = 0; n < f.nodes; n++) {
                 if (f.tick[n] != tick) continue;
@@ -159,6 +194,8 @@ final class ExactRivalCut {
                 if (f.clamp[e] == Double.POSITIVE_INFINITY) openEdges[e] = mode == INSIDE;
                 else if (more.mode[i] != LOOSE && more.mode[i] != mode) openEdges[e] = false;
                 else more.mode[i] = (byte) mode;
+            } else if (kind == CLIP) {
+                clip(f, e, openEdges, more, rows);
             } else if (kind == EVEN) {
                 if (more.jump[e] == JUMP && push[e] > BOOST || f.soft[e] || (more.jump[e] & SMALL) != 0) openEdges[e] = false;
                 else if ((more.jump[e] & (EASY | FAST)) == 0) {
