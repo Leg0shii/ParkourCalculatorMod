@@ -56,7 +56,7 @@ final class PlanCatches {
 
     private void settle(Known at, PlanReach.Climb climb, int left) {
         for (int more = AHEAD; more >= 0 && left > at.never && left < at.ever; more -= AHEAD) {
-            int ticks = Math.min(left + more, forward.last());
+            int ticks = Math.max(left, Math.min(left + more, forward.last() - climb.touch));
             boolean out = grown(climb, ticks);
             if (stopped.getAsBoolean()) {
                 return;
