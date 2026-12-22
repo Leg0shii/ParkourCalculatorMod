@@ -27,7 +27,9 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -613,6 +615,9 @@ public final class WaveRoute {
 
     public volatile int quickCap = QUICK_CAP;
     public volatile long quickNanos = QUICK_NANOS;
+    private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
+    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 2000L) * 1_000_000L;
+    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 1200L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile String guideNote = "";
@@ -620,6 +625,42 @@ public final class WaveRoute {
 
     public List<InputRow> calm(List<InputRow> rows) {
         return calm(rows, false);
+    }
+
+    private static void finish(Thread thread) {
+        boolean interrupted = false;
+        while (thread.isAlive()) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, BooleanSupplier done, StringBuilder note) {
+        PlanCalm.Config config = new PlanCalm.Config();
+        config.threads = Math.max(1, threads);
+        config.nanos = nanos;
+        config.warmth = done == null ? PlanCalm.WARM : config.warmth;
+        config.cancelled = () -> cancelled || done != null && done.getAsBoolean();
+        long began = System.nanoTime();
+        PlanCalm.Result plan = planCalm(keys, yaws, config);
+        float from = origin().yaw;
+        note.append(String.format(Locale.ROOT, " | plan found=%b rate=%.0f to %.0f %s in %.1fs | ", plan.found, PlanCalm.rate(from, yaws),
+                PlanCalm.rate(from, plan.yaws), plan.note, (System.nanoTime() - began) / 1e9));
+        return plan.found ? plan : null;
+    }
+
+    public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
+        FastPlayer origin = origin();
+        AABB r = goal.region();
+        double[] rect = {finite(r.min.x, origin.posX - UNRANKED), finite(r.max.x, origin.posX + UNRANKED),
+                finite(r.min.z, origin.posZ - UNRANKED), finite(r.max.z, origin.posZ + UNRANKED)};
+        return PlanCalm.solve(world, worlds, origin, keys, yaws, reach(), rect, config);
     }
 
     public List<InputRow> tidy(List<InputRow> rows) {
@@ -719,6 +760,7 @@ public final class WaveRoute {
             keySteps.add(idleKeys);
             yawSteps.add(yaws);
         }
+        long planNanos = quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? PLAN_CALM_QUICK_NANOS / 2 : PLAN_CALM_QUICK_NANOS) : PLAN_CALM_NANOS;
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach);
         note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
                 smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
@@ -729,6 +771,7 @@ public final class WaveRoute {
             keySteps.add(nowKeys);
             yawSteps.add(nowYaws);
         }
+        PlanCalm.Result plan = null;
         if (!cancelled) {
             TurnTrack.Config config = new TurnTrack.Config();
             config.threads = Math.max(1, threads);
@@ -739,6 +782,17 @@ public final class WaveRoute {
                 config.cap = quickCap;
             }
             tracking = config;
+            AtomicBoolean tracks = new AtomicBoolean(true);
+            AtomicReference<PlanCalm.Result> beside = new AtomicReference<PlanCalm.Result>();
+            StringBuilder planNote = new StringBuilder();
+            Thread planner = null;
+            if (PLAN_CALM) {
+                long until = System.nanoTime() + planNanos;
+                planner = new Thread(() -> beside.set(plannedCalm(idleKeys, yaws, config.nanos,
+                        () -> !tracks.get() && System.nanoTime() > until, planNote)), "pkc-route-plan-calm");
+                planner.setDaemon(true);
+                planner.start();
+            }
             long began = System.nanoTime();
             try {
                 TurnTrack.Result tracked = TurnTrack.run(world, origin, nowKeys, nowYaws, reach, config);
@@ -757,6 +811,24 @@ public final class WaveRoute {
                 note.append(" | track threw ").append(e);
             } finally {
                 tracking = null;
+                tracks.set(false);
+            }
+            if (planner != null) {
+                finish(planner);
+                plan = beside.get();
+                note.append(planNote);
+            }
+        }
+        if (plan != null) {
+            double rate = PlanCalm.rate(origin.yaw, nowYaws);
+            if (!cancelled && rate <= plan.cost) {
+                plan = plannedCalm(nowKeys, nowYaws, planNanos / 2, null, note);
+            }
+            if (plan != null && plan.cost < rate) {
+                nowKeys = plan.keys;
+                nowYaws = plan.yaws;
+                keySteps.add(nowKeys);
+                yawSteps.add(nowYaws);
             }
         }
         if (!cancelled && !quick) {
