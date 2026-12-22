@@ -118,6 +118,9 @@ public final class InputOverlay {
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
     private static final String MENU_ADD_END = "Add End row";
     private static final String MENU_SHORTEN = "Shorten selection";
+    private static final String MENU_ROUTE_START = "Set Route Start to tick %d";
+    private static final String MENU_ROUTE_END = "Set Route End to tick %d";
+    private static final String MENU_ROUTE_SPAN = "Set Route Start and End to ticks %d and %d";
     private static final String SHORTEN_TIP = "Searches a path with fewer ticks from the first selected tick to where your path stands after the last one (the X or Z constraints of the row after the selection, else within 0.1 blocks of your landing), and replaces the selection with it once it holds on the real simulation. The rows after it move up; Ctrl+Z brings your path back.";
     private static final String ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route in the Angle Solver to search the ticks up to it.";
 
@@ -308,6 +311,7 @@ public final class InputOverlay {
     }
 
     private AngleSolverTable angleSolver;
+    private RouteSpanMenu routeSpan;
 
     public void setRouteSearch(RouteSearchController routeSearch, Runnable openSolver) {
         this.routeSearch = routeSearch;
@@ -2189,6 +2193,7 @@ public final class InputOverlay {
         renderSaveAsNewTasOption();
         renderAddEndOption();
         renderShortenOption();
+        renderRouteSpanOptions();
 
         // Segment 2: position / yaw state for the current rows.
         ThemeManager.paddedSeparator();
@@ -2533,13 +2538,13 @@ public final class InputOverlay {
     }
 
     private void renderAddEndOption() {
-        if (routeSearch == null || !routeSearch.canAddEnd()) return;
+        if (routeSearch == null || !routeSearch.canAddEnd() || routeSpan != null) return;
         if (contextButton(MENU_ADD_END)) addRouteEnd();
         TooltipUtil.onHover(ADD_END_TIP);
     }
 
     private void renderShortenOption() {
-        if (routeSearch == null || !routeSearch.canShorten()) return;
+        if (routeSearch == null || !routeSearch.canShorten() || routeSpan != null) return;
         java.util.Set<Integer> rows = selection.getSelectedRows();
         if (rows.size() < 2) return;
         int first = Integer.MAX_VALUE;
@@ -2554,6 +2559,36 @@ public final class InputOverlay {
             routeSearch.shorten(first, last);
         }
         TooltipUtil.onHover(SHORTEN_TIP);
+    }
+
+    public interface RouteSpanMenu {
+        boolean shown();
+
+        void setStart(int row);
+
+        void setEnd(int row);
+    }
+
+    public void setRouteSpanMenu(RouteSpanMenu routeSpan) {
+        this.routeSpan = routeSpan;
+    }
+
+    private void renderRouteSpanOptions() {
+        if (routeSpan == null || !routeSpan.shown()) return;
+        java.util.Set<Integer> rows = selection.getSelectedRows();
+        if (rows.isEmpty()) return;
+        int first = java.util.Collections.min(rows);
+        int last = java.util.Collections.max(rows);
+        ThemeManager.paddedSeparator();
+        if (rows.size() > 1) {
+            if (contextButton(String.format(MENU_ROUTE_SPAN, first + 1, last + 1))) {
+                routeSpan.setStart(first);
+                routeSpan.setEnd(last);
+            }
+            return;
+        }
+        if (contextButton(String.format(MENU_ROUTE_START, first + 1))) routeSpan.setStart(first);
+        if (contextButton(String.format(MENU_ROUTE_END, first + 1))) routeSpan.setEnd(first);
     }
 
     private void renderRowCountInput() {

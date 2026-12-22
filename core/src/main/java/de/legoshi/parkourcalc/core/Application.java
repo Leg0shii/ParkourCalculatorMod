@@ -129,6 +129,7 @@ public final class Application {
     private SenseSearchController senseSearch;
     private RouteSearchController routeSearch;
     private RouteBench routeBench;
+    private RouteSpan routeSpan;
     private final BlockOverrideWorld blockOverrideWorld;
     private final BlockPlacing blockPlacing;
 
@@ -339,14 +340,25 @@ public final class Application {
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         inputOverlay.setRouteSearch(routeSearch, () -> {
-            if (!settings.viewAngleSolver) {
+            if (RouteSpan.SHOWN) {
+                settings.viewRoute = true;
+                saveSettings();
+            } else if (!settings.viewAngleSolver) {
                 settings.viewAngleSolver = true;
                 saveSettings();
             }
         });
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
+        if (RouteSpan.SHOWN) {
+            routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, () -> settings.viewRoute, row -> {
+                TickState state = boxController.getState(row);
+                return state != null && state.onGround;
+            }, inputOverlay::addRouteEnd);
+            angleSolverTable.setRouteMarks(routeSpan);
+            inputOverlay.setRouteSpanMenu(routeSpan);
+        }
         constraintKeyController.setHeightRow(routeSearch::isEnd);
-        angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
+        if (routeSpan == null) angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
         routeBench = RouteBench.fromSystemProperty(saveController, inputData, angleSolverState, routeSearch,
                 this::onUserChange, mc);
         de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow stratfinderWindow =
@@ -463,8 +475,12 @@ public final class Application {
             }
             stratfinderWindow.open();
         });
+        mainWindow.setRouteWindow(routeSpan != null);
         overlayManager.register(mainWindow);
         overlayManager.register(angleSolverWindow);
+        if (routeSpan != null) {
+            overlayManager.register(new de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow(routeSpan, settings, this::saveSettings));
+        }
         overlayManager.register(graphEditorWindow);
         overlayManager.register(stratfinderWindow);
         overlayManager.register(turnProfileWindow);
@@ -1282,7 +1298,7 @@ public final class Application {
         if (!blockCheckPending.isEmpty() && mc.isReady() && blockCheckPending.anyLoaded(blockReach)) checkBlockOverrides();
         if (practiceMacro != null && !playback.isRunning()) practiceMacro.tick();
         if (turnProfile != null) turnProfile.tick();
-        if (routeSearch != null && settings.viewAngleSolver) routeSearch.windowShown(solverEngine.isSolving());
+        if (routeSearch != null && (settings.viewAngleSolver || settings.viewRoute)) routeSearch.windowShown(solverEngine.isSolving());
     }
 
     public String hudBadgeLabel() {

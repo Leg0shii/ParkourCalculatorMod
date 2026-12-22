@@ -2590,6 +2590,15 @@ public final class RouteSearchController {
         freesMiddle = phase == Phase.RUNNING;
     }
 
+    public void shortenSpan(int first, int last) {
+        shorten(first, last);
+        freesMiddle = phase == Phase.RUNNING;
+    }
+
+    public void recalculate(int first, int last) {
+        shortenSpan(first, last);
+    }
+
     private void lookEarlier() {
         if (!earlier) return;
         if (phase == Phase.RUNNING) {

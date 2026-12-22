@@ -44,6 +44,7 @@ public final class MainWindowOverlay implements RenderInterface {
     private final Settings settings;
     private final Runnable onSettingsChanged;
     private java.util.function.BooleanSupplier stratfinderOpen = () -> false;
+    private boolean routeWindow;
     private Runnable toggleStratfinder = () -> { };
     private final TickInfoPanel tickInfoPanel;
     private final PerfOverlay perfOverlay;
@@ -106,6 +107,10 @@ public final class MainWindowOverlay implements RenderInterface {
 
     public void setReplayKeystrokesPanel(ReplayKeystrokesPanel panel) {
         this.replayKeystrokesPanel = panel;
+    }
+
+    public void setRouteWindow(boolean routeWindow) {
+        this.routeWindow = routeWindow;
     }
 
     public void setStratfinderMenu(java.util.function.BooleanSupplier isOpen, Runnable toggle) {
@@ -209,7 +214,7 @@ public final class MainWindowOverlay implements RenderInterface {
         float desired = inputOverlay.desiredPaneWidth();
         // With the solver on, the stretchy constraints column needs the full desired width,
         // so raise the minimum (the window grows to fit instead of clipping chips).
-        float minW = settings.viewAngleSolver
+        float minW = settings.viewAngleSolver || settings.viewRoute
                 ? Math.max(inputOverlay.minUsablePaneWidth(), desired)
                 : inputOverlay.minUsablePaneWidth();
         float displayW = io.getDisplaySizeX();
@@ -371,6 +376,10 @@ public final class MainWindowOverlay implements RenderInterface {
         }
         if (ImGui.menuItem("Angle Solver", null, settings.viewAngleSolver)) {
             settings.viewAngleSolver = !settings.viewAngleSolver;
+            onSettingsChanged.run();
+        }
+        if (routeWindow && ImGui.menuItem("Route", null, settings.viewRoute)) {
+            settings.viewRoute = !settings.viewRoute;
             onSettingsChanged.run();
         }
         if (ImGui.menuItem("Stratfinder", null, stratfinderOpen.getAsBoolean())) toggleStratfinder.run();
