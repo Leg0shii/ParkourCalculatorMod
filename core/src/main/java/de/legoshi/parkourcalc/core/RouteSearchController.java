@@ -1148,7 +1148,7 @@ public final class RouteSearchController {
                             left = end - System.nanoTime();
                         }
                         if (left <= 0L) break;
-                        m.run(Math.min(LANDER_SLICE_NANOS, left));
+                        m.run(Math.min(offeredTicks == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS, left));
                         l.offer(m.nearMisses());
                         List<InputRow> hit = m.status() == RouteSearch.Status.FOUND ? m.rows() : l.best();
                         if (hit != null) {
@@ -2876,6 +2876,10 @@ public final class RouteSearchController {
             stopFront();
             frontRows = null;
             landerNote = "";
+            synchronized (sliceTrail) {
+                sliceTrail.setLength(0);
+                sliceSeen.clear();
+            }
             lander = new RouteLander(waveOn(template), landerThreads());
             SimTrace.enter("worker setup");
             long started = System.nanoTime();
