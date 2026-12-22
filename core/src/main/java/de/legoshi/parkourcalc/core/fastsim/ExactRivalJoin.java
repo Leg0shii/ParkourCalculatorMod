@@ -135,7 +135,7 @@ final class ExactRivalJoin {
             for (boolean more = true; more; ) {
                 more = false;
                 for (int i = 0; i < list.size() && !more; i++) {
-                    if (!overlap(list.get(i), own)) continue;
+                    if (!overlap(list.get(i), own) || level == 0 && !even(list.get(i), own)) continue;
                     double[] o = list.remove(i);
                     for (int a = 0; a < PAIR; a += ExactRivalField.ROW) {
                         for (int k = ExactRivalField.PLACE_LOW; k < ExactRivalField.CREEP; k += 2) {
@@ -190,6 +190,19 @@ final class ExactRivalJoin {
             }
         }
         return ExactRivalField.of(box, tick, end, from, next, rows, push, clamp, soft, origin, more, lift);
+    }
+
+    private static boolean even(double[] a, double[] b) {
+        int apart = 0;
+        boolean inA = true;
+        boolean inB = true;
+        for (int i = 0; i < 5; i++) {
+            int k = i == 4 ? PAIR : i / 2 * ExactRivalField.ROW + ExactRivalField.PLACE_LOW + 2 * (i % 2);
+            if (Math.abs(a[k] - b[k]) > 1.0e-9 || Math.abs(a[k + 1] - b[k + 1]) > 1.0e-9) apart++;
+            inA &= b[k] >= a[k] - 1.0e-9 && b[k + 1] <= a[k + 1] + 1.0e-9;
+            inB &= a[k] >= b[k] - 1.0e-9 && a[k + 1] <= b[k + 1] + 1.0e-9;
+        }
+        return apart < 2 || inA || inB;
     }
 
     private static boolean overlap(double[] a, double[] b) {
