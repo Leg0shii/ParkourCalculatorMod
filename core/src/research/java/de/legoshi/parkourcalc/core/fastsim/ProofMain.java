@@ -202,6 +202,7 @@ public final class ProofMain {
         if (path != null) say("PATH ticks %d reaches the goal in time %s", path.size() - 1, arrives);
         if (path != null) least(c, path, path.size() - 1);
         if (path != null && Boolean.getBoolean("pkc.proof.show")) for (int i = 0; i < path.size(); i++) System.out.println("WALK " + i + " " + path.get(i).describe());
+        if (Boolean.getBoolean("pkc.proof.edge")) say("EDGE unseen '%s'", c.unseen());
         if (Boolean.getBoolean("pkc.proof.boundOnly")) return;
         if (Boolean.getBoolean("pkc.proof.tube")) {
             follow(c, null, nanos);
@@ -221,6 +222,7 @@ public final class ProofMain {
         };
         run.decide = decide;
         ExactReport report = run.run(nanos);
+        if (report.refused == horizon) say("EDGE unseen '%s'", c.unseen());
         if (decide != null) for (ExactLand.Move m : decide.found()) System.out.println("ROW " + m.keys + " " + m.yaw);
         if (Boolean.getBoolean("pkc.proof.follow") && run.trail != null && report.open != null) {
             follow(c, run.trail, (long) (Double.parseDouble(System.getProperty("pkc.tube.seconds", "30")) * 1e9));
