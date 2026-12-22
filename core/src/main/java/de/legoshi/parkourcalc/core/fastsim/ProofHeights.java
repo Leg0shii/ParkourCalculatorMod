@@ -59,12 +59,13 @@ final class ProofHeights {
         bodies = game.lowSneak ? new double[] {HEIGHT, LOW} : new double[] {HEIGHT};
         this.slow = Math.min(slow, 0.0);
         int y0 = floor(low + this.slow - 1.0) - 2;
-        int y1 = floor(high + HEIGHT + Math.max(Math.max(fast, STEP), leap)) + 2;
+        int above = floor(high + HEIGHT + Math.max(Math.max(fast, STEP), leap)) + 2;
         double west = -Math.max(set.support(-1, 0, 0), set.support(-1, 0, 1)) - ProofRuleLines.HALF;
         double east = Math.max(set.support(1, 0, 0), set.support(1, 0, 1)) + ProofRuleLines.HALF;
         double north = -Math.max(set.support(0, -1, 0), set.support(0, -1, 1)) - ProofRuleLines.HALF;
         double south = Math.max(set.support(0, 1, 0), set.support(0, 1, 1)) + ProofRuleLines.HALF;
-        boolean wet = (world.near(floor(west - WIDE), y0, floor(north - WIDE), floor(east + WIDE), y1, floor(south + WIDE)) & (BlockKind.WATER | BlockKind.LAVA)) != 0;
+        boolean wet = (world.near(floor(west - WIDE), y0, floor(north - WIDE), floor(east + WIDE), above, floor(south + WIDE)) & (BlockKind.WATER | BlockKind.LAVA)) != 0;
+        int y1 = wet ? Math.max(above, floor(high + HEIGHT + STEP - this.slow) + 1) : above;
         double reach = ground || wet ? WIDE : AIR;
         int x0 = floor(west - reach);
         int x1 = floor(east + reach);
