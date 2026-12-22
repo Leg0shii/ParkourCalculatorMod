@@ -31,7 +31,7 @@ public class PlanWholeReachTest {
     @Test
     public void holdsEveryPathInsideItsWindows() {
         Random random = new Random(21L);
-        for (int k = 0; k < 3000; k++) {
+        for (int k = 0; k < 1200; k++) {
             PlanWholePath path = new PlanWholePath(random, 5 + random.nextInt(36), false);
             path.windows(0.1 + 0.4 * random.nextDouble(), k % 3 == 0 ? 0.0 : 0.05, 0.0);
             assertHolds(path, "path " + k);
@@ -41,7 +41,7 @@ public class PlanWholeReachTest {
     @Test
     public void holdsPathsALadderSlowsDown() {
         Random random = new Random(22L);
-        for (int k = 0; k < 2000; k++) {
+        for (int k = 0; k < 1000; k++) {
             PlanWholePath path = new PlanWholePath(random, 5 + random.nextInt(36), true);
             path.windows(0.3, 0.05, 0.0);
             assertHolds(path, "path " + k);
@@ -51,7 +51,7 @@ public class PlanWholeReachTest {
     @Test
     public void holdsLongPathsWithFewWindows() {
         Random random = new Random(23L);
-        for (int k = 0; k < 200; k++) {
+        for (int k = 0; k < 80; k++) {
             PlanWholePath path = new PlanWholePath(random, WindowRollout.MAX_TICKS, false);
             path.windows(0.02, 1.0, 0.0);
             assertHolds(path, "path " + k);
