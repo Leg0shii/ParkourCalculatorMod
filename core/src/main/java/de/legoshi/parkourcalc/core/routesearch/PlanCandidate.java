@@ -14,6 +14,14 @@ final class PlanCandidate {
     final int enters;
     double miss = Double.MAX_VALUE;
     double[] start;
+    private static final int PATIENCE = 5;
+    private static final int LATE_SHARE = 32;
+    private static final double CLOSE = 3.0e-3;
+    private static final double TOUCHING = 1.0e-6;
+    private static final int CLOSE_PATIENCE = 30;
+    private static final double CLOSER = 0.9;
+
+    private int idle;
     private double nearest = Double.MAX_VALUE;
     private double[] nearestHeadings;
 
@@ -58,7 +66,18 @@ final class PlanCandidate {
         return out;
     }
 
+    synchronized boolean hopeless(int start) {
+        return nearest > TOUCHING && start % LATE_SHARE != 0 && idle >= (nearest < CLOSE ? CLOSE_PATIENCE : PATIENCE);
+    }
+
+    synchronized void failed() {
+        idle++;
+    }
+
     synchronized void missed(double worst, double[] headings) {
+        if (worst < nearest * CLOSER) {
+            idle = 0;
+        }
         if (worst < nearest) {
             nearest = worst;
             nearestHeadings = headings.clone();

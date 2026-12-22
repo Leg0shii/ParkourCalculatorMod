@@ -167,7 +167,11 @@ final class PlanSolver {
 
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
+        if (c.hopeless(start)) {
+            return false;
+        }
         double[] headings = headings(c, start);
+        c.failed();
         if (headings == null) {
             return false;
         }
