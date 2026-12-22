@@ -201,6 +201,7 @@ public final class ControllerBench {
         double sum = 0.0;
         double largest = 0.0;
         int hard = 0;
+        int turning = 0;
         Double facing = null;
         for (int i = 0; i < from + count; i++) {
             InputRow row = rows.get(i);
@@ -218,8 +219,9 @@ public final class ControllerBench {
             sum += Math.abs(turn);
             largest = Math.max(largest, Math.abs(turn));
             if (Math.abs(turn) > 20.0) hard++;
+            if (Math.abs(turn) > 0.02) turning++;
         }
-        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d", largest, sum, hard);
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d", largest, sum, hard, turning, count);
     }
 
     private static void stacks() {
