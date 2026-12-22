@@ -466,7 +466,7 @@ final class PlanKeysNewton {
             keep[t] = keeps;
             moves[t] = goes;
             if (guarded) {
-                out.miss[rows + i * n + t] = PlanKeysRelax.shut(model, i, t) ? 0.0 : PlanKeysRelax.slip(speed, keeps, drag[t - 1]);
+                out.miss[rows + i * n + t] = PlanKeysRelax.shut(model, i, t) ? 0.0 : PlanKeysRelax.slip(model.inertia, speed, keeps, drag[t - 1]);
                 out.ways[i][t] = keeps == speed < 0.0 ? 1.0 : -1.0;
             }
             boolean stuck = rung[t] && Math.abs(goes) > PlanCalmModel.RUNG_SPEED;

@@ -27,7 +27,7 @@ final class PlanKeysRelax {
         for (int i = 0; i < 2; i++) {
             for (int t = 1; t < model.n; t++) {
                 double speed = model.speed(path, i, t);
-                double off = shut(model, i, t) ? 0.0 : slip(speed, gates[i][t], model.drag[t - 1]);
+                double off = shut(model, i, t) ? 0.0 : slip(model.inertia, speed, gates[i][t], model.drag[t - 1]);
                 sum += off > 0.0 ? off * off : 0.0;
             }
         }
@@ -38,8 +38,8 @@ final class PlanKeysRelax {
         return t == 0 || model.hit[i][t - 1] != 0 || model.drag[t - 1] == 0.0;
     }
 
-    static double slip(double speed, boolean keeps, double drag) {
+    static double slip(double inertia, double speed, boolean keeps, double drag) {
         double size = Math.abs(speed);
-        return ((keeps ? PlanCalmModel.INERTIA - size : size - PlanCalmModel.INERTIA) + ROOM) / drag;
+        return ((keeps ? inertia - size : size - inertia) + ROOM) / drag;
     }
 }
