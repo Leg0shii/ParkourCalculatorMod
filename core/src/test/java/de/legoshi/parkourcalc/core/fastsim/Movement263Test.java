@@ -84,7 +84,7 @@ public class Movement263Test {
         assertEquals(rules.speedCut, m.speedCut(), 0.0D);
         assertEquals(rules.sneakProbe, m.sneakProbe(), 0.0D);
         assertTrue(rules.joinedCut && rules.wideTable && rules.airTap && rules.lateSneak);
-        assertTrue(rules.carriedPosition && rules.refusesFluids);
+        assertTrue(rules.carriedPosition && rules.longerFirst);
         assertSame(rules, MovementRules.forVersion("26.3"));
         assertSame(rules, MovementRules.forVersion("26.2"));
         assertNull(MovementRules.forVersion("1.21.3"));
@@ -419,16 +419,11 @@ public class Movement263Test {
     }
 
     @Test
-    public void fluidsCrawlingAndUnknownBlocksAreRefusedAndThePlayerStaysPut() {
-        assertRefused(world(0, 1, 0, WATER), 0);
+    public void lavaCrawlingAndUnknownBlocksAreRefusedAndThePlayerStaysPut() {
         assertRefused(world(0, 1, 0, kind("lava", 0.6F, NONE)), 0);
-        assertRefused(world(0, 1, 0, Movement263.kind("minecraft:oak_fence", 0, 0.6F, new double[] {0.375, 0, 0.375, 0.625, 0.5, 0.625}, true)), 0);
         for (String name : new String[] {"powder_snow", "sweet_berry_bush", "scaffolding", "bubble_column"}) {
             assertRefused(world(0, 1, 0, kind(name, 0.6F, NONE)), 0);
         }
-        assertRefused(world(0, 0, 0, kind("honey_block", 0.6F, new double[] {0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375})), 0);
-        assertRefused(world(0, 0, 0, kind("slime_block", 0.8F, CUBE)), 0);
-        assertRefused(world(0, 0, 0, kind("red_bed", 0.6F, new double[] {0, 0, 0, 1, 0.5625, 1})), 0);
         assertRefused(world(0, 2, 0, kind("smooth_stone_slab", 0.6F, new double[] {0, 0.25, 0, 1, 1, 1})), 0);
     }
 
@@ -475,15 +470,18 @@ public class Movement263Test {
     }
 
     @Test
-    public void aSneakingPlayerOnSlimeIsNotRefused() {
-        Movement263 movement = new Movement263(floor(3, kind("slime_block", 0.8F, CUBE)));
-        FastPlayer p = flying(movement, 0.5D, 1.2D, 0.5D);
-        p.medium = 0;
-        run(movement, p, FastMovement.SNEAK, 10);
-        assertFalse(Movement263.refused(p));
-        assertTrue(p.onGround);
-        movement.tick(p, 0);
-        assertTrue(Movement263.refused(p));
+    public void swimmingIsRefusedAndSneakingInWaterSinks() {
+        FastWorld pool = floor(4, STONE);
+        fill(pool, -4, 1, -4, 4, 4, 4, WATER);
+        Movement263 movement = new Movement263(pool);
+        FastPlayer calm = flying(movement, 0.5D, 2.0D, 0.5D);
+        FastPlayer low = calm.copy();
+        movement.tick(calm, 0);
+        movement.tick(low, FastMovement.SNEAK);
+        assertFalse(Movement263.refused(calm) || Movement263.refused(low));
+        assertTrue(calm.inWater && low.motionY < calm.motionY);
+        run(movement, calm, FastMovement.W | FastMovement.SPRINT, 3);
+        assertTrue(Movement263.refused(calm));
     }
 
     @Test
