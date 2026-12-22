@@ -32,7 +32,8 @@ final class RoutePress {
 
     private static final long MOST_NANOS = 60_000_000_000L;
     private static final long LEAST_MORE_NANOS = 3_000_000_000L;
-    private static final long CALM_NANOS = 1_500_000_000L;
+    private static final long CALM_NANOS = 1_000_000_000L;
+    private static final long EASIER_NANOS = 3_000_000_000L;
     private static final int RAMP = 4;
 
     private final FastWorld world;
@@ -46,6 +47,7 @@ final class RoutePress {
     private final long began = System.nanoTime();
     private volatile long firstAt;
     private volatile boolean cancelled;
+    private volatile boolean searched;
     private volatile Found ready;
     private volatile String problem = "";
     private Thread thread;
@@ -95,9 +97,12 @@ final class RoutePress {
     }
 
     private boolean over() {
+        if (cancelled || searched) {
+            return cancelled;
+        }
         long now = System.nanoTime();
         long first = firstAt;
-        return cancelled || now - began > MOST_NANOS || first != 0L && now - first > Math.max(LEAST_MORE_NANOS, first - began);
+        return now - began > MOST_NANOS || first != 0L && now - first > Math.max(LEAST_MORE_NANOS, first - began);
     }
 
     private void work() {
@@ -109,8 +114,15 @@ final class RoutePress {
                 }
             }
             ButtonAim.Pressed best = buttons.isEmpty() ? null : routes.run(buttons);
+            searched = true;
             if (best != null && !cancelled) {
-                landed(routes.calm(best, CALM_NANOS, threads));
+                ButtonAim.Pressed calm = routes.calm(best, CALM_NANOS, threads);
+                landed(calm);
+                ButtonAim.Pressed easier = routes.easier(calm, calm.keys.length, EASIER_NANOS, threads);
+                if (easier != calm && !cancelled) {
+                    landed(easier);
+                    landed(routes.calm(easier, CALM_NANOS, threads));
+                }
             }
         } catch (RuntimeException e) {
             problem = ", failed: " + e;
