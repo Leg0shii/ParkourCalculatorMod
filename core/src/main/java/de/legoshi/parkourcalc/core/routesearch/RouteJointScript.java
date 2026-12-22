@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -29,6 +30,7 @@ final class RouteJointScript {
         boolean climbs;
         boolean ladder;
         boolean bounces;
+        boolean rises;
         boolean dry = true;
         boolean stopX;
         boolean stopZ;
@@ -51,7 +53,7 @@ final class RouteJointScript {
         void sign(StringBuilder out) {
             out.append('|').append(Math.round(from * 1.0e5)).append(',').append(Math.round(to * 1.0e5)).append(',').append(Math.round(floor * 1.0e5))
                     .append(',').append(Math.round(radius * 1.0e5)).append(',').append(Math.round(carry * 1.0e5))
-                    .append(grounded ? 'g' : '-').append(jump ? 'j' : '-').append(stands ? 's' : '-').append(bumps ? 'b' : '-').append(climbs ? 'c' : '-').append(sneaks ? 'n' : '-');
+                    .append(grounded ? 'g' : '-').append(jump ? 'j' : '-').append(stands ? 's' : '-').append(bumps ? 'b' : '-').append(climbs ? 'c' : '-').append(sneaks ? 'n' : '-').append(rises ? 'r' : '-');
             if (stopX) {
                 out.append('x').append(signX).append(Math.round(wallX * 1.0e4));
             }
@@ -72,6 +74,7 @@ final class RouteJointScript {
         final Map<Long, double[][]> sweep = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> still = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> tops = new HashMap<Long, double[][]>();
+        final Map<Long, double[][]> ends = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> lids = new HashMap<Long, double[][]>();
     }
 
@@ -117,7 +120,7 @@ final class RouteJointScript {
             movement.world(at(i));
             movement.tick(p, keys[i]);
             path[i + 1] = new double[]{p.posX, p.posZ};
-            steps[i] = read(i, b, p, at(i), i == 0 ? !b.sprinting && b.jumpMovementFactor < 0.021F : collidedEarlier);
+            steps[i] = read(i, keys[i], b, p, at(i), i == 0 ? !b.sprinting && b.jumpMovementFactor < 0.021F : collidedEarlier);
             double[] go = motion(b);
             thrust[i] = new double[]{p.posX - b.posX - go[0], p.posZ - b.posZ - go[1]};
             dry &= !b.inWater && !p.inWater;
@@ -258,7 +261,7 @@ final class RouteJointScript {
         return speed * MovementRules.GROUND_PUSH / (drag * drag * drag);
     }
 
-    private Step read(int i, FastPlayer b, FastPlayer p, FastWorld w, boolean slowAir) {
+    private Step read(int i, int keys, FastPlayer b, FastPlayer p, FastWorld w, boolean slowAir) {
         Step s = new Step();
         s.tick = i;
         s.from = b.posY;
@@ -266,7 +269,12 @@ final class RouteJointScript {
         s.grounded = b.onGround;
         s.stands = p.onGround;
         s.floor = p.posY;
-        s.jump = b.onGround && !p.onGround && p.posY > b.posY + 0.1 && b.motionY < 0.1;
+        if (b.onGround && p.onGround && Math.abs(p.posY - b.posY) < SAME && !held(w, b)) {
+            s.stands = false;
+            s.rises = true;
+            s.floor = b.posY + b.motionY;
+        }
+        s.jump = b.onGround && (keys & FastMovement.JUMP) != 0 && b.jumpTicks == 0 && !p.onGround;
         s.bumps = p.collidedVertically && !p.onGround;
         s.ladder = (p.medium & Movement189.MEDIUM_LADDER) != 0;
         s.bounces = p.onGround && p.motionY > 0.1;
@@ -320,6 +328,15 @@ final class RouteJointScript {
             s.floor = b.onGround ? b.posY : under(w, b);
         }
         return s;
+    }
+
+    private static boolean held(FastWorld w, FastPlayer b) {
+        for (double[] box : boxes(w, floor(b.posX), floor(b.posZ), b.posY - 0.1, b.posY + 0.1)) {
+            if (Math.abs(box[4] - b.posY) < SAME && b.posX > box[0] - HALF && b.posX < box[3] + HALF && b.posZ > box[2] - HALF && b.posZ < box[5] + HALF) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private double under(FastWorld w, FastPlayer b) {
@@ -399,6 +416,10 @@ final class RouteJointScript {
         return around(s, s.lids, 3, x, z, tick);
     }
 
+    double[][] ends(Step s, double x, double z, int tick) {
+        return around(s, s.ends, 4, x, z, tick);
+    }
+
     private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {
         int cx = floor(x);
         int cz = floor(z);
@@ -432,9 +453,9 @@ final class RouteJointScript {
                 }
             }
         } else {
-            double at = what == 2 ? s.floor : s.to + MovementRules.HEIGHT;
+            double at = what == 2 ? s.floor : what == 4 ? s.to : s.to + MovementRules.HEIGHT;
             for (double[] b : boxes(w, cx, cz, at - 0.1, at + 0.1)) {
-                if (Math.abs((what == 2 ? b[4] : b[1]) - at) < SAME) {
+                if (Math.abs((what != 3 ? b[4] : b[1]) - at) < SAME) {
                     out.add(wide(b));
                 }
             }

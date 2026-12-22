@@ -366,6 +366,9 @@ final class RouteJointPlan {
             if (before.bounces) {
                 cut(before.slime);
             }
+            if (before.rises) {
+                pick(script.ends(before, px, pz, t - 1), px, pz);
+            }
             boolean ends = t == steps.length;
             if (!ends && s.bumps) {
                 pick(script.lids(s, px, pz, t), px, pz);
