@@ -87,6 +87,8 @@ final class PlanWholeSolver {
     private static final int MOST_CUTS = 3;
     private static final int CUT_NODES = 40;
     private static final double SLOW = 0.04;
+    private static final boolean STEADY = !"false".equals(System.getProperty("pkc.whole.steady"));
+    private static final boolean SAME_ROWS = !"false".equals(System.getProperty("pkc.whole.sameRows"));
 
     final PlanWholeChain chain = new PlanWholeChain(WindowRollout.MAX_TICKS);
     double worst;
@@ -106,6 +108,7 @@ final class PlanWholeSolver {
     private final List<PlanWholeSides.Choice> forced = new ArrayList<PlanWholeSides.Choice>();
     private final double[] span = new double[4];
     private final double[] stood = new double[4];
+    private final double[] lastSpan = new double[4 * (WindowRollout.MAX_TICKS + 1)];
     private final double[] around = new double[4 * 64];
     long reaches;
     long shut;
@@ -135,6 +138,7 @@ final class PlanWholeSolver {
     private final PlanWholeSides.Choice[][] walls = new PlanWholeSides.Choice[2][WindowRollout.MAX_TICKS + 1];
     private boolean walled;
     boolean stops;
+    boolean dives;
     boolean slows;
     private final int[] cutAxis = new int[MOST_CUTS];
     private final int[] cutTick = new int[MOST_CUTS];
@@ -878,6 +882,7 @@ final class PlanWholeSolver {
 
     private void opened(boolean open) {
         for (int i = 0; i < count; i++) {
+            pool.get(i).rows.steady(open && STEADY);
             pool.get(i).sides.open = open;
         }
     }
@@ -909,8 +914,15 @@ final class PlanWholeSolver {
         }
     }
 
+    private PriorityQueue<Node> queue() {
+        if (dives) {
+            return new PriorityQueue<Node>(16, (a, b) -> a.depth != b.depth ? b.depth - a.depth : Double.compare(a.cost, b.cost));
+        }
+        return new PriorityQueue<Node>(16, (a, b) -> a.cost != b.cost ? Double.compare(a.cost, b.cost) : b.depth - a.depth);
+    }
+
     private void branch(Node root, double cost) {
-        PriorityQueue<Node> open = new PriorityQueue<Node>(16, (a, b) -> a.cost != b.cost ? Double.compare(a.cost, b.cost) : b.depth - a.depth);
+        PriorityQueue<Node> open = queue();
         look(root, cost, open);
         proven = false;
         while (!open.isEmpty()) {
@@ -1064,6 +1076,7 @@ final class PlanWholeSolver {
             }
         }
         boolean[] stale = {true, true};
+        Arrays.fill(lastSpan, 0, 4 * (ticks + 1), Double.NaN);
         for (int round = 0; round < FORCINGS; round++) {
             for (int axis = 0; axis < 2; axis++) {
                 if (stale[axis]) {
@@ -1124,6 +1137,11 @@ final class PlanWholeSolver {
                 span[2 * axis + 1] = edge(axis, at);
             }
         }
+        int last = 4 * at;
+        if (STEADY && !walled && span[0] == lastSpan[last] && span[1] == lastSpan[last + 1] && span[2] == lastSpan[last + 2] && span[3] == lastSpan[last + 3]) {
+            return true;
+        }
+        System.arraycopy(span, 0, lastSpan, 4 * at, 4);
         if (!stands(piece, t, stale)) {
             return false;
         }
@@ -1340,14 +1358,22 @@ final class PlanWholeSolver {
         double cost = FAILED;
         boolean refused = false;
         chain.enough = least;
+        boolean same = false;
         for (int pass = 0; pass < holds.length || pass < holds.length + LATER && cost >= least; pass++) {
-            limits();
+            if (!same) {
+                limits();
+            }
             if (refused && chain.unchanged()) {
                 return Math.max(cost, least);
             }
             passes++;
             chain.hold = holds[Math.min(pass, holds.length - 1)];
             double inside = chain.relax();
+            same = SAME_ROWS && !refused && chain.floor <= least && pass < holds.length - 4 && inside >= (done > DONE ? done * done : SETTLED * SETTLED);
+            if (same) {
+                cost = Math.max(inside, 0.0);
+                continue;
+            }
             place();
             cost = collect();
             for (int j = 0; j < ticks; j++) {

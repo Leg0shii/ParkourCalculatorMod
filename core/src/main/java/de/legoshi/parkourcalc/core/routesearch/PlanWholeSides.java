@@ -39,6 +39,7 @@ final class PlanWholeSides {
     static final int SOUTH = 3;
     static final int STAND = 4;
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.whole.turns"));
+    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.whole.joins"));
     private static final double TURNED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
 
@@ -54,16 +55,22 @@ final class PlanWholeSides {
     private final double[] now = new double[4];
     final PlanWholeStands stands = new PlanWholeStands();
     private PlanWholeStands.Union outside;
+    private Choice[] here = new Choice[16];
+    private int hereCount;
+    private int hereTick = -1;
+    private final Standing[] standings = new Standing[WindowRollout.MAX_TICKS + 1];
 
     void forget() {
         deepest = -Double.MAX_VALUE;
         Arrays.fill(asked, false);
+        hereTick = -1;
         stands.forget();
     }
 
     boolean takes(WindowRows rows, int t, FastPlayer p, double[] rects, int at, boolean atFeet, double[] box) {
-        for (int i = made.size() - 1; i >= 0; i--) {
-            Choice c = made.get(i);
+        gather(from + t);
+        for (int i = 0; i < hereCount; i++) {
+            Choice c = here[i];
             if (c.on(from + t, rects, at)) {
                 c.feet = atFeet;
                 limit(rows, t, p, c, atFeet, box);
@@ -104,15 +111,24 @@ final class PlanWholeSides {
         return stands(t, p, rects, inset, false);
     }
 
-    List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset, boolean steps) {
+    List<double[]> stands(int t, FastPlayer p, List<double[]> all, double inset, boolean steps) {
+        List<double[]> rects = JOINS ? stands.joined(t, all) : all;
         if (rects.size() < 2) {
             return rects;
         }
-        for (int i = made.size() - 1; i >= 0; i--) {
-            Choice c = made.get(i);
-            if (c.side == STAND && c.tick == from + t) {
+        gather(from + t);
+        for (int i = 0; i < hereCount; i++) {
+            Choice c = here[i];
+            if (c.side == STAND && (!JOINS || c.rect == PlanWholeStands.ANYWHERE)) {
                 return Collections.singletonList(c.rect);
             }
+            if (c.side == STAND) {
+                rects = PlanWholeStands.inside(rects, c.rect);
+                steps = false;
+            }
+        }
+        if (rects.size() < 2) {
+            return rects;
         }
         if (!open) {
             return rects;
@@ -136,6 +152,55 @@ final class PlanWholeSides {
         return false;
     }
 
+    private void gather(int tick) {
+        if (hereTick == tick) {
+            return;
+        }
+        hereTick = tick;
+        hereCount = 0;
+        for (int i = made.size() - 1; i >= 0; i--) {
+            Choice c = made.get(i);
+            if (c.tick == tick) {
+                here = hereCount == here.length ? Arrays.copyOf(here, 2 * hereCount) : here;
+                here[hereCount++] = c;
+            }
+        }
+    }
+
+    private static final class Standing {
+        List<double[]> support;
+        double[] rects;
+        int count;
+        Choice[] choices;
+        List<double[]> left;
+
+        boolean same(List<double[]> support, double[] rects, int count, Choice[] here, int hereCount) {
+            boolean out = this.support == support && this.rects == rects && this.count == count && choices.length == hereCount;
+            for (int i = 0; out && i < hereCount; i++) {
+                out = choices[i] == here[i];
+            }
+            return out;
+        }
+    }
+
+    List<double[]> standing(int t, List<double[]> support, double[] rects, int count, boolean kept) {
+        if (!kept) {
+            return standing(t, support, rects, count);
+        }
+        gather(from + t);
+        Standing known = standings[t];
+        if (known == null || !known.same(support, rects, count, here, hereCount)) {
+            known = new Standing();
+            known.support = support;
+            known.rects = rects;
+            known.count = count;
+            known.choices = Arrays.copyOf(here, hereCount);
+            known.left = standing(t, support, rects, count);
+            standings[t] = known;
+        }
+        return known.left;
+    }
+
     List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
         List<double[]> out = null;
         for (int k = 0; k < support.size(); k++) {
@@ -156,8 +221,10 @@ final class PlanWholeSides {
         for (int i = 0; i < count && r != null; i++) {
             r = without(r, rects, 4 * i);
         }
-        for (Choice c : made) {
-            if (r != null && c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
+        gather(tick);
+        for (int i = 0; i < hereCount; i++) {
+            Choice c = here[i];
+            if (r != null && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
                     || c.side == NORTH && r[2] >= c.rect[2] - HAIR || c.side == SOUTH && r[3] <= c.rect[3] + HAIR)) {
                 return null;
             }

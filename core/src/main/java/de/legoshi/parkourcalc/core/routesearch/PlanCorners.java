@@ -25,10 +25,14 @@ final class PlanCorners {
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "1.0"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "4.0"));
     private static final int FROM = Integer.getInteger("pkc.route.cornerFrom", 0);
-    private static final long WORK_PER_ROUND = 15L;
+    private static final long WORK_PER_ROUND = Long.getLong("pkc.route.cornerRound", 5L);
     private static final long SLOWER = 3L;
     private static final long BEFORE_TRIES = Long.getLong("pkc.route.cornerFirst", 6L);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.cornerPatience", "15"));
+
+    private static final boolean STEMS = !"false".equals(System.getProperty("pkc.route.cornerStems"));
+    private static final boolean DIVES = !"false".equals(System.getProperty("pkc.route.cornerDives"));
+    private static final int SHORTEST_STEM = 2;
 
     interface Lander {
         boolean lands(int[] keys, float[] yaws);
@@ -105,9 +109,46 @@ final class PlanCorners {
             }
         }
 
+        private boolean refusesStem(PlanCandidate plan, int landings) {
+            int leave = plan.path.get(landings).leg.leave;
+            List<Object> stem = stem(plan.path, landings);
+            if (leave < SHORTEST_STEM || !fitting.add(Arrays.<Object>asList(stem, leave))) {
+                return false;
+            }
+            stemsAsked.incrementAndGet();
+            solver.dives = DIVES;
+            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && solver.proven;
+            solver.dives = false;
+            if (out) {
+                refusedStems.merge(stem, leave, Math::min);
+                stemsRefused.incrementAndGet();
+            }
+            return out;
+        }
+
+        private boolean refusedByStem(PlanCandidate plan) {
+            int landings = plan.path.size() - 1;
+            boolean out = false;
+            while (STEMS && landings > 0 && refusesStem(plan, landings)) {
+                out = true;
+                landings--;
+            }
+            return out;
+        }
+
         private boolean answer(PlanCandidate plan, List<Object> path) {
+            if (coveredByStem(plan.path, path)) {
+                return true;
+            }
             long began = System.nanoTime();
             long workBefore = work();
+            if (refusedByStem(plan)) {
+                answers.put(path, true);
+                nanos.addAndGet(System.nanoTime() - began);
+                works.addAndGet(work() - workBefore);
+                tell(false, false);
+                return true;
+            }
             List<PlanCandidate> way = Collections.singletonList(plan);
             boolean begun = solver.begin(way);
             boolean open = begun && solver.relax(POSSIBLE) < POSSIBLE;
@@ -121,6 +162,31 @@ final class PlanCorners {
         }
     }
 
+    private static List<Object> stem(List<PlanTree.Landing> path, int landings) {
+        List<Object> out = PlanDeadEnds.whole(path.subList(0, landings));
+        PlanReach.Leg next = path.get(landings).leg;
+        out.add(next.exit);
+        out.add(next.roof);
+        return out;
+    }
+
+    private boolean coveredByStem(List<PlanTree.Landing> path, List<Object> whole) {
+        for (int i = 1; i < path.size() && !refusedStems.isEmpty(); i++) {
+            Integer least = refusedStems.get(stem(path, i));
+            if (least != null && path.get(i).leg.leave >= least) {
+                answers.put(whole, true);
+                covered.incrementAndGet();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private final Map<List<Object>, Integer> refusedStems = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Set<List<Object>> fitting = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger stemsAsked = new AtomicInteger();
+    private final AtomicInteger stemsRefused = new AtomicInteger();
+    private final AtomicInteger covered = new AtomicInteger();
     private final WindowScene scene;
     private final WindowRows.Target target;
     private final FastPlayer origin;
@@ -161,7 +227,7 @@ final class PlanCorners {
     }
 
     synchronized Ask next(long others, boolean idle, int limit, boolean found) {
-        while (!asks.isEmpty() && asks.peek().target >= limit) {
+        while (!asks.isEmpty() && (asks.peek().target >= limit || asks.peek().plan.held == null && coveredByStem(asks.peek().path, PlanDeadEnds.whole(asks.peek().path)))) {
             asks.poll();
         }
         double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
@@ -171,8 +237,14 @@ final class PlanCorners {
     boolean first(Desk desk, WindowPlan plan, PlanDraft draft, PlanMap map, long others) {
         List<Object> path = PlanDeadEnds.whole(draft.path);
         Boolean known = answers.get(path);
-        if (known != null || !affords(others)) {
-            return Boolean.TRUE.equals(known);
+        if (known != null) {
+            return known;
+        }
+        if (coveredByStem(draft.path, path)) {
+            return true;
+        }
+        if (!affords(others)) {
+            return false;
         }
         long workBefore = desk.work();
         long began = System.nanoTime();
@@ -204,6 +276,6 @@ final class PlanCorners {
 
     @Override
     public synchronized String toString() {
-        return String.format(Locale.ROOT, "corners: %d asked, %d open (first %d), %d landed, %d waiting, %.2f s, %.2fM work, %d first", answered, open, firstOpen, landed, asks.size(), 1.0e-9 * nanos.get(), 1.0e-6 * works.get(), asFirst.get());
+        return String.format(Locale.ROOT, "corners: %d asked, stems %d refused %d covered %d, %d open (first %d), %d landed, %d waiting, %.2f s, %.2fM work, %d first", answered, stemsAsked.get(), stemsRefused.get(), covered.get(), open, firstOpen, landed, asks.size(), 1.0e-9 * nanos.get(), 1.0e-6 * works.get(), asFirst.get());
     }
 }
