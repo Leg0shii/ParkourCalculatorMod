@@ -23,6 +23,7 @@ final class RouteFeed {
     private static final long LAST_NANOS = Long.getLong("pkc.route.lastCalmMs", 1500L) * 1_000_000L;
     private static final double SAME_RATE = 1.0e-6;
 
+    private static final long CUT_AGAIN_MILLIS = 100L;
     static final int RAW = 0;
     static final int FIRST = 1;
     static final int QUICK = 2;
@@ -41,6 +42,9 @@ final class RouteFeed {
         final List<InputRow> plain;
         final boolean same;
         String source = "";
+        private double[] rates = new double[0];
+        private List<InputRow> before;
+        private double beforeRate = Double.NaN;
 
         Candidate(List<List<InputRow>> choices, List<InputRow> plain, boolean same) {
             this.choices = choices;
@@ -132,14 +136,23 @@ final class RouteFeed {
         return level >= FULL && running == null;
     }
 
-    synchronized boolean found(List<InputRow> rows, String from) {
+    boolean found(List<InputRow> rows, String from) {
+        if (!taken(rows, from)) return false;
+        double raw = rate.of(rows) + SAME_RATE;
+        synchronized (this) {
+            if (calmest == rows && Double.isNaN(shownRate)) shownRate = raw;
+        }
+        return true;
+    }
+
+    private synchronized boolean taken(List<InputRow> rows, String from) {
         if (rows == null || rows.isEmpty() || rows.size() >= ceiling || stops > 1) return false;
         if (ticks > 0 && rows.size() >= ticks) return false;
         best = rows;
         calmest = rows;
         source = from;
         level = RAW;
-        shownRate = rate.of(rows) + SAME_RATE;
+        shownRate = Double.NaN;
         gainedAt = System.nanoTime();
         gains.add(new Gain(rows.size(), from, gainedAt));
         pending = new Candidate(Collections.<List<InputRow>>emptyList(), rows, false);
@@ -155,16 +168,76 @@ final class RouteFeed {
         return true;
     }
 
-    synchronized boolean offer(List<List<InputRow>> choices, List<InputRow> rows, String from) {
+    boolean offer(List<List<InputRow>> choices, List<InputRow> rows, String from) {
         if (choices.isEmpty() || rows.size() != ticks) return false;
-        double fresh = rate.of(choices.get(0));
-        if (fresh >= shownRate) return false;
-        shownRate = fresh;
-        calmest = choices.get(0);
-        pending = new Candidate(choices, rows, pending == null || pending.same);
-        pending.source = from;
-        source = from;
-        return true;
+        double[] rates = new double[choices.size()];
+        for (int i = 0; i < rates.length; i++) rates[i] = rate.of(choices.get(i));
+        while (true) {
+            List<InputRow> against;
+            double known;
+            synchronized (this) {
+                against = calmest;
+                known = shownRate;
+            }
+            if (against == null) return false;
+            double bar = Double.isNaN(known) ? rate.of(against) + SAME_RATE : known;
+            synchronized (this) {
+                if (rows.size() != ticks) return false;
+                if (calmest != against) continue;
+                Candidate next = calmer(choices, rates, rows, bar, pending);
+                if (next == null) return false;
+                if (pending == null) {
+                    next.before = against;
+                    next.beforeRate = bar;
+                }
+                next.source = from;
+                pending = next;
+                shownRate = next.rates[0];
+                calmest = next.choices.get(0);
+                source = from;
+                return true;
+            }
+        }
+    }
+
+    private static Candidate calmer(List<List<InputRow>> choices, double[] rates, List<InputRow> rows, double bar, Candidate had) {
+        List<List<InputRow>> kept = new ArrayList<List<InputRow>>();
+        List<Double> keptRates = new ArrayList<Double>();
+        for (int i = 0; i < rates.length; i++) {
+            if (rates[i] >= bar) continue;
+            int at = kept.size();
+            while (at > 0 && keptRates.get(at - 1) > rates[i]) at--;
+            kept.add(at, choices.get(i));
+            keptRates.add(at, rates[i]);
+        }
+        if (kept.isEmpty()) return null;
+        if (had != null) {
+            kept.addAll(had.choices);
+            for (double d : had.rates) keptRates.add(d);
+        }
+        Candidate next = new Candidate(kept, rows, had == null || had.same);
+        next.rates = new double[kept.size()];
+        for (int i = 0; i < next.rates.length; i++) next.rates[i] = keptRates.get(i);
+        if (had != null) {
+            next.before = had.before;
+            next.beforeRate = had.beforeRate;
+        }
+        return next;
+    }
+
+    synchronized void verified(Candidate c, List<InputRow> passed) {
+        List<InputRow> first = c.choices.isEmpty() ? c.plain : c.choices.get(0);
+        if (passed == first || passed == null && !c.same) return;
+        List<InputRow> now = passed == null ? c.before : passed;
+        double nowRate = passed == null ? c.beforeRate : Double.NaN;
+        for (int i = 0; i < c.rates.length; i++) if (c.choices.get(i) == passed) nowRate = c.rates[i];
+        if (calmest == first) {
+            calmest = now;
+            shownRate = nowRate;
+        } else if (pending != null && pending.before == first) {
+            pending.before = now;
+            pending.beforeRate = nowRate;
+        }
     }
 
     private void cut() {
@@ -185,14 +258,32 @@ final class RouteFeed {
     }
 
     synchronized boolean refuse(Candidate c, List<InputRow> live, String from) {
-        if (c.same || c.plain != best || live == null || live.isEmpty()) return false;
+        if (c.same || c.plain.size() != ticks) return false;
+        if (c.plain != best) {
+            pending = new Candidate(Collections.<List<InputRow>>emptyList(), best, false);
+            pending.source = source;
+            return false;
+        }
+        if (live == null || live.isEmpty()) return false;
         best = live;
         calmest = live;
         source = from;
         ticks = live.size();
         level = FULL;
+        shownRate = Double.NaN;
+        pending = null;
         cut();
         return true;
+    }
+
+    synchronized void forget(Candidate c) {
+        if (c.plain != best) return;
+        best = null;
+        calmest = null;
+        ticks = 0;
+        level = FULL;
+        pending = null;
+        cut();
     }
 
     synchronized void stop(boolean keepBest) {
@@ -228,7 +319,7 @@ final class RouteFeed {
                         overdue = true;
                         cut();
                     }
-                    w.join();
+                    w.join(CUT_AGAIN_MILLIS);
                 }
                 left = 0L;
             } catch (InterruptedException e) {
@@ -249,14 +340,21 @@ final class RouteFeed {
                 List<InputRow> rows;
                 String from;
                 int next;
-                WaveRoute w;
+                int stopped;
                 synchronized (this) {
                     next = nextLevel();
-                    if (next < 0) return;
+                    if (next < 0) {
+                        worker = null;
+                        return;
+                    }
                     if (next == RAW) continue;
                     rows = best;
                     from = source;
-                    w = calmers.apply(alone || stops > 0 ? threads : Math.max(1, threads / BESIDE));
+                    stopped = stops;
+                }
+                WaveRoute w = calmers.apply(alone || stopped > 0 ? threads : Math.max(1, threads / BESIDE));
+                synchronized (this) {
+                    if (best != rows || stops != stopped) continue;
                     running = w;
                     cut = false;
                 }
@@ -264,7 +362,10 @@ final class RouteFeed {
             }
         } catch (InterruptedException ignored) {
         } finally {
-            running = null;
+            synchronized (this) {
+                if (worker == Thread.currentThread()) worker = null;
+                if (worker == null) running = null;
+            }
             SimTrace.enter(null);
         }
     }

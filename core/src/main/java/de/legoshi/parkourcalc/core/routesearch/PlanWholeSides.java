@@ -28,6 +28,22 @@ final class PlanWholeSides {
             this.side = side;
         }
 
+        long key() {
+            long key = 31L * (31L * tick + side) + (stops ? 7L : 0L) + (feet ? 13L : 0L);
+            key = mixed(mixed(key, rect), aim);
+            key = (key ^ key >>> 30) * 0xBF58476D1CE4E5B9L;
+            key = (key ^ key >>> 27) * 0x94D049BB133111EBL;
+            return key ^ key >>> 31;
+        }
+
+        private static long mixed(long key, double[] values) {
+            long mixed = key * 1000003L + (values == null ? 1L : 2L);
+            for (int k = 0; values != null && k < values.length; k++) {
+                mixed = mixed * 1000003L + Double.doubleToLongBits(values[k]);
+            }
+            return mixed;
+        }
+
         private boolean on(int tick, double[] rects, int at) {
             return this.tick == tick && side != STAND && rect[0] == rects[at] && rect[1] == rects[at + 1] && rect[2] == rects[at + 2] && rect[3] == rects[at + 3];
         }
@@ -51,6 +67,7 @@ final class PlanWholeSides {
     double deepest;
     int deepestTick;
     private boolean deepestFeet;
+    private boolean deepestStuck;
     final double[] deepestRect = new double[4];
     final double[] ways = new double[4];
     private final double[] now = new double[4];
@@ -86,7 +103,8 @@ final class PlanWholeSides {
         now[NORTH] = p.posZ - rects[at + 2];
         now[SOUTH] = rects[at + 3] - p.posZ;
         double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
-        if (TURNS && atFeet && t > 1 && rows.xFirst()) {
+        boolean stuck = false;
+        if (TURNS && atFeet && (t > 1 || from == 0) && rows.xFirst()) {
             double before = rows.before(t).posZ;
             double north = before - rects[at + 2];
             double south = rects[at + 3] - before;
@@ -95,12 +113,14 @@ final class PlanWholeSides {
                 depth = turned + rows.margin;
                 now[NORTH] = Math.max(now[NORTH], north);
                 now[SOUTH] = Math.max(now[SOUTH], south);
+                stuck = t == 1;
             }
         }
         if (depth > deepest) {
             deepest = depth;
             deepestTick = from + t;
             deepestFeet = atFeet;
+            deepestStuck = stuck;
             outside = null;
             System.arraycopy(rects, at, deepestRect, 0, 4);
             System.arraycopy(now, 0, ways, 0, 4);
@@ -218,10 +238,7 @@ final class PlanWholeSides {
     }
 
     private double[] left(int tick, double[] was, double[] rects, int count) {
-        double[] r = was;
-        for (int i = 0; i < count && r != null; i++) {
-            r = without(r, rects, 4 * i);
-        }
+        double[] r = without(was, rects, count);
         gather(tick);
         for (int i = 0; i < hereCount; i++) {
             Choice c = here[i];
@@ -233,7 +250,15 @@ final class PlanWholeSides {
         return r;
     }
 
-    private static double[] without(double[] r, double[] rects, int at) {
+    static double[] without(double[] was, double[] rects, int count) {
+        double[] r = was;
+        for (int i = 0; i < count && r != null; i++) {
+            r = cut(r, rects, 4 * i);
+        }
+        return r;
+    }
+
+    private static double[] cut(double[] r, double[] rects, int at) {
         for (int axis = 0; axis < 4; axis += 2) {
             int across = 2 - axis;
             if (rects[at + across] > r[across] + HAIR || rects[at + across + 1] < r[across + 1] - HAIR || rects[at + axis] >= r[axis + 1] || rects[at + axis + 1] <= r[axis]) {
@@ -300,11 +325,14 @@ final class PlanWholeSides {
         }
         Integer[] order = {WEST, EAST, NORTH, SOUTH};
         Arrays.sort(order, (a, b) -> Double.compare(ways[a], ways[b]));
-        Choice[] out = new Choice[4];
-        for (int i = 0; i < 4; i++) {
-            out[i] = new Choice(tick, rect, order[i]);
-            out[i].feet = deepestFeet;
+        List<Choice> out = new ArrayList<Choice>();
+        for (int side : order) {
+            if (!deepestStuck || side < NORTH || ways[side] <= TURNED) {
+                Choice c = new Choice(tick, rect, side);
+                c.feet = deepestFeet;
+                out.add(c);
+            }
         }
-        return out;
+        return out.toArray(new Choice[0]);
     }
 }

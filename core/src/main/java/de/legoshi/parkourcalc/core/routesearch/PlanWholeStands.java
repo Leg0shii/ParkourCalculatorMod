@@ -26,7 +26,7 @@ final class PlanWholeStands {
                 this.hull = Collections.singletonList(ANYWHERE);
                 return;
             }
-            double[] all = rects.get(0).clone();
+            double[] all = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
             for (double[] r : rects) {
                 all[0] = Math.min(all[0], r[0]);
                 all[1] = Math.max(all[1], r[1]);
@@ -178,6 +178,21 @@ final class PlanWholeStands {
         for (int t = 0; t < first.length; t++) {
             first[t] = asked[t] ? known[t] : null;
         }
+    }
+
+    double[] spread(int t) {
+        return first[t] == null || first[t].steps ? null : first[t].hull.get(0).clone();
+    }
+
+    void cut(int t, double[] blocks, int count) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : first[t].rects) {
+            double[] left = PlanWholeSides.without(rect, blocks, count);
+            if (left != null) {
+                out.add(left);
+            }
+        }
+        first[t] = new Union(out, false);
     }
 
     boolean within(int t, double[] span) {

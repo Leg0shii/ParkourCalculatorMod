@@ -22,7 +22,7 @@ final class PlanCorners {
 
     private static final double POSSIBLE = 1.0e-3;
     private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
-    private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "1.0"));
+    private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "0.3"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "4.0"));
     private static final int FROM = Integer.getInteger("pkc.route.cornerFrom", 0);
     private static final long WORK_PER_ROUND = Long.getLong("pkc.route.cornerRound", 5L);
