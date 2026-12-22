@@ -34,6 +34,10 @@ final class WindowMath {
         return (long) (flops / FLOPS_PER_TICK);
     }
 
+    void count(double more) {
+        flops += more;
+    }
+
     Rows rows(double[][] rows, int count, int size) {
         flops += (double) count * size;
         return new Rows(rows, count, size);
