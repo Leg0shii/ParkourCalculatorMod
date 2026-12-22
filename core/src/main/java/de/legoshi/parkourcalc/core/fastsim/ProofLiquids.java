@@ -136,7 +136,15 @@ final class ProofLiquids {
     }
 
     boolean possible(ProofNode node, double low, double high, int left) {
-        return map != null && map.wets(node.set, low, high, node.vy, node.ground, left) || possible(node.set, low, high, node.vy, left);
+        return possible(node, low, high, node.vy, node.vy, left);
+    }
+
+    boolean possible(ProofNode node, double low, double high, double slow, double fast, int left) {
+        return map != null && map.wets(node.set, low, high, slow, fast, node.ground, left) || beside(node.set, low, high, slow, fast, left);
+    }
+
+    boolean beside(ProofSet set, double low, double high, double slow, double fast, int left) {
+        return !blocks.isEmpty() && (possible(set, low, high, slow, left) || slow != fast && possible(set, low, high, fast, left));
     }
 
     boolean possible(ProofSet set, double low, double high, double vy, int left) {

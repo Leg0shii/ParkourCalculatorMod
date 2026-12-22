@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -99,11 +100,49 @@ final class ProofMap {
         }
     }
 
+    private static final class Level {
+        final double y;
+        final boolean sticky;
+        Head[] heads = {};
+        long[] falls;
+
+        Level(double y, boolean sticky) {
+            this.y = y;
+            this.sticky = sticky;
+        }
+
+        void add(Head head) {
+            heads = Arrays.copyOf(heads, heads.length + 1);
+            heads[heads.length - 1] = head;
+        }
+    }
+
+    private static final class Hit {
+        final Level level;
+        final int tick;
+
+        Hit(Level level, int tick) {
+            this.level = level;
+            this.tick = tick;
+        }
+
+        long falls(int pad) {
+            if (level.sticky) return later(tick + 1);
+            long ways = level.falls[pad];
+            int more = tick - 1;
+            if (more == 0 || ways == 0) return ways;
+            if (more >= BITS) return 1L << BITS;
+            return ways >>> BITS - more == 0 ? ways << more : ways << more | 1L << BITS;
+        }
+    }
+
     private static final int BITS = 63;
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
     private static final Bump[] FREE = new Bump[0];
+    private static final Hit[] CLEAR = new Hit[0];
+    private Level[] levels;
     private final List<Head> heads = new ArrayList<Head>();
     private final List<Head> media = new ArrayList<Head>();
     final ExactBlocksEffects effects;
@@ -132,6 +171,8 @@ final class ProofMap {
     private final Map<List<Object>, long[]> bumped = new HashMap<List<Object>, long[]>();
     private Pad[] useful = new Pad[0];
     private static final int MOST_WINDOWS = 20000;
+    private static final double HEIGHT_GRID = 64.0D;
+    private static final double SPEED_GRID = 256.0D;
     private final Map<Window, Window> windows = new ConcurrentHashMap<Window, Window>();
     private final double[] airLeads = new double[LONGEST + 1];
     private final double[] airPushes = new double[LONGEST + 1];
@@ -545,22 +586,29 @@ final class ProofMap {
     }
 
     private static long lands(double[] arc, int shift, double low, double high, Pad to) {
+        return lands(arc, arc, shift, low, high, to);
+    }
+
+    private static long lands(double[] arc, double[] under, int shift, double low, double high, Pad to) {
         long out = 0;
         if (to.touch()) {
             for (int n = shift > 0 ? 0 : 1; n <= LONGEST; n++) {
                 if (high + arc[n] < to.low - EDGE && n > 0 && arc[n] < arc[n - 1]) break;
-                if (low + arc[n] <= to.high + EDGE && high + arc[n] >= to.low - EDGE) out |= 1L << Math.min(BITS, n + shift);
+                if (low + under[n] <= to.high + EDGE && high + arc[n] >= to.low - EDGE) out |= 1L << Math.min(BITS, n + shift);
             }
             return out;
         }
         double bottom = to.low;
         for (double floor : to.near) bottom = Math.min(bottom, floor);
         for (int n = 1; n <= LONGEST; n++) {
-            if (arc[n] >= arc[n - 1]) continue;
-            if (high + arc[n - 1] < bottom - EDGE) break;
-            boolean hit = Math.max(low, to.low - EDGE - arc[n - 1]) <= Math.min(high, to.low + EDGE - arc[n]);
+            if (under[n] >= under[n - 1]) continue;
+            if (high + arc[n - 1] < bottom - EDGE) {
+                if (arc[n] < arc[n - 1]) break;
+                continue;
+            }
+            boolean hit = Math.max(low, to.low - EDGE - arc[n - 1]) <= Math.min(high, to.low + EDGE - under[n]);
             for (int i = 0; i < to.near.length && !hit; i++) {
-                hit = Math.max(low, Math.max(to.near[i], to.low - STEP) - EDGE - arc[n - 1]) <= Math.min(high, to.near[i] + EDGE - arc[n]);
+                hit = Math.max(low, Math.max(to.near[i], to.low - STEP) - EDGE - arc[n - 1]) <= Math.min(high, to.near[i] + EDGE - under[n]);
             }
             if (hit) out |= 1L << Math.min(BITS, n + shift);
         }
@@ -572,15 +620,30 @@ final class ProofMap {
         return ways == 0 || !b.head.sticky ? ways : later(Long.numberOfTrailingZeros(ways));
     }
 
-    private static boolean bumps(double[] arc, int n, double low, double high, double head) {
-        return arc[n] > arc[n - 1] && Math.max(low, head - EDGE - arc[n]) <= Math.min(high, head + EDGE - arc[n - 1]);
+    private static boolean bumps(double[] arc, double[] under, int n, double low, double high, double head) {
+        return arc[n] > arc[n - 1] && Math.max(low, head - EDGE - arc[n]) <= Math.min(high, head + EDGE - under[n - 1]);
     }
 
-    private void bumps(List<Bump> out, double[] arc, double low, double high) {
-        for (Head h : heads) {
-            if (h.y < low - EDGE) continue;
-            for (int n = 1; n < LONGEST && arc[n] > arc[n - 1]; n++) if (bumps(arc, n, low, high, h.y)) out.add(new Bump(h, n));
+    private void hits(List<Hit> out, double[] arc, double[] under, double low, double high) {
+        for (Level level : levels()) {
+            if (level.y < low - EDGE) continue;
+            for (int n = 1; n < LONGEST && arc[n] > arc[n - 1]; n++) if (bumps(arc, under, n, low, high, level.y)) out.add(new Hit(level, n));
         }
+    }
+
+    private Level[] levels() {
+        if (levels != null) return levels;
+        Map<Double, Level> free = new TreeMap<Double, Level>();
+        Map<Double, Level> sticky = new TreeMap<Double, Level>();
+        for (Head h : heads) {
+            Map<Double, Level> own = h.sticky ? sticky : free;
+            Level level = own.get(h.y);
+            if (level == null) own.put(h.y, level = new Level(h.y, h.sticky));
+            level.add(h);
+        }
+        List<Level> all = new ArrayList<Level>(free.values());
+        all.addAll(sticky.values());
+        return levels = all.toArray(new Level[0]);
     }
 
     private Bump[] bumps(Pad from) {
@@ -591,7 +654,7 @@ final class ProofMap {
             if (h.y < from.low - EDGE || h.y > from.high + effects.apex) continue;
             double way = gap(from, h.x0, h.x1, h.z0, h.z1) - overrun - EDGE;
             for (int n = 1; n < LONGEST && jump[n] > jump[n - 1]; n++) {
-                if (walked[n] >= way && bumps(jump, n, from.low, from.high, h.y)) out.add(new Bump(h, n));
+                if (walked[n] >= way && bumps(jump, jump, n, from.low, from.high, h.y)) out.add(new Bump(h, n));
             }
         }
         return from.bumps = out.isEmpty() ? FREE : out.toArray(new Bump[0]);
@@ -717,7 +780,7 @@ final class ProofMap {
         double x1 = start.set.support(1, 0, 0);
         double z0 = -start.set.support(0, -1, 0);
         double z1 = start.set.support(0, 1, 0);
-        Window window = new Window(start.y, start.y, start.vy, start.ground);
+        Window window = new Window(start.y, start.y, start.vy, start.vy, start.ground);
         window.open(this, 0);
         int[] first = new int[pads.size()];
         int[] apart = new int[first.length];
@@ -746,8 +809,16 @@ final class ProofMap {
         kept.sort((a, b) -> Integer.compare(a.toGoal, b.toGoal));
         useful = kept.toArray(new Pad[0]);
         windows.clear();
+        drops();
         pools = 0;
         for (Pad p : useful) if (p.pool) pools++;
+    }
+
+    private void drops() {
+        for (Level level : levels()) {
+            level.falls = new long[useful.length];
+            for (int i = 0; i < useful.length; i++) level.falls[i] = lands(DROP, 1, level.y, level.y, useful[i]);
+        }
     }
 
     private void soak(List<Pad> kept, int horizon, double x0, double x1, double z0, double z1) {
@@ -815,14 +886,18 @@ final class ProofMap {
     }
 
     boolean alive(ProofSet set, double low, double high, double vy, boolean ground, int ticks) {
-        return arrives(set, low, high, vy, ground, ticks, false);
+        return arrives(set, low, high, vy, vy, ground, ticks, false);
     }
 
-    boolean wets(ProofSet set, double low, double high, double vy, boolean ground, int ticks) {
-        return pools > 0 && arrives(set, low, high, vy, ground, ticks, true);
+    boolean alive(ProofSet set, double low, double high, double slow, double fast, boolean ground, int ticks) {
+        return arrives(set, low, high, slow, fast, ground, ticks, false);
     }
 
-    private boolean arrives(ProofSet set, double low, double high, double vy, boolean ground, int ticks, boolean wet) {
+    boolean wets(ProofSet set, double low, double high, double slow, double fast, boolean ground, int ticks) {
+        return pools > 0 && arrives(set, low, high, slow, fast, ground, ticks, true);
+    }
+
+    private boolean arrives(ProofSet set, double low, double high, double slow, double vy, boolean ground, int ticks, boolean wet) {
         double x0 = -set.support(-1, 0, 0);
         double x1 = set.support(1, 0, 0);
         double z0 = -set.support(0, -1, 0);
@@ -831,7 +906,7 @@ final class ProofMap {
         double right = Math.max(0.0, set.supportSpeed(1, 0));
         double back = Math.max(0.0, set.supportSpeed(0, -1));
         double forth = Math.max(0.0, set.supportSpeed(0, 1));
-        Window window = window(low, high, vy, ground);
+        Window window = window(low, high, slow, vy, ground);
         double[] leads = ground ? groundLeads : airLeads;
         double[] pushes = ground ? groundPushes : airPushes;
         for (int i = 0; i < useful.length; i++) {
@@ -843,17 +918,19 @@ final class ProofMap {
             if (!near(p, most, leads, pushes, x0, x1, z0, z1, left, right, back, forth)) continue;
             if (i >= window.ready) window.fill(this, i);
             if (near(p, last(window.ways[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth)) return true;
-            for (Bump bump : window.bumps) {
-                if (bump.tick > most) break;
-                Head h = bump.head;
-                double lead = leads[bump.tick];
-                double push = pushes[bump.tick] + EDGE;
-                if (x1 + lead * right + push < h.x0 || x0 - lead * left - push > h.x1) continue;
-                if (z1 + lead * forth + push < h.z0 || z0 - lead * back - push > h.z1) continue;
-                int last = last(lands(bump, p), most);
-                if (last < bump.tick) continue;
-                if (walked[Math.max(1, last - bump.tick)] + overrun + EDGE < gap(p, h.x0, h.x1, h.z0, h.z1)) continue;
-                if (near(p, last, leads, pushes, x0, x1, z0, z1, left, right, back, forth)) return true;
+            if (window.hits.length == 0 || !near(p, last(window.falls[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth)) continue;
+            for (Hit hit : window.hits) {
+                if (hit.tick > most) break;
+                int last = last(hit.falls(i), most);
+                if (last < hit.tick || !near(p, last, leads, pushes, x0, x1, z0, z1, left, right, back, forth)) continue;
+                double lead = leads[hit.tick];
+                double push = pushes[hit.tick] + EDGE;
+                double way = walked[Math.max(1, last - hit.tick)] + overrun + EDGE;
+                for (Head h : hit.level.heads) {
+                    if (x1 + lead * right + push < h.x0 || x0 - lead * left - push > h.x1) continue;
+                    if (z1 + lead * forth + push < h.z0 || z0 - lead * back - push > h.z1) continue;
+                    if (way >= gap(p, h.x0, h.x1, h.z0, h.z1)) return true;
+                }
             }
         }
         return false;
@@ -891,26 +968,37 @@ final class ProofMap {
         return x1 + lead * right + push >= p.x0 && x0 - lead * left - push <= p.x1 && z1 + lead * forth + push >= p.z0 && z0 - lead * back - push <= p.z1;
     }
 
-    private Window window(double low, double high, double vy, boolean ground) {
-        Window wanted = new Window(low, high, vy, ground);
+    private Window window(double low, double high, double slow, double vy, boolean ground) {
+        if (slow != vy) {
+            low = Math.floor(low * HEIGHT_GRID) / HEIGHT_GRID;
+            high = Math.ceil(high * HEIGHT_GRID) / HEIGHT_GRID;
+            slow = Math.floor(slow * SPEED_GRID) / SPEED_GRID;
+            vy = Math.ceil(vy * SPEED_GRID) / SPEED_GRID;
+        }
+        Window wanted = new Window(low, high, slow, vy, ground);
         Window found = windows.get(wanted);
         if (found != null) return found;
         wanted.open(this, useful.length);
-        if (windows.size() < MOST_WINDOWS) windows.put(wanted, wanted);
+        if (windows.size() >= MOST_WINDOWS) windows.clear();
+        windows.put(wanted, wanted);
         return wanted;
     }
 
     private static final class Window {
         final double low;
         final double high;
+        final double slow;
         final double vy;
         final boolean ground;
         double[] arc;
+        double[] under;
         long[] ways;
-        Bump[] bumps = FREE;
+        long[] falls;
+        Hit[] hits = CLEAR;
         volatile int ready;
 
-        Window(double low, double high, double vy, boolean ground) {
+        Window(double low, double high, double slow, double vy, boolean ground) {
+            this.slow = slow;
             this.low = low;
             this.high = high;
             this.vy = vy;
@@ -918,18 +1006,22 @@ final class ProofMap {
         }
 
         void open(ProofMap map, int pads) {
-            arc = arc(Math.abs(vy) < 0.005D ? 0.0D : vy);
+            arc = arc(Math.abs(vy) >= 0.005D ? vy : slow == vy ? 0.0D : Math.max(vy, 0.0D));
+            under = slow == vy ? arc : arc(Math.abs(slow) < 0.005D ? Math.min(slow, 0.0D) : slow);
             ways = new long[pads];
-            List<Bump> out = new ArrayList<Bump>();
-            if (arc[1] > 0.0) map.bumps(out, arc, low, high);
-            if (ground) map.bumps(out, map.jump, low, high);
+            List<Hit> out = new ArrayList<Hit>();
+            if (arc[1] > 0.0) map.hits(out, arc, under, low, high);
+            if (ground) map.hits(out, map.jump, map.jump, low, high);
+            if (out.isEmpty()) return;
+            falls = new long[pads];
             out.sort((a, b) -> Integer.compare(a.tick, b.tick));
-            bumps = out.toArray(new Bump[0]);
+            hits = out.toArray(new Hit[0]);
         }
 
         synchronized void fill(ProofMap map, int until) {
             for (int i = ready; i <= until; i++) {
-                ways[i] = map.ways(map.useful[i], arc, low, high, ground);
+                ways[i] = map.ways(map.useful[i], arc, under, low, high, ground);
+                for (Hit hit : hits) falls[i] |= hit.falls(i);
                 ready = i + 1;
             }
         }
@@ -937,12 +1029,12 @@ final class ProofMap {
         @Override
         public boolean equals(Object o) {
             Window w = (Window) o;
-            return low == w.low && high == w.high && vy == w.vy && ground == w.ground;
+            return low == w.low && high == w.high && slow == w.slow && vy == w.vy && ground == w.ground;
         }
 
         @Override
         public int hashCode() {
-            long h = (Double.doubleToLongBits(low + 0.0) * 31 + Double.doubleToLongBits(high + 0.0)) * 0x9E3779B97F4A7C15L + Double.doubleToLongBits(vy + 0.0);
+            long h = (Double.doubleToLongBits(low + 0.0) * 31 + Double.doubleToLongBits(high + 0.0)) * 0x9E3779B97F4A7C15L + Double.doubleToLongBits(vy + 0.0) + 17 * Double.doubleToLongBits(slow + 0.0);
             h = (h ^ h >>> 29) * 0xBF58476D1CE4E5B9L;
             return (int) (h >>> 32) ^ (ground ? 1 : 0);
         }
@@ -959,8 +1051,8 @@ final class ProofMap {
         double z0 = -set.support(0, -1, 0);
         double z1 = set.support(0, 1, 0);
         if (inside(to, window.low, window.high, window.ground, x0, x1, z0, z1)) return 0;
-        long ways = ways(to, window.arc, window.low, window.high, window.ground);
-        for (Bump b : window.bumps) ways |= lands(b, to);
+        long ways = ways(to, window.arc, window.under, window.low, window.high, window.ground);
+        for (Hit hit : window.hits) ways |= hit.level.sticky ? later(hit.tick + 1) : lands(DROP, hit.tick, hit.level.y, hit.level.y, to);
         double[] leads = window.ground ? groundLeads : airLeads;
         double[] pushes = window.ground ? groundPushes : airPushes;
         double left = Math.max(0.0, set.supportSpeed(-1, 0));
@@ -973,8 +1065,8 @@ final class ProofMap {
         return NEVER;
     }
 
-    private long ways(Pad to, double[] arc, double low, double high, boolean ground) {
-        long out = lands(arc, 0, low, high, to);
+    private long ways(Pad to, double[] arc, double[] under, double low, double high, boolean ground) {
+        long out = lands(arc, under, 0, low, high, to);
         if (!ground) return out;
         out |= lands(jump, 0, low, high, to) | lands(DROP, 0, low, high, to);
         if (!to.touch() && to.low <= high + STEP + EDGE && to.high >= low - EDGE) out |= 2L;
