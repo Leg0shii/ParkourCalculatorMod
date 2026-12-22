@@ -36,6 +36,7 @@ final class PlanCorners {
     private static final int SHORTEST_STEM = 2;
     private static final double LATER = Double.parseDouble(System.getProperty("pkc.route.cornerAgain", "0.5"));
     private static final double STANDING = Double.parseDouble(System.getProperty("pkc.route.cornerStanding", "0.1"));
+    private static final double WIDE = 2.0e-2;
     private static final double SLOWLY = Double.parseDouble(System.getProperty("pkc.route.cornerSlowly", "0.5"));
     private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
@@ -110,13 +111,17 @@ final class PlanCorners {
             long began = System.nanoTime();
             long workBefore = work();
             PlanWholeSolver whole = from(ask.root);
-            boolean open = whole.begin(Collections.singletonList(ask.plan)) && whole.relax(POSSIBLE) < POSSIBLE;
+            boolean begun = whole.begin(Collections.singletonList(ask.plan));
+            boolean open = begun && whole.relax(POSSIBLE) < POSSIBLE;
             boolean landed = open && whole.land(LANDINGS);
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
             ask.by.tell(open, landed);
             if (open && !landed && LATER > 0) {
                 ask.by.put(ask.plan, ask.root, ask.target, whole.worst);
+            }
+            if (begun && !open && SLOWLY > 0 && whole.beside()) {
+                ask.by.putSlowly(ask.plan, ask.root);
             }
         }
 
@@ -180,10 +185,11 @@ final class PlanCorners {
         private void answerSlowly(Ask ask) {
             long began = System.nanoTime();
             long workBefore = work();
-            boolean open = solver.begin(Collections.singletonList(ask.plan)) && solver.slowed(POSSIBLE) < POSSIBLE;
-            boolean lands = open && solver.land(LANDINGS);
+            PlanWholeSolver whole = ask.plan.held == null ? solver : from(ask.root);
+            boolean open = whole.begin(Collections.singletonList(ask.plan)) && (ask.plan.held == null && stood(ask.root) ? whole.slowed(POSSIBLE) : whole.relax(WIDE)) < POSSIBLE;
+            boolean lands = open && whole.land(LANDINGS);
             if (open && !lands && LATER > 0) {
-                ask.by.put(ask.plan, ask.root, ask.target, solver.worst);
+                ask.by.put(ask.plan, ask.root, ask.target, whole.worst);
             }
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
@@ -218,11 +224,15 @@ final class PlanCorners {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
             boolean refused = !open && (!begun || solver.proven);
-            if (begun && refused && SLOWLY > 0 && Math.hypot(root.start.motionX, root.start.motionZ) < STANDING) {
+            if (begun && SLOWLY > 0 && (refused && stood(root) || !open && solver.beside())) {
                 putSlowly(plan, root);
             }
             return refused;
         }
+    }
+
+    private static boolean stood(PlanRoot root) {
+        return Math.hypot(root.start.motionX, root.start.motionZ) < STANDING;
     }
 
     private static List<Object> stem(List<PlanTree.Landing> path, int landings) {
