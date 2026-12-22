@@ -82,8 +82,8 @@ public class ButtonRoutesTest {
         FastWorld[] timeline = press.timeline(plain, 5);
         assertSame(world, timeline[4]);
         assertNotSame(world, timeline[5]);
-        assertNotSame(world, timeline[25]);
-        assertSame(world, timeline[26]);
+        assertNotSame(world, timeline[24]);
+        assertSame(world, timeline[25]);
         assertEquals("minecraft:iron_trapdoor[facing=west,half=bottom,open=true]", PressedBlocks.spec(HATCH, true));
     }
 
