@@ -971,6 +971,10 @@ public final class RouteSearchController {
 
     public void recalculate(int first, int last) {
         if (isRunning()) return;
+        if (last < first && isEnd(first) && canSearch()) {
+            search();
+            return;
+        }
         ahead.pause();
         spanFirst = Math.max(0, first);
         spanRows = Math.max(0, last - first + 1);
