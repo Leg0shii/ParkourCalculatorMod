@@ -672,7 +672,7 @@ public final class PlanCalm {
                 model.freeze(now.path.place);
                 judge(now);
             }
-            next.gates = random.nextDouble() < PlanKeysRelax.SHARE ? now.path.keeps : null;
+            next.gates = !quick && random.nextDouble() < PlanKeysRelax.SHARE ? now.path.keeps : null;
             double bar = now.worth(price) - heat * Math.log(1.0 - random.nextDouble());
             if (refine(next, quicks, ROUGH_STEPS, bar - held(next)) && next.worth(price) < bar) {
                 now = next;
