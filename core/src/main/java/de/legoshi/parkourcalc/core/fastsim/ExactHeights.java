@@ -197,9 +197,12 @@ final class ExactHeights {
     }
 
     private static ExactHeights hull(double[] ys, double[] vs, int n, double[] speeds) {
-        Integer[] order = new Integer[n];
-        for (int i = 0; i < n; i++) order[i] = i;
-        Arrays.sort(order, (a, b) -> ys[a] != ys[b] ? Double.compare(ys[a], ys[b]) : Double.compare(vs[a], vs[b]));
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) {
+            int k = i;
+            for (; k > 0 && (ys[order[k - 1]] > ys[i] || ys[order[k - 1]] == ys[i] && vs[order[k - 1]] > vs[i]); k--) order[k] = order[k - 1];
+            order[k] = i;
+        }
         int[] kept = new int[2 * n + 1];
         int m = 0;
         for (int pass = 0; pass < 2; pass++) {
