@@ -891,7 +891,10 @@ final class ProofRuleStep {
     }
 
     private boolean unlifted(int axis, Part part, double[] base) {
-        if (part.free()) return lines[axis].high(part.cell) <= base[1] + SLACK / 2 && lines[axis].low(part.cell) >= base[0] - SLACK / 2;
+        if (part.free()) {
+            return (reachHigh[axis] <= base[1] || lines[axis].high(part.cell) <= base[1] + SLACK / 2)
+                    && (reachLow[axis] >= base[0] || lines[axis].low(part.cell) >= base[0] - SLACK / 2);
+        }
         return part.stop == base[part.side > 0 ? 1 : 0];
     }
 
