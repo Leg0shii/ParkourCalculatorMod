@@ -30,6 +30,8 @@ public final class MovementRules {
 
     public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, SNEAK_PROBE_1_8,
             false, false, false, false, false, false);
+    public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT,
+            true, true, true, true, true, true);
 
     public final String version;
     public final double speedCut;
@@ -56,10 +58,18 @@ public final class MovementRules {
 
     public static MovementRules forVersion(String mcVersion) {
         if (V1_8_9.version.equals(mcVersion)) return V1_8_9;
+        if (V1_12_2.version.equals(mcVersion)) return V1_12_2;
         return null;
     }
 
     public Movement189 movement(FastWorld world) {
-        return new Movement189(world);
+        return this == V1_12_2 ? Later.movement(world) : new Movement189(world);
+    }
+
+    private static final class Later {
+
+        private static Movement189 movement(FastWorld world) {
+            return new Movement1122(world);
+        }
     }
 }
