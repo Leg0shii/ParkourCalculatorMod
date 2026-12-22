@@ -498,6 +498,8 @@ final class ExactHeights {
         for (double n = Math.floor(low) - 1.0; n <= high + 2.0; n++) {
             found.add(n - ProofRuleLines.HALF);
             found.add(n + ProofRuleLines.HALF);
+            found.add(n - ProofRuleLines.HALF + ExactWater.LAVA_INSET);
+            found.add(n + ProofRuleLines.HALF - ExactWater.LAVA_INSET);
         }
         double from = found.floor(low - 1.0e-6);
         double to = found.ceiling(high + 1.0e-6);
@@ -519,6 +521,7 @@ final class ExactHeights {
                     continue;
                 }
                 open = moved(open, heights, 1.0, 0.0, ProofHeights.SWIM);
+                if (heights.walled()) open = moved(open, heights, 0.0, RISE, ProofHeights.HOP);
                 if (heights.walled() && heights.water()) open = moved(open, heights, GAINS[0], RISE, ProofHeights.HOP);
                 if (heights.walled() && heights.lava()) open = moved(open, heights, GAINS[1], RISE, ProofHeights.HOP);
                 out.addAll(open);
@@ -539,7 +542,7 @@ final class ExactHeights {
             for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), band.v))) {
                 List<Piece> open = new ArrayList<Piece>(2);
                 open.add(part);
-                if (heights.web() && heights.walled()) open = split(open, heights, 0.0, RISE, 0.0, 0.0, ProofHeights.HOP);
+                if (heights.walled() && (heights.web() || heights.liquid())) open = split(open, heights, 0.0, RISE, 0.0, 0.0, ProofHeights.HOP);
                 if (heights.liquid() && pulls != null) for (double pull : pulls.at(part.y)) open = swims(open, heights, pull);
                 if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, 0.0, 0.0, ProofHeights.STAY);
                 out.addAll(split(open, heights, 0.0));
