@@ -15,7 +15,6 @@ public final class RouteJointRows {
     private static final long SLICE_NANOS = 150_000_000L;
     private static final int MOST_WAITING = 400;
     private static final boolean WISHES = !"false".equals(System.getProperty("pkc.route.jointWishes"));
-    private static final int FRESH = Integer.getInteger("pkc.route.jointFresh", -1);
 
     private static final class Given {
         final int[] keys;
@@ -35,6 +34,7 @@ public final class RouteJointRows {
     private final StringBuilder note = new StringBuilder();
     private final List<Given> waiting = new ArrayList<Given>();
     private int best = Integer.MAX_VALUE;
+    private int fresh = Integer.getInteger("pkc.route.jointFresh", -1);
     private RouteJointPool.Row shortest;
     private RouteJointPool.Row wished;
     private final List<double[]> open = new ArrayList<double[]>();
@@ -81,6 +81,13 @@ public final class RouteJointRows {
         return out[0];
     }
 
+    public RouteJointRows inventing(int most) {
+        pool.hops = true;
+        pool.catches = true;
+        fresh = most;
+        return this;
+    }
+
     public synchronized void add(int[] keys, float[] yaws, boolean arrives) {
         if (arrives) {
             best = Math.min(best, keys.length);
@@ -117,6 +124,9 @@ public final class RouteJointRows {
         long began = System.nanoTime();
         RouteJointLand landed = null;
         try {
+            if (!fresh.isEmpty()) {
+                pool.thin(false);
+            }
             for (Given g : fresh) {
                 routes++;
                 RouteJointPool.Row row = pool.row(g.keys, g.yaws, g.arrives);
@@ -153,7 +163,7 @@ public final class RouteJointRows {
             if (below != Integer.MAX_VALUE && shortest != null && wishing(shortest)) {
                 return null;
             }
-            done = below == Integer.MAX_VALUE || !pool.vary() && !(FRESH >= 0 && shortest != null && pool.fresh(shortest, FRESH));
+            done = below == Integer.MAX_VALUE || !pool.thin(true) && !pool.vary() && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
             return null;
         }
         RouteJointPlan plan = pool.solve(row);

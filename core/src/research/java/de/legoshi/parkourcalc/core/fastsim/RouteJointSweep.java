@@ -1,0 +1,137 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import de.legoshi.parkourcalc.core.routesearch.RouteJointProbe;
+import de.legoshi.parkourcalc.core.routesearch.RouteJointRows;
+import de.legoshi.parkourcalc.core.save.SaveFile;
+import de.legoshi.parkourcalc.core.save.SaveIO;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+public final class RouteJointSweep {
+
+    private static final boolean ONE = Boolean.getBoolean("pkc.joint.one");
+
+    private RouteJointSweep() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path rows = Paths.get(args[1]);
+        long most = (long) (Double.parseDouble(args[2]) * 1.0e9);
+        String only = args.length > 3 ? args[3] : ".*";
+        ExecutorService threads = Executors.newFixedThreadPool(Integer.getInteger("pkc.joint.threads", 3));
+        String loaded = "";
+        SaveFile tas = null;
+        FastWorld base = null;
+        List<FastParityRun.OverrideRow> overrides = null;
+        List<String> lines = new ArrayList<String>(Files.readAllLines(Paths.get(args[0]), StandardCharsets.UTF_8));
+        lines.removeIf(l -> l.startsWith("#") || l.split("\t").length < 5 || !l.split("\t")[0].matches(only));
+        lines.sort((a, b) -> group(a).compareTo(group(b)));
+        for (String line : lines) {
+            String[] c = line.split("\t");
+            List<Path> files = new ArrayList<Path>();
+            try (DirectoryStream<Path> all = Files.newDirectoryStream(rows, c[0] + "-*")) {
+                for (Path p : all) {
+                    files.add(p);
+                }
+            }
+            if (files.isEmpty()) {
+                continue;
+            }
+            files.sort((a, b) -> a.compareTo(b));
+            if (!group(line).equals(loaded)) {
+                loaded = group(line);
+                tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(c[2])), StandardCharsets.UTF_8));
+                base = FastParityRun.loadWorld(Paths.get(c[3]));
+                overrides = FastParityRun.loadOverrides(c[4]);
+            }
+            String[] f = (c[0] + " " + c[1]).trim().split("\\s+");
+            RouteBenchSuite.Problem p = RouteBenchSuite.problem(tas, base, overrides, f, 1);
+            threads.execute(() -> {
+                try {
+                    one(p, c[0], files, most);
+                } catch (Throwable e) {
+                    System.out.println(c[0] + " FAILED " + e);
+                }
+            });
+        }
+        threads.shutdown();
+        threads.awaitTermination(10, TimeUnit.MINUTES);
+    }
+
+    private static String group(String line) {
+        String[] c = line.split("\t");
+        return c[2] + c[3] + c[4];
+    }
+
+    private static void one(RouteBenchSuite.Problem p, String name, List<Path> files, long most) throws Exception {
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        long began = System.nanoTime();
+        RouteJointRows pool = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> System.nanoTime() - began > most);
+        int[] best = {Integer.MAX_VALUE};
+        List<int[]> known = new ArrayList<int[]>();
+        List<float[]> turns = new ArrayList<float[]>();
+        for (Path file : files) {
+            List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
+            int[] keys = new int[rows.size()];
+            float[] yaws = new float[keys.length];
+            for (int t = 0; t < keys.length; t++) {
+                int gap = rows.get(t).indexOf(' ');
+                String pressed = rows.get(t).substring(0, gap);
+                keys[t] = !pressed.isEmpty() && Character.isDigit(pressed.charAt(0)) ? Integer.parseInt(pressed) : SwapBench.keys(pressed);
+                yaws[t] = Float.parseFloat(rows.get(t).substring(gap + 1));
+            }
+            known.add(keys);
+            turns.add(yaws);
+        }
+        int shortest = Integer.MAX_VALUE;
+        for (int[] keys : known) {
+            shortest = Math.min(shortest, keys.length);
+        }
+        int alone = -1;
+        for (int i = 0; ONE && i < known.size(); i++) {
+            int n = known.get(i).length;
+            if (n > shortest && n <= 1.2 * shortest && (alone < 0 || n > known.get(alone).length)) {
+                alone = i;
+            }
+        }
+        if (ONE && alone < 0) {
+            return;
+        }
+        for (int i = 0; i < known.size(); i++) {
+            if (!ONE || i == alone) {
+                pool.add(known.get(i), turns.get(i), true);
+                best[0] = Math.min(best[0], known.get(i).length);
+            }
+        }
+        int before = best[0];
+        while (pool.slice((k, y) -> {
+            best[0] = Math.min(best[0], k.length);
+            SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/sweep") + "/" + name + "-" + k.length), k, y);
+            pool.add(k, y, true);
+        })) {
+            continue;
+        }
+        if (ONE && best[0] > shortest) {
+            for (int[] keys : known) {
+                if (keys.length == shortest) {
+                    System.out.println(RouteJointProbe.lacks(pool, name + " " + best[0] + " over " + shortest, keys, turns.get(known.indexOf(keys))));
+                    break;
+                }
+            }
+        }
+        System.out.println(String.format(Locale.ROOT, "%s %s %d %d of %d %s", best[0] < before ? "SHORTER" : "same", name, before, best[0], shortest, pool.note()));
+    }
+}

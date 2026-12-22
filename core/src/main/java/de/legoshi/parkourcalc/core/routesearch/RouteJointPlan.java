@@ -8,7 +8,7 @@ import java.util.TreeMap;
 
 final class RouteJointPlan {
 
-    static final double MARGIN = 2.0e-5;
+    static final double MARGIN = Double.parseDouble(System.getProperty("pkc.route.jointMargin", "2.0e-5"));
     private static final double RELEVANT = 1.3;
     private static final double INSET = 1.0e-4;
     private static final double JUMP_PUSH = 0.2;
@@ -37,6 +37,10 @@ final class RouteJointPlan {
             this.tick = tick;
             this.kind = kind;
             this.rect = rect;
+        }
+
+        String name() {
+            return tick + "k" + kind + Arrays.toString(rect);
         }
 
         boolean is(int t, int k, double[] r) {

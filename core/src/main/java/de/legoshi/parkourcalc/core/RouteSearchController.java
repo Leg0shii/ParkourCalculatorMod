@@ -201,6 +201,7 @@ public final class RouteSearchController {
     private List<InputRow> laneBest;
     private int laneVersion;
     private volatile int laneBestTicks;
+    private volatile RouteJointLane mixing;
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
     private volatile boolean planCovers;
@@ -3381,6 +3382,8 @@ public final class RouteSearchController {
         synchronized (laneLock) {
             for (List<InputRow> r : refusedRows) if (r == rows) return false;
             offerRival(rows, source);
+            RouteJointLane mix = mixing;
+            if (mix != null && !"mix".equals(source)) mix.offer(rows);
             if (!"splice".equals(source) && !"improve".equals(source) && (windowPlain || !"window".equals(source) && !"swap".equals(source)) && (plainBest == null || rows.size() < plainBest.size())) {
                 plainBest = rows;
                 plainVersion++;
@@ -3645,7 +3648,9 @@ public final class RouteSearchController {
                 swapOver.set(true);
             }
         });
-        Thread[] lanes = {windowOwn, swapOwn, squeezeLane, compressOwn, spliceOwn};
+        final RouteJointLane mix = new RouteJointLane();
+        Thread mixOwn = crew.thread(RouteCrew.Rank.SECOND, "pkc-route-mix-lane", () -> runMix(template, mix));
+        Thread[] lanes = {windowOwn, swapOwn, squeezeLane, compressOwn, spliceOwn, mixOwn};
         for (Thread t : lanes) {
             t.setDaemon(true);
             t.start();
@@ -3709,7 +3714,7 @@ public final class RouteSearchController {
                 }
                 if (hopKept && frontHop != null) settled = false;
                 if (tailLanes.get() > 0 || chainLanes.get() > 0) settled = false;
-                if (!swapped) settled = false;
+                if (!swapped || mix.busy()) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > (chainAlone() ? capEnd + LONG_GOES_ON_NANOS : capEnd)) break;
                 Thread.sleep(LANE_POLL_MILLIS);
@@ -3765,6 +3770,31 @@ public final class RouteSearchController {
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
+    }
+
+    private void runMix(InputRow template, RouteJointLane mix) {
+        if (!RouteJointLane.ON) return;
+        long began = System.nanoTime();
+        int before = laneBestTicks;
+        SimTrace.enter("improve mix");
+        try {
+            FastRoute f = fast;
+            if (f == null) return;
+            FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+            FastWorld base = timeline != null ? timeline[0] : f.world;
+            WaveRoute build = new WaveRoute(base, f.start, goal, field, template).timeline(timeline);
+            synchronized (laneLock) {
+                mix.offer(laneBest);
+                for (Rival r : rivals) if (r.rows != laneBest) mix.offer(r.rows);
+                mixing = mix;
+            }
+            mix.run(build, base, timeline, planStart(f, template), goal, this::chainAlone, () -> laneStop || portfolioStopped, got -> submit(got, "mix"));
+        } catch (Throwable ignored) {
+        } finally {
+            mixing = null;
+            SimTrace.enter(null);
+            stage("mix lane [" + mix.note() + "]", began, before, laneBestTicks);
+        }
     }
 
     private void runSwaps(InputRow template, int threads) {
