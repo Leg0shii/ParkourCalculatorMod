@@ -278,7 +278,7 @@ public final class RouteChain {
             int wanted = least;
             least = PlanMap.NONE;
             for (int i = 0; i < config.corridors.length && least < 0; i++) {
-                PlanMap window = map.window(from.player, from.node, to, aim.region(), config.corridors[i]);
+                PlanMap window = map.window(from.player, from.node, to, aim.region(), config.corridors[i]).begins(begins + from.tick);
                 mapped = new PlanForward(window, Math.min(MOST_TICKS, i == 0 ? wanted + AHEAD : MOST_TICKS), RouteChain.this::over);
                 least = mapped.seekGoal();
                 work += mapped.work();
@@ -394,6 +394,7 @@ public final class RouteChain {
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
     private boolean mapped;
+    private int begins;
     private int busy;
     private int turn;
     private int swam;
@@ -497,7 +498,7 @@ public final class RouteChain {
 
     public double look() {
         if (map == null) {
-            map = new RouteChainMap(world, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
+            map = new RouteChainMap(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
             map.aim(goal.region());
             seams.map(map.map, map.fallen, map);
         }
@@ -576,7 +577,8 @@ public final class RouteChain {
         return result.found() || over();
     }
 
-    void startAt(RouteChainMap known, RouteChainMap.Node node, FastPlayer resting, FastPlayer moving, RouteChainFirst first, int head) {
+    void startAt(RouteChainMap known, RouteChainMap.Node node, FastPlayer resting, FastPlayer moving, RouteChainFirst first, int head, int since) {
+        this.begins = since;
         this.map = new RouteChainMap(known);
         this.first = first;
         this.head = head;

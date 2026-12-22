@@ -328,9 +328,9 @@ final class PlanMap implements Cloneable {
     private long[][] grips(FastWorld world, int[] low, int[] high) {
         long[][] out = new long[surfaces.length][];
         Map<Integer, Map<Float, long[]>> levels = new HashMap<Integer, Map<Float, long[]>>();
-        for (int s = 0; timed == null && s < surfaces.length; s++) {
+        for (int s = 0; s < surfaces.length; s++) {
             Map<Float, long[]> level = levels.computeIfAbsent(PlanGrip.cell(surfaces[s].height), cell -> level(world, cell, low, high));
-            out[s] = surfaces[s].perch ? null : level.get(surfaces[s].slipperiness);
+            out[s] = surfaces[s].perch || changes(s) ? null : level.get(surfaces[s].slipperiness);
         }
         return out;
     }
@@ -372,6 +372,11 @@ final class PlanMap implements Cloneable {
         PlanMap out = from(origin, held, start);
         out.timed = times;
         return out.since(0);
+    }
+
+    PlanMap begins(int tick) {
+        timed = timed == null ? null : timed.later(tick);
+        return since(0);
     }
 
     PlanMap since(int tick) {

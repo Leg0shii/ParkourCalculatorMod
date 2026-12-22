@@ -138,16 +138,23 @@ final class RouteChainMap {
     private PlanMap wet;
     String times = "";
     private double shallow;
+    private static final boolean TIMED = !"false".equals(System.getProperty("pkc.route.chainTimed"));
     private final FastWorld world;
     private final Map<List<Integer>, PlanForward.Fallen> around = new ConcurrentHashMap<List<Integer>, PlanForward.Fallen>();
     private final Map<Long, Swum> kicked = new ConcurrentHashMap<Long, Swum>();
 
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        this(world, null, origin, places, threads, stopped);
+    }
+
+    RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
         this.world = world;
         this.goal = places.get(places.size() - 1);
         long t0 = System.nanoTime();
         this.crew = new ForkJoinPool(Math.max(1, threads));
-        this.map = crew.submit(() -> new PlanMap(world, origin, around(origin, places), false)).join();
+        AABB area = around(origin, places);
+        PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
+        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, PlanStop.NEVER).atAnyTick()).join();
         this.fallen = new PlanForward.Fallen(map, LONGEST);
         this.wet = SWIMS ? swimming() : null;
         this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
@@ -1091,7 +1098,7 @@ final class RouteChainMap {
     }
 
     PlanForward swimmable(FastPlayer player, Node from, Node to, AABB goal, BooleanSupplier stopped) {
-        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, player, goal, true), RouteChainSwim.MOST_TICKS));
+        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, map.timed, player, goal, true, PlanStop.NEVER).atAnyTick(), RouteChainSwim.MOST_TICKS));
         boolean[] stands = new boolean[near.map.surfaces.length];
         boolean[] holds = new boolean[near.map.ladders.length];
         Arrays.fill(stands, true);
