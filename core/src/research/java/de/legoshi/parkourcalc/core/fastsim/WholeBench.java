@@ -49,6 +49,8 @@ final class WholeBench {
         long until = began + budget;
         PlanWhole.Config config = new PlanWhole.Config();
         config.cancelled = () -> System.nanoTime() > until;
+        StringBuilder steps = new StringBuilder();
+        config.onRoute = (keys, yaws) -> steps.append(" [").append(keys.length).append(" at ").append((System.nanoTime() - began) / 1000000L).append(" ms]");
         config.leastTicks = Integer.getInteger("pkc.whole.least", 1);
         config.maxTicks = Integer.getInteger("pkc.whole.most", 72);
         config.lands = !Boolean.getBoolean("pkc.whole.count");
@@ -67,7 +69,7 @@ final class WholeBench {
             out.best = out.total;
             out.valid = out.found && p.replays(out.rows);
         }
-        System.out.println("WHOLE " + p.label + " " + found.ticks + " ticks after " + (System.nanoTime() - began) / 1000000L + " ms, replayed " + out.valid);
+        System.out.println("WHOLE " + p.label + " " + found.ticks + " ticks after " + (System.nanoTime() - began) / 1000000L + " ms, replayed " + out.valid + steps);
         return out;
     }
 

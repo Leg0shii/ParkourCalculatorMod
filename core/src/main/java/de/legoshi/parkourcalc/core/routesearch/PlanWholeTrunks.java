@@ -6,18 +6,21 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 final class PlanWholeTrunks {
 
     private final PlanWholeSolver solver;
     private final double possible;
+    private final BooleanSupplier stopped;
     private final Map<List<Object>, Boolean> refused = new HashMap<List<Object>, Boolean>();
     private final Map<List<Object>, Integer> stays = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, PlanWholeSolver.Hint> hints = new HashMap<List<Object>, PlanWholeSolver.Hint>();
     private int shut;
 
-    PlanWholeTrunks(PlanWholeSolver solver, double possible) {
+    PlanWholeTrunks(PlanWholeSolver solver, double possible, BooleanSupplier stopped) {
+        this.stopped = stopped;
         this.solver = solver;
         this.possible = possible;
     }
@@ -57,6 +60,9 @@ final class PlanWholeTrunks {
 
     private boolean refuses(List<Object> key, List<PlanTree.Landing> path, int until, Supplier<PlanCandidate> way) {
         Boolean known = refused.get(key);
+        if (known == null && stopped.getAsBoolean()) {
+            return false;
+        }
         if (known == null) {
             PlanCandidate first = way.get();
             known = first == null || !fits(first, path, until);

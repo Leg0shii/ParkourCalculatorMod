@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 final class PlanAlive implements PlanReach.Landings {
 
@@ -27,6 +28,7 @@ final class PlanAlive implements PlanReach.Landings {
     }
 
     final Aim aim;
+    Predicate<PlanReach.Climb> refused = climb -> false;
     private final PlanMap map;
     final PlanCells[][] remaining;
     private final int target;
@@ -181,7 +183,7 @@ final class PlanAlive implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return aim.ladders() && climbs.arrives(climb, remaining, target);
+        return aim.ladders() && climbs.arrives(climb, remaining, target) && !refused.test(climb);
     }
 
     @Override

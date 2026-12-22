@@ -185,7 +185,7 @@ public final class PlanWholeProbe {
         long began = System.nanoTime();
         int from = Integer.getInteger("pkc.whole.order", 0);
         long listed = 0L;
-        PlanWholeTrunks trunks = new PlanWholeTrunks(solver, 1.0e-3);
+        PlanWholeTrunks trunks = new PlanWholeTrunks(solver, 1.0e-3, () -> false);
         whole.trunks = trunks;
         whole.whole = d -> {
             WindowPlan plan = PlanCandidate.plan(d, map, scene);

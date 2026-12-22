@@ -22,6 +22,15 @@ final class PlanTicks {
         return tick >= 0 && tick < MOST && (bits[tick >> 6] >> tick & 1L) != 0L;
     }
 
+    static long[] since(int tick) {
+        long[] out = none();
+        for (int i = 0; tick >= 0 && i < WORDS; i++) {
+            int from = tick - 64 * i;
+            out[i] = from >= 64 ? 0L : -1L << Math.max(0, from);
+        }
+        return out;
+    }
+
     static void age(long[] bits, boolean fresh) {
         for (int i = WORDS - 1; i > 0; i--) {
             bits[i] = bits[i] << 1 | bits[i - 1] >>> 63;

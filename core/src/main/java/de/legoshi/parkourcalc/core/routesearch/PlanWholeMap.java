@@ -3,10 +3,14 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 final class PlanWholeMap {
 
@@ -15,11 +19,18 @@ final class PlanWholeMap {
     PlanWholeTrunks trunks;
     Function<PlanDraft, PlanCandidate> whole;
     private final BooleanSupplier stopped;
+    private final Map<PlanCells[][], PlanCells[][]> joined = new WeakHashMap<PlanCells[][], PlanCells[][]>();
 
     PlanWholeMap(PlanMap map, PlanForward forward, BooleanSupplier stopped) {
         this.map = map;
         this.forward = forward;
         this.stopped = stopped;
+    }
+
+    PlanWholeSpread spread(PlanMap from, int ticks) {
+        PlanCells[][] remaining = forward.remaining(ticks);
+        PlanCells[][] useful = joined.computeIfAbsent(remaining, PlanWholeSpread::joined);
+        return new PlanWholeSpread(from, remaining, useful, forward.climbs, grab -> refuses(from, grab), stopped);
     }
 
     PlanMap along(int ladder, double height) {
@@ -40,14 +51,34 @@ final class PlanWholeMap {
         return out;
     }
 
-    static boolean again(PlanMap from, PlanReach.Climb grab) {
-        return from.held != null && !from.ladders[from.held.ladder].wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(from.ladders[grab.ladder]));
+    boolean refuses(PlanMap from, PlanReach.Climb grab) {
+        PlanLadder to = from.ladders[grab.ladder];
+        return to.wet() || from.held != null && !from.ladders[from.held.ladder].wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(to));
     }
 
     PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, Set<List<Object>> known, int mostPlans, long mostWork) {
         PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
-                known, grab -> from.ladders[grab.ladder].wet() || again(from, grab), mostPlans, mostWork, stopped);
+                known, grab -> refuses(from, grab), mostPlans, mostWork, stopped);
         out.guide = guide;
+        out.trunks = from.held == null ? trunks : null;
+        out.whole = whole;
+        out.grow();
+        return out;
+    }
+
+    PlanTree toGoal(PlanMap from, int ticks, int mostPlans, long mostWork) {
+        PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_GOAL, from, forward.remainingWithoutLadders(ticks), ticks, forward.climbs, stopped);
+        PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> true, mostPlans, mostWork, stopped);
+        out.alive = alive;
+        out.grow();
+        return out;
+    }
+
+    PlanTree toLadder(PlanMap from, int ticks, Set<List<Object>> known, Predicate<PlanReach.Climb> refused, int mostPlans, long mostWork) {
+        PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_LADDER, from, forward.remaining(ticks), ticks, forward.climbs, stopped);
+        alive.refused = refused;
+        PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), known, refused, mostPlans, mostWork, stopped);
+        out.alive = alive;
         out.trunks = from.held == null ? trunks : null;
         out.whole = whole;
         out.grow();
