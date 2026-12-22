@@ -326,11 +326,12 @@ final class PlanCorners {
             standing.poll();
         }
         double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
-        if (asks.isEmpty() && later.isEmpty() && standing.isEmpty() || !idle && (others < FROM || spent * share >= others)) {
+        boolean none = asks.isEmpty() && later.isEmpty();
+        boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
+        if (none && !slow || !idle && (others < FROM || spent * share >= others)) {
             return null;
         }
-        boolean none = asks.isEmpty() && later.isEmpty();
-        if (!standing.isEmpty() && (none || found && spentSlowly <= SLOWLY * spent)) {
+        if (slow) {
             return standing.poll();
         }
         return asks.isEmpty() || !later.isEmpty() && spentLater <= LATER * spent ? later.poll() : asks.poll();
