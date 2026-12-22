@@ -185,18 +185,19 @@ final class PlanSurface {
     }
 
     private static boolean standable(FastWorld world, double[] rect, double height) {
+        List<double[]> blocked = blocked(world, rect, height);
         double insetX = (rect[1] - rect[0] - 0.02) / (COARSE_PROBES - 1);
         double insetZ = (rect[3] - rect[2] - 0.02) / (COARSE_PROBES - 1);
         for (int i = 0; i < COARSE_PROBES; i++) {
             for (int j = 0; j < COARSE_PROBES; j++) {
-                if (free(world, rect[0] + 0.01 + insetX * i, height, rect[2] + 0.01 + insetZ * j)) {
+                if (free(blocked, rect[0] + 0.01 + insetX * i, rect[2] + 0.01 + insetZ * j)) {
                     return true;
                 }
             }
         }
         for (double x = rect[0] + 1.0e-3; x < rect[1]; x += FINE_PROBE) {
             for (double z = rect[2] + 1.0e-3; z < rect[3]; z += FINE_PROBE) {
-                if (free(world, x, height, z)) {
+                if (free(blocked, x, z)) {
                     return true;
                 }
             }
@@ -204,22 +205,30 @@ final class PlanSurface {
         return false;
     }
 
-    private static boolean free(FastWorld world, double x, double y, double z) {
+    private static List<double[]> blocked(FastWorld world, double[] rect, double height) {
         double half = WindowScene.HALF_WIDTH;
-        double low = y + SAME;
-        double high = y + WindowScene.BODY - SAME;
-        for (int bx = WindowScene.floor(x - half); bx <= WindowScene.floor(x + half); bx++) {
-            for (int bz = WindowScene.floor(z - half); bz <= WindowScene.floor(z + half); bz++) {
+        double low = height + SAME;
+        double high = height + WindowScene.BODY - SAME;
+        List<double[]> out = new ArrayList<double[]>();
+        for (int bx = WindowScene.floor(rect[0] - half); bx <= WindowScene.floor(rect[1] + half); bx++) {
+            for (int bz = WindowScene.floor(rect[2] - half); bz <= WindowScene.floor(rect[3] + half); bz++) {
                 for (int by = WindowScene.floor(low) - 1; by <= WindowScene.floor(high); by++) {
                     BlockKind kind = world.at(bx, by, bz);
                     for (int q = 0; q < kind.boxCount; q++) {
-                        double[] rect = WindowScene.grown(kind.boxes, q * 6, bx, bz);
-                        if (x > rect[0] + TOUCH && x < rect[1] - TOUCH && z > rect[2] + TOUCH && z < rect[3] - TOUCH
-                                && high > by + kind.boxes[q * 6 + 1] && low < by + kind.boxes[q * 6 + 4]) {
-                            return false;
+                        if (high > by + kind.boxes[q * 6 + 1] && low < by + kind.boxes[q * 6 + 4]) {
+                            out.add(WindowScene.grown(kind.boxes, q * 6, bx, bz));
                         }
                     }
                 }
+            }
+        }
+        return out;
+    }
+
+    private static boolean free(List<double[]> blocked, double x, double z) {
+        for (double[] rect : blocked) {
+            if (x > rect[0] + TOUCH && x < rect[1] - TOUCH && z > rect[2] + TOUCH && z < rect[3] - TOUCH) {
+                return false;
             }
         }
         return true;

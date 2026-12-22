@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +57,12 @@ final class PlanTree implements PlanReach.Landings {
     int mostRepeats = Integer.MAX_VALUE;
     boolean coarse;
     int mostAlike = Integer.MAX_VALUE;
+    boolean byEntry;
+    boolean shares;
+    Collection<Integer> stood = Collections.emptyList();
+    private int repeated;
+    private int broken;
+    private long budget;
     private final Map<List<Integer>, Integer> alike = new HashMap<List<Integer>, Integer>();
     private final PlanMap map;
     private final PlanCells[][] remaining;
@@ -125,6 +133,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     void grow() {
+        budget = mostWork;
         wants = alive == null ? new PlanWants(map, remaining, remaining, target, climbs, until) : alive.wants();
         if (map.origin.onGround) {
             descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
@@ -150,16 +159,21 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private void follow(List<Landing> landings) {
+        long whole = budget;
+        int left = landings.size();
         for (Landing landing : landings) {
+            budget = shares && left > 1 ? reach.work() + (whole - reach.work()) / left : whole;
+            left--;
             int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
             shutLeg = null;
             if (kept != null && !kept.lands(path, landing)) {
                 continue;
             }
             path.add(landing);
-            if (mostRepeats < path.size() && PlanSpread.repeats(path) > mostRepeats) {
+            if (mostRepeats < path.size() && PlanSpread.repeats(stood, path) > mostRepeats) {
                 cut = true;
-                refused++;
+                refused += shares ? 0 : 1;
+                repeated++;
                 path.remove(path.size() - 1);
                 continue;
             }
@@ -182,6 +196,7 @@ final class PlanTree implements PlanReach.Landings {
             descend(landing.surface, landing.tick, landing.cells, landing.bounce);
             path.remove(path.size() - 1);
         }
+        budget = whole;
     }
 
     private boolean missed(Landing landing) {
@@ -190,8 +205,9 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private void descend(int surface, int landed, PlanCells cells, double bounce) {
-        if (plans.size() >= mostPlans || grabs.size() >= mostPlans * GRABS_PER_PLAN || reach.work() > mostWork || stopped.getAsBoolean()) {
+        if (plans.size() >= mostPlans || grabs.size() >= mostPlans * GRABS_PER_PLAN || reach.work() > budget || stopped.getAsBoolean()) {
             cut = true;
+            broken++;
             return;
         }
         long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN + (guide == null && kept == null ? 0L : path.size() * GUIDE_SPAN);
@@ -205,7 +221,7 @@ final class PlanTree implements PlanReach.Landings {
             revisited++;
             return;
         }
-        List<PlanCells> sameWay = map.ladders.length > 0 ? touching.computeIfAbsent(way(key), k -> new ArrayList<PlanCells>()) : known;
+        List<PlanCells> sameWay = map.ladders.length > 0 || shares && mostRepeats < Integer.MAX_VALUE ? touching.computeIfAbsent(way(key), k -> new ArrayList<PlanCells>()) : known;
         if (covers(sameWay, cells)) {
             revisited++;
             return;
@@ -213,6 +229,8 @@ final class PlanTree implements PlanReach.Landings {
         int before = plans.size();
         int refusedBefore = refused;
         int touchedBefore = touched;
+        int repeatedBefore = repeated;
+        int brokenBefore = broken;
         found = new ArrayList<Landing>();
         List<Landing> landings = found;
         PlanCells now = cells;
@@ -248,11 +266,11 @@ final class PlanTree implements PlanReach.Landings {
             now = map.landsAt(surface, t + 1) ? useful(surface, t + 1, reach.stay(surface, now)) : null;
         }
         follow(landings);
-        if (!cut && plans.size() == before && refused == refusedBefore) {
-            List<PlanCells> closed = touched == touchedBefore ? known : sameWay;
+        if ((shares ? broken == brokenBefore : !cut) && plans.size() == before && refused == refusedBefore) {
+            List<PlanCells> closed = touched == touchedBefore && (!shares || repeated == repeatedBefore) ? known : sameWay;
             closed.removeIf(dead -> dead.inside(cells));
             closed.add(cells);
-            if (never != null && touched == touchedBefore && revisited == revisitedBefore) {
+            if (never != null && !cut && touched == touchedBefore && revisited == revisitedBefore) {
                 never.add(cells);
             }
         }
@@ -272,6 +290,9 @@ final class PlanTree implements PlanReach.Landings {
         way.add(key);
         PlanReach.Climb climb = grabs.size() < SLACK_GRABS && !path.isEmpty() ? path.get(0).leg.climb : null;
         way.add(climb == null ? 0L : climb.slack);
+        if (shares && mostRepeats < Integer.MAX_VALUE) {
+            way.add(-1L - PlanSpread.repeats(stood, path));
+        }
         int last = PlanMap.NONE;
         for (Landing landing : path) {
             if (landing.surface != last) {
@@ -360,7 +381,12 @@ final class PlanTree implements PlanReach.Landings {
         touched++;
         int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
         path.add(new Landing(leg.into(climb), PlanMap.NONE, climb.touch, cells, 0.0));
-        if (mostAlike != Integer.MAX_VALUE && alike.merge(PlanSpread.alike(path), 1, Integer::sum) > mostAlike) {
+        List<Integer> like = mostAlike == Integer.MAX_VALUE ? null : PlanSpread.alike(path);
+        if (like != null && byEntry) {
+            like.add(leg.leave);
+            like.add(climb.enter);
+        }
+        if (like != null && alike.merge(like, 1, Integer::sum) > mostAlike) {
             refused++;
             cut = true;
             path.remove(path.size() - 1);

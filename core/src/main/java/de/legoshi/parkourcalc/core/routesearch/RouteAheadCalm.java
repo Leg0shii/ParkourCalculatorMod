@@ -24,9 +24,11 @@ final class RouteAheadCalm {
     private final RouteMemory.Place place;
     private final RouteAheadSearch search;
     private final int threads;
+    private final RouteAheadLong longer;
     private volatile boolean stopped;
 
-    RouteAheadCalm(RouteMemory memory, RouteMemory.Place place, int threads) {
+    RouteAheadCalm(RouteMemory memory, RouteMemory.Place place, int threads, RouteAheadLong longer) {
+        this.longer = longer;
         this.threads = threads;
         this.memory = memory;
         this.place = place;
@@ -49,7 +51,7 @@ final class RouteAheadCalm {
         long since = System.nanoTime();
         try {
             while (!stopped) {
-                boolean over = !search.running();
+                boolean over = !search.running() && (longer == null || !longer.running());
                 RouteMemory.Route best = memory.best(place);
                 if (best != null && (known == null || best.keys.length < known.keys.length)) {
                     known = best;

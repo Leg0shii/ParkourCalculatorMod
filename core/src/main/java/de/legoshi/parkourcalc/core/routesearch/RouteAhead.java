@@ -14,6 +14,7 @@ public final class RouteAhead {
     private static final long ROOMY_HEAP = 3_000_000_000L;
     private static final int MOST_SEARCHES = Integer.getInteger("pkc.route.aheadKept", Runtime.getRuntime().maxMemory() >= ROOMY_HEAP ? 3 : 1);
     private static final boolean REPAIR = !"false".equals(System.getProperty("pkc.route.aheadRepair"));
+    private static final boolean LONG = !"false".equals(System.getProperty("pkc.route.aheadLong"));
     private static final boolean CALM = !"false".equals(System.getProperty("pkc.route.aheadCalm"));
     private static final long POLL_MILLIS = 20L;
 
@@ -59,6 +60,7 @@ public final class RouteAhead {
     private final RouteMemory memory;
     private RouteMemory.Place ahead;
     private RouteAheadCalm calm;
+    private RouteAheadLong longer;
     private Object pressing;
 
     public RouteAhead(RouteMemory memory) {
@@ -78,7 +80,7 @@ public final class RouteAhead {
     }
 
     public synchronized boolean fruitless() {
-        return pressing == null && ahead != null && ahead.search != null && !ahead.search.running() && memory.best(ahead) == null;
+        return pressing == null && ahead != null && ahead.search != null && !ahead.search.running() && !(longer != null && longer.running()) && memory.best(ahead) == null;
     }
 
     public synchronized boolean prepare(RouteMemory.Request request, BooleanSupplier wanted, long work) {
@@ -91,14 +93,28 @@ public final class RouteAhead {
         }
         ahead = place;
         place.search.run(THREADS, Thread.MIN_PRIORITY, work > 0L ? work : WORK, null);
+        if (LONG && longer == null && work <= 0L) {
+            longer = new RouteAheadLong(memory, place, THREADS, () -> resumed(place));
+            longer.start();
+        }
         if (CALM && calm == null) {
-            calm = new RouteAheadCalm(memory, place, THREADS);
+            calm = new RouteAheadCalm(memory, place, THREADS, longer);
             calm.start();
         }
         return true;
     }
 
+    private synchronized void resumed(RouteMemory.Place place) {
+        if (ahead == place && pressing == null && place.search != null) {
+            place.search.run(THREADS, Thread.MIN_PRIORITY, WORK, null);
+        }
+    }
+
     public synchronized void pause() {
+        if (longer != null) {
+            longer.stop();
+            longer = null;
+        }
         if (calm != null) {
             calm.stop();
             calm = null;

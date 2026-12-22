@@ -71,6 +71,64 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void theNextRouteStartsAtTheLandingTickOfTheLastOne() {
+        Rig rig = new Rig(1, new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10));
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 2.0, 3.0, -0.5, 0.5);
+        rig.controller.search();
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int size = rig.inputs.size();
+        int joint = size - 1;
+        int end = rig.controller.addEnd();
+        assertEquals(size, end);
+        assertEquals(2, rig.rangeCount(joint));
+        rig.state.setFootprint(end, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.search();
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(size + rig.controller.foundTicks(), rig.inputs.size());
+        assertEquals(2, rig.rangeCount(joint));
+        assertEquals(2, rig.rangeCount(rig.inputs.size() - 1));
+        double[] first = rig.state.footprintOrNull(joint);
+        assertEquals(2.0, first[0], 0.0);
+        assertTrue(rig.positionAtStartOf(joint).x >= 2.0 && rig.positionAtStartOf(joint).x <= 3.0);
+        double x = rig.positionAtStartOf(rig.inputs.size() - 1).x;
+        assertTrue(x >= 6.0 && x <= 7.0);
+        assertTrue(rig.inputs.get(joint).isKeyActive(InputRow.Key.W) || rig.inputs.get(joint).isKeyActive(InputRow.Key.S)
+                || rig.inputs.get(joint).isKeyActive(InputRow.Key.A) || rig.inputs.get(joint).isKeyActive(InputRow.Key.D));
+    }
+
+    @Test
+    public void aSearchThatFailsLeavesTheLandingRowInPlace() {
+        Rig rig = new Rig(3);
+        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
+        assertEquals(3, rig.controller.addEnd());
+        rig.state.setFootprint(3, 1.0, 2.0, -0.5, 0.5);
+        rig.controller.search();
+        assertEquals(3, rig.controller.startTick());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals(5, rig.inputs.size());
+        assertEquals(2, rig.rangeCount(2));
+        assertEquals(2, rig.rangeCount(3));
+    }
+
+    @Test
+    public void aRowBeforeTheEndThatPressesAKeyStays() {
+        Rig rig = new Rig(3);
+        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
+        rig.inputs.get(2).setKeyActive(InputRow.Key.W, true);
+        rig.controller.addEnd();
+        rig.state.setFootprint(3, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.search();
+        assertEquals(4, rig.controller.startTick());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
+    }
+
+    @Test
     public void editingTheTasStopsTheSearch() {
         Rig rig = new Rig(1);
         rig.controller.addEnd();

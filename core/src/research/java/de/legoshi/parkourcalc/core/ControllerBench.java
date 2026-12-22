@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastParityRun;
@@ -95,10 +96,36 @@ public final class ControllerBench {
                     System.out.println(String.format(Locale.ROOT, "WARMUP %.1f s", (System.nanoTime() - t) / 1e9));
                 }
                 press(rig, f[0], how, seconds, threads);
+                if (f.length > 8) joint(rig, f, seconds, threads);
             }
         }
         System.exit(0);
     }
+
+    private static void joint(Rig rig, String[] f, double seconds, int threads) throws Exception {
+        int first = rig.controller.insertedAt();
+        rig.forget(first);
+        System.out.println("  after press 1: " + rig.inputs.size() + " rows, route at row " + first);
+        rig.goal = new String[]{f[0], f[1], f[2], f[8], f[9], f[10], f[11], f[12]};
+        rig.end();
+        press(rig, f[0] + "-second", "warm", seconds, threads);
+        first = Math.min(first, rig.controller.insertedAt());
+        rig.forget(first);
+        int last = rig.inputs.size() - 2;
+        System.out.println("  after press 2: " + rig.inputs.size() + " rows, route at row " + rig.controller.insertedAt() + ", both " + (last - first + 1) + " ticks");
+        StringBuilder empty = new StringBuilder();
+        for (int i = first; i <= last; i++) {
+            boolean any = false;
+            for (InputRow.Key k : InputRow.Key.values()) any |= rig.inputs.get(i).isKeyActive(k);
+            if (!any) empty.append(' ').append(i - first);
+        }
+        System.out.println("  ticks without keys:" + empty);
+        rig.across = new int[]{first, last};
+        press(rig, f[0] + "-across", "warm", seconds, threads);
+        rig.across = null;
+    }
+
+    private static final int SHORTEN = Integer.getInteger("pkc.ctl.shorten", 0);
 
     private static boolean alive(String name) {
         for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals(name)) return true;
@@ -117,7 +144,16 @@ public final class ControllerBench {
         Meter meter = new Meter();
         meter.start();
         long t0 = System.nanoTime();
-        c.search();
+        if (rig.across != null) {
+            int[] both = c.bothRoutes();
+            System.out.println("  both routes: " + (both == null ? "none" : both[0] + " to " + both[1]) + ", by hand " + rig.across[0] + " to " + rig.across[1]);
+            if (both == null) c.shorten(rig.across[0], rig.across[1]);
+            else c.shortenBothRoutes();
+        } else if (SHORTEN > 0) {
+            c.shorten(rig.before.size() - SHORTEN - 1, rig.before.size() - 2);
+        } else {
+            c.search();
+        }
         long pressNanos = System.nanoTime() - t0;
         StringBuilder trail = new StringBuilder();
         Map<Integer, List<InputRow>> kept = new TreeMap<Integer, List<InputRow>>();
@@ -201,6 +237,9 @@ public final class ControllerBench {
         double sum = 0.0;
         double largest = 0.0;
         int hard = 0;
+        int turning = 0;
+        float[] yaws = new float[count];
+        double at = 0.0;
         Double facing = null;
         for (int i = 0; i < from + count; i++) {
             InputRow row = rows.get(i);
@@ -215,11 +254,14 @@ public final class ControllerBench {
                 if (facing != null) facing += turn;
             }
             if (i < from) continue;
+            at += turn;
+            yaws[i - from] = (float) at;
             sum += Math.abs(turn);
             largest = Math.max(largest, Math.abs(turn));
             if (Math.abs(turn) > 20.0) hard++;
+            if (Math.abs(turn) > 0.02) turning++;
         }
-        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d", largest, sum, hard);
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d, watch %.1f", largest, sum, hard, turning, count, TurnSmooth.watch(0f, yaws));
     }
 
     private static void stacks() {
@@ -417,10 +459,11 @@ public final class ControllerBench {
         final WorldAccess access;
         final String parity;
         final List<InputRow> before = new ArrayList<InputRow>();
-        final String[] goal;
+        String[] goal;
+        int[] across;
 
         Rig(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads) {
-            int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]);
+            int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]) + (SHORTEN > 0 ? SHORTEN + 1 : 0);
             FastWorld world = base.copy();
             FastParityRun.applyOverrides(world, overrides, end + 1);
             for (FastParityRun.OverrideRow r : overrides) {
@@ -446,7 +489,7 @@ public final class ControllerBench {
             if (!cfg.isEmpty()) controller.setTuning(c -> tune(c, cfg));
             for (InputRow row : inputs.getRows()) before.add(row.copy());
             goal = f;
-            end();
+            if (SHORTEN == 0) end();
         }
 
         private void end() {
@@ -471,11 +514,25 @@ public final class ControllerBench {
         }
 
         Checkpoint checkpoint(int row) {
-            return checkpoints.get(row);
+            Integer near = ((TreeMap<Integer, Checkpoint>) checkpoints).floorKey(row);
+            if (near == null || near == row) return near == null ? null : checkpoints.get(row);
+            model.restoreCheckpoint(checkpoints.get(near));
+            for (int i = near; i < row; i++) {
+                model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(i));
+                model.applyInput(inputs.get(i));
+                model.tick();
+            }
+            Checkpoint at = model.saveCheckpoint();
+            checkpoints.put(row, at);
+            return at;
+        }
+
+        void forget(int after) {
+            ((TreeMap<Integer, Checkpoint>) checkpoints).tailMap(after, false).clear();
         }
 
         private String replay(SaveFile tas, int end) {
-            int keep = Math.max(0, end - RETRY_SPAN);
+            int keep = Math.max(0, end - RETRY_SPAN - (SHORTEN > 0 ? SHORTEN + 1 : 0));
             int from = Math.max(0, keep - WARM_ROWS);
             place(tas.debug.get(from), new FastPlayer());
             int off = 0;
@@ -537,6 +594,7 @@ public final class ControllerBench {
                 model.applyInput(inputs.get(at + i));
                 model.tick();
             }
+            if (SHORTEN > 0) return model.player().onGround;
             if (state.tickConstraintsOrNull(at + ticks) == null) return false;
             return new ConstraintGoal(state.tickConstraintsOrNull(at + ticks).getConstraints())
                     .reached(RouteProbe.read(model));
