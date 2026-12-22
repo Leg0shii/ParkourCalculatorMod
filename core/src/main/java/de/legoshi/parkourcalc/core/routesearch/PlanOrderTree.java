@@ -149,6 +149,14 @@ final class PlanOrderTree implements PlanReach.Landings {
     }
 
     void grow() {
+        try {
+            listed();
+        } finally {
+            reach.done();
+        }
+    }
+
+    private void listed() {
         parent = new Node(map.start, null);
         children = new LinkedHashMap<Integer, Node>();
         if (map.origin.onGround) {

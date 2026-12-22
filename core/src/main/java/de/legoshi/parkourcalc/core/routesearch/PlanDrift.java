@@ -78,6 +78,11 @@ final class PlanDrift {
                 Math.min(a.slowX, b.slowX), Math.max(a.fastX, b.fastX), Math.min(a.slowZ, b.slowZ), Math.max(a.fastZ, b.fastZ));
     }
 
+    static boolean same(PlanDrift a, PlanDrift b) {
+        return a == b || a != null && b != null && a.west == b.west && a.east == b.east && a.north == b.north && a.south == b.south
+                && a.slowX == b.slowX && a.fastX == b.fastX && a.slowZ == b.slowZ && a.fastZ == b.fastZ;
+    }
+
     static boolean covers(PlanDrift wide, PlanDrift narrow) {
         return wide == null || narrow != null && narrow.west >= wide.west - SAME && narrow.east <= wide.east + SAME
                 && narrow.north >= wide.north - SAME && narrow.south <= wide.south + SAME
