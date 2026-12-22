@@ -40,7 +40,7 @@ final class RouteAheadFollow {
 
     RouteAheadFollow(RouteMemory.Request request) {
         this.request = request;
-        this.movement = new Movement189(request.world);
+        this.movement = Movement189.on(request.world);
     }
 
     List<Step> follow(FastPlayer[] states, int[] keys, float[] yaws, int from) {

@@ -107,7 +107,7 @@ final class WindowRollout {
     WindowRollout(FastPlayer origin, WindowScene scene) {
         this.origin = origin;
         this.scene = scene;
-        this.movement = new Movement189(scene.empty);
+        this.movement = Movement189.on(scene.empty);
         this.track = new WindowTrack(scene.empty);
         for (int i = 0; i <= MAX_TICKS; i++) {
             states[i] = new FastPlayer();

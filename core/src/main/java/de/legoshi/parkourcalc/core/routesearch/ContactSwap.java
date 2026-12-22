@@ -236,6 +236,7 @@ public final class ContactSwap {
             }
             Hunt next = null;
             boolean quiet = nanosUsed.get() - gainedNanos >= config.lastAfterNanos;
+            Line shortest = shortest();
             for (Line line : spent() ? new ArrayList<Line>() : lines) {
                 for (Hunt h : line.hunts.values()) {
                     if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
@@ -243,7 +244,7 @@ public final class ContactSwap {
                     }
                 }
                 for (Hunt h : line.dives) {
-                    if (!h.busy && !h.done && (!h.below.done || h.below.shed) && h.below.searched() && (h.share < 1.0 || quiet) && (next == null || h.rank() < next.rank())) {
+                    if (!h.busy && !h.done && (!h.below.done || h.below.shed) && h.below.searched() && (h.share < 1.0 || quiet && line == shortest) && (next == null || h.rank() < next.rank())) {
                         next = h;
                     }
                 }
@@ -273,6 +274,16 @@ public final class ContactSwap {
             }
         }
         return null;
+    }
+
+    private Line shortest() {
+        Line out = null;
+        for (Line line : lines) {
+            if (out == null || line.route.ticks() < out.route.ticks()) {
+                out = line;
+            }
+        }
+        return out;
     }
 
     private synchronized void finished(Hunt h, PlanSearch.Result hit, Throwable problem) {
@@ -480,7 +491,7 @@ public final class ContactSwap {
         Lead(int[] keys, float[] yaws) {
             this.keys = keys;
             this.yaws = yaws;
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             state = origin.copy();
             for (int i = 0; i < keys.length; i++) {
                 state.yaw = yaws[i];
@@ -698,7 +709,7 @@ public final class ContactSwap {
     }
 
     private Route play(int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<FastPlayer> states = new ArrayList<FastPlayer>();
         states.add(p.copy());
