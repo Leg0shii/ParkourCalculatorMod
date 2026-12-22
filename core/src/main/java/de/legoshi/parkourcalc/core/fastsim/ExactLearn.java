@@ -2524,6 +2524,29 @@ final class ExactLearn {
         say.accept("  spots/visits/edges/cuts/dead" + line);
     }
 
+    List<String> busiest(int most) {
+        List<Spot> all = new ArrayList<Spot>();
+        for (Spot s : spots.values()) if (s != null && s.edges != null) all.add(s);
+        all.sort((a, b) -> Long.compare(b.visits, a.visits));
+        List<String> out = new ArrayList<String>();
+        for (Spot s : all.subList(0, Math.min(most, all.size()))) {
+            out.add(String.format(Locale.ROOT, "SPOT tick %d visits %d y %.4f vy %.4f ground %s gait %d tiles %d box %s", s.tick, s.visits, s.y, s.vy, s.ground, s.gait, s.tiles.size(), brief(s.box)));
+            for (Edge e : s.edges) {
+                int[] claims = new int[6];
+                for (double[][] rows : e.later.claims) claims[Math.min(5, rows.length)]++;
+                out.add(String.format(Locale.ROOT, "  EDGE %sto %s push %.4f moves %d cuts %d claims %s options %d fixed %s after %s next %s", e.closed ? "closed " : "", e.to == null ? "goal" : String.format(Locale.ROOT, "y %.4f %s gait %d", e.to.y, e.to.ground, e.to.gait),
+                        e.all.step.push, e.all.moves.length, e.cuts.size(), Arrays.toString(claims), e.later.options.size(), Arrays.toString(e.fixed), brief(e.all.after), brief(e.all.next)));
+            }
+        }
+        return out;
+    }
+
+    private static String brief(double[] of) {
+        StringBuilder out = new StringBuilder();
+        for (double v : of) out.append(String.format(Locale.ROOT, out.length() == 0 ? "%.3f" : " %.3f", v));
+        return out.toString();
+    }
+
     String state() {
         return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d",
                 settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts);
