@@ -54,6 +54,7 @@ public final class PlanSearch {
         int mostRepeats = Integer.MAX_VALUE;
         boolean coarse;
         int mostAlike = Integer.MAX_VALUE;
+        boolean shares;
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
         PlanForward mapped;
@@ -896,6 +897,7 @@ public final class PlanSearch {
         tree.alive = alive;
         tree.guide = root.guide;
         tree.leaves = level.leaves;
+        tree.shares = config.shares;
         tree.coarse = config.coarse && round == 0;
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;

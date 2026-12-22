@@ -68,6 +68,10 @@ final class PlanTree implements PlanReach.Landings {
     private List<Landing> found;
     private int refused;
     private int touched;
+    private int repeated;
+    private int broken;
+    private long until;
+    boolean shares;
     private PlanWants wants;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
@@ -90,6 +94,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     void grow() {
+        until = mostWork;
         wants = alive == null ? new PlanWants(map, remaining, target, climbs) : alive.wants();
         if (map.origin.onGround) {
             descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
@@ -115,12 +120,16 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private void follow(List<Landing> landings) {
+        long whole = until;
+        int left = landings.size();
         for (Landing landing : landings) {
+            until = shares && left > 1 ? reach.work() + (whole - reach.work()) / left : whole;
+            left--;
             int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
             path.add(landing);
             if (mostRepeats < path.size() && PlanSpread.repeats(path) > mostRepeats) {
                 cut = true;
-                refused++;
+                repeated++;
                 path.remove(path.size() - 1);
                 continue;
             }
@@ -132,11 +141,13 @@ final class PlanTree implements PlanReach.Landings {
             descend(landing.surface, landing.tick, landing.cells, landing.bounce);
             path.remove(path.size() - 1);
         }
+        until = whole;
     }
 
     private void descend(int surface, int landed, PlanCells cells, double bounce) {
-        if (plans.size() >= mostPlans || reach.work() > mostWork || stopped.getAsBoolean()) {
+        if (plans.size() >= mostPlans || reach.work() > until || stopped.getAsBoolean()) {
             cut = true;
+            broken++;
             return;
         }
         long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN + (guide == null ? 0L : path.size() * GUIDE_SPAN);
@@ -146,7 +157,7 @@ final class PlanTree implements PlanReach.Landings {
                 return;
             }
         }
-        List<PlanCells> sameWay = map.ladders.length > 0 ? touching.computeIfAbsent(way(key), k -> new ArrayList<PlanCells>()) : known;
+        List<PlanCells> sameWay = map.ladders.length > 0 || mostRepeats < Integer.MAX_VALUE ? touching.computeIfAbsent(way(key), k -> new ArrayList<PlanCells>()) : known;
         for (PlanCells dead : sameWay) {
             if (cells.inside(dead)) {
                 return;
@@ -154,7 +165,8 @@ final class PlanTree implements PlanReach.Landings {
         }
         int before = plans.size();
         int refusedBefore = refused;
-        int touchedBefore = touched;
+        int pathBefore = touched + repeated;
+        int brokenBefore = broken;
         found = new ArrayList<Landing>();
         List<Landing> landings = found;
         PlanCells now = cells;
@@ -187,8 +199,8 @@ final class PlanTree implements PlanReach.Landings {
             now = useful(surface, t + 1, reach.stay(surface, now));
         }
         follow(landings);
-        if (!cut && plans.size() == before && refused == refusedBefore) {
-            List<PlanCells> closed = touched == touchedBefore ? known : sameWay;
+        if (broken == brokenBefore && plans.size() == before && refused == refusedBefore) {
+            List<PlanCells> closed = touched + repeated == pathBefore ? known : sameWay;
             for (Iterator<PlanCells> it = closed.iterator(); it.hasNext(); ) {
                 if (it.next().inside(cells)) {
                     it.remove();
@@ -201,6 +213,9 @@ final class PlanTree implements PlanReach.Landings {
     private List<Long> way(long key) {
         List<Long> way = new ArrayList<Long>();
         way.add(key);
+        if (mostRepeats < Integer.MAX_VALUE) {
+            way.add(-1L - PlanSpread.repeats(path));
+        }
         int last = PlanMap.NONE;
         for (Landing landing : path) {
             if (landing.surface != last) {

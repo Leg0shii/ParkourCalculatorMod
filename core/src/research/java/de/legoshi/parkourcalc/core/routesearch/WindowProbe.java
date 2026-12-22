@@ -159,6 +159,7 @@ public final class WindowProbe {
                 case "plans": base.mostPlans = Integer.parseInt(kv[1]); break;
                 case "corridor": wide = Integer.parseInt(kv[1]); break;
                 case "guide": guide = Boolean.parseBoolean(kv[1]); break;
+                case "shares": base.shares = Boolean.parseBoolean(kv[1]); break;
                 case "limit": most = Integer.parseInt(kv[1]); break;
                 case "first": base.firstAttempts = Integer.parseInt(kv[1]); break;
                 default: throw new IllegalArgumentException(part);
@@ -197,6 +198,7 @@ public final class WindowProbe {
             c.leastTicks = MOST_TICKS;
             c.spare = Integer.parseInt(spare.replace("h", "")) + (spare.endsWith("h") ? to - from - least : 0);
             c.extraTicks = MOST_TICKS;
+            c.shares = base.shares;
             c.eager = true;
             c.slices = true;
             c.mapped = forward;
