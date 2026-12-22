@@ -346,7 +346,7 @@ final class ProofSearch {
     private boolean dead(ProofNode node, double low, double high, int left) {
         node.low = low;
         node.high = high;
-        if (looking) for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
+        for (ExactLookAhead a : ahead) if ((looking || a.always()) && a.dead(node, left)) return true;
         return false;
     }
 

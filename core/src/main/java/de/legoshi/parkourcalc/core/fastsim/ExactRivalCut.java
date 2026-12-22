@@ -182,7 +182,10 @@ final class ExactRivalCut {
         for (int e = 0; e < f.edges; e++) {
             if (!openEdges[e]) continue;
             int t = f.tick[f.from[e]];
-            if (kind == WALK && t == tick + 1 && more.jump[e] == LEAPT) push[e] = Math.min(push[e], SLOW_AIR);
+            if (kind == WALK && t == tick + 1 && more.jump[e] == LEAPT && push[e] > SLOW_AIR) {
+                more.arc[3 * e + 2] *= SLOW_AIR / push[e];
+                push[e] = SLOW_AIR;
+            }
             if (t != tick) continue;
             if (kind == EDGES) openEdges[e] = !shut[more.base == null ? e : more.base[e]];
             else if (kind == LIMIT) {

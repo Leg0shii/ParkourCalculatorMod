@@ -113,8 +113,7 @@ final class ExactRivalTree {
     boolean probing;
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
-    private static final int SORTS = 8;
-    private static final int KINDS = 17;
+    private static final int KINDS = 18;
     private static final int TICKS = 512;
     private final double[][] act = new double[TICKS][KINDS + 1];
     private double actStep = 1;
@@ -200,7 +199,7 @@ final class ExactRivalTree {
         long end = begin + (long) ((probing ? 1.0 : PROBE) * (CASES ? 0.8 : 1.0) * (deadline - begin));
         boolean pure = holds(f);
         int same = 0;
-        for (int level = ExactRivalJoin.LEVELS - 1; level >= 0; level--) {
+        for (int level = ExactRivalJoin.LEVELS - 1; level > 0; level -= 2) {
             int many = 0;
             for (int t = f.tick[0]; t <= f.tick[f.nodes - 1]; t++) many += kinds(f, level, t).size();
             if (many == same) continue;
@@ -898,7 +897,7 @@ final class ExactRivalTree {
         for (int t = 0; t < ring.length; t++) {
             for (int k = 0; k < 9; k++) {
                 double worth = k > 6 ? clip[k - 7][t] : k == 6 ? odd[t] : k == 5 ? gap[t] : k == 0 ? ring[t] : k < 3 ? stop[k - 1][t] : limit[k - 3][t];
-                worth *= lively[first + t][SORTS + k];
+                worth *= lively[first + t][8 + k];
                 if (worth <= most) continue;
                 most = worth;
                 tick = first + t;
@@ -907,7 +906,7 @@ final class ExactRivalTree {
         }
         if (tick < 0) return null;
         List<ExactRivalCut> split = new ArrayList<ExactRivalCut>();
-        final int own = SORTS + kind;
+        final int own = 8 + kind;
         if (kind == 6) {
             List<ExactRivalCut> bands = new ArrayList<ExactRivalCut>();
             for (int fast = 0; fast < 2; fast++) bands.add(ExactRivalCut.even(tick, fast, " t" + tick + (fast == 0 ? "plain" : "sprint")));
@@ -941,6 +940,14 @@ final class ExactRivalTree {
         }
         Collections.reverse(split);
         return ExactRivalCut.marked(split, own);
+    }
+
+    private static boolean above(int axis) {
+        return axis < 2 || axis > 3;
+    }
+
+    private static double centre(ExactRivalField f, int n, int d) {
+        return 0.5 * (f.box[2 * (ExactRivalField.DIM * n + d)] + f.box[2 * (ExactRivalField.DIM * n + d) + 1]);
     }
 
     private static double clipped(ExactRivalField f, double[] flow, double[] in, int e, int a) {
@@ -989,14 +996,6 @@ final class ExactRivalTree {
         if (half == 0) split.add(ExactRivalCut.creep(tick, " t" + tick + "creep"));
         Collections.reverse(split);
         return split;
-    }
-
-    private static boolean above(int axis) {
-        return axis < 2 || axis > 3;
-    }
-
-    private static double centre(ExactRivalField f, int n, int d) {
-        return 0.5 * (f.box[2 * (ExactRivalField.DIM * n + d)] + f.box[2 * (ExactRivalField.DIM * n + d) + 1]);
     }
 
     private double kind(ExactRivalField f, int n, int axis, int level) {
@@ -1135,11 +1134,8 @@ final class ExactRivalTree {
                 tell("CHAIN LOST, %s", more == null ? "nothing left to split" : "split" + more.get(0).name);
                 if (more == null) continue;
             }
-            if (more != null) {
-                if (count == 0) forced.addAll(more);
-                for (ExactRivalCut cut : more) stack.add(new Leaf(own.field.with(Collections.singletonList(cut)), new Step(own.step, cut, true)));
-                continue;
-            }
+            if (count == 0) forced.addAll(more);
+            for (ExactRivalCut cut : more) stack.add(new Leaf(own.field.with(Collections.singletonList(cut)), new Step(own.step, cut, true)));
         }
         if (dug++ % 40 == 0) tell("DUG depth %d left %d best %.7f forced %d sorted %s first %s", leaf.step.depth, stack.size(), nearest, forced.size(), !pure, one.openEdges());
         if (!stack.isEmpty()) synchronized (this) {

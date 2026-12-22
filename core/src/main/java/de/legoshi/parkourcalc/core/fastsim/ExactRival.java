@@ -42,6 +42,7 @@ final class ExactRival {
     private ProofRules rules;
     private static final double NEAR = 1.0e-7;
     private static final double TIGHT = 1.0e-6;
+    private static final double RUNG = 0.15;
     boolean unsure;
     int crept;
     private final boolean wet;
@@ -235,7 +236,7 @@ final class ExactRival {
             rules.mode = mode;
             expandIn(from, next);
         }
-        unsure |= rules.unsupported;
+        unsure |= rules.unsupported || rules.leftRegion;
     }
 
     private void expandIn(final Spot from, final List<Spot> next) {
@@ -301,7 +302,7 @@ final class ExactRival {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
             unsure |= sneak.unknown && (step != null || !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node)));
             step = sneak.unknown ? null : sneak;
-            unsure |= step == null && !bare(from.entry, node, own);
+            unsure |= step == null && !bare(from.entry, own);
             if (node.ground && node.y <= from.entry.high + LOOSE) top = top(from.entry.node.tick, node.y, own);
         }
         double[] ends = step == null || step.crept ? box(ExactLandSet.inner(node.set)) : null;
@@ -345,22 +346,15 @@ final class ExactRival {
         lifts.add(lift.clone());
     }
 
-    private boolean bare(ProofSearch.Entry from, ProofNode node, double[] own) {
-        double[] end = box(ExactLandSet.inner(node.set));
+    private boolean bare(ProofSearch.Entry from, double[] own) {
+        double push = crawl(from.node) + SLOW;
+        double most = 0;
+        for (int i = 4; i < 8; i++) most = Math.max(most, Math.abs(own[i]));
+        if (most + push < RUNG) return true;
         FastWorld world = rules.worldAt(from.node.tick);
-        int[] low = new int[2];
-        int[] high = new int[2];
-        for (int a = 0; a < 2; a++) {
-            double origin = a == 0 ? originX : originZ;
-            low[a] = ProofRules.floor(Math.min(own[2 * a], end[2 * a]) + origin - 0.31);
-            high[a] = ProofRules.floor(Math.max(own[2 * a + 1], end[2 * a + 1]) + origin + 0.31);
-        }
-        for (int x = low[0]; x <= high[0]; x++) {
-            for (int z = low[1]; z <= high[1]; z++) {
-                for (int y = ProofRules.floor(Math.min(from.low, node.y)) - 1; y <= ProofRules.floor(Math.max(from.high, node.y) + 1.9); y++) {
-                    BlockKind kind = world.at(x, y, z);
-                    if (kind.has(BlockKind.SOUL_SAND) || kind.has(BlockKind.WEB) || kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA) || kind.has(BlockKind.LADDER)) return false;
-                }
+        for (int x = ProofRules.floor(own[0] + originX - NEAR); x <= ProofRules.floor(own[1] + originX + NEAR); x++) {
+            for (int z = ProofRules.floor(own[2] + originZ - NEAR); z <= ProofRules.floor(own[3] + originZ + NEAR); z++) {
+                for (int y = ProofRules.floor(from.low - NEAR); y <= ProofRules.floor(from.high + NEAR); y++) if (world.at(x, y, z).has(BlockKind.LADDER)) return false;
             }
         }
         return true;
