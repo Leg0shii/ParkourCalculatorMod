@@ -269,7 +269,7 @@ public final class PlanSearch {
     private static final int MOST_FURTHER = 60;
     private static final long SCREEN_SHARE = 600L;
     private static final long LIST_SHARE = 6L;
-    private static final double UNLIKELY = Double.parseDouble(System.getProperty("pkc.plan.unlikely", "4"));
+    private static final double UNLIKELY = Double.parseDouble(System.getProperty("pkc.plan.unlikely", "8"));
     private static final double LAG_RANK = Double.parseDouble(System.getProperty("pkc.plan.lagRank", "8"));
     private static final int SAME_AGAIN = 1;
     private static final int MOST_AGAIN = 24;
