@@ -41,9 +41,14 @@ public final class HopSearch {
         public double inset = 0.1;
         public double nearMiss = 0.5;
         public int nearKept = 4;
+        public boolean airNodes = true;
+        public int[] airHolds = {3, 7};
+        public int airDepth = 3;
+        public double speedCells = 3.0;
         public double landMiss = 0.12;
-        public int landCalls = 12;
-        public long landNanos = 40_000_000L;
+        public int landCalls = 8;
+        public long landNanos = 80_000_000L;
+        public long lateLandNanos = 400_000_000L;
         public int[] backs = {3, 5, 8, 12};
         public int trace;
         public int traceFrom;
@@ -94,6 +99,7 @@ public final class HopSearch {
         float[] yaws;
         double h;
         double f;
+        int airDepth;
     }
 
     private static final class Target {
@@ -142,6 +148,8 @@ public final class HopSearch {
     private int lastEdge;
     private volatile boolean cancelled;
     private boolean landedRoute;
+    private boolean stopInAir;
+    private int airParent;
     private int prefixLength;
     private double watchY = Double.NaN;
     private double crossX;
@@ -201,6 +209,17 @@ public final class HopSearch {
                 result.simsAtFirst = result.sims;
                 result.expandedAtFirst = result.expanded;
                 stopAt = (int) (result.expanded * (1.0 + config.afterShare)) + config.afterNodes;
+            }
+        }
+        for (int i = 0; i < result.nearMiss.size() && bestKeys == null && !cancelled; i++) {
+            long before = config.landNanos;
+            config.landNanos = config.lateLandNanos;
+            land(result.nearKeys.get(i), result.nearYaws.get(i));
+            config.landNanos = before;
+            if (bestKeys != null) {
+                result.nanosFirst = System.nanoTime() - t0;
+                result.simsAtFirst = result.sims;
+                result.expandedAtFirst = result.expanded;
             }
         }
         if (bestKeys != null) {
@@ -363,7 +382,7 @@ public final class HopSearch {
             double nx = Math.max(t.cx - t.halfX + insetX, Math.min(t.cx + t.halfX - insetX, s.posX));
             double nz = Math.max(t.cz - t.halfZ + insetZ, Math.min(t.cz + t.halfZ - insetZ, s.posZ));
             boolean far = Math.abs(nx - t.cx) + Math.abs(nz - t.cz) > 0.2;
-            if (t.medium || !far) {
+            if (!far) {
                 out.add(t);
                 continue;
             }
@@ -377,8 +396,9 @@ public final class HopSearch {
             near.cz = t.cz;
             near.value = t.value;
             near.goal = t.goal;
+            near.medium = t.medium;
             out.add(near);
-            if (t.goal) out.add(t);
+            if (t.goal || t.medium) out.add(t);
         }
         return out;
     }
@@ -473,6 +493,7 @@ public final class HopSearch {
                 if (lastEdge < 0) lastEdge = i;
             }
             if (p.posY < floorY) break;
+            if (stopInAir && i + 1 >= minTicks) break;
             boolean touching = contact(p);
             if (touching) {
                 if (jump) {
@@ -548,7 +569,7 @@ public final class HopSearch {
             }
             return null;
         }
-        if (ticks >= bestTicks || ticks > config.maxTicks || !contact(p)) return null;
+        if (ticks >= bestTicks || ticks > config.maxTicks || (!stopInAir && !contact(p))) return null;
         double h = heuristic(p);
         if (Double.isNaN(h) || Double.isInfinite(h)) return null;
         if (ticks + minRemaining(h) >= bestTicks) return null;
@@ -566,6 +587,7 @@ public final class HopSearch {
         }
         Node c = child(parent, p, ticks);
         c.h = h;
+        c.airDepth = !p.onGround && !special(p) ? airParent + 1 : 0;
         c.f = ticks + config.weight * h;
         open.add(c);
         result.pushed++;
@@ -660,14 +682,18 @@ public final class HopSearch {
         bestYaws = yaws;
     }
 
-    private static long key(FastPlayer p) {
-        long x = Math.round(p.posX * 4.0) & 0xFFFFFL;
-        long y = Math.round(p.posY * 4.0) & 0xFFFL;
-        long z = Math.round(p.posZ * 4.0) & 0xFFFFFL;
-        long vx = (Math.round(p.motionX * 10.0) + 32) & 0x3FL;
-        long vz = (Math.round(p.motionZ * 10.0) + 32) & 0x3FL;
-        long c = (p.onGround ? 1L : 0L) | ((p.medium & CONTACT_MEDIUM) != 0 ? 2L : 0L);
-        return (x << 44) | (z << 24) | (y << 12) | (vx << 8) | (vz << 2) | c;
+    private long key(FastPlayer p) {
+        boolean fine = !p.onGround && (p.medium & CONTACT_MEDIUM) == 0;
+        double cell = fine ? 16.0 : 4.0;
+        double speed = fine ? 40.0 : config.speedCells;
+        long h = Math.round(p.posX * cell);
+        h = h * 1000003L + Math.round(p.posY * 4.0);
+        h = h * 1000003L + Math.round(p.posZ * cell);
+        h = h * 1000003L + Math.round(p.motionX * speed);
+        h = h * 1000003L + Math.round(p.motionZ * speed);
+        h = h * 1000003L + (p.onGround ? 0L : Math.round(p.motionY * 5.0));
+        h = h * 31L + (p.onGround ? 1L : 0L) + ((p.medium & CONTACT_MEDIUM) != 0 ? 2L : 0L);
+        return h;
     }
 
     private void expand(Node n) {
@@ -880,8 +906,11 @@ public final class HopSearch {
         FastPlayer s = n.state;
         FastPlayer p = scratch;
         float base = Math.round(s.yaw / 45.0f) * 45.0f;
-        int[] holds = inMedium ? new int[]{2, 6, 14} : new int[]{3};
+        boolean flying = !grounded && !inMedium;
+        int[] holds = inMedium ? new int[]{2, 6, 14} : flying ? config.airHolds : new int[]{3};
         int[] keys = inMedium ? new int[]{RUN, RUN | FastMovement.JUMP} : new int[]{RUN};
+        stopInAir = config.airNodes && flying && n.airDepth < config.airDepth;
+        airParent = n.airDepth;
         for (int d = 0; d < 8; d++) {
             float yaw = base + d * 45.0f;
             for (int k : keys) {
@@ -889,10 +918,21 @@ public final class HopSearch {
                     p.copyFrom(s);
                     simulate(p, n.ticks, yaw, k, 0, false, k & ~FastMovement.JUMP, 99, hold, hold + config.hopCap, floorY);
                     push(n, p);
-                    if (bestTicks <= n.ticks + 1) return;
+                    if (bestTicks <= n.ticks + 1) {
+                        stopInAir = false;
+                        return;
+                    }
                 }
             }
         }
+        if (flying && stopInAir) {
+            for (int hold : holds) {
+                p.copyFrom(s);
+                simulate(p, n.ticks, s.yaw, 0, 0, false, 0, 0, hold, hold + config.hopCap, floorY);
+                push(n, p);
+            }
+        }
+        stopInAir = false;
         if (grounded) {
             p.copyFrom(s);
             simulate(p, n.ticks, s.yaw, 0, 0, false, 0, 0, 2, 2 + config.hopCap, floorY);

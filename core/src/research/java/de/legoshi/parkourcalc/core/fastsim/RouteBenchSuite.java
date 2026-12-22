@@ -606,6 +606,8 @@ public class RouteBenchSuite {
         c.afterShare = Double.parseDouble(System.getProperty("pkc.hop.after", String.valueOf(c.afterShare)));
         c.fallback = !"false".equals(System.getProperty("pkc.hop.fallback"));
         c.trace = Integer.getInteger("pkc.hop.trace", 0);
+        c.speedCells = Double.parseDouble(System.getProperty("pkc.hop.speedCells", String.valueOf(c.speedCells)));
+        c.airNodes = !"false".equals(System.getProperty("pkc.hop.air"));
         c.traceFrom = Integer.getInteger("pkc.hop.traceFrom", 0);
         c.sideRuns = !"false".equals(System.getProperty("pkc.hop.side"));
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
@@ -624,6 +626,14 @@ public class RouteBenchSuite {
                         q.motionX, q.motionY, q.motionZ, q.yaw, q.onGround ? "1" : "0", q.medium, p.field.distance(RouteProbe.read(check))));
             }
             System.out.println(sb);
+        }
+        String dump = System.getProperty("pkc.hop.dump");
+        if (dump != null) {
+            String[] d = dump.split(",");
+            for (String line : w0.dump(Integer.parseInt(d[0]), Integer.parseInt(d[1]), Integer.parseInt(d[2]), Integer.parseInt(d[3]),
+                    Integer.parseInt(d[4]), Integer.parseInt(d[5]))) {
+                System.out.println("DUMP " + line);
+            }
         }
         int rounds = Integer.getInteger("pkc.hop.rounds", 1);
         de.legoshi.parkourcalc.core.routesearch.HopSearch.Result hr = null;
