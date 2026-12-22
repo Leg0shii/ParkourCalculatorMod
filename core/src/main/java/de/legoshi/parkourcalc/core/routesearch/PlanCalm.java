@@ -600,7 +600,7 @@ public final class PlanCalm {
             model.freeze(least.path.place);
             model.hold(least.path);
         }
-        for (int turn = 0; turn < LAND_TURNS; turn++) {
+        for (int turn = 0; turn < LAND_TURNS && !config.cancelled.getAsBoolean(); turn++) {
             refine(least, LAST, 30, NONE);
             Result landed = new Result();
             FastPlayer[] played = play(least, landed);

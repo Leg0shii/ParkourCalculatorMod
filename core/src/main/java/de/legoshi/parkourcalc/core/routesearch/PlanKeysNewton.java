@@ -59,6 +59,7 @@ final class PlanKeysNewton {
     private final boolean rungs;
     private final int[][] opened;
     private final double[][] carried;
+    private final double[][] steps;
     private int[] spot = new int[0];
 
     private final class Spots {
@@ -89,13 +90,15 @@ final class PlanKeysNewton {
         nextRoot = new double[n];
         boolean any = false;
         for (int t = 0; t < n; t++) {
-            any |= model.rung[t];
+            any |= model.rung[t] || model.stuck[0][t] || model.stuck[1][t];
         }
         rungs = any;
         carried = new double[2][n];
         opened = new int[2][n + 1];
+        steps = new double[2][n];
         for (int i = 0; i < 2; i++) {
             for (int t = 0; t < n; t++) {
+                steps[i][t] = model.stuck[i][t] ? 0.0 : 1.0;
                 opened[i][t + 1] = model.hit[i][t] != 0 ? t + 1 : opened[i][t];
             }
         }
@@ -325,6 +328,10 @@ final class PlanKeysNewton {
             int index = where[k];
             double spot = index >= 0 ? place[index] : spot(model.kind[k], model.axis[k], model.tick[k], out);
             double m = limit[k] + sign[k] * spot;
+            if (index >= 0 && m > 0.0 && Math.abs(spot - model.rest[k]) < PlanCalmModel.SAME
+                    && out.goes[model.axis[k]][model.tick[k] - 1] == 0.0) {
+                m = 0.0;
+            }
             miss[k] = m;
             if (m > 0.0) {
                 sum += m * m;
@@ -350,6 +357,8 @@ final class PlanKeysNewton {
         double[] pushZ = model.push[1];
         double[] kickX = model.kick[0];
         double[] kickZ = model.kick[1];
+        double[] trimX = model.trim[0];
+        double[] trimZ = model.trim[1];
         double[] biasX = model.bias[0];
         double[] biasZ = model.bias[1];
         int[] hitX = model.hit[0];
@@ -379,14 +388,14 @@ final class PlanKeysNewton {
                 x = model.wall[0][t];
                 speedX = 0.0;
             } else {
-                x += moveX + biasX[t];
+                x += moveX + trimX[t] + biasX[t];
                 speedX = slip * moveX + kickX[t];
             }
             if (hitZ[t] != 0) {
                 z = model.wall[1][t];
                 speedZ = 0.0;
             } else {
-                z += moveZ + biasZ[t];
+                z += moveZ + trimZ[t] + biasZ[t];
                 speedZ = slip * moveZ + kickZ[t];
             }
             place[t + 1] = x;
@@ -401,6 +410,8 @@ final class PlanKeysNewton {
         double[] push = model.push[i];
         double[] drag = model.drag;
         double[] kick = model.kick[i];
+        double[] trim = model.trim[i];
+        boolean[] stays = model.stuck[i];
         double[] bias = model.bias[i];
         double[] wall = model.wall[i];
         int[] hit = model.hit[i];
@@ -426,7 +437,7 @@ final class PlanKeysNewton {
                 p = wall[t];
                 speed = 0.0;
             } else {
-                p += goes + bias[t];
+                p += stays[t] ? 0.0 : goes + trim[t] + bias[t];
                 speed = drag[t] * goes + kick[t];
             }
             place[line + t + 1] = p;
@@ -502,6 +513,7 @@ final class PlanKeysNewton {
         int tick = model.tick[k];
         double[] gain = gains;
         double[] share = carried[i];
+        double[] own = steps[i];
         int end = kind == PlanCalmModel.PLACE ? tick : tick + 1;
         int from = opened[i][tick];
         ends[j] = end;
@@ -510,11 +522,11 @@ final class PlanKeysNewton {
         int t = tick - 1;
         if (kind == PlanCalmModel.PLACE) {
             if (t >= from) {
-                g = 1.0;
+                g = own[t];
                 gain[t--] = g;
             }
         } else {
-            g = kind == PlanCalmModel.REACH ? 1.0 + model.drag[tick] : 1.0;
+            g = kind == PlanCalmModel.REACH ? own[tick] + model.drag[tick] : 1.0;
             gain[tick] = g;
         }
         if (kind == PlanCalmModel.MOVE && t >= from && at.keeps[i][tick]) {
@@ -522,7 +534,7 @@ final class PlanKeysNewton {
             gain[t--] = g;
         }
         for (; t >= from; t--) {
-            g = place + share[t] * g;
+            g = place * own[t] + share[t] * g;
             gain[t] = g;
         }
         if (rungs) {
