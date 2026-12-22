@@ -12,8 +12,10 @@ final class ExactLandSet extends ProofSet {
         double keep = Double.NaN;
         ProofSet pushed;
         ExactLandStep step;
+        boolean clamped;
 
         void restart() {
+            clamped = false;
             push = Double.POSITIVE_INFINITY;
             keep = Double.NaN;
             pushed = null;
@@ -58,7 +60,7 @@ final class ExactLandSet extends ProofSet {
     }
 
     ExactLandStep sneaked(ProofSet after) {
-        if (sneak.pushed == null || Double.isNaN(sneak.keep) || sneak.step.unknown) return null;
+        if (sneak.clamped || sneak.pushed == null || Double.isNaN(sneak.keep) || sneak.step.unknown) return null;
         ExactLandStep out = new ExactLandStep();
         out.crept = true;
         out.push = sneak.push;
@@ -149,6 +151,7 @@ final class ExactLandSet extends ProofSet {
     ProofSet clampSpeed(double limit) {
         ExactLandStep next = step.copy();
         if (moved) next.unknown = true;
+        else sneak.clamped = true;
         next.clamp = limit;
         return with(own.clampSpeed(limit), next);
     }

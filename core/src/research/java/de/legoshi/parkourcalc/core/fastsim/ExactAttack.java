@@ -226,7 +226,10 @@ public final class ExactAttack {
             tree.truth[i] = new double[] {p.posX - c.start.posX, p.posZ - c.start.posZ, p.motionX, p.motionZ, p.posY, p.motionY, p.onGround ? 1 : 0};
         }
         if (!tree.holds(field)) return "TREE LOST THE PATH after tick " + tree.deepest + " of " + (path.size() - 1);
+        tree.probing = Boolean.getBoolean("pkc.attack.questions");
         tree.run(field, 1);
+        if (tree.thin != null && !tree.holds(tree.thin)) return "TREE QUESTION CLOSED A REAL PLACE";
+        if (tree.thin != null) count("trees with questions");
         count("trees");
         return tree.faults > 0 ? "TREE REFUSED A REAL STATE " + tree.faults + " times" : tree.refused() ? "TREE REFUSED" : null;
     }

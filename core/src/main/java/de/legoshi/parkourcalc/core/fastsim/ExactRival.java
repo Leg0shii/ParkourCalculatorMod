@@ -36,6 +36,7 @@ final class ExactRival {
     private final List<Boolean> softs = new ArrayList<Boolean>();
     private final List<double[]> lifts = new ArrayList<double[]>();
     final List<ExactRivalPlace> places = new ArrayList<ExactRivalPlace>();
+    final List<ProofSearch.Entry> entries = new ArrayList<ProofSearch.Entry>();
     private final double originX;
     private final double originZ;
     private ProofRules rules;
@@ -90,6 +91,7 @@ final class ExactRival {
             for (ProofSearch.Entry e : layer) {
                 if (!e.alive) continue;
                 own.add(new Spot(e, node(box(e.node.set), new ExactRivalPlace(e.node, e.low, e.high, rules.tile(e.node), false))));
+                entries.add(e);
             }
             spots.add(own);
         }

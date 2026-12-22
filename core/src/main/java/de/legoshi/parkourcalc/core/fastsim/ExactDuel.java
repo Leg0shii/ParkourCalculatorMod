@@ -8,9 +8,14 @@ final class ExactDuel implements ExactRun.Decide {
     static final String BOTH = "both";
     static final String WALK = "walk";
     static final String TREE = "tree";
+    static final String CHAIN = "chain";
+    private static final double PROBED = Double.parseDouble(System.getProperty("pkc.proof.probed", "0.4"));
+    private static final double WORTH = 0.9;
 
     final ExactLandDecide walk;
     final ExactRivalDecide tree;
+    private final boolean chain;
+    private boolean thinned;
     private volatile boolean settled;
 
     ExactDuel(ExactCase problem, BooleanSupplier stop, long nanos, String mode) {
@@ -18,6 +23,8 @@ final class ExactDuel implements ExactRun.Decide {
         boolean fits = problem.world.rules() == MovementRules.V1_8_9;
         walk = fits && TREE.equals(mode) ? null : new ExactLandDecide(problem, over, nanos);
         tree = !fits || WALK.equals(mode) ? null : new ExactRivalDecide(problem, over, nanos);
+        chain = CHAIN.equals(mode);
+        if (tree != null) tree.probing = chain;
     }
 
     List<ExactLand.Move> found() {
@@ -25,10 +32,31 @@ final class ExactDuel implements ExactRun.Decide {
     }
 
     @Override
+    public boolean thinned() {
+        return thinned;
+    }
+
+    private static int places(List<List<ProofSearch.Entry>> open) {
+        int n = 0;
+        for (List<ProofSearch.Entry> layer : open) for (ProofSearch.Entry e : layer) if (e.alive) n++;
+        return n;
+    }
+
+    private int chained(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        long begin = System.nanoTime();
+        int before = places(open);
+        int answer = tree.decide(trail, open, (long) (PROBED * nanos));
+        if (answer != UNKNOWN) return answer;
+        thinned = places(open) < WORTH * before;
+        return thinned ? UNKNOWN : walk.decide(trail, open, nanos - (System.nanoTime() - begin));
+    }
+
+    @Override
     public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
         if (tree == null) return walk.decide(trail, open, nanos);
         if (walk == null) return tree.decide(trail, open, nanos);
         settled = false;
+        if (chain) return chained(trail, open, nanos);
         int[] answers = new int[2];
         Throwable[] failed = new Throwable[1];
         Thread other = new Thread(() -> {
