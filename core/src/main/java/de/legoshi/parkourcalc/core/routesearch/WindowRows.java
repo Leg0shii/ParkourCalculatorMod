@@ -268,7 +268,8 @@ final class WindowRows {
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
-        if (!allowed(support, region, regionInset, nearX, nearZ) && !alongSide(support, region, regionInset, p, end)
+        boolean behindWalls = support != null && !end && !stepped && (climbing || rollout.realWalls) && besideWalls(support, region, regionInset, p, t);
+        if (!behindWalls && !allowed(support, region, regionInset, nearX, nearZ) && !alongSide(support, region, regionInset, p, end)
                 && !nearest(support, region, regionInset, p.posX, p.posZ)) {
             add(t, 1, 0, UNREACHABLE);
             return;
@@ -535,6 +536,13 @@ final class WindowRows {
             zs[n++] = r[3] - inset;
         }
         return n;
+    }
+
+    private boolean besideWalls(List<double[]> support, List<double[]> region, double regionInset, FastPlayer p, int t) {
+        gatherObstacles(p, t, false);
+        boolean found = allowed(support, region, regionInset, p.posX, p.posZ) || nearest(support, region, regionInset, p.posX, p.posZ);
+        obstacleCount = 0;
+        return found;
     }
 
     private boolean heldBeside(int t, int obstacle, boolean north) {

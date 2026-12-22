@@ -61,6 +61,7 @@ final class PlanTree implements PlanReach.Landings {
     private final List<Landing> path = new ArrayList<Landing>();
     private List<Landing> found;
     private int refused;
+    private PlanWants wants;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this.known = known;
@@ -82,6 +83,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     void grow() {
+        wants = alive == null ? new PlanWants(map, remaining, target, climbs) : alive.wants();
         if (map.origin.onGround) {
             descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
             return;
@@ -175,6 +177,16 @@ final class PlanTree implements PlanReach.Landings {
             }
             known.add(cells);
         }
+    }
+
+    @Override
+    public boolean wants(int contact, int tick) {
+        return (guide == null || guide.next(path.size()) == contact) && wants.contact(contact, tick);
+    }
+
+    @Override
+    public double lowest(int tick) {
+        return guide == null ? wants.lowest(tick) : guide.next(path.size()) == PlanMap.NONE ? Double.MAX_VALUE : wants.lowest(guide.next(path.size()), tick);
     }
 
     @Override
