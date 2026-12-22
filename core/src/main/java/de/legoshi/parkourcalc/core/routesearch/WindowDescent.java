@@ -14,6 +14,8 @@ final class WindowDescent {
     private static final double SINE_CELL = 360.0 / 65536.0;
     private static final double POLISH_BELOW = 3.0e-4;
     private static final int POLISH_ROUNDS = 250;
+    private static final double FINE = 1.0e-5;
+    private static final double FINE_STEP = 5.0e-6;
     private static final int POLISH_STALL = 60;
     private static final int EVOLVE_ROUNDS = 4000;
     private static final double[] EVOLVE_STEPS = {40, 10, 3, 1, 0.3, 0.05};
@@ -335,13 +337,14 @@ final class WindowDescent {
         double[][] hessian = new double[n][n];
         double[] right = new double[n];
         double keep = random.nextDouble() * 3.0;
+        double beyond = 1.0e-7 + (miss < FINE ? random.nextDouble() * FINE_STEP : 0.0);
         double[] row = new double[n];
         for (int k = 0; k < rows.count; k++) {
             if (rows.value[k] <= 0.0) {
                 continue;
             }
             int t = rows.tick[k];
-            double v = rows.value[k] + 1.0e-7;
+            double v = rows.value[k] + beyond;
             for (int j = 0; j < t; j++) {
                 row[j] = rows.turnGain(k, j);
                 leverage[j] = Math.max(leverage[j], Math.abs(row[j]));
