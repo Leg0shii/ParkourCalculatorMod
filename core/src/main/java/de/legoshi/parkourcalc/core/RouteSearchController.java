@@ -726,8 +726,11 @@ public final class RouteSearchController {
         for (InputRow.Key key : InputRow.Key.ALL) {
             if (row.isKeyActive(key)) return false;
         }
-        boolean turns = row.isYawLocked() || row.isPitchLocked() || row.getYaw() != null && row.getYaw() != 0f || row.getPitch() != null && row.getPitch() != 0f;
-        return !turns && !row.isTeleportEnabled();
+        return !row.isYawLocked() && !row.isPitchLocked() && !row.isTeleportEnabled();
+    }
+
+    private boolean isClosing(int index) {
+        return index == inputData.size() - 1 && isIdle(index);
     }
 
     boolean isBlankLanding(int index) {
@@ -1188,7 +1191,7 @@ public final class RouteSearchController {
     void offerPath(int first, List<InputRow> shortest, double[] now, List<InputRow> longer, double[] turns, RowsBack.Fit fit) {
         boolean later = mode == Mode.SHORTEN || spanFirst >= 0;
         int next = first + shortest.size();
-        int kept = later ? Math.min(RowsBack.touched(), inputData.size() - next) : 0;
+        int kept = later && !isClosing(next) ? Math.min(RowsBack.touched(), inputData.size() - next) : 0;
         List<InputRow> after = copies(inputData.getRows().subList(next, next + kept));
         List<InputRow> moved = copies(longer);
         moved.addAll(copies(after));
@@ -1642,7 +1645,7 @@ public final class RouteSearchController {
             back.restore(inputData.getRows(), next);
             trimEndYaw = back.endYaw;
         }
-        if (next < inputData.size()) {
+        if (next < inputData.size() && !isClosing(next)) {
             InputRow after = inputData.get(next);
             double yawShift = (double) trimEndYaw - newYaw;
             if (yawShift != 0.0 && !after.isYawLocked()) {
@@ -1725,7 +1728,7 @@ public final class RouteSearchController {
 
     private void rememberAfter(int first, int next, RouteSearch.Patches patches) {
         forgetAfter();
-        if (!RowsBack.ON || !fastModel || next >= inputData.size()) return;
+        if (!RowsBack.ON || !fastModel || next >= inputData.size() || isClosing(next)) return;
         Checkpoint end = checkpointAt.apply(next);
         RouteSearch.Patches was = frozenPatches();
         RouteSearch.Patches stays = oldPress.isEmpty() ? was : frozenPatches(this::beforeOld);
@@ -5304,7 +5307,7 @@ public final class RouteSearchController {
         }
         int after = e + spanRows;
         int same = Math.min(spanRows, copies.size());
-        solverState.clearConstraintsInRange(e + 1, after - 1);
+        solverState.clearConstraintsInRange(spanRows == 1 && isBlankLanding(e) ? e : e + 1, after - 1);
         for (int i = 0; i < same; i++) all.set(e + i, copies.get(i));
         if (copies.size() > same) {
             all.addAll(after, copies.subList(same, copies.size()));

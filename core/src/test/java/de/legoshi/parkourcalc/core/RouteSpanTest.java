@@ -127,8 +127,52 @@ public class RouteSpanTest {
         assertEquals(second.toString(), Tone.OK, second.tone);
         assertTrue(second.toString(), second.toString().contains("Ticks: " + (landing + 1) + " to " + (inputs.size() - 1)));
         assertEquals(kept, inputs.getRows().subList(0, landing));
-        assertEquals("the landing keeps its goal", 1, state.tickConstraints(landing).getConstraints().size());
+        assertTrue("the old goal is gone", state.tickConstraints(landing).getConstraints().isEmpty());
         assertEquals(inputs.size(), mark(9.0));
+    }
+
+    private void markAt(double x, double z) {
+        int row = mark(x);
+        state.tickConstraints(row).getConstraints().add(Constraint.range(Constraint.Field.Z, z, z + 1.0, true, true));
+    }
+
+    private void assertNoBlankTicksAndOneGoal(int from) {
+        int last = inputs.size() - 1;
+        for (int i = from; i <= last; i++) {
+            InputRow row = inputs.get(i);
+            boolean keys = false;
+            for (InputRow.Key key : InputRow.Key.ALL) keys |= row.isKeyActive(key);
+            assertEquals("keys in tick " + (i + 1), i < last, keys);
+            float turn = row.getYaw() == null ? 0f : row.getYaw();
+            assertTrue("tick " + (i + 1) + " turns " + turn, Math.abs(turn) <= 180.1f);
+            if (i == last) assertEquals("the End row does not turn", 0f, turn, 0f);
+            assertEquals("constraints in tick " + (i + 1), i == last ? 2 : 0, state.tickConstraints(i).getConstraints().size());
+        }
+    }
+
+    @Test
+    public void routesInARowJoinWithoutABlankTickOrATurnOnTheOldEnd() {
+        double[][] goals = {{3.0, 4.0}, {-2.0, 6.0}, {-4.0, 1.0}, {4.0, 0.0}};
+        for (double[] goal : goals) {
+            int ticks = inputs.size();
+            markAt(goal[0], goal[1]);
+            searchToTheEnd();
+            assertEquals(span.panel().toString(), Tone.OK, span.panel().tone);
+            assertTrue(inputs.size() > ticks);
+            assertNoBlankTicksAndOneGoal(2);
+        }
+    }
+
+    @Test
+    public void anOldEndWithATurnOnItIsReplacedAsWell() {
+        markAt(3.0, 4.0);
+        searchToTheEnd();
+        inputs.get(inputs.size() - 1).setYaw(-480.576172f);
+        inputs.get(inputs.size() - 1).setPitch(-20f);
+        markAt(-2.0, 6.0);
+        searchToTheEnd();
+        assertEquals(span.panel().toString(), Tone.OK, span.panel().tone);
+        assertNoBlankTicksAndOneGoal(2);
     }
 
     @Test
