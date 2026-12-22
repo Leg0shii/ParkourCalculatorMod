@@ -24,6 +24,7 @@ final class WindowRollout {
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
+    static final int SOONER = "false".equals(System.getProperty("pkc.plan.turnsSooner")) ? 0 : 1;
     private static final boolean GRIPS = !"false".equals(System.getProperty("pkc.route.grips"));
     private static final double LEAST_PRESS = 1.0e-4;
     private static final double TURN_HAIR = 1.0e-9;
@@ -106,7 +107,7 @@ final class WindowRollout {
     WindowRollout(FastPlayer origin, WindowScene scene) {
         this.origin = origin;
         this.scene = scene;
-        this.movement = new Movement189(scene.empty);
+        this.movement = Movement189.on(scene.empty);
         this.track = new WindowTrack(scene.empty);
         for (int i = 0; i <= MAX_TICKS; i++) {
             states[i] = new FastPlayer();
@@ -430,8 +431,8 @@ final class WindowRollout {
         double x = -Math.sin(Math.toRadians(heading));
         double z = Math.cos(Math.toRadians(heading));
         double[] way = {x, z};
-        if (t < contact.release) {
-            boolean turned = t >= contact.turn && contact.beside.within(p, push);
+        if (t < contact.release && t != contact.slipAt) {
+            boolean turned = t >= contact.turn - SOONER && contact.beside.within(p, push);
             hold(turned ? contact.beside : contact.grip, turned ? contact.grip : null, p, push, way);
         } else {
             letGo(contact.grip, p, push, way);

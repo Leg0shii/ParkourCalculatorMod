@@ -208,6 +208,7 @@ public final class RouteBound {
             synchronized (this) {
                 length(ticks).settled = settled && misses.ways > 0 ? before : length(ticks).settled;
                 length(ticks).whole = misses.open.size();
+                length(ticks).nearest = settled && misses.ways > 0 ? Double.MAX_VALUE : length(ticks).nearest;
                 length(ticks).cut |= !settled && misses.open.isEmpty();
             }
         }
@@ -215,7 +216,7 @@ public final class RouteBound {
 
     private synchronized boolean settles(int under) {
         for (Map.Entry<Integer, Length> e : lengths.entrySet()) {
-            if (e.getKey() < under && (e.getValue().cut || e.getValue().nearest < CLOSE)) {
+            if (e.getKey() < under && e.getValue().cut) {
                 return false;
             }
         }

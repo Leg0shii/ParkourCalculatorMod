@@ -196,7 +196,7 @@ final class RouteSiblings {
     }
 
     private double[] path(int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         double[] out = new double[3 * keys.length];
         for (int i = 0; i < keys.length; i++) {

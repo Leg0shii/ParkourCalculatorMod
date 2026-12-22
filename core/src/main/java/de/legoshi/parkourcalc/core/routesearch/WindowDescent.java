@@ -85,7 +85,7 @@ final class WindowDescent {
     final WindowRollout rollout;
     final WindowRows rows;
     final WindowMath math = new WindowMath();
-    private final WindowChain chain;
+    final WindowChain chain;
     private final WindowArc arc;
     boolean climbing;
     boolean intoWalls = !"false".equals(System.getProperty("pkc.route.intoWalls"));

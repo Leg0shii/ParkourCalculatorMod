@@ -275,8 +275,8 @@ public final class HopSearch {
         this.goal = goal;
         this.field = field;
         this.config = config;
-        this.movement = new Movement189(world);
-        this.holdMovement = new Movement189(world);
+        this.movement = Movement189.on(world);
+        this.holdMovement = Movement189.on(world);
         this.region = goal.region();
         this.goalY = region.min.y;
         this.goalBox = finite(region.min.x) && finite(region.max.x) && finite(region.min.z) && finite(region.max.z) && finite(region.min.y);

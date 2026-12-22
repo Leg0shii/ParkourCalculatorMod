@@ -518,7 +518,7 @@ public final class ContactSwap {
         Lead(int[] keys, float[] yaws) {
             this.keys = keys;
             this.yaws = yaws;
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             state = origin.copy();
             for (int i = 0; i < keys.length; i++) {
                 state.yaw = yaws[i];
@@ -739,7 +739,7 @@ public final class ContactSwap {
     }
 
     private Route play(int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<FastPlayer> states = new ArrayList<FastPlayer>();
         states.add(p.copy());

@@ -52,7 +52,7 @@ public final class RouteMemory {
 
         int landing(int[] keys, float[] yaws, int from) {
             FastPlayer p = start.copy();
-            Movement189 movement = new Movement189(world);
+            Movement189 movement = Movement189.on(world);
             WaveSearch.Goal reach = WaveRoute.reach(goal);
             for (int i = from; i < keys.length; i++) {
                 p.yaw = yaws[i];
@@ -152,7 +152,7 @@ public final class RouteMemory {
     private static List<Integer> near(Request old, Route route, FastPlayer start, double reach) {
         List<Integer> out = new ArrayList<Integer>();
         FastPlayer p = old.start.copy();
-        Movement189 movement = new Movement189(old.world);
+        Movement189 movement = Movement189.on(old.world);
         for (int i = 0; i < route.keys.length; i++) {
             if (Math.abs(p.posX - start.posX) <= reach && Math.abs(p.posY - start.posY) <= reach && Math.abs(p.posZ - start.posZ) <= reach) {
                 out.add(i);
