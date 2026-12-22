@@ -29,10 +29,10 @@ public final class StagedRoute {
     private static final double[][] MEMBERS = members(System.getProperty("pkc.route.stagedMembers", "0,1;4,1;4,0.34"));
 
     private static final int[] LADDER_WIDTHS = widths(System.getProperty("pkc.route.stagedLadder", ""));
-    private static final double[] LADDER_CAPS = caps(System.getProperty("pkc.route.stagedLadderCaps", "1,3,8"));
+    private static final double[] LADDER_CAPS = caps(System.getProperty("pkc.route.stagedLadderCaps", "1,2"));
     private static final int LADDER_TICKS = Integer.getInteger("pkc.route.stagedLadderTicks", 80);
     private static final boolean CATCH = Boolean.parseBoolean(System.getProperty("pkc.route.stagedCatch", "false"));
-    private static final int SETTLE_TICKS = Integer.getInteger("pkc.route.stagedSettleTicks", 12);
+    private static final int SETTLE_TICKS = Integer.getInteger("pkc.route.stagedSettleTicks", 24);
     private static final float[] SETTLE_TURNS = {0f, 22.5f};
     private static final long LADDER_SLICE_NANOS = 30_000_000L;
     private static final long LADDER_WAIT_NANOS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedLadderWait", "0.3")) * 1e9);
@@ -146,6 +146,10 @@ public final class StagedRoute {
     }
 
     public List<InputRow> run(long budgetNanos) {
+        return run(budgetNanos, Long.MAX_VALUE);
+    }
+
+    public List<InputRow> run(long budgetNanos, long simBudget) {
         if (plans.isEmpty()) {
             return null;
         }
@@ -159,6 +163,15 @@ public final class StagedRoute {
             int live = running.length;
             int turn = 0;
             while (!cancelled && live > 0 && System.nanoTime() < end) {
+                if (simBudget != Long.MAX_VALUE) {
+                    long used = sims.get();
+                    for (Plan plan : running) {
+                        used += plan.running();
+                    }
+                    if (used >= simBudget) {
+                        break;
+                    }
+                }
                 Plan plan = running[turn++ % running.length];
                 if (plan.dead) {
                     continue;
@@ -378,6 +391,10 @@ public final class StagedRoute {
             }
         }
 
+        long running() {
+            return leg == null ? 0L : leg.used();
+        }
+
         private void closeLeg() {
             String label = plans.size() > 1 ? "plan " + (id + 1) + " " : "";
             String tried = leg.lander.trail().toString();
@@ -548,6 +565,21 @@ public final class StagedRoute {
                 how = lander.note();
             }
             over = rows != null || live <= 0 || cancelled || System.nanoTime() >= end;
+        }
+
+        long used() {
+            long used = 0L;
+            for (RouteSearch s : ranked) {
+                if (s != null) {
+                    used += s.simTicks();
+                }
+            }
+            for (RouteSearch s : members) {
+                if (s != null) {
+                    used += s.simTicks();
+                }
+            }
+            return used;
         }
 
         String close() {

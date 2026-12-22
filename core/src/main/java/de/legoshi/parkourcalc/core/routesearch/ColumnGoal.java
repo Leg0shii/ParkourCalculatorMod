@@ -44,7 +44,16 @@ public final class ColumnGoal implements RouteGoal {
         if (probe.wallCollision) {
             return true;
         }
-        return loose && stays(p.x - x, probe.velocity.x) && stays(p.z - z, probe.velocity.z);
+        return loose && below(p.y, probe.velocity.y) && stays(p.x - x, probe.velocity.x) && stays(p.z - z, probe.velocity.z);
+    }
+
+    private boolean below(double y, double speed) {
+        double w = speed;
+        for (int t = 0; t < BRAKE_TICKS && w > 0.0; t++) {
+            y += w;
+            w = (w - 0.08) * 0.98;
+        }
+        return y < top - TOP_INSET;
     }
 
     private static boolean stays(double at, double speed) {
