@@ -27,6 +27,7 @@ final class PlanCandidate {
     double[] start;
     boolean walls;
     boolean blocked;
+    Boolean fits;
     boolean aside;
     Runnable paid = () -> { };
     double[] pull;
