@@ -657,7 +657,7 @@ final class PlanForward implements PlanReach.Landings {
                 if (PlanTicks.first(ticks) >= 0) {
                     PlanReach.Climb grip = new PlanReach.Climb(ladder, 0, 0, 0, PlanAcross.height(map, ladder, at / PlanTicks.WORDS), PlanReach.NEVER);
                     climbs.chained(node, climbs.node(grip), ticks);
-                    open(grip, map.ladders[ladder].inside(PlanReach.height(grip.height, map.lowest)));
+                    open(grip, map.ladders[ladder].inside(PlanReach.height(grip.height, map)));
                 }
             }
         }

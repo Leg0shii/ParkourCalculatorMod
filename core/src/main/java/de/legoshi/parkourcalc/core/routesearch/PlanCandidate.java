@@ -22,7 +22,7 @@ final class PlanCandidate {
     final PlanLadder ladder;
     final int enters;
     final AtomicInteger touches = new AtomicInteger();
-    final Set<PlanSearch.Root> roots = ConcurrentHashMap.newKeySet();
+    final Set<PlanRoot> roots = ConcurrentHashMap.newKeySet();
     final PlanLadder beside;
     boolean rough;
     double miss = Double.MAX_VALUE;

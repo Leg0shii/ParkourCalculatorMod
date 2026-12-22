@@ -606,12 +606,16 @@ final class PlanWholeSolver {
     }
 
     private void limits() {
+        limits(true);
+    }
+
+    private void limits(boolean drifting) {
         chain.open();
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
             WindowRows rows = piece.rows;
             for (int k = 0; k < rows.count; k++) {
-                if (rows.lead[k] != 0.0) {
+                if (rows.lead[k] != 0.0 || rows.drifts[k] && !drifting) {
                     continue;
                 }
                 FastPlayer p = piece.rollout.states[rows.tick[k]];
@@ -782,7 +786,7 @@ final class PlanWholeSolver {
             bounded = false;
             Node root = new Node(null, null);
             if (REACHES) {
-                limits();
+                limits(false);
                 windows();
                 if (!forces(root)) {
                     proven = true;
