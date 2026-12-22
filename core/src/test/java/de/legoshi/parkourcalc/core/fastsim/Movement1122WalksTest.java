@@ -20,6 +20,11 @@ import static org.junit.Assert.assertTrue;
 public class Movement1122WalksTest {
 
     @Test
+    public void randomWalksOfTheRealPlayerReplayToTheLastBit() throws Exception {
+        replay("mixes", 40);
+    }
+
+    @Test
     public void aSprintOfTheRealPlayerDoesNotEndAfterSixHundredTicks() throws Exception {
         replay("sprint", 1);
     }
