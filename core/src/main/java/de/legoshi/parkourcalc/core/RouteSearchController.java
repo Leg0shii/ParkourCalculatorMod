@@ -2652,6 +2652,7 @@ public final class RouteSearchController {
             closeLander();
             stopFront();
             carryStop = true;
+            if (offeredTicks > 0) stopStaged();
             SimTrace.enter(null);
         }
     }
