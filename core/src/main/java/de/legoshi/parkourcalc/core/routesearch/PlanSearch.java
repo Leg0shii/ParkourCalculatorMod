@@ -47,6 +47,7 @@ public final class PlanSearch {
         public long waterWork = 0L;
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
+        public BooleanSupplier crewStays = () -> false;
         public int maxTicks = 110;
         boolean eager = !"false".equals(System.getProperty("pkc.route.eager"));
         boolean slices;
@@ -1220,7 +1221,7 @@ public final class PlanSearch {
 
     private synchronized Task take(boolean lead) {
         while (true) {
-            if (!lead && work.get() >= crewUntil) {
+            if (!lead && work.get() >= crewUntil && !config.crewStays.getAsBoolean()) {
                 return null;
             }
             if (failure != null || stopped() || config.slices && result.found) {
