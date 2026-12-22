@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
+import de.legoshi.parkourcalc.core.routesearch.PlanFlipProbe;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -163,6 +164,19 @@ final class PlanCalmBench {
         if (Boolean.getBoolean("pkc.calm.dump")) {
             dump(p, start, world, keys, yaws);
         }
+        if (Double.parseDouble(System.getProperty("pkc.calm.flip", "0")) > 0.0) {
+            double[] rect = {p.goal.region().min.x, p.goal.region().max.x, p.goal.region().min.z, p.goal.region().max.z};
+            PlanFlipProbe.run(world, p.timeline, start, keys, yaws, rect, Double.parseDouble(System.getProperty("pkc.calm.flip")),
+                    Double.parseDouble(System.getProperty("pkc.calm.flipSlack", "5")), Double.parseDouble(System.getProperty("pkc.calm.flipBar", "0.01")), Double.parseDouble(System.getProperty("pkc.calm.flipSecs", "15")),
+                    new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)::planCalm);
+            PlanCalm.Result r = PlanFlipProbe.last;
+            if (r != null && r.found) {
+                System.out.println("replays " + p.replays(new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(r.keys, r.yaws)));
+                dump(p, start, world, r.keys, r.yaws);
+                save(Paths.get(path + ".flip"), r.keys, r.yaws);
+            }
+            return;
+        }
         if (System.getProperty("pkc.calm.stops") != null) {
             for (String after : System.getProperty("pkc.calm.stops").split(",")) {
                 WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)
@@ -201,6 +215,12 @@ final class PlanCalmBench {
                         path, keys.length, quick ? "quick" : "full", rows != null, rows != null && rows.size() == keys.length && p.replays(rows), took,
                         sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
                         TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), wave.calmNote);
+                if (wave.calmerLength != null) {
+                    List<InputRow> longer = wave.calmerLength.rows;
+                    double[] turns = wave.turns(longer);
+                    System.out.printf(Locale.ROOT, "LONGER %s %d ticks to %d: valid %b, largest %.0f, sum %.0f, watch %.1f | %s%n", p.label, keys.length, longer.size(),
+                            p.replays(longer), turns[2], turns[1], turns[0], wave.calmerLength.note);
+                }
                 if (rows != null && !quick) {
                     int[] held = new int[after.length];
                     wave.played(rows, held, after);
