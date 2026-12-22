@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -54,6 +55,7 @@ final class ProofSearch {
         int id;
         volatile boolean hit;
         volatile boolean alive;
+        ExactHeights shape;
 
         Entry(ProofNode node, Entry parent, int joins, double low, double high) {
             this.low = low;
@@ -63,6 +65,11 @@ final class ProofSearch {
             this.joins = joins;
             node.low = low;
             node.high = high;
+        }
+
+        Entry(ProofNode node, Entry parent, int joins, ExactHeights shape) {
+            this(node, parent, joins, shape.low(), shape.high());
+            this.shape = shape;
         }
     }
 
@@ -81,6 +88,15 @@ final class ProofSearch {
             cellX = n.cellX;
             cellZ = n.cellZ;
             gait = n.gait;
+        }
+
+        Key(ProofNode n, ExactHeights shape, double wide, double fast) {
+            y = (long) Math.floor((shape.low() + shape.high()) / 2.0 / wide);
+            vy = (long) Math.floor((shape.slowest() + shape.fastest()) / 2.0 / fast);
+            ground = n.ground;
+            cellX = n.cellX;
+            cellZ = n.cellZ;
+            gait = n.gait | 4;
         }
 
         int shard() {
@@ -128,6 +144,7 @@ final class ProofSearch {
     private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
     static final int ANGLES = ProofSet.ANGLES;
     private static final double[] LEADS = {0.0, 2.0, 6.0};
+    private static final int MOST_SPEEDS = 6;
 
     private final Supplier<ProofRules> rules;
     private final ProofReach reach;
@@ -150,6 +167,7 @@ final class ProofSearch {
     boolean through;
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
+    double speeds;
     ProofLiquids liquids;
     boolean unsupported;
     boolean leftRegion;
@@ -246,7 +264,7 @@ final class ProofSearch {
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
             Entry other = list.get(i);
-            if (Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > wide) continue;
+            if (entry.shape == null ? Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > wide : !entry.shape.near(other.shape, wide, speeds)) continue;
             alike++;
             double growth = setsPerKey == 1 ? 0.0 : growth(probe(entry), probe(other));
             if (growth < bestGrowth) {
@@ -263,7 +281,8 @@ final class ProofSearch {
         into.node.set.join(node.set);
         double low = Math.min(entry.low, into.low);
         double high = Math.max(entry.high, into.high);
-        Entry joined = new Entry(into.node, into.parent, into.joins + entry.joins + 1, low, high);
+        Entry joined = into.shape == null ? new Entry(into.node, into.parent, into.joins + entry.joins + 1, low, high)
+                : new Entry(into.node, into.parent, into.joins + entry.joins + 1, into.shape.join(entry.shape));
         joined.own = true;
         joined.sources = into.sources;
         if (into.probe != null && entry.probe != null) {
@@ -314,6 +333,17 @@ final class ProofSearch {
 
     private void expand(Entry from, ProofRules own, Made made) {
         ProofNode n = from.node;
+        if (from.shape != null) {
+            ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.quickest(), ExactBlocksEffects.leap(own.constants.jumpBoost));
+            ProofTiles.Tile tile = own.tile(n);
+            own.wanted = null;
+            for (ExactHeights.Piece piece : from.shape.pieces(heights, n.ground, ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile))) {
+                if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
+                made.doubled++;
+                own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, piece, heights, made));
+            }
+            return;
+        }
         if (from.low == from.high) {
             own.wanted = wanted(n.tick + 1, 0.0, 0.0);
             own.step(n, sink(from, n.y, n.y, n.y, null, made));
@@ -349,54 +379,97 @@ final class ProofSearch {
                     from = low + (node.y - at) - ROUNDING;
                     to = high + (node.y - at) + ROUNDING;
                 }
-                double[] bounds = cuts == null || node.tick >= cuts.length ? null : cuts[node.tick];
-                if (bounds != null) {
-                    ProofSet part = node.set.cutPlace(ProofSet.X, bounds[0], bounds[1]);
-                    if (part != null) part = part.cutPlace(ProofSet.Z, bounds[2], bounds[3]);
-                    if (part == null || part.empty()) {
-                        made.pruned++;
-                        return;
-                    }
-                    node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
-                }
-                if (goal.possible(node, from, to)) {
-                    if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
-                    parent.hit = true;
-                    parent.alive = true;
-                }
-                if (trail != null) {
-                    ProofSet kept = trail.within(node.tick, from, to, node.vy, node.ground, node.set);
-                    if (kept == null) {
-                        made.pruned++;
-                        return;
-                    }
-                    if (kept != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, kept, node.tile);
-                }
-                if (prune) {
-                    int left = horizon - node.tick;
-                    ProofNode cut = null;
-                    if (map == null || map.alive(node.set, from, to, node.vy, node.ground, left)) {
-                        double[] lines = left > EARLY && node.set instanceof ProofBox ? null : reach.ways(left, from, to, node.vy, node.ground);
-                        cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
-                    }
-                    if (cut != null && dead(cut, from, to, left)) {
-                        cut = null;
-                        made.ahead++;
-                    }
-                    if (cut != node && !(liquids != null && liquids.possible(node, from, to, left))) node = cut;
-                    if (node == null) {
-                        made.pruned++;
-                        return;
-                    }
-                }
-                Entry entry = new Entry(node, parent, 0, from, to);
-                if (through) {
-                    entry.sources = new ArrayList<Entry>(2);
-                    entry.sources.add(parent);
-                }
-                add(made, new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))), entry);
+                take(parent, node, from, to, speeds > 0.0 && !node.ground && ExactHeights.wet(given.keepV) ? ExactHeights.span(from, to, node.vy) : null, made);
             }
         };
+    }
+
+    private Consumer<ProofNode> sink(final Entry parent, final ExactHeights.Piece piece, final ProofHeights heights, final Made made) {
+        return new Consumer<ProofNode>() {
+            @Override
+            public void accept(ProofNode given) {
+                made.made++;
+                ProofNode node = eased(given);
+                if (node.set == null || node.set.empty()) return;
+                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, heights.fixed(node.y), given.byV, given.keepV);
+                double[] all = shape.speeds();
+                boolean plain = all != null && all.length == 1 && (node.ground || given.keepV == 0.0) && shape.high() - shape.low() <= wide;
+                if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
+                take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
+            }
+        };
+    }
+
+    private double[] lines(ProofNode node, double from, double to, ExactHeights shape, int left) {
+        if (left > EARLY && node.set instanceof ProofBox) return null;
+        if (shape == null) return reach.ways(left, from, to, node.vy, node.ground);
+        double[] all = shape.speeds();
+        if (all == null || all.length > MOST_SPEEDS) return null;
+        double[] out = new double[0];
+        for (double speed : all) {
+            double[] range = shape.at(speed);
+            if (range == null) continue;
+            double[] more = reach.ways(left, range[0], range[1], speed, node.ground);
+            int n = out.length;
+            out = Arrays.copyOf(out, n + more.length);
+            System.arraycopy(more, 0, out, n, more.length);
+        }
+        return out;
+    }
+
+    private void take(Entry parent, ProofNode node, double from, double to, ExactHeights shape, Made made) {
+        double[] bounds = cuts == null || node.tick >= cuts.length ? null : cuts[node.tick];
+        if (bounds != null) {
+            ProofSet part = node.set.cutPlace(ProofSet.X, bounds[0], bounds[1]);
+            if (part != null) part = part.cutPlace(ProofSet.Z, bounds[2], bounds[3]);
+            if (part == null || part.empty()) {
+                made.pruned++;
+                return;
+            }
+            node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
+        }
+        if (goal.possible(node, from, to)) {
+            if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
+            parent.hit = true;
+            parent.alive = true;
+        }
+        double slow = shape == null ? node.vy : shape.slowest();
+        double fast = shape == null ? node.vy : shape.fastest();
+        if (trail != null) {
+            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set);
+            if (kept == null) {
+                made.pruned++;
+                return;
+            }
+            if (kept != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, kept, node.tile);
+        }
+        if (prune) {
+            int left = horizon - node.tick;
+            ProofNode cut = null;
+            boolean wet = false;
+            boolean ahead = map == null || map.alive(node.set, from, to, slow, fast, node.ground, left);
+            if (ahead) {
+                wet = liquids != null && !(left > EARLY && node.set instanceof ProofBox) && liquids.possible(node, from, to, slow, fast, left);
+                double[] lines = wet ? null : lines(node, from, to, shape, left);
+                cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
+            }
+            if (!wet && cut != null && slow == fast && dead(cut, from, to, left)) {
+                cut = null;
+                made.ahead++;
+            }
+            if (cut != node && !(liquids != null && (ahead ? liquids.possible(node, from, to, slow, fast, left)
+                    : liquids.beside(node.set, from, to, slow, fast, left)))) node = cut;
+            if (node == null) {
+                made.pruned++;
+                return;
+            }
+        }
+        Entry entry = shape == null ? new Entry(node, parent, 0, from, to) : new Entry(node, parent, 0, shape);
+        if (through) {
+            entry.sources = new ArrayList<Entry>(2);
+            entry.sources.add(parent);
+        }
+        add(made, shape == null ? new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))) : new Key(node, shape, wide, speeds), entry);
     }
 
     private Made spread(final List<Entry> now, final List<ProofRules> workers, ExactCrew crew) {
@@ -450,6 +523,8 @@ final class ProofSearch {
         }
         if (by == 0) by = Double.compare(a.high, b.high);
         if (by == 0) by = Double.compare(n.y, m.y);
+        if (by == 0) by = Boolean.compare(a.shape != null, b.shape != null);
+        if (by == 0 && a.shape != null) by = a.shape.order(b.shape);
         return by;
     }
 

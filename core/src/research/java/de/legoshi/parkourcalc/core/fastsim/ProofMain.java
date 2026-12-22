@@ -105,6 +105,7 @@ public final class ProofMain {
 
         @Override
         public void layer(int tick, Collection<ProofSearch.Entry> entries) {
+            if (ExactHeightsCensus.ON) ExactHeightsCensus.layer(tick, entries);
             if (tick == 0) passes++;
             if (layers) levels(tick, entries);
             if (path == null || tick >= path.size() || lost >= 0 || passes > 1 && !arrives) return;
@@ -112,7 +113,8 @@ public final class ProofMain {
             FastPlayer q = path.get(tick);
             boolean height = false;
             for (ProofSearch.Entry e : entries) {
-                if (q.posY < e.low || q.posY > e.high || e.node.vy != q.motionY || e.node.ground != q.onGround || !e.node.carries(q)) continue;
+                if (e.shape == null ? q.posY < e.low || q.posY > e.high || e.node.vy != q.motionY : !e.shape.holds(q.posY, q.motionY, 1.0e-9)) continue;
+                if (e.node.ground != q.onGround || !e.node.carries(q)) continue;
                 height = true;
                 if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-7)) return;
             }

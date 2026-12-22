@@ -32,6 +32,9 @@ final class ExactRun {
         }
     }
 
+    private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "0").split(",");
+    static final boolean ROUNDED = joined();
+
     final ExactCase problem;
     final List<ExactLookAhead> ahead = new ArrayList<ExactLookAhead>();
     ExactRefine refine;
@@ -78,6 +81,11 @@ final class ExactRun {
         return ExactSetShape.of(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
     }
 
+    private static boolean joined() {
+        for (String speed : SPEEDS) if (Double.parseDouble(speed) > 0.0) return true;
+        return false;
+    }
+
     private static double number(String[] list, int i) {
         return Double.parseDouble(list[Math.min(i, list.length - 1)]);
     }
@@ -100,6 +108,7 @@ final class ExactRun {
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = i + 1 < turns || cell != null;
+            search.speeds = number(SPEEDS, i);
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
             report.passes++;
