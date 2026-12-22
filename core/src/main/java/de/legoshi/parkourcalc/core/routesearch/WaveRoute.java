@@ -898,11 +898,14 @@ public final class WaveRoute {
     private RouteShelf shelf;
     private List<RouteShelf.Route> calmedBefore = Collections.emptyList();
     private List<RouteShelf.Route> calmedNow = Collections.emptyList();
+    private List<InputRow> shownBefore;
     private boolean steady;
     private LongerBeside beside;
 
     public void continues(WaveRoute earlier) {
         calmedBefore = earlier.calmedNow;
+        List<List<InputRow>> choices = earlier.calmChoices;
+        shownBefore = choices.isEmpty() ? null : choices.get(0);
     }
 
     public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
@@ -1258,6 +1261,9 @@ public final class WaveRoute {
                         WaveYaw.travel(origin.yaw, yawSteps.get(i)), note);
             }
             choices.add(calm);
+        }
+        if (!quick && shownBefore != null && shownBefore.size() == rows.size() && lands(shownBefore)) {
+            choices.add(shownBefore);
         }
         choices.sort(Comparator.comparingDouble(this::worth));
         calmChoices = choices;
