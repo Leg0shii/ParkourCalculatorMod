@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -87,7 +88,8 @@ public final class ProofMain {
         double[] from = numbers("pkc.gate.start");
         if (from != null) {
             if (!"tree".equals(System.getProperty("pkc.proof.decide")) && !"false".equals(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree");
-            ExactStart.top = new ExactStart(from[0], from[1], from[2], from[3], from[4], from[5]);
+            if (from.length != 6 && from.length != 21) throw new IllegalArgumentException("one speed or 16 of them");
+            ExactStart.top = new ExactStart(from[0], from[1], from[2], from[3], from[4], Arrays.copyOfRange(from, 5, from.length));
             FastWorld world = p.timeline == null ? p.world : p.timeline[0];
             int whole = Integer.getInteger("pkc.gate.whole", 400);
             for (int i = 0; p.timeline != null && i <= Math.min(whole, p.timeline.length - 1); i++) {
