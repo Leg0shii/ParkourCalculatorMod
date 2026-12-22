@@ -189,7 +189,7 @@ final class PlanPool {
     }
 
     private static boolean alike(PlanLadder a, PlanLadder b) {
-        return a.bottom == b.bottom && a.top == b.top && a.dry() == b.dry();
+        return a.bottom == b.bottom && a.top == b.top && a.leaves() == b.leaves();
     }
 
     Swims swims(PlanLadder[] all, double height, double motion) {
@@ -242,7 +242,7 @@ final class PlanPool {
             if (highest + WindowScene.BODY <= kinds[k].bottom || deepest >= kinds[k].top) {
                 continue;
             }
-            boolean dry = kinds[k].dry();
+            boolean dry = kinds[k].leaves();
             for (int i = 0; i < n; i++) {
                 if ((dry || !blocked[i]) && kinds[k].touches(ys[i])) {
                     at[heights[i]] |= 1 << ticks[i];
@@ -306,14 +306,14 @@ final class PlanPool {
             PlanLadder wall = all[walls[i]];
             for (int k = 0; k < i && out[i] == null; k++) {
                 PlanLadder other = all[walls[k]];
-                if (other.bottom == wall.bottom && other.top == wall.top && other.dry() == wall.dry()) {
+                if (other.bottom == wall.bottom && other.top == wall.top && other.leaves() == wall.leaves()) {
                     out[i] = moved(out[k], walls[i]);
                 }
             }
             if (out[i] == null) {
                 Map<Integer, Kick> best = new LinkedHashMap<Integer, Kick>();
                 for (Stroke s : strokes) {
-                    if (wall.touches(s.y) && (wall.dry() || !s.blocked)) {
+                    if (wall.touches(s.y) && (wall.leaves() || !s.blocked)) {
                         Kick known = best.get(s.key);
                         if (known == null || s.y > known.y) {
                             best.put(s.key, new Kick(walls[i], s.y, s.presses, s.ticks));

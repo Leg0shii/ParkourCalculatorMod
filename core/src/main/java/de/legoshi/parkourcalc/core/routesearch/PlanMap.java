@@ -157,6 +157,9 @@ final class PlanMap implements Cloneable {
             fill(columns[i], ladders[i].column(), true);
             fill(strips[i], ladders[i].strip(), true);
             fill(faces[i], ladders[i].wholeStrip(), true);
+            if (ladders[i].wet()) {
+                ladders[i].leans(strips[i], pools[ladders[i].pool].core);
+            }
         }
         support = new long[surfaces.length][size()];
         solid = new long[surfaces.length][size()];
