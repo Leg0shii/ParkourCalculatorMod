@@ -1037,6 +1037,8 @@ public final class RouteSearchController {
             }, "pkc-route-field");
             t.setDaemon(true);
             job.thread = t;
+            final FastRoute.Start start = mc.runOnServerThread(() -> FastRoute.Start.read(simulator, cp));
+            job.look = lookAround(start, region, searchPatches, e, f -> job.fast = f);
             fieldJob = job;
             t.start();
             return;
@@ -1045,7 +1047,24 @@ public final class RouteSearchController {
         String was = SimTrace.enter("field");
         field = DistanceField.build(worldGrid(), startPos, region, FIELD_MARGIN, FIELD_BELOW, new DistanceField.Costs());
         SimTrace.enter(was);
-        finishBegin(e, cp, fieldStart);
+        finishBegin(e, cp, fieldStart, null);
+    }
+
+    private Thread lookAround(FastRoute.Start start, AABB region, RouteSearch.Patches patches, int row, Consumer<FastRoute> ready) {
+        Thread t = new Thread(() -> {
+            SimTrace.enter("snapshot");
+            long t0 = System.nanoTime();
+            try {
+                ready.accept(mc.runOnServerThread(() -> FastRoute.build(mc, start, region, patches, row, MAX_TICKS)));
+                stage("snapshot", t0, 0, 0);
+            } catch (RuntimeException ignored) {
+            } finally {
+                SimTrace.enter(null);
+            }
+        }, "pkc-route-snapshot");
+        t.setDaemon(true);
+        t.start();
+        return t;
     }
 
     private static final class FieldJob {
@@ -1053,7 +1072,9 @@ public final class RouteSearchController {
         final Checkpoint cp;
         final long started;
         Thread thread;
+        Thread look;
         volatile DistanceField field;
+        volatile FastRoute fast;
         volatile Throwable error;
 
         FieldJob(int end, Checkpoint cp, long started) {
@@ -1063,17 +1084,21 @@ public final class RouteSearchController {
         }
     }
 
-    private boolean pollField() {
-        FieldJob job = fieldJob;
-        if (job == null) return false;
-        if (job.thread.isAlive()) {
+    private static boolean over(Thread t) {
+        if (t.isAlive()) {
             try {
-                job.thread.join(1L);
+                t.join(1L);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
-            if (job.thread.isAlive()) return true;
         }
+        return !t.isAlive();
+    }
+
+    private boolean pollField() {
+        FieldJob job = fieldJob;
+        if (job == null) return false;
+        if (!over(job.thread) || !over(job.look)) return true;
         fieldJob = null;
         if (job.error != null || job.field == null) {
             fail("Route search failed: " + job.error);
@@ -1090,24 +1115,24 @@ public final class RouteSearchController {
         field = job.field;
         String was = SimTrace.enter("setup");
         try {
-            finishBegin(job.end, job.cp, job.started);
+            finishBegin(job.end, job.cp, job.started, job.fast);
         } finally {
             SimTrace.enter(was);
         }
         return true;
     }
 
-    private void finishBegin(int e, Checkpoint cp, long fieldStart) {
+    private void finishBegin(int e, Checkpoint cp, long fieldStart, FastRoute seen) {
         fieldNanos = System.nanoTime() - fieldStart;
         stage("field", fieldStart, 0, 0);
         readRetryRows();
         boolean capped = startsInAir && !retryRange().isEmpty();
         probing = capped && fastModel;
         if (probing) {
-            startAt(e, cp, Long.MAX_VALUE);
+            startAt(e, cp, Long.MAX_VALUE, seen);
             if (fast != null) startProbe();
         } else {
-            startAt(e, cp, capped ? System.nanoTime() + airFirstNanos : Long.MAX_VALUE);
+            startAt(e, cp, capped ? System.nanoTime() + airFirstNanos : Long.MAX_VALUE, seen);
         }
         settle();
     }
@@ -1175,6 +1200,7 @@ public final class RouteSearchController {
         volatile long foundAt;
         volatile int foundRow = -1;
         volatile Checkpoint foundCp;
+        volatile FastRoute foundFast;
         volatile List<InputRow> foundRows;
         volatile String note = "";
         volatile String source = "probe";
@@ -1286,6 +1312,8 @@ public final class RouteSearchController {
             foundRows = hit;
             note = String.format(Locale.ROOT, "tick %d: %d ticks by %s after %s", row + 1, hit.size(), how, trail);
             foundAt = System.nanoTime();
+            RetryRow at = retryStart(row);
+            if (at != null) lookAround(at.start, goal.region(), searchPatches, row, f -> foundFast = f);
         }
     }
 
@@ -2251,14 +2279,14 @@ public final class RouteSearchController {
         return stagedNote.isEmpty() ? "off" : stagedNote + stagedRetryNote;
     }
 
-    private void startAt(int row, Checkpoint cp, long deadline) {
+    private void startAt(int row, Checkpoint cp, long deadline, FastRoute seen) {
         searchStart = cp;
         searchEnd = row;
         replaced = endAt - row;
         findDeadline = deadline;
         deadlineHit = false;
-        fast = null;
-        if (fastModel) {
+        fast = seen;
+        if (fastModel && seen == null) {
             final RouteSearch.Patches p = searchPatches;
             final AABB region = goal.region();
             long snapshotStart = System.nanoTime();
@@ -2357,7 +2385,7 @@ public final class RouteSearchController {
             });
             startsInAir = inAir(from);
             retryRow = row == endAt ? -1 : row;
-            startAt(row, cp, row == endAt ? Long.MAX_VALUE : System.nanoTime() + retryNanos);
+            startAt(row, cp, row == endAt ? Long.MAX_VALUE : System.nanoTime() + retryNanos, null);
             return true;
         }
         return false;
@@ -4372,7 +4400,7 @@ public final class RouteSearchController {
                 seedRows = p.foundRows;
                 startsInAir = false;
                 carryPlan(p.foundRow);
-                startAt(p.foundRow, p.foundCp, Long.MAX_VALUE);
+                startAt(p.foundRow, p.foundCp, Long.MAX_VALUE, p.foundFast);
                 return;
             }
         }
