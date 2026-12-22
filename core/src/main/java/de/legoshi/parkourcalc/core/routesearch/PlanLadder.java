@@ -218,6 +218,11 @@ final class PlanLadder {
         return pool >= 0;
     }
 
+    boolean inReach(FastPlayer from, int ticks) {
+        double left = normalX != 0 ? normalX * (wall - from.posX) : normalZ * (wall - from.posZ);
+        return Math.abs(left) <= ticks * PlanReach.SLIDE + 1.0e-3;
+    }
+
     boolean besides(PlanLadder o) {
         return !wet() && !o.wet() && x == o.x && z == o.z && (normalX != 0) != (o.normalX != 0);
     }

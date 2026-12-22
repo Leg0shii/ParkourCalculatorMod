@@ -83,9 +83,13 @@ final class PlanCandidate {
                 return null;
             }
             c.ground = draft.ground[i];
-            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false, map.surfaces[draft.floors[i]].slipperiness);
+            int middle = PlanVault.middle(draft.floors[i]);
+            int under = Math.max(draft.floors[i], middle);
+            c.lower = under < 0 ? null : scene.contactAt(at[0], map.surfaces[under].height, at[1], false, map.surfaces[under].slipperiness);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
+            } else if (middle >= 0) {
+                PlanVault.apply(out.contact(i - 1), map.surfaces[middle].height);
             } else if (draft.floors[i] == PlanHop.ROOF) {
                 double[] from = draft.anchors[i - 1];
                 PlanHop.under(scene.ceilingAt(draft.roofs[i], from[0], from[1])).apply(out.contact(i - 1));
