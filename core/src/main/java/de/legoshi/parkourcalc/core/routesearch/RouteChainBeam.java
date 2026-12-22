@@ -323,7 +323,7 @@ final class RouteChainBeam {
     }
 
     private synchronized void again(Arrival a, boolean own) {
-        int look = a.look + 1;
+        int look = a.look + (quickFirst(a) && a.look == 0 ? SLOW_LOOK : 1);
         if (LED_FIRST) {
             int looks = quickFirst(a) ? SLOW_LOOK + 2 : SLOW_LOOK;
             while (look < looks && (look % 2 == 1 ? !own : !a.cut)) {
@@ -617,8 +617,15 @@ final class RouteChainBeam {
         boolean own = a.span(j) <= OWN_ORDERS;
         double most = patience * PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
         if (LED_FIRST) {
-            boolean quick = quickFirst(a) && a.look < SLOW_LOOK;
-            return search(a, rest, reached, j, own && a.look % 2 == 1, quick ? Math.min(most, QUICK) : most);
+            if (!quickFirst(a) || a.look >= SLOW_LOOK) {
+                return search(a, rest, reached, j, own && a.look % 2 == 1, most);
+            }
+            a.shares = own;
+            List<PlanSearch.Given> ways = search(a, rest, reached, j, false, Math.min(most, QUICK));
+            ways = ways.isEmpty() && own ? search(a, rest, reached, j, true, Math.min(most, QUICK)) : ways;
+            a.shares = false;
+            a.mapped = null;
+            return ways;
         }
         if (FIRST_LOOK < 1.0) {
             return search(a, rest, reached, j, own && a.look == 0, a.look == 0 ? FIRST_LOOK * most : most);
@@ -678,6 +685,10 @@ final class RouteChainBeam {
             last[0] = (WAITS > 1.0 ? RowsReturn.cpu() - beganCpu : System.nanoTime() - began) / SECOND;
             ways.add(0, new PlanSearch.Given(k, y));
         };
+        if (a.shares && !PlanMedium.holds(a.at)) {
+            a.mapped = own ? a.mapped : PlanSearch.mapped(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c);
+            c.mapped = a.mapped;
+        }
         PlanSearch.Result hit = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), to == keys.length ? goal : landing.apply(to), c).run();
         synchronized (this) {
             work += hit.work;
@@ -778,6 +789,8 @@ final class RouteChainBeam {
         final double behind;
         final double slack;
         boolean cut;
+        boolean shares;
+        PlanForward mapped;
         boolean met;
         int flown;
 
