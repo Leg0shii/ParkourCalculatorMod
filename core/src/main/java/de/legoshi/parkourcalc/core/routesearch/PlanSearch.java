@@ -359,6 +359,7 @@ public final class PlanSearch {
     private static final int FITS_FIRST = Integer.getInteger("pkc.route.fitsFirst", 1);
     private static final double OFF_LADDER_MISS = Double.parseDouble(System.getProperty("pkc.route.offLadderMiss", "0.5"));
     private static final double NEAR_MISS = Double.parseDouble(System.getProperty("pkc.plan.nearMiss", "0.01"));
+    private static final boolean FORGETS = !"false".equals(System.getProperty("pkc.route.forgetsDropped"));
     private static final int NEAR_STARTS = Integer.getInteger("pkc.plan.nearStarts", 2);
     private static final long NEAR_WORK = Long.getLong("pkc.plan.nearWork", 20_000L);
     private static final int SPREAD_RANK = 4;
@@ -1459,6 +1460,7 @@ public final class PlanSearch {
                 }
                 if (round == 0 && tree.cut && splits(level)) {
                     listed = tree.work();
+                    dropped(level, tree);
                     split(level, tree.work(), LISTS_ONCE && tree.grabs.isEmpty() ? Math.max(tree.work(), config.orderFrom + 1L) : 0L);
                     return;
                 }
@@ -1470,6 +1472,7 @@ public final class PlanSearch {
                 listed = tree.work();
                 boolean sorts = config.byOrder && root.guide == null;
                 if (sorts && tree.cut) {
+                    dropped(level, tree);
                     add(ordering(level, round));
                     return;
                 }
@@ -1483,6 +1486,12 @@ public final class PlanSearch {
                 }
             }
         };
+    }
+
+    private static void dropped(Level level, PlanTree tree) {
+        if (FORGETS) {
+            level.root.grabs.forget(tree.grabs, level.target - level.root.offset);
+        }
     }
 
     private boolean splits(Level level) {
