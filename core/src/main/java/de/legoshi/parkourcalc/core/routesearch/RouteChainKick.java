@@ -652,11 +652,8 @@ final class RouteChainKick {
         }
         long key = key(p, child);
         Node known = next.get(key);
-        if (known != null && !done) {
-            return;
-        }
         child.left = done ? 0.0 : left(p, child);
-        if (child.left >= NEVER) {
+        if (child.left >= NEVER || !done && known != null && known.left <= child.left) {
             return;
         }
         Node kept = new Node();
