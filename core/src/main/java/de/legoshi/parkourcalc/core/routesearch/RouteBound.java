@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 public final class RouteBound {
 
     private static final double CLOSE = 5.0e-3;
+    private static final double NO_ROOM = 1.0e-7;
     private static final int SIDE = 7;
     private static final int SPARE = 2;
     private static final double FASTEST = 0.5;
@@ -121,7 +122,7 @@ public final class RouteBound {
 
     synchronized void missed(int ticks, double miss) {
         Length length = length(ticks);
-        length.nearest = Math.min(length.nearest, miss);
+        length.nearest = miss > NO_ROOM ? Math.min(length.nearest, miss) : length.nearest;
     }
 
     synchronized void tried(int under) {
