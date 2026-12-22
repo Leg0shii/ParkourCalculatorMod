@@ -2605,6 +2605,7 @@ public final class RouteSearchController {
         spent = false;
         worker = null;
         if (!searchKept) lastSearch = null;
+        planned = null;
         portfolioMember = null;
         racePartner = null;
         wave = null;
