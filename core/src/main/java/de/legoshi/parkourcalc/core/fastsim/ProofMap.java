@@ -25,6 +25,7 @@ final class ProofMap {
     private static final double AIR_PUSH = 0.02601;
     private static final int LONGEST = 200;
     private static final double LARGEST_FALL = 4.0;
+    static final double WEB_FALL = 0.2;
     private static final double[] DROP = arc(-0.0784000015258789);
     private static final double[] HANG = arc(CLIMB);
     private static final double[] SLIP = arc(-0.15D);
@@ -480,6 +481,11 @@ final class ProofMap {
         return LONGEST;
     }
 
+    private int soars(double rise) {
+        for (int n = 1; n <= LONGEST && soar[n] > soar[n - 1]; n++) if (soar[n] >= rise) return n;
+        return NEVER;
+    }
+
     private int swims(Pad from, Pad to) {
         double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE;
         double rise = to.low - from.high - EDGE;
@@ -495,7 +501,7 @@ final class ProofMap {
         int last = latest(soar, from.high, to, 0.0);
         int step = Math.min(steps(soar, from.sink, from.low, from.high, to), steps(from.sink, from.sink, from.low, from.high, to));
         if (step < NEVER) {
-            first = Math.min(first, step);
+            first = Math.min(first, Math.max(step, rise <= 0.0 ? first : soars(rise - STEP)));
             last = Math.max(last, latest(soar, from.high, to, STEP));
         }
         for (int n = first; n <= last && n <= LONGEST; n++) if (waded[to.plain() ? n - 1 : n] >= gap) return n;
@@ -562,7 +568,8 @@ final class ProofMap {
     }
 
     private static long lands(Bump b, Pad to) {
-        return b.head.sticky ? later(b.tick + 1) : lands(DROP, b.tick, b.head.y, b.head.y, to);
+        long ways = lands(DROP, b.tick, b.head.y, b.head.y, to);
+        return ways == 0 || !b.head.sticky ? ways : later(Long.numberOfTrailingZeros(ways));
     }
 
     private static boolean bumps(double[] arc, int n, double low, double high, double head) {
@@ -731,7 +738,7 @@ final class ProofMap {
         List<Head> wet = new ArrayList<Head>();
         for (Head m : media) {
             int there = distance(gap(m, x0, x1, z0, z1) - overrun);
-            int back = Math.max(distance(gap(m, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun), rising(goal.y - goal.tolerance - m.y - 1.0));
+            int back = Math.max(distance(gap(m, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun), Math.max(rising(goal.y - goal.tolerance - m.y - 1.0), sinking(m.y - BODY - goal.y - goal.tolerance)));
             if (there + back > horizon) continue;
             wet.add(m);
             ways.add(new int[] {there, back});
@@ -745,12 +752,19 @@ final class ProofMap {
             for (int i = 0; i < wet.size(); i++) {
                 Head m = wet.get(i);
                 int way = distance(gap(p, m.x0, m.x1, m.z0, m.z1) - overrun);
-                in = Math.min(in, ways.get(i)[0] + Math.max(way, rising(p.low - m.y - 1.0)));
+                in = Math.min(in, ways.get(i)[0] + Math.max(way, Math.max(rising(p.low - m.y - 1.0), sinking(m.y - BODY - p.high))));
                 double down = p.low - m.y - 1.0;
                 out = Math.min(out, ways.get(i)[1] + Math.max(way, down > 0.0 ? falls(p.ladder ? SLIP : DROP, down, 0.0) : rising(m.y - BODY - p.high)));
             }
             if (in + p.toGoal <= horizon || p.fromStart + out <= horizon || in + out <= horizon) kept.add(p);
         }
+    }
+
+    private static int sinking(double down) {
+        if (!ExactWater.ON || down <= WEB_FALL) return 0;
+        int n = 1;
+        while (n < LONGEST && DROP[n] > WEB_FALL - down + EDGE) n++;
+        return n + 1;
     }
 
     private int rising(double up) {

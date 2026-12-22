@@ -116,6 +116,7 @@ final class ExactRun {
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
             search.stop = stopped;
+            search.branches = pass.sets > 1;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;

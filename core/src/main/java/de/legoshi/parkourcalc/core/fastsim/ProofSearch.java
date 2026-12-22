@@ -154,6 +154,7 @@ final class ProofSearch {
     double[][] cuts;
     ProofTiles tiles;
     boolean through;
+    boolean branches;
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
     ProofLiquids liquids;
@@ -536,6 +537,7 @@ final class ProofSearch {
             ProofRules own = rules.get();
             own.liquids = liquids;
             own.horizon = horizon;
+            own.branches |= branches;
             if (tiles == null) tiles = own.tiles;
             own.tiles = tiles;
             workers.add(own);
