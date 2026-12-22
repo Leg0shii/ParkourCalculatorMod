@@ -17,7 +17,11 @@ final class ExactLandHunt {
         run.passes = plain;
         ExactLandDecide decide = new ExactLandDecide(c, () -> false, learnNanos);
         decide.say = System.out::println;
-        decide.known = known;
+        if (known != null) decide.before = learn -> {
+            ExactLearnRun judge = new ExactLearnRun(learn);
+            learn.judge = judge;
+            System.out.println("HUNT known route followed to tick " + judge.follow(known));
+        };
         run.decide = decide;
         ExactReport report = run.run(nanos);
         System.out.println(String.format(Locale.ROOT, "HUNT horizon %d refused %d stopped %s unsupported %s left region %s landed %s setup %.1f s sets %.1f s", c.horizon, report.refused, report.stopped, report.unsupported, report.leftRegion,

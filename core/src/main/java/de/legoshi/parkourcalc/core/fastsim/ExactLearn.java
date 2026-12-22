@@ -2,16 +2,14 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 final class ExactLearn {
 
@@ -27,20 +25,25 @@ final class ExactLearn {
     static final int DEAD = 1;
     static final int OVER = 2;
 
+    interface Judge {
+        void way(Edge[] path, int tick, double[] reason);
+
+        void step(Edge edge, int tick, List<double[]> reasons);
+    }
+
     interface Lander {
         boolean lands(ExactLandWay way);
     }
 
-    private static final double SLOW = 0.005;
+    static final double SLOW = 0.005;
     private static final double SURE = 1.0e-9;
     private static final double HEIGHT = 1.0e-9;
     private static final double SAME = 1.0e-9;
     private static final double TOUCH = 1.0e-3;
     private static final double INSIDE = 1.0e-7;
-    private static final double SIDE = Double.parseDouble(System.getProperty("pkc.learn.side", "3"));
-    private static final int MOST_TESTS = Integer.getInteger("pkc.learn.tests", 60);
-    private static final int MOST_ROWS = Integer.getInteger("pkc.learn.rows", 24);
-    private static final double KNIFE = Double.parseDouble(System.getProperty("pkc.learn.knife", "0"));
+    private static final double SIDE = 3.0;
+    private static final int MOST_TESTS = 60;
+    private static final int MOST_ROWS = 24;
     private static final int TRIES = 6;
     private static final int[] SLIDES = {FITS, RIGHT, LEFT};
     private static final double FAR = Double.POSITIVE_INFINITY;
@@ -90,7 +93,7 @@ final class ExactLearn {
             return off;
         }
 
-        private static double outside(double[] rows, int axis, double v) {
+        static double outside(double[] rows, int axis, double v) {
             return Math.max(rows[2 * axis] - v, v - rows[2 * axis + 1]);
         }
     }
@@ -278,16 +281,16 @@ final class ExactLearn {
     final double[] goal;
     final ExactChainSolver solver;
     private final Edge[] path;
-    private final Bunch[] part;
-    private final int[] rests;
+    final Bunch[] part;
+    final int[] rests;
     private final int[] signs;
     private final int[] slides;
     private final List<List<double[]>> used = new ArrayList<List<double[]>>();
     private final List<double[]> picks = new ArrayList<double[]>();
     private int pickedAt;
     private int budget;
-    private final Map<String, Spot> spots = new HashMap<String, Spot>();
-    private Spot start;
+    final Map<String, Spot> spots = new HashMap<String, Spot>();
+    Spot start;
     long programs;
     long tests;
     long refused;
@@ -302,10 +305,11 @@ final class ExactLearn {
     long failed;
     int deepest;
     int widest;
-    int broken;
     boolean unsure;
     long deadline;
-    boolean say = Boolean.getBoolean("pkc.learn.say");
+    BooleanSupplier stop;
+    Consumer<String> say;
+    Judge judge;
     Lander lander;
     ExactLandWay found;
     private long told;
@@ -364,7 +368,7 @@ final class ExactLearn {
                 -s.supportSpeed(-1, 0), s.supportSpeed(1, 0), -s.supportSpeed(0, -1), s.supportSpeed(0, 1)};
     }
 
-    private void expand(Spot s) {
+    void expand(Spot s) {
         expanded++;
         final Map<String, List<Move>> kinds = new LinkedHashMap<String, List<Move>>();
         final Map<String, Spot> targets = new HashMap<String, Spot>();
@@ -488,9 +492,8 @@ final class ExactLearn {
                 if (sign == RIGHT) solver.between(ExactChainSolver.HELD, t, axis, 0.0, FAR);
                 if (sign == LEFT) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
             }
-            double knife = free ? KNIFE : 0.0;
-            solver.between(where, t, axis, b.next[low] + knife, b.next[high] - knife);
-            if (free) solver.between(where, t, axis, b.after[low] + knife, b.after[high] - knife);
+            solver.between(where, t, axis, b.next[low], b.next[high]);
+            if (free) solver.between(where, t, axis, b.after[low], b.after[high]);
             double down = 0.0;
             double up = 0.0;
             int rest = rests[i];
@@ -525,7 +528,7 @@ final class ExactLearn {
                 solver.value[ExactChainSolver.SPEED][2 * t], solver.value[ExactChainSolver.SPEED][2 * t + 1]};
     }
 
-    private static double at(double[] row, double[] s) {
+    static double at(double[] row, double[] s) {
         return row[0] * s[0] + row[1] * s[1] + row[2] * s[2] + row[3] * s[3] + row[4];
     }
 
@@ -538,7 +541,7 @@ final class ExactLearn {
         visits++;
         s.visits++;
         deepest = Math.max(deepest, t);
-        if (System.nanoTime() > deadline) return OVER;
+        if (halted()) return OVER;
         tell();
         if (s.edges == null) expand(s);
         if (rules.unsupported || rules.leftRegion || problem.modes != null) {
@@ -551,7 +554,7 @@ final class ExactLearn {
             if (solve(t + 1)) {
                 refused++;
                 reasons.add(reason(t + 1));
-                for (int k = t; k >= 0 && truth.containsKey(path[k]); k--) judge(path[k], k, Collections.singletonList(reasons.get(reasons.size() - 1)), "way of " + (t + 1));
+                if (judge != null) judge.way(path, t, reasons.get(reasons.size() - 1));
                 continue;
             }
             List<double[]> own = new ArrayList<double[]>();
@@ -600,7 +603,7 @@ final class ExactLearn {
         }
         if (best == null) return false;
         for (double[] row : best) {
-            if (--budget < 0) return false;
+            if (--budget < 0 || halted()) return false;
             tests++;
             picks.add(row);
             boolean dead = solve(t + 1);
@@ -612,7 +615,7 @@ final class ExactLearn {
     }
 
     private void learn(Edge e, int t, List<double[]> reasons) {
-        judge(e, t, reasons, "step");
+        if (judge != null) judge.step(e, t, reasons);
         List<double[]> rows = new ArrayList<double[]>();
         next:
         for (double[] r : reasons) {
@@ -677,7 +680,7 @@ final class ExactLearn {
     }
 
     private int choose(int length, List<double[]> own) {
-        if (System.nanoTime() > deadline) return OVER;
+        if (halted()) return OVER;
         int place = -1;
         double far = 1.0e-6;
         for (int t = 0; t < length; t++) {
@@ -772,7 +775,7 @@ final class ExactLearn {
         return DEAD;
     }
 
-    private double place(int t, int axis) {
+    double place(int t, int axis) {
         return solver.value[ExactChainSolver.PLACE][2 * t + axis];
     }
 
@@ -794,77 +797,14 @@ final class ExactLearn {
         return way;
     }
 
-    private final Map<Edge, double[]> truth = new IdentityHashMap<Edge, double[]>();
-
-    int follow(List<FastPlayer> real) {
-        Set<Spot> here = new LinkedHashSet<Spot>();
-        here.add(start);
-        for (int t = 0; t + 1 < real.size(); t++) {
-            FastPlayer a = real.get(t);
-            FastPlayer b = real.get(t + 1);
-            double[] s = {a.posX, a.posZ, a.motionX, a.motionZ};
-            Set<Spot> then = new LinkedHashSet<Spot>();
-            boolean fits = false;
-            for (Spot p : here) {
-                if (p.edges == null) expand(p);
-                for (Edge e : p.edges) {
-                    if (e.to == null ? t + 2 < real.size() : e.to.y != b.posY || e.to.vy != b.motionY || e.to.ground != b.onGround || (e.to.gait & ~ProofNode.gait(b)) != 0) continue;
-                    boolean any = false;
-                    for (Move m : e.all.moves) any |= real(m, s, b);
-                    if (!any) continue;
-                    fits = true;
-                    truth.put(e, s);
-                    if (e.to != null) then.add(e.to);
-                }
-            }
-            if (!fits) return t;
-            here = then;
-        }
-        return real.size() - 1;
-    }
-
-    private static boolean real(Move m, double[] s, FastPlayer b) {
-        double off = 0.0;
-        double size = 0.0;
-        for (int i = 0; i < 8; i++) off = Math.max(off, (i % 2 == 0 ? 1.0 : -1.0) * (m.box[i] - s[i / 2]));
-        for (int axis = 0; axis < 2; axis++) {
-            double from = s[axis];
-            double v = Math.abs(s[2 + axis]) < SLOW ? 0.0 : s[2 + axis];
-            double to = axis == 0 ? b.posX : b.posZ;
-            double after = axis == 0 ? b.motionX : b.motionZ;
-            off = Math.max(off, Move.outside(m.place, axis, from));
-            if (!m.step.free(axis)) {
-                off = Math.max(off, Math.abs(to - m.step.stop[axis]));
-                continue;
-            }
-            off = Math.max(off, Math.max(Move.outside(m.after, axis, to), Move.outside(m.step.next, axis, to)));
-            if (m.step.crept && !m.loose()) {
-                double wish = after / m.step.keep[axis];
-                size = Math.hypot(size, wish - v);
-                double go = to - from;
-                off = Math.max(off, Math.max(Math.min(0.0, wish) - go, go - Math.max(0.0, wish)));
-                continue;
-            }
-            if (Math.abs(to - from) < m.step.clamp - 1.0e-9) size = Math.hypot(size, to - from - v);
-            if (after == 0.0 && to != from) off = Math.max(off, 1.0);
-        }
-        return (m.loose() ? off : Math.max(off, size - m.step.push)) <= 1.0e-6;
-    }
-
-    private void judge(Edge e, int t, List<double[]> reasons, String what) {
-        double[] s = truth.get(e);
-        if (s == null) return;
-        double least = FAR;
-        for (double[] r : reasons) least = Math.min(least, at(Arrays.copyOfRange(r, 5 * t, 5 * t + 5), s));
-        if (least <= 0.0) return;
-        broken++;
-        System.out.println("BROKEN " + what + " at tick " + t + " refuses a real state by " + least + ", reasons " + reasons.size());
+    private boolean halted() {
+        return System.nanoTime() > deadline || stop != null && stop.getAsBoolean();
     }
 
     private void tell() {
-        if (!say || System.nanoTime() - told < 5_000_000_000L) return;
+        if (say == null || System.nanoTime() - told < 5_000_000_000L) return;
         told = System.nanoTime();
-        System.out.println(state());
+        say.accept(state());
         int[][] count = new int[problem.horizon + 1][5];
         for (Spot p : spots.values()) {
             if (p == null) continue;
@@ -880,85 +820,11 @@ final class ExactLearn {
         }
         StringBuilder line = new StringBuilder();
         for (int t = 1; t < count.length; t++) line.append(' ').append(t).append(':').append(count[t][0]).append('/').append(count[t][1]).append('/').append(count[t][2]).append('/').append(count[t][3]).append('/').append(count[t][4]);
-        System.out.println("  spots/visits/edges/cuts/dead" + line);
+        say.accept("  spots/visits/edges/cuts/dead" + line);
     }
 
     String state() {
         return String.format(Locale.ROOT, "LEARN programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d",
                 programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest);
-    }
-
-    void dump(int from, int to) {
-        List<Spot> all = new ArrayList<Spot>();
-        for (Spot p : spots.values()) if (p != null && p.tick >= from && p.tick <= to) all.add(p);
-        all.sort((a, b) -> Integer.compare(a.tick, b.tick));
-        for (Spot p : all) {
-            System.out.println(String.format(Locale.ROOT, "SPOT %d y %.5f vy %+.4f %s gait %d tiles %d visits %d", p.tick, p.y, p.vy, p.ground ? "g" : "a", p.gait, p.tiles.size(), p.visits));
-            if (p.edges != null) for (Edge e : p.edges) {
-                Bunch b = e.all;
-                System.out.println(String.format(Locale.ROOT, "   to %s moves %d push %.5f stop %.4f %.4f keep %.3f place %s next %s after %s box %s%s cuts %d dead %d", e.to == null ? "GOAL" : String.format(Locale.ROOT, "y %.5f %s gait %d", e.to.y, e.to.ground ? "g" : "a", e.to.gait),
-                        b.moves.length, b.step.push, b.step.stop[0], b.step.stop[1], b.step.keep[0], Arrays.toString(b.place), Arrays.toString(b.next), Arrays.toString(b.after), Arrays.toString(b.box),
-                        (b.speed != null ? " LOOSE" : b.step.clamp < 1 ? " clamp" : "") + (e.closed ? " CLOSED" : ""), e.cuts.size(), e.dead.size()));
-                for (int i = 0; i < Math.min(3, e.cuts.size()); i++) System.out.println("      cut " + Arrays.toString(e.cuts.get(i)));
-                for (int i = 0; i < Math.min(2, e.dead.size()); i++) for (double[] row : e.dead.get(e.dead.size() - 1 - i)) System.out.println("      dead " + i + " " + Arrays.toString(row));
-            }
-        }
-    }
-
-    static final class Layers implements ProofSearch.Watch {
-        List<List<ProofSearch.Entry>> layers = new ArrayList<List<ProofSearch.Entry>>();
-
-        @Override
-        public void layer(int tick, Collection<ProofSearch.Entry> entries) {
-            if (tick == 0) layers = new ArrayList<List<ProofSearch.Entry>>();
-            layers.add(new ArrayList<ProofSearch.Entry>(entries));
-        }
-    }
-
-    static int run(final ExactCase c, final List<FastPlayer> real, double searchSeconds, final double learnSeconds) throws Exception {
-        ExactRun run = new ExactRun(c);
-        run.say = System.out::println;
-        final int[] out = {DEAD};
-        run.decide = (trail, open, nanos) -> {
-            ExactLearn learn = new ExactLearn(c, trail, open);
-            if (real != null) System.out.println("LEARN real way of " + (real.size() - 1) + " ticks followed up to " + learn.follow(real));
-            if (Boolean.getBoolean("pkc.learn.all")) learn.lander = way -> false;
-            long begin = System.nanoTime();
-            out[0] = learn.run((long) (learnSeconds * 1e9));
-            learn.report(out[0], (System.nanoTime() - begin) / 1e9);
-            if (real != null) System.out.println("LEARN broken refusals " + learn.broken);
-            return learn.refused(out[0]) ? ExactRun.Decide.REFUSED : out[0] == FREE ? ExactRun.Decide.FOUND : ExactRun.Decide.UNKNOWN;
-        };
-        ExactReport report = run.run((long) ((searchSeconds + learnSeconds) * 1e9));
-        System.out.println(String.format(Locale.ROOT, "RESULT horizon %d refused %d open %s stopped %s unsupported %s left %s", c.horizon, report.refused, report.open != null, report.stopped, report.unsupported, report.leftRegion));
-        return out[0];
-    }
-
-    private void report(int end, double seconds) {
-        System.out.println(state());
-        System.out.println(String.format(Locale.ROOT, "LEARN %s horizon %d seconds %.2f", end == FREE ? "WAY FOUND" : end == DEAD ? "REFUSED" : "TIME OUT", problem.horizon, seconds));
-        if (unsure) System.out.println("LEARN met a step the rules do not cover");
-        if (failed > 0) System.out.println("LEARN ways that did not land " + failed + ", so this is no refusal");
-        if (found != null) describe();
-        String dump = System.getProperty("pkc.learn.dump");
-        if (dump != null) dump(Integer.parseInt(dump.split("-")[0]), Integer.parseInt(dump.split("-")[1]));
-    }
-
-    private void describe() {
-        for (int t = 0; t < found.ticks(); t++) {
-            ProofNode n = found.nodes.get(t);
-            ExactLandStep s = found.steps.get(t);
-            System.out.println(String.format(Locale.ROOT, "%3d y %.4f vy %+.4f %s x %.4f z %.4f v %+.4f %+.4f push %+.4f %+.4f of %.4f stop %.3f %.3f%s rests %d %d", t, n.y, n.vy, n.ground ? "g" : "a",
-                    place(t, 0), place(t, 1), solver.value[ExactChainSolver.SPEED][2 * t], solver.value[ExactChainSolver.SPEED][2 * t + 1],
-                    solver.thrust[2 * t], solver.thrust[2 * t + 1], s.push, s.stop[0], s.stop[1], part[t].speed != null ? " LOOSE" : s.crept ? " crept" : "", rests[2 * t], rests[2 * t + 1]));
-        }
-    }
-
-    public static void main(String[] args) throws Exception {
-        int target = Integer.parseInt(args[0]);
-        RouteBenchSuite.Problem p = ProofMain.load();
-        ExactCase c = ProofMain.problem(p, target);
-        List<FastPlayer> real = !Boolean.getBoolean("pkc.learn.real") ? null : System.getProperty("pkc.proof.route") != null ? ProofMain.route(p, System.getProperty("pkc.proof.route")) : ProofMain.path(p, p.target);
-        run(c, real, Double.parseDouble(System.getProperty("pkc.proof.seconds", "60")), Double.parseDouble(System.getProperty("pkc.learn.seconds", "30")));
     }
 }

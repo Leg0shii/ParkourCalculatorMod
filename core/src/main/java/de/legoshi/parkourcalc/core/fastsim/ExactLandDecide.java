@@ -13,7 +13,7 @@ final class ExactLandDecide implements ExactRun.Decide {
 
     final List<ExactLand.Move> found = new ArrayList<ExactLand.Move>();
     Consumer<String> say;
-    List<FastPlayer> known;
+    Consumer<ExactLearn> before;
     long failed;
 
     private final ExactCase problem;
@@ -37,11 +37,12 @@ final class ExactLandDecide implements ExactRun.Decide {
             found.addAll(moves);
             return true;
         };
-        if (known != null) tell("HUNT known route followed to tick " + learn.follow(known));
+        learn.stop = over;
+        if (before != null) before.accept(learn);
         int answer = learn.run(end - System.nanoTime());
         failed = learn.failed;
         tell(learn.state());
-        tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + " broken " + learn.broken + (learn.unsure ? " unsure" : ""));
+        tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (learn.unsure ? " unsure" : ""));
         if (!found.isEmpty()) return FOUND;
         return learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
     }
