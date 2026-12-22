@@ -153,6 +153,10 @@ final class PlanMap implements Cloneable {
         return new PlanReach.Climb(ladder, 0, 0, 0, height, PlanReach.NEVER);
     }
 
+    int surfaceUnder(FastPlayer player) {
+        return under(Arrays.asList(surfaces), player);
+    }
+
     int ladderUnder(FastPlayer player) {
         for (int i = 0; i < ladders.length; i++) {
             if (ladders[i].holds(player)) {
