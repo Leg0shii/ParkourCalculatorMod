@@ -32,6 +32,9 @@ final class ExactRivalCone {
         final int[] fast = {-1, -1};
         final int[] slow = {-1, -1};
         final int[] limited = {0, 0};
+        final int[] kept = {0, 0};
+        final int[] stays = {-1, -1};
+        final int[] pulled = {-1, -1};
         final int[] upper = {-1, -1};
         final int[] lower = {-1, -1};
         int shares = 7;
@@ -224,6 +227,7 @@ final class ExactRivalCone {
         }
         p.shares = size;
         for (int a = 0; a < 2; a++) if (field.clamped(e, a)) p.limited[a] = size++;
+        for (int a = 0; a < 2; a++) if (field.loose(e, a)) p.kept[a] = size++;
         p.size = size;
         p.push = field.push[e];
         p.move = new double[BAL * size];
@@ -298,19 +302,34 @@ final class ExactRivalCone {
                 p.row(c);
                 extra += 2;
             }
-            double gain = field.loose(e, a) ? variant >> a & 1 : field.rows[r + ExactRivalField.GAIN];
+            boolean loose = p.kept[a] > 0;
+            double gain = loose ? 0 : field.rows[r + ExactRivalField.GAIN];
             double[] raw = w.clone();
             if (field.soft[e]) for (int i = 0; i < size; i++) raw[i] *= gain;
+            if (loose) {
+                int sign = ExactRivalField.sign(variant, a);
+                double[] c = new double[size];
+                c[p.kept[a]] = sign;
+                c[0] = THIN;
+                p.stays[a] = p.count;
+                p.row(c);
+                for (int i = 0; i < size; i++) c[i] = sign * w[i];
+                c[p.kept[a]] -= sign;
+                c[0] += THIN;
+                p.pulled[a] = p.count;
+                p.row(c);
+                raw[p.kept[a]] = 1;
+            }
             raw[place] += 1;
             double low = field.rows[r + ExactRivalField.NEXT_LOW];
             double high = field.rows[r + ExactRivalField.NEXT_HIGH];
-            if (!field.loose(e, a) && low > Double.NEGATIVE_INFINITY) {
+            if (low > Double.NEGATIVE_INFINITY) {
                 p.below[a] = p.count;
                 double[] c = raw.clone();
                 c[0] -= low - THIN;
                 p.row(c);
             }
-            if (!field.loose(e, a) && high < Double.POSITIVE_INFINITY) {
+            if (high < Double.POSITIVE_INFINITY) {
                 p.above[a] = p.count;
                 double[] c = new double[size];
                 for (int i = 0; i < size; i++) c[i] = -raw[i];
@@ -321,18 +340,19 @@ final class ExactRivalCone {
             if (keep > 0 && !field.end[t]) {
                 p.slow[a] = p.count;
                 double[] c = w.clone();
-                c[0] -= field.wantLow(e, a) - THIN;
+                c[0] -= field.wishLow(e, a, variant) - THIN;
                 p.row(c);
                 p.fast[a] = p.count;
                 c = new double[size];
                 for (int i = 0; i < size; i++) c[i] = -w[i];
-                c[0] += field.wantHigh(e, a) + THIN;
+                c[0] += field.wishHigh(e, a, variant) + THIN;
                 p.row(c);
             }
             for (int i = 0; i < size; i++) {
                 p.move[(1 + a) * size + i] = gain * w[i];
                 p.move[(3 + a) * size + i] = keep * w[i];
             }
+            if (loose) p.move[(1 + a) * size + p.kept[a]] = 1;
             p.move[(1 + a) * size + place] += field.rows[r + ExactRivalField.HOLD];
             p.move[(1 + a) * size] += field.rows[r + ExactRivalField.SHIFT];
         }
@@ -990,6 +1010,7 @@ final class ExactRivalCone {
             for (int a = 0; a < 2; a++) {
                 double m = (p.above[a] >= 0 ? p.z[p.above[a]] : 0) - (p.below[a] >= 0 ? p.z[p.below[a]] : 0);
                 double k = (p.fast[a] >= 0 ? p.z[p.fast[a]] : 0) - (p.slow[a] >= 0 ? p.z[p.slow[a]] : 0);
+                if (p.kept[a] > 0) k -= ExactRivalField.sign(p.key % 4, a) * Math.min(p.z[p.stays[a]], p.z[p.pulled[a]]);
                 int at = ExactRivalField.hint(p.edge, p.key % 4, a);
                 field.hint[at] = m;
                 field.hint[at + 1] = k;
