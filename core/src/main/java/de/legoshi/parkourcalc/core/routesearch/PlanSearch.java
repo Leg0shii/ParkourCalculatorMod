@@ -746,7 +746,7 @@ public final class PlanSearch {
         for (PlanDraft draft : tree.grabs) {
             boolean wet = level.root.map.ladders[draft.grab.ladder].wet();
             int variant = wet ? variants.merge(PlanDeadEnds.way(draft), 1, Integer::sum) - 1 : 0;
-            int later = Math.min(variant * VARIANT_RANK, MOST_VARIANT_RANK) + (draft.climbsAgain ? CLIMB_RANK : 0) + later(place++ / GRABS_AT_ONCE);
+            int later = Math.min(variant * VARIANT_RANK, MOST_VARIANT_RANK) + (draft.climbsAgain ? CLIMB_RANK : 0) + (config.spread > 0.0 && !Boolean.getBoolean("pkc.x.g") ? 0 : later(place++ / GRABS_AT_ONCE));
             Level at = ranks.computeIfAbsent(later, k -> new Level(level.root, level.target, extra + k, BY_LADDER));
             at.left++;
             order.add(at);
