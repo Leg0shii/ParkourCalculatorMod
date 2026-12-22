@@ -345,7 +345,7 @@ final class ProofSearch {
 
     private static ProofNode eased(ProofNode n) {
         if (n.set == null || n.gait == 0) return n;
-        int gait = n.set instanceof ProofBox ? 0 : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
+        int gait = n.set instanceof ProofBox ? n.gait & ~(ProofNode.CONTACT | ProofNode.SLOW) : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
         return gait == n.gait ? n : new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, gait, n.set, n.tile);
     }
 
@@ -426,7 +426,14 @@ final class ProofSearch {
             ProofRules own = workers.get(worker);
             boolean before = own.unsupported;
             own.unsupported = false;
-            expand(now.get(index), own, made);
+            if (own.modes == null) {
+                expand(now.get(index), own, made);
+            } else {
+                for (int mode : own.modes.from(now.get(index).node)) {
+                    own.mode = mode;
+                    expand(now.get(index), own, made);
+                }
+            }
             if (own.unsupported) now.get(index).hit = now.get(index).alive = true;
             own.unsupported |= before;
         }, new ExactCrew.Join<Made>() {
