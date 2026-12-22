@@ -604,7 +604,12 @@ final class WindowDescent {
     PlanRelax quick;
 
     double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
-        double[] best = relaxTwice(plan, headings, trail);
+        double[] first = relaxOnce(plan, headings, trail);
+        return first == null ? null : relaxFurther(plan, headings, trail, first, relaxedMiss);
+    }
+
+    double[] relaxFurther(WindowPlan plan, double[] headings, double[][] trail, double[] first, double firstMiss) {
+        double[] best = relaxTwice(plan, headings, trail, first, firstMiss);
         double miss = relaxedMiss;
         for (int more = 0; more < MORE && best != null && miss > RELAX_NEAR && miss < RELAX_CLOSE; more++) {
             quick.hurry(true);
@@ -627,10 +632,9 @@ final class WindowDescent {
         return out;
     }
 
-    private double[] relaxTwice(WindowPlan plan, double[] headings, double[][] trail) {
-        double[] first = relaxOnce(plan, headings, trail);
-        double miss = relaxedMiss;
-        if (first == null || miss <= RELAX_AGAIN || (trail == null ? miss > RELAX_LOST : missesForSure(miss))) {
+    private double[] relaxTwice(WindowPlan plan, double[] headings, double[][] trail, double[] first, double miss) {
+        relaxedMiss = miss;
+        if (miss <= RELAX_AGAIN || (trail == null ? miss > RELAX_LOST : missesForSure(miss))) {
             return first;
         }
         quick.hurry(true);
@@ -649,7 +653,7 @@ final class WindowDescent {
         return !slipped && (miss > RELAX_MISSED && miss < RELAX_ASKED || miss > RELAX_HOPELESS);
     }
 
-    private double[] relaxOnce(WindowPlan plan, double[] headings, double[][] trail) {
+    double[] relaxOnce(WindowPlan plan, double[] headings, double[][] trail) {
         double[] kept = null;
         double[] now = headings;
         slipped = false;
