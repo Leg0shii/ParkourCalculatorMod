@@ -55,8 +55,8 @@ public final class RouteSearchController {
     private static final int WAVE_LANE_THREADS = 16;
     private static final int NARROW_BEAM = 1000;
     private static final int STAGED_LANDERS = 2;
-    private static final long STAGED_BESIDE_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedBesideSims", "40")) * 1e6);
-    private static final long STAGED_BESIDE_HOLD_NANOS = Long.getLong("pkc.route.stagedBesideHoldMs", 2000L) * 1_000_000L;
+    private static final long STAGED_BESIDE_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedBesideSims", "30")) * 1e6);
+    private static final long STAGED_BESIDE_DELAY_NANOS = Long.getLong("pkc.route.stagedBesideDelayMs", 2000L) * 1_000_000L;
     private static final int STAGED_RETRY_ROWS = Integer.getInteger("pkc.route.stagedRetryRows", 4);
     private static final long STAGED_RETRY_QUICK_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedRetryQuickSims", "3")) * 1e6);
     private static final long STAGED_RETRY_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedRetrySims", "15")) * 1e6);
@@ -143,6 +143,7 @@ public final class RouteSearchController {
     private volatile StagedRoute stagedRetryRun;
     private volatile List<InputRow> stagedRows;
     private volatile String stagedNote = "";
+    private volatile String stagedRetryNote = "";
     private volatile int stagedShare;
     private boolean stagedEnabled = !"false".equals(System.getProperty("pkc.route.staged"));
     private boolean probeEarly = Boolean.getBoolean("pkc.route.probeEarly");
@@ -1595,9 +1596,10 @@ public final class RouteSearchController {
         return frontRun != null ? "running" : frontNote.isEmpty() ? "not started" : frontNote;
     }
 
-    private void startStaged(int index, InputRow template, ConstraintGoal g, RouteSearch.Patches patches) {
+    private void startStaged(int index, InputRow template, final ConstraintGoal g, final RouteSearch.Patches patches) {
         stagedRows = null;
         stagedNote = "";
+        stagedRetryNote = "";
         final FastRoute f = fast;
         final DistanceField base = field;
         if (f == null || base == null || !stagedEnabled) return;
@@ -1632,21 +1634,20 @@ public final class RouteSearchController {
         if (st.onPath()) lane[0] = Math.max(1, workerCount() / STAGED_SHARE);
         final int share = lane[0];
         staged = st;
-        stagedShare = share;
+        stagedShare = st.onPath() ? share : 0;
         final int count = st.stages();
         final long t0 = System.nanoTime();
         Thread t = new Thread(() -> {
             SimTrace.enter("staged");
             try {
+                while (!st.onPath() && staged == st && System.nanoTime() - t0 < STAGED_BESIDE_DELAY_NANOS) {
+                    Thread.sleep(10L);
+                }
                 List<InputRow> rows = st.run(findDeadline == Long.MAX_VALUE ? STAGED_NANOS : Math.max(1L, untilDeadline()),
                         st.onPath() ? Long.MAX_VALUE : STAGED_BESIDE_SIMS);
                 stagedNote = String.format(Locale.ROOT, "%d stages%s, %s, %s in %.1fs", count, st.onPath() ? "" : " beside the path",
                         st.note(), rows == null ? "none" : rows.size() + " ticks", (System.nanoTime() - t0) / 1e9) + ", trail " + st.trail();
-                while (rows != null && !st.onPath() && staged == st && System.nanoTime() - t0 < STAGED_BESIDE_HOLD_NANOS) {
-                    Thread.sleep(10L);
-                }
                 if (rows != null && staged == st) stagedRows = rows;
-                if (rows == null && st.onPath() && STAGED_RETRY_ROWS > 0) stagedRetry(st, g, patches, lane[0]);
             } catch (Throwable e) {
                 stagedNote = "staged failed: " + e;
             } finally {
@@ -1656,16 +1657,34 @@ public final class RouteSearchController {
         }, "pkc-route-staged");
         t.setDaemon(true);
         t.start();
+        if (!st.onPath() || STAGED_RETRY_ROWS <= 0) return;
+        Thread r = new Thread(() -> {
+            SimTrace.enter("staged retry");
+            try {
+                while (staged == st && t.isAlive() && !st.wide()) Thread.sleep(20L);
+                if (staged == st && stagedRows == null) stagedRetry(st, g, patches, share, t);
+            } catch (Throwable e) {
+                stagedRetryNote = ", earlier rows failed: " + e;
+            } finally {
+                SimTrace.enter(null);
+            }
+        }, "pkc-route-staged-retry");
+        r.setDaemon(true);
+        r.start();
     }
 
-    private void stagedRetry(StagedRoute main, final ConstraintGoal g, final RouteSearch.Patches patches, final int share) {
+    private void stagedRetry(StagedRoute main, final ConstraintGoal g, final RouteSearch.Patches patches, final int share,
+                             Thread lane) throws InterruptedException {
         if (!fastModel || retryRow >= 0 || retryRange().isEmpty()) return;
         StringBuilder log = new StringBuilder();
         List<Integer> order = retryOrder();
         long quick = Math.min(STAGED_RETRY_QUICK_SIMS, STAGED_RETRY_SIMS);
         boolean done = stagedRetryPass(main, order, quick, g, patches, share, log);
-        if (!done && STAGED_RETRY_SIMS > quick) stagedRetryPass(main, order, STAGED_RETRY_SIMS, g, patches, share, log);
-        stagedNote = stagedNote + ", earlier rows:" + (log.length() == 0 ? " none staged" : log.toString());
+        stagedRetryNote = ", earlier rows:" + (log.length() == 0 ? " none staged" : log.toString());
+        while (!done && staged == main && lane.isAlive()) Thread.sleep(20L);
+        if (done || staged != main || stagedRows != null || STAGED_RETRY_SIMS <= quick) return;
+        stagedRetryPass(main, order, STAGED_RETRY_SIMS, g, patches, share, log);
+        stagedRetryNote = ", earlier rows:" + (log.length() == 0 ? " none staged" : log.toString());
     }
 
     private boolean stagedRetryPass(StagedRoute main, List<Integer> order, long cap, final ConstraintGoal g,
@@ -1673,7 +1692,8 @@ public final class RouteSearchController {
         int tried = 0;
         for (final int row : order) {
             RetryProbe live = probe;
-            if (staged != main || portfolioStopped || offeredTicks > 0 || frontRows != null || (live != null && live.foundRows != null)) {
+            if (staged != main || stagedRows != null || portfolioStopped || offeredTicks > 0 || frontRows != null
+                    || (live != null && live.foundRows != null)) {
                 return true;
             }
             if (tried >= STAGED_RETRY_ROWS) break;
@@ -1719,7 +1739,7 @@ public final class RouteSearchController {
             if (rows != null && !new WaveRoute(base, f.start, g, rowField, rowTemplate).timeline(timeline).lands(rows)) rows = null;
             log.append(String.format(Locale.ROOT, " tick %d: %s, %.2fM sims;", row + 1, rows == null ? "none" : rows.size() + " ticks",
                     st.simTicks() / 1e6));
-            if (rows == null || staged != main || portfolioStopped || offeredTicks > 0 || frontRows != null) continue;
+            if (rows == null || staged != main || stagedRows != null || portfolioStopped || offeredTicks > 0 || frontRows != null) continue;
             RetryProbe p = probe;
             if (p == null) {
                 p = new RetryProbe(Collections.singletonList(row), Collections.singletonList(cp),
@@ -1750,8 +1770,10 @@ public final class RouteSearchController {
 
     private String liveStagedNote() {
         StagedRoute st = staged;
-        if (st != null && stagedNote.isEmpty()) return "running stage " + st.stage() + " of " + st.stages() + ", " + st.note();
-        return stagedNote.isEmpty() ? "off" : stagedNote;
+        if (st != null && stagedNote.isEmpty()) {
+            return "running stage " + st.stage() + " of " + st.stages() + ", " + st.note() + stagedRetryNote;
+        }
+        return stagedNote.isEmpty() ? "off" : stagedNote + stagedRetryNote;
     }
 
     private void startAt(int row, Checkpoint cp, long deadline) {

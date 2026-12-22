@@ -92,6 +92,7 @@ public final class StagedRoute {
     private volatile boolean cancelled;
     private volatile RouteSearch search;
     private volatile int stage;
+    private volatile boolean wide;
     private final java.util.concurrent.atomic.AtomicLong sims = new java.util.concurrent.atomic.AtomicLong();
 
     public long simTicks() {
@@ -130,6 +131,10 @@ public final class StagedRoute {
 
     public int stage() {
         return stage;
+    }
+
+    public boolean wide() {
+        return wide;
     }
 
     public boolean onPath() {
@@ -601,6 +606,7 @@ public final class StagedRoute {
                 return;
             }
             if (!built) {
+                wide = true;
                 build();
             }
             for (int tries = 0; tries < members.length && !cancelled && rows == null; tries++) {
