@@ -5,6 +5,8 @@ import de.legoshi.parkourcalc.core.routesearch.RouteJointRows;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.save.SaveIO;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -78,11 +80,14 @@ public final class RouteJointSweep {
         start.speed = 0;
         start.slowness = 0;
         start.jumpBoost = 0;
-        long began = System.nanoTime();
-        RouteJointRows pool = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> System.nanoTime() - began > most);
+        ThreadMXBean clock = ManagementFactory.getThreadMXBean();
+        long began = clock.getCurrentThreadCpuTime();
+        RouteJointRows pool = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> clock.getCurrentThreadCpuTime() - began > most);
         int[] best = {Integer.MAX_VALUE};
         List<int[]> known = new ArrayList<int[]>();
         List<float[]> turns = new ArrayList<float[]>();
+        List<int[]> parts = new ArrayList<int[]>();
+        List<float[]> partTurns = new ArrayList<float[]>();
         for (Path file : files) {
             List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
             int[] keys = new int[rows.size()];
@@ -93,8 +98,9 @@ public final class RouteJointSweep {
                 keys[t] = !pressed.isEmpty() && Character.isDigit(pressed.charAt(0)) ? Integer.parseInt(pressed) : SwapBench.keys(pressed);
                 yaws[t] = Float.parseFloat(rows.get(t).substring(gap + 1));
             }
-            known.add(keys);
-            turns.add(yaws);
+            boolean part = file.getFileName().toString().matches(".*(head|part).*");
+            (part ? parts : known).add(keys);
+            (part ? partTurns : turns).add(yaws);
         }
         int shortest = Integer.MAX_VALUE;
         for (int[] keys : known) {
@@ -109,6 +115,9 @@ public final class RouteJointSweep {
         }
         if (ONE && alone < 0) {
             return;
+        }
+        for (int i = 0; !ONE && i < parts.size(); i++) {
+            pool.add(parts.get(i), partTurns.get(i), false);
         }
         for (int i = 0; i < known.size(); i++) {
             if (!ONE || i == alone) {
