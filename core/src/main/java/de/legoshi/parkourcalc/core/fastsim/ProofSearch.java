@@ -637,7 +637,7 @@ final class ProofSearch {
             int left = horizon - node.tick;
             ProofNode cut = null;
             boolean wet = false;
-            if (liquids != null && slow == fast && sunk(node, from, to, left) && !liquids.beside(node.set, from, to, slow, fast, left)) {
+            if (liquids != null && slow == fast && sunk(node, from, to, left)) {
                 made.pruned++;
                 made.ahead++;
                 return;
@@ -748,8 +748,8 @@ final class ProofSearch {
                 shut[index] = liquids == null || !liquids.beside(e.node.set, e.low, e.high, slow, fast, left);
                 return;
             }
-            shut[index] = slow == fast && dead(e.node, e.low, e.high, left)
-                    && (liquids == null || !liquids.possible(e.node, e.low, e.high, slow, fast, left));
+            shut[index] = slow == fast && (dead(e.node, e.low, e.high, left) && (liquids == null || !liquids.possible(e.node, e.low, e.high, slow, fast, left))
+                    || liquids != null && sunk(e.node, e.low, e.high, left));
         }, new ExactCrew.Join<boolean[]>() {
             @Override
             public void shard(boolean[] into, boolean[] from, int shard) {
