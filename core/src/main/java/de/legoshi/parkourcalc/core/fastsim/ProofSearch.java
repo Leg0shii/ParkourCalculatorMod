@@ -388,7 +388,7 @@ final class ProofSearch {
             ProofTiles.Tile tile = own.tile(n);
             own.wanted = null;
             Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
-            for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile))) {
+            for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
                 if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
                 made.doubled++;
                 own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, heights, moved, made));
@@ -403,7 +403,7 @@ final class ProofSearch {
         }
         ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy, n.vy, n.ground, own.effects);
         ProofTiles.Tile tile = own.tile(n);
-        for (double[] part : heights.parts(from.low, from.high, n.vy, heights.liquid() ? ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile) : null)) {
+        for (double[] part : heights.parts(from.low, from.high, n.vy, heights.liquid() ? ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile) : null)) {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             made.doubled++;
             own.wanted = wanted(n.tick + 1, part[0] - part[2], part[1] - part[2]);
@@ -510,11 +510,24 @@ final class ProofSearch {
         take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
     }
 
-    private static boolean slime(ProofRules rules, int horizon) {
+    private static boolean slime(FastWorld world, ProofMap.Pad[] useful) {
+        for (ProofMap.Pad p : useful) {
+            if (p.slime) return true;
+            for (int x = (int) Math.floor(p.x0 - 1.0); x <= p.x1 + 1.0; x++) {
+                for (int z = (int) Math.floor(p.z0 - 1.0); z <= p.z1 + 1.0; z++) {
+                    for (int y = (int) Math.floor(p.low - 1.5); y <= p.high; y++) if (world.at(x, y, z).has(BlockKind.SLIME)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean slime(ProofRules rules, int horizon) {
         FastWorld last = null;
         for (int t = 0; t <= horizon; t++) {
             FastWorld world = rules.worldAt(t);
-            if (world != last && (world.near(world.minX(), world.minY(), world.minZ(), world.maxX(), world.maxY(), world.maxZ()) & BlockKind.SLIME) != 0) return true;
+            if (world != last && (world.near(world.minX(), world.minY(), world.minZ(), world.maxX(), world.maxY(), world.maxZ()) & BlockKind.SLIME) != 0
+                    && (map == null || !prune || slime(world, map.useful()))) return true;
             last = world;
         }
         return false;
@@ -627,7 +640,7 @@ final class ProofSearch {
             if (own.modes == null) {
                 expand(now.get(index), own, made);
             } else {
-                for (int mode : own.modes.from(now.get(index).node)) {
+                for (int mode : own.modesOf(now.get(index).node)) {
                     own.mode = mode;
                     expand(now.get(index), own, made);
                 }

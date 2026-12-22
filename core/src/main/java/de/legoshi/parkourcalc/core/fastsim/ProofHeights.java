@@ -166,6 +166,10 @@ final class ProofHeights {
         return all;
     }
 
+    double still() {
+        return game.speedCut;
+    }
+
     private boolean steps(double low, double high) {
         if (ground) return true;
         Double top = tops.ceiling(low + slow - SINK);

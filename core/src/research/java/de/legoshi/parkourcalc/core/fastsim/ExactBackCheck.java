@@ -54,7 +54,7 @@ public final class ExactBackCheck {
     private void arena(String kind, long stop) throws Exception {
         FastWorld world = build(kind);
         FastWorld[] timeline = kind.equals("changing") ? ProofWalks.changing(world, random, 60) : null;
-        Movement189 model = new Movement189(world);
+        Movement189 model = Movement189.on(world);
         for (int i = 0; i < 12 && System.nanoTime() < stop; i++) {
             FastPlayer p = ProofWalks.randomState(world, model, random);
             if (p == null) return;

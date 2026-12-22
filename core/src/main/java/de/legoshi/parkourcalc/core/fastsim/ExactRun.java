@@ -122,7 +122,7 @@ final class ExactRun {
         report.unseen = problem.unseen();
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
-        if (FIELD && problem.map != null) {
+        if (FIELD && problem.map != null && !problem.map.webbed()) {
             ExactBackField field = new ExactBackField(problem);
             ahead.add(field);
             report.seconds += field.seconds;
@@ -161,8 +161,8 @@ final class ExactRun {
             report.stopped = r.stopped;
             report.unsupported |= search.unsupported;
             report.leftRegion |= search.leftRegion;
-            tell("PASS %s%d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d layers %s", pass.box ? "box " : pass.paired ? "paired " : "sets ", pass.sets, r.goalTick, r.stopped,
-                    r.nodes, r.made, r.joins, r.pruned, r.ahead, r.seconds, tiles.partitions(), r.perLayer);
+            tell("PASS %s%d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d wide %.2f near %.3f kept %d layers %s", pass.box ? "box " : pass.paired ? "paired " : "sets ", pass.sets, r.goalTick, r.stopped,
+                    r.nodes, r.made, r.joins, r.pruned, r.ahead, r.seconds, tiles.partitions(), pass.coarse, pass.near, trail == null ? 0 : trail.size(), r.perLayer);
             if (r.stopped) break;
             report.open = r.goal == null ? null : ExactChain.of(r.goal);
             if (r.goal == null && !search.unsupported) {

@@ -16,6 +16,7 @@ final class ExactAttackWitness {
     FastWorld[] times;
     FastWorld shut;
     List<ExactWorldsModes.Press> presses;
+    List<int[]> hands = java.util.Collections.emptyList();
     FastPlayer start;
     int[] keys;
     float[] yaws;
@@ -31,6 +32,7 @@ final class ExactAttackWitness {
         w.times = times.clone();
         w.shut = shut;
         w.presses = presses;
+        w.hands = hands;
         w.start = start.copy();
         w.keys = keys.clone();
         w.yaws = yaws.clone();
@@ -43,7 +45,7 @@ final class ExactAttackWitness {
     }
 
     ExactCase problem() {
-        if (presses != null) return new ExactCase(null, shut, start, goal(), ticks(), true, new ExactWorldsModes(null, shut, presses, ticks()));
+        if (presses != null) return new ExactCase(null, shut, start, goal(), ticks(), true, new ExactWorldsModes(null, shut, presses, hands, ticks()));
         return new ExactCase(times.length == 1 ? null : times, times[0], start, goal(), ticks(), true);
     }
 
