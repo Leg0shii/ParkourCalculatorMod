@@ -36,7 +36,7 @@ final class ExactCase {
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
         worlds = distinct(allTimes, world, horizon + 1);
         FastWorld any = worlds.get(0);
-        double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - 0.6 * horizon - 2.0);
+        double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - Math.max(0.6, -0.5 * start.motionY) * horizon - 2.0);
         double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + 0.6 * horizon + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double gapX = gap(start.posX, goal.minX, goal.maxX);

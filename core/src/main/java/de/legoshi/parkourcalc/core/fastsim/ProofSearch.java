@@ -51,6 +51,8 @@ final class ProofSearch {
         List<Entry> sources;
         double[] probe;
         boolean own;
+        int id;
+        volatile boolean hit;
         volatile boolean alive;
 
         Entry(ProofNode node, Entry parent, int joins, double low, double high) {
@@ -143,6 +145,7 @@ final class ProofSearch {
     ProofMap map;
     ExactLookAhead[] ahead = {};
     ProofTrail trail;
+    double[][] cuts;
     ProofTiles tiles;
     boolean through;
     BooleanSupplier stop;
@@ -346,9 +349,19 @@ final class ProofSearch {
                     from = low + (node.y - at) - ROUNDING;
                     to = high + (node.y - at) + ROUNDING;
                 }
+                double[] bounds = cuts == null || node.tick >= cuts.length ? null : cuts[node.tick];
+                if (bounds != null) {
+                    ProofSet part = node.set.cutPlace(ProofSet.X, bounds[0], bounds[1]);
+                    if (part != null) part = part.cutPlace(ProofSet.Z, bounds[2], bounds[3]);
+                    if (part == null || part.empty()) {
+                        made.pruned++;
+                        return;
+                    }
+                    node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
+                }
                 if (goal.possible(node, from, to)) {
                     if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
-                    parent.alive = true;
+                    parent.hit = true;
                 }
                 if (trail != null) {
                     ProofSet kept = trail.within(node.tick, from, to, node.vy, node.ground, node.set);
@@ -391,7 +404,7 @@ final class ProofSearch {
             boolean before = own.unsupported;
             own.unsupported = false;
             expand(now.get(index), own, made);
-            if (own.unsupported) now.get(index).alive = true;
+            if (own.unsupported) now.get(index).hit = true;
             own.unsupported |= before;
         }, new ExactCrew.Join<Made>() {
             @Override

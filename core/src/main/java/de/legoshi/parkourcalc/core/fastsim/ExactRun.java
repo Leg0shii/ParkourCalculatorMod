@@ -38,16 +38,23 @@ final class ExactRun {
     BooleanSupplier stopped;
     ProofSearch.Result last;
     ProofTrail trail;
+    Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2")).get(0);
+    private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     ExactRun(ExactCase problem) {
         this.problem = problem;
     }
 
     static List<Pass> passes() {
-        String[] sets = System.getProperty("pkc.proof.sets", "b1,1,4,p4,p16").split(",");
-        String[] nears = System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.004,0.001").split(",");
-        String[] wides = System.getProperty("pkc.proof.coarse", "4,1").split(",");
-        String[] tiles = System.getProperty("pkc.proof.tiles", "2,2,2,1,1").split(",");
+        return passes(System.getProperty("pkc.proof.sets", "b1,1,4,p4,p16"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.004,0.001"),
+                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,1,1"));
+    }
+
+    private static List<Pass> passes(String set, String near, String coarse, String tile) {
+        String[] sets = set.split(",");
+        String[] nears = near.split(",");
+        String[] wides = coarse.split(",");
+        String[] tiles = tile.split(",");
         List<Pass> out = new ArrayList<Pass>();
         for (int i = 0; i < sets.length; i++) {
             boolean box = sets[i].startsWith("b");
@@ -79,7 +86,7 @@ final class ExactRun {
             search.stop = stopped;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
-            search.through = i + 1 < turns;
+            search.through = i + 1 < turns || cell != null;
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired));
             last = r;
             report.passes++;
@@ -97,6 +104,10 @@ final class ExactRun {
                 if (!search.leftRegion && problem.plain()) report.refused = problem.horizon;
                 break;
             }
+            if (i + 1 == turns && cell != null) {
+                split(report, r, tiles, deadline);
+                break;
+            }
             if (!search.through) break;
             trail = new ProofTrail(r.layers);
             r.layers.clear();
@@ -104,6 +115,23 @@ final class ExactRun {
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;
+    }
+
+    private void split(ExactReport report, ProofSearch.Result r, ProofTiles tiles, long deadline) throws InterruptedException {
+        long begin = System.nanoTime();
+        ExactSplit split = new ExactSplit(problem, cell.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, cell.tile), cell, ahead, stopped, deadline);
+        boolean refused = split.refuse(r.layers, r.goal, threads);
+        report.nodes += split.nodes;
+        report.made += split.made;
+        report.seconds += (System.nanoTime() - begin) / 1e9;
+        report.unsupported |= split.unsupported;
+        report.leftRegion |= split.leftRegion;
+        report.stopped = !refused && split.stuck == null;
+        tell("SPLIT refused %s cells %d closed %d left %d deepest %d nodes %d made %d seconds %.2f", refused, split.cells, split.refused, split.left(), split.deepest,
+                split.nodes, split.made, (System.nanoTime() - begin) / 1e9);
+        if (!refused) return;
+        report.open = null;
+        if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
     }
 
     private void tell(String format, Object... values) {

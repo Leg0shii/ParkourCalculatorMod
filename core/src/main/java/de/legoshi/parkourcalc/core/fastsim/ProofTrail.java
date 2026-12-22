@@ -72,13 +72,27 @@ final class ProofTrail {
     private final List<Map<Speed, List<Mark>>> ticks = new ArrayList<Map<Speed, List<Mark>>>();
     final List<Integer> kept = new ArrayList<Integer>();
 
-    ProofTrail(List<List<ProofSearch.Entry>> layers) {
+    static void revive(List<List<ProofSearch.Entry>> layers) {
+        for (List<ProofSearch.Entry> layer : layers) for (ProofSearch.Entry e : layer) e.alive = e.hit;
         for (int t = layers.size() - 1; t >= 0; t--) {
             for (ProofSearch.Entry e : layers.get(t)) {
                 if (!e.alive || e.sources == null) continue;
                 for (ProofSearch.Entry s : e.sources) s.alive = true;
             }
         }
+    }
+
+    ProofTrail(List<List<ProofSearch.Entry>> layers) {
+        revive(layers);
+        mark(layers);
+    }
+
+    ProofTrail(List<List<ProofSearch.Entry>> layers, boolean marked) {
+        if (!marked) revive(layers);
+        mark(layers);
+    }
+
+    private void mark(List<List<ProofSearch.Entry>> layers) {
         for (List<ProofSearch.Entry> layer : layers) {
             Map<Speed, List<Mark>> marks = new HashMap<Speed, List<Mark>>();
             int n = 0;

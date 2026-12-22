@@ -129,7 +129,7 @@ final class ProofMap {
                 }
             }
         }
-        highest = top + 2.0;
+        highest = Math.max(top + 2.0, start.posY + fallen(start.motionY));
         this.goal = goal;
         double fast = Math.max(TOP_SPEED, Math.hypot(start.motionX, start.motionZ));
         keep = ice ? 0.8919 : slippery() ? 0.7281 : 0.5461;
@@ -195,6 +195,12 @@ final class ProofMap {
 
     private boolean reachesGoal(Pad p) {
         return p.high >= goal.y - goal.tolerance - EDGE;
+    }
+
+    private static double fallen(double vy) {
+        int n = 1;
+        while (n < LONGEST && DROP[n - 1] - DROP[n] < -vy) n++;
+        return vy < DROP[1] ? -DROP[n] : 0.0;
     }
 
     private void far(double fast) {
@@ -486,7 +492,7 @@ final class ProofMap {
 
     void limit(int horizon, ProofNode start) {
         lowStart = start.y;
-        double apex = start.y;
+        double apex = start.y + fallen(start.vy);
         double[] own = arc(Math.max(start.ground ? 0.42F : 0.0, start.vy));
         for (int n = 1; n < LONGEST; n++) apex = Math.max(apex, start.y + own[n]);
         this.apex = apex;
