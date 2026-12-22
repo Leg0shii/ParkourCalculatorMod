@@ -98,12 +98,12 @@ public class FastParityRun {
         return world;
     }
 
-    static final class OverrideRow {
-        int startTick;
-        int endTick;
-        int x, y, z;
-        String block;
-        String before;
+    public static final class OverrideRow {
+        public int startTick;
+        public int endTick;
+        public int x, y, z;
+        public String block;
+        public String before;
     }
 
     public static List<OverrideRow> loadOverrides(String path) throws IOException {
@@ -125,7 +125,7 @@ public class FastParityRun {
         return out;
     }
 
-    static BlockKind kindOf(String state) {
+    public static BlockKind kindOf(String state) {
         String id = state.contains("[") ? state.substring(0, state.indexOf('[')) : state;
         Map<String, String> props = new HashMap<String, String>();
         if (state.contains("[")) {
@@ -172,7 +172,7 @@ public class FastParityRun {
         return flipped ? new double[] {1 - f, 0, 0, 1, 1, 1} : new double[] {0, 0, 0, f, 1, 1};
     }
 
-    static void applyOverrides(FastWorld world, List<OverrideRow> rows, int tick) {
+    public static void applyOverrides(FastWorld world, List<OverrideRow> rows, int tick) {
         Map<Long, OverrideRow> latest = new HashMap<Long, OverrideRow>();
         Map<Long, OverrideRow> earliest = new HashMap<Long, OverrideRow>();
         for (OverrideRow r : rows) {

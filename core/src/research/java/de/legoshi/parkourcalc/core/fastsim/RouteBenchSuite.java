@@ -1533,7 +1533,7 @@ public class RouteBenchSuite {
         return st;
     }
 
-    private static InputRow row(SaveFile.Row r) {
+    public static InputRow row(SaveFile.Row r) {
         InputRow out = new InputRow();
         if (r.keys != null) {
             for (String k : r.keys) out.setKeyActive(InputRow.Key.valueOf(k), true);
