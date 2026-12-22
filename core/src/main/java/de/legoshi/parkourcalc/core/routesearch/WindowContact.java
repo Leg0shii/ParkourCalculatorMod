@@ -89,7 +89,7 @@ final class WindowContact implements Cloneable {
     final double height;
     final double x;
     final double z;
-    final List<double[]> rects = new ArrayList<double[]>();
+    List<double[]> rects = new ArrayList<double[]>();
     final List<double[]> bounces = new ArrayList<double[]>();
     BlockKind kind;
     float slip = PlanGrip.PLAIN;
