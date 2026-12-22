@@ -408,7 +408,8 @@ final class ProofRuleStep {
             double high = head + lift;
             for (Part x : split(piece, 0, walls(0, from[0], from[1], low, high))) {
                 if (firstX.free() && x.free() && x.cell != firstX.cell) continue;
-                boolean shortX = firstX.free() || x.side == firstX.side && x.noFurther(firstX.stop);
+                boolean shortX = firstX.free() || x.side == firstX.side && x.noFurther(firstX.stop)
+                        || x.free() && (firstX.side > 0 ? lines[0].high(x.cell) <= firstX.stop + SLACK / 2 : lines[0].low(x.cell) >= firstX.stop - SLACK / 2);
                 double[] wallsZ = walls(1, from[1], x.rep, low, high);
                 if (!shortX) {
                     for (Part z : split(x.set, 1, wallsZ)) settle(z.set, x, z, low, high, lift, vy, sneaking);
