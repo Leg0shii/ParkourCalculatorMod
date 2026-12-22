@@ -22,6 +22,8 @@ final class PlanCandidate {
     double[] start;
     double[] played;
     PlanDraft draft;
+    private static final int MOST_STARTS = 8;
+    private static final double NEAR = 0.03;
     private static final int PATIENCE = 5;
     private static final int KICK_PATIENCE = 8;
     private static final int CALM_ROUNDS = 2;
@@ -121,6 +123,9 @@ final class PlanCandidate {
     }
 
     synchronized boolean hopeless(int round) {
+        if (starts >= MOST_STARTS && nearest > NEAR) {
+            return true;
+        }
         int patience = nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
         patience = held != null && ladder.wet() ? Math.min(patience, KICK_PATIENCE) : patience;
         return idle >= patience << Math.max(0, round - CALM_ROUNDS);
