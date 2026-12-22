@@ -15,6 +15,8 @@ final class ExactBackPull {
     static final int ZERO = ProofSet.ZERO;
     static final int SIZE = ANGLES * WIDTH;
     static final double STOPPED = 0.005D;
+    static final double CLAMP = 0.1499;
+    static final double TOUCH = 1.0e-6;
     static final double PAD = 1.0e-9;
     private static final double[] LEADS = ProofSet.LEADS;
     private static final int ONE = one();
@@ -134,9 +136,7 @@ final class ExactBackPull {
     }
 
     void free(double[] into, double[] from, double[] child, double keep, double push, boolean ladder) {
-        double fastest = 0.0;
-        for (int axis = 0; axis < 2; axis++) fastest = Math.max(fastest, Math.max(high(from, axis, SPEED), -low(from, axis, SPEED)));
-        if (ladder && fastest + push >= 0.1499) {
+        if (ladder && fastest(from) + push >= CLAMP) {
             for (int p = 0; p < ANGLES; p++) {
                 int row = p * WIDTH;
                 double place = at(child, p, -1.0 / keep) + PAD;
@@ -159,7 +159,7 @@ final class ExactBackPull {
         most(into, full);
     }
 
-    void crept(double[] into, double[] from, double[] child, double keep, double push) {
+    void crept(double[] into, double[] from, double[] child, double keep, double push, boolean ladder) {
         move(child, keep);
         stay(child, keep);
         for (int p = 0; p < ANGLES; p++) {
@@ -183,11 +183,24 @@ final class ExactBackPull {
             }
             full[row + SPEED] = child[row + SPEED] / keep + push + PAD;
         }
+        if (ladder && fastest(from) + push >= CLAMP) {
+            for (int p = 0; p < ANGLES; p++) {
+                int row = p * WIDTH;
+                double place = full[row + ZERO];
+                for (int k = 0; k < COUNT; k++) {
+                    double lead = LEADS[k];
+                    full[row + k] = place + Math.abs(lead) * from[(lead >= 0 ? p : (p + HALF) % ANGLES) * WIDTH + SPEED];
+                }
+                full[row + SPEED] = from[row + SPEED];
+            }
+            most(into, full);
+            return;
+        }
         slow(full, from);
         most(into, full);
     }
 
-    void blocked(double[] into, double[] from, double[] child, double keep, double push, double sneak, boolean ladder, double stopX, double stopZ) {
+    void blocked(double[] into, double[] from, double[] child, double keep, double push, double sneak, boolean ladder, double[] stopX, double[] stopZ) {
         move(child, keep);
         stay(child, keep);
         along(part, 0, from, child, keep, push, sneak, ladder, stopX);
@@ -203,15 +216,17 @@ final class ExactBackPull {
         most(into, full);
     }
 
-    private void along(double[][] out, int axis, double[] from, double[] child, double keep, double push, double sneak, boolean ladder, double stop) {
+    private void along(double[][] out, int axis, double[] from, double[] child, double keep, double push, double sneak, boolean ladder, double[] stop) {
         for (int s = 0; s < 2; s++) {
             int p = side(axis, s == 0 ? 1 : -1);
             int row = p * WIDTH;
             System.arraycopy(from, row, out[s], 0, WIDTH);
-            if (Double.isNaN(stop)) {
-                boolean clamped = ladder && Math.max(high(from, axis, SPEED), -low(from, axis, SPEED)) + push >= 0.1499;
+            if (stop == null) {
+                boolean clamped = ladder && Math.max(high(from, axis, SPEED), -low(from, axis, SPEED)) + push >= CLAMP;
                 if (clamped) {
-                    out[s][ZERO] = Math.min(out[s][ZERO], at(child, p, -1.0 / keep) + PAD);
+                    double place = at(child, p, -1.0 / keep);
+                    if (sneak > 0.0) place = Math.max(place, child[row + ZERO]);
+                    out[s][ZERO] = Math.min(out[s][ZERO], place + PAD);
                     continue;
                 }
                 boolean still = resting(from, axis) && low(child, axis, SPEED) / keep - push <= PAD && high(child, axis, SPEED) / keep + push >= -PAD;
@@ -223,21 +238,28 @@ final class ExactBackPull {
                     out[s][k] = Math.min(out[s][k], value + PAD);
                 }
                 out[s][SPEED] = Math.min(out[s][SPEED], child[row + SPEED] / keep + push + (still ? STOPPED : 0.0) + PAD);
-                continue;
             }
-            double toward;
-            if (s == 1 && high(from, axis, ZERO) <= stop + 1.0e-6) toward = push - stop;
-            else if (s == 0 && low(from, axis, ZERO) >= stop - 1.0e-6) toward = push + stop;
-            else continue;
-            toward += STOPPED + 1.0e-6;
-            out[s][ONE] = Math.min(out[s][ONE], toward);
+        }
+        if (stop == null) return;
+        int over = stop[1] > 0.0 ? 0 : 1;
+        out[over][ZERO] = Math.min(out[over][ZERO], stop[1] * stop[0] + TOUCH);
+        out[1 - over][ONE] = Math.min(out[1 - over][ONE], push - stop[1] * stop[0] + STOPPED + TOUCH);
+        out[1 - over][SPEED] = Math.min(out[1 - over][SPEED], push + STOPPED + 2.0 * TOUCH);
+        for (int s = 0; s < 2; s++) {
             for (int k = 0; k < COUNT; k++) {
                 double lead = LEADS[k];
-                if (lead <= 0.0 || lead == 1.0) continue;
-                double value = lead < 1.0 ? (1.0 - lead) * out[s][ZERO] + lead * out[s][ONE] : out[s][ONE] + (lead - 1.0) * out[s][SPEED];
+                if (lead == 0.0 || lead == 1.0) continue;
+                double value = lead < 0.0 ? out[s][ZERO] - lead * out[1 - s][SPEED]
+                        : lead < 1.0 ? (1.0 - lead) * out[s][ZERO] + lead * out[s][ONE] : out[s][ONE] + (lead - 1.0) * out[s][SPEED];
                 out[s][k] = Math.min(out[s][k], value + PAD);
             }
         }
+    }
+
+    private static double fastest(double[] from) {
+        double fastest = 0.0;
+        for (int axis = 0; axis < 2; axis++) fastest = Math.max(fastest, Math.max(high(from, axis, SPEED), -low(from, axis, SPEED)));
+        return fastest;
     }
 
     private static boolean resting(double[] from, int axis) {
