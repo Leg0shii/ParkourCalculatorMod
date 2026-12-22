@@ -247,7 +247,7 @@ final class WindowRows {
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
         sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
-        if ((!rollout.realWalls || stepped) && !climbing) {
+        if ((!rollout.realWalls || stepped) && !climbing || climbing && stands) {
             gatherObstacles(p, t, end);
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
                 obstacle(flown.ladder.cell, false);
