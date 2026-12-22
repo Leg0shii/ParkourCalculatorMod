@@ -26,7 +26,6 @@ final class ProofRuleStep {
     private static final double SINE = 1.00006;
     private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
     private static final double BOOST = 0.2F;
-    private static final int BRANCH = 4;
     private static final double AIR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
     private static final double WALK_AIR = 0.02F;
     private static final double SNEAK_BACK = 0.0501;
@@ -351,7 +350,7 @@ final class ProofRuleStep {
                     double most = side < 0 ? -game.speedCut : side > 0 ? Double.POSITIVE_INFINITY : game.speedCut;
                     if (high < least || low > most) continue;
                     ProofSet own = part.set.cutSpeed(axis, least, most);
-                    if (own != null) next.add(new Branch(own, part.gait + BRANCH * (side + 1) * (axis == 0 ? 1 : 3)));
+                    if (own != null) next.add(new Branch(own, part.gait + ProofNode.BRANCH * (side + 1) * (axis == 0 ? 1 : 3)));
                 }
             }
             parts = next;

@@ -17,6 +17,7 @@ final class ExactAttackMaker {
     private final String kinds;
     private final int longest;
     private final int climbs;
+    private int[] must = new int[0];
 
     ExactAttackMaker(Random random, String kinds, int longest, int climbs) {
         this.random = random;
@@ -42,6 +43,11 @@ final class ExactAttackMaker {
         if (kind.equals("thin")) return ProofWalks.thinArena(random, x, z);
         if (kind.equals("traps")) return traps(x, z);
         if (kind.equals("gaps")) return gaps(x, z);
+        if (kind.equals("roofs")) return roofs(x, z);
+        if (kind.equals("plates")) return plates(x, z);
+        if (kind.equals("webs")) return ExactBlocksArena.webs(random, x, z);
+        if (kind.equals("webtraps")) return webbed(random.nextBoolean() ? traps(x, z) : random.nextBoolean() ? gaps(x, z) : walls(x, z));
+        if (kind.equals("walls")) return walls(x, z);
         return ProofWalks.arena(random, x, z);
     }
 
@@ -99,10 +105,82 @@ final class ExactAttackMaker {
         return world;
     }
 
+    private BlockKind any() {
+        return random.nextInt(3) == 0 ? ProofWalks.STONE : random.nextInt(2) == 0 ? ProofWalks.SHAPES[random.nextInt(ProofWalks.SHAPES.length)] : odd();
+    }
+
+    private FastWorld webbed(FastWorld world) {
+        BlockKind web = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+        int many = 1 + random.nextInt(4);
+        for (int i = 0; i < 60 && many > 0; i++) {
+            int x = world.minX() + random.nextInt(world.maxX() - world.minX() + 1);
+            int y = world.minY() + 1 + random.nextInt(world.maxY() - world.minY() + 1);
+            int z = world.minZ() + random.nextInt(world.maxZ() - world.minZ() + 1);
+            boolean near = !world.at(x - 1, y, z).has(BlockKind.AIR) || !world.at(x + 1, y, z).has(BlockKind.AIR) || !world.at(x, y, z - 1).has(BlockKind.AIR)
+                    || !world.at(x, y, z + 1).has(BlockKind.AIR) || !world.at(x, y - 1, z).has(BlockKind.AIR);
+            if (!near || !world.at(x, y, z).has(BlockKind.AIR)) continue;
+            world.set(x, y, z, web);
+            many--;
+        }
+        return world;
+    }
+
+    private FastWorld plates(int ox, int oz) {
+        int floor = ProofWalks.FLOOR;
+        int size = ProofWalks.SIZE;
+        int[] sixteenths = {1, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 8, 9, 10, 12, 14, 15, 16, 16};
+        FastWorld world = new FastWorld(ox - 2, floor - 4, oz - 2, ox + size + 2, floor + 12, oz + size + 2);
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                int pick = random.nextInt(12);
+                if (pick < 6) world.set(ox + x, floor - 1, oz + z, ProofWalks.STONE);
+                double top = sixteenths[random.nextInt(sixteenths.length)] / 16.0;
+                if (pick >= 3 && pick < 8) world.set(ox + x, floor, oz + z, BlockKind.of("minecraft:plate", 0, 0.6F, new double[] {0.0, 0.0, 0.0, 1.0, top, 1.0}));
+                if (pick == 8) world.set(ox + x, floor, oz + z, ProofWalks.STONE);
+                double next = sixteenths[random.nextInt(sixteenths.length)] / 16.0;
+                if (pick == 8 || pick == 9) world.set(ox + x, floor + 1, oz + z, BlockKind.of("minecraft:plate", 0, 0.6F, new double[] {0.0, 0.0, 0.0, 1.0, next, 1.0}));
+            }
+        }
+        return world;
+    }
+
+    private FastWorld roofs(int ox, int oz) {
+        int floor = ProofWalks.FLOOR;
+        int size = ProofWalks.SIZE;
+        FastWorld world = new FastWorld(ox - 2, floor - 4, oz - 2, ox + size + 2, floor + 12, oz + size + 2);
+        int slimes = random.nextInt(3) == 0 ? 2 : 12;
+        int ladders = random.nextInt(3) == 0 ? 6 : 25;
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                if (random.nextInt(5) != 0) world.set(ox + x, floor - 1, oz + z, random.nextInt(slimes) == 0 ? ProofWalks.SLIME : random.nextInt(14) == 0 ? ProofWalks.ICE : ProofWalks.STONE);
+                if (random.nextInt(3) == 0) world.set(ox + x, floor, oz + z, any());
+                if (random.nextInt(ladders) == 0) for (int y = 0; y < 3; y++) world.set(ox + x, floor + y, oz + z, ProofWalks.LADDERS[random.nextInt(4)]);
+                if (random.nextInt(5) < 3) world.set(ox + x, floor + 2 + random.nextInt(4) / 2, oz + z, any());
+            }
+        }
+        return world;
+    }
+
+    private FastWorld walls(int ox, int oz) {
+        int floor = ProofWalks.FLOOR;
+        int size = ProofWalks.SIZE;
+        FastWorld world = new FastWorld(ox - 2, floor - 4, oz - 2, ox + size + 2, floor + 12, oz + size + 2);
+        for (int x = 0; x < size; x++) {
+            for (int z = 0; z < size; z++) {
+                if (random.nextInt(3) != 0) world.set(ox + x, floor - 1, oz + z, random.nextInt(3) == 0 ? odd() : ProofWalks.STONE);
+                int pick = random.nextInt(10);
+                if (pick < 4) world.set(ox + x, floor, oz + z, any());
+                if (pick < 2 || pick == 9) world.set(ox + x, floor + 1, oz + z, any());
+            }
+        }
+        return world;
+    }
+
     ExactAttackWitness next() {
         String[] list = kinds.split(",");
         String kind = list[random.nextInt(list.length)];
         boolean pressed = kind.equals("presses");
+        if (kind.equals("slips")) return ExactAttackSlip.next(random);
         boolean changing = kind.startsWith("changing");
         String base = changing || pressed ? list[random.nextInt(list.length)].replace("changing", "arena").replace("presses", "gaps") : kind;
         int[] offset = OFFSETS[random.nextInt(OFFSETS.length)];
@@ -128,10 +206,21 @@ final class ExactAttackMaker {
             }
             if (from.inWater || from.inWeb || !inside(world, from)) continue;
             w.start = from;
+            must = habit(longest);
             ExactAttackWitness made = aim(w, model);
             if (made != null) return press == null || press.near(made) ? made : null;
         }
         return null;
+    }
+
+    private int[] habit(int ticks) {
+        int[] out = new int[ticks];
+        int pick = random.nextInt(8);
+        int key = pick < 3 ? FastMovement.SNEAK : pick == 3 ? FastMovement.JUMP : pick == 4 ? FastMovement.SNEAK | FastMovement.JUMP : 0;
+        int from = random.nextInt(ticks);
+        int to = random.nextInt(3) == 0 ? ticks : Math.min(ticks, from + 1 + random.nextInt(6));
+        for (int t = from; t < to; t++) out[t] = key;
+        return out;
     }
 
     private static boolean inside(FastWorld world, FastPlayer p) {
@@ -159,6 +248,7 @@ final class ExactAttackMaker {
                 FastWorld now = w.at(t);
                 keys[t] = driver.keys(now, p);
                 if (p.onGround && random.nextInt(3) == 0) keys[t] |= FastMovement.JUMP;
+                keys[t] |= must[t];
                 yaws[t] = driver.yaw();
                 p.yaw = yaws[t];
                 model.world(now).tick(p, keys[t]);
@@ -200,6 +290,10 @@ final class ExactAttackMaker {
         found.at = path.get(path.size() - 1);
         found.keys = w.keys;
         found.yaws = w.yaws;
+        must = habit(w.keys.length);
+        ExactAttackWitness made = push(w, Movement189.on(w.times[0]), found);
+        if (made != null) return made;
+        must = new int[w.keys.length];
         return push(w, Movement189.on(w.times[0]), found);
     }
 
@@ -209,6 +303,7 @@ final class ExactAttackMaker {
         double top = found.at.posY;
         int[] keys = found.keys.clone();
         float[] yaws = found.yaws.clone();
+        for (int t = 0; t < keys.length; t++) keys[t] |= must[t];
         FastPlayer p = new FastPlayer();
         double best = value(w, model, keys, yaws, top, way[0], way[1], p);
         if (best == Double.NEGATIVE_INFINITY) return null;
@@ -251,6 +346,7 @@ final class ExactAttackMaker {
                         y[t] = y[from];
                 }
             }
+            for (int t = 0; t < n; t++) k[t] |= must[t];
             double value = value(w, model, k, y, top, way[0], way[1], p);
             if (value < best) continue;
             best = value;
