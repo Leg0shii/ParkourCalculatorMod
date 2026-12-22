@@ -76,7 +76,6 @@ final class ExactBackField implements ExactLookAhead {
     private final double fastest;
     private final boolean swims;
     private final double stream;
-    private final AtomicInteger spare = new AtomicInteger(SPARE_TRIES * CHAIN);
     private final List<FastWorld> worlds;
     final int[] soils;
     private final double[][] flat = new double[KINDS][];
