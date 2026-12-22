@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
@@ -9,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.Random;
 
 final class PlanWholeSolver {
@@ -37,6 +39,11 @@ final class PlanWholeSolver {
     }
 
     private static final double MARGIN = 2.0e-5;
+    private static final boolean GENTLE = !"false".equals(System.getProperty("pkc.whole.gentle"));
+    private static final int MOST_GENTLE = 12;
+    private static final double FULL_SHARE = 0.87;
+    private static final double SIDEWAYS_SHARE = 0.53;
+    private static final double CREEPING_SHARE = 0.16;
     static final double PRESSING = MARGIN + 5.0e-9;
     private static final double STILL = 0.005;
     private static final double[] INSIDE = {3.0e-3, 1.0e-3, 3.0e-4};
@@ -141,6 +148,10 @@ final class PlanWholeSolver {
     private boolean coasting;
     private final PlanWholeSides.Choice[][] walls = new PlanWholeSides.Choice[2][WindowRollout.MAX_TICKS + 1];
     private boolean walled;
+    private boolean soft;
+    private boolean gentleProven;
+    private final List<Integer> gentle = new ArrayList<Integer>();
+    private final TreeSet<Integer> weakAt = new TreeSet<Integer>();
     boolean stops;
     boolean stopsTwice;
     boolean slows;
@@ -641,6 +652,84 @@ final class PlanWholeSolver {
     }
 
     double relax(double most) {
+        gentle.clear();
+        weakAt.clear();
+        softened();
+        double best = relaxed(most);
+        if (best < FAILED || !GENTLE || hint != null || known != null) {
+            return best;
+        }
+        int[] left = {MOST_GENTLE};
+        boolean settled = proven;
+        best = gentler(most, left);
+        proven = settled && left[0] > 0 && (best < FAILED || gentleProven);
+        return best;
+    }
+
+    private double gentler(double most, int[] left) {
+        List<Integer> ticks = new ArrayList<Integer>(weakAt);
+        int last = gentle.isEmpty() ? -1 : gentle.get(gentle.size() - 1);
+        gentleProven = true;
+        boolean settled = true;
+        for (int t : ticks) {
+            if (t <= last || --left[0] <= 0) {
+                continue;
+            }
+            gentle.add(t);
+            weakAt.clear();
+            softened();
+            double best = relaxed(most);
+            settled &= best < FAILED || proven;
+            if (best == FAILED) {
+                best = gentler(most, left);
+                settled &= gentleProven;
+            }
+            if (best < FAILED) {
+                gentleProven = settled;
+                return best;
+            }
+            gentle.remove(gentle.size() - 1);
+        }
+        softened();
+        gentleProven = settled;
+        return FAILED;
+    }
+
+    boolean landGently(double most, int rounds) {
+        List<Integer> jumps = new ArrayList<Integer>();
+        for (int t = 0; t < ticks; t++) {
+            Piece piece = pieceAt(t + 1);
+            if ((piece.rollout.keys[t - piece.from] & FastMovement.JUMP) != 0 && piece.rollout.states[t - piece.from].onGround && !gentle.contains(t)) {
+                jumps.add(t);
+            }
+        }
+        double nearest = worst;
+        for (int t : jumps) {
+            gentle.clear();
+            gentle.add(t);
+            softened();
+            if (play() && relaxed(most) < most && land(rounds)) {
+                return true;
+            }
+            nearest = Math.min(nearest, worst);
+        }
+        gentle.clear();
+        softened();
+        worst = nearest;
+        return false;
+    }
+
+    private void softened() {
+        for (int k = 0; k < count; k++) {
+            Arrays.fill(pool.get(k).rollout.eased, (byte) 0);
+        }
+        for (int t : gentle) {
+            Piece piece = pieceAt(t + 1);
+            piece.rollout.eased[t - piece.from] = WindowRollout.SIDEWAYS;
+        }
+    }
+
+    private double relaxed(double most) {
         double best = FAILED;
         proven = false;
         nodes = 0;
@@ -1313,6 +1402,7 @@ final class PlanWholeSolver {
         if (found < 0) {
             return null;
         }
+        weakAt.add(found);
         boolean first = chain.aimLeast[found] == 0.0;
         double wide = first ? Math.PI / SECTORS : 0.5 * Math.acos(Math.min(1.0, chain.aimLeast[found] / chain.radius[found]));
         double middle = first ? Math.atan2(chain.thrustZ[found], chain.thrustX[found]) : Math.atan2(chain.aimZ[found], chain.aimX[found]);
@@ -1798,6 +1888,13 @@ final class PlanWholeSolver {
             return;
         }
         piece.headings[j] = Math.toDegrees(Math.atan2(-x, z));
+        if (soft && p.onGround && radius <= BOOSTED && !gentle.contains(t)) {
+            piece.rollout.eased[j] = ease(Math.hypot(x, z) / radius);
+        }
+    }
+
+    private static byte ease(double share) {
+        return share > FULL_SHARE ? 0 : share > SIDEWAYS_SHARE ? WindowRollout.SIDEWAYS : share > CREEPING_SHARE ? WindowRollout.CREEPING : WindowRollout.RELEASED;
     }
 
     private static double wanted(double at, double motion, double[] path, int t, double look) {
@@ -1927,15 +2024,21 @@ final class PlanWholeSolver {
         for (int i = 0; i < count; i++) {
             open.add(new ArrayList<PlanWholeSides.Choice>(pool.get(i).sides.made));
         }
-        for (int i = 0; i < 2 * LOOKS.length + LEANS; i++) {
+        soft = false;
+        int plain = 2 * LOOKS.length + LEANS;
+        for (int i = 0; i < plain + LOOKS.length; i++) {
             if (i == 0) {
+                pin();
+            }
+            if (i == plain) {
                 pin();
             }
             for (int k = 0; i == LOOKS.length && k < count; k++) {
                 pool.get(k).sides.made.clear();
                 pool.get(k).sides.made.addAll(open.get(k));
             }
-            if (i < 2 * LOOKS.length) {
+            soft = i >= plain;
+            if (i < 2 * LOOKS.length || soft) {
                 follow(LOOKS[i % LOOKS.length]);
             } else {
                 steer(i - 2 * LOOKS.length);
@@ -1944,8 +2047,12 @@ final class PlanWholeSolver {
                 return true;
             }
             nearest = Math.min(nearest, worst);
+            if (Boolean.getBoolean("pkc.whole.tree")) {
+                System.out.println("TRY " + i + " " + worst + trace());
+            }
         }
         worst = nearest;
+        softened();
         return false;
     }
 

@@ -296,6 +296,13 @@ public final class PlanWhole {
             String shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
             double[] headings = solver.all();
             boolean lands = solver.land(40);
+            if (!lands && !map.kicks() && slowed(way) < config.possible) {
+                headings = solver.all();
+                lands = solver.land(40);
+            }
+            if (!lands && !map.kicks() && solver.begin(way.pieces)) {
+                lands = solver.landGently(config.possible, 40);
+            }
             String by = lands ? "whole" : "";
             if (PlanWholeGround.covers(way.pieces) && !lands) {
                 boolean also = ground.land(way.pieces.get(0), headings);
