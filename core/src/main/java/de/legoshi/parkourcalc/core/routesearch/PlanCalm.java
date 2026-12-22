@@ -525,7 +525,18 @@ public final class PlanCalm {
         Draft now = from == null ? first() : draft(from.keys, from.yaws);
         double warmth = from == null ? config.warmth : Math.min(config.warmth, WARM);
         int rounds = from == null ? config.rounds : config.rounds * 2 / 3;
-        refine(now, STIFFS, 20, NONE);
+        Draft kept = now.copy();
+        for (int k = 0; k < STIFFS.length; k += 3) {
+            now = kept.copy();
+            refine(now, Arrays.copyOfRange(STIFFS, k, STIFFS.length), 20, NONE);
+            if (now.path.missed < CLOSE) {
+                break;
+            }
+        }
+        if (now.path.missed >= CLOSE) {
+            now = kept;
+            judge(now);
+        }
         Draft least = now;
         for (int round = 0; round < rounds && !spent(); round++) {
             double heat = warmth * Math.pow(0.02, (double) round / rounds);
@@ -619,6 +630,7 @@ public final class PlanCalm {
                 return;
             }
             model.learn(played, least.path);
+            model.tighten(played);
             if (turn == LAND_TURNS - 1) {
                 misses.append(' ').append(model.breaks(played)).append(least.path.missed < CLOSE ? "" : "x");
             }
