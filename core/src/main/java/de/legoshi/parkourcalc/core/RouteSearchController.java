@@ -360,6 +360,10 @@ public final class RouteSearchController {
     private ConstraintGoal aheadGoal;
     private List<Integer> aheadRows;
     private java.util.function.BooleanSupplier busy = () -> false;
+    private final RouteEarlierPress earlierPress;
+    private boolean earlier = Boolean.getBoolean("pkc.route.earlier");
+    private boolean earlierWanted;
+    private boolean earlierOpen;
     private volatile RouteCrew crew = new RouteCrew();
     private volatile RouteFeed feed = new RouteFeed(null, null, null, 1, 0, 0L);
     private volatile InputRow feedTemplate;
@@ -390,6 +394,7 @@ public final class RouteSearchController {
         this.simulator = simulator;
         this.mc = mc;
         this.checkpointAt = checkpointAt;
+        this.earlierPress = new RouteEarlierPress(mc, simulator, checkpointAt);
         this.ensureSimulated = ensureSimulated;
         this.onUserChange = onUserChange;
     }
@@ -2490,6 +2495,41 @@ public final class RouteSearchController {
             runLogPending = false;
             if (!quiet) System.out.println(runLine());
         }
+        lookEarlier();
+    }
+
+    private void lookEarlier() {
+        if (!earlier) return;
+        if (phase == Phase.RUNNING) {
+            earlierWanted = mode == Mode.ROUTE;
+            earlierOpen = false;
+            earlierPress.stop();
+            return;
+        }
+        if (earlierWanted) {
+            earlierWanted = false;
+            if (phase == Phase.FOUND && !userStopped && fast != null && liveTicks > 0 && tasSignature() == rowsSignature) {
+                int threads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 4));
+                earlierPress.start(inputData.getRows(), searchEnd, liveTicks, goal, searchPatches, threads, null);
+                earlierOpen = true;
+            }
+        }
+        if (!earlierOpen) return;
+        if (tasSignature() != rowsSignature) {
+            earlierOpen = false;
+            earlierPress.stop();
+        } else if (!earlierPress.running()) {
+            earlierOpen = false;
+            if (!quiet) System.out.println("[PKC-ROUTE] earlier start: " + earlierPress.note());
+        }
+    }
+
+    void setEarlier(boolean on) {
+        earlier = on;
+    }
+
+    String earlierNote() {
+        return earlierPress.note();
     }
 
     String runLine() {
