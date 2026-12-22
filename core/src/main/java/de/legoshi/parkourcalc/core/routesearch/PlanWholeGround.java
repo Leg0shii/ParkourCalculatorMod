@@ -36,7 +36,7 @@ final class PlanWholeGround {
         return way.size() == 1 && way.get(0).held == null && way.get(0).grab == null;
     }
 
-    boolean land(PlanCandidate c, double[] headings) {
+    boolean land(PlanCandidate c, double[] headings, byte[] eased) {
         solver.startAt(origin, 0);
         double[] screened = c.start;
         double[] whole = Arrays.copyOf(headings, WindowRollout.MAX_TICKS);
@@ -44,8 +44,10 @@ final class PlanWholeGround {
         landed = false;
         ticks = c.ticks;
         c.start = whole;
+        c.eased = eased;
         for (int i = 0; i < TRIES; i++) {
             if (i == 1) {
+                c.eased = null;
                 if (screened == null && !solver.screen(c)) {
                     return false;
                 }

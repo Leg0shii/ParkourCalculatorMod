@@ -371,6 +371,10 @@ final class PlanPool {
         floor = low;
     }
 
+    boolean floored() {
+        return floor == low;
+    }
+
     boolean sinks(double feet, double motion) {
         return feet + motion >= floor;
     }

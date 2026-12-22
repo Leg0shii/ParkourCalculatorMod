@@ -16,6 +16,11 @@ final class PlanWholeChain {
     private static final int ACTIVE_ROUNDS = 14;
     private static final double ACTIVE_EDGE = 1.0e-13;
     private static final double ENOUGH = 1.0e-7;
+    private static final double LOOSE = Double.parseDouble(System.getProperty("pkc.whole.loose", "1e-6"));
+    private static final int CLOSE_ROUNDS = 40;
+    private static final double SURE = 0.9;
+    private static final double STALLED = 0.98;
+    private static final int MOST_STALLS = 2;
 
     int n;
     final double[] carryX;
@@ -67,6 +72,10 @@ final class PlanWholeChain {
     final double[] stepX;
     final double[] stepZ;
     private double pulled;
+    private double[] towardX;
+    private double[] towardZ;
+    private final double[] ownX;
+    private final double[] ownZ;
 
     PlanWholeChain(int most) {
         carryX = new double[most];
@@ -102,6 +111,10 @@ final class PlanWholeChain {
         lastZ = new double[most];
         stepX = new double[most + 1];
         stepZ = new double[most + 1];
+        ownX = new double[most];
+        ownZ = new double[most];
+        towardX = nearX;
+        towardZ = nearZ;
     }
 
     void afresh() {
@@ -220,6 +233,37 @@ final class PlanWholeChain {
         return now - pulled;
     }
 
+    double close(double target) {
+        towardX = ownX;
+        towardZ = ownZ;
+        hold = LOOSE;
+        floor = 0.0;
+        double now = 0.0;
+        int stalls = 0;
+        for (int round = 0; round < CLOSE_ROUNDS; round++) {
+            System.arraycopy(thrustX, 0, ownX, 0, n);
+            System.arraycopy(thrustZ, 0, ownZ, 0, n);
+            now = follow();
+            if (now <= target) {
+                break;
+            }
+            rounds++;
+            double fall = turn();
+            if (floor >= SURE * now || floor > enough || fall <= 0.0) {
+                break;
+            }
+            double next = walk(now, fall) - pulled;
+            stalls = next > STALLED * now ? stalls + 1 : 0;
+            now = next;
+            if (stalls > MOST_STALLS) {
+                break;
+            }
+        }
+        towardX = nearX;
+        towardZ = nearZ;
+        return now;
+    }
+
     private double walk(double now, double fall) {
         System.arraycopy(thrustX, 0, lastX, 0, n);
         System.arraycopy(thrustZ, 0, lastZ, 0, n);
@@ -263,8 +307,8 @@ final class PlanWholeChain {
             if (caps[j]) {
                 sum += fast(stepX[t], capX[j]) + fast(stepZ[t], capZ[j]);
             }
-            double dx = thrustX[j] - nearX[j];
-            double dz = thrustZ[j] - nearZ[j];
+            double dx = thrustX[j] - towardX[j];
+            double dz = thrustZ[j] - towardZ[j];
             pulled += hold * (dx * dx + dz * dz);
         }
         return sum + pulled;
@@ -361,8 +405,8 @@ final class PlanWholeChain {
             c2 = ez * c2;
             double ux = thrustX[j];
             double uz = thrustZ[j];
-            double gx = 2.0 * hold * (ux - nearX[j]) + bx * (q0 + q1);
-            double gz = 2.0 * hold * (uz - nearZ[j]) + bz * (q2 + q3);
+            double gx = 2.0 * hold * (ux - towardX[j]) + bx * (q0 + q1);
+            double gz = 2.0 * hold * (uz - towardZ[j]) + bz * (q2 + q3);
             double hxx = 2.0 * hold;
             double hxz = 0.0;
             double hzz = 2.0 * hold;
