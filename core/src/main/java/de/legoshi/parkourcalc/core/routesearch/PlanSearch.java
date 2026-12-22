@@ -60,6 +60,7 @@ public final class PlanSearch {
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
         PlanForward mapped;
+        List<PlanKept.Contact> kept;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -393,6 +394,7 @@ public final class PlanSearch {
     private volatile int firstPossibleTick = -1;
     private volatile PlanMap map;
     private PlanTimed timed;
+    private PlanKept kept;
     private Root first;
     private volatile Root wading;
     private Ways ways;
@@ -598,6 +600,7 @@ public final class PlanSearch {
         high.posX = Math.max(high.posX, r.max.x);
         high.posY = Math.max(high.posY, r.max.y);
         high.posZ = Math.max(high.posZ, r.max.z);
+        kept = config.kept == null ? null : new PlanKept(config.kept, map);
         ways = new Ways(map, forward, false, this::abandoned);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
@@ -652,6 +655,8 @@ public final class PlanSearch {
             result.bound.again(second(), limit, this::stopped);
             if (result.bound.triedUnder(limit)) {
                 prove();
+            } else if (!stopped()) {
+                onRims();
             }
         }
     }
@@ -660,6 +665,7 @@ public final class PlanSearch {
         PlanWhole.Config c = new PlanWhole.Config();
         c.possible = SECOND_LOOK;
         c.onlyWithLadder = false;
+        c.onRoute = this::found;
         c.mapped = timed == null ? forward : null;
         return new PlanWhole(world, timeline, origin, goal, c);
     }
@@ -677,6 +683,9 @@ public final class PlanSearch {
                 }
                 result.bound.again(second(), limit, this::stopped);
                 result.bound.unseen("");
+            }
+            if (!onRims()) {
+                return;
             }
         }
         int ticks = limit;
@@ -702,6 +711,20 @@ public final class PlanSearch {
         };
         task.whole = true;
         return task;
+    }
+
+    private boolean onRims() {
+        PlanForward rims = PlanRim.ON ? PlanRim.ways(map, limit - 1, this::stopped) : null;
+        if (rims != null) {
+            result.bound.unseen(PlanRim.UNSEEN);
+            around(rims);
+            if (stopped() || !result.bound.wasTried(limit)) {
+                return false;
+            }
+            result.bound.again(second(), limit, this::stopped);
+            result.bound.unseen("");
+        }
+        return !stopped();
     }
 
     private void around(PlanForward wide) {
@@ -1335,6 +1358,7 @@ public final class PlanSearch {
         tree.alive = alive;
         tree.late = alive == null ? late(level) : alive.late;
         tree.guide = root.guide;
+        tree.kept = root.offset == 0 ? kept : null;
         tree.catches = root.ways.catches;
         tree.leaves = level.leaves;
         tree.coarse = config.coarse && round == 0;
@@ -1462,7 +1486,7 @@ public final class PlanSearch {
                 synchronized (level) {
                     if (passes) {
                         if (candidate.grab != null) {
-                            result.bound.climbs(level.target, () -> climbed(candidate, level.target));
+                            result.bound.climbs(level.target, slips(level, candidate), () -> climbed(candidate, level.target));
                         }
                         level.passed.add(candidate);
                     }
@@ -1559,6 +1583,21 @@ public final class PlanSearch {
         return config.siblings && candidate.grab == null && level.root.landed.get() >= most;
     }
 
+    private static boolean slips(Level level, PlanCandidate candidate) {
+        Level at = level;
+        for (PlanCandidate c = candidate; c != null; c = at.root.by, at = at.root.under) {
+            for (PlanReach.Climb climb : c.draft.climbs) {
+                if (climb != null && climb.slips()) {
+                    return true;
+                }
+            }
+            if (at.root.under == null) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
         boolean tries = open(level, candidate) && !candidate.hopeless(round) && !landedOften(level, candidate);
         if (tries) {
@@ -1569,7 +1608,7 @@ public final class PlanSearch {
             }
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (candidate.grab == null) {
-                result.bound.missed(level.target, candidate.nearest());
+                result.bound.missed(level.target, slips(level, candidate), candidate.nearest());
             }
             if (replay.touch != null) {
                 Touch plain = replay.touch;
