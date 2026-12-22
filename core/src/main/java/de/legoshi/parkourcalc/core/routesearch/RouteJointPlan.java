@@ -21,6 +21,7 @@ final class RouteJointPlan {
     private static final double CUT = 0.00499;
     private static final RouteJointScript.Step NOTHING = new RouteJointScript.Step();
     private static final int PASSES = 24;
+    private static final double STUCK = Double.parseDouble(System.getProperty("pkc.route.jointStuck", "1.0e-4"));
     private static final double NEARBY = 0.8;
     private static final double FAR_OFF = 30.0;
 
@@ -318,7 +319,8 @@ final class RouteJointPlan {
             if (cost < enough) {
                 return cost;
             }
-            if (passes >= (warm ? 6 : 7) && cost > 0.93 * best) {
+            boolean settled = cost > STUCK || cost < RouteJointPool.CLEAN;
+            if (passes >= (settled ? warm ? 4 : 3 : warm ? 6 : 7) && cost > 0.93 * best) {
                 break;
             }
             best = Math.min(best, cost);
@@ -379,6 +381,10 @@ final class RouteJointPlan {
                 chain.highMove[2 * n + i] = goal[5 + 2 * i] / carry;
             }
         }
+    }
+
+    long rounds() {
+        return chain.rounds;
     }
 
     void cutsAsMoved() {
