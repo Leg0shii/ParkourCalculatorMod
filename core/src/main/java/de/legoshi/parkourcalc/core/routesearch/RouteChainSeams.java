@@ -519,6 +519,9 @@ public final class RouteChainSeams {
         if (other != null) {
             now.given(new PlanSearch.Given(other.keys, other.yaws));
         }
+        if (WHOLE) {
+            now.wish(whole.wishes(now.ticks()));
+        }
         return now;
     }
 

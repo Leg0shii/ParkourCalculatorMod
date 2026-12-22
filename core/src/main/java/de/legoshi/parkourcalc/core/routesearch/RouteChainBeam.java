@@ -80,6 +80,9 @@ final class RouteChainBeam {
     private static final int AHEAD = 24;
     private static final int FAR = Integer.getInteger("pkc.beam.far", 60);
     private static final int OWN_ORDERS = Integer.getInteger("pkc.beam.ownOrders", 50);
+    private static final double WISHED = Double.parseDouble(System.getProperty("pkc.beam.wished", "12"));
+    private static final int WISH_SPAN = Integer.getInteger("pkc.beam.wishSpan", 20);
+    private static final boolean END_JOINS = !"false".equals(System.getProperty("pkc.beam.endJoins"));
     private static final int LOOSE_ENDS = Integer.getInteger("pkc.beam.looseEnds", 1);
     private static final int LOOSE_SPAN = Integer.getInteger("pkc.beam.looseSpan", 95);
     private static final int LOOSE_GROUND = 4;
@@ -175,6 +178,7 @@ final class RouteChainBeam {
     private long nanos;
     private long work;
     private final StringBuilder note = new StringBuilder();
+    private volatile List<double[]> wishes = new ArrayList<double[]>();
 
     RouteChainBeam(IntFunction<FastWorld> worlds, IntFunction<FastWorld[]> later, RouteGoal goal, IntFunction<RouteGoal> landing, RouteChainWalk.Places places, BooleanSupplier stopped, Joins joins, Offers offers,
                    Asked asked, FastPlayer[] states, int[] keys, float[] yaws) {
@@ -321,6 +325,23 @@ final class RouteChainBeam {
             }
         }
         return true;
+    }
+
+    int ticks() {
+        return keys.length;
+    }
+
+    synchronized void wish(List<double[]> places) {
+        wishes = places;
+    }
+
+    private boolean wished(int from, int to) {
+        for (double[] wish : wishes) {
+            if (from <= wish[0] && to >= wish[1] && to - from <= wish[1] - wish[0] + WISH_SPAN) {
+                return true;
+            }
+        }
+        return false;
     }
 
     synchronized boolean idle() {
@@ -552,6 +573,9 @@ final class RouteChainBeam {
         if (newer != null) {
             newer.meet(p, walkedKeys, walkedYaws);
         }
+        if (END_JOINS && !whole && j < marks.size() - 1) {
+            endsAt(a, way, j, end);
+        }
         if (!keep(child)) {
             return;
         }
@@ -563,6 +587,41 @@ final class RouteChainBeam {
         if (joined != null) {
             arrived(joined);
         }
+    }
+
+    private void endsAt(Arrival a, PlanSearch.Given way, int j, FastPlayer end) {
+        int[] allKeys = together(a.keys, way.keys);
+        float[] allYaws = together(a.yaws, way.yaws);
+        int passed = marks.get(j);
+        Arrival there = new Arrival(end, passed, j + 1, allKeys, allYaws, null, end, j + 1, a.root, 0, 0);
+        there.flown = a.flown + flown(a.at, way, a.keys.length);
+        if (!ahead(there)) {
+            return;
+        }
+        PlanSearch.Given joined = joins.back(end.copy(), allKeys, allYaws, passed, 0);
+        if (joined == null && LOOSE > 0 && there.flown < flown[passed]) {
+            loose(end, allKeys, allYaws, passed, flown[passed] - there.flown);
+        }
+        say(String.format(Locale.ROOT, "%d/%d at the end lead %d%s", allKeys.length, passed, there.lead, joined == null ? "" : " joins " + joined.keys.length));
+        if (joined != null) {
+            arrived(joined);
+        } else if (a.onto >= 0) {
+            keep(there);
+        }
+    }
+
+    private int flown(FastPlayer from, PlanSearch.Given way, int tick) {
+        FastPlayer p = from.copy();
+        Movement189 movement = Movement189.on(worlds.apply(tick));
+        int air = 0;
+        for (int t = 0; t < way.keys.length; t++) {
+            boolean grounded = p.onGround;
+            movement.world(worlds.apply(tick + t));
+            p.yaw = way.yaws[t];
+            movement.tick(p, way.keys[t]);
+            air += p.onGround && grounded ? 0 : 1;
+        }
+        return air;
     }
 
     private static int[] together(int[] a, int[] b) {
@@ -1160,6 +1219,10 @@ final class RouteChainBeam {
         }
 
         double rank() {
+            return plainRank() - (old() && WISHED > 0.0 && wished(passed, marks.get(aim(turn))) ? WISHED : 0.0);
+        }
+
+        private double plainRank() {
             double room = room();
             if (old() && look >= SLOW_LOOK) {
                 return turn * TURN + (SLOW_LOOK + level()) * AGAIN + look % 2 * OWN_LATER - gain() + ROOM * Math.log(USUAL_ROOM / Math.max(LEAST_ROOM, room)) / Math.log(2.0);
