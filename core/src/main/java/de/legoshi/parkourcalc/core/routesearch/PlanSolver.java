@@ -27,6 +27,8 @@ final class PlanSolver {
     private static final double CHASE_GAIN = 0.999;
     private static final double STANDSTILL = 0.05;
     private static final int FOLLOW_TURNS = 24;
+    private static final int FAST_WIDTH = 16;
+    private static final int FAST_TURNS = 6;
     private static final int FOLLOW_WIDTH = 12;
     private static final int LOOK_AHEAD = 3;
     private static final double START_NOISE = 25.0;
@@ -97,7 +99,18 @@ final class PlanSolver {
             }
             return c.miss < SCREEN;
         }
-        double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c));
+        if (!OLD) {
+            double[] first = pressing(c);
+            c.miss = FAILED;
+            if (descent.play(c.plan, first) && rollout.length == c.ticks) {
+                climb(c, first);
+            }
+            if (c.miss > UNSURE) {
+                climb(c, follow(c, first, FAST_WIDTH, FAST_TURNS));
+            }
+            return c.miss < SCREEN;
+        }
+        double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);
         if (headings == null) {
             return false;
         }
@@ -105,6 +118,13 @@ final class PlanSolver {
         c.miss = c.start == null ? FAILED : descent.relaxedMiss;
         c.start = c.held == null ? c.start : headings;
         return c.miss < SCREEN;
+    }
+
+    private void climb(PlanCandidate c, double[] headings) {
+        if (headings != null && descent.relax(c.plan, headings, RELAX_ROUNDS) != null && descent.relaxedMiss < c.miss) {
+            c.start = headings;
+            c.miss = descent.relaxedMiss;
+        }
     }
 
     private void chaseAgain(PlanCandidate c) {
@@ -148,15 +168,15 @@ final class PlanSolver {
         }
     }
 
-    private double[] follow(PlanCandidate c, double[] first) {
+    private double[] follow(PlanCandidate c, double[] first, int width, int turns) {
         rollout.begin(c.plan);
         List<Trail> trails = new ArrayList<Trail>();
         trails.add(new Trail(null, rollout.mark(), 0.0, 0.0));
         for (int t = 0; t < c.ticks && !trails.isEmpty(); t++) {
             Map<List<Long>, Trail> next = new LinkedHashMap<List<Long>, Trail>();
             for (Trail trail : trails) {
-                for (int k = 0; k < FOLLOW_TURNS; k++) {
-                    double heading = first[t] + k * 360.0 / FOLLOW_TURNS;
+                for (int k = 0; k < turns; k++) {
+                    double heading = first[t] + k * 360.0 / turns;
                     rollout.resume(trail.mark);
                     if (!rollout.step(c.plan, heading)) {
                         continue;
@@ -173,7 +193,7 @@ final class PlanSolver {
             }
             trails = new ArrayList<Trail>(next.values());
             trails.sort(Comparator.comparingDouble(o -> o.off));
-            trails = trails.subList(0, Math.min(FOLLOW_WIDTH, trails.size()));
+            trails = trails.subList(0, Math.min(width, trails.size()));
         }
         double[] best = null;
         double least = FAILED;
@@ -280,6 +300,12 @@ final class PlanSolver {
             double toGoal = alongX ? goalX - c.trail[c.ticks][0] : goalZ - c.trail[c.ticks][1];
             double wish = LEAN * (start == 1 ? 1.0 : -1.0) * (toGoal < 0.0 ? -1.0 : 1.0);
             return descent.lean(c.plan, c.start, alongX ? wish : 0.0, alongX ? 0.0 : wish);
+        }
+        if (!OLD && c.held != null && start == (c.grab == null ? 1 : 3)) {
+            double[] other = follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);
+            if (other != null) {
+                return other;
+            }
         }
         double[] near = start >= PLAIN_STARTS && start % 2 != 0 ? c.nearestHeadings() : null;
         if (near != null) {
