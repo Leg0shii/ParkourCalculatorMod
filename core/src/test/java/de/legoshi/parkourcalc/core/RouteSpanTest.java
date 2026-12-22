@@ -54,7 +54,7 @@ public class RouteSpanTest {
             play(sim, row);
             return new TickState(sim.getCurrentPosition(), sim.isCurrentOnGround(), false, false, sim.getCurrentYaw(), null,
                     sim.getCurrentVelocity(), false, Double.NaN);
-        }, () -> "B", () -> { }, () -> { });
+        }, row -> 0f, () -> "B", () -> { }, () -> { });
     }
 
     private void play(MediumWorldFakeSimulator sim, int rows) {

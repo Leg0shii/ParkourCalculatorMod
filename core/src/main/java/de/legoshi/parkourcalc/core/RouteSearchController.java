@@ -391,6 +391,13 @@ public final class RouteSearchController {
     private java.util.function.BooleanSupplier busy = () -> false;
     private final RouteEarlierPress earlierPress;
     private boolean freesMiddle;
+    private java.util.function.BooleanSupplier pressesButtons = () -> false;
+    private IntFunction<Float> pitchAt = row -> 0f;
+    private RoutePress buttonPress;
+    private List<BlockOverride> searchOverrides = Collections.emptyList();
+    private List<BlockOverride> pressBlocks = Collections.emptyList();
+    private int pressedAt = -1;
+    private String pressNote = "";
     private volatile RowsBack rowsBack;
     private BackJob backJob;
     private RowsBack.Fit backFit;
@@ -416,6 +423,7 @@ public final class RouteSearchController {
     private int spanCurrent;
     private int retryRow = -1;
     private volatile List<RetryRow> retryStarts;
+    private static final int PRESS_SHARE = 3;
     private static final String TOO_FAR = "The goal is too far away for one search";
     private static final String STILL_STOPPING = "The last search is still stopping, press again in a moment";
     private static final long LAST_RUN_WAIT_MILLIS = 250L;
@@ -486,6 +494,86 @@ public final class RouteSearchController {
 
     void setPrefersCalmer(java.util.function.BooleanSupplier prefersCalmer) {
         this.prefersCalmer = prefersCalmer;
+    }
+
+    void setPressesButtons(java.util.function.BooleanSupplier pressesButtons, IntFunction<Float> pitchAt) {
+        this.pressesButtons = pressesButtons;
+        this.pitchAt = pitchAt;
+    }
+
+    int pressedAt() {
+        return pressedAt < 0 || insertedAt < 0 ? -1 : insertedAt + pressedAt;
+    }
+
+    private void startPress() {
+        if (!pressesButtons.getAsBoolean() || fast == null || spanFirst < 0) return;
+        final FastRoute f = fast;
+        final InputRow template = templateAt(searchEnd);
+        final ConstraintGoal g = goal;
+        final DistanceField at = field;
+        FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        final FastWorld base = timeline != null ? timeline[0] : f.world;
+        Float pitch = pitchAt.apply(searchEnd);
+        buttonPress = new RoutePress(base, timeline, planStart(f, template), g,
+                worlds -> new WaveRoute(worlds[0], f.start, g, at, template).timeline(worlds), searchEnd,
+                pitch == null ? 0f : pitch, Math.max(1, workerCount() / PRESS_SHARE), MAX_TICKS, () -> feed.ticks());
+        buttonPress.start();
+    }
+
+    private void stopPress() {
+        RoutePress p = buttonPress;
+        if (p != null) p.cancel();
+    }
+
+    private boolean pressing(boolean changed) {
+        RoutePress p = buttonPress;
+        if (p == null) return false;
+        boolean running = p.running();
+        RoutePress.Found found = p.take();
+        if (found != null && !changed) showPress(found);
+        if (running) return true;
+        pressNote = p.note();
+        stage("press [" + pressNote + "]", System.nanoTime(), 0, pressedAt < 0 ? 0 : liveTicks);
+        buttonPress = null;
+        if (pressedAt >= 0 && feed.ticks() == 0) {
+            stopPortfolio();
+            if (search != null) search.cancel();
+        }
+        return false;
+    }
+
+    private void showPress(RoutePress.Found found) {
+        if (liveTicks > 0 && (pressedAt >= 0 ? found.rows.size() > liveTicks : found.rows.size() >= liveTicks)) return;
+        final BlockOverrides blocks = new BlockOverrides();
+        List<BlockOverride> all = new ArrayList<BlockOverride>(searchOverrides);
+        all.addAll(found.blocks);
+        blocks.replaceAll(all);
+        RouteSearch.Patches patches = row -> blocks.patchesAtRow(row);
+        final FastRoute f = fast;
+        final Checkpoint cp = searchStart;
+        final int index = searchEnd;
+        final ConstraintGoal g = goal;
+        String failed = mc.runOnServerThread(() -> f.verify(simulator, cp, found.rows, patches, index, g));
+        stage(failed == null ? "press verified" : "press refused: " + failed, System.nanoTime(), 0, found.rows.size());
+        if (failed != null) return;
+        dropPress();
+        place(found.rows, "button");
+        pressBlocks = found.blocks;
+        pressedAt = found.click;
+        List<BlockOverride> live = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
+        live.addAll(pressBlocks);
+        inputData.getBlockOverrides().replaceAll(live);
+        onUserChange.accept(searchEnd);
+        rowsSignature = tasSignature();
+    }
+
+    private void dropPress() {
+        if (pressedAt < 0) return;
+        List<BlockOverride> live = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
+        live.removeAll(pressBlocks);
+        inputData.getBlockOverrides().replaceAll(live);
+        pressBlocks = Collections.emptyList();
+        pressedAt = -1;
     }
 
     boolean lookingForCalmer() {
@@ -1318,6 +1406,14 @@ public final class RouteSearchController {
         startsInAir = inAir(from);
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
         searchPatches = span ? frozenPatches(live -> shifted(live, spanFirst, spanFirst + spanRows - 1, MAX_TICKS)) : frozenPatches();
+        List<BlockOverride> live = inputData.getBlockOverrides() == null ? Collections.<BlockOverride>emptyList()
+                : new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
+        searchOverrides = span ? shifted(live, spanFirst, spanFirst + spanRows - 1, MAX_TICKS) : live;
+        stopPress();
+        buttonPress = null;
+        pressBlocks = Collections.emptyList();
+        pressedAt = -1;
+        pressNote = "";
         endAt = e;
         searchEnd = e;
         searchStart = cp;
@@ -1629,6 +1725,7 @@ public final class RouteSearchController {
         } else {
             startAt(e, cp, capped ? System.nanoTime() + airFirstNanos : Long.MAX_VALUE, seen);
         }
+        startPress();
         settle();
     }
 
@@ -2940,6 +3037,7 @@ public final class RouteSearchController {
     public void cancel() {
         if (phase == Phase.RUNNING) stops++;
         userStopped = true;
+        stopPress();
         stopPortfolio();
         if (phase == Phase.RUNNING && mode == Mode.ROUTE && search != null) search.cancel();
         RouteShortener sh = shortener;
@@ -3112,7 +3210,9 @@ public final class RouteSearchController {
             if (sh != null) sh.cancel();
             RouteCompressor rcx = compressor;
             if (rcx != null) rcx.cancel();
+            stopPress();
         }
+        boolean pressing = pressing(changed);
         final RouteSearch s = search;
         if (fast == null) {
             if (!changed && s.status() == RouteSearch.Status.RUNNING && System.nanoTime() > findDeadline) {
@@ -3126,10 +3226,14 @@ public final class RouteSearchController {
             return;
         }
         if (fast != null && !changed) publishRoute();
+        if (pressing) {
+            elapsedNanos = Math.max(elapsedNanos, System.nanoTime() - searchStartedNanos);
+            return;
+        }
         if (changed) backJob = null;
         if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
         if (liveTicks > 0) {
-            if (!changed) offerCalmerPath(searchEnd);
+            if (!changed && pressedAt < 0) offerCalmerPath(searchEnd);
             search = null;
             compressor = null;
             shortener = null;
@@ -4177,6 +4281,18 @@ public final class RouteSearchController {
             if (!keptShown) refused(c);
             return;
         }
+        dropPress();
+        int e = searchEnd;
+        place(rows, c.source);
+        steerBack(rows, e);
+        liveRows = rows;
+        feed.shown(liveTicks);
+        remember(rows);
+        onUserChange.accept(e);
+        rowsSignature = tasSignature();
+    }
+
+    private void place(List<InputRow> rows, String source) {
         List<InputRow> copies = new ArrayList<InputRow>(rows.size());
         for (InputRow r : rows) copies.add(r.copy());
         List<InputRow> all = inputData.getRows();
@@ -4186,7 +4302,7 @@ public final class RouteSearchController {
             putFirst(e, copies);
             insertedAt = e;
             firstInsertNanos = System.nanoTime();
-            firstSource = c.source;
+            firstSource = source;
             stage("insert", firstInsertNanos, 0, copies.size());
         } else {
             long tr = System.nanoTime();
@@ -4199,16 +4315,10 @@ public final class RouteSearchController {
             stage("replace", tr, old, copies.size());
         }
         keepAfterSpan(e, copies, pitchSum);
-        steerBack(rows, e);
         liveTicks = copies.size();
-        liveSource = c.source;
-        liveRows = rows;
-        feed.shown(liveTicks);
-        remember(rows);
+        liveSource = source;
         foundTicks = copies.size();
         failure = null;
-        onUserChange.accept(e);
-        rowsSignature = tasSignature();
     }
 
     private void remember(List<InputRow> rows) {

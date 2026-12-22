@@ -148,6 +148,10 @@ public final class ButtonRoutes {
         return new ButtonAim(origin, reach, route.press).holds(plain, route);
     }
 
+    public FastWorld[] timeline(ButtonAim.Pressed route) {
+        return route.press.timeline(plain, route.click);
+    }
+
     private double detour(PressedBlocks press) {
         AABB r = PlanArea.closed(goal.region(), origin);
         double least = Double.POSITIVE_INFINITY;
@@ -291,7 +295,7 @@ public final class ButtonRoutes {
         c.pauses = true;
         c.accepts = (keys, yaws) -> landed(aim, t, keys, yaws);
         c.mapped = ways;
-        c.view = ways.map.at(any ? ways.map.timed.changing(0, ButtonAim.OPEN_FROM, Integer.MAX_VALUE) : ways.map.timed.changing(0, t.click, t.click + t.press.ticks + 1));
+        c.view = ways.map.at(any ? ways.map.timed.changing(0, ButtonAim.OPEN_FROM, Integer.MAX_VALUE) : ways.map.timed.changing(0, t.click, t.click + t.press.ticks));
         c.waterBeside = false;
         return new PlanSearch(plain[0], any ? t.press.openFrom(plain, ButtonAim.OPEN_FROM) : t.press.timeline(plain, t.click), origin, goal, c);
     }

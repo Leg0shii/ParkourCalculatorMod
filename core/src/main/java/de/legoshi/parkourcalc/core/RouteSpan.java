@@ -42,7 +42,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private boolean[] groundAfter = new boolean[0];
 
     RouteSpan(InputData inputData, AngleSolverState solverState, RouteSearchController search, Settings settings,
-              IntFunction<TickState> states, Supplier<String> markKey, Runnable changed, Runnable settingsChanged) {
+              IntFunction<TickState> states, IntFunction<Float> pitches, Supplier<String> markKey, Runnable changed, Runnable settingsChanged) {
         this.inputData = inputData;
         this.solverState = solverState;
         this.search = search;
@@ -52,6 +52,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         this.changed = changed;
         this.settingsChanged = settingsChanged;
         search.setPrefersCalmer(() -> settings.routeCalmer);
+        search.setPressesButtons(() -> settings.routeButtons && searched == RouteWindow.Mode.EXTEND, pitches);
     }
 
     @Override
@@ -327,6 +328,9 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         }
         if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Not ready", NO_CLOCK).text(refusal);
         int ticks = end() - start();
+        if (settings.routeButtons) {
+            return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text("Only Extend presses buttons for now. This search leaves them alone.");
+        }
         return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text(mode == RouteWindow.Mode.IMPROVE
                 ? String.format(Locale.ROOT, "%d ticks now. Route looks for fewer.", ticks)
                 : ticks == 0 ? way() : String.format(Locale.ROOT, "Finds a new route for %s and ignores your rows.", these(ticks)));
@@ -376,7 +380,8 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.OK, header, search.elapsedSeconds());
         if (before == 0) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks));
         panel.row("Turns", turns(from, ticks));
-        if (settings.routeCalmer && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
+        if (search.pressedAt() >= 0) panel.row("Button", String.format(Locale.ROOT, "Click at tick %d", search.pressedAt() + 1));
+        if (settings.routeCalmer && search.pressedAt() < 0 && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {
             return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: look at a block and press %s.")) : panel;
         }

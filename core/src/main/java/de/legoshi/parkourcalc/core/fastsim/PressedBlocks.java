@@ -322,6 +322,10 @@ public final class PressedBlocks {
         return id + "[facing=" + FACING[k.meta & 3] + ",half=" + ((k.meta & TOP) != 0 ? "top" : "bottom") + ",open=" + open + "]";
     }
 
+    public boolean staysOpen() {
+        return !loose.isEmpty();
+    }
+
     public FastWorld[] openFrom(FastWorld[] before, int tick) {
         return timeline(before, tick, before.length);
     }

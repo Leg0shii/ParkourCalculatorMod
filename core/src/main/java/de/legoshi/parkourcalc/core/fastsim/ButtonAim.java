@@ -24,6 +24,10 @@ public final class ButtonAim {
             this.cost = cost + (click < CALM_CLICK ? TILT * Math.abs(pitch) * (CALM_CLICK - click) / CALM_CLICK : 0.0);
             this.press = press;
         }
+
+        public Pressed as(int[] keys, float[] yaws) {
+            return new Pressed(keys, yaws, click, pitch, cost, press);
+        }
     }
 
     public static final class Start {
