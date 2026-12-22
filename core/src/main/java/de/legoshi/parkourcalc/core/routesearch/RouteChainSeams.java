@@ -3,7 +3,9 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
+import de.legoshi.parkourcalc.core.fastsim.Ledge;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.RowsReturn;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -49,6 +51,7 @@ public final class RouteChainSeams {
         public int crowd = 6;
         public int rated = 64;
         public long rateNanos = 600_000_000L;
+        public boolean returns = !"false".equals(System.getProperty("pkc.route.chainReturns"));
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -95,6 +98,15 @@ public final class RouteChainSeams {
     private static final double ALIKE_SPEED = 0.04;
     private static final double[] SHARES = {0.7, 0.4, 0.9};
     private static final double[] SOONER = {0.6, 0.3};
+    private static final int RETURN_TICKS = 70;
+    private static final int LEAST_RETURN = 6;
+    private static final int RETURN_TESTS = 40;
+    private static final double RETURN_PLACE = 0.2;
+    private static final double RETURN_MOTION = 0.08;
+    private static final double RETURN_FAR = 1.2;
+    private static final double MOTION_WEIGHT = 5.0;
+    private static final double SAME_STATE = 0.004;
+    private static final double EXACT_HEIGHT = 1.0e-6;
 
     private final FastWorld world;
     private final FastWorld[] worlds;
@@ -105,6 +117,8 @@ public final class RouteChainSeams {
     private final AtomicLong work = new AtomicLong();
     private final AtomicLong opens = new AtomicLong();
     private final AtomicLong searches = new AtomicLong();
+    private final AtomicLong tests = new AtomicLong();
+    private final AtomicLong returned = new AtomicLong();
     private final StringBuilder note = new StringBuilder();
     private final long began = System.nanoTime();
     private final List<Route> others = new ArrayList<Route>();
@@ -170,7 +184,7 @@ public final class RouteChainSeams {
             for (Stride h : strides) {
                 note("stride " + h);
             }
-            note(String.format(Locale.ROOT, "opens %.1f s, searches %.1f s", opens.get() / 1.0e9, searches.get() / 1.0e9));
+            note(String.format(Locale.ROOT, "opens %.1f s, searches %.1f s, %d of %d back on the old rows", opens.get() / 1.0e9, searches.get() / 1.0e9, returned.get(), tests.get()));
             result.note = lands || best != null ? note.toString() : "does not land";
         }
         return result;
@@ -649,6 +663,10 @@ public final class RouteChainSeams {
             boolean whole = to == route.ticks();
             WindowTail first = whole ? null : tail(route, to);
             WindowRows.Target target = whole ? null : first.target(to - 1);
+            boolean returns = config.returns && !whole && route.states[to].onGround && route.ticks() - to >= LEAST_RETURN;
+            if (returns) {
+                target = widened(target, route.states[to], route.states[to - 1], to);
+            }
             if (!whole && target == null) {
                 why += "no target";
                 return;
@@ -684,7 +702,7 @@ public final class RouteChainSeams {
                     return;
                 }
             }
-            into = whole ? null : new Into(first, target, from, route.ticks());
+            into = whole ? null : new Into(first, target, from, to, route.ticks(), returns ? route : null);
             tail = first;
             plain.mapped = mapped;
             plain.end = into;
@@ -698,6 +716,27 @@ public final class RouteChainSeams {
                 }
             }
             return true;
+        }
+
+        private WindowRows.Target widened(WindowRows.Target target, FastPlayer into, FastPlayer before, int to) {
+            double[] box = {into.posX - RETURN_PLACE, into.posX + RETURN_PLACE, into.posZ - RETURN_PLACE, into.posZ + RETURN_PLACE};
+            double[] speed = {into.motionX - RETURN_MOTION, into.motionX + RETURN_MOTION, into.motionZ - RETURN_MOTION, into.motionZ + RETURN_MOTION};
+            double[] top = Ledge.under(worldAt(to - 1), into, before);
+            for (int i = 0; i < box.length; i++) {
+                boolean low = i % 2 == 0;
+                if (top != null) {
+                    box[i] = low ? Math.max(box[i], top[i]) : Math.min(box[i], top[i]);
+                }
+                if (target != null) {
+                    double place = target.rects.get(0)[i];
+                    double motion = target.motion[i];
+                    box[i] = low ? Math.min(box[i], place) : Math.max(box[i], place);
+                    speed[i] = low ? Math.min(speed[i], motion) : Math.max(speed[i], motion);
+                }
+            }
+            WindowRows.Target wide = new WindowRows.Target(box);
+            wide.motion = speed;
+            return wide;
         }
 
         private WindowTail tail(Route route, int to) {
@@ -1450,18 +1489,23 @@ public final class RouteChainSeams {
         }
     }
 
-    private static final class Into implements PlanSearch.End {
+    private final class Into implements PlanSearch.End {
         private final WindowTail tail;
         private final WindowRows.Target target;
         private final int offset;
+        private final int to;
         private final int ticks;
+        private final Route rest;
         private final List<End> ends = new ArrayList<End>();
+        private final List<FastPlayer> tested = new ArrayList<FastPlayer>();
 
-        Into(WindowTail tail, WindowRows.Target target, int offset, int ticks) {
+        Into(WindowTail tail, WindowRows.Target target, int offset, int to, int ticks, Route rest) {
             this.ticks = ticks;
             this.tail = tail;
             this.target = target;
             this.offset = offset;
+            this.to = to;
+            this.rest = rest;
         }
 
         @Override
@@ -1475,8 +1519,47 @@ public final class RouteChainSeams {
             if (lands) {
                 ends.add(new End(tick, tail.landedKeys, tail.landedYaws));
             }
-            return lands;
+            return lands || rest != null && returns(player, tick);
         }
+
+        private boolean returns(FastPlayer player, int tick) {
+            FastPlayer into = rest.states[to];
+            if (!same(player, into) || apart(player, into) > RETURN_FAR || tested.size() >= RETURN_TESTS || offset + tick >= to) {
+                return false;
+            }
+            for (FastPlayer other : tested) {
+                if (apart(other, player) < SAME_STATE) {
+                    return false;
+                }
+            }
+            tested.add(player.copy());
+            int most = Math.min(RETURN_TICKS, rest.ticks() - to - 1);
+            FastWorld[] later = new FastWorld[most];
+            for (int i = 0; i < most; i++) {
+                later[i] = worldAt(offset + tick + i);
+            }
+            RowsReturn.Result back = RowsReturn.back(later, player.copy(), Arrays.copyOfRange(rest.keys, to, to + most), Arrays.copyOfRange(rest.yaws, to, to + most),
+                    Arrays.copyOfRange(rest.states, to, to + most + 1), 1, most);
+            tests.incrementAndGet();
+            if (back.keys == null) {
+                return false;
+            }
+            returned.incrementAndGet();
+            int[] keys = Arrays.copyOf(back.keys, rest.ticks() - to);
+            float[] yaws = Arrays.copyOf(back.yaws, rest.ticks() - to);
+            System.arraycopy(rest.keys, to + back.ticks, keys, back.ticks, keys.length - back.ticks);
+            System.arraycopy(rest.yaws, to + back.ticks, yaws, back.ticks, keys.length - back.ticks);
+            ends.add(new End(tick, keys, yaws));
+            return true;
+        }
+    }
+
+    private static double apart(FastPlayer a, FastPlayer b) {
+        return Math.hypot(a.posX - b.posX, a.posZ - b.posZ) + MOTION_WEIGHT * Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ);
+    }
+
+    private static boolean same(FastPlayer a, FastPlayer b) {
+        return a.onGround == b.onGround && Math.abs(a.posY - b.posY) < EXACT_HEIGHT && Math.abs(a.motionY - b.motionY) < EXACT_HEIGHT;
     }
 
     private static final class End {
