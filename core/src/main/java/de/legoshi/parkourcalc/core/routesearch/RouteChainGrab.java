@@ -10,7 +10,6 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 final class RouteChainGrab {
@@ -30,7 +29,6 @@ final class RouteChainGrab {
     private static final double SLIDE = 0.3;
     private static final int SPARE = 14;
     private static final int CLIMBS = 24;
-    private static final long WORK = 1_000_000_000L;
 
     private final FastWorld[] worlds;
     private final int x;
@@ -67,22 +65,19 @@ final class RouteChainGrab {
         return HALF;
     }
 
-    void search(FastPlayer from, int least, BooleanSupplier stopped, Caught caught) {
+    PlanSearch search(FastPlayer from, int least, BooleanSupplier stopped, Caught caught) {
         Map<FastWorld, FastWorld> stepped = new IdentityHashMap<FastWorld, FastWorld>();
         FastWorld[] later = new FastWorld[worlds.length];
         for (int i = 0; i < worlds.length; i++) {
             later[i] = stepped.computeIfAbsent(worlds[i], this::stepped);
         }
-        run(later, from, new Rung(from), least, stopped, (keys, yaws) -> replay(from, keys, yaws, caught));
-    }
-
-    private static void run(FastWorld[] worlds, FastPlayer from, RouteGoal goal, int least, BooleanSupplier stopped, BiConsumer<int[], float[]> found) {
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxTicks = least + (from.onGround ? SPARE : CLIMBS);
-        c.maxWork = WORK;
         c.cancelled = stopped;
-        c.onRoute = found::accept;
-        new PlanSearch(worlds[0], worlds, from.copy(), goal, c).run();
+        c.slices = true;
+        c.threads = 1;
+        c.onRoute = (keys, yaws) -> replay(from, keys, yaws, caught);
+        return new PlanSearch(later[0], later, from.copy(), new Rung(from), c);
     }
 
     private static void tick(Movement189 movement, FastWorld[] worlds, FastPlayer p, int i, int keys, float yaw) {

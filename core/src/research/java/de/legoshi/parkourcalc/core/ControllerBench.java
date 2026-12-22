@@ -123,6 +123,7 @@ public final class ControllerBench {
             if (!any) empty.append(' ').append(i - first);
         }
         System.out.println("  ticks without keys:" + empty);
+        System.out.println("  both " + turns(rig.inputs.getRows(), first, last - first + 1) + " | End row turns " + rig.inputs.get(last + 1).getYaw());
         rig.across = new int[]{first, last};
         press(rig, f[0] + "-across", "warm", seconds, threads);
         rig.across = null;
@@ -155,7 +156,8 @@ public final class ControllerBench {
             if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, rig.before.size() - 2);
             else c.shortenSpan(from, rig.before.size() - 2);
         } else if (Boolean.getBoolean("pkc.ctl.span")) {
-            c.searchSpan(c.endIndex(), c.endIndex() - 1);
+            int from = c.endIndex() > 0 && c.isBlankLanding(c.endIndex() - 1) ? c.endIndex() - 1 : c.endIndex();
+            c.searchSpan(from, c.endIndex() - 1);
         } else {
             c.search();
         }
@@ -547,7 +549,8 @@ public final class ControllerBench {
         }
 
         private void end() {
-            controller.addEnd();
+            if (Boolean.getBoolean("pkc.ctl.span")) controller.addNextEnd();
+            else controller.addEnd();
             state.setFootprint(controller.endIndex(), Double.parseDouble(goal[3]), Double.parseDouble(goal[4]),
                     Double.parseDouble(goal[5]), Double.parseDouble(goal[6]), Double.parseDouble(goal[7]));
         }
