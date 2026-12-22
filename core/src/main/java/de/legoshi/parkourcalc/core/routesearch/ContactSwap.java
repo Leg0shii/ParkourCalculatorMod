@@ -341,7 +341,7 @@ public final class ContactSwap {
             broken++;
             h.done = true;
             h.search = null;
-            failure = problem instanceof Error || broken >= MOST_BROKEN ? problem : null;
+            failure = problem instanceof Error || broken >= MOST_BROKEN ? problem : failure;
             note(String.format(Locale.ROOT, "%n broken: %s by %s", problem, h));
         } else if (hit != null && hit.found && lines.contains(h.line) && h.loose) {
             if (h.line.hunts.get(h.name) == h) {

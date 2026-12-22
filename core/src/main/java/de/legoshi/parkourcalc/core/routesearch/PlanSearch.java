@@ -510,6 +510,7 @@ public final class PlanSearch {
     private boolean springs;
     private PlanKept kept;
     private Root first;
+    private boolean doubts;
     private volatile Root wading;
     private Ways ways;
     private final PlanKicks firstKicks = new PlanKicks();
@@ -802,6 +803,10 @@ public final class PlanSearch {
 
     private void search(List<Thread> helpers) {
         lead(helpers);
+        if (!result.found && !stopped() && PlanCarried.intoAWall(worldAt(0), origin)) {
+            doubts = true;
+            around(forward);
+        }
         if (config.proves && result.bound.wasTried(limit) && !stopped()) {
             result.bound.again(second(), limit, this::stopped);
             if (result.bound.triedUnder(limit)) {
@@ -924,7 +929,7 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 PlanMap deep = drawn(false, true);
-                if (deep == null) {
+                if (deep == null || deep.springsFrom == deep.surfaces.length) {
                     return;
                 }
                 PlanForward bounces = new PlanForward(deep, limit - 1, PlanSearch.this::abandoned, crew);
@@ -1985,7 +1990,7 @@ public final class PlanSearch {
                 if (passes) {
                     passed(level.root);
                 }
-                int tick = passes || candidate == null ? -1 : solver.deadEnd(candidate);
+                int tick = passes || candidate == null || doubts && level.root.offset == 0 ? -1 : solver.deadEnd(candidate);
                 if (tick > 0) {
                     level.root.deadEnds.add(draft.path, tick);
                 }
