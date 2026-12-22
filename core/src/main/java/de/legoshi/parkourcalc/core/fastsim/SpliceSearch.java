@@ -42,7 +42,7 @@ public final class SpliceSearch {
         public double reachSpeed = 0.04;
         public int tries = 4;
         public int pool = 48;
-        public long tryNanos = 150_000_000L;
+        public long tryNanos = 500_000_000L;
         public long tryReplays = 4000L;
         public long budgetNanos = 10_000_000_000L;
         public int threads = 2;
@@ -137,7 +137,7 @@ public final class SpliceSearch {
         search.end = began + config.budgetNanos;
         Result plain = search.run(keys, yaws, config.quickBeam > 0 ? new int[]{3, 0, 1, 2} : new int[]{0, 1, 2}, "plain first");
         Result out = plain;
-        if (config.chains > 1 && config.levels > 2 && !search.stopped()) {
+        if (config.chains > 1 && config.levels > 2 && plain.improved && !search.stopped()) {
             Result led = search.run(keys, yaws, new int[]{2, 0, 1}, "lead first");
             if (led.keys.length < plain.keys.length) {
                 led.passes.addAll(0, plain.passes);
