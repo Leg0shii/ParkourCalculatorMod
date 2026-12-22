@@ -930,15 +930,48 @@ public final class RouteSearch {
         }
         boolean[] taken = null;
         if (config.climbShare > 0.0 && ladders > 0) {
-            Node[] climbers = new Node[ladders];
+            int[] climbers = new int[ladders];
             int c = 0;
             for (int i = 0; i < total; i++) {
-                if (medium[i] == ladder) climbers[c++] = nodeOf(rows, refs[i], i);
+                if (medium[i] == ladder) climbers[c++] = i;
             }
-            Arrays.sort(climbers, BY_SCORE);
-            climbQuota(climbers, chosen);
+            sortByScore(climbers, 0, ladders, score, seq);
+            int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.climbShare));
+            Map<Long, Integer> ids = new HashMap<Long, Integer>();
+            int[] groupOf = new int[ladders];
+            int[] sizes = new int[16];
+            int climbGroups = 0;
+            for (int k = 0; k < ladders; k++) {
+                Long key = spread[climbers[k]];
+                Integer id = ids.get(key);
+                if (id == null) {
+                    id = climbGroups++;
+                    ids.put(key, id);
+                    if (climbGroups > sizes.length) sizes = Arrays.copyOf(sizes, sizes.length * 2);
+                }
+                groupOf[k] = id;
+                sizes[id]++;
+            }
+            int[] begin = new int[climbGroups + 1];
+            for (int g = 0; g < climbGroups; g++) begin[g + 1] = begin[g] + sizes[g];
+            int[] fill = Arrays.copyOf(begin, climbGroups);
+            int[] ranked = new int[ladders];
+            for (int k = 0; k < ladders; k++) ranked[fill[groupOf[k]]++] = climbers[k];
             taken = new boolean[total];
-            for (Node n : chosen) taken[n.slot] = true;
+            for (int round = 0; chosen.size() < limit; round++) {
+                boolean any = false;
+                for (int g = 0; g < climbGroups; g++) {
+                    if (round >= sizes[g]) continue;
+                    any = true;
+                    if (chosen.size() >= limit) break;
+                    int i = ranked[begin[g] + round];
+                    Node n = nodeOf(rows, refs[i], i);
+                    n.chosen = true;
+                    chosen.add(n);
+                    taken[i] = true;
+                }
+                if (!any) break;
+            }
         }
         long g0 = System.nanoTime();
         final boolean[] skip = taken;
