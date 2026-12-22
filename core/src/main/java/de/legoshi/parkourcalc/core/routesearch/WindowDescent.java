@@ -24,6 +24,7 @@ final class WindowDescent {
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
     private static final int LEAN_OUTER = 2;
+    private static final double RELAX_AGAIN = 0.01;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
@@ -461,6 +462,22 @@ final class WindowDescent {
     PlanRelax quick;
 
     double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
+        double[] first = relaxOnce(plan, headings, trail);
+        double miss = relaxedMiss;
+        if (first == null || miss <= RELAX_AGAIN) {
+            return first;
+        }
+        quick.hurry(true);
+        double[] second = relaxOnce(plan, headings, trail);
+        quick.hurry(false);
+        if (second != null && relaxedMiss < miss) {
+            return second;
+        }
+        relaxedMiss = miss;
+        return first;
+    }
+
+    private double[] relaxOnce(WindowPlan plan, double[] headings, double[][] trail) {
         double[] kept = null;
         double[] now = headings;
         for (int outer = 0; outer < RELAX_OUTER; outer++) {

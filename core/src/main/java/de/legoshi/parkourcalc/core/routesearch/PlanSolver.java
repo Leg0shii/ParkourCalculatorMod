@@ -14,6 +14,7 @@ import java.util.function.BooleanSupplier;
 
 final class PlanSolver {
 
+    private static final double UNSURE = 0.01;
     static final double SCREEN = 0.15;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
@@ -85,6 +86,9 @@ final class PlanSolver {
         if (!OLD && c.held == null) {
             c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
+            if (c.miss > UNSURE && c.miss < SCREEN) {
+                chaseAgain(c);
+            }
             return c.miss < SCREEN;
         }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c));
@@ -95,6 +99,16 @@ final class PlanSolver {
         c.miss = c.start == null ? FAILED : descent.relaxedMiss;
         c.start = c.held == null ? c.start : headings;
         return c.miss < SCREEN;
+    }
+
+    private void chaseAgain(PlanCandidate c) {
+        descent.play(c.plan, WindowSearch.CIRCLE);
+        double[] headings = chase(c, along(c));
+        double[] start = headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
+        if (start != null && descent.relaxedMiss < c.miss) {
+            c.start = start;
+            c.miss = descent.relaxedMiss;
+        }
     }
 
     private double[] pressing(PlanCandidate c) {
@@ -253,8 +267,8 @@ final class PlanSolver {
         if (start == 0) {
             return c.start.clone();
         }
-        if (!OLD && c.grab != null && c.held == null && start <= 2) {
-            boolean alongX = c.ladder.normalX == 0;
+        if (!OLD && c.grab != null && start <= 2) {
+            boolean alongX = c.plan.contact(c.plan.size() - 1).ladder.normalX == 0;
             double toGoal = alongX ? goalX - c.trail[c.ticks][0] : goalZ - c.trail[c.ticks][1];
             double wish = LEAN * (start == 1 ? 1.0 : -1.0) * (toGoal < 0.0 ? -1.0 : 1.0);
             return descent.lean(c.plan, c.start, alongX ? wish : 0.0, alongX ? 0.0 : wish);

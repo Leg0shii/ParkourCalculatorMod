@@ -20,14 +20,23 @@ final class PlanRelax {
     private static final double[] LEANS = {0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-4};
     private static final double PART = 0.01;
     private static final int PASSES = 16;
-    private static final double[] STAGES = {3.0, 0.5, 0.1, 0.02, 0.003};
-
+    private static final double[] FINE = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
+    private static final double[] SHORT = {0.1, 0.01};
+    private static final double END_FIRST = 1.0e-3;
+    private static final double END_LAST = 1.0e-5;
+    private static final double HOLD_FACTOR = 0.1;
+    private static final double STAGE_GAP = 0.3;
+    private static final double SHRINK = 0.1;
     private static final double GAP = 1.0e-6;
     private static final int LINE_ROUNDS = 25;
 
     int n;
     private final double[] link = new double[6];
     private double hold;
+    private double holdFirst;
+    private double holdLast;
+    private double pulled;
+    private double[] stages = FINE;
     final double[] carryX;
     final double[] carryZ;
     final double[] pushX;
@@ -160,6 +169,10 @@ final class PlanRelax {
         }
     }
 
+    void hurry(boolean on) {
+        stages = on ? SHORT : FINE;
+    }
+
     boolean sameChain() {
         boolean same = true;
         for (int i = 0; i < n; i++) {
@@ -259,12 +272,12 @@ final class PlanRelax {
         for (int pass = 0; pass < PASSES; pass++) {
             passes++;
             take(rows, rollout);
-            if (pass < STAGES.length) {
-                holdFirst = STAGES[pass];
-                holdLast = STAGES[pass];
+            if (pass < stages.length) {
+                holdFirst = stages[pass];
+                holdLast = stages[pass];
             } else {
-                holdFirst = 1.0e-3;
-                holdLast = 1.0e-5;
+                holdFirst = END_FIRST;
+                holdLast = END_LAST;
             }
             solve(refuseAbove, GAP, until);
             for (int t = 1; t <= until; t++) {
@@ -281,7 +294,7 @@ final class PlanRelax {
                 System.arraycopy(thrustZ, 0, bestZ, 0, until);
             }
             double loose = Math.max(GAP, PART * upper);
-            boolean settled = upper - lower <= 10.0 * loose && Math.abs(cost - upper) <= loose || pass >= STAGES.length && cost >= 0.99 * best;
+            boolean settled = upper - lower <= 10.0 * loose && Math.abs(cost - upper) <= loose || pass >= stages.length && cost >= 0.99 * best;
             best = Math.min(best, cost);
             if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE) {
                 break;
@@ -336,7 +349,7 @@ final class PlanRelax {
         }
         lower = 0.0;
         upper = Double.MAX_VALUE;
-        for (hold = holdFirst; ; hold *= holdFactor) {
+        for (hold = holdFirst; ; hold *= HOLD_FACTOR) {
             double now = value(weight, until);
             for (int round = 0; round < STAGE_ROUNDS; round++) {
                 rounds++;
@@ -346,7 +359,7 @@ final class PlanRelax {
                 if (!wishes() && (lower > refuseAbove || upper - lower <= Math.max(gap, PART * lower))) {
                     return lower;
                 }
-                if (primal - now <= Math.max(Math.max(gap, PART * lower), stageGap * (cost + pulled))) {
+                if (primal - now <= Math.max(Math.max(gap, PART * lower), STAGE_GAP * (cost + pulled))) {
                     break;
                 }
                 double next = advance(now, until, rows);
@@ -359,16 +372,10 @@ final class PlanRelax {
                 return lower;
             }
             for (int k = 0; k < rows; k++) {
-                weight[k] *= shrink;
+                weight[k] *= SHRINK;
             }
         }
     }
-
-    double holdFirst = 0.1;
-    double holdFactor = 0.1;
-    double holdLast = 1.0e-5;
-    double stageGap = 0.3;
-    double shrink = 0.1;
 
     private double advance(double now, int until, int rows) {
         int m = 0;
@@ -507,8 +514,6 @@ final class PlanRelax {
         wishX = 0.0;
         wishZ = 0.0;
     }
-
-    private double pulled;
 
     private double follow(int until) {
         pulled = 0.0;
