@@ -20,6 +20,7 @@ final class ExactHeights {
     private static final double TOUCH = 1.0e-12;
     private static final double NEAR = 5.0e-9;
     private static final double FAR = 8.0;
+    private static final double STRETCH = 100.0;
     private static final int LISTED = 24;
     private static final int CORNERS = Integer.getInteger("pkc.heights.corners", 8);
 
@@ -236,7 +237,8 @@ final class ExactHeights {
                 double far = (by * cv - bv * cy) / turn;
                 double qy = far * ay;
                 double qv = far * av;
-                if (!(Math.abs(qy) + Math.abs(qv) < FAR)) continue;
+                if (!(Math.abs(qy) + Math.abs(qv) < FAR) || far > STRETCH) continue;
+                if (Math.abs(qy - by) + Math.abs(qv - bv) > STRETCH * (Math.abs(cy) + Math.abs(cv))) continue;
                 double more = Math.abs(by * qv - bv * qy);
                 if (more >= least) continue;
                 least = more;
@@ -305,7 +307,7 @@ final class ExactHeights {
         double fast = fastest();
         double[] out = new double[speeds.length];
         int n = 0;
-        for (double speed : speeds) if (speed >= slow && speed <= fast) out[n++] = speed;
+        for (double speed : speeds) if (speed >= slow - PAD && speed <= fast + PAD) out[n++] = speed;
         if (n == 0) return null;
         return n == speeds.length ? this : new ExactHeights(y, v, Arrays.copyOf(out, n));
     }
@@ -393,7 +395,7 @@ final class ExactHeights {
             for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), ground, band.v))) {
                 List<Piece> open = new ArrayList<Piece>(2);
                 open.add(part);
-                if (heights.web()) open = split(open, heights, 0.0, RISE, 0.0, 0.0);
+                if (heights.web() && heights.walled()) open = split(open, heights, 0.0, RISE, 0.0, 0.0);
                 if (heights.liquid() && pulls != null) for (double pull : pulls.at(part.y)) open = swims(open, heights, pull);
                 if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, 0.0, 0.0);
                 out.addAll(split(open, heights, 0.0));
@@ -411,7 +413,9 @@ final class ExactHeights {
         for (double lift : LIFTS) {
             open = split(open, heights, 1.0, 0.0, pull, lift);
             if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, pull, lift);
-            for (double gain : GAINS) open = split(open, heights, gain, RISE, pull, lift);
+            if (!heights.walled()) continue;
+            if (heights.water()) open = split(open, heights, GAINS[0], RISE, pull, lift);
+            if (heights.lava()) open = split(open, heights, GAINS[1], RISE, pull, lift);
         }
         return open;
     }
@@ -490,7 +494,7 @@ final class ExactHeights {
     @Override
     public String toString() {
         StringBuilder out = new StringBuilder();
-        for (int i = 0; i < y.length; i++) out.append(String.format(Locale.ROOT, "(%.4f %+.4f)", y[i], v[i]));
+        for (int i = 0; i < y.length; i++) out.append(String.format(Locale.ROOT, "(%.13f %+.13f)", y[i], v[i]));
         return out.toString();
     }
 }
