@@ -26,15 +26,16 @@ final class ExactBlocks {
             double vz1 = set.supportSpeed(0, 1);
             return ProofBox.hull(new double[] {x0, z0, x1, z0, x1, z1, x0, z1}, new double[] {vx0, vz0, vx1, vz0, vx1, vz1, vx0, vz1}, WEB_WALK);
         }
-        double[] bound = new double[ProofSet.ANGLES * ProofSet.WIDTH];
+        ExactSetShape shape = set.shape;
+        double[] bound = new double[shape.angles * shape.width];
         double size = Math.abs(set.support(1, 0, 0)) + Math.abs(set.support(0, 1, 0));
         double pad = PAD * (1.0 + size);
-        for (int p = 0; p < ProofSet.ANGLES; p++) {
-            int row = p * ProofSet.WIDTH;
-            for (int k = 0; k < ProofSet.COUNT; k++) bound[row + k] = set.at(p, WEB_WALK * ProofSet.LEADS[k]) + pad;
-            bound[row + ProofSet.SPEED] = WEB_WALK * set.supportSpeed(ProofSet.PX[p], ProofSet.PZ[p]) + PAD;
+        for (int p = 0; p < shape.angles; p++) {
+            int row = p * shape.width;
+            for (int k = 0; k < shape.count; k++) bound[row + k] = set.at(p, WEB_WALK * shape.leads[k]) + pad;
+            bound[row + shape.speed] = WEB_WALK * set.supportSpeed(shape.px[p], shape.pz[p]) + PAD;
         }
-        ProofSet out = new ProofSet(bound);
+        ProofSet out = new ProofSet(shape, bound);
         return set.isPaired() ? out.paired() : out;
     }
 
