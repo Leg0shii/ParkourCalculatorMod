@@ -24,6 +24,7 @@ import java.util.function.BiConsumer;
 
 public final class RouteJointSweep {
 
+    private static final boolean STUCK = Boolean.getBoolean("pkc.joint.stuck");
     private static final boolean ONE = Boolean.getBoolean("pkc.joint.one");
 
     private static final int INNER = Integer.getInteger("pkc.joint.inner", 0);
@@ -167,6 +168,10 @@ public final class RouteJointSweep {
         while (pool.slice(found)) {
             continue;
         }
+        for (int i = 0; i < known.size() && STUCK; i++) {
+            System.out.println(RouteJointProbe.stuck(pool, name, known.get(i), turns.get(i)));
+        }
+        System.out.println(RouteJointProbe.wrongs(pool, known, turns) + " " + name);
         if (ONE && best[0] > shortest) {
             for (int[] keys : known) {
                 if (keys.length == shortest) {

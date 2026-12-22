@@ -277,7 +277,7 @@ public final class RouteJointRows {
     }
 
     public String note() {
-        return String.format(Locale.ROOT, "whole route: at least %d, %d routes (%d refused), %d flights, %d of %d own climbs, %d of %d own landings, %d landings in %.1f s, picks %.1f s (%d looks), whole %.1f s, learning %.1f s, climbs %.1f s, %d cuts %s, %d asked again, deep %d shaken %d, %d windows, %.1f s, found%s",
-                pool.least(), routes, refused, pool.legs(), pool.catchKept, pool.catchTried, pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pickNanos / 1.0e9, pool.lookSum(), pool.wholeNanos.get() / 1.0e9, pool.learnNanos.get() / 1.0e9, pool.varyNanos.get() / 1.0e9, pool.cutCount, Arrays.toString(pool.widths), pool.askedAgain, pool.level, pool.shaken, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
+        return String.format(Locale.ROOT, "whole route: at least %d, %d routes (%d refused), %d flights, %d of %d own climbs, %d of %d own landings, %d landings in %.1f s, picks %.1f s (%d looks), whole %.1f s, learning %.1f s, climbs %.1f s, %d cuts %s, %s, %d asked again, deep %d shaken %d, %d windows, %.1f s, found%s",
+                pool.least(), routes, refused, pool.legs(), pool.catchKept, pool.catchTried, pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pickNanos / 1.0e9, pool.lookSum(), pool.wholeNanos.get() / 1.0e9, pool.learnNanos.get() / 1.0e9, pool.varyNanos.get() / 1.0e9, pool.cutCount, Arrays.toString(pool.widths), pool.lift.note(), pool.askedAgain, pool.level, pool.shaken, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
     }
 }

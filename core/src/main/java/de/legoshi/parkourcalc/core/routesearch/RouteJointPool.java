@@ -12,7 +12,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
@@ -25,9 +24,8 @@ import java.util.function.Consumer;
 final class RouteJointPool {
 
     private static final double[] PRICES = prices(System.getProperty("pkc.route.jointPrices", "9,30"));
-    private static final int[] NONE = new int[0];
-    private static final int MOST_LOOKS = 400000;
-    private static final double RUSH = Double.parseDouble(System.getProperty("pkc.route.jointRush", "1.01"));
+    private static final boolean SOFTER = !"false".equals(System.getProperty("pkc.route.jointSofter"));
+    private static final boolean LIFTS = Boolean.getBoolean("pkc.route.jointLifts");
     private long lookSum;
     private final Object picking = new Object();
     private int seenCuts;
@@ -35,8 +33,6 @@ final class RouteJointPool {
     private static final double KIN = Double.parseDouble(System.getProperty("pkc.route.jointKin", "0"));
     private static final double MOST_KIN = 4.0;
     private final Map<Long, int[]> kin = new ConcurrentHashMap<Long, int[]>();
-    private final Map<Long, List<Cut>> pairs = new HashMap<Long, List<Cut>>();
-    private final Set<Integer> single = new HashSet<Integer>();
     boolean hops = Boolean.getBoolean("pkc.route.jointHops");
     boolean catches = !"false".equals(System.getProperty("pkc.route.jointCatches"));
     boolean roofs = !"false".equals(System.getProperty("pkc.route.jointRoofs"));
@@ -54,7 +50,7 @@ final class RouteJointPool {
     private static final double HIGHEST = 1.3;
     private static final double APART = 1.0;
     private static final double FARTHEST = 12.0;
-    private static final int NEVER = 1 << 20;
+    static final int NEVER = 1 << 20;
 
     static final class Node {
         final int id;
@@ -65,12 +61,9 @@ final class RouteJointPool {
         final RouteJointScript.Step run;
         final List<Leg> out = new CopyOnWriteArrayList<Leg>();
         int highest = 1;
-        int least = NEVER;
         int soonest = NEVER;
         int rest = NEVER;
-        int rank;
         int visited;
-        Row best;
 
         Node(int id, double height, boolean springs, double x, double z, RouteJointScript.Step run) {
             this.id = id;
@@ -139,7 +132,7 @@ final class RouteJointPool {
         final Leg[] legs;
         final int[] counts;
         final int offset;
-        Cut claim;
+        RouteJointCut claim;
 
         Row(Leg[] legs, int[] counts) {
             this(legs, counts, 0);
@@ -180,66 +173,31 @@ final class RouteJointPool {
         }
     }
 
-    static final class Cut {
-        final int[] legs;
-        final int[] least;
-        final int[] most;
-        int shapes;
-
-        Cut(int[] legs, int[] least, int[] most) {
-            this.legs = legs;
-            this.least = least;
-            this.most = most;
-        }
-
-        boolean forbids(Leg[] row, int[] counts, int last) {
-            int from = last - legs.length + 1;
-            if (from < 0) {
-                return false;
-            }
-            for (int i = legs.length - 1; i >= 0; i--) {
-                Leg leg = row[from + i];
-                if (leg == null || leg.id != legs[i]) {
-                    return false;
-                }
-                if (i > 0 && (counts[from + i - 1] < least[i - 1] || counts[from + i - 1] > most[i - 1])) {
-                    return false;
-                }
-            }
-            return true;
-        }
-    }
-
     final FastWorld world;
     final FastWorld[] worlds;
     final FastPlayer start;
     private final double[] goal;
-    private final Node source = new Node(0, 0.0, false, 0.0, 0.0, null);
-    private final Node sink = new Node(1, 0.0, false, 0.0, 0.0, null);
+    final Node source = new Node(0, 0.0, false, 0.0, 0.0, null);
+    final Node sink = new Node(1, 0.0, false, 0.0, 0.0, null);
     private final List<Node> nodes = new ArrayList<Node>();
     private final Map<String, Leg> known = new HashMap<String, Leg>();
-    private final Map<Integer, List<Cut>> firstCuts = new HashMap<Integer, List<Cut>>();
-    private final Map<Integer, List<Cut>> thinCuts = new HashMap<Integer, List<Cut>>();
-    private Map<Integer, List<Cut>> cuts = firstCuts;
+    private final List<RouteJointCut> firstCuts = new ArrayList<RouteJointCut>();
+    private final List<RouteJointCut> thinCuts = new ArrayList<RouteJointCut>();
+    private List<RouteJointCut> cuts = firstCuts;
     private boolean thin;
     private final Map<List<Integer>, List<int[]>> open = new HashMap<List<Integer>, List<int[]>>();
     private final Map<List<Integer>, double[][][]> ground = new ConcurrentHashMap<List<Integer>, double[][][]>();
-    private Leg[] rowLegs = new Leg[16];
-    private int[] rowCounts = new int[16];
-    private int bestSum;
-    private Row bestRow;
-    private boolean stale = true;
     private final List<Leg> byId = new ArrayList<Leg>();
-    private double price;
     private int asked;
     int askedAgain;
     int shaken;
     int level;
     boolean looking;
     private int visit;
-    private int looks;
     private final ThreadLocal<Boolean> exact = ThreadLocal.withInitial(() -> Boolean.FALSE);
-    private final List<Cut> taken = new ArrayList<Cut>();
+    private final ThreadLocal<RouteJointPlan> refused = new ThreadLocal<RouteJointPlan>();
+    final RouteJointLift lift = new RouteJointLift(this);
+    private final List<RouteJointCut> taken = new ArrayList<RouteJointCut>();
     int cutCount;
     int freshTried;
     int freshKept;
@@ -259,7 +217,6 @@ final class RouteJointPool {
         this.worlds = worlds;
         this.start = start.copy();
         this.goal = goal;
-        sink.least = 0;
         nodes.add(source);
         nodes.add(sink);
     }
@@ -349,7 +306,6 @@ final class RouteJointPool {
         exact(true);
         holds(row);
         exact(false);
-        stale = true;
         if (!looking) {
             wrong(firstCuts, row);
             wrong(thinCuts, row);
@@ -357,50 +313,54 @@ final class RouteJointPool {
         return row;
     }
 
-    private void wrong(Map<Integer, List<Cut>> all, Row row) {
-        for (int i = 0; i < row.legs.length; i++) {
-            List<Cut> list = all.get(row.legs[i].id);
-            for (int c = list == null ? -1 : list.size() - 1; c >= 0; c--) {
-                if (list.get(c).forbids(row.legs, row.counts, i)) {
-                    list.remove(c);
-                    askedAgain++;
-                }
+    private void wrong(List<RouteJointCut> all, Row row) {
+        for (int c = all.size() - 1; c >= 0; c--) {
+            if (all.get(c).forbids(row)) {
+                all.remove(c);
+                askedAgain++;
             }
         }
     }
 
-    private int shapes(int[] legs) {
+    private int shapes(int[][] legs) {
         int sum = 0;
-        for (int id : legs) {
-            sum += byId.get(id).shapes.size();
+        for (int[] ids : legs) {
+            for (int id : ids) {
+                sum += byId.get(id).shapes.size();
+            }
         }
         return sum;
     }
 
     synchronized boolean outdated() {
-        int before = askedAgain;
-        for (List<Cut> list : cuts.values()) {
-            for (int c = list.size() - 1; c >= 0; c--) {
-                if (shapes(list.get(c).legs) > list.get(c).shapes) {
-                    list.remove(c);
-                    askedAgain++;
+        int before = cuts.size();
+        for (int c = cuts.size() - 1; c >= 0; c--) {
+            if (shapes(cuts.get(c).legs) > cuts.get(c).shapes) {
+                cuts.remove(c);
+                askedAgain++;
+            }
+        }
+        return cuts.size() < before;
+    }
+
+    List<RouteJointCut> refusals(Row row) {
+        List<RouteJointCut> out = new ArrayList<RouteJointCut>();
+        for (int kind = 0; kind < 2; kind++) {
+            for (RouteJointCut cut : kind == 0 ? firstCuts : thinCuts) {
+                if (cut.forbids(row)) {
+                    out.add(cut);
                 }
             }
         }
-        stale |= askedAgain > before;
-        return askedAgain > before;
+        return out;
     }
 
     String forbids(Row row) {
         StringBuilder out = new StringBuilder(thin ? " thin pass" : " first pass");
         for (int kind = 0; kind < 2; kind++) {
-            for (List<Cut> list : (kind == 0 ? firstCuts : thinCuts).values()) {
-                for (Cut cut : list) {
-                    for (int i = 0; i < row.legs.length; i++) {
-                        if (cut.forbids(row.legs, row.counts, i)) {
-                            out.append(kind == 0 ? " first" : " thin").append(" legs ").append(Arrays.toString(cut.legs)).append(" least ").append(Arrays.toString(cut.least)).append(" most ").append(Arrays.toString(cut.most)).append(" at ").append(i).append(';');
-                        }
-                    }
+            for (RouteJointCut cut : kind == 0 ? firstCuts : thinCuts) {
+                if (cut.forbids(row)) {
+                    out.append(kind == 0 ? " first" : " thin").append(cut).append(';');
                 }
             }
         }
@@ -441,7 +401,6 @@ final class RouteJointPool {
         }
         level++;
         thinCuts.clear();
-        stale = true;
         return true;
     }
 
@@ -452,7 +411,6 @@ final class RouteJointPool {
         }
         thin = to;
         cuts = to ? thinCuts : firstCuts;
-        stale = true;
         return true;
     }
 
@@ -649,7 +607,6 @@ final class RouteJointPool {
             if (last && hops && nearest(below) == null) {
                 hop(found, below);
             }
-            stale |= known.size() > before;
             return known.size() > before || nearest(below) != null;
         }
     }
@@ -663,6 +620,12 @@ final class RouteJointPool {
         synchronized (this) {
             if (bare != null) {
                 leg(leg.from, leg.to, bare.steps, bare.path, bare.thrust, leg.id).varied = true;
+            }
+            RouteJointScript.Step[] soft = SOFTER && leg.from != source ? RouteJointScript.soft(start, leg.steps) : null;
+            if (soft != null) {
+                List<RouteJointCatch.Way> one = new ArrayList<RouteJointCatch.Way>();
+                one.add(new RouteJointCatch.Way(soft, leg.path, leg.thrust));
+                climbs.add(new Climbs(leg.from, leg.to, leg.id, one));
             }
             if (!ways.isEmpty()) {
                 climbs.add(new Climbs(leg.from, leg.to, leg.id, ways));
@@ -703,7 +666,6 @@ final class RouteJointPool {
             for (double[] top : tops) {
                 for (int j = i; j <= till && !over.getAsBoolean(); j++) {
                     if (System.nanoTime() > until) {
-                        stale |= known.size() > before;
                         return true;
                     }
                     Leg out = row.legs[j + 1];
@@ -718,7 +680,6 @@ final class RouteJointPool {
                 }
             }
         }
-        stale |= known.size() > before;
         return known.size() > before;
     }
 
@@ -816,12 +777,7 @@ final class RouteJointPool {
         return false;
     }
 
-    private double after(Leg leg, int count, Leg next) {
-        boolean seen = next.place < leg.least.length && leg.least[next.place] > 0 && count >= leg.least[next.place];
-        return count - 1 + next.steps.length + (seen ? 0.0 : price * doubt(leg, next));
-    }
-
-    private double doubt(Leg leg, Leg next) {
+    double doubt(Leg leg, Leg next) {
         int[] had = KIN <= 0.0 ? null : kin.get(kin(leg, next));
         return had == null ? 1.0 : Math.min(MOST_KIN, 1.0 + KIN * had[0] / (1.0 + had[1]));
     }
@@ -840,269 +796,20 @@ final class RouteJointPool {
         }
     }
 
-    private static int seen(Leg leg, Leg next) {
-        return next.place < leg.least.length ? leg.least[next.place] : 0;
-    }
-
-    private static long pair(Leg leg, Leg next) {
-        return (long) leg.id << 32 | next.id;
-    }
-
-    private static boolean within(List<Cut> two, int count) {
-        for (int i = 0; two != null && i < two.size(); i++) {
-            if (count >= two.get(i).least[0] && count <= two.get(i).most[0]) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void index(List<Cut> all) {
-        pairs.clear();
-        single.clear();
-        for (Cut cut : all) {
-            if (cut.legs.length == 1) {
-                single.add(cut.legs[0]);
-            } else if (cut.legs.length == 2) {
-                long key = (long) cut.legs[0] << 32 | cut.legs[1];
-                List<Cut> had = pairs.get(key);
-                if (had == null) {
-                    had = new ArrayList<Cut>(2);
-                    pairs.put(key, had);
-                }
-                had.add(cut);
-            }
-        }
-    }
-
-    private void ahead(Leg leg, Set<Leg> sure) {
-        if (!sure.add(leg)) {
-            return;
-        }
-        leg.rest = leg.to == sink ? 0.0 : 1.0e9;
-        leg.ticks = leg.to == sink ? 0 : NEVER;
-        for (Leg next : leg.to.out) {
-            ahead(next, sure);
-            if (next.rest >= 1.0e9) {
-                continue;
-            }
-            if (single.contains(next.id)) {
-                continue;
-            }
-            List<Cut> two = pairs.get(pair(leg, next));
-            for (int k = -2; k < (two == null ? 0 : two.size()); k++) {
-                int c = k == -2 ? 1 : k == -1 ? seen(leg, next) : two.get(k).most[0] + 1;
-                if (c > 0 && c <= leg.to.highest && !within(two, c)) {
-                    leg.rest = Math.min(leg.rest, after(leg, c, next) + next.rest);
-                    leg.ticks = Math.min(leg.ticks, c - 1 + next.steps.length + next.ticks);
-                }
-            }
-        }
-    }
-
     int least() {
         synchronized (picking) {
-            index(all());
-            Set<Leg> sure = new HashSet<Leg>();
-            int out = NEVER;
-            for (Leg leg : source.out) {
-                ahead(leg, sure);
-                out = single.contains(leg.id) ? out : Math.min(out, leg.steps.length + leg.ticks);
-            }
-            return out;
+            return new RouteJointPick(this, all(), 0.0, NEVER).least();
         }
-    }
-
-    private Row likely(int below, List<Cut> all) {
-        index(all);
-        Set<Leg> sure = new HashSet<Leg>();
-        List<Leg> firsts = new ArrayList<Leg>();
-        for (Leg leg : source.out) {
-            ahead(leg, sure);
-            if (leg.rest < 1.0e9 && !single.contains(leg.id)) {
-                firsts.add(leg);
-            }
-        }
-        return cheapest(firsts, below, all);
-    }
-
-    private static final class Label {
-        final Label before;
-        final Leg leg;
-        final int count;
-        final int depth;
-        final double cost;
-        final double guess;
-        final int ticks;
-        final int[] halves;
-
-        Label(Label before, Leg leg, int count, double cost, int ticks, int[] halves) {
-            this.before = before;
-            this.leg = leg;
-            this.count = count;
-            this.depth = before == null ? 0 : before.depth + 1;
-            this.cost = cost;
-            this.guess = cost + RUSH * leg.rest;
-            this.ticks = ticks;
-            this.halves = halves;
-        }
-
-        Row row() {
-            Leg[] legs = new Leg[depth + 1];
-            int[] counts = new int[depth];
-            Label at = this;
-            for (int i = depth; i >= 0; i--) {
-                legs[i] = at.leg;
-                if (i > 0) {
-                    counts[i - 1] = at.count;
-                }
-                at = at.before;
-            }
-            return new Row(legs, counts);
-        }
-    }
-
-    private static final class Spot {
-        final int leg;
-        final int[] halves;
-
-        Spot(int leg, int[] halves) {
-            this.leg = leg;
-            this.halves = halves;
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof Spot && ((Spot) other).leg == leg && Arrays.equals(((Spot) other).halves, halves);
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * leg + Arrays.hashCode(halves);
-        }
-    }
-
-    private Row cheapest(List<Leg> firsts, int below, List<Cut> all) {
-        Map<Integer, List<Integer>> begins = new HashMap<Integer, List<Integer>>();
-        for (int i = 0; i < all.size(); i++) {
-            List<Integer> at = begins.get(all.get(i).legs[0]);
-            if (at == null) {
-                at = new ArrayList<Integer>();
-                begins.put(all.get(i).legs[0], at);
-            }
-            at.add(i);
-        }
-        int[][] kept = new int[byId.size()][];
-        PriorityQueue<Label> open = new PriorityQueue<Label>(64, (a, b) -> a.guess != b.guess ? Double.compare(a.guess, b.guess) : b.depth - a.depth);
-        Map<Spot, List<Label>> seen = new HashMap<Spot, List<Label>>();
-        for (Leg leg : firsts) {
-            if (leg.steps.length + leg.ticks < below) {
-                offer(open, seen, new Label(null, leg, 0, leg.steps.length, leg.steps.length, starts(begins, leg, kept)));
-            }
-        }
-        for (looks = 0; !open.isEmpty() && looks < MOST_LOOKS; looks++) {
-            lookSum++;
-            Label now = open.poll();
-            if (now.leg.to == sink) {
-                return now.row();
-            }
-            for (Leg next : now.leg.to.out) {
-                int highest = Math.min(now.leg.to.highest, below - now.ticks - next.steps.length - next.ticks);
-                if (next.rest >= 1.0e9 || highest < 1 || single.contains(next.id)) {
-                    continue;
-                }
-                int[] live = live(all, now.halves, next);
-                int[] starts = starts(begins, next, kept);
-                int known = seen(now.leg, next);
-                for (int k = -2; k < live.length; k++) {
-                    int c = k == -2 ? 1 : k == -1 ? known : all.get(live[k] >> 8).most[live[k] & 255] + 1;
-                    int[] halves = c < 1 || c > highest || k == -1 && c == 1 ? null : halves(all, live, starts, c);
-                    if (halves != null) {
-                        offer(open, seen, new Label(now, next, c, now.cost + after(now.leg, c, next), now.ticks + c - 1 + next.steps.length, halves));
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private static void offer(PriorityQueue<Label> open, Map<Spot, List<Label>> seen, Label label) {
-        Spot spot = new Spot(label.leg.id, label.halves);
-        List<Label> had = seen.get(spot);
-        if (had == null) {
-            had = new ArrayList<Label>(2);
-            seen.put(spot, had);
-        }
-        for (Label other : had) {
-            if (other.cost <= label.cost && other.ticks <= label.ticks) {
-                return;
-            }
-        }
-        had.add(label);
-        open.add(label);
-    }
-
-    private static int[] live(List<Cut> all, int[] before, Leg next) {
-        int size = 0;
-        int[] out = NONE;
-        for (int half : before) {
-            if (all.get(half >> 8).legs[(half & 255) + 1] == next.id) {
-                out = size == 0 ? new int[before.length] : out;
-                out[size++] = half;
-            }
-        }
-        return size == out.length ? out : Arrays.copyOf(out, size);
-    }
-
-    private static int[] starts(Map<Integer, List<Integer>> begins, Leg next, int[][] kept) {
-        if (kept[next.id] != null) {
-            return kept[next.id];
-        }
-        List<Integer> list = begins.get(next.id);
-        int[] out = list == null ? NONE : new int[list.size()];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = list.get(i) << 8;
-        }
-        kept[next.id] = out;
-        return out;
-    }
-
-    private static int[] halves(List<Cut> all, int[] live, int[] starts, int count) {
-        int[] out = live.length == 0 ? starts : new int[live.length + starts.length];
-        int size = 0;
-        for (int half : live) {
-            Cut cut = all.get(half >> 8);
-            int at = half & 255;
-            if (count < cut.least[at] || count > cut.most[at]) {
-                continue;
-            }
-            if (at + 2 == cut.legs.length) {
-                return null;
-            }
-            out[size++] = half + 1;
-        }
-        if (live.length == 0) {
-            return out;
-        }
-        System.arraycopy(starts, 0, out, size, starts.length);
-        out = Arrays.copyOf(out, size + starts.length);
-        Arrays.sort(out);
-        return out;
     }
 
     Row next(int below) {
-        if (PRICES.length > 0) {
-            return pick(below);
-        }
-        return first(below);
-    }
-
-    private Row pick(int below) {
         synchronized (picking) {
-            price = PRICES[asked++ % PRICES.length];
+            double price = PRICES[asked++ % PRICES.length];
             while (true) {
-                List<Cut> all = all();
-                Row row = likely(below, all);
+                List<RouteJointCut> all = all();
+                RouteJointPick pick = new RouteJointPick(this, all, price, below);
+                Row row = pick.row();
+                lookSum += pick.looks;
                 if (row == null) {
                     return null;
                 }
@@ -1117,48 +824,34 @@ final class RouteJointPool {
         }
     }
 
-    private synchronized List<Cut> all() {
-        List<Cut> all = new ArrayList<Cut>(taken);
-        for (List<Cut> list : cuts.values()) {
-            all.addAll(list);
-        }
+    synchronized List<Leg> flights() {
+        return new ArrayList<Leg>(byId);
+    }
+
+    private synchronized List<RouteJointCut> all() {
+        List<RouteJointCut> all = new ArrayList<RouteJointCut>(taken);
+        all.addAll(cuts);
         seenCuts = cutCount;
         return all;
     }
 
     private boolean open(Row row) {
-        for (int i = 0; i < row.legs.length; i++) {
-            List<Cut> list = cuts.get(row.legs[i].id);
-            for (int c = 0; list != null && c < list.size(); c++) {
-                if (list.get(c).forbids(row.legs, row.counts, i)) {
-                    return false;
-                }
+        for (RouteJointCut cut : cuts) {
+            if (cut.forbids(row)) {
+                return false;
             }
         }
         return true;
     }
 
-    private synchronized Row first(int below) {
-        if (stale) {
-            for (Node node : nodes) {
-                node.rank = -1;
-                node.best = null;
-                node.least = node == sink ? 0 : NEVER;
-            }
-            stale = false;
-        }
-        refresh(source);
-        return source.best == null || source.least >= below ? null : source.best;
-    }
-
-    private static Cut claim(Row row, int a, int b) {
+    private static RouteJointCut claim(Row row, int a, int b) {
         int[] legs = new int[b - a + 2];
         for (int i = 0; i < legs.length; i++) {
             legs[i] = row.legs[a + i].id;
         }
         int[] least = new int[b - a + 1];
         Arrays.fill(least, 1);
-        return new Cut(legs, least, Arrays.copyOfRange(row.counts, a, b + 1));
+        return new RouteJointCut(legs, least, Arrays.copyOfRange(row.counts, a, b + 1));
     }
 
     private synchronized void suspect(Row row, int[] spot) {
@@ -1174,104 +867,14 @@ final class RouteJointPool {
         row.claim = null;
     }
 
-    private void refresh(Node node) {
-        if (node == sink || node.best != null || node.rank == 0) {
-            return;
-        }
-        for (Leg leg : node.out) {
-            refresh(leg.to);
-        }
-        bestSum = NEVER;
-        bestRow = null;
-        fill(node, 0, 0);
-        node.best = bestRow;
-        node.least = bestSum;
-        node.rank = 0;
-    }
-
-    private void fill(Node node, int depth, int sum) {
-        if (node == sink) {
-            bestSum = sum;
-            bestRow = new Row(Arrays.copyOfRange(rowLegs, 1, depth + 1), Arrays.copyOfRange(rowCounts, rowLegs[1].from == source ? 1 : 0, depth));
-            return;
-        }
-        if (depth + 2 >= rowLegs.length) {
-            rowLegs = Arrays.copyOf(rowLegs, 2 * rowLegs.length);
-            rowCounts = Arrays.copyOf(rowCounts, 2 * rowCounts.length);
-        }
-        int most = node == source ? 1 : node.highest;
-        for (int c = 1; c <= most; c++) {
-            boolean any = false;
-            for (Leg leg : node.out) {
-                int now = sum + c - 1 + leg.steps.length;
-                if (now + leg.to.least >= bestSum) {
-                    continue;
-                }
-                any = true;
-                rowCounts[depth] = c;
-                rowLegs[depth + 1] = leg;
-                if (!forbidden(leg, depth + 1)) {
-                    fill(leg.to, depth + 1, now);
-                }
-            }
-            if (!any) {
-                return;
-            }
-        }
-    }
-
-    private boolean forbidden(Leg leg, int last) {
-        List<Cut> list = cuts.get(leg.id);
-        if (list == null) {
-            return false;
-        }
-        for (Cut cut : list) {
-            int from = last - cut.legs.length + 1;
-            if (from < 1) {
-                continue;
-            }
-            boolean hit = true;
-            for (int i = cut.legs.length - 1; i >= 0 && hit; i--) {
-                hit = rowLegs[from + i].id == cut.legs[i];
-                if (hit && i > 0) {
-                    int c = rowCounts[from + i - 1];
-                    hit = c >= cut.least[i - 1] && c <= cut.most[i - 1];
-                }
-            }
-            if (hit) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private synchronized void cut(Cut cut) {
-        int last = cut.legs[cut.legs.length - 1];
-        List<Cut> list = cuts.get(last);
-        if (list == null) {
-            list = new ArrayList<Cut>();
-            cuts.put(last, list);
-        }
+    private synchronized void cut(RouteJointCut cut) {
         cut.shapes = shapes(cut.legs);
         widths[Math.min(widths.length - 1, cut.legs.length)]++;
         if (cut.legs.length == 2) {
-            kin(byId.get(cut.legs[0]), byId.get(cut.legs[1]), 0);
+            kin(byId.get(cut.legs[0][0]), byId.get(cut.legs[1][0]), 0);
         }
-        list.add(cut);
+        cuts.add(cut);
         cutCount++;
-        for (Node node : nodes) {
-            if (node.best == null) {
-                continue;
-            }
-            int[] counts = node == source ? node.best.counts : Arrays.copyOfRange(node.best.counts, 1, node.best.counts.length);
-            for (int i = 0; i < node.best.legs.length; i++) {
-                if (cut.forbids(node.best.legs, counts, i)) {
-                    node.best = null;
-                    node.rank = -1;
-                    break;
-                }
-            }
-        }
     }
 
     RouteJointPlan plan(Row row, int lean) {
@@ -1491,7 +1094,24 @@ final class RouteJointPool {
         RouteJointPlan best = best(part, p -> p.window(a - from, b - from), lessons(part), patient);
         lastCost = best.cost;
         lastPlan = best;
+        refused.set(best);
         return best.cost < CLEAN;
+    }
+
+    RouteJointPlan joined(Row row, int a, int b, RouteJointPlan failed, RouteJointPlan[] parts) {
+        int from = Math.max(0, a - 1);
+        RouteJointPlan p = plan(row.part(from, Math.min(row.legs.length - 1, b + 2)), 0);
+        p.window(a - from, b - from);
+        p.from(failed, null);
+        p.banned.clear();
+        for (int s = 0; s < parts.length; s++) {
+            if (parts[s] == null) {
+                return null;
+            }
+            p.take(parts[s], s == 0 ? p.first + 1 : p.stayStart(a + s - 1 - from), s == parts.length - 1 ? p.n : p.stayStart(a + s - from));
+        }
+        clean(p);
+        return p;
     }
 
     private RouteJointPlan best(Row part, Consumer<RouteJointPlan> shape, List<RouteJointPlan.Choice> told, boolean patient) {
@@ -1636,6 +1256,15 @@ final class RouteJointPool {
                     continue;
                 }
                 if (!open(row, a, b, true)) {
+                    RouteJointCut wide = LIFTS && width > 0 && level < 2 ? lift.of(row, a, b, refused.get()) : null;
+                    if (wide == RouteJointLift.OPENED) {
+                        knows(row, a, b + 1);
+                        continue;
+                    }
+                    if (wide != null && wide.forbids(row.legs, row.counts, b + 1)) {
+                        cut(wide);
+                        return true;
+                    }
                     int[] low = row.counts.clone();
                     int[] high = row.counts.clone();
                     int[] ones = row.counts.clone();
@@ -1663,7 +1292,7 @@ final class RouteJointPool {
                     for (int i = 0; i <= width; i++) {
                         legs[i] = row.legs[a + i].id;
                     }
-                    cut(new Cut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1)));
+                    cut(new RouteJointCut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1)));
                     return true;
                 }
             }
@@ -1708,6 +1337,6 @@ final class RouteJointPool {
         for (int i = 0; i < legs.length; i++) {
             legs[i] = row.legs[i].id;
         }
-        cut(new Cut(legs, row.counts.clone(), row.counts.clone()));
+        cut(new RouteJointCut(legs, row.counts.clone(), row.counts.clone()));
     }
 }
