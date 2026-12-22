@@ -145,6 +145,10 @@ final class PlanReach {
             return Double.NEGATIVE_INFINITY;
         }
 
+        default boolean falls(Leg leg, PlanCells cells, int tick, double height) {
+            return false;
+        }
+
         boolean touch(Leg leg, Climb climb, PlanCells cells);
 
         void land(Leg leg, int surface, int tick, PlanCells cells, double bounce);
@@ -356,7 +360,7 @@ final class PlanReach {
         return out;
     }
 
-    private static PlanCells slowed(PlanCells cells, double most) {
+    static PlanCells slowed(PlanCells cells, double most) {
         if (cells == null || cells.drift == null) {
             return cells;
         }
@@ -846,7 +850,7 @@ final class PlanReach {
         for (int t = tick; cells != null && t < limit; t++) {
             boolean ends = !map.ladders[face].spans(y + CLIMB);
             if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB), y + PEAK)) {
-                fly(leg.on(held.until(t)), cells, t, y, CLIMB, 0.0, limit);
+                drop(leg.on(held.until(t)), cells, t, y, limit);
             }
             if (t + PlanSlack.TICKS < limit) {
                 PlanSlack.leave(this, leg, held, face, cells, t, y, limit);
@@ -863,6 +867,12 @@ final class PlanReach {
                 return;
             }
             cells = within(next, map.strips[face]);
+        }
+    }
+
+    void drop(Leg leg, PlanCells cells, int tick, double height, int limit) {
+        if (!landings.falls(leg, cells, tick, height)) {
+            fly(leg, cells, tick, height, CLIMB, 0.0, limit);
         }
     }
 
@@ -904,10 +914,24 @@ final class PlanReach {
         return out;
     }
 
+    PlanCells under(PlanCells cells, double y, double feet) {
+        return without(within(cells, map.free(y, feet + WindowScene.BODY)), map.free(y, feet + WindowScene.BODY + LID));
+    }
+
+    PlanCells landing(PlanCells cells, int surface, double y, double distance, double speed) {
+        double top = map.surfaces[surface].height;
+        PlanCells on = within(standing(cells, surface), map.free(top, y + WindowScene.BODY));
+        PlanCells out = on == null ? null : travelled(on, distance, speed, top, top, top + WindowScene.BODY);
+        return map.surfaces[surface].bouncy ? slowed(out, 0.0) : out;
+    }
+
+    static double bounce(double vy) {
+        return vy < -BOUNCE ? (-vy - GRAVITY) * VERTICAL_DRAG : 0.0;
+    }
+
     private void bump(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {
         for (double feet : map.ceilingsBetween(y, nextY)) {
-            PlanCells below = within(cells, map.free(y, feet + WindowScene.BODY));
-            below = without(below, map.free(y, feet + WindowScene.BODY + LID));
+            PlanCells below = under(cells, y, feet);
             if (below == null) {
                 continue;
             }
@@ -927,19 +951,9 @@ final class PlanReach {
 
     private void land(Leg leg, PlanCells cells, int t, double y, double nextY, double vy, double distance, double speed, boolean leaving) {
         for (int s : map.landings(y, nextY, leaving)) {
-            double top = map.surfaces[s].height;
-            if (!landings.wants(s, t + 1)) {
-                continue;
-            }
-            PlanCells on = within(standing(cells, s), map.free(top, y + WindowScene.BODY));
-            if (on == null) {
-                continue;
-            }
-            PlanCells out = travelled(on, distance, speed, top, top, top + WindowScene.BODY);
+            PlanCells out = landings.wants(s, t + 1) ? landing(cells, s, y, distance, speed) : null;
             if (out != null) {
-                out = map.surfaces[s].bouncy ? slowed(out, 0.0) : out;
-                double bounce = map.surfaces[s].bouncy && vy < -BOUNCE ? (-vy - GRAVITY) * VERTICAL_DRAG : 0.0;
-                landings.land(leg, s, t + 1, out, bounce);
+                landings.land(leg, s, t + 1, out, map.surfaces[s].bouncy ? bounce(vy) : 0.0);
             }
         }
     }
