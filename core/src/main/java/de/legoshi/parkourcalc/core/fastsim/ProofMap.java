@@ -344,7 +344,7 @@ final class ProofMap {
         for (int n = 1; n <= LONGEST; n++) {
             if (flight[n] >= flight[n - 1]) continue;
             if (high + flight[n - 1] < bottom - EDGE) break;
-            best = slower[n - 1] - slower[n];
+            best = n < LONGEST ? slower[n] - slower[n + 1] : slower[n - 1] - slower[n];
         }
         return best + EDGE;
     }
@@ -352,13 +352,20 @@ final class ProofMap {
     private double swiftest(Pad from, Pad to) {
         if (from.pool) return LARGEST_FALL;
         if (from.ladder) return Math.max(swiftest(HANG, HANG, from.high, to), swiftest(SLIP, SLIP, from.high, to));
-        double best = Math.max(swiftest(jump, jump, from.high, to), swiftest(DROP, DROP, from.high + 2 * STEP, to));
+        double best = Math.max(swiftest(jump, jump, from.high, to), swiftest(DROP, DROP, from.high + Math.max(effects.apex, 2 * STEP), to));
+        if (to.low <= from.high + STEP + EDGE && to.high >= from.foot - EDGE) best = Math.max(best, stepped());
         return from.slime ? from.springs == null ? LARGEST_FALL : Math.max(best, swiftest(from.springs, from.weakest, from.high, to)) : best;
     }
 
     private double swiftest(double[] flight, double high, boolean ground, Pad to) {
         double best = swiftest(flight, flight, high, to);
-        return ground ? Math.max(best, Math.max(swiftest(jump, jump, high, to), swiftest(DROP, DROP, high + 2 * STEP, to))) : best;
+        if (!ground) return best;
+        if (to.low <= high + STEP + EDGE) best = Math.max(best, stepped());
+        return Math.max(best, Math.max(swiftest(jump, jump, high, to), swiftest(DROP, DROP, high + Math.max(effects.apex, 2 * STEP), to)));
+    }
+
+    private double stepped() {
+        return effects.leap / 0.98 + 0.0801;
     }
 
     private boolean tooSlow(Pad from, Pad to) {
@@ -923,16 +930,21 @@ final class ProofMap {
 
     private int bounce(Pad from, Pad to) {
         double rise = to.low - STEP - from.high - EDGE;
-        if (from.springs != null) {
-            for (int t = 1; t <= LONGEST; t++) {
-                if (from.springs[t] >= rise) return t;
-                if (from.springs[t] < from.springs[t - 1] || from.springs[t] == from.springs[t - 1] && t > 1) return NEVER;
-            }
-            return NEVER;
-        }
+        if (from.springs != null) return Math.min(sprung(from.springs, rise), lifted(effects.leap, rise));
         int n = 1;
         while (n < LONGEST && DROP[n] > from.high - highest) n++;
-        double speed = Math.max(effects.leap, fall(DROP, n));
+        return lifted(Math.max(effects.leap, fall(DROP, n)), rise);
+    }
+
+    private static int sprung(double[] flight, double rise) {
+        for (int t = 1; t <= LONGEST; t++) {
+            if (flight[t] >= rise) return t;
+            if (flight[t] < flight[t - 1] || flight[t] == flight[t - 1] && t > 1) return NEVER;
+        }
+        return NEVER;
+    }
+
+    private static int lifted(double speed, double rise) {
         double up = 0.0;
         for (int t = 1; t <= LONGEST; t++) {
             up += speed;
@@ -1079,9 +1091,9 @@ final class ProofMap {
                 if (p.touch()) continue;
                 double best = p.fed;
                 for (int i = 0; i < tops.length; i++) {
-                    if (tops[i] <= best + 1.0e-3) continue;
-                    int n = Math.min(LONGEST, 30 + sinks(tops[i] - p.low + 4.0));
-                    if (gap(p, useful[i].x0, useful[i].x1, useful[i].z0, useful[i].z1) <= walked[n] + 2 * overrun) best = tops[i] + 1.0e-3;
+                    if (tops[i] <= best) continue;
+                    int n = Math.min(LONGEST, 34 + sinks(tops[i] - p.low + 4.0));
+                    if (gap(p, useful[i].x0, useful[i].x1, useful[i].z0, useful[i].z1) <= walked[n] + 2 * overrun) best = tops[i] + 0.01;
                 }
                 if (best > p.fed) {
                     p.fed = best;
