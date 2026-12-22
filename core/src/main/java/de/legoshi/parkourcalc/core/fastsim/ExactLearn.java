@@ -529,7 +529,6 @@ final class ExactLearn {
     private int jump;
     private long jumps;
     private long refined;
-    Order order;
     private static final boolean HULL = !"false".equals(System.getProperty("pkc.learn.hull"));
     private static final boolean ORDERED = !"false".equals(System.getProperty("pkc.learn.ordered"));
     private long eases;

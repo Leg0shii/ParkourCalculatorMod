@@ -41,7 +41,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         List<ExactLearn> walks = new ArrayList<ExactLearn>();
         walks.add(learn);
         for (int i = 1; i < threads; i++) walks.add(new ExactLearn(learn));
-        for (int i = 0; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
+        for (int i = learn.order == null ? 0 : 1; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
         List<Thread> others = new ArrayList<Thread>();
         for (final ExactLearn walk : walks) {
             walk.stop = over;
