@@ -7,9 +7,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -22,6 +24,7 @@ final class PlanSurface {
     private static final int COARSE_PROBES = 5;
     private static final double FINE_PROBE = 0.08;
     private static final int LIQUID_OR_WEB = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
+    private static final BitSet ALWAYS = new BitSet();
 
     final double height;
     final float slipperiness;
@@ -56,9 +59,19 @@ final class PlanSurface {
         }
         List<PlanSurface> out = new ArrayList<PlanSurface>();
         for (Map.Entry<List<Comparable<?>>, List<double[]>> e : byKind.entrySet()) {
-            split(e.getKey(), e.getValue(), out);
+            for (List<double[]> together : together(e.getValue(), times)) {
+                split(e.getKey(), together, out);
+            }
         }
         return out;
+    }
+
+    private static Collection<List<double[]>> together(List<double[]> rects, Map<double[], BitSet> times) {
+        Map<BitSet, List<double[]>> out = new LinkedHashMap<BitSet, List<double[]>>();
+        for (double[] rect : rects) {
+            out.computeIfAbsent(times.getOrDefault(rect, ALWAYS), k -> new ArrayList<double[]>()).add(rect);
+        }
+        return out.values();
     }
 
     private static void collect(FastWorld world, int[] low, int[] high, BiConsumer<List<Comparable<?>>, double[]> to,

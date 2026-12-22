@@ -37,6 +37,7 @@ public final class PlanSearch {
     private static final int PULL_GROWTH = Integer.getInteger("pkc.route.pullGrowth", 1);
     private static final double FAR_PULL = 1.0;
     private static final double LEAST_PULL = 1.0e-9;
+    private static final int NEAR_TICKS = Integer.getInteger("pkc.route.nearTicks", 0);
     private static final String NO_WAY = "no way in the map";
 
     public static final class Config {
@@ -47,7 +48,7 @@ public final class PlanSearch {
         public int maxTicks = 72;
         boolean eager = !"false".equals(System.getProperty("pkc.route.eager"));
         boolean slices;
-        int leastTicks = 1;
+        public int leastTicks = 1;
         int spare = -1;
         double dive;
         boolean ways = WAYS;
@@ -79,6 +80,8 @@ public final class PlanSearch {
         public PlanTally tally;
         public final List<Given> given = new ArrayList<Given>();
         public BooleanSupplier cancelled = () -> false;
+        public boolean siblings;
+        Given near;
         public BiConsumer<int[], float[]> onRoute;
     }
 
@@ -345,6 +348,7 @@ public final class PlanSearch {
         double dive;
         int lag;
         boolean waited;
+        boolean corner;
 
         Task(Stage stage, Level level, int round) {
             this.stage = stage;
@@ -389,10 +393,13 @@ public final class PlanSearch {
     private final Map<List<Object>, Integer> touches = new ConcurrentHashMap<List<Object>, Integer>();
     private PlanForward forward;
     private WindowScene scene;
+    private PlanCorners corners;
     private long orders;
     private int running;
     private boolean searching;
     private Throwable failure;
+    private int catchLadder = PlanMap.NONE;
+    private int catchTick;
 
     public PlanSearch(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
         this.world = world;
@@ -420,6 +427,18 @@ public final class PlanSearch {
         return result;
     }
 
+    boolean swims() {
+        PlanMap known = map;
+        return known != null && known.pools.length > 0;
+    }
+
+    void settle(long budget) {
+        mostWork = work.get() + budget;
+        if (config.proves && searching && result.bound.triedUnder(limit) && !stopped()) {
+            prove();
+        }
+    }
+
     private synchronized void call() {
         notifyAll();
     }
@@ -427,6 +446,10 @@ public final class PlanSearch {
     long work() {
         Root wet = wading;
         return work.get() + (forward == null || forward == config.mapped ? 0L : forward.work()) + (wet == null ? 0L : wet.ways.forward.work());
+    }
+
+    int grabs() {
+        return grabs.get();
     }
 
     long sims() {
@@ -506,13 +529,17 @@ public final class PlanSearch {
         return plan(true);
     }
 
+    PlanForward mapped() {
+        return forward;
+    }
+
     static PlanForward mapped(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
         PlanSearch search = new PlanSearch(world, timeline, start, goal, config);
-        return search.prepare().isEmpty() ? search.forward : null;
+        return search.prepare().isEmpty() ? search.ways() : null;
     }
 
     PlanForward ways() {
-        return forward;
+        return firstPossibleTick >= 0 ? forward : null;
     }
 
     private PlanMap drawn(boolean swims) {
@@ -564,6 +591,7 @@ public final class PlanSearch {
         ways = new Ways(map, forward, false, this::abandoned);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
+        corners = PlanCorners.ON && config.ownOrders && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin) : null;
         least = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
         if (config.spare >= 0) {
             limit = Math.min(limit, firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
@@ -577,10 +605,17 @@ public final class PlanSearch {
         if (config.ownOrders) {
             add(ahead(least));
         }
-        for (Given g : config.given) {
-            follow(g);
+        if (config.near != null) {
+            caught(config.near);
         }
-        if (config.waterBeside && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
+        for (Given g : config.given) {
+            if (config.siblings) {
+                resume(g);
+            } else {
+                follow(g);
+            }
+        }
+        if (config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
             besideNanos = nanos.get(Stage.MAP.ordinal());
             add(wading());
         }
@@ -600,9 +635,20 @@ public final class PlanSearch {
     }
 
     private void prove() {
-        int ticks = limit;
-        String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), ticks, config.cancelled);
+        String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), limit, config.cancelled);
         result.bound.unseen(unseen);
+        if (unseen.isEmpty()) {
+            PlanForward wide = RouteBound.detours(worldAt(0), origin, goal.region(), limit - 1, map, config.cancelled);
+            if (wide != null) {
+                result.bound.unseen(RouteBound.DETOURS);
+                around(wide);
+                if (stopped() || !result.bound.wasTried(limit)) {
+                    return;
+                }
+                result.bound.unseen("");
+            }
+        }
+        int ticks = limit;
         if (ticks <= forward.limit() && unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
             synchronized (this) {
                 limit = ticks + 1;
@@ -610,6 +656,22 @@ public final class PlanSearch {
             add(listing(new Level(first, ticks, 0, TO_GOAL), 0));
             crewAndLead();
         }
+    }
+
+    private void around(PlanForward wide) {
+        synchronized (this) {
+            map = wide.map;
+            forward = wide;
+            ways = new Ways(map, forward, false, this::abandoned);
+            first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
+            firstPossibleTick = wide.seekGoal();
+            goalFrom = Integer.MAX_VALUE;
+            opened.clear();
+            touches.clear();
+        }
+        result.bound.again();
+        add(ahead(Math.max(1, firstPossibleTick)));
+        crewAndLead();
     }
 
     private Task wading() {
@@ -694,6 +756,48 @@ public final class PlanSearch {
         root.alive = first.alive;
         for (int target = Math.max(1, firstPossibleTick); target < limit && target <= firstPossibleTick + config.extraTicks; target++) {
             add(listing(new Level(root, target, 0, lane(order)), 0));
+        }
+    }
+
+    private void caught(Given given) {
+        for (int[] contact : PlanOrders.contacts(map, world, this::worldAt, origin, given.keys, given.yaws)) {
+            if (contact[0] < 0) {
+                catchLadder = PlanOrders.ladderOf(contact[0]);
+                catchTick = contact[1];
+                return;
+            }
+        }
+    }
+
+    private void resume(Given given) {
+        forward.remaining(given.keys.length);
+        forward.remainingWithoutLadders(given.keys.length);
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = origin.copy();
+        List<Integer> order = new ArrayList<Integer>();
+        int last = PlanMap.NONE;
+        for (int t = 0; t + 1 < given.keys.length; t++) {
+            boolean grounded = p.onGround;
+            p.yaw = given.yaws[t];
+            movement.world(worldAt(t));
+            movement.tick(p, given.keys[t]);
+            int ladder = !p.onGround && WindowScene.holds(p) ? map.ladderUnder(p) : PlanMap.NONE;
+            boolean grabs = ladder >= 0 && !map.ladders[ladder].wet() && (last < 0 || ladder != last && !map.ladders[last].sameColumn(map.ladders[ladder]));
+            int ground = p.onGround && !grounded ? map.surfaceUnder(p) : PlanMap.NONE;
+            if (grabs || ground >= 0) {
+                order = new ArrayList<Integer>(order);
+                order.add(grabs ? PlanOrders.ladder(ladder) : ground);
+                FastPlayer at = p.copy();
+                Root root = new Root(at, Arrays.copyOf(given.keys, t + 1), Arrays.copyOf(given.yaws, t + 1), ways,
+                        (grabs ? map.holding(at, ladder) : map.standing(at, ground)).since(t + 1), null, order);
+                roots.incrementAndGet();
+                if (grabs) {
+                    open(root, given.keys.length, 0);
+                } else {
+                    add(listing(new Level(root, given.keys.length, 0, TO_GOAL), 0));
+                }
+            }
+            last = ladder >= 0 ? ladder : p.onGround ? PlanMap.NONE : last;
         }
     }
 
@@ -790,6 +894,10 @@ public final class PlanSearch {
         PriorityQueue<Task> beside = lanes.get(BESIDE);
         PriorityQueue<Task> toGoal = lanes.get(TO_GOAL);
         PriorityQueue<Task> byLadder = lanes.get(BY_LADDER);
+        PlanCorners.Ask ask = corners == null ? null : corners.next(mainNanos, running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), limit, result.found);
+        if (ask != null) {
+            return corner(ask);
+        }
         if (!beside.isEmpty()) {
             boolean opens = beside.peek().stage == Stage.MAP;
             boolean idle = toGoal.isEmpty() && byLadder.isEmpty() && (running == 0 || !opens);
@@ -803,6 +911,17 @@ public final class PlanSearch {
         }
         boolean behind = place(byLadder.peek()) >= place(toGoal.peek()) + LANE_LEAD;
         return behind || spent[TO_GOAL] <= spent[BY_LADDER] ? toGoal.poll() : byLadder.poll();
+    }
+
+    private Task corner(PlanCorners.Ask ask) {
+        Task out = new Task(Stage.SOLVE, new Level(first, ask.target, 0, TO_GOAL), 0) {
+            @Override
+            void run(PlanSolver solver, Replay replay) {
+                replay.corners().answer(ask);
+            }
+        };
+        out.corner = true;
+        return out;
     }
 
     private synchronized void add(Task task) {
@@ -879,7 +998,9 @@ public final class PlanSearch {
 
     private synchronized void finished(Task task, long took, Throwable problem) {
         running--;
-        if (task.level.root.ways.beside) {
+        if (task.corner) {
+            corners.took(took);
+        } else if (task.level.root.ways.beside) {
             besideNanos += took;
         } else {
             mainNanos += took;
@@ -905,7 +1026,7 @@ public final class PlanSearch {
             current[0] = task.level.target;
             replay.start(task.level);
             solver.startAt(task.level.root.start, task.level.root.offset);
-            long workBefore = solver.work() + replay.ticks;
+            long workBefore = solver.work() + replay.work();
             long simsBefore = solver.sims() + replay.ticks;
             long began = System.nanoTime();
             Throwable problem = null;
@@ -914,7 +1035,7 @@ public final class PlanSearch {
             } catch (RuntimeException | Error e) {
                 problem = e;
             }
-            long cost = solver.work() + replay.ticks - workBefore;
+            long cost = solver.work() + replay.work() - workBefore;
             work.addAndGet(cost);
             long took = System.nanoTime() - began;
             nanos.addAndGet(task.stage.ordinal(), took);
@@ -1090,6 +1211,9 @@ public final class PlanSearch {
     }
 
     private void open(Root root, int from, int extra) {
+        if (from >= limit) {
+            return;
+        }
         int last = firstPossibleTick + config.extraTicks;
         if (root.opening == null) {
             root.opening = new PlanOpening(root.map, last - root.offset);
@@ -1168,6 +1292,12 @@ public final class PlanSearch {
             return;
         }
         grabs.addAndGet(tree.grabs.size());
+        if (config.near != null && level.root == first) {
+            tree.grabs.removeIf(d -> Math.abs(d.grab.touch - catchTick) > NEAR_TICKS || catchLadder < 0 || !map.ladders[catchLadder].sameColumn(map.ladders[d.grab.ladder]));
+            if (tree.grabs.isEmpty()) {
+                return;
+            }
+        }
         int extra = level.extra + (tree.plans.isEmpty() && goalFrom > level.target ? 0 : SPARE_CLIMB_RANK);
         Map<Integer, Level> ranks = new TreeMap<Integer, Level>();
         Map<List<Integer>, Level> columns = new LinkedHashMap<List<Integer>, Level>();
@@ -1239,8 +1369,9 @@ public final class PlanSearch {
                     return;
                 }
                 boolean dead = level.root.deadEnds.covers(draft.path, 0, draft.ticks) || late(level.root, draft.grab);
-                WindowPlan plan = dead ? null : PlanCandidate.plan(draft, level.root.map, scene);
-                PlanCandidate candidate = plan == null ? null : new PlanCandidate(plan, draft, level.root.map);
+                boolean turns = corners != null && draft.grab == null && level.root.offset == 0 && level.root.map.held == null && !level.root.ways.beside && level.root.kick == null;
+                WindowPlan plan = dead && !turns ? null : PlanCandidate.plan(draft, level.root.map, scene);
+                PlanCandidate candidate = plan == null || dead ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null) {
                     candidate.draft = draft;
                 }
@@ -1256,6 +1387,9 @@ public final class PlanSearch {
                 }
                 if (config.eager && passes && candidate.miss < config.eagerMiss) {
                     tackle(solver, replay, level, candidate, round);
+                }
+                if (turns && plan != null && level.target < limit) {
+                    corners.ask(plan, draft, level.root.map);
                 }
                 if (config.ways && draft.grab != null) {
                     level.ways.screened(draft, candidate == null ? Double.MAX_VALUE : candidate.miss);
@@ -1589,7 +1723,7 @@ public final class PlanSearch {
         if (keys.length >= limit) {
             return;
         }
-        limit = keys.length;
+        limit = config.siblings ? keys.length + 1 : keys.length;
         result.found = true;
         result.ticks = keys.length;
         result.keys = keys;
@@ -1609,6 +1743,16 @@ public final class PlanSearch {
         boolean gained;
         Touch touch;
         long ticks;
+        private PlanCorners.Desk corners;
+
+        PlanCorners.Desk corners() {
+            corners = corners == null ? PlanSearch.this.corners.new Desk(this::plays, () -> level.target >= limit || abandoned()) : corners;
+            return corners;
+        }
+
+        long work() {
+            return ticks + (corners == null ? 0L : corners.work());
+        }
 
         void start(Level level) {
             root = level.root;
@@ -1620,6 +1764,21 @@ public final class PlanSearch {
         void toward(PlanCandidate candidate) {
             grabbing = candidate.grab == null ? null : candidate;
             touch = null;
+        }
+
+        private boolean plays(int[] keys, float[] yaws) {
+            FastPlayer p = root.start.copy();
+            for (int i = 0; i < keys.length; i++) {
+                p.yaw = yaws[i];
+                movement.world(worldAt(i));
+                movement.tick(p, keys[i]);
+                ticks++;
+                if (reach.reached(p)) {
+                    found(Arrays.copyOf(keys, i + 1), Arrays.copyOf(yaws, i + 1));
+                    return true;
+                }
+            }
+            return false;
         }
 
         @Override
@@ -1654,6 +1813,7 @@ public final class PlanSearch {
     private String describe() {
         StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "first possible %d, %d surfaces, %d ladders, %d dead ends, %d grabs, %d touched, %d put back, %.1fM work", firstPossibleTick,
                 map.surfaces.length, map.ladders.length, first == null ? 0 : first.deadEnds.size(), grabs.get(), roots.get(), put.get(), result.work / 1.0e6));
+        out.append(corners == null ? "" : ", " + corners);
         for (Stage stage : Stage.values()) {
             out.append(String.format(Locale.ROOT, ", %s %.2f s", stage.name().toLowerCase(Locale.ROOT), nanos.get(stage.ordinal()) / 1.0e9));
         }

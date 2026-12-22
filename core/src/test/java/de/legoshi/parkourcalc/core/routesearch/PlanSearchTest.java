@@ -119,6 +119,26 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void resumesAKnownRouteAtTheSameLength() {
+        PlanSearch.Result known = search(on(9, 1, 2.0)).run();
+        PlanSearch siblings = search(on(9, 1, 2.0));
+        lengths.clear();
+        config.siblings = true;
+        config.ownOrders = false;
+        config.leastTicks = known.ticks;
+        config.maxTicks = known.ticks;
+        config.maxWork = 3_000_000L;
+        config.given.add(new PlanSearch.Given(known.keys, known.yaws));
+        PlanSearch.Result last = siblings.run();
+        assertTrue(last.note, last.found);
+        assertLands(last, 9, 1, 2.0);
+        assertTrue("" + lengths, lengths.size() > 1);
+        for (int ticks : lengths) {
+            assertEquals(known.ticks, ticks);
+        }
+    }
+
+    @Test
     public void findsNothingBelowTheIncumbent() {
         PlanSearch.Result free = search(on(6, 0, 1.0)).run();
         assertTrue(free.note, free.found);
@@ -266,6 +286,24 @@ public class PlanSearchTest {
             }
         }
         assertTrue(landed > 50);
+    }
+
+    @Test
+    public void slipsPastACornerInsteadOfWaitingBehindIt() {
+        for (int x = 0; x <= 1; x++) {
+            world.set(x, 0, 0, STONE);
+            world.set(x, 0, 1, STONE);
+        }
+        for (int y = 1; y <= 3; y++) {
+            world.set(0, y, 1, STONE);
+        }
+        world.set(-2, 0, 3, STONE);
+        new Movement189(world).setPosition(from, 1.45, 1.0, 0.5);
+        from.motionZ = 0.3;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(-2, 3, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(16, r.ticks);
+        assertLands(r, -2, 3, 1.0);
     }
 
     private void assertClimbs() {
