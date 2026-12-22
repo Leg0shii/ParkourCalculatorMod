@@ -1998,7 +1998,7 @@ public final class PlanSearch {
                     }
                     return;
                 }
-                if (!level.again && !level.leaps() && level.root.nearby.far(draft)) {
+                if (!config.siblings && !level.again && !level.leaps() && level.root.nearby.far(draft)) {
                     synchronized (level) {
                         level.beyond.add(draft);
                         if (--level.left == 0) {
