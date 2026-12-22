@@ -448,6 +448,7 @@ final class ExactLearn {
     private int jump;
     private long jumps;
     private long refined;
+    private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private long eases;
     private long skipped;
     private final List<double[]> picks = new ArrayList<double[]>();
@@ -515,7 +516,7 @@ final class ExactLearn {
     }
 
     boolean refused(int end) {
-        return end == DEAD && failed == 0 && !unsure;
+        return end == DEAD && failed == 0 && !unsure && !SEEKS;
     }
 
     private static int walked(int gait) {
@@ -731,7 +732,7 @@ final class ExactLearn {
             if (rest == RESTS) {
                 solver.carry[i] = 0.0;
                 solver.between(ExactChainSolver.SPEED, t, axis, -SLOW, SLOW);
-            } else if (rest == OPEN && moving[split] == OPEN && b.slow(axis)) {
+            } else if (rest == OPEN && !SEEKS && moving[split] == OPEN && b.slow(axis)) {
                 down = -Math.max(0.0, Math.min(SLOW, most));
                 up = -Math.min(0.0, Math.max(-SLOW, least));
             }
@@ -1082,7 +1083,7 @@ final class ExactLearn {
         }
 
         private int how(double most) {
-            Bunch b = part[index / 2];
+            Bunch b = path[index / 2].all;
             int axis = 4 + 2 * (index % 2);
             return (int) Math.ceil((Math.min(most, Math.max(-b.box[axis], b.box[axis + 1])) + b.step.push) / PULLS);
         }
