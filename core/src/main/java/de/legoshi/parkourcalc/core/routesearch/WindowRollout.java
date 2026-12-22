@@ -19,6 +19,7 @@ final class WindowRollout {
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
     static final byte SIDEWAYS = 1;
     static final byte RELEASED = 2;
+    static final byte SLANTED = 3;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double INERTIA = 0.005;
     private static final double GROUND_DRAG = 0.546;
@@ -321,7 +322,7 @@ final class WindowRollout {
             keys[t] |= FastMovement.JUMP;
         }
         if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
-            keys[t] = eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
+            keys[t] = eased[t] == SLANTED ? keys[t] | FastMovement.A : eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
         }
         if (contact.climbedTo && t == contact.slack) {
             keys[t] &= ~(FastMovement.W | FastMovement.A);

@@ -42,6 +42,7 @@ final class PlanWholeSides {
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.whole.joins"));
     private static final double TURNED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
+    private static final double BESIDE = "false".equals(System.getProperty("pkc.whole.pinched")) ? 0.0 : 2.0e-3;
 
     boolean open;
     int from;
@@ -280,7 +281,7 @@ final class PlanWholeSides {
                 rows.add(tick, across == 0 ? -1 : 0, -across / 2, r[across] - at);
             }
         }
-        if (c.side >= NORTH && atFeet && t > 1 && p.posX > r[0] && p.posX < r[1]) {
+        if (c.side >= NORTH && atFeet && t > 1 && p.posX > r[0] - BESIDE && p.posX < r[1] + BESIDE) {
             double before = rows.before(t).posZ;
             rows.add(t - 1, 0, c.side == NORTH ? 1 : -1, (c.side == NORTH ? before - r[2] : r[3] - before) + HAIR);
         }
