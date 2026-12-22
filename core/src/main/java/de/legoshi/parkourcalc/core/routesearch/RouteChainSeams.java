@@ -1209,8 +1209,10 @@ public final class RouteChainSeams {
                 low = new double[]{Math.min(low[0], p.posX), Math.min(low[1], p.posY), Math.min(low[2], p.posZ)};
                 high = new double[]{Math.max(high[0], p.posX), Math.max(high[1], p.posY), Math.max(high[2], p.posZ)};
             }
-            map = new PlanMap(world, origin, new AABB(new Vec3dCore(low[0] - MARGIN, low[1] - MARGIN, low[2] - MARGIN),
-                    new Vec3dCore(high[0] + MARGIN, high[1] + UNDER, high[2] + MARGIN)), false);
+            AABB area = new AABB(new Vec3dCore(low[0] - MARGIN, low[1] - MARGIN, low[2] - MARGIN),
+                    new Vec3dCore(high[0] + MARGIN, high[1] + UNDER, high[2] + MARGIN));
+            PlanTimed timed = worlds == null ? null : PlanTimed.of(world, worlds, worlds.length, origin, area);
+            map = new PlanMap(world, timed, origin, area, false, PlanStop.NEVER).atAnyTick();
         }
         return map;
     }
