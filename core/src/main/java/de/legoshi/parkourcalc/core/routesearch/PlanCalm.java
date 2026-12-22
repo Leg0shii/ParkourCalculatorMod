@@ -175,7 +175,6 @@ public final class PlanCalm {
         AtomicReference<Result> near = new AtomicReference<Result>();
         List<Result> faces = new ArrayList<Result>();
         AtomicLong calmAt = new AtomicLong();
-        AtomicReference<Double> dear = new AtomicReference<Double>(0.0);
         Result given = new Result();
         given.keys = keys;
         given.yaws = yaws;
@@ -184,7 +183,6 @@ public final class PlanCalm {
             calm.isles = isles;
             calm.fate = fate;
             calm.near = near;
-            calm.dear = dear;
             calm.calmAt = calmAt;
             calm.faces = faces;
             calm.given = given;
@@ -302,17 +300,9 @@ public final class PlanCalm {
             keeping = false;
             hinted = faced || !config.hints.isEmpty() && seed % 4 != 3;
             firm = hinted ? 1 + random.nextInt(2) : firmness(seed);
-            double fair = fair(lead.get(), check.total);
-            boolean fairly = !hinted && (seed < config.threads ? seed % 2 == 1 : lead.get() == null || seed % 4 == 1);
-            if (fairly) {
-                firm = fair < 3.0 * LAST_PRICE ? 0 : fair < 3.0 * TIGHT_PRICE ? 1 : 2;
-            }
             quicks = harder(QUICKS[firm], hard);
             boolean stern = hinted || firm == QUICKS.length - 1;
             lastPrice = Math.max(config.worth * check.total, stern ? HARD_PRICE : seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE);
-            if (fairly) {
-                lastPrice = Math.max(lastPrice, fair);
-            }
             fate.incrementAndGet(firm);
             Result route = null;
             if (hinted) {
@@ -480,15 +470,6 @@ public final class PlanCalm {
     private static final int FACE_LOOKS = 6;
     private static final int FACE_POOL = 60;
     private static final double FACE_NEAR = 1.0;
-
-    private static final double PER_BLOCK = 100.0;
-    private AtomicReference<Double> dear;
-    private double start;
-
-    private double fair(Result known, double total) {
-        start = total;
-        return Math.min(HARD_PRICE, Math.max(dear.get(), PER_BLOCK * (known == null ? total : Math.min(total, known.cost))));
-    }
 
     private int firmness(int seed) {
         if (seed < config.threads) {
@@ -1007,17 +988,7 @@ public final class PlanCalm {
                 }
             }
         }
-        double missed = least.path.missed;
-        double asks = least.total;
-        boolean landed = land(least.copy(), lead);
-        if (landed) {
-            dear.set(0.5 * dear.get());
-        } else if (missed > CLOSE && !hinted) {
-            double known = lead.get() == null ? start : lead.get().cost;
-            double need = Math.min(HARD_PRICE, 2.0 * (known - asks) / missed);
-            dear.set(Math.max(dear.get(), need));
-        }
-        if (!landed && safe != null && safe != least) {
+        if (!land(least.copy(), lead) && safe != null && safe != least) {
             land(safe.copy(), lead);
         }
     }
@@ -1069,35 +1040,6 @@ public final class PlanCalm {
     }
 
     private static final double SPAN = 1.0;
-    private static final double[] TIDY_LEANS = {0.0, 2.0, 6.0};
-    private static final double[] TIDY_WORTHS = {1.0e5, 1.0e4, 1.0e3};
-    private static final int TIDIES = 4;
-
-    private void tidy(Draft least) {
-        judge(least);
-        for (int round = 0; round < TIDIES && !spent(); round++) {
-            Draft best = null;
-            for (int i = 0; i < TIDY_LEANS.length * TIDY_WORTHS.length; i++) {
-                Draft next = least.copy();
-                double[] taste = Arrays.copyOf(SET_COST, PlanCalmModel.STILL);
-                chain.rekey(next.yaw, next.set, 0, n, TIDY_LEANS[i % TIDY_LEANS.length], TIDY_WORTHS[i / TIDY_LEANS.length], taste, soft);
-                if (Arrays.equals(next.set, least.set)) {
-                    continue;
-                }
-                refine(next, QUICKS[QUICKS.length - 1], ROUGH_STEPS, NONE);
-                if (value(next) < value(best == null ? least : best) - WORTH_IT) {
-                    best = next;
-                }
-            }
-            if (best == null) {
-                return;
-            }
-            least.yaw = best.yaw;
-            least.set = best.set;
-            least.path = best.path;
-            least.total = best.total;
-        }
-    }
 
     private void steady(Draft next, Random random) {
         int size = 2 + (int) (random.nextDouble() * random.nextDouble() * LONGEST);
@@ -1181,23 +1123,17 @@ public final class PlanCalm {
         judge(least);
         double came = least.path.missed;
         least.gates = null;
-        if (came < HOP_FROM) {
-            tidy(least);
-        }
-        shift = new double[0];
         if (least.path.missed < CLOSE) {
             model.freeze(least.path.place);
             model.firm();
             model.hold(least.path);
         }
         for (int turn = 0; turn < LAND_TURNS && !config.cancelled.getAsBoolean(); turn++) {
-            press(least, keeping || hinted && came < ALMOST ? FIRMEST : hinted ? HARDEST : last, 30);
+            refine(least, keeping || hinted && came < ALMOST ? FIRMEST : hinted ? HARDEST : last, 30, NONE);
             if (turn == 0) {
                 mend(least);
-                if (hinted || least.path.missed > KEPT) {
-                    hop(least);
-                }
                 if (hinted) {
+                    hop(least);
                     nearly(least);
                 }
                 if (config.shorts != null) {
@@ -1228,36 +1164,6 @@ public final class PlanCalm {
             }
         }
         return false;
-    }
-
-    private static final int SHIFTS = 4;
-    private static final double PRESSED = 2.0e-6;
-    private static final double ROUGH = 1.0e-3;
-    private static final double FINE = 1.0e-5;
-    private double[] shift = new double[0];
-
-    private void press(Draft at, double[] stiffs, int steps) {
-        double[] now = stiffs;
-        for (int round = 0; ; round++) {
-            newton.enough = round > 0 ? FINE : ROUGH;
-            shift = Arrays.copyOf(shift, model.count);
-            model.shift(shift, 1.0);
-            refine(at, now, steps, NONE);
-            model.shift(shift, -1.0);
-            newton.enough = ROUGH;
-            judge(at);
-            if (round < SHIFTS && model.guards(at.path)) {
-                judge(at);
-            }
-            if (round >= SHIFTS || at.path.missed < PRESSED || at.path.missed > CLOSE) {
-                return;
-            }
-            shift = Arrays.copyOf(shift, model.count);
-            for (int k = 0; k < model.count; k++) {
-                shift[k] = Math.max(0.0, shift[k] + at.path.miss[k]);
-            }
-            now = new double[]{stiffs[stiffs.length - 1]};
-        }
     }
 
     private static final int HOPS = 4;
