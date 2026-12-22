@@ -155,6 +155,7 @@ final class ProofSearch {
     private static final double[] LEADS = {0.0, 2.0, 6.0};
     private static final int MOST_SPEEDS = 6;
     private static final int RANGED = 1 << 30;
+    private static final boolean AIMED = !"false".equals(System.getProperty("pkc.heights.aimed"));
 
     private final Supplier<ProofRules> rules;
     private final ProofReach reach;
@@ -381,16 +382,29 @@ final class ProofSearch {
         };
     }
 
+    private ProofRules.Wanted wanted(final int tick, ExactHeights.Piece piece) {
+        if (trail == null || !AIMED) return null;
+        final double turn = Math.max(0.0, Math.max(piece.shape.fastest() - piece.v, piece.v - piece.shape.slowest())) + ROUNDING;
+        final double below = Math.max(0.0, piece.y - piece.shape.low()) + turn;
+        final double above = Math.max(0.0, piece.shape.high() - piece.y) + turn;
+        return new ProofRules.Wanted() {
+            @Override
+            public boolean level(double y, double vy, boolean ground) {
+                return ground && Math.abs(y - goal.y) <= wide + above + below + 1.0 || trail.level(tick, y - below, y + above, vy - turn, vy + turn, ground);
+            }
+        };
+    }
+
     private void expand(Entry from, ProofRules own, Made made) {
         ProofNode n = from.node;
         if (from.shape != null) {
             ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.slowest(), from.shape.fastest(), n.ground, own.effects);
             ProofTiles.Tile tile = own.tile(n);
-            own.wanted = null;
             Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
             for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
                 if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
                 made.doubled++;
+                own.wanted = wanted(n.tick + 1, piece);
                 own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, heights, moved, made));
             }
             for (Held held : moved.values()) take(from, held, made);

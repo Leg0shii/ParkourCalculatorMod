@@ -18,6 +18,10 @@ final class ExactRivalDecide implements ExactRun.Decide {
     Consumer<String> say;
     int threads = Integer.getInteger("pkc.rival.threads", 1);
     int failed;
+    int faults;
+    double[][] truth;
+    boolean probing;
+    private boolean thinned;
 
     private final ExactCase problem;
     private final BooleanSupplier stop;
@@ -39,16 +43,37 @@ final class ExactRivalDecide implements ExactRun.Decide {
         tree.say = say;
         tree.stop = stop;
         tree.lander = this::land;
+        tree.probing = probing;
         tell("RIVAL graph places %d ways %d open %d %d unsure %s seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, (System.nanoTime() - begin) / 1.0e9);
+        tree.truth = truth;
+        if (truth != null) tell("TRUTH in the graph %s after tick %d", tree.holds(field), tree.deepest);
         tree.run(field, threads);
         failed = tree.failed;
+        faults += tree.faults;
         tell("%s", tree.state());
         if (!found.isEmpty()) return FOUND;
+        thinned = false;
+        if (!rival.unsure && tree.thin != null) {
+            int gone = 0;
+            for (int n = 0; n < tree.thin.nodes; n++) {
+                int at = tree.thin.origin[n];
+                if (tree.thin.nodeOpen[n] || at >= rival.entries.size()) continue;
+                rival.entries.get(at).alive = false;
+                gone++;
+            }
+            thinned = gone > 0;
+            tell("RIVAL thinned %d of %d places", gone, rival.entries.size());
+        }
         return tree.refused() && !rival.unsure && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
     }
 
     private void tell(String format, Object... values) {
         if (say != null) say.accept(String.format(Locale.ROOT, format, values));
+    }
+
+    @Override
+    public boolean thinned() {
+        return thinned;
     }
 
     boolean land(List<double[]> states, List<ExactRivalPlace> places) {

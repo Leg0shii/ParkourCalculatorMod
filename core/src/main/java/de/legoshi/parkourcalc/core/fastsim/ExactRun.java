@@ -42,6 +42,10 @@ final class ExactRun {
         int FOUND = 2;
 
         int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception;
+
+        default boolean thinned() {
+            return false;
+        }
     }
 
     final ExactCase problem;
@@ -202,8 +206,11 @@ final class ExactRun {
             }
             tell("KEPT %s", trail.kept);
             if (decide != null && i + 1 == passes.size()) {
-                decided(report, r, deadline - System.nanoTime());
-                break;
+                if (decided(report, r, deadline - System.nanoTime()) != Decide.UNKNOWN || !decide.thinned()) break;
+                before = trail.size();
+                r.layers.clear();
+                i--;
+                continue;
             }
             boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
@@ -220,6 +227,13 @@ final class ExactRun {
             if (EARLY && decide != null && (soon || late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
                 if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
+                if (decide.thinned()) {
+                    before = trail.size();
+                    again = AGAIN;
+                    r.layers.clear();
+                    i--;
+                    continue;
+                }
             }
             r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
@@ -233,6 +247,10 @@ final class ExactRun {
         report.seconds += (System.nanoTime() - begin) / 1e9;
         report.found = verdict == Decide.FOUND;
         tell("DECIDED %s seconds %.2f", verdict == Decide.FOUND ? "found" : verdict == Decide.REFUSED ? "refused" : "unknown", (System.nanoTime() - begin) / 1e9);
+        if (verdict == Decide.UNKNOWN && decide.thinned()) {
+            trail = new ProofTrail(r.layers, true);
+            tell("THINNED %s", trail.kept);
+        }
         if (verdict == Decide.REFUSED) {
             report.open = null;
             if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
