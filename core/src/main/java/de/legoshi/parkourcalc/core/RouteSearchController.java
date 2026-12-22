@@ -88,7 +88,7 @@ public final class RouteSearchController {
     private static final long RETRY_BEAM_SIMS = Long.getLong("pkc.route.retryBeamSims", 600_000L);
     private static final String TAIL_BEAMS = System.getProperty("pkc.route.tailBeams", "100:1500000,300:4500000");
     private static final int RETRY_TAIL_WIDTH = Integer.getInteger("pkc.route.retryTailWidth", 100);
-    private static final long RETRY_TAIL_SIMS = Long.getLong("pkc.route.retryTailSims", 300_000L);
+    private static final long RETRY_TAIL_SIMS = Long.getLong("pkc.route.retryTailSims", 0L);
     private static final long TAIL_POLL_MILLIS = 10L;
     private static final long TAIL_QUIET_PER_STATE = Long.getLong("pkc.route.tailQuiet", 2_000L);
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
@@ -203,6 +203,8 @@ public final class RouteSearchController {
     private boolean tailCarry = !"false".equals(System.getProperty("pkc.route.tailCarry"));
     private volatile Object tailRun;
     private volatile boolean tailWarm;
+    private volatile WaveRoute unlooping;
+    private volatile int unloopTicks;
     private volatile List<InputRow> tailLater;
     private final java.util.concurrent.atomic.AtomicInteger tailLanes = new java.util.concurrent.atomic.AtomicInteger();
     private volatile HopSearch retryHop;
@@ -1480,6 +1482,8 @@ public final class RouteSearchController {
             }
             List<InputRow> later = tailLater;
             if (tailRun == run && (later == null || rows.size() < later.size())) tailLater = rows;
+            WaveRoute loop = unlooping;
+            if (loop != null && rows.size() < unloopTicks) loop.cancel();
         }
     }
 
@@ -2954,8 +2958,12 @@ public final class RouteSearchController {
             List<InputRow> carried = carryRows;
             if (known != null && known.size() < rows.size() || carried != null && carried.size() < rows.size()) return rows;
         }
+        List<InputRow> tailed = tailLater;
+        if (tailed != null && tailed.size() < rows.size()) return rows;
         WaveRoute w = waveOn(template);
         wave = w;
+        unloopTicks = rows.size();
+        unlooping = w;
         long t = System.nanoTime();
         List<InputRow> cut = null;
         String was = SimTrace.enter("unloop");
@@ -2964,6 +2972,7 @@ public final class RouteSearchController {
         } catch (Throwable ignored) {
             cut = null;
         } finally {
+            unlooping = null;
             wave = null;
             portfolioNanos += System.nanoTime() - t;
             SimTrace.enter(was);
