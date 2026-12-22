@@ -134,7 +134,7 @@ final class ExactRun {
         report.problem = problem;
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
-        if (FIELD && problem.map != null && !problem.map.webbed()) {
+        if (FIELD && problem.map != null && (ExactWater.ON || !problem.map.webbed())) {
             ExactBackField field = new ExactBackField(problem);
             ahead.add(field);
             report.seconds += field.seconds;

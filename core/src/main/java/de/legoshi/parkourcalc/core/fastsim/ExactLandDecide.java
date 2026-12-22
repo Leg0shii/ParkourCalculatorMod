@@ -40,7 +40,6 @@ final class ExactLandDecide implements ExactRun.Decide {
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
         final ExactLearn learn = new ExactLearn(problem, trail, open);
         if (HANDED && threads == 1) learn.older = last;
-        last = learn;
         if (before != null) before.accept(learn);
         List<ExactLearn> walks = new ArrayList<ExactLearn>();
         walks.add(learn);
@@ -72,6 +71,7 @@ final class ExactLandDecide implements ExactRun.Decide {
             sure &= !walk.unsure;
             tell(walk.state());
         }
+        if (sure) last = learn;
         StringBuilder line = new StringBuilder("HUNT visits and least miss per tick");
         long[] visits = new long[problem.horizon + 1];
         for (ExactLearn.Spot spot : learn.spots.values()) if (spot != null) visits[spot.tick] += spot.visits;
@@ -125,7 +125,7 @@ final class ExactLandDecide implements ExactRun.Decide {
             ExactLandStep step = way.steps.get(t);
             if (!step.crept || step.unknown) continue;
             for (int axis = 0; axis < 2; axis++) {
-                if (!step.free(axis)) continue;
+                if (!step.free(axis) || !learn.solver.crept[2 * t + axis]) continue;
                 double wanted = learn.solver.value[ExactChainSolver.MOVE][2 * t + axis];
                 double move = learn.solver.value[ExactChainSolver.CREEP][2 * t + axis];
                 if (Math.abs(wanted - move) > HELD) way.hold(t, axis, move, wanted);

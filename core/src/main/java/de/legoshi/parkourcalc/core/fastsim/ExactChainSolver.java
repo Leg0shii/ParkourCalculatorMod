@@ -568,6 +568,17 @@ final class ExactChainSolver {
         return 2 * (what * (2 * ticks + 2) + index) + (side > 0.0 ? 1 : 0);
     }
 
+    void lend(int tick, double[] from, double[] to) {
+        next:
+        for (int o = 0; o < oldRows; o++) {
+            if (oldKind[o] != END || oldTick[oldAt[o]] != tick) continue;
+            int j = 4 * oldAt[o];
+            for (int i = 0; i < 4; i++) if (oldEnd[j + i] != from[i]) continue next;
+            System.arraycopy(to, 0, oldEnd, j, 4);
+            return;
+        }
+    }
+
     boolean again(double least) {
         int keys = 2 * (MIX + 1) * (2 * ticks + 2);
         if (head.length < keys) head = new int[2 * keys];
