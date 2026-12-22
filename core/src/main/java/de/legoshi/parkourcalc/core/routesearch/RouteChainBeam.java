@@ -64,10 +64,12 @@ final class RouteChainBeam {
 
         private synchronized void pauses(List<Object> place, Look look, int most) {
             paused.put(place, look);
-            Iterator<Look> eldest = paused.values().iterator();
             while (paused.size() > most) {
-                eldest.next();
-                eldest.remove();
+                Look least = null;
+                for (Look other : paused.values()) {
+                    least = least == null || other.worked < least.worked ? other : least;
+                }
+                paused.values().remove(least);
             }
         }
     }
@@ -860,6 +862,7 @@ final class RouteChainBeam {
         }
         long before = look.search.work();
         PlanSearch.Result hit = PAUSED > 0 ? look.search.slice(Math.max(1L, (long) (WORK * longest) - before)) : look.search.run();
+        look.worked = look.search.work();
         synchronized (this) {
             work += look.search.work() - before;
         }
@@ -949,6 +952,7 @@ final class RouteChainBeam {
         volatile boolean cut;
         volatile double last = Double.NaN;
         volatile double lastWork;
+        long worked;
         double longest;
         long began;
         long beganCpu;
