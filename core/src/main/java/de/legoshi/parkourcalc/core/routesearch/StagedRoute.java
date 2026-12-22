@@ -263,7 +263,7 @@ public final class StagedRoute {
 
     private RouteGoal target(int[] anchor, boolean loose) {
         if (anchor[0] == DistanceField.ANCHOR_TOP) {
-            return new TopGoal(exact.narrowTop(anchor[1], anchor[3], anchor[2]));
+            return new TopGoal(exact.standArea(anchor[1], anchor[3], anchor[2]));
         }
         if (anchor[0] == DistanceField.ANCHOR_WATER) {
             return new WaterGoal(anchor[1], anchor[2], anchor[3], anchor[4]);
