@@ -19,17 +19,18 @@ import java.util.function.IntSupplier;
 final class PlanCatchChains {
 
     private static final double POSSIBLE = 1.0e-3;
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainShare", "4"));
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainShare", "8"));
     private static final int AT_ONCE = 16;
     private static final int LANDINGS = 40;
-    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.route.chainBeside", "0.25"));
+    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.route.chainBeside", "0.1"));
+    private static final long UNTIL = 100_000_000L;
     private static final int MOST_FAILS = 8;
     private static final int FAR = 4;
     private static final double SAME = 0.05;
     private static final double NEAR = 5.0e-3;
     private static final int MOST_PLANS = 2000;
     private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
-    private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 500);
+    private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
     private static final int SPARE = 8;
     private static final int AHEAD = 16;
     private static final int FURTHER = Integer.getInteger("pkc.route.chainFurther", 4);
@@ -105,6 +106,7 @@ final class PlanCatchChains {
     private long others;
     private long listing;
     private volatile int most;
+    private volatile boolean leads;
     private int fails;
     private double worst;
     private int turns;
@@ -148,9 +150,10 @@ final class PlanCatchChains {
             this.lander = lander;
             this.spent = spent;
             others += single;
-            double share = barren && landed == 0 && onlyByLadder() ? SHARE : BESIDE;
+            leads = barren && landed == 0 && onlyByLadder();
+            double share = leads ? SHARE : BESIDE;
             take();
-            for (Ways ways = next(); nanos < share * others && ways != null && !spent.getAsBoolean(); ways = next()) {
+            for (Ways ways = next(); nanos < share * others - UNTIL && ways != null && !spent.getAsBoolean(); ways = next()) {
                 long since = System.nanoTime();
                 long listed = listing;
                 Chain chain = ways.open.poll();
@@ -167,6 +170,10 @@ final class PlanCatchChains {
             busy.unlock();
         }
         return PlanCatchCorners.work(solver) - began;
+    }
+
+    boolean leads() {
+        return leads;
     }
 
     private boolean onlyByLadder() {
@@ -283,7 +290,7 @@ final class PlanCatchChains {
     }
 
     private List<PlanCandidate> ends(PlanWholePlace place, int ticks) {
-        List<Object> key = Arrays.<Object>asList(System.identityHashCode(place), place.map.origin.posY, ticks);
+        List<Object> key = Arrays.<Object>asList(place, ticks);
         List<PlanCandidate> known = ends.get(key);
         if (known == null) {
             known = new ArrayList<PlanCandidate>();
