@@ -98,7 +98,7 @@ final class ExactLearn {
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
     private static final boolean NARROW = !"false".equals(System.getProperty("pkc.learn.narrow"));
     private static final double[] SHARES = {0.25, 1.0, 4.0};
-    private static final int MOST_SOURCES = 12;
+    private static final double CLOSER = 0.02 * SAME;
     private static final int MOST_SHARP = Integer.getInteger("pkc.learn.mostSharp", 12);
     private static final int MOST_ARRIVING = 12;
     private static final int MOST_PLACED = 300;
@@ -152,7 +152,20 @@ final class ExactLearn {
 
         boolean contains(Move o) {
             return inside(o.place, place) && inside(o.after, after) && inside(o.step.next, step.next) && inside(o.step.past, step.past) && inside(o.box, box) && (o.step.backs & ~step.backs) == 0
-                    && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed));
+                    && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed)) && (!SLOPES && !SHARP || within(o.from.set, from.set));
+        }
+
+        private static boolean within(ProofSet now, ProofSet had) {
+            if (now == had) return true;
+            if (had.isPaired()) return false;
+            ExactSetShape shape = had.shape;
+            for (int i = 0; i < shape.angles; i++) {
+                double x = shape.px[i];
+                double z = shape.pz[i];
+                for (int k = 0; k < shape.count; k++) if (now.support(x, z, shape.leads[k]) > had.support(x, z, shape.leads[k]) + CLOSER) return false;
+                if (now.supportSpeed(x, z) > had.supportSpeed(x, z) + CLOSER) return false;
+            }
+            return true;
         }
 
         boolean maybe(Move o) {
@@ -211,7 +224,7 @@ final class ExactLearn {
         int backs;
         final boolean mixed;
         final double[][] sides = new double[8][6];
-        private ProofSet[] sources;
+        private ProofSet whole;
         private volatile double[][] slopes;
         private Bunch low;
         private Bunch high;
@@ -251,18 +264,21 @@ final class ExactLearn {
             }
         }
 
-        private synchronized ProofSet[] sources() {
-            if (sources != null) return sources;
+        private synchronized ProofSet place() {
+            if (whole != null) return whole;
             Set<ProofSet> all = Collections.newSetFromMap(new IdentityHashMap<ProofSet, Boolean>());
-            for (Move m : moves) all.add(m.from.set);
-            sources = all.toArray(new ProofSet[0]);
-            return sources;
+            ProofSet out = null;
+            for (Move m : moves) {
+                if (!all.add(m.from.set)) continue;
+                if (out == null) out = m.from.set.copy();
+                else out.join(m.from.set);
+            }
+            whole = out;
+            return out;
         }
 
         double least(double[] row) {
-            double least = FAR;
-            for (ProofSet s : sources()) least = Math.min(least, row[4] - s.support(-row[0], -row[1], -row[2], -row[3]));
-            return least - SAME;
+            return row[4] - place().support(-row[0], -row[1], -row[2], -row[3]) - SAME;
         }
 
         double[] beyond(double[] state) {
@@ -280,7 +296,8 @@ final class ExactLearn {
         }
 
         private double[][] slopes() {
-            ExactSetShape shape = sources()[0].shape;
+            ProofSet whole = place();
+            ExactSetShape shape = whole.shape;
             List<double[]> out = new ArrayList<double[]>();
             for (int i = 0; i < shape.angles; i++) {
                 double x = shape.px[i];
@@ -288,8 +305,7 @@ final class ExactLearn {
                 for (int k = 0; k <= shape.count; k++) {
                     boolean fast = k == shape.count;
                     double lead = fast ? 1.0 : shape.leads[k];
-                    double far = -FAR;
-                    for (ProofSet s : sources()) far = Math.max(far, fast ? s.supportSpeed(x, z) : s.support(x, z, lead));
+                    double far = fast ? whole.supportSpeed(x, z) : whole.support(x, z, lead);
                     double by = fast ? 0.0 : 1.0;
                     double size = Math.max(by, Math.abs(lead) / 10.0);
                     out.add(new double[] {by * x / size, by * z / size, lead * x / size, lead * z / size, (-far - SAME) / size});
@@ -715,7 +731,7 @@ final class ExactLearn {
 
         double least(double[] row) {
             double sum = boxed(row);
-            return SHARP && sum <= 0.0 && all.moves.length > 0 && all.sources().length <= MOST_SOURCES ? Math.max(sum, all.least(row)) : sum;
+            return SHARP && sum <= 0.0 && all.moves.length > 0 ? Math.max(sum, all.least(row)) : sum;
         }
 
         private double[][] limits() {
