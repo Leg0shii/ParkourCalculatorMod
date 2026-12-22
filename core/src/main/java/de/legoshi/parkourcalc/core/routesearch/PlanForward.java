@@ -43,6 +43,10 @@ final class PlanForward implements PlanReach.Landings {
     private double speed;
     private int next;
 
+    int limit() {
+        return limit;
+    }
+
     PlanForward(PlanMap map, int limit, BooleanSupplier stopped) {
         this(map, limit, stopped, new PlanCrew(null));
     }
@@ -69,6 +73,10 @@ final class PlanForward implements PlanReach.Landings {
             reach.start(limit);
             launch(reach);
         }
+    }
+
+    int last() {
+        return limit;
     }
 
     synchronized long work() {
@@ -302,6 +310,7 @@ final class PlanForward implements PlanReach.Landings {
         PlanClimbs.Node node = climbs.node(climb);
         if (!drops.containsKey(node)) {
             Drops made = new Drops(node, climb, height);
+            node.exact = height;
             drops.put(node, made);
             open.add(made);
         }
@@ -447,6 +456,12 @@ final class PlanForward implements PlanReach.Landings {
                 work += fall.work();
             }
             reaches.clear();
+        }
+
+        @Override
+        public synchronized void catches(PlanReach.Climb climb, int ticks) {
+            Link link = links.computeIfAbsent(PlanClimbs.key(climb), k -> new Link(climb, map.ladders[climb.ladder].inside(PlanReach.height(climb.height, map.lowest))));
+            PlanTicks.set(link.ticks, ticks);
         }
 
         void tell() {

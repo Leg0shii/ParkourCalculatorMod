@@ -22,6 +22,14 @@ final class PlanGrip {
         return world.at(x, cell(height), z).slipperiness;
     }
 
+    static boolean springs(BlockKind kind, float slip) {
+        return kind.has(BlockKind.SLIME) && kind.slipperiness == slip;
+    }
+
+    static BlockKind still(BlockKind kind, float slip) {
+        return kind.has(BlockKind.SLIME) && !springs(kind, slip) ? new BlockKind(kind.id, kind.meta, kind.flags & ~BlockKind.SLIME, slip, kind.boxes) : kind;
+    }
+
     static Set<Float> around(FastWorld world, int x, int y, double height, int z) {
         Set<Float> out = new TreeSet<Float>();
         out.add(under(world, x, height, z));

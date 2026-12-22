@@ -76,7 +76,7 @@ final class PlanSurface {
                         double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
                         if (standable(world, rect, top)) {
                             for (float slip : PlanGrip.around(world, x, y, top, z)) {
-                                List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, kind.has(BlockKind.SLIME));
+                                List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, slip, PlanGrip.springs(kind, slip));
                                 double[] own = rect.clone();
                                 double[] same = version < 0 ? null : known.putIfAbsent(Arrays.<Object>asList(key, rect[0], rect[1], rect[2], rect[3]), own);
                                 if (same == null) {

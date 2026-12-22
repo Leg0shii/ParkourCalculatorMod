@@ -248,6 +248,9 @@ final class WindowRows {
             double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
             add(t, -face.normalX, -face.normalZ, left + HAIR);
         }
+        if (climbing && !end && flown.climbedTo && flown.grip != null && flown.endsAtGrab && t <= flown.release) {
+            stayOn(flown.grip, t);
+        }
         if (climbing && (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab)) {
             boolean floats = !end && flown.ladder.wet() && (!flown.climbedTo || t > flown.release + 1);
             if (!floats) {
@@ -391,6 +394,15 @@ final class WindowRows {
         }
     }
 
+    private void stayOn(PlanLadder grip, int t) {
+        FastPlayer p = rollout.states[t];
+        double[] along = grip.tangent();
+        boolean alongX = grip.normalX == 0;
+        double at = alongX ? p.posX : p.posZ;
+        add(t, alongX ? -1 : 0, alongX ? 0 : -1, along[0] - at);
+        add(t, alongX ? 1 : 0, alongX ? 0 : 1, at - along[1]);
+    }
+
     private void stayDry(WindowContact.Ladder ladder, int t) {
         FastPlayer p = rollout.states[t];
         FastPlayer before = rollout.states[t - 1];
@@ -452,6 +464,7 @@ final class WindowRows {
     }
 
     private void keepAbove() {
+        own();
         own();
         int kept = 0;
         for (int i = 0; i < obstacleCount; i++) {
