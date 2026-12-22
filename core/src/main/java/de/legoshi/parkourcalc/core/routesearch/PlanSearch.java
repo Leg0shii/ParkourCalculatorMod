@@ -364,6 +364,8 @@ public final class PlanSearch {
     private static final int WHOLE = 3;
     private static final int OFFERED = 4;
     private static final int MOST_WHOLE = Integer.getInteger("pkc.route.wholes", 2);
+    private static final int THREADS_PER_WHOLE = 4;
+    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "4"));
     private static final double SECOND_LOOK = 0.01;
     private static final double BESIDE_SHARE = 10.0;
     private static final double BARREN_SHARE = 2.0;
@@ -417,6 +419,7 @@ public final class PlanSearch {
     private long mainNanos;
     private long besideNanos;
     private long offeredNanos;
+    private long wholeNanos;
     private volatile boolean dryPasses;
     private final List<Level> levels = new ArrayList<Level>();
     private final AtomicLong work = new AtomicLong();
@@ -428,6 +431,7 @@ public final class PlanSearch {
     private volatile int limit;
     private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
+    private volatile int reached;
     private volatile long crewUntil;
     private volatile long mostWork;
     private volatile int firstPossibleTick = -1;
@@ -689,8 +693,9 @@ public final class PlanSearch {
             }
         }
         if (config.whole && !config.siblings && config.near == null && config.threads > 1 && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && map.pools.length == 0) {
+            wholeNanos = nanos.get(Stage.MAP.ordinal());
             final AtomicInteger lengths = new AtomicInteger(least);
-            for (int i = 0; i < Math.min(MOST_WHOLE, config.threads / 2); i++) {
+            for (int i = 0; i < Math.min(MOST_WHOLE, Math.max(1, config.threads / THREADS_PER_WHOLE)); i++) {
                 PlanWhole.Config c = new PlanWhole.Config();
                 c.onRoute = this::found;
                 c.mapped = timed == null ? forward : null;
@@ -698,7 +703,7 @@ public final class PlanSearch {
             }
         }
         if (config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
-            besideNanos = nanos.get(Stage.MAP.ordinal());
+            besideNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             add(wading());
         }
     }
@@ -975,6 +980,7 @@ public final class PlanSearch {
             void run(PlanSolver solver, Replay replay) {
                 forward.remaining(target);
                 forward.remainingWithoutLadders(target);
+                reached = Math.max(reached, target);
                 if (splitAt(target)) {
                     plan(target, TO_GOAL, PlanAlive.Aim.TO_GOAL, 0L);
                     plan(target, BY_LADDER, PlanAlive.Aim.TO_LADDER, 0L);
@@ -1055,7 +1061,8 @@ public final class PlanSearch {
         PriorityQueue<Task> beside = lanes.get(BESIDE);
         PriorityQueue<Task> toGoal = lanes.get(TO_GOAL);
         PriorityQueue<Task> byLadder = lanes.get(BY_LADDER);
-        if (!lanes.get(WHOLE).isEmpty()) {
+        boolean alone = beside.isEmpty() && toGoal.isEmpty() && byLadder.isEmpty() && (running == 0 || wholeNanos < mainNanos);
+        if (!lanes.get(WHOLE).isEmpty() && (alone || wholeNanos * WHOLE_SHARE < mainNanos)) {
             return lanes.get(WHOLE).poll();
         }
         if (!lanes.get(OFFERED).isEmpty() && (offeredNanos <= PlanOffer.SHARE * mainNanos || toGoal.isEmpty() && byLadder.isEmpty())) {
@@ -1067,7 +1074,7 @@ public final class PlanSearch {
         if (ask != null) {
             return corner(ask);
         }
-        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos, running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), limit, result.found);
+        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos, running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), reached, limit, result.found);
         if (caught != null) {
             return corner(caught);
         }
@@ -1191,7 +1198,9 @@ public final class PlanSearch {
             offeredNanos += took;
         } else if (task.corner == null && task.level.root.ways.beside) {
             besideNanos += took;
-        } else if (task.corner == null && !task.whole) {
+        } else if (task.whole) {
+            wholeNanos += took;
+        } else if (task.corner == null) {
             mainNanos += took;
             spent[task.level.lane] += took;
         }

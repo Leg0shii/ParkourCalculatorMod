@@ -64,6 +64,7 @@ final class PlanMap implements Cloneable {
     double goalX;
     double goalZ;
     double lowest;
+    final double bottom;
     final PlanHop[] hops;
     int start;
     final int rows;
@@ -81,7 +82,7 @@ final class PlanMap implements Cloneable {
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
     private final Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
-    private Map<PlanAcross.Entry, List<PlanAcross.Catch>> across = new ConcurrentHashMap<PlanAcross.Entry, List<PlanAcross.Catch>>();
+    private Map<PlanAcross.Hover, PlanAcross.Hover> hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
 
     PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
         this(world, null, origin, goal, swims, PlanStop.NEVER);
@@ -111,7 +112,7 @@ final class PlanMap implements Cloneable {
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
-        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), low, high, times, stop);
+        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), world, low, high, times, stop);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
@@ -184,6 +185,10 @@ final class PlanMap implements Cloneable {
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
         }
         lowest = deepest;
+        for (PlanLadder ladder : ladders) {
+            deepest = Math.min(deepest, ladder.low);
+        }
+        bottom = deepest;
         grips = grips(world, low, high);
         hops = PlanHop.collect(this, stop);
         int ground = origin.onGround ? under(stands, origin, world) : NONE;
@@ -286,7 +291,7 @@ final class PlanMap implements Cloneable {
                 out.lowest = holds[i] ? Math.min(out.lowest, ladders[i].low) : out.lowest;
             }
             out.kept = stands.clone();
-            out.across = new ConcurrentHashMap<PlanAcross.Entry, List<PlanAcross.Catch>>();
+            out.hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
             out.floors = IntStream.range(0, surfaces.length).filter(i -> stands[i]).mapToDouble(i -> surfaces[i].height).sorted().toArray();
             out.lifts = Arrays.stream(lifts).filter(lift -> stands[lift.floor] && stands[lift.onto]).toArray(PlanLift[]::new);
             out.goalX = (goal.min.x + goal.max.x) / 2.0;
@@ -316,8 +321,8 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
-    Map<PlanAcross.Entry, List<PlanAcross.Catch>> acrossFrom() {
-        return across;
+    Map<PlanAcross.Hover, PlanAcross.Hover> hovers() {
+        return hovers;
     }
 
     double lowestBeside(int face) {
