@@ -343,6 +343,9 @@ final class WindowRows {
         if (stepsFromEdge && support != null && !end && !stepped && rollout.standsOn[t] >= 0 && stepsBack(plan, support, t)) {
             support = null;
         }
+        if (plan.over != 0L && !end && !stepped) {
+            support = PlanMovesOver.at(plan, t) && rollout.standsOn[t] >= 0 ? null : support == null ? PlanMovesOver.back(plan, rollout, t) : support;
+        }
         List<double[]> region = end ? target.rects : bumps ? plan.contact(rollout.bumpsUnder[t]).ceiling == null ? null
                 : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
         if (!end && flown != null && (flown.climbedTo || flown.ladder.wet()) && flown.endsAtGrab && t >= flown.ladder.since) {
