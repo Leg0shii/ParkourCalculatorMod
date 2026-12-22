@@ -23,6 +23,18 @@ final class PlanLeaps {
         }
     }
 
+    static final class Screened {
+        final double miss;
+        final PlanCandidate passed;
+        final PlanCandidate pulled;
+
+        Screened(double miss, PlanCandidate passed, PlanCandidate pulled) {
+            this.miss = miss;
+            this.passed = passed;
+            this.pulled = pulled;
+        }
+    }
+
     private static final class Seen {
         final PlanDraft draft;
         final double miss;
@@ -55,6 +67,12 @@ final class PlanLeaps {
     }
 
     static final int SHARE = Integer.getInteger("pkc.route.leapShare", 1);
+    static final boolean CATCHES = SHARE > 0 && !"false".equals(System.getProperty("pkc.route.leapCatches"));
+    static final boolean HELD = CATCHES && !"false".equals(System.getProperty("pkc.route.leapHeld"));
+    static final int HELD_ROUNDS = 1;
+    static final int CLIMB_SHARE = Integer.getInteger("pkc.route.leapClimbShare", 3);
+    static final int MOST_CATCHES = 60;
+    private static final int MOST_SCREENED = 20_000;
     static final long WORK = 60_000L;
     static final int PLANS = 200;
     static final double TRIES = 0.02;
@@ -69,7 +87,24 @@ final class PlanLeaps {
     private static final double FAR = 0.6;
     private static final double BETTER = 0.005;
 
+    private final Map<List<Object>, Screened> screened = new HashMap<List<Object>, Screened>();
     private final Map<List<Integer>, Way> ways = new HashMap<List<Integer>, Way>();
+
+    private static List<Object> name(int target, PlanDraft draft) {
+        List<Object> name = PlanDeadEnds.whole(draft.path);
+        name.add(target);
+        return name;
+    }
+
+    synchronized Screened screened(int target, PlanDraft draft) {
+        return CATCHES ? screened.get(name(target, draft)) : null;
+    }
+
+    synchronized void screened(int target, PlanDraft draft, Screened known) {
+        if (CATCHES && screened.size() < MOST_SCREENED) {
+            screened.put(name(target, draft), known);
+        }
+    }
 
     synchronized void tell(List<Integer> order, int target, double miss, PlanDraft draft) {
         List<Seen> best = ways.computeIfAbsent(order, k -> new Way()).best.computeIfAbsent(target, k -> new ArrayList<Seen>());
@@ -110,17 +145,40 @@ final class PlanLeaps {
         }
         orders.sort(Comparator.<List<Integer>>comparingInt(o -> ways.get(o).needs(target)).thenComparingDouble(o -> ways.get(o).miss(target)));
         List<Leap> out = new ArrayList<Leap>();
-        for (List<Integer> order : orders.subList(0, Math.min(AT_ONCE, orders.size()))) {
+        int[] taken = new int[2];
+        for (List<Integer> order : orders) {
+            if (taken[catches(order) ? 1 : 0]++ >= AT_ONCE) {
+                continue;
+            }
             Way way = ways.get(order);
             way.stepped.put(target, way.miss(target));
             PlanLeaves leaves = new PlanLeaves(way.best.get(target).get(0).draft.path.size());
             List<Seen> best = way.best.get(target);
-            for (Seen seen : best.subList(0, Math.min(WIDTH, best.size()))) {
+            for (Seen seen : catches(order) ? sooner(best) : best.subList(0, Math.min(WIDTH, best.size()))) {
                 stretched(leaves, seen.draft);
             }
             out.add(new Leap(order, target + 1, target + way.needs(target), leaves));
         }
         return out;
+    }
+
+    private static List<Seen> sooner(List<Seen> best) {
+        Map<Integer, Integer> times = new HashMap<Integer, Integer>();
+        List<Seen> out = new ArrayList<Seen>();
+        for (int most = 1; most <= WIDTH; most++) {
+            for (Seen seen : best) {
+                int before = times.getOrDefault(seen.draft.ticks, 0);
+                if (out.size() < WIDTH + 1 && before < most && !out.contains(seen)) {
+                    times.put(seen.draft.ticks, before + 1);
+                    out.add(seen);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean catches(List<Integer> order) {
+        return !order.isEmpty() && order.get(order.size() - 1) < 0;
     }
 
     private static void stretched(PlanLeaves leaves, PlanDraft draft) {

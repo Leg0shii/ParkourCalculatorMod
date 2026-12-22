@@ -272,7 +272,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path.size(), contact, tick)) && (leaves == null || leaves.lands(path.size() + 1, tick)) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+        return (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path.size(), contact, tick)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
     }
 
     @Override
@@ -282,7 +282,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (alive == null || alive.aim.ladders()) && (kept == null || kept.over(path.size())) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+        return (alive == null || alive.aim.ladders()) && (leaves == null || !PlanLeaps.CATCHES || leaves.lands(path.size() + 1, climb.touch)) && (kept == null || kept.over(path.size())) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
                 && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb)
                 && (late == null || !late.test(climb)) && arrives(climb);
     }
