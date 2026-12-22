@@ -137,6 +137,7 @@ public final class ProofMain {
 
     private static void least(ExactCase c, List<FastPlayer> path, int target) {
         ProofSearch search = new ProofSearch(c::rules, c.reach, c.goal, c.horizon, 1, 1, 0.0, true, 0L, null);
+        ExactBackField field = c.map == null || c.map.webbed() ? null : new ExactBackField(c);
         StringBuilder line = new StringBuilder("LEAST TICKS along the reference (remaining/bound):");
         for (int i = 0; i < path.size(); i++) {
             FastPlayer q = path.get(i);
@@ -147,6 +148,11 @@ public final class ProofMain {
             if (c.map == null) continue;
             need = 0;
             while (need <= c.horizon && !c.map.alive(at.set, q.posY, q.posY, q.motionY, q.onGround, need)) need++;
+            line.append('/').append(need);
+            if (field == null) continue;
+            at.low = at.high = q.posY;
+            need = 0;
+            while (need <= c.horizon && field.dead(at, need)) need++;
             line.append('/').append(need);
         }
         System.out.println(line);

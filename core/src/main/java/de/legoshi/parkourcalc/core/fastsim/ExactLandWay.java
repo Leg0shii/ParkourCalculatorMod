@@ -25,6 +25,7 @@ final class ExactLandWay {
     double[] angle;
     int[] modes;
     double[][] held;
+    int reached;
 
     int ticks() {
         return steps.size();
@@ -72,10 +73,16 @@ final class ExactLandWay {
         ProofNode out = new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, n.gait, set, n.tile);
         out.low = n.low;
         out.high = n.high;
+        out.backs = n.backs;
+        out.past = n.past;
         return out;
     }
 
-    private static boolean plain(ProofRules rules, ProofNode from, ProofNode next) {
+    static boolean plain(ProofRules rules, ProofNode from, ProofNode next) {
+        return plain(rules, from, next, false, Math.min(from.y, next.y), Math.max(from.y, next.y));
+    }
+
+    static boolean plain(ProofRules rules, ProofNode from, ProofNode next, boolean webs, double bottom, double top) {
         double[] low = new double[2];
         double[] high = new double[2];
         for (int axis = 0; axis < 2; axis++) {
@@ -85,9 +92,9 @@ final class ExactLandWay {
         FastWorld world = rules.worldAt(from.tick);
         for (int x = ProofRules.floor(low[0]); x <= ProofRules.floor(high[0]); x++) {
             for (int z = ProofRules.floor(low[1]); z <= ProofRules.floor(high[1]); z++) {
-                for (int y = ProofRules.floor(Math.min(from.y, next.y)) - 1; y <= ProofRules.floor(Math.max(from.y, next.y) + 1.9); y++) {
+                for (int y = ProofRules.floor(bottom) - 1; y <= ProofRules.floor(top + 1.9); y++) {
                     BlockKind kind = world.at(x, y, z);
-                    if (kind.has(BlockKind.SOUL_SAND) || kind.has(BlockKind.WEB) || kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) return false;
+                    if (kind.has(BlockKind.SOUL_SAND) || !webs && kind.has(BlockKind.WEB) || kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) return false;
                 }
             }
         }
@@ -97,7 +104,11 @@ final class ExactLandWay {
     static ExactLandStep step(ProofRules rules, ProofNode from, ProofNode next) {
         if (from.set instanceof ExactLandSet && !(next.set instanceof ExactLandSet) && plain(rules, from, next)) {
             ExactLandStep out = ((ExactLandSet) from.set).sneaked(next.set);
-            if (out != null) return out;
+            if (out != null) {
+                out.backs = next.backs;
+                if (next.past != null) System.arraycopy(next.past, 0, out.past, 0, 4);
+                return out;
+            }
         }
         return step(next);
     }

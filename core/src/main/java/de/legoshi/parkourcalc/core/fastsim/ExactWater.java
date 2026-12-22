@@ -23,7 +23,7 @@ final class ExactWater {
     private static final double INSET = ProofRuleLines.INSET;
     private static final double SLACK = 1.0e-7;
     private static final double DEEP = 0.4000000059604645D;
-    private static final double LAVA_INSET = 0.10000000149011612D;
+    static final double LAVA_INSET = 0.10000000149011612D;
     private static final double[] STILL = {0.0D, 0.0D, 0.0D};
     static final Medium DRY = new Medium(1.0D, 1.0D, STILL);
 
@@ -133,6 +133,27 @@ final class ExactWater {
                 Medium over = medium(world, x, z, feet + TIE, body);
                 add(out, part, under);
                 if (!over.same(under)) add(out, part, over);
+            }
+        }
+        return out;
+    }
+
+    List<Medium> media(FastWorld world, double[] cellX, double[] cellZ, double[] low, double[] high, double feet, double body) {
+        List<Medium> out = new ArrayList<Medium>(2);
+        double[] cutsX = strips(cellX[0], cellX[1]);
+        double[] cutsZ = strips(cellZ[0], cellZ[1]);
+        for (int i = 0; i + 1 < cutsX.length; i++) {
+            if (cutsX.length > 2 && (cutsX[i] - SLACK > high[0] || cutsX[i + 1] + SLACK < low[0])) continue;
+            for (int j = 0; j + 1 < cutsZ.length; j++) {
+                if (cutsZ.length > 2 && (cutsZ[j] - SLACK > high[1] || cutsZ[j + 1] + SLACK < low[1])) continue;
+                double x = ProofRuleLines.within(cutsX[i], cutsX[i + 1], low[0], high[0]);
+                double z = ProofRuleLines.within(cutsZ[j], cutsZ[j + 1], low[1], high[1]);
+                for (int side = -1; side <= 1; side += 2) {
+                    Medium own = medium(world, x, z, feet + side * TIE, body);
+                    boolean known = false;
+                    for (Medium m : out) known |= m.same(own);
+                    if (!known) out.add(own);
+                }
             }
         }
         return out;
@@ -380,12 +401,12 @@ final class ExactWater {
     }
 
     static double[] soar(int ticks, double start, double cut) {
-        double first = Math.max(0.3332D, start) + SWIM + FLOW + SLACK;
+        double first = Math.max(0.3332D, start) + SWIM + 2.0 * FLOW + SLACK;
         return thrown(ticks, first, Math.max(HOP, first * 0.800000011920929D - SINK), cut);
     }
 
     static double[] sink(int ticks, double start, double cut) {
-        double first = start - FLOW;
+        double first = start - 2.0 * FLOW;
         return thrown(ticks, first, first * 0.800000011920929D - SINK - SLACK, cut);
     }
 

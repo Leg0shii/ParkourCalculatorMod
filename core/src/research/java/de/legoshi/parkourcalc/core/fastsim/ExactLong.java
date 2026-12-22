@@ -348,7 +348,7 @@ final class ExactLong {
             double[] cover = ExactLongBox.around(t.x0 - 2 * SLACK, t.x1 + 2 * SLACK, t.z0 - 2 * SLACK, t.z1 + 2 * SLACK, Math.max(-level, edge(from, 0, 0) - 2 * SLACK), Math.min(level, edge(from, 0, 1) + 2 * SLACK),
                 Math.max(-level, edge(from, 1, 0) - 2 * SLACK), Math.min(level, edge(from, 1, 1) + 2 * SLACK));
             w.wetNow = w.leftNow = false;
-            record(w, w.book, from, gait, cover, now, true);
+            record(w, w.book, from, gait, cover, hops > 0 ? Math.min(now, from.since) : now, true);
             tape = new ExactLongTape(w.book, gait, level);
             tape.risky = w.wetNow || w.leftNow;
             from.tape = tape;

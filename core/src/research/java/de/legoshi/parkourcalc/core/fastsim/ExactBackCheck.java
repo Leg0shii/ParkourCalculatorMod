@@ -88,7 +88,7 @@ public final class ExactBackCheck {
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
         double[] thin = THIN[random.nextInt(THIN.length)];
-        run.passes = Arrays.asList(new ExactRun.Pass(true, false, 1, 0.02, 4, 2), new ExactRun.Pass(false, false, 1, 0.02, 1, 2),
+        run.passes = Arrays.asList(new ExactRun.Pass(true, false, 1, 0.02, 4, 2), new ExactRun.Pass(false, false, 1, 0.02, random.nextBoolean() ? 3 : 1, 2),
                 new ExactRun.Pass(false, false, 1 + 3 * random.nextInt(2), 0.01, thin[0], 1), new ExactRun.Pass(false, random.nextBoolean(), 1, 0.02, thin[1], 2));
         List<String> lines = new ArrayList<String>();
         run.say = lines::add;

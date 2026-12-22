@@ -50,10 +50,9 @@ final class ExactLongAhead {
         int[] pad = new int[pads.length];
         long[] walk = new long[pads.length];
         long[] jump = new long[pads.length];
-        long[] masks = new long[2];
         int n = 0;
         for (int i = 0; i < pads.length; i++) {
-            map.ways(i, node, trips, masks);
+            long[] masks = map.ways(i, node, trips);
             if ((masks[0] | masks[1]) == 0) continue;
             pad[n] = i;
             walk[n] = masks[0];

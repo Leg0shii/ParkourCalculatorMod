@@ -7,7 +7,7 @@ final class ExactLandStep {
     private static final double STRAIGHT = 0.98;
     private static final double SNEAK = 0.294;
     private static final double SNEAK_ASIDE = 0.294 * Math.sqrt(2.0);
-    private static final double[] PARTS = {0.0, SNEAK / 1.3, SNEAK, SNEAK_ASIDE / 1.3, SNEAK_ASIDE, STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
+    private static final double[] PARTS = {0.0, SNEAK / 1.3, SNEAK, SNEAK_ASIDE / 1.3, SNEAK_ASIDE, Math.sqrt(0.5) / 1.3, Math.sqrt(0.5), STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
     private static final double[] NONE = new double[0];
 
     final double[] place = {-FAR, FAR, -FAR, FAR};
@@ -20,7 +20,22 @@ final class ExactLandStep {
     double clamp = FAR;
     boolean crept;
     boolean unknown;
-    final boolean[] held = {true, true};
+    boolean web;
+    final double[] past = {-FAR, FAR, -FAR, FAR};
+    int backs = 15;
+
+    void lose() {
+        unknown = true;
+        web = false;
+    }
+
+    boolean lost() {
+        return unknown && !web;
+    }
+
+    double share(int axis) {
+        return web && free(axis) ? ExactBlocks.WEB_WALK : 1.0;
+    }
 
     ExactLandStep copy() {
         ExactLandStep out = new ExactLandStep();
@@ -34,7 +49,9 @@ final class ExactLandStep {
         out.clamp = clamp;
         out.crept = crept;
         out.unknown = unknown;
-        System.arraycopy(held, 0, out.held, 0, 2);
+        out.web = web;
+        System.arraycopy(past, 0, out.past, 0, 4);
+        out.backs = backs;
         return out;
     }
 

@@ -289,6 +289,7 @@ final class ExactWaterBodies {
                 }
                 if (!in) continue;
                 for (int side = 0; side < 4; side++) speed[side] = flight.speed(side, n) + flow;
+                if (!far(useful, c.body, place, speed, ticks - n)) continue;
                 double fast = flight.fastest(n) + flow;
                 double slow = flight.slowest(n) - flow;
                 double keep = flight.wet() ? 0.5D : n == 1 ? 0.54D : 0.9D;
@@ -307,6 +308,20 @@ final class ExactWaterBodies {
                 if (lowest[n - 1] <= c.low[1] + slip && low <= c.low[1] + climb
                         && leaves(useful, c, place, speed, low, Math.min(high, c.low[1] + climb), slow, fast, false, ticks - n, more)) return true;
             }
+        }
+        return false;
+    }
+
+    private static boolean far(ProofMap.Pad[] useful, Body body, double[] place, double[] speed, int ticks) {
+        double[] leads = body.leads[0];
+        double[] pushes = body.pushes[0];
+        for (ProofMap.Pad p : useful) {
+            int n = ticks - p.toGoal;
+            if (n < 1) break;
+            double push = pushes[n] + EDGE;
+            if (place[0] + leads[n] * speed[0] + push < p.x0 || place[1] + leads[n] * speed[1] + push < -p.x1) continue;
+            if (place[2] + leads[n] * speed[2] + push < p.z0 || place[3] + leads[n] * speed[3] + push < -p.z1) continue;
+            if (!p.pool || !body.pads.contains(p)) return true;
         }
         return false;
     }
@@ -339,19 +354,16 @@ final class ExactWaterBodies {
             first = Math.min(first, n);
         }
         Swim swim = new Swim(core, ticks, low, high, up, down, flow, first);
-        if (goes(useful, new Way(body, place, speed, LATEST, -1, 0.0D, swim.inside()), low, high, ground, ticks, more)) return true;
+        if (goes(useful, new Way(body, place, speed, LATEST, -1, 0.0D, swim, 0, top, false), low, high, ground, ticks, more)) return true;
         if (swim.above <= ticks) {
-            Rise over = swim.leaving(swim.above, top, false);
-            if (goes(useful, new Way(body, place, speed, Math.min(swim.above, LATEST), -1, 0.0D, over), low, high, ground, ticks, more)) return true;
+            if (goes(useful, new Way(body, place, speed, Math.min(swim.above, LATEST), -1, 0.0D, swim, swim.above, top, false), low, high, ground, ticks, more)) return true;
         }
         if (swim.below <= ticks) {
-            Rise under = swim.leaving(swim.below, top, body.pads.size() == 1);
-            if (goes(useful, new Way(body, place, speed, Math.min(swim.below, LATEST), -1, 0.0D, under), low, high, ground, ticks, more)) return true;
+            if (goes(useful, new Way(body, place, speed, Math.min(swim.below, LATEST), -1, 0.0D, swim, swim.below, top, body.pads.size() == 1), low, high, ground, ticks, more)) return true;
         }
         for (int side = 0; side < 4; side++) {
             if (core.shut[side] || leaves[side] > ticks) continue;
-            Rise beside = swim.leaving(leaves[side], top, false);
-            if (goes(useful, new Way(body, place, speed, leaves[side], side ^ 1, -core.edge(side), beside), low, high, ground, ticks, more)) return true;
+            if (goes(useful, new Way(body, place, speed, leaves[side], side ^ 1, -core.edge(side), swim, leaves[side], top, false), low, high, ground, ticks, more)) return true;
         }
         return false;
     }
@@ -440,16 +452,28 @@ final class ExactWaterBodies {
         final int out;
         final int turned;
         final double from;
-        final Rise rise;
+        private final Swim swim;
+        private final int leaving;
+        private final double top;
+        private final boolean under;
+        private Rise rise;
 
-        Way(Body body, double[] place, double[] speed, int out, int turned, double from, Rise rise) {
-            this.rise = rise;
+        Way(Body body, double[] place, double[] speed, int out, int turned, double from, Swim swim, int leaving, double top, boolean under) {
             this.body = body;
             this.place = place;
             this.speed = speed;
             this.out = out;
             this.turned = turned;
             this.from = from;
+            this.swim = swim;
+            this.leaving = leaving;
+            this.top = top;
+            this.under = under;
+        }
+
+        Rise rise() {
+            if (rise == null) rise = leaving == 0 ? swim.inside() : swim.leaving(leaving, top, under);
+            return rise;
         }
 
         @Override
@@ -465,12 +489,12 @@ final class ExactWaterBodies {
 
         @Override
         public double fastest(int n) {
-            return rise.ups[n] + ExactWater.SWIM;
+            return rise().ups[n] + ExactWater.SWIM;
         }
 
         @Override
         public double slowest(int n) {
-            return rise.downs[n];
+            return rise().downs[n];
         }
 
         @Override
@@ -481,8 +505,8 @@ final class ExactWaterBodies {
     }
 
     private boolean goes(ProofMap.Pad[] useful, Way way, double low, double high, boolean ground, int ticks, int more) {
-        double[] highest = way.rise.highest;
-        double[] lowest = way.rise.lowest;
+        double[] highest = null;
+        double[] lowest = null;
         List<Body> tried = null;
         int at = -1;
         double x1 = 0.0D;
@@ -500,7 +524,12 @@ final class ExactWaterBodies {
                 z0 = way.most(3, n);
             }
             if (x1 < p.x0 || x0 < -p.x1 || z1 < p.z0 || z0 < -p.z1) continue;
-            if (p.pool && way.body.pads.contains(p) || !meets(p, highest, lowest, low, high, ground, n)) continue;
+            if (p.pool && way.body.pads.contains(p)) continue;
+            if (highest == null) {
+                highest = way.rise().highest;
+                lowest = way.rise().lowest;
+            }
+            if (!meets(p, highest, lowest, low, high, ground, n)) continue;
             Object body = p.pool && more > 0 ? body(p) : null;
             if (body == null) return true;
             if (tried == null) tried = new ArrayList<Body>(2);

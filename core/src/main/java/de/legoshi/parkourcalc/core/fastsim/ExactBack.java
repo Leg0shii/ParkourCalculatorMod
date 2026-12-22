@@ -89,6 +89,8 @@ final class ExactBack {
     long edges;
     int open;
 
+    boolean rough;
+
     ExactBack(ProofRules rules, ProofSearch.Goal goal) {
         this(rules, goal, 1);
     }
@@ -332,7 +334,7 @@ final class ExactBack {
     private void link(Worker worker, double[] sum, double[] own, ProofSearch.Entry e, FastWorld world, Target t, double keep, double push, double sneak, boolean ladder, boolean wet) {
         worker.edges++;
         ExactBackPull pull = worker.pull;
-        boolean known = t.gait != ANY && !(e.node.set instanceof ProofBox);
+        boolean known = t.gait != ANY && !rough && !(e.node.set instanceof ProofBox);
         boolean slow = t.gait != ANY && (t.gait & ProofNode.SLOW) != 0;
         double creep = e.node.ground && (slow || t.ground || !known) ? sneak : 0.0;
         if (slow && !wet && !t.ground && !e.node.contact()) push = (t.gait / ProofNode.LEAP & 15) == 1 ? sneak / SNEAK : sneak;

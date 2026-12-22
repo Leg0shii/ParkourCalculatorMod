@@ -126,6 +126,7 @@ public final class ExactAttack {
         return out;
     }
 
+    private static final boolean TREE = Boolean.getBoolean("pkc.attack.tree");
     private static final boolean WALK = !"false".equals(System.getProperty("pkc.attack.walk"));
     private final AtomicLong walks = new AtomicLong();
 
@@ -143,10 +144,24 @@ public final class ExactAttack {
             ProofSet point = ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ);
             ProofNode node = new ProofNode(t, q.posY, q.motionY, q.onGround, rules.cellX(q), rules.cellZ(q), ProofNode.gait(q), point, null);
             boolean wet = c.liquids != null && c.liquids.possible(node, q.posY, q.posY, last - t);
-            if ((!wet || ExactWater.ON) && c.map != null && !c.map.alive(point, q.posY, q.posY, q.motionY, q.onGround, last - t)) fault = "MAP CALLS IT DEAD: " + (last - t) + " ticks left";
+            boolean beside = c.liquids != null && c.liquids.beside(point, q.posY, q.posY, q.motionY, q.motionY, last - t);
+            if (!beside && c.map != null && !c.map.alive(point, q.posY, q.posY, q.motionY, q.onGround, last - t)) fault = "MAP CALLS IT DEAD: " + (last - t) + " ticks left";
             else if (!wet && !search.alive(node, c.reach.ways(last - t, q.posY, q.posY, q.motionY, q.onGround))) fault = "REACH CALLS IT DEAD: " + (last - t) + " ticks left";
-            for (ExactLookAhead a : ahead) if (!wet && fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
+            for (ExactLookAhead a : ahead) {
+                if (fault != null || wet && !a.swims()) continue;
+                if (a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
+                node.low -= 0.3 * random.nextDouble();
+                node.high += 0.3 * random.nextDouble();
+                node.slow -= 0.2 * random.nextDouble();
+                node.fast += 0.2 * random.nextDouble();
+                if (fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS A RANGE DEAD: " + (last - t) + " ticks left";
+                node.low = node.high = q.posY;
+                node.slow = node.fast = q.motionY;
+            }
+            if (wet) count("wet states asked");
         }
+        if (fault != null) return fault;
+        fault = walled(c, path);
         if (fault != null) return fault;
         if (edges) {
             long[] seen = new long[2];
@@ -176,7 +191,9 @@ public final class ExactAttack {
             }
         };
         final String[] walk = {null};
-        if (WALK && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
+        if ((WALK || TREE) && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
+            if (TREE) walk[0] = tree(c, open, path, nanos / 3);
+            if (!WALK || walk[0] != null) return ExactRun.Decide.UNKNOWN;
             ExactLearn learn = new ExactLearn(c, trail, open);
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
@@ -204,6 +221,50 @@ public final class ExactAttack {
         }
         if (report.refused >= 0) return "REFUSED" + why[0] + ": " + (lost[0] < 0 ? "path never lost" : where);
         return lost[0] >= 0 ? "PATH LOST" + why[0] + ": " + where : null;
+    }
+
+    private String walled(ExactCase c, List<FastPlayer> path) {
+        double low = Double.POSITIVE_INFINITY;
+        double high = Double.NEGATIVE_INFINITY;
+        for (FastPlayer p : path) {
+            low = Math.min(low, p.posY);
+            high = Math.max(high, p.posY);
+        }
+        double way = 0.0;
+        for (int t = 1; t < path.size(); t++) {
+            FastPlayer p = path.get(t);
+            way += Math.hypot(p.posX - path.get(t - 1).posX, p.posZ - path.get(t - 1).posZ);
+            if (t % 4 != 0 && t + 1 < path.size()) continue;
+            double least = ExactWorldsEdge.between(c.worlds, path.get(0), p, way + 2.0, low - 2.0, high + 2.0, ExactWorldsEdge.CELLS[t / 4 % 2]);
+            if (least > way + 1.0e-4) return "WALLED IN at tick " + t + " way " + way + " least " + least;
+        }
+        count("ways through walls checked");
+        if (c.unseen().isEmpty()) count("edge of the world out of reach");
+        return null;
+    }
+
+    private String tree(ExactCase c, List<List<ProofSearch.Entry>> open, List<FastPlayer> path, long nanos) throws Exception {
+        ExactRival rival = new ExactRival(c);
+        ExactRivalField field = rival.graph(open);
+        if (rival.unsure) {
+            count("trees unsure");
+            return null;
+        }
+        ExactRivalTree tree = new ExactRivalTree(rival.places, nanos / 1.0e9);
+        tree.lander = (states, places) -> false;
+        if (Boolean.getBoolean("pkc.attack.debug")) tree.say = System.out::println;
+        tree.truth = new double[path.size()][];
+        for (int i = 0; i < tree.truth.length; i++) {
+            FastPlayer p = path.get(i);
+            tree.truth[i] = new double[] {p.posX - c.start.posX, p.posZ - c.start.posZ, p.motionX, p.motionZ, p.posY, p.motionY, p.onGround ? 1 : 0};
+        }
+        if (!tree.holds(field)) return "TREE LOST THE PATH after tick " + tree.deepest + " of " + (path.size() - 1);
+        tree.probing = Boolean.getBoolean("pkc.attack.questions");
+        tree.run(field, 1);
+        if (tree.thin != null && !tree.holds(tree.thin)) return "TREE QUESTION CLOSED A REAL PLACE";
+        if (tree.thin != null) count("trees with questions");
+        count("trees");
+        return tree.faults > 0 ? "TREE REFUSED A REAL STATE " + tree.faults + " times" : tree.refused() ? "TREE REFUSED" : null;
     }
 
     private String pulled(ExactCase c, List<FastPlayer> path, List<ExactRun.Pass> plan, Random random) throws Exception {

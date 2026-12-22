@@ -7,6 +7,7 @@ import java.util.List;
 final class ExactRivalField {
 
     static final int CORNERS = 4;
+    static final int HINTS = 4;
     static final int DIM = 4;
     static final int ROW = 9;
     static final int HOLD = 0;
@@ -22,6 +23,7 @@ final class ExactRivalField {
     static final int STOPS = 1;
     static final int BOTH = 2;
 
+    private static final double BENT = 1.0e-7;
     private static final double SPEED_SCALE = 30.0;
     private static final double DEAD = 1.0e-6;
     private static final double ROUND = 1.0e-9;
@@ -54,6 +56,9 @@ final class ExactRivalField {
     final double[] arc;
     final byte[] jump;
     final byte[] mode;
+    final byte[] fixed;
+    final double[] drive;
+    final double[] whole;
     final int[] base;
     private final double[] spot = new double[2];
     private int[] prior;
@@ -72,6 +77,9 @@ final class ExactRivalField {
         double[] arc;
         byte[] jump;
         byte[] mode;
+        byte[] fixed;
+        double[] drive;
+        double[] whole;
         int[] base;
 
         static More of(int edges) {
@@ -79,6 +87,9 @@ final class ExactRivalField {
             out.arc = new double[3 * edges];
             out.jump = new byte[edges];
             out.mode = new byte[2 * edges];
+            out.fixed = new byte[2 * edges];
+            out.drive = new double[4 * edges];
+            for (int i = 0; i < out.drive.length; i++) out.drive[i] = i % 2 == 0 ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
             return out;
         }
     }
@@ -92,6 +103,9 @@ final class ExactRivalField {
         arc = more.arc;
         jump = more.jump;
         mode = more.mode;
+        fixed = more.fixed;
+        drive = more.drive;
+        whole = more.whole == null ? push : more.whole;
         base = more.base;
         this.nodes = tick.length;
         this.edges = from.length;
@@ -121,7 +135,7 @@ final class ExactRivalField {
         live = new int[edges];
         use = new double[edges];
         came = new double[edges * DIM];
-        hint = new double[4 * CORNERS * edges];
+        hint = new double[HINTS * 2 * CORNERS * edges];
         span = new double[4 * DIM * edges];
         origin = new int[nodes];
         for (int n = 0; n < nodes; n++) origin[n] = n;
@@ -202,6 +216,23 @@ final class ExactRivalField {
         return best;
     }
 
+    double lands(int e, int a) {
+        int r = (2 * e + a) * ROW;
+        return soft[e] ? rows[r + GAIN] : part(r);
+    }
+
+    boolean loose(int e, int a) {
+        return soft[e] && fixed[2 * e + a] == 0 && rows[(2 * e + a) * ROW + HOLD] > 0;
+    }
+
+    double wantLow(int e, int a) {
+        return Math.max(drive[4 * e + 2 * a], box[2 * (to[e] * DIM + 2 + a)] / rows[(2 * e + a) * ROW + KEEP]);
+    }
+
+    double wantHigh(int e, int a) {
+        return Math.min(drive[4 * e + 2 * a + 1], box[2 * (to[e] * DIM + 2 + a) + 1] / rows[(2 * e + a) * ROW + KEEP]);
+    }
+
     boolean ringed(int e) {
         return arc[3 * e + 1] > 0;
     }
@@ -211,6 +242,9 @@ final class ExactRivalField {
         out.arc = arc;
         out.jump = jump;
         out.mode = mode;
+        out.fixed = fixed;
+        out.drive = drive;
+        out.whole = whole;
         out.base = base;
         return out;
     }
@@ -223,8 +257,13 @@ final class ExactRivalField {
         More more = more();
         more.arc = arc.clone();
         more.mode = mode.clone();
-        for (ExactRivalCut cut : cuts) cut.on(this, newBox, shut, own, more, newPush);
-        ExactRivalField out = new ExactRivalField(newBox, tick, end, from, to, rows.clone(), newPush, clamp, soft, nodeOpen, own, shut, lift, more);
+        more.fixed = fixed.clone();
+        more.drive = drive.clone();
+        more.whole = whole.clone();
+        double[] newRows = rows.clone();
+        more.jump = jump.clone();
+        for (ExactRivalCut cut : cuts) cut.on(this, newBox, shut, own, more, newPush, newRows);
+        ExactRivalField out = new ExactRivalField(newBox, tick, end, from, to, newRows, newPush, clamp, soft, nodeOpen, own, shut, lift, more);
         System.arraycopy(origin, 0, out.origin, 0, nodes);
         return out;
     }
@@ -259,7 +298,46 @@ final class ExactRivalField {
         return mode[2 * e + a] == ExactRivalCut.BOTTOM ? Math.max(box[2 * (from[e] * DIM + 2 + a)], Math.min(high, push[e] + rows[(2 * e + a) * ROW + CREEP] - clamp[e])) : high;
     }
 
-    private double axis(int e, int a, double m, double k, double[] out) {
+    void bend(int e, int a, double[] out) {
+        double c = clamp[e];
+        double stop = slow(e, a) == RUNS ? 0.0 : rows[(2 * e + a) * ROW + CREEP];
+        int own = mode[2 * e + a];
+        if (own == ExactRivalCut.TOP) {
+            out[0] = stop;
+            out[1] = 1.0;
+            out[2] = c;
+            out[3] = 0.0;
+            return;
+        }
+        if (own == ExactRivalCut.BOTTOM) {
+            out[0] = c;
+            out[1] = 0.0;
+            out[2] = stop;
+            out[3] = 1.0;
+            return;
+        }
+        double low = slowest(e, a) - push[e] - stop;
+        double high = fastest(e, a) + push[e] + stop;
+        bend(low, high, c, stop, out, 0);
+        bend(-high, -low, c, stop, out, 2);
+    }
+
+    private static void bend(double low, double high, double c, double stop, double[] out, int at) {
+        double tilt = 1.0;
+        double flat = 0.0;
+        if (high <= -c) {
+            tilt = 0.0;
+            flat = -c;
+        } else if (low < -c) {
+            double top = Math.min(high, c);
+            tilt = (top + c) / (top - low);
+            flat = top - tilt * top;
+        }
+        out[at] = flat + tilt * stop + BENT;
+        out[at + 1] = tilt;
+    }
+
+    private double axis(int e, int a, double m, double k, double up, double down, double[] out) {
         int r = (2 * e + a) * ROW;
         int n = from[e] * DIM;
         int t = to[e] * DIM;
@@ -267,18 +345,25 @@ final class ExactRivalField {
         double lv = weight[n + 2 + a];
         double np = weight[t + a];
         double nv = weight[t + 2 + a];
-        double cw = rows[r + GAIN] * np + rows[r + KEEP] * nv - m - k;
+        double cw = rows[r + GAIN] * np + rows[r + KEEP] * nv - m * lands(e, a) - k;
         double cp = rows[r + HOLD] * np - lp - m;
         double value = rows[r + SHIFT] * np + most(cp, rows[r + PLACE_LOW], rows[r + PLACE_HIGH]);
         if (m > 0) value += m * rows[r + NEXT_HIGH];
         else if (m < 0) value += m * rows[r + NEXT_LOW];
-        if (k > 0) value += k * box[2 * (t + 2 + a) + 1] / rows[r + KEEP];
-        else if (k < 0) value += k * box[2 * (t + 2 + a)] / rows[r + KEEP];
+        if (k > 0) value += k * wantHigh(e, a);
+        else if (k < 0) value += k * wantLow(e, a);
         double low = slowest(e, a);
         double high = fastest(e, a);
         if (clamped(e, a)) {
-            value += most(cw, held(e, a, 0), held(e, a, 1)) + most(-lv, low, high);
-            out[0] = 0.0;
+            double pull = 0.0;
+            if (up > 0 || down > 0) {
+                bend(e, a, bend);
+                value += up * bend[0] + down * bend[2];
+                cw += down - up;
+                pull = up * bend[1] - down * bend[3];
+            }
+            value += most(cw, held(e, a, 0), held(e, a, 1)) + most(pull - lv, low, high);
+            out[0] = pull;
         } else {
             value += speed(cw, lv, low, high, rows[r + CREEP]);
             out[0] = cw;
@@ -287,55 +372,62 @@ final class ExactRivalField {
     }
 
     static int hint(int e, int corner, int a) {
-        return 2 * (2 * (CORNERS * e + corner) + a);
+        return HINTS * (2 * (CORNERS * e + corner) + a);
     }
 
     private int corner;
     private final double[] hold = new double[1];
     private final double[] turn = new double[2];
     private final double[] turnSpeed = new double[2];
+    private final double[] turnUp = new double[2];
+    private final double[] turnDown = new double[2];
+    private final double[] bend = new double[4];
     private final double[] picks = new double[7];
 
     private double solve(int e) {
         corner = 0;
-        if (!soft[e]) return solveOne(e);
+        if (!loose(e, 0) && !loose(e, 1)) return solveOne(e);
         int r = 2 * e * ROW + GAIN;
         double most = Double.NEGATIVE_INFINITY;
         int best = 0;
         for (int k = 0; k < 4; k++) {
-            rows[r] = k & 1;
-            rows[r + ROW] = k >> 1;
+            if (!loose(e, 0) && (k & 1) > 0 || !loose(e, 1) && k > 1) continue;
+            if (loose(e, 0)) rows[r] = k & 1;
+            if (loose(e, 1)) rows[r + ROW] = k >> 1;
             corner = k;
             double value = solveOne(e);
             if (value <= most) continue;
             most = value;
             best = k;
         }
-        rows[r] = best & 1;
-        rows[r + ROW] = best >> 1;
+        if (loose(e, 0)) rows[r] = best & 1;
+        if (loose(e, 1)) rows[r + ROW] = best >> 1;
         corner = best;
         return most;
     }
 
     private double solveOne(int e) {
-        double x = axis(e, 0, 0.0, 0.0, hold);
+        double x = axis(e, 0, 0.0, 0.0, 0.0, 0.0, hold);
         double cx = hold[0];
-        double z = axis(e, 1, 0.0, 0.0, hold);
+        double z = axis(e, 1, 0.0, 0.0, 0.0, 0.0, hold);
         double cz = hold[0];
         double best = x + z + thrust(e, cx, cz);
         turn[0] = 0.0;
         turn[1] = 0.0;
-        turnSpeed[0] = 0.0;
-        turnSpeed[1] = 0.0;
+        turnSpeed[0] = turnSpeed[1] = 0.0;
+        turnUp[0] = turnUp[1] = 0.0;
+        turnDown[0] = turnDown[1] = 0.0;
         for (int round = 0; round < 2; round++) {
             boolean better = false;
             for (int a = 0; a < 2; a++) {
                 int r = (2 * e + a) * ROW;
-                boolean up = rows[r + NEXT_HIGH] < Double.POSITIVE_INFINITY;
-                boolean down = rows[r + NEXT_LOW] > Double.NEGATIVE_INFINITY;
+                boolean up = !loose(e, a) && rows[r + NEXT_HIGH] < Double.POSITIVE_INFINITY;
+                boolean down = !loose(e, a) && rows[r + NEXT_LOW] > Double.NEGATIVE_INFINITY;
                 int told = hint(e, corner, a);
                 double speedHint = hint[told + 1];
-                if (!up && !down && speedHint == 0) continue;
+                double hintUp = hint[told + 2];
+                double hintDown = hint[told + 3];
+                if (!up && !down && speedHint == 0 && hintUp == 0 && hintDown == 0) continue;
                 int n = from[e] * DIM;
                 int t = to[e] * DIM;
                 double cw = rows[r + GAIN] * weight[t + a] + rows[r + KEEP] * weight[t + 2 + a];
@@ -352,13 +444,17 @@ final class ExactRivalField {
                     double m = picks[i];
                     double k = i > 4 ? speedHint : 0.0;
                     if (m > 0 && !up || m < 0 && !down) continue;
-                    double own = axis(e, a, m, k, hold);
+                    double u = i > 4 ? hintUp : 0.0;
+                    double d = i > 4 ? hintDown : 0.0;
+                    double own = axis(e, a, m, k, u, d, hold);
                     double sum = own + other + (a == 0 ? thrust(e, hold[0], cross) : thrust(e, cross, hold[0]));
                     if (sum >= best - 1.0e-12) continue;
                     best = sum;
                     better = true;
                     turn[a] = m;
                     turnSpeed[a] = k;
+                    turnUp[a] = u;
+                    turnDown[a] = d;
                     if (a == 0) {
                         x = own;
                         cx = hold[0];
@@ -376,9 +472,9 @@ final class ExactRivalField {
     private void states(int e) {
         solve(e);
         if (soft[e]) solveOne(e);
-        axis(e, 0, turn[0], turnSpeed[0], hold);
+        axis(e, 0, turn[0], turnSpeed[0], turnUp[0], turnDown[0], hold);
         double cx = hold[0];
-        axis(e, 1, turn[1], turnSpeed[1], hold);
+        axis(e, 1, turn[1], turnSpeed[1], turnUp[1], turnDown[1], hold);
         double cz = hold[0];
         thrust(e, cx, cz);
         double ux = spot[0];
@@ -388,15 +484,16 @@ final class ExactRivalField {
         for (int a = 0; a < 2; a++) {
             int r = (2 * e + a) * ROW;
             double m = turn[a];
-            double cw = rows[r + GAIN] * weight[t + a] + rows[r + KEEP] * weight[t + 2 + a] - m - turnSpeed[a];
+            double cw = rows[r + GAIN] * weight[t + a] + rows[r + KEEP] * weight[t + 2 + a] - m * lands(e, a) - turnSpeed[a];
             double p = pick(rows[r + HOLD] * weight[t + a] - weight[n + a] - m, rows[r + PLACE_LOW], rows[r + PLACE_HIGH]);
             double low = slowest(e, a);
             double high = fastest(e, a);
             double v;
             double w;
             if (clamped(e, a)) {
-                v = pick(-weight[n + 2 + a], low, high);
-                w = pick(cw, held(e, a, 0), held(e, a, 1));
+                bend(e, a, bend);
+                v = pick(turnUp[a] * bend[1] - turnDown[a] * bend[3] - weight[n + 2 + a], low, high);
+                w = pick(cw + turnDown[a] - turnUp[a], held(e, a, 0), held(e, a, 1));
             } else {
                 double stop = rows[r + CREEP];
                 int kind = slow(low, high, stop);
@@ -462,6 +559,17 @@ final class ExactRivalField {
 
     double through(int n) {
         return nodeOpen[n] ? front[n] + back[n] : Double.NEGATIVE_INFINITY;
+    }
+
+    void spare(ExactRivalField from, boolean[] dead) {
+        System.arraycopy(from.weight, 0, weight, 0, weight.length);
+        System.arraycopy(from.hint, 0, hint, 0, hint.length);
+        value();
+        forward();
+        for (int i = 0; i < liveCount; i++) {
+            int e = live[i];
+            if (front[this.from[e]] + cost[e] + back[to[e]] < -DEAD) dead[e] = true;
+        }
     }
 
     int shrink() {
@@ -667,13 +775,18 @@ final class ExactRivalField {
         return most;
     }
 
+    private double part(int r) {
+        double gain = rows[r + GAIN];
+        return gain > 0.0 && gain < 1.0 ? gain : 1.0;
+    }
+
     private boolean fits(int e) {
         for (int a = 0; a < 2; a++) {
             int r = (2 * e + a) * ROW;
             int n = 2 * (from[e] * DIM + a);
             int t = 2 * (to[e] * DIM + a);
-            boolean free = !soft[e] && rows[r + GAIN] == 1.0 && rows[r + HOLD] == 1.0;
-            if (free) {
+            boolean free = !loose(e, a) && rows[r + GAIN] == 1.0 && rows[r + HOLD] == 1.0;
+            if (free || part(r) < 1.0) {
                 rows[r + NEXT_LOW] = Math.max(rows[r + NEXT_LOW], box[t] - rows[r + SHIFT] - ROUND);
                 rows[r + NEXT_HIGH] = Math.min(rows[r + NEXT_HIGH], box[t + 1] - rows[r + SHIFT] + ROUND);
             }
@@ -692,17 +805,25 @@ final class ExactRivalField {
             }
             double keep = rows[r + KEEP];
             if (keep > 0) {
-                wLow = Math.max(wLow, box[t + 4] / keep - ROUND);
-                wHigh = Math.min(wHigh, box[t + 5] / keep + ROUND);
+                wLow = Math.max(wLow, wantLow(e, a) - ROUND);
+                wHigh = Math.min(wHigh, wantHigh(e, a) + ROUND);
             }
-            if (soft[e]) {
-                pLow = Math.max(pLow, box[t] - Math.max(0.0, wHigh));
-                pHigh = Math.min(pHigh, box[t + 1] - Math.min(0.0, wLow));
+            if (loose(e, a)) {
+                double low = Math.max(rows[r + NEXT_LOW], box[t]);
+                double high = Math.min(rows[r + NEXT_HIGH], box[t + 1]);
+                if (low > high + 1.0e-7) return false;
+                pLow = Math.max(pLow, low - Math.max(0.0, wHigh));
+                pHigh = Math.min(pHigh, high - Math.min(0.0, wLow));
+            } else if (soft[e] && rows[r + GAIN] == 0) {
+                pLow = Math.max(pLow, rows[r + NEXT_LOW]);
+                pHigh = Math.min(pHigh, rows[r + NEXT_HIGH]);
+            } else {
+                double gain = part(r);
+                pLow = Math.max(pLow, rows[r + NEXT_LOW] - gain * wHigh);
+                pHigh = Math.min(pHigh, rows[r + NEXT_HIGH] - gain * wLow);
+                wLow = Math.max(wLow, (rows[r + NEXT_LOW] - pHigh) / gain);
+                wHigh = Math.min(wHigh, (rows[r + NEXT_HIGH] - pLow) / gain);
             }
-            pLow = Math.max(pLow, rows[r + NEXT_LOW] - wHigh);
-            pHigh = Math.min(pHigh, rows[r + NEXT_HIGH] - wLow);
-            wLow = Math.max(wLow, rows[r + NEXT_LOW] - pHigh);
-            wHigh = Math.min(wHigh, rows[r + NEXT_HIGH] - pLow);
             if (pLow > pHigh + 1.0e-9 || wLow > wHigh + 1.0e-9) {
                 why = "edge " + from[e] + ">" + to[e] + " tick " + tick[from[e]] + " axis " + a + " place " + pLow + " " + pHigh + " move " + wLow + " " + wHigh + " from " + box[n] + " " + box[n + 1] + " speed " + box[n + 4] + " " + box[n + 5]
                         + " to " + box[t] + " " + box[t + 1] + " speed " + box[t + 4] + " " + box[t + 5] + " next " + rows[r + NEXT_LOW] + " " + rows[r + NEXT_HIGH] + " soft " + soft[e] + " free " + free;
@@ -715,15 +836,15 @@ final class ExactRivalField {
             int s = 4 * (e * DIM + a);
             span[s] = pLow;
             span[s + 1] = pHigh;
-            if (soft[e]) {
-                span[s + 2] = Math.min(pLow, pLow + wLow);
-                span[s + 3] = Math.max(pHigh, pHigh + wHigh);
+            if (loose(e, a)) {
+                span[s + 2] = Math.max(rows[r + NEXT_LOW], Math.min(pLow, pLow + wLow));
+                span[s + 3] = Math.min(rows[r + NEXT_HIGH], Math.max(pHigh, pHigh + wHigh));
             } else if (free) {
                 span[s + 2] = rows[r + SHIFT] + Math.max(rows[r + NEXT_LOW], pLow + wLow);
                 span[s + 3] = rows[r + SHIFT] + Math.min(rows[r + NEXT_HIGH], pHigh + wHigh);
             } else {
-                span[s + 2] = rows[r + SHIFT] + most(-rows[r + HOLD], pLow, pHigh) * -1.0 + (rows[r + GAIN] > 0 ? wLow : 0.0);
-                span[s + 3] = rows[r + SHIFT] + most(rows[r + HOLD], pLow, pHigh) + (rows[r + GAIN] > 0 ? wHigh : 0.0);
+                span[s + 2] = rows[r + SHIFT] + most(-rows[r + HOLD], pLow, pHigh) * -1.0 + rows[r + GAIN] * wLow;
+                span[s + 3] = rows[r + SHIFT] + most(rows[r + HOLD], pLow, pHigh) + rows[r + GAIN] * wHigh;
             }
             s += 8;
             span[s] = loose ? slowest(e, a) : Math.max(box[n + 4], wLow - up);
@@ -736,6 +857,55 @@ final class ExactRivalField {
             }
         }
         return true;
+    }
+
+    ExactRivalField trimmed(boolean[] own, int a, double low, double high, boolean runs) {
+        return within(own, 2 + a, low, high, runs);
+    }
+
+    double[] span(boolean[] own, int d) {
+        double[] out = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (int n = 0; n < nodes; n++) {
+            if (!own[n]) continue;
+            out[0] = Math.min(out[0], box[2 * (n * DIM + d)]);
+            out[1] = Math.max(out[1], box[2 * (n * DIM + d) + 1]);
+        }
+        return out;
+    }
+
+    ExactRivalField within(boolean[] own, int d, double low, double high, boolean runs) {
+        double[] newBox = box.clone();
+        double[] newRows = rows.clone();
+        boolean[] shut = new boolean[nodes];
+        for (int n = 0; n < nodes; n++) {
+            if (!own[n]) continue;
+            int i = 2 * (n * DIM + d);
+            newBox[i] = Math.max(newBox[i], low);
+            newBox[i + 1] = Math.min(newBox[i + 1], high);
+            if (newBox[i] <= newBox[i + 1]) continue;
+            shut[n] = true;
+            newBox[i] = newBox[i + 1];
+        }
+        if (runs) for (int e = 0; e < edges; e++) if (own[from[e]]) newRows[(2 * e + d - 2) * ROW + CREEP] = 0.0;
+        return made(newBox, newRows, shut, more());
+    }
+
+    ExactRivalField aimed(int t, double middle, double half) {
+        More more = more();
+        more.arc = arc.clone();
+        for (int e = 0; e < edges; e++) {
+            if (!edgeOpen[e] || tick[from[e]] != t || !ExactRivalCut.leaps(this, e)) continue;
+            more.arc[3 * e] = middle;
+            more.arc[3 * e + 1] = half;
+            more.arc[3 * e + 2] = ExactRivalCut.inner(push[e]);
+        }
+        return made(box.clone(), rows.clone(), new boolean[nodes], more);
+    }
+
+    private ExactRivalField made(double[] newBox, double[] newRows, boolean[] shut, More more) {
+        ExactRivalField out = new ExactRivalField(newBox, tick, end, from, to, newRows, push, clamp, soft, nodeOpen, edgeOpen, shut, lift, more);
+        System.arraycopy(origin, 0, out.origin, 0, nodes);
+        return out;
     }
 
     ExactRivalField along(boolean[] kept) {
@@ -768,6 +938,7 @@ final class ExactRivalField {
         double[] newClamp = new double[m];
         boolean[] newSoft = new boolean[m];
         More more = More.of(m);
+        more.whole = new double[m];
         if (base != null) more.base = new int[m];
         double[] newLift = lift == null ? null : new double[LIFT * m];
         int k = 0;
@@ -782,6 +953,9 @@ final class ExactRivalField {
             more.jump[k] = jump[e];
             System.arraycopy(arc, 3 * e, more.arc, 3 * k, 3);
             System.arraycopy(mode, 2 * e, more.mode, 2 * k, 2);
+            System.arraycopy(fixed, 2 * e, more.fixed, 2 * k, 2);
+            System.arraycopy(drive, 4 * e, more.drive, 4 * k, 4);
+            more.whole[k] = whole[e];
             if (base != null) more.base[k] = base[e];
             if (lift != null) System.arraycopy(lift, LIFT * e, newLift, LIFT * k, LIFT);
             k++;

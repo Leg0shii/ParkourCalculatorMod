@@ -145,6 +145,10 @@ final class ExactLandTrace {
             for (int axis = 0; axis < 2; axis++) {
                 double wrong = Math.min(Math.abs(moved[axis]), Math.abs(back[axis] - 0.05 * Math.rint(back[axis] / 0.05)));
                 pulled = Math.max(pulled, wrong);
+                int sides = step.backs >> 2 * axis & 3;
+                double wish = (axis == 0 ? p.posX : p.posZ) + (axis == 0 ? goX : goZ);
+                double out = Math.max(Math.max(step.past[2 * axis] - wish, wish - step.past[2 * axis + 1]), Math.max((sides & 1) == 0 ? -back[axis] : 0.0, (sides & 2) == 0 ? back[axis] : 0.0));
+                System.out.println("BACKS " + t + " " + axis + " " + sides + " " + back[axis] + " " + moved[axis] + (out > 2.0e-6 ? " OUTSIDE " + out : ""));
                 if (wrong > 1.0e-7) System.out.println("PULLED " + t + " " + axis + " " + back[axis] + " " + moved[axis]);
             }
         }

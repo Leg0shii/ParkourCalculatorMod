@@ -63,11 +63,12 @@ public final class ExactWorldsPress {
             for (ProofSearch.Entry e : entries) modes.merge(ExactWorldsModes.mode(e.node), 1, Integer::sum);
             say("LAYER %d nodes %d modes %s seconds %.1f", tick, entries.size(), modes, (System.nanoTime() - began) / 1e9);
         };
-        ExactLandDecide decide = Boolean.getBoolean("pkc.press.walk") ? new ExactLandDecide(problem, () -> false, (long) (Double.parseDouble(System.getProperty("pkc.press.walkSeconds", "30")) * 1e9)) : null;
-        if (decide != null) decide.say = System.out::println;
+        ExactDuel decide = Boolean.getBoolean("pkc.press.walk") ? new ExactDuel(problem, () -> false, (long) (Double.parseDouble(System.getProperty("pkc.press.walkSeconds", "30")) * 1e9), System.getProperty("pkc.proof.decide", ExactDuel.BOTH)) : null;
+        if (decide != null && decide.walk != null) decide.walk.say = System.out::println;
+        if (decide != null && decide.tree != null) decide.tree.say = System.out::println;
         run.decide = decide;
         ExactReport report = run.run((long) (seconds * 1e9));
-        if (decide != null && !decide.found.isEmpty()) replayed(problem, decide.found);
+        if (decide != null && !decide.found().isEmpty()) replayed(problem, decide.found());
         String verdict = report.refused >= problem.horizon ? "REFUSED" : report.stopped ? "STOPPED" : report.open == null ? "UNSUPPORTED" : "OPEN at " + report.open.ticks();
         say("%s horizon %d %s passes %d nodes %d worlds %d seconds %.2f", name, problem.horizon, verdict, report.passes, report.nodes, problem.worlds.size(), (System.nanoTime() - before) / 1e9);
         return verdict.equals("REFUSED") ? null : run;

@@ -14,6 +14,7 @@ final class ExactChainSolver {
     static final int CREEP = 7;
     static final int END = 8;
     private static final int RING = 9;
+    private static final int MIX = 10;
     private static final int KINDS = 8;
     private static final int ROUNDS = 60;
     private static final double SURE = 1.0e-9;
@@ -55,6 +56,9 @@ final class ExactChainSolver {
     private final double[][] bend = new double[KINDS][];
     private final double[][] pull = new double[KINDS][];
     double[] thrust;
+    double[] force;
+    double deep;
+    private static final double NEARLY = 0.5;
     private double[] thrustFirst;
     private double[] thrustSecond;
     private static final int CONE = 16;
@@ -64,6 +68,10 @@ final class ExactChainSolver {
     private double[] ringZ;
     private double[] ring;
     private double[] ringBend;
+    private double[] mix;
+    private double[] mixGo;
+    private double[] mixCross;
+    private double[] mixMove;
     private double[] f;
     private double[] vec;
     private boolean[] drifts;
@@ -111,6 +119,7 @@ final class ExactChainSolver {
             pull[k] = new double[2 * most + 2];
         }
         thrust = new double[2 * most];
+        force = new double[2 * most];
         thrustFirst = new double[2 * most];
         thrustSecond = new double[2 * most];
         cone = new double[CONE * most];
@@ -119,6 +128,10 @@ final class ExactChainSolver {
         ringZ = new double[most];
         ring = new double[most];
         ringBend = new double[most];
+        mix = new double[4 * most];
+        mixGo = new double[2 * most];
+        mixCross = new double[2 * most];
+        mixMove = new double[2 * most];
         f = new double[FACTOR * most];
         vec = new double[VECTOR * most];
         drifts = new boolean[2 * most];
@@ -206,6 +219,22 @@ final class ExactChainSolver {
         row(CREEP, index, -1.0, -low, 0.0);
     }
 
+    void mix(int tick, int axis, double low, double high) {
+        int index = 2 * tick + axis;
+        mix[2 * index] = high / (high - low);
+        mix[2 * index + 1] = -low / (high - low);
+        row(MIX, index, 1.0, -mix[2 * index] * low, 1.0);
+        row(MIX, index, -1.0, mix[2 * index + 1] * high, 1.0);
+    }
+
+    private double slope(int r) {
+        return mix[2 * at[r] + (sign[r] > 0.0 ? 0 : 1)];
+    }
+
+    private double mixed(int r, double[][] by) {
+        return by[CREEP][at[r]] - slope(r) * by[MOVE][at[r]];
+    }
+
     void ring(int tick, double angle, double least) {
         ringX[tick] = StrictMath.cos(angle);
         ringZ[tick] = StrictMath.sin(angle);
@@ -274,7 +303,7 @@ final class ExactChainSolver {
     }
 
     private double over(int r) {
-        double v = kind[r] == END ? endValue(at[r], value[PLACE], value[SPEED]) : kind[r] == RING ? along(at[r], thrust) : value[kind[r]][at[r]];
+        double v = kind[r] == END ? endValue(at[r], value[PLACE], value[SPEED]) : kind[r] == RING ? along(at[r], thrust) : kind[r] == MIX ? mixed(r, value) : value[kind[r]][at[r]];
         return sign[r] * v - limit[r];
     }
 
@@ -333,7 +362,7 @@ final class ExactChainSolver {
                 trialRest = w;
                 proof = hold(proof, share);
             }
-            if (upper <= 0.0 || lower > SURE && lower >= GOOD * upper || upper - lower <= CLOSE) break;
+            if (now <= 0.0 && (now <= -deep || now - lower <= -NEARLY * now) || lower > SURE && lower >= GOOD * upper || (deep == 0.0 || now <= 0.0 || upper > 0.0) && upper - lower <= CLOSE) break;
             weigh();
             scaling();
             factor();
@@ -505,6 +534,7 @@ final class ExactChainSolver {
 
     private double step(double[][] by, int r) {
         if (kind[r] == RING) return along(at[r], by == first ? thrustFirst : thrustSecond);
+        if (kind[r] == MIX) return mixed(r, by);
         return kind[r] == END ? endValue(at[r], by[PLACE], by[SPEED]) : by[kind[r]][at[r]];
     }
 
@@ -535,8 +565,19 @@ final class ExactChainSolver {
         return 2 * (what * (2 * ticks + 2) + index) + (side > 0.0 ? 1 : 0);
     }
 
+    void lend(int tick, double[] from, double[] to) {
+        next:
+        for (int o = 0; o < oldRows; o++) {
+            if (oldKind[o] != END || oldTick[oldAt[o]] != tick) continue;
+            int j = 4 * oldAt[o];
+            for (int i = 0; i < 4; i++) if (oldEnd[j + i] != from[i]) continue next;
+            System.arraycopy(to, 0, oldEnd, j, 4);
+            return;
+        }
+    }
+
     boolean again(double least) {
-        int keys = 2 * (RING + 1) * (2 * ticks + 2);
+        int keys = 2 * (MIX + 1) * (2 * ticks + 2);
         if (head.length < keys) head = new int[2 * keys];
         Arrays.fill(head, 0, keys, -1);
         for (int r = oldRows - 1; r >= 0; r--) {
@@ -583,14 +624,33 @@ final class ExactChainSolver {
     private void weigh() {
         for (int k = 0; k < KINDS; k++) Arrays.fill(bend[k], 0, 2 * ticks + 2, 0.0);
         Arrays.fill(ringBend, 0, ticks, 0.0);
+        Arrays.fill(mixGo, 0, 2 * ticks, 0.0);
+        Arrays.fill(mixCross, 0, 2 * ticks, 0.0);
+        Arrays.fill(mixMove, 0, 2 * ticks, 0.0);
         for (int r = 0; r < rows; r++) {
-            if (kind[r] == RING) ringBend[at[r]] += share[r] / slack[r];
+            if (kind[r] == MIX) {
+                double w = share[r] / slack[r];
+                double a = slope(r);
+                mixGo[at[r]] += w;
+                mixCross[at[r]] += w * a;
+                mixMove[at[r]] += w * a * a;
+            } else if (kind[r] == RING) ringBend[at[r]] += share[r] / slack[r];
             else if (kind[r] != END) bend[kind[r]][at[r]] += share[r] / slack[r];
         }
     }
 
     private void pullLoose() {
-        for (int r = 0; r < rows; r++) if (give[r] > 0.0 && kind[r] != END) pull[kind[r]][at[r]] -= give[r] * sign[r] * share[r] / slack[r];
+        for (int r = 0; r < rows; r++) {
+            if (!(give[r] > 0.0) || kind[r] == END) continue;
+            double p = -give[r] * sign[r] * share[r] / slack[r];
+            if (kind[r] == MIX) drag(r, p);
+            else pull[kind[r]][at[r]] += p;
+        }
+    }
+
+    private void drag(int r, double by) {
+        pull[CREEP][at[r]] += by;
+        pull[MOVE][at[r]] -= slope(r) * by;
     }
 
     private double direction(double least) {
@@ -602,6 +662,8 @@ final class ExactChainSolver {
             if (kind[r] == RING) {
                 diskPull[2 * at[r]] += sign[r] * p * ringX[at[r]];
                 diskPull[2 * at[r] + 1] += sign[r] * p * ringZ[at[r]];
+            } else if (kind[r] == MIX) {
+                drag(r, sign[r] * p);
             } else if (kind[r] != END) {
                 pull[kind[r]][at[r]] += sign[r] * p;
             }
@@ -734,8 +796,8 @@ final class ExactChainSolver {
                 boolean gz = freeZ && crept[i + 1] && creeps[i + 1];
                 double rx = crept[i] ? bend[HELD][i] : 0.0;
                 double rz = crept[i + 1] ? bend[HELD][i + 1] : 0.0;
-                double hx = axx + bend[CREEP][i] + rx;
-                double hz = azz + bend[CREEP][i + 1] + rz;
+                double hx = axx + bend[CREEP][i] + rx + mixGo[i];
+                double hz = azz + bend[CREEP][i + 1] + rz + mixGo[i + 1];
                 if (gx && gz) {
                     double det = hx * hz - axz * axz;
                     gxx = hz / det;
@@ -752,8 +814,8 @@ final class ExactChainSolver {
                 double exz = bxz + axz * goZ;
                 double ezx = bzx + axz * goX;
                 double ezz = bzz + azz * goZ;
-                double vxx = exx - rx;
-                double vzz = ezz - rz;
+                double vxx = exx - rx - mixCross[i];
+                double vzz = ezz - rz - mixCross[i + 1];
                 double lxx = gxx * axx + gxz * axz;
                 double lxz = gxx * axz + gxz * azz;
                 double lzz = gxz * axz + gzz * azz;
@@ -769,9 +831,9 @@ final class ExactChainSolver {
                 mxz = exz - axx * nxz - axz * nzz;
                 mzx = ezx - axz * nxx - azz * nzx;
                 mzz = ezz - axz * nxz - azz * nzz + qz;
-                wxx = cxx + goX * (axx + 2.0 * bxx) + rx - vxx * nxx - ezx * nzx + qx;
+                wxx = cxx + goX * (axx + 2.0 * bxx) + rx + mixMove[i] - vxx * nxx - ezx * nzx + qx;
                 wxz = cxz + goX * axz * goZ + goX * bxz + bzx * goZ - vxx * nxz - ezx * nzz;
-                wzz = czz + goZ * (azz + 2.0 * bzz) + rz - exz * nxz - vzz * nzz + qz;
+                wzz = czz + goZ * (azz + 2.0 * bzz) + rz + mixMove[i + 1] - exz * nxz - vzz * nzz + qz;
                 f[k + 26] = gxx;
                 f[k + 27] = gxz;
                 f[k + 28] = gzz;
@@ -1020,6 +1082,7 @@ final class ExactChainSolver {
         double sum = 0.0;
         for (int r = 0; r < rows; r++) sum += give[r] * by[r];
         for (int k = 0; k < DRIFT; k++) Arrays.fill(pull[k], 0, 2 * ticks + 2, 0.0);
+        Arrays.fill(pull[CREEP], 0, 2 * ticks + 2, 0.0);
         double flat = 0.0;
         int last = 2 * ticks;
         double px = 0.0;
@@ -1039,7 +1102,8 @@ final class ExactChainSolver {
                 cost[endTick[at[r]]] -= w * limit[r];
                 continue;
             }
-            pull[kind[r]][at[r]] += sign[r] * w;
+            if (kind[r] == MIX) drag(r, sign[r] * w);
+            else pull[kind[r]][at[r]] += sign[r] * w;
             cost[at[r] >> 1] -= w * limit[r];
         }
         px += pull[PLACE][last] + cutPull[4 * ticks];
@@ -1064,7 +1128,7 @@ final class ExactChainSolver {
                 fx += keep[i] * vx;
                 if (crept[i]) {
                     fx += pull[HELD][i];
-                    flat += least(px - pull[HELD][i], i, CREEP, creeps);
+                    flat += least(px - pull[HELD][i] + pull[CREEP][i], i, CREEP, creeps);
                 } else {
                     fx += px;
                 }
@@ -1077,12 +1141,14 @@ final class ExactChainSolver {
                 fz += keep[i + 1] * vz;
                 if (crept[i + 1]) {
                     fz += pull[HELD][i + 1];
-                    flat += least(pz - pull[HELD][i + 1], i + 1, CREEP, creeps);
+                    flat += least(pz - pull[HELD][i + 1] + pull[CREEP][i + 1], i + 1, CREEP, creeps);
                 } else {
                     fz += pz;
                 }
             }
             flat -= reach(t, fx, fz);
+            force[i] = Math.abs(fx);
+            force[i + 1] = Math.abs(fz);
             flat += least(fx, i, DRIFT, drifts) + least(fz, i + 1, DRIFT, drifts);
             flat += cost[t];
             px = nx + pull[PLACE][i] + cutPull[4 * t];

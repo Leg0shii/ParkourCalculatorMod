@@ -27,6 +27,7 @@ public final class ExactWaterTail {
             FastPlayer start = path.get(from);
             ExactCase c = new ExactCase(times, times == null ? p.world : times[0], start, goal, left - cut, true);
             ExactRun run = new ExactRun(c);
+            if (Boolean.getBoolean("pkc.tail.say")) run.say = System.out::println;
             ExactReport r = run.run((long) (each * 1e9));
             System.out.println(String.format(Locale.ROOT, "TAIL left %d from %d y %.4f wet %s: %s passes %d nodes %d widest %d seconds %.2f setup %.2f%s", left, from, start.posY, start.inWater,
                     r.refused >= 0 ? "REFUSED " + r.refused : r.stopped ? "TIME in layer " + run.last.reachedLayers : r.open != null ? "OPEN at " + r.open.ticks() : "nothing",

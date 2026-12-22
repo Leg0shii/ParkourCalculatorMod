@@ -20,6 +20,7 @@ final class ProofRuleStep {
     private static final int SHORT = 2;
     static final boolean CROUCH_ALWAYS = Boolean.getBoolean("pkc.proof.crouch");
     private static final double STEP = 0.6F;
+    private static final boolean STEP_HIDES = !"false".equals(System.getProperty("pkc.proof.stephides"));
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
     private static final double FASTEST = 0.6F * 0.91F * (0.6F * 0.91F) * (0.6F * 0.91F);
@@ -53,6 +54,8 @@ final class ProofRuleStep {
     private double baseLow;
     private double baseHigh;
     private ProofSet crept;
+    private int backs = 15;
+    private double[] past;
     private ProofRuleSpread whole;
     private boolean floating;
     private double feet;
@@ -66,6 +69,7 @@ final class ProofRuleStep {
     private boolean special;
     private boolean slower;
     private boolean strolls;
+    private boolean sprung;
     private boolean web;
     private boolean bounced;
     private ExactWater.Medium medium = ExactWater.DRY;
@@ -120,9 +124,13 @@ final class ProofRuleStep {
         final double high;
         final double after;
         final boolean ground;
+        final double[] past;
+        int backs;
 
-        Held(double[][] both, Part x, Part z, double low, double high, double after, boolean ground) {
+        Held(double[][] both, Part x, Part z, double low, double high, double after, boolean ground, int backs, double[] past) {
             this.both = both;
+            this.backs = backs;
+            this.past = past;
             this.x = x;
             this.z = z;
             this.low = low;
@@ -287,7 +295,7 @@ final class ProofRuleStep {
     private void tick(ProofSet set, boolean web) {
         this.web = web;
         if (!touchesMedium(from[0], from[1], feet, head)) {
-            dry(set);
+            if (rules.heightMode != ExactHeights.LIFTED) dry(set);
             return;
         }
         if (rules.water == null) {
@@ -297,6 +305,7 @@ final class ProofRuleStep {
         double[] cellX = {lines[0].low(cell(0)), lines[0].high(cell(0))};
         double[] cellZ = {lines[1].low(cell(1)), lines[1].high(cell(1))};
         for (ExactWater.Piece piece : rules.water.pieces(world, set, cellX, cellZ, placeLow.clone(), placeHigh.clone(), feet, head - feet)) {
+            if (rules.heightMode == (piece.medium.wet() ? ExactHeights.DRY : ExactHeights.LIFTED)) continue;
             medium = piece.medium;
             range(piece.set);
             if (medium.wet()) swim(piece.set);
@@ -311,6 +320,14 @@ final class ProofRuleStep {
         double vy = node.vy + medium.flow[1];
         vy = game.cut(vy);
         double sneakPush = ExactWater.THRUST * SNEAK_INPUT;
+        if (rules.heightMode == ExactHeights.LIFTED) {
+            own = true;
+            for (Branch part : stopped(carried)) {
+                branch = part.gait;
+                go(part.set, ExactWater.THRUST, sneakPush, node.vy, false);
+            }
+            return;
+        }
         own = vy != 0.0D;
         for (Branch part : stopped(carried)) {
             branch = part.gait;
@@ -346,13 +363,17 @@ final class ProofRuleStep {
                     strolls = true;
                     go(part.set, stroll, sneakPush, leap(), ladder);
                     strolls = false;
+                    sprung = true;
                     for (int i = 0; i < rules.sectors; i++) {
                         branch = part.gait + LEAP * (i + 2);
                         leap(part.set, new ExactSector(Math.min(straight, side) / SLIP, Math.max(straight, side) * SINE + 1.0e-9, i, rules.sectors), ladder);
                     }
+                    sprung = false;
                     continue;
                 }
+                sprung = !node.contact();
                 go(part.set, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
+                sprung = false;
             }
         }
     }
@@ -546,13 +567,47 @@ final class ProofRuleStep {
         for (Part x : split(moved, 0, wallsX)) {
             double[] wallsZ = walls(1, from[1], x.rep, low, high);
             for (Part z : split(x.set, 1, wallsZ)) {
-                land(z.set, x, z, low, high, dy, vy, sneaking);
+                ProofSet met = canStep && !x.free() && hides(z.set, 0, x.stop, from[1], low, high) ? barely(z.set, 0, x.stop) : z.set;
+                if (met != null && canStep && !z.free() && hides(z.set, 1, z.stop, x.rep, low, high)) met = barely(met, 1, z.stop);
+                if (met != null) land(met, x, z, low, high, dy, vy, sneaking);
                 if (canStep && x.free() && !z.free()) {
                     climb(z.set, x, z.side > 0 ? new double[] {Double.NEGATIVE_INFINITY, z.stop} : new double[] {z.stop, Double.POSITIVE_INFINITY}, vy, sneaking);
                 }
             }
             if (canStep && !x.free()) climb(x.set, x, wallsZ, vy, sneaking);
         }
+    }
+
+    private static ProofSet barely(ProofSet set, int axis, double stop) {
+        return set.cutNext(axis, stop - SLACK, stop + SLACK);
+    }
+
+    private boolean hides(ProofSet set, int axis, double stop, double cross, double low, double high) {
+        if (!STEP_HIDES) return false;
+        double most = bottom(axis, stop, cross, low, high) - head;
+        if (most < ProofRuleLines.SAME) most = STEP;
+        for (double lift : lifts()) if (lift <= most + ProofRuleLines.SAME && !passes(set, feet + lift - ProofRuleLines.SAME, head + lift)) return false;
+        return true;
+    }
+
+    private double bottom(int axis, double stop, double cross, double low, double high) {
+        int a = axis == 0 ? 0 : 2;
+        int c = 2 - a;
+        double least = Double.POSITIVE_INFINITY;
+        for (double[] b : boxes) {
+            if (!(high > b[1] + ProofRuleLines.SAME && low < b[4] && cross + HALF > b[c] && cross - HALF < b[c + 3])) continue;
+            if (b[a] - HALF == stop || b[a + 3] + HALF == stop) least = Math.min(least, b[1]);
+        }
+        return least;
+    }
+
+    private boolean passes(ProofSet set, double low, double high) {
+        for (Part x : split(set, 0, walls(0, from[0], from[1], low, high))) {
+            if (!x.free()) return false;
+            double[] stops = walls(1, from[1], x.rep, low, high);
+            if (low(x.set, 1) < stops[0] || high(x.set, 1) > stops[1]) return false;
+        }
+        return true;
     }
 
     private TreeSet<Double> lifts() {
@@ -613,7 +668,8 @@ final class ProofRuleStep {
         bounced = !sneaking && game.bounces(below);
         if (stopped) after = !bounced ? 0.0D : vy > 0.0D ? vy : -vy * game.bounce(below);
         double keep = 1.0D;
-        if (ground && onSlime && !sneaking && Math.abs(after) < 0.1D) keep = 0.4D + Math.abs(after) * 0.2D;
+        double soft = Math.max(0.0D, Math.abs(after) + rules.soft);
+        if (ground && onSlime && !sneaking && soft < 0.1D) keep = 0.4D + soft * 0.2D;
         if (web) after = 0.0D;
         emit(set, null, x, z, low, high, after, ground, keep);
     }
@@ -776,6 +832,10 @@ final class ProofRuleStep {
                 if ((bodies & body) == 0) continue;
                 ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(body == SHORT ? gait | ProofNode.LOW : gait, node.tick + 1), part, t);
                 made.byV = byV;
+                made.sprung = sprung && !crouching;
+                made.crouching = crouching;
+                made.backs = backs;
+                made.past = past;
                 made.keepV = keepV;
                 out.accept(made);
             }
@@ -845,7 +905,13 @@ final class ProofRuleStep {
         double dy = rise(from[0], from[1], feet, head, vy);
         boolean wall = edgeAt(feet + dy, head + dy, dy, vy, false);
         if (wall) for (double lift : lifts()) edgeAt(feet + lift, head + lift, lift, vy, true);
-        for (Held h : held) emit(null, h.both, h.x, h.z, h.low, h.high, h.after, h.ground, 1.0D);
+        for (Held h : held) {
+            backs = h.backs;
+            past = h.past;
+            emit(null, h.both, h.x, h.z, h.low, h.high, h.after, h.ground, 1.0D);
+        }
+        backs = 15;
+        past = null;
         held.clear();
     }
 
@@ -882,7 +948,10 @@ final class ProofRuleStep {
     }
 
     private boolean unlifted(int axis, Part part, double[] base) {
-        if (part.free()) return lines[axis].high(part.cell) <= base[1] + SLACK / 2 && lines[axis].low(part.cell) >= base[0] - SLACK / 2;
+        if (part.free()) {
+            return (reachHigh[axis] <= base[1] || lines[axis].high(part.cell) <= base[1] + SLACK / 2)
+                    && (reachLow[axis] >= base[0] || lines[axis].low(part.cell) >= base[0] - SLACK / 2);
+        }
         return part.stop == base[part.side > 0 ? 1 : 0];
     }
 
@@ -923,7 +992,9 @@ final class ProofRuleStep {
                 double[] strip = box.clone();
                 if (side < 0) strip[2 * axis + 1] = Math.min(strip[2 * axis + 1], line + SNEAK_BACK);
                 else strip[2 * axis] = Math.max(strip[2 * axis], line - SNEAK_BACK);
-                edgeOut(spread, x, z, strip, low, high, after, ground);
+                double[] past = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
+                past[2 * axis + (side < 0 ? 1 : 0)] = side < 0 ? line + SLACK : line - SLACK;
+                edgeOut(spread, x, z, strip, low, high, after, ground, (side < 0 ? 1 : 2) << 2 * axis | (spread.whole() ? 0 : 3 << 2 * cross), past);
             }
         }
     }
@@ -964,6 +1035,10 @@ final class ProofRuleStep {
     }
 
     private void edgeOut(ProofRuleSpread spread, Part x, Part z, double[] box, double low, double high, double after, boolean ground) {
+        edgeOut(spread, x, z, box, low, high, after, ground, 15, new double[] {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY});
+    }
+
+    private void edgeOut(ProofRuleSpread spread, Part x, Part z, double[] box, double low, double high, double after, boolean ground, int backs, double[] past) {
         if (box[0] > box[1] || box[2] > box[3]) return;
         double[][] both = spread.polygons(box[0], box[1], box[2], box[3], !x.free(), !z.free());
         if (both == null) return;
@@ -973,9 +1048,14 @@ final class ProofRuleStep {
             double[] all = Arrays.copyOf(other.both[0], other.both[0].length + both[0].length);
             System.arraycopy(both[0], 0, all, other.both[0].length, both[0].length);
             other.both[0] = all;
+            other.backs |= backs;
+            for (int i = 0; i < 4; i += 2) {
+                other.past[i] = Math.min(other.past[i], past[i]);
+                other.past[i + 1] = Math.max(other.past[i + 1], past[i + 1]);
+            }
             return;
         }
-        held.add(new Held(both, x, z, low, high, after, ground));
+        held.add(new Held(both, x, z, low, high, after, ground, backs, past));
     }
 
     private List<Part> drift(int axis, double low, double high, double[] stops) {
