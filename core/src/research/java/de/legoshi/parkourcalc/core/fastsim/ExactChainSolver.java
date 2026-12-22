@@ -265,7 +265,7 @@ final class ExactChainSolver {
         double sum = 0.0;
         for (int r = 0; r < rows; r++) {
             slack[r] = give[r] * loose - over(r);
-            if (give[r] > 0.0) sum += 1.0 / slack[r];
+            if (give[r] > 0.0) sum += give[r] / slack[r];
         }
         double centre = 1.0 / sum;
         for (int r = 0; r < rows; r++) share[r] = centre / slack[r];
@@ -303,7 +303,7 @@ final class ExactChainSolver {
             for (int r = 0; r < rows; r++) {
                 if (give[r] == 0.0) continue;
                 double w = share[r] / slack[r];
-                least += w * (sign[r] * step(second, r) - 1.0);
+                least += give[r] * w * (sign[r] * step(second, r) - give[r]);
             }
             double middle = 0.0;
             for (int r = 0; r < rows; r++) {
@@ -471,7 +471,7 @@ final class ExactChainSolver {
     }
 
     private void pullLoose() {
-        for (int r = 0; r < rows; r++) if (give[r] > 0.0 && kind[r] != END) pull[kind[r]][at[r]] -= sign[r] * share[r] / slack[r];
+        for (int r = 0; r < rows; r++) if (give[r] > 0.0 && kind[r] != END) pull[kind[r]][at[r]] -= give[r] * sign[r] * share[r] / slack[r];
     }
 
     private double direction(double least) {
@@ -483,7 +483,7 @@ final class ExactChainSolver {
             if (kind[r] != END) pull[kind[r]][at[r]] += sign[r] * p;
         }
         run(first, thrustFirst, 0);
-        for (int r = 0; r < rows; r++) if (give[r] > 0.0) have += share[r] / slack[r] * sign[r] * step(first, r);
+        for (int r = 0; r < rows; r++) if (give[r] > 0.0) have += give[r] * share[r] / slack[r] * sign[r] * step(first, r);
         double looseStep = (1.0 - have) / least;
         for (int k = 0; k < KINDS; k++) for (int i = 0; i < 2 * ticks + 2; i++) first[k][i] += looseStep * second[k][i];
         for (int i = 0; i < 2 * ticks; i++) thrustFirst[i] += looseStep * thrustSecond[i];
@@ -757,7 +757,7 @@ final class ExactChainSolver {
         Arrays.fill(cutPull, 0, 4 * ticks + 4, 0.0);
         for (int r = 0; r < rows; r++) {
             if (kind[r] != END) continue;
-            double p = loose == 1 ? -share[r] / slack[r] : aim[r] / slack[r];
+            double p = loose == 1 ? -give[r] * share[r] / slack[r] : aim[r] / slack[r];
             int i = 4 * at[r];
             int c = 4 * endTick[at[r]];
             for (int a = 0; a < 4; a++) cutPull[c + a] += p * endRow[i + a];

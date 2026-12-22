@@ -94,7 +94,7 @@ public final class ExactLearnCheck {
                 c.keep[2 * t + a] = w.keep[2 * t + a];
                 c.drift(t, a, -w.slow[2 * t + a], w.slow[2 * t + a]);
                 if (w.crept[t]) c.creep(t, a, -0.2, 0.2);
-                if (w.rows[t + 1] != null) c.between(ExactChainSolver.PLACE, t + 1, a, w.rows[t + 1][2 * a], w.rows[t + 1][2 * a + 1]);
+                if (w.rows[t + 1] != null) c.between(ExactChainSolver.PLACE, t + 1, a, w.rows[t + 1][2 * a], w.rows[t + 1][2 * a + 1], t % 3 == 0 ? 20.0 : 1.0, t % 4 == 0 ? 7.0 : 1.0);
             }
         }
         if (w.end != null) c.end(w.end, 0, w.end[4]);
