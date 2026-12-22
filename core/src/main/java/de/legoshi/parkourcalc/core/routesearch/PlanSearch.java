@@ -1736,7 +1736,7 @@ public final class PlanSearch {
     }
 
     private double eagerMiss(Root root, PlanCandidate c) {
-        return c.grab != null && root.map.ladders[c.grab.ladder].wet() ? Math.max(config.eagerMiss, KICK_MISS) : config.eagerMiss;
+        return root.ways.beside && c.grab != null && root.map.ladders[c.grab.ladder].wet() ? Math.max(config.eagerMiss, KICK_MISS) : config.eagerMiss;
     }
 
     private boolean landedOften(Level level, PlanCandidate candidate) {
