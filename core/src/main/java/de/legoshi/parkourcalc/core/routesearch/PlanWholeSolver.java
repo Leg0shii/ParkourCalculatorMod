@@ -104,6 +104,7 @@ final class PlanWholeSolver {
     private final List<PlanWholeSides.Choice> forced = new ArrayList<PlanWholeSides.Choice>();
     private final double[] span = new double[4];
     private final double[] stood = new double[4];
+    private final double[] reached = new double[4];
     private final double[] around = new double[4 * 64];
     long reaches;
     long shut;
@@ -563,10 +564,10 @@ final class PlanWholeSolver {
     }
 
     double relaxTo(int tick, double most) {
-        Piece piece = pool.get(0);
+        Piece piece = pool.get(count - 1);
         ticks = tick;
         done = most;
-        piece.rows.until = tick;
+        piece.rows.until = tick - piece.from;
         try {
             return relax(most);
         } finally {
@@ -1087,10 +1088,7 @@ final class PlanWholeSolver {
 
     private boolean forces(Piece piece, int t, boolean[] stale) {
         int at = piece.from + t;
-        span[0] = reach.least[0][at];
-        span[1] = reach.most[0][at];
-        span[2] = reach.least[1][at];
-        span[3] = reach.most[1][at];
+        reach.at(at, span);
         for (int axis = 0; walled && axis < 2; axis++) {
             if (walls[axis][at] != null) {
                 span[2 * axis] = edge(axis, at);
@@ -1292,6 +1290,7 @@ final class PlanWholeSolver {
                 choices[kept++] = c;
                 continue;
             }
+            reach.at(c.tick, reached);
             double west = reach.least[0][c.tick];
             double east = reach.most[0][c.tick];
             double north = reach.least[1][c.tick];

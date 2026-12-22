@@ -43,6 +43,7 @@ final class PlanWholeTrunks {
     private int start;
     private PlanWholeTails tails;
     private FastPlayer from;
+    private List<PlanCandidate> stem = Collections.emptyList();
     private boolean grabs;
     private final Deque<Visit> open = new ArrayDeque<Visit>();
     private final Map<List<Object>, List<PlanCells>> barren = new HashMap<List<Object>, List<PlanCells>>();
@@ -63,6 +64,12 @@ final class PlanWholeTrunks {
         out.start = PlanMap.NONE;
         out.tails = tails;
         out.from = from;
+        return out;
+    }
+
+    PlanWholeTrunks after(List<PlanCandidate> stem) {
+        PlanWholeTrunks out = later(null, null);
+        out.stem = stem;
         return out;
     }
 
@@ -245,13 +252,18 @@ final class PlanWholeTrunks {
         List<Object> all = PlanDeadEnds.whole(path);
         PlanWholeSolver.Hint own = hints.get(all);
         PlanWholeSolver.Hint near = own != null ? own : hints.get(PlanDeadEnds.whole(path.subList(0, path.size() - 1)));
-        List<PlanCandidate> alone = Collections.singletonList(way);
+        List<PlanCandidate> alone = new ArrayList<PlanCandidate>(stem);
+        int before = 0;
+        for (PlanCandidate piece : stem) {
+            before += piece.ticks;
+        }
+        alone.add(way);
         if (!solver.begin(alone)) {
             return false;
         }
-        boolean out = near != null && solver.fits(until, possible, near);
+        boolean out = near != null && solver.fits(before + until, possible, near);
         if (!out) {
-            out = (near == null || solver.begin(alone)) && solver.relaxTo(until, possible) <= possible;
+            out = (near == null || solver.begin(alone)) && solver.relaxTo(before + until, possible) <= possible;
         }
         if (out) {
             hints.put(all, solver.hint());

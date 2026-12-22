@@ -20,6 +20,8 @@ final class PlanWholeList {
     final PlanWholePlace start;
     boolean cut;
     int pieces;
+    int atOnce;
+    boolean more;
     private final PlanWholeMap whole;
     private final int mostPlans;
     private final long startWork;
@@ -112,6 +114,7 @@ final class PlanWholeList {
     }
 
     List<PlanWholePlace.Touch> touches(PlanWholePlace from, int ticks, int touches) {
+        more = false;
         if (!goesOn(from, ticks, touches)) {
             return Collections.emptyList();
         }
@@ -139,8 +142,12 @@ final class PlanWholeList {
             }
             return !open;
         };
-        PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, mostPlans, work(from));
+        PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, atOnce > 0 ? atOnce : mostPlans, work(from));
         cut |= tree.cut;
+        more = atOnce > 0 && tree.cut && !tree.grabs.isEmpty();
+        if (more) {
+            from.searched.remove(ticks * TOUCHES + touches);
+        }
         for (PlanDraft draft : tree.grabs) {
             PlanWholePiece piece = new PlanWholePiece(draft, from.map, whole.forward.height(draft.grab));
             from.add(piece, at(piece.ladder, piece.height));
@@ -156,7 +163,7 @@ final class PlanWholeList {
         }
     }
 
-    private PlanWholePlace at(int ladder, double height) {
+    PlanWholePlace at(int ladder, double height) {
         return places.computeIfAbsent(Arrays.<Object>asList(ladder, height), k -> {
             PlanWholePlace out = new PlanWholePlace(whole.along(ladder, height));
             out.trunks = whole.trunks == null || whole.tails == null ? null : whole.trunks.later(whole.tails, out.map.origin);

@@ -51,9 +51,12 @@ final class PlanCatchCorners {
         private final PlanWholeTrunks trunks;
         private final PlanWholeTails tails;
         private final BooleanSupplier spent;
+        private final PlanCorners.Lander lander;
+        private long chained;
 
         Desk(PlanCorners.Lander lander, BooleanSupplier spent) {
             this.spent = spent;
+            this.lander = lander;
             solver = new PlanWholeSolver(scene, target, origin, lander::lands);
             trunks = new PlanWholeTrunks(solver, POSSIBLE, spent);
             trunks.over(whole.map, scene);
@@ -61,7 +64,7 @@ final class PlanCatchCorners {
         }
 
         long work() {
-            return WORK_PER_ROUND * solver.chain.rounds + WORK_PER_REACH * solver.reaches + solver.sims();
+            return PlanCatchCorners.work(solver) + chained;
         }
 
         void answer(Ask ask) {
@@ -84,9 +87,15 @@ final class PlanCatchCorners {
             }
             tell(ask, rests.size(), fits, tries, open, landed);
             timed(listed - began, fitted - listed, System.nanoTime() - fitted);
+            chained += chains.run(System.nanoTime() - began, lander, spent);
         }
     }
 
+    static long work(PlanWholeSolver solver) {
+        return WORK_PER_ROUND * solver.chain.rounds + WORK_PER_REACH * solver.reaches + solver.sims();
+    }
+
+    private final PlanCatchChains chains;
     private final WindowScene scene;
     private final WindowRows.Target target;
     private final FastPlayer origin;
@@ -107,7 +116,7 @@ final class PlanCatchCorners {
     private int barren;
     private final long[] nanos = new long[3];
 
-    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes) {
+    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes, BooleanSupplier stopped) {
         this.scene = scene;
         this.target = target;
         this.origin = origin;
@@ -117,6 +126,7 @@ final class PlanCatchCorners {
             WindowPlan plan = PlanCandidate.plan(draft, from, scene);
             return plan == null ? null : new PlanCandidate(plan, draft, from);
         };
+        chains = new PlanCatchChains(scene, target, origin, whole, changes, stopped);
     }
 
     private List<PlanCandidate> rests(Ask ask, Desk desk) {
@@ -145,6 +155,7 @@ final class PlanCatchCorners {
         if (seen.add(PlanDeadEnds.whole(draft.path))) {
             PlanCandidate way = new PlanCandidate(plan, draft, map);
             asks.add(new Ask(way, whole.forward.height(way.grab), target, orders++));
+            chains.ask(way);
         }
     }
 
@@ -185,6 +196,6 @@ final class PlanCatchCorners {
 
     @Override
     public synchronized String toString() {
-        return String.format(Locale.ROOT, "catch corners: %d asked, %d without a rest, %d fit, %d tried, %d open, %d landed, %d waiting, list %.2f fit %.2f solve %.2f s", answered, restless, fitting, tried, opened, landed, asks.size(), 1.0e-9 * nanos[0], 1.0e-9 * nanos[1], 1.0e-9 * nanos[2]);
+        return String.format(Locale.ROOT, "catch corners: %d asked, %d without a rest, %d fit, %d tried, %d open, %d landed, %d waiting, list %.2f fit %.2f solve %.2f s", answered, restless, fitting, tried, opened, landed, asks.size(), 1.0e-9 * nanos[0], 1.0e-9 * nanos[1], 1.0e-9 * nanos[2]) + ", " + chains;
     }
 }

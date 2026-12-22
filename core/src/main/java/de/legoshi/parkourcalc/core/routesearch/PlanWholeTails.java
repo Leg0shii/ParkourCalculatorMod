@@ -192,10 +192,7 @@ final class PlanWholeTails {
 
     private boolean forces(int t, boolean[] stale) {
         int at = t + FREE;
-        for (int axis = 0; axis < 2; axis++) {
-            span[2 * axis] = reach.least[axis][at];
-            span[2 * axis + 1] = reach.most[axis][at];
-        }
+        reach.at(at, span);
         if (!stands(t, at, stale)) {
             return false;
         }
