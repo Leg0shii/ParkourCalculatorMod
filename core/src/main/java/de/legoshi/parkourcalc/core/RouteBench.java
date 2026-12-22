@@ -238,14 +238,27 @@ public final class RouteBench {
         if (now >= secondEnds && !frameMillis.isEmpty()) {
             Collections.sort(frameMillis);
             int n = frameMillis.size();
-            log(String.format(Locale.ROOT, "ahead second %d: %d frames, median %.1f ms, slowest hundredth %.1f ms, longest %.1f ms",
-                    (secondEnds - aheadAt) / 1_000_000_000L, n, frameMillis.get(n / 2), frameMillis.get(n - 1 - n / 100), frameMillis.get(n - 1)));
+            log(String.format(Locale.ROOT, "ahead second %d (%d threads at work, heap %d MB): %d frames, median %.1f ms, slowest hundredth %.1f ms, longest %.1f ms",
+                    (secondEnds - aheadAt) / 1_000_000_000L, aheadThreads(),
+                    (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20, n, frameMillis.get(n / 2), frameMillis.get(n - 1 - n / 100), frameMillis.get(n - 1)));
             frameMillis.clear();
             secondEnds += 1_000_000_000L;
         }
         if (now - aheadAt < (long) (spec.aheadSec * 1.0e9)) return true;
         aheadAt = 0L;
         return false;
+    }
+
+    private static int aheadThreads() {
+        ThreadGroup group = Thread.currentThread().getThreadGroup();
+        while (group.getParent() != null) group = group.getParent();
+        Thread[] threads = new Thread[2 * group.activeCount() + 16];
+        int working = 0;
+        for (int i = group.enumerate(threads, true) - 1; i >= 0; i--) {
+            String name = threads[i].getName();
+            if (name.startsWith("pkc-route-ahead") || name.startsWith("pkc-route-plan")) working++;
+        }
+        return working;
     }
 
     private void pollSpec() {
