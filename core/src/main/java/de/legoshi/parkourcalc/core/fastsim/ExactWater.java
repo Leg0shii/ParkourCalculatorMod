@@ -87,7 +87,22 @@ final class ExactWater {
         }
     }
 
+    static final double TALL = HEIGHT;
+
     private final Map<FastWorld, Movement189> flows = new IdentityHashMap<FastWorld, Movement189>();
+
+    private final List<FastWorld> worlds;
+
+    ExactWater(List<FastWorld> worlds) {
+        this.worlds = worlds;
+    }
+
+    boolean near(double[] low, double[] high, double bottom, double top) {
+        for (FastWorld world : worlds) {
+            if ((world.near(floor(low[0] - HALF), floor(bottom) - 1, floor(low[1] - HALF), floor(high[0] + HALF), floor(top) + 1, floor(high[1] + HALF)) & (BlockKind.WATER | BlockKind.LAVA)) != 0) return true;
+        }
+        return false;
+    }
 
     static boolean holdsLiquid(List<FastWorld> worlds, double[] region) {
         for (FastWorld world : worlds) {
@@ -102,7 +117,7 @@ final class ExactWater {
         return false;
     }
 
-    List<Piece> pieces(FastWorld world, ProofSet set, double[] cellX, double[] cellZ, double[] low, double[] high, double feet) {
+    List<Piece> pieces(FastWorld world, ProofSet set, double[] cellX, double[] cellZ, double[] low, double[] high, double feet, double body) {
         List<Piece> out = new ArrayList<Piece>(2);
         double[] cutsX = strips(cellX[0], cellX[1]);
         double[] cutsZ = strips(cellZ[0], cellZ[1]);
@@ -114,8 +129,8 @@ final class ExactWater {
                 if (part == null) continue;
                 double x = ProofRuleLines.within(cutsX[i], cutsX[i + 1], low[0], high[0]);
                 double z = ProofRuleLines.within(cutsZ[j], cutsZ[j + 1], low[1], high[1]);
-                Medium under = medium(world, x, z, feet - TIE);
-                Medium over = medium(world, x, z, feet + TIE);
+                Medium under = medium(world, x, z, feet - TIE, body);
+                Medium over = medium(world, x, z, feet + TIE, body);
                 add(out, part, under);
                 if (!over.same(under)) add(out, part, over);
             }
@@ -123,7 +138,7 @@ final class ExactWater {
         return out;
     }
 
-    List<Medium> media(FastWorld world, double[] cellX, double[] cellZ, double[] low, double[] high, double feet) {
+    List<Medium> media(FastWorld world, double[] cellX, double[] cellZ, double[] low, double[] high, double feet, double body) {
         List<Medium> out = new ArrayList<Medium>(2);
         double[] cutsX = strips(cellX[0], cellX[1]);
         double[] cutsZ = strips(cellZ[0], cellZ[1]);
@@ -134,7 +149,7 @@ final class ExactWater {
                 double x = ProofRuleLines.within(cutsX[i], cutsX[i + 1], low[0], high[0]);
                 double z = ProofRuleLines.within(cutsZ[j], cutsZ[j + 1], low[1], high[1]);
                 for (int side = -1; side <= 1; side += 2) {
-                    Medium own = medium(world, x, z, feet + side * TIE);
+                    Medium own = medium(world, x, z, feet + side * TIE, body);
                     boolean known = false;
                     for (Medium m : out) known |= m.same(own);
                     if (!known) out.add(own);
@@ -171,14 +186,14 @@ final class ExactWater {
         return new double[] {low, high};
     }
 
-    List<double[]> entries(FastWorld world, double[] spanX, double[] spanZ, double atX, double atZ, double low) {
+    List<double[]> entries(FastWorld world, double[] spanX, double[] spanZ, double atX, double atZ, double low, double body) {
         List<double[]> out = new ArrayList<double[]>(1);
         double[] cutsX = strips(spanX[0], spanX[1]);
         double[] cutsZ = strips(spanZ[0], spanZ[1]);
         for (int i = 0; i + 1 < cutsX.length; i++) {
             for (int j = 0; j + 1 < cutsZ.length; j++) {
                 for (int side = -1; side <= 1; side += 2) {
-                    double[] flow = flow(world, ProofRuleLines.within(cutsX[i], cutsX[i + 1], atX, atX), ProofRuleLines.within(cutsZ[j], cutsZ[j + 1], atZ, atZ), low + side * TIE);
+                    double[] flow = flow(world, ProofRuleLines.within(cutsX[i], cutsX[i + 1], atX, atX), ProofRuleLines.within(cutsZ[j], cutsZ[j + 1], atZ, atZ), low + side * TIE, body);
                     double[] own = flow == null ? STILL : flow;
                     boolean known = false;
                     for (double[] o : out) known |= Arrays.equals(o, own);
@@ -189,16 +204,16 @@ final class ExactWater {
         return out;
     }
 
-    private Medium medium(FastWorld world, double x, double z, double feet) {
-        double[] flow = flow(world, x, z, feet);
+    private Medium medium(FastWorld world, double x, double z, double feet, double body) {
+        double[] flow = flow(world, x, z, feet, body);
         if (flow != null) return new Medium((double) 0.8F, 0.800000011920929D, flow);
-        return inLava(world, x, z, feet) ? new Medium(0.5D, 0.5D, STILL) : DRY;
+        return inLava(world, x, z, feet, body) ? new Medium(0.5D, 0.5D, STILL) : DRY;
     }
 
-    private double[] flow(FastWorld world, double x, double z, double feet) {
+    private double[] flow(FastWorld world, double x, double z, double feet, double body) {
         double half = HALF - INSET;
         int y0 = floor(feet + DEEP + INSET);
-        int y1 = floor(feet + HEIGHT - DEEP - INSET + 1.0D) - 1;
+        int y1 = floor(feet + body - DEEP - INSET + 1.0D) - 1;
         int x0 = floor(x - half);
         int x1 = floor(x + half);
         int z0 = floor(z - half);
@@ -230,16 +245,16 @@ final class ExactWater {
     private Movement189 model(FastWorld world) {
         Movement189 model = flows.get(world);
         if (model == null) {
-            model = new Movement189(world);
+            model = Movement189.on(world);
             flows.put(world, model);
         }
         return model;
     }
 
-    private static boolean inLava(FastWorld world, double x, double z, double feet) {
+    private static boolean inLava(FastWorld world, double x, double z, double feet, double body) {
         double half = HALF - LAVA_INSET;
         int y0 = floor(feet + DEEP);
-        int y1 = floor(feet + HEIGHT - DEEP + 1.0D) - 1;
+        int y1 = floor(feet + body - DEEP + 1.0D) - 1;
         for (int bx = floor(x - half); bx <= floor(x + half); bx++) {
             for (int bz = floor(z - half); bz <= floor(z + half); bz++) {
                 for (int y = y0; y <= y1; y++) if (world.at(bx, y, bz).has(BlockKind.LAVA)) return true;
@@ -248,10 +263,10 @@ final class ExactWater {
         return false;
     }
 
-    int media(FastWorld world, double lowX, double highX, double lowZ, double highZ, double low, double high) {
+    int media(FastWorld world, double lowX, double highX, double lowZ, double highZ, double low, double high, double body) {
         double half = HALF - INSET;
         double deep = DEEP + INSET;
-        double tall = HEIGHT - DEEP - INSET;
+        double tall = body - DEEP - INSET;
         int out = 0;
         boolean sure = false;
         for (int x = floor(lowX - half - TIE); x <= floor(highX + half + TIE); x++) {
@@ -282,29 +297,29 @@ final class ExactWater {
         return false;
     }
 
-    List<Run> runs(FastWorld world, List<double[]> boxes, double[] lowest, double[] highest, double bottom) {
+    List<Run> runs(FastWorld world, List<double[]> boxes, double[] lowest, double[] highest, double bottom, double body) {
         List<Run> out = new ArrayList<Run>(2);
         boolean freeX = highest[0] > lowest[0];
         boolean freeZ = highest[1] > lowest[1];
         if (freeX && freeZ) {
-            if (clear(world, boxes, lowest, highest, bottom, true)) out.add(new Run(-1, 0.0D, 0.0D, true));
-            if (!clear(world, boxes, lowest, highest, bottom, false)) out.add(new Run(-1, 0.0D, 0.0D, false));
+            if (clear(world, boxes, lowest, highest, bottom, body, true)) out.add(new Run(-1, 0.0D, 0.0D, true));
+            if (!clear(world, boxes, lowest, highest, bottom, body, false)) out.add(new Run(-1, 0.0D, 0.0D, false));
             return out;
         }
         int axis = freeX ? 0 : 1;
-        double[] cuts = cuts(boxes, axis, lowest, highest, bottom);
+        double[] cuts = cuts(boxes, axis, lowest, highest, bottom, body);
         for (int i = 0; i < cuts.length; i++) {
-            check(out, world, boxes, axis, lowest, cuts[i], cuts[i], bottom);
-            if (i + 1 < cuts.length) check(out, world, boxes, axis, lowest, cuts[i], cuts[i + 1], bottom);
+            check(out, world, boxes, axis, lowest, cuts[i], cuts[i], bottom, body);
+            if (i + 1 < cuts.length) check(out, world, boxes, axis, lowest, cuts[i], cuts[i + 1], bottom, body);
         }
         return out;
     }
 
-    private static void check(List<Run> out, FastWorld world, List<double[]> boxes, int axis, double[] place, double low, double high, double bottom) {
+    private static void check(List<Run> out, FastWorld world, List<double[]> boxes, int axis, double[] place, double low, double high, double bottom, double body) {
         double[] at = place.clone();
         at[axis] = (low + high) / 2;
-        boolean free = clear(world, boxes, at, at, bottom, true);
-        boolean shut = !clear(world, boxes, at, at, bottom, false);
+        boolean free = clear(world, boxes, at, at, bottom, body, true);
+        boolean shut = !clear(world, boxes, at, at, bottom, body, false);
         if (free) grow(out, axis, low, high, true);
         if (shut) grow(out, axis, low, high, false);
     }
@@ -319,7 +334,7 @@ final class ExactWater {
         out.add(new Run(axis, low - SLACK, high + SLACK, hop));
     }
 
-    private static double[] cuts(List<double[]> boxes, int axis, double[] lowest, double[] highest, double bottom) {
+    private static double[] cuts(List<double[]> boxes, int axis, double[] lowest, double[] highest, double bottom, double body) {
         double low = lowest[axis];
         double high = highest[axis];
         TreeSet<Double> found = new TreeSet<Double>();
@@ -327,7 +342,7 @@ final class ExactWater {
         found.add(high);
         int side = axis == 0 ? 0 : 2;
         for (double[] b : boxes) {
-            if (b[1] > bottom + HEIGHT + TIE || b[4] < bottom - TIE) continue;
+            if (b[1] > bottom + body + TIE || b[4] < bottom - TIE) continue;
             inside(found, low, high, b[side] - HALF);
             inside(found, low, high, b[side + 3] + HALF);
         }
@@ -345,7 +360,7 @@ final class ExactWater {
         if (at > low && at < high) found.add(at);
     }
 
-    private static boolean clear(FastWorld world, List<double[]> boxes, double[] from, double[] to, double bottom, boolean anywhere) {
+    private static boolean clear(FastWorld world, List<double[]> boxes, double[] from, double[] to, double bottom, double body, boolean anywhere) {
         double pad = anywhere ? -TIE : TIE;
         double x0 = anywhere ? to[0] : from[0];
         double x1 = anywhere ? from[0] : to[0];
@@ -356,7 +371,7 @@ final class ExactWater {
         double minZ = z0 - HALF - pad;
         double maxZ = z1 + HALF + pad;
         double minY = bottom - pad;
-        double maxY = bottom + HEIGHT + pad;
+        double maxY = bottom + body + pad;
         for (double[] b : boxes) {
             if (maxX > b[0] && minX < b[3] && maxY > b[1] && minY < b[4] && maxZ > b[2] && minZ < b[5]) return false;
         }
@@ -385,29 +400,28 @@ final class ExactWater {
         return out;
     }
 
-    static double[] soar(int ticks, double start) {
+    static double[] soar(int ticks, double start, double cut) {
         double first = Math.max(0.3332D, start) + SWIM + FLOW + SLACK;
-        return thrown(ticks, first, Math.max(HOP, first * 0.800000011920929D - SINK));
+        return thrown(ticks, first, Math.max(HOP, first * 0.800000011920929D - SINK), cut);
     }
 
-    static double[] sink(int ticks, double start) {
+    static double[] sink(int ticks, double start, double cut) {
         double first = start - FLOW;
-        return thrown(ticks, first, first * 0.800000011920929D - SINK - SLACK);
+        return thrown(ticks, first, first * 0.800000011920929D - SINK - SLACK, cut);
     }
 
-    private static double[] thrown(int ticks, double first, double then) {
+    private static double[] thrown(int ticks, double first, double then, double cut) {
         double[] out = new double[ticks + 1];
         double v = first;
         for (int n = 1; n <= ticks; n++) {
             out[n] = out[n - 1] + v;
             v = n == 1 ? then : (v - 0.08D) * 0.9800000190734863D;
-            if (n > 1 && Math.abs(v) < 0.005D) v = 0.0D;
+            if (n > 1 && Math.abs(v) < cut) v = 0.0D;
         }
         return out;
     }
 
-    static double[] moves(double vy) {
-        double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
+    static double[] moves(double speed) {
         double[] thrown = {speed, speed + SWIM};
         double[] out = new double[thrown.length * 3 + 2];
         int n = 0;

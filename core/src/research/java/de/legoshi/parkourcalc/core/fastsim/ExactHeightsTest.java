@@ -119,7 +119,7 @@ public final class ExactHeightsTest {
                     System.out.println("FAULT " + kind + " tick " + tick + " before y " + before.posY + " vy " + before.motionY + " g " + before.onGround + " after y " + p.posY + " vy " + p.motionY
                             + " g " + p.onGround + " x " + p.posX + " z " + p.posZ + " point " + point + (own ? " plain" : "") + "\n  shape " + shape);
                     ProofHeights heights = new ProofHeights(world, n.set, shape.low(), shape.high(), shape.slowest(), shape.fastest(), n.ground, rules.effects);
-                    for (ExactHeights.Piece piece : shape.pieces(heights, ExactHeights.pulls(rules.water, world, n.set, rules.tile(n)))) {
+                    for (ExactHeights.Piece piece : shape.pieces(heights, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, rules.water, world, n.set, rules.tile(n)))) {
                         System.out.println("  piece " + piece.y + " " + piece.v + " thin " + ExactHeights.thin(piece) + " grazes " + heights.grazes(rules.tile(n), piece.y) + " slime " + heights.slime()
                                 + " " + piece.shape + " " + Arrays.toString(piece.shape.speeds()));
                     }
@@ -152,7 +152,7 @@ public final class ExactHeightsTest {
         if (shape.width(0.0, 1.0) == 0.0 && shape.speeds() != null && shape.speeds().length == 1 && shape.width(1.0, 0.0) > 0.0 && random.nextInt(3) < PLAIN) {
             count("plain steps");
             plain = true;
-            for (final double[] part : heights.parts(shape.low(), shape.high(), shape.speeds()[0], ExactHeights.pulls(rules.water, world, n.set, rules.tile(n)))) {
+            for (final double[] part : heights.parts(shape.low(), shape.high(), shape.speeds()[0], ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, rules.water, world, n.set, rules.tile(n)))) {
                 count("plain parts");
                 if (part[1] - part[0] < 1.0e-8 && heights.grazes(rules.tile(n), part[2])) continue;
                 rules.step(new ProofNode(n.tick, part[2], shape.speeds()[0], n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), new Consumer<ProofNode>() {
@@ -198,7 +198,7 @@ public final class ExactHeightsTest {
             FastWorld world = test.world(kind);
             double[] region = {world.minX() - 3, world.minY() - 3, world.minZ() - 3, world.maxX() + 4, world.maxY() + 4, world.maxZ() + 4};
             ProofRules rules = new ProofRules(null, world, region);
-            Movement189 model = new Movement189(world);
+            Movement189 model = Movement189.on(world);
             for (int k = 0; k < 40; k++) test.path(world, rules, model, kind);
         }
         System.out.println("HEIGHTS " + test.counts);
