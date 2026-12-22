@@ -38,7 +38,7 @@ final class ExactCase {
         FastWorld any = worlds.get(0);
         ExactBlocksEffects effects = ExactBlocksEffects.of(start);
         double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - Math.max(0.6, -0.5 * start.motionY) * horizon - 2.0);
-        double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + effects.climb * horizon + 3.0);
+        double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + effects.climb * horizon + rise(start.motionY) + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double gapX = gap(start.posX, goal.minX, goal.maxX);
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
@@ -53,11 +53,12 @@ final class ExactCase {
         }
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
-        heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
+        heights = map == null ? reach.heights(horizon, start.posY, start.motionY, start.onGround)
+                : new double[] {Math.min(Math.min(map.bounds()[1], map.lowStart), Math.min(start.posY, goal.y)), map.top(), 0};
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
-        double bottom = liquids != null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && ExactWater.ON ? map != null ? Math.max(heights[1], map.top()) : high : heights[1]) + 3.0);
+        double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
+        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 
@@ -101,10 +102,15 @@ final class ExactCase {
         return new ProofRules(timeline, world, region, start);
     }
 
-    ProofNode first(ProofRules rules, boolean box, boolean paired) {
+    private static double rise(double vy) {
+        double up = 0.0;
+        for (double v = vy; v > 0.0; v = (v - 0.08D) * 0.98D) up += v;
+        return up;
+    }
+
+    ProofNode first(ProofRules rules, boolean box, boolean paired, ExactSetShape shape) {
         ProofSet at = box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
-                : ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
-        if (paired) at = at.paired();
+                : ProofSet.point(shape, start.posX, start.posZ, start.motionX, start.motionZ, paired);
         return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at, null);
     }
 }

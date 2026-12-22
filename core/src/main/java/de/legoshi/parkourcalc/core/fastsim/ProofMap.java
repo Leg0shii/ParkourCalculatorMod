@@ -67,8 +67,10 @@ final class ProofMap {
         final double z0;
         final double z1;
         final double y;
+        final boolean sticky;
 
-        Head(double x0, double x1, double z0, double z1, double y) {
+        Head(double x0, double x1, double z0, double z1, double y, boolean sticky) {
+            this.sticky = sticky;
             this.x0 = x0;
             this.x1 = x1;
             this.z0 = z0;
@@ -90,6 +92,7 @@ final class ProofMap {
     private static final int BITS = 63;
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
+    private static final double SAG = 0.0785;
     private static final Bump[] FREE = new Bump[0];
     private final List<Head> heads = new ArrayList<Head>();
     private final List<Head> media = new ArrayList<Head>();
@@ -108,6 +111,7 @@ final class ProofMap {
     private final ProofSearch.Goal goal;
     private final double keep;
     private final double overrun;
+    private final double past;
     private List<Pad> pads = new ArrayList<Pad>();
     private Pad[] useful = new Pad[0];
     private static final int MOST_WINDOWS = 20000;
@@ -154,6 +158,7 @@ final class ProofMap {
         if (slippery()) fast = Math.max(fast, effects.slimeSpeed);
         if (ice) fast = Math.max(fast, effects.iceSpeed);
         overrun = fast + AIR_PUSH + 0.001;
+        past = Math.max(overrun, (fast + AIR_PUSH) * 0.9101 + Math.max(0.1313, (effects.jumpPush - 0.2) * 1.03) + 0.001);
         double speed = fast + effects.jumpPush;
         double hang = 0.2122;
         for (int n = 1; n <= LONGEST; n++) {
@@ -207,10 +212,10 @@ final class ProofMap {
     }
 
     private Pad atGoal(Pad p) {
-        double x0 = Math.max(p.x0 - overrun, goal.minX);
-        double x1 = Math.min(p.x1 + overrun, goal.maxX);
-        double z0 = Math.max(p.z0 - overrun, goal.minZ);
-        double z1 = Math.min(p.z1 + overrun, goal.maxZ);
+        double x0 = Math.max(p.x0 - past, goal.minX);
+        double x1 = Math.min(p.x1 + past, goal.maxX);
+        double z0 = Math.max(p.z0 - past, goal.minZ);
+        double z1 = Math.min(p.z1 + past, goal.maxZ);
         if (x0 > x1 + EDGE || z0 > z1 + EDGE) return null;
         Pad g = new Pad(x0, x1, z0, z1, p.low, p.high, false, p.slime);
         g.near = p.near;
@@ -271,16 +276,16 @@ final class ProofMap {
             BlockKind kind = w.at(x, y, z);
             if (!seen.add(kind)) continue;
             if (kind.slipperiness > 0.9F) ice = true;
-            if (kind.has(ExactWater.ON ? BlockKind.WEB : BlockKind.WEB | BlockKind.WATER | BlockKind.LAVA)) media.add(new Head(x - WET, x + 1 + WET, z - WET, z + 1 + WET, y));
+            if (kind.has(ExactWater.ON ? BlockKind.WEB : BlockKind.WEB | BlockKind.WATER | BlockKind.LAVA)) media.add(new Head(x - WET, x + 1 + WET, z - WET, z + 1 + WET, y, false));
             if (kind.has(BlockKind.LADDER)) {
                 for (double at = y; at < y + 1; at += RUNG) {
                     pads.add(new Pad(x, x + 1, z, z + 1, at, Math.min(y + 1, at + RUNG), true, false));
                 }
             }
             double half = ProofRuleLines.HALF;
-                        for (int i = 0; i < kind.boxCount; i++) {
+            for (int i = 0; i < kind.boxCount; i++) {
                 double[] b = ProofRuleLines.box(kind, i, x, y, z);
-                if (!(held && b[1] <= y)) heads.add(new Head(b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[1] - BODY));
+                if (!(held && b[1] <= y)) heads.add(new Head(b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[1] - BODY, slimeUnder(worlds, x, floor(b[1] - BODY - 0.20000000298023224D), z)));
                 if (covered && b[4] >= y + 1) continue;
                 pads.add(new Pad(b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[4], b[4], false, slimeUnder(worlds, x, floor(b[4] - 0.20000000298023224D), z)));
             }
@@ -325,10 +330,27 @@ final class ProofMap {
             for (double floor : p.near) {
                 int n = 1;
                 while (n < LONGEST && DROP[n] > floor - highest) n++;
-                most = Math.max(most, floor + DROP[n - 1] - DROP[n]);
+                most = Math.max(most, floor + fall(DROP, n));
             }
             p.high = Math.min(highest, most);
         }
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (Pad p : pads) {
+                if (p.touch()) continue;
+                double reach = p.low + SAG;
+                for (Pad q : pads) {
+                    if (q.touch() || q.low > reach || q.high <= p.high + EDGE || p.high >= reach || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
+                    p.high = Math.min(q.high, reach);
+                    more = true;
+                }
+            }
+        }
+    }
+
+    private static double fall(double[] arc, int n) {
+        return n < LONGEST ? arc[n] - arc[n + 1] : arc[n - 1] - arc[n] + 0.0785;
     }
 
     private double fallen(Pad pool) {
@@ -344,9 +366,9 @@ final class ProofMap {
             if (low <= floor + EDGE && high >= floor - EDGE && needed <= 0.0) return 1;
             for (int n = 1; n <= LONGEST; n++) {
                 if (high + arc[n] > floor + EDGE || arc[n] >= arc[n - 1] && arc[n] != 0.0) continue;
-                if (arc[n - 1] - arc[n] < needed) break;
+                if (fall(arc, n) < needed) break;
                 int fall = 1;
-                while (drop[fall - 1] - drop[fall] < needed && (arc[fall - 1] - arc[fall] < needed)) fall++;
+                while (fall < n && fall(drop, fall) < needed && fall(arc, fall) < needed) fall++;
                 best = Math.min(best, fall);
                 break;
             }
@@ -426,12 +448,12 @@ final class ProofMap {
             long way = (lands(jump, 0, from.low, from.high, to) | lands(DROP, 0, from.low, from.high, to)) & after;
             int best = way == 0 ? limit : Math.min(limit, Long.numberOfTrailingZeros(way));
             for (Bump b : bumps(from)) {
-                if (b.tick + 1 >= best || b.head.y < to.low - STEP - EDGE) continue;
+                if (b.tick + (to.touch() ? 0 : 1) >= best || !b.head.sticky && b.head.y < to.low - STEP - EDGE) continue;
                 double rest = gap(to, b.head.x0, b.head.x1, b.head.z0, b.head.z1) - overrun - EDGE;
                 int more = 0;
-                while (b.tick + more < best && walked[more] < rest) more++;
+                while (b.tick + more < best && walked[Math.max(1, more)] < rest) more++;
                 if (b.tick + more >= best) continue;
-                long bumped = lands(DROP, b.tick, b.head.y, b.head.y, to) & after & later(b.tick + more);
+                long bumped = lands(b, to) & after & later(b.tick + more);
                 if (bumped != 0) best = Math.min(best, Long.numberOfTrailingZeros(bumped));
             }
             return best >= limit ? NEVER : best;
@@ -482,6 +504,10 @@ final class ProofMap {
         return out;
     }
 
+    private static long lands(Bump b, Pad to) {
+        return b.head.sticky ? later(b.tick + 1) : lands(DROP, b.tick, b.head.y, b.head.y, to);
+    }
+
     private static boolean bumps(double[] arc, int n, double low, double high, double head) {
         return arc[n] > arc[n - 1] && Math.max(low, head - EDGE - arc[n]) <= Math.min(high, head + EDGE - arc[n - 1]);
     }
@@ -510,7 +536,7 @@ final class ProofMap {
     private int bounce(double from, Pad to) {
         int n = 1;
         while (n < LONGEST && DROP[n] > from - highest) n++;
-        double speed = Math.max(effects.leap, DROP[n - 1] - DROP[n]);
+        double speed = Math.max(effects.leap, fall(DROP, n));
         double rise = to.low - STEP - from - EDGE;
         double up = 0.0;
         for (int t = 1; t <= LONGEST; t++) {
@@ -682,15 +708,15 @@ final class ProofMap {
             if (most < 1) continue;
             if (near(p, last(window.ways[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth)) return true;
             for (Bump bump : window.bumps) {
-                if (bump.tick >= most) break;
+                if (bump.tick > most) break;
                 Head h = bump.head;
                 double lead = leads[bump.tick];
                 double push = pushes[bump.tick] + EDGE;
                 if (x1 + lead * right + push < h.x0 || x0 - lead * left - push > h.x1) continue;
                 if (z1 + lead * forth + push < h.z0 || z0 - lead * back - push > h.z1) continue;
-                int last = last(lands(DROP, bump.tick, h.y, h.y, p), most);
-                if (last <= bump.tick) continue;
-                if (walked[last - bump.tick] + overrun + EDGE < gap(p, h.x0, h.x1, h.z0, h.z1)) continue;
+                int last = last(lands(bump, p), most);
+                if (last < bump.tick) continue;
+                if (walked[Math.max(1, last - bump.tick)] + overrun + EDGE < gap(p, h.x0, h.x1, h.z0, h.z1)) continue;
                 if (near(p, last, leads, pushes, x0, x1, z0, z1, left, right, back, forth)) return true;
             }
         }
@@ -788,7 +814,7 @@ final class ProofMap {
         double z1 = set.support(0, 1, 0);
         if (inside(to, window.low, window.high, window.ground, x0, x1, z0, z1)) return 0;
         long ways = ways(to, window.arc, window.low, window.high, window.ground);
-        for (Bump b : window.bumps) ways |= lands(DROP, b.tick, b.head.y, b.head.y, to);
+        for (Bump b : window.bumps) ways |= lands(b, to);
         double[] leads = window.ground ? groundLeads : airLeads;
         double[] pushes = window.ground ? groundPushes : airPushes;
         double left = Math.max(0.0, set.supportSpeed(-1, 0));

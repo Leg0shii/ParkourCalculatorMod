@@ -657,7 +657,7 @@ final class ProofRuleStep {
     private void finish(ProofSet set, double[][] spread, Part x, Part z, double low, double after, boolean ground, double keep) {
         if (rules.wanted != null && !rules.wanted.level(low, after, ground)) return;
         double own = web ? 0.0D : keep;
-        ProofSet next = spread == null ? set.advance(x.stop, z.stop, own, own) : ProofRuleSpread.product(spread[0], spread[1], own, node.set instanceof ProofBox);
+        ProofSet next = spread == null ? set.advance(x.stop, z.stop, own, own) : ProofRuleSpread.product(spread[0], spread[1], own, node.set);
         if (next != null && entry != null && (entry[0] != 0.0D || entry[2] != 0.0D)) next = next.push(ExactWater.FLOW * SINE * keep);
         if (hop != null) next = hop.cut(next);
         if (next == null) return;

@@ -13,6 +13,7 @@ final class ProofTrail {
     private static final double[] DX = {1, 0.5, 0, -0.5, -1, -0.5, 0, 0.5};
     private static final double[] DZ = {0, 0.5, 1, 0.5, 0, -0.5, -1, -0.5};
     private static final double LOOSE = 1.0e-6;
+    private static final boolean CHEAP = !"false".equals(System.getProperty("pkc.proof.cheapMeet"));
     private static final int MOST = Integer.getInteger("pkc.proof.meets", 64);
 
     private static final class Mark {
@@ -37,21 +38,11 @@ final class ProofTrail {
                 if (box == null) boxed = box = ProofBox.around(set);
                 return box;
             }
-            if (!(set instanceof ProofBox)) return set;
+            if (!(set instanceof ProofBox) && set.shape == other.shape) return set;
             ProofSet made = whole;
-            if (made == null) whole = made = spread(set);
+            if (made == null || made.shape != other.shape) whole = made = set.in(other.shape);
             return made;
         }
-    }
-
-    private static ProofSet spread(ProofSet box) {
-        double[] h = new double[ProofSet.ANGLES * ProofSet.WIDTH];
-        for (int p = 0; p < ProofSet.ANGLES; p++) {
-            int row = p * ProofSet.WIDTH;
-            for (int k = 0; k < ProofSet.COUNT; k++) h[row + k] = box.support(ProofSet.PX[p], ProofSet.PZ[p], ProofSet.LEADS[k]);
-            h[row + ProofSet.SPEED] = box.supportSpeed(ProofSet.PX[p], ProofSet.PZ[p]);
-        }
-        return new ProofSet(h);
     }
 
     private static final class Speed {
@@ -144,6 +135,11 @@ final class ProofTrail {
         List<Mark> near = near(tick, low, high, vy, ground, set, false);
         if (near.isEmpty()) return null;
         if (near.size() > MOST) return set;
+        if (CHEAP && !(set instanceof ProofBox)) {
+            List<ProofSet> others = new ArrayList<ProofSet>(near.size());
+            for (Mark m : near) others.add(m.like(set));
+            return set.meetAny(others);
+        }
         ProofSet all = null;
         for (Mark m : near) {
             ProofSet part = set.meet(m.like(set));

@@ -19,15 +19,30 @@ public class ExactSetTest {
         weights(true, Integer.getInteger("pkc.proofset.sequences", 3000) / 20);
     }
 
+    private static List<ProofSet> parts(List<double[]> cloud, ExactSetShape shape, Random random) {
+        List<ProofSet> parts = new ArrayList<>();
+        for (int i = 0; i < 4; i++) parts.add(null);
+        for (int i = 0; i < cloud.size(); i++) {
+            double[] s = cloud.get(i);
+            int at = random.nextInt(4);
+            ProofSet one = ProofSet.point(shape, s[0], s[1], s[2], s[3], false);
+            if (parts.get(at) == null) parts.set(at, one);
+            else parts.get(at).join(one);
+        }
+        parts.removeIf(p -> p == null);
+        return parts;
+    }
+
     private static void weights(boolean paired, int sequences) {
         Random random = new Random(Long.getLong("pkc.proofset.seed", 1L));
+        ExactSetShape[] shapes = {ExactSetShape.of(8, 2, 3), ExactSetShape.of(16, 2, 3), ExactSetShape.of(32, 12, 12), ExactSetShape.of(16, 1, 6)};
         long checks = 0;
         double loose = 0;
         long rows = 0;
         for (int n = 0; n < sequences; n++) {
             double far = n % 2 == 0 ? 0 : 500;
             double[] start = {far * random.nextGaussian(), far * random.nextGaussian(), 0.2 * random.nextGaussian(), 0.2 * random.nextGaussian()};
-            ProofSet set = ProofSet.point(start[0], start[1], start[2], start[3], paired);
+            ProofSet set = ProofSet.point(shapes[n % shapes.length], start[0], start[1], start[2], start[3], paired);
             List<double[]> cloud = new ArrayList<>();
             for (int i = 0; i < 400; i++) cloud.add(start);
             int length = 3 + random.nextInt(25);
@@ -51,6 +66,18 @@ public class ExactSetTest {
                     while (next.size() < 400) next.add(next.get(random.nextInt(next.size())));
                 }
                 cloud = next;
+                if (random.nextInt(6) == 0) {
+                    ProofSet other = set.in(shapes[random.nextInt(shapes.length)]);
+                    int kind = random.nextInt(5);
+                    if (kind == 0) set = other;
+                    else if (kind == 1) set = set.meet(other);
+                    else if (kind == 2) other.join(set);
+                    else if (kind == 4) set = set.meetAny(parts(cloud, set.shape, random));
+                    else assertTrue(set.meets(other));
+                    if (kind == 2) set = other;
+                    assertTrue("sequence " + n + " step " + step, set != null && !set.empty());
+                }
+                for (double[] s : cloud) assertTrue("sequence " + n + " step " + step, set.contains(s[0], s[1], s[2], s[3], 1e-9));
                 for (int row = 0; row < 12; row++) {
                     double[] w = new double[4];
                     for (int i = 0; i < 4; i++) w[i] = random.nextInt(5) == 0 ? 0 : random.nextGaussian() * (i < 2 ? 1 : Math.pow(10, random.nextInt(2)));
