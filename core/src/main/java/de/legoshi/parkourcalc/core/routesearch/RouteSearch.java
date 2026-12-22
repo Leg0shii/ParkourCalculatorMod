@@ -539,32 +539,33 @@ public final class RouteSearch {
         }
     }
 
-    private void runWithCaller(List<Callable<Void>> tasks) {
-        List<Future<Void>> futures = new ArrayList<Future<Void>>(tasks.size() - 1);
-        Throwable failed = null;
-        try {
-            for (int k = 1; k < tasks.size(); k++) futures.add(pool.submit(tasks.get(k)));
-            tasks.get(0).call();
-        } catch (Throwable ex) {
-            failed = ex;
-        }
-        boolean interrupted = false;
-        for (Future<Void> f : futures) {
-            while (true) {
-                try {
-                    f.get();
-                    break;
-                } catch (InterruptedException ex) {
-                    interrupted = true;
-                } catch (ExecutionException ex) {
-                    if (failed == null) failed = ex.getCause();
-                    break;
-                } catch (java.util.concurrent.CancellationException ex) {
-                    if (failed == null) failed = ex;
-                    break;
+    private void runWithCaller(final List<Callable<Void>> tasks) {
+        final int n = tasks.size();
+        final java.util.concurrent.atomic.AtomicIntegerArray claimed = new java.util.concurrent.atomic.AtomicIntegerArray(n);
+        final java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(n);
+        final java.util.concurrent.atomic.AtomicReference<Throwable> failure =
+                new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        for (int k = 1; k < n; k++) {
+            final int index = k;
+            boolean queued = offered(new Runnable() {
+                @Override
+                public void run() {
+                    runClaimed(tasks, index, claimed, finished, failure);
                 }
+            });
+            if (!queued) break;
+        }
+        for (int k = 0; k < n; k++) runClaimed(tasks, k, claimed, finished, failure);
+        boolean interrupted = false;
+        while (true) {
+            try {
+                finished.await();
+                break;
+            } catch (InterruptedException ex) {
+                interrupted = true;
             }
         }
+        Throwable failed = failure.get();
         if (interrupted) {
             Thread.currentThread().interrupt();
             if (failed == null) failed = new IllegalStateException("interrupted");
@@ -573,6 +574,28 @@ public final class RouteSearch {
         if (failed instanceof RuntimeException) throw (RuntimeException) failed;
         if (failed instanceof Error) throw (Error) failed;
         throw new IllegalStateException(failed);
+    }
+
+    private boolean offered(Runnable task) {
+        try {
+            pool.execute(task);
+            return true;
+        } catch (java.util.concurrent.RejectedExecutionException ex) {
+            return false;
+        }
+    }
+
+    private static void runClaimed(List<Callable<Void>> tasks, int index, java.util.concurrent.atomic.AtomicIntegerArray claimed,
+                                   java.util.concurrent.CountDownLatch finished,
+                                   java.util.concurrent.atomic.AtomicReference<Throwable> failure) {
+        if (!claimed.compareAndSet(index, 0, 1)) return;
+        try {
+            tasks.get(index).call();
+        } catch (Throwable ex) {
+            failure.compareAndSet(null, ex);
+        } finally {
+            finished.countDown();
+        }
     }
 
     private interface Part {
@@ -685,17 +708,12 @@ public final class RouteSearch {
         final long[][] winners = new long[SHARDS][];
         final int[] winnerCounts = new int[SHARDS];
         if (!rows.isEmpty()) {
-            List<Callable<Void>> sorts = new ArrayList<Callable<Void>>();
-            for (final Cands b : rows) {
-                sorts.add(new Callable<Void>() {
-                    @Override
-                    public Void call() {
-                        b.byShard();
-                        return null;
-                    }
-                });
-            }
-            runAll(sorts);
+            eachPart(rows.size(), new Part() {
+                @Override
+                public void run(int row) {
+                    rows.get(row).byShard();
+                }
+            });
             lap(0);
             eachPart(SHARDS, new Part() {
                 @Override
@@ -955,35 +973,21 @@ public final class RouteSearch {
         return true;
     }
 
-    private void release(List<Cands> rows) {
-        List<Callable<Void>> clears = new ArrayList<Callable<Void>>();
-        for (final Cands b : rows) {
-            clears.add(new Callable<Void>() {
-                @Override
-                public Void call() {
-                    int used = b.size;
-                    for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
-                        Chunk c = b.chunks[k];
-                        int n = Math.min(CHUNK, used - (k << CHUNK_BITS));
-                        Arrays.fill(c.parents, 0, n, null);
-                        Arrays.fill(c.actions, 0, n, null);
-                        c.heavy = null;
-                    }
-                    return null;
-                }
-            });
-        }
-        if (clears.size() > 1) {
-            runAll(clears);
-        } else {
-            for (Callable<Void> c : clears) {
-                try {
-                    c.call();
-                } catch (Exception ex) {
-                    throw new IllegalStateException(ex);
+    private void release(final List<Cands> rows) {
+        eachPart(rows.size(), new Part() {
+            @Override
+            public void run(int row) {
+                Cands b = rows.get(row);
+                int used = b.size;
+                for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
+                    Chunk c = b.chunks[k];
+                    int n = Math.min(CHUNK, used - (k << CHUNK_BITS));
+                    Arrays.fill(c.parents, 0, n, null);
+                    Arrays.fill(c.actions, 0, n, null);
+                    c.heavy = null;
                 }
             }
-        }
+        });
         synchronized (chunkPool) {
             for (Cands b : rows) {
                 for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
