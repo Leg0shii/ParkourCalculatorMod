@@ -319,7 +319,7 @@ final class RouteJointPool {
         int before = known.size();
         List<Leg> found = new ArrayList<Leg>(known.values());
         for (Leg leg : found) {
-            if (catches && leg.like == leg.id && !leg.varied && !leg.to.springs) {
+            if (catches && leg.like == leg.id && !leg.varied && !leg.to.springs && (leg.to == sink || !leg.to.out.isEmpty())) {
                 leg.varied = true;
                 Leg in = leg.from == source ? null : into(found, leg.from);
                 Leg out = leg.to == sink ? null : leg.to.out.get(0);

@@ -61,6 +61,7 @@ final class ExactRun {
     boolean prune = !"false".equals(System.getProperty("pkc.proof.prune"));
     Decide decide;
     ProofSearch.Watch watch;
+    double[][] cuts;
     Consumer<String> say;
     BooleanSupplier stopped;
     ProofSearch.Result last;
@@ -69,12 +70,12 @@ final class ExactRun {
     private static final double WORTH_LATE = 0.9;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
-    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
-    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "0.5"));
+    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 4000);
+    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "1.0"));
     private static final int SECTORS = Integer.getInteger("pkc.proof.sectors", 8);
     private static final double THIN_LATE = Double.parseDouble(System.getProperty("pkc.proof.thinLate", "0.4"));
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
-    private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", 8000);
+    private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", 20000);
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
@@ -130,7 +131,7 @@ final class ExactRun {
     ExactReport run(long nanos) throws Exception {
         long deadline = System.nanoTime() + nanos;
         ExactReport report = new ExactReport();
-        report.unseen = problem.unseen();
+        report.problem = problem;
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         if (FIELD && problem.map != null && !problem.map.webbed()) {
@@ -152,6 +153,7 @@ final class ExactRun {
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
+            search.cuts = cuts;
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
@@ -227,7 +229,7 @@ final class ExactRun {
             }
             boolean end = i + 1 >= passes.size();
             boolean soon = !late && !end && passes.get(i + 1).parted && trail.size() <= SOON_MOST;
-            if (EARLY && decide != null && i > 0 && trail.size() <= THIN_MOST) {
+            if (EARLY && decide != null && i > 0 && !pass.box && trail.size() <= THIN_MOST) {
                 long left = deadline - System.nanoTime();
                 long share = late || end ? (long) (THIN_LATE * left) : Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, THIN_SHARE * report.seconds)));
                 if (decided(report, r, share, true) != Decide.UNKNOWN) break;
@@ -242,11 +244,11 @@ final class ExactRun {
                     continue;
                 }
             }
-            if (decide != null && end) {
+            if (decide != null && end && !pass.box) {
                 decided(report, r, deadline - System.nanoTime(), false);
                 break;
             }
-            if (EARLY && decide != null && (soon || late && trail.size() <= DECIDED_MOST)) {
+            if (EARLY && decide != null && !pass.box && (soon || late && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
                 if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3, false) != Decide.UNKNOWN) break;
             }

@@ -85,6 +85,7 @@ final class ExactLand {
     int played;
     int reached;
     double bestRoom;
+    String stuck = "";
     BooleanSupplier stop = () -> false;
     Consumer<String> say;
     private double[] pushX = new double[0];
@@ -495,6 +496,7 @@ final class ExactLand {
                 while (at > 0 && next.get(at - 1).room < q.room) at--;
                 next.add(at, q);
             }
+            if (next.isEmpty()) stuck = stuck(layer.get(0), t, tried);
             layer = new ArrayList<Move>(next.subList(0, Math.min(beam, next.size())));
             reached = t + 1;
             bestRoom = layer.isEmpty() ? Double.NaN : layer.get(0).room;
@@ -503,6 +505,23 @@ final class ExactLand {
             if (layer.isEmpty()) return null;
         }
         return null;
+    }
+
+    private String stuck(Move m, int t, int tried) {
+        room(m.at, t, -1.0);
+        ProofNode to = way.nodes.get(t + 1);
+        ExactLandStep step = way.steps.get(t);
+        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, " stuck %d fits %d at %.6f %.6f %.6f by %.6f %.6f %.6f %s wants %.6f %.6f y %.6f %.6f %s stop %.4f %.4f next %s", t, tried, m.at.posX, m.at.posY, m.at.posZ, m.at.motionX, m.at.motionY, m.at.motionZ, m.at.onGround,
+                pushX[0], pushZ[0], to.y, to.vy, to.ground, step.stop[0], step.stop[1], java.util.Arrays.toString(step.next)));
+        double wanted = Math.toDegrees(Math.atan2(-pushX[0], pushZ[0]));
+        for (int keys : new int[] {W | SPRINT, W | A | SPRINT}) {
+            FastPlayer q = m.at.copy();
+            q.yaw = (float) (keys == (W | SPRINT) ? wanted : wanted + 45.0);
+            model.world(way.world(rules, t));
+            model.tick(q, keys);
+            out.append(String.format(Locale.ROOT, " got %.6f %.6f %.6f by %.6f %.6f %.6f %s fits %s", q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, q.onGround, fits(q, t + 1)));
+        }
+        return out.toString();
     }
 
     private double went(FastPlayer p, FastPlayer q, int axis, int t) {

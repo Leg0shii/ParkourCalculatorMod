@@ -102,6 +102,7 @@ final class ExactRival {
             List<Spot> next = t + 1 < spots.size() ? spots.get(t + 1) : new ArrayList<Spot>();
             for (Spot s : spots.get(t)) expand(s, next);
         }
+        unsure |= rules.unsupported || rules.leftRegion;
         return field();
     }
 
@@ -226,7 +227,15 @@ final class ExactRival {
         return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, ExactRivalField.More.of(from.length), lift);
     }
 
-    private void expand(final Spot from, final List<Spot> next) {
+    private void expand(Spot from, List<Spot> next) {
+        for (int mode : rules.modesOf(from.entry.node)) {
+            rules.mode = mode;
+            expandIn(from, next);
+        }
+        unsure |= rules.unsupported;
+    }
+
+    private void expandIn(final Spot from, final List<Spot> next) {
         ProofSearch.Entry e = from.entry;
         final ProofNode n = e.node;
         final ProofSet set = ExactLandSet.of(n.set);
@@ -287,7 +296,7 @@ final class ExactRival {
         if (wet && !unsure) unsure = !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node), Math.min(from.entry.low, node.y - from.entry.high + from.entry.low), Math.max(from.entry.high, node.y + from.entry.high - from.entry.low));
         if (step == null || step.unknown) {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
-            unsure |= step != null && sneak.unknown;
+            unsure |= sneak.unknown && (step != null || !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node)));
             step = sneak.unknown ? null : sneak;
             if (node.ground && node.y <= from.entry.high + LOOSE) top = top(from.entry.node.tick, node.y, own);
         }
