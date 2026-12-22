@@ -37,7 +37,7 @@ final class PlanWholeSolver {
     private static final double MARGIN = 2.0e-5;
     private static final double STILL = 0.005;
     private static final double CLAMPED = 0.15F - 5.0e-10;
-    private static final double INSET = 1.0e-4;
+    private static final double INSET = 1.0e-9;
     private static final double DRAG = 0.91F;
     private static final double SOLVED = 2.0e-9;
     private static final double[] HOLDS = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-5, 1.0e-5, 1.0e-5};

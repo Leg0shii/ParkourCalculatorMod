@@ -15,12 +15,12 @@ final class PlanWholeList {
 
     private static final int TOUCHES = 8;
     private static final int TICKS = 1000;
-    private static final int SPARE = 3;
 
     final PlanWholePlace start;
     boolean cut;
     int pieces;
     int atOnce;
+    int spare = 3;
     boolean more;
     private final PlanWholeMap whole;
     private final int mostPlans;
@@ -64,7 +64,7 @@ final class PlanWholeList {
 
     private PlanWholeSpread spread(PlanWholePlace from, int ticks) {
         if (from.spread == null || from.spread.limit < ticks) {
-            from.spread = whole.spread(from.map, Math.max(ticks, Math.min(ticks + SPARE, horizon)));
+            from.spread = whole.spread(from.map, Math.max(ticks, Math.min(ticks + spare, horizon)));
         }
         return from.spread;
     }

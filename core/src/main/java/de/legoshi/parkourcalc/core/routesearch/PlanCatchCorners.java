@@ -13,6 +13,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 final class PlanCatchCorners {
 
@@ -52,6 +53,7 @@ final class PlanCatchCorners {
         private final PlanWholeTails tails;
         private final BooleanSupplier spent;
         private final PlanCorners.Lander lander;
+        private final Set<List<Integer>> shut = new HashSet<List<Integer>>();
         private long chained;
 
         Desk(PlanCorners.Lander lander, BooleanSupplier spent) {
@@ -77,9 +79,18 @@ final class PlanCatchCorners {
             boolean landed = false;
             int tries = 0;
             for (; ask.from < rests.size() && fits && !landed && ask.fails < MOST_FAILS && tries < AT_ONCE && !spent.getAsBoolean(); ask.from++) {
+                PlanCandidate rest = rests.get(ask.from);
+                List<Integer> kinds = Arrays.asList(trunks.kind(ask.way), trunks.kind(rest));
+                if (shut.contains(kinds)) {
+                    continue;
+                }
                 tries++;
-                List<PlanCandidate> whole = Arrays.asList(ask.way, rests.get(ask.from));
-                if (solver.begin(whole) && solver.relax(POSSIBLE) < POSSIBLE) {
+                List<PlanCandidate> whole = Arrays.asList(ask.way, rest);
+                boolean opens = solver.begin(whole) && solver.relax(POSSIBLE) < POSSIBLE;
+                if (!opens && solver.proven && !spent.getAsBoolean()) {
+                    shut.add(kinds);
+                }
+                if (opens) {
                     open++;
                     landed = solver.land(LANDINGS);
                     ask.fails += landed ? 0 : 1;
@@ -116,7 +127,7 @@ final class PlanCatchCorners {
     private int barren;
     private final long[] nanos = new long[3];
 
-    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes, BooleanSupplier stopped) {
+    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes, IntSupplier limit, BooleanSupplier stopped) {
         this.scene = scene;
         this.target = target;
         this.origin = origin;
@@ -126,7 +137,7 @@ final class PlanCatchCorners {
             WindowPlan plan = PlanCandidate.plan(draft, from, scene);
             return plan == null ? null : new PlanCandidate(plan, draft, from);
         };
-        chains = new PlanCatchChains(scene, target, origin, whole, changes, stopped);
+        chains = new PlanCatchChains(scene, target, origin, whole, changes, limit, stopped);
     }
 
     private List<PlanCandidate> rests(Ask ask, Desk desk) {
@@ -155,7 +166,7 @@ final class PlanCatchCorners {
         if (seen.add(PlanDeadEnds.whole(draft.path))) {
             PlanCandidate way = new PlanCandidate(plan, draft, map);
             asks.add(new Ask(way, whole.forward.height(way.grab), target, orders++));
-            chains.ask(way);
+            chains.ask(way, target);
         }
     }
 

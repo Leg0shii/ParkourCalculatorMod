@@ -178,7 +178,7 @@ final class PlanWholeTrunks {
                 return true;
             }
         }
-        if (leg.climb != null || leg.grab.touch - leg.grab.enter < 2) {
+        if (leg.climb != null || leg.grab == null || leg.grab.touch - leg.grab.enter < 2) {
             return false;
         }
         List<Object> trunk = plain(path.subList(0, path.size() - 1));
