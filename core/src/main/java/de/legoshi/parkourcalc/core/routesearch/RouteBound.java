@@ -29,14 +29,17 @@ public final class RouteBound {
 
     private static final class Length {
         final List<DoubleSupplier> climbs = new ArrayList<DoubleSupplier>();
+        final List<DoubleSupplier> slips = new ArrayList<DoubleSupplier>();
         int settled;
         int whole;
         boolean cut;
         double nearest = Double.MAX_VALUE;
+        double slipped = Double.MAX_VALUE;
     }
 
     private final Map<Integer, Length> lengths = new TreeMap<Integer, Length>();
     private String unseen = "";
+    private boolean checked;
     private int first = -1;
     private int tried;
     private int known;
@@ -179,19 +182,24 @@ public final class RouteBound {
 
     synchronized void unseen(String what) {
         unseen = what;
+        checked = true;
     }
 
-    synchronized void climbs(int ticks, DoubleSupplier misses) {
-        length(ticks).climbs.add(misses);
+    synchronized void climbs(int ticks, boolean slips, DoubleSupplier misses) {
+        (slips ? length(ticks).slips : length(ticks).climbs).add(misses);
     }
 
     synchronized void cut(int ticks) {
         length(ticks).cut = true;
     }
 
-    synchronized void missed(int ticks, double miss) {
+    synchronized void missed(int ticks, boolean slips, double miss) {
         Length length = length(ticks);
-        length.nearest = miss > NO_ROOM ? Math.min(length.nearest, miss) : length.nearest;
+        if (slips) {
+            length.slipped = miss > NO_ROOM ? Math.min(length.slipped, miss) : length.slipped;
+        } else {
+            length.nearest = miss > NO_ROOM ? Math.min(length.nearest, miss) : length.nearest;
+        }
     }
 
     void again(PlanWhole whole, int under, BooleanSupplier stopped) {
@@ -204,10 +212,14 @@ public final class RouteBound {
                 before = length(ticks).climbs.size();
             }
             PlanWhole.Misses misses = whole.misses(ticks, stopped);
+            if (!misses.open.isEmpty() && whole.lands(ticks, stopped)) {
+                return;
+            }
             boolean settled = misses.finished && !misses.cut && misses.unsettled == 0 && misses.open.isEmpty();
             synchronized (this) {
                 length(ticks).settled = settled && misses.ways > 0 ? before : length(ticks).settled;
                 length(ticks).whole = misses.open.size();
+                length(ticks).nearest = settled && misses.ways > 0 ? Double.MAX_VALUE : length(ticks).nearest;
                 length(ticks).cut |= !settled && misses.open.isEmpty();
             }
         }
@@ -215,7 +227,7 @@ public final class RouteBound {
 
     private synchronized boolean settles(int under) {
         for (Map.Entry<Integer, Length> e : lengths.entrySet()) {
-            if (e.getKey() < under && (e.getValue().cut || e.getValue().nearest < CLOSE)) {
+            if (e.getKey() < under && e.getValue().cut) {
                 return false;
             }
         }
@@ -256,7 +268,7 @@ public final class RouteBound {
     }
 
     public synchronized boolean shortest(int ticks) {
-        return known > 0 && known <= ticks && triedUnder(ticks);
+        return checked && known > 0 && known <= ticks && triedUnder(ticks);
     }
 
     public synchronized String note(int ticks) {
@@ -268,7 +280,7 @@ public final class RouteBound {
         }
         String open = open(ticks);
         return String.format(Locale.ROOT, "open under %d%s%s%s", ticks, tried < ticks ? ", search not done, first possible " + first : "",
-                open, known == 0 || known > ticks ? ", route not found by plans" : "");
+                open, known == 0 || known > ticks ? ", route not found by plans" : checked ? "" : ", not checked");
     }
 
     private String open(int ticks) {
@@ -285,11 +297,16 @@ public final class RouteBound {
                 climbs += miss < CLOSE ? 1 : 0;
                 climbed = Math.min(climbed, miss);
             }
-            if (climbs > 0 || length.whole > 0 || length.cut || length.nearest < CLOSE) {
+            double slipped = length.slipped;
+            for (DoubleSupplier slip : length.slips) {
+                slipped = Math.min(slipped, slip.getAsDouble());
+            }
+            if (climbs > 0 || length.whole > 0 || length.cut || length.nearest < CLOSE || slipped < CLOSE) {
                 out.append(", ").append(e.getKey()).append(':');
                 out.append(climbs > 0 ? String.format(Locale.ROOT, " %d of %d ladder plans, nearest %.4f", climbs, length.climbs.size(), climbed) : "");
                 out.append(length.whole > 0 ? String.format(Locale.ROOT, " %d whole plans", length.whole) : "");
                 out.append(length.cut ? " list cut" : "");
+                out.append(slipped < CLOSE ? String.format(Locale.ROOT, " let go and caught again, miss %.4f", slipped) : "");
                 out.append(length.nearest < CLOSE ? String.format(Locale.ROOT, " miss %.4f", length.nearest) : "");
             }
         }

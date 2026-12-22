@@ -19,6 +19,8 @@ import java.util.function.BooleanSupplier;
 
 public final class PlanWhole {
 
+    private static final double SURE = 1.0e-3;
+
     private static final int LATER_TOUCH = 5;
     private static final double WIDE = 1.0e6;
 
@@ -174,6 +176,11 @@ public final class PlanWhole {
         return misses(ticks, true, until);
     }
 
+    boolean lands(int ticks, BooleanSupplier until) {
+        misses(ticks, true, until);
+        return result.ticks > 0 && result.ticks <= ticks;
+    }
+
     private Misses misses(int ticks, boolean lands, BooleanSupplier until) {
         config.cancelled = until;
         config.lands = lands;
@@ -191,14 +198,30 @@ public final class PlanWhole {
         for (int touches = 1; touches <= config.mostTouches && ticks >= first; touches++) {
             out.ways += target(ticks, touches);
             for (Way way : lastOpen) {
-                out.open.add(way.miss);
-                out.plans.add(way.text());
+                double miss = way.miss < SURE ? way.miss : slowed(way);
+                if (miss < SURE) {
+                    out.open.add(miss);
+                    out.plans.add(way.text());
+                }
             }
         }
         out.cut = list.cut;
         out.unsettled = unsettled;
         out.finished = !config.cancelled.getAsBoolean();
         return out;
+    }
+
+    private double slowed(Way way) {
+        if (config.cancelled.getAsBoolean()) {
+            return way.miss;
+        }
+        solver.begin(way.pieces);
+        solver.slows = true;
+        try {
+            return solver.relax();
+        } finally {
+            solver.slows = false;
+        }
     }
 
     private int target(int ticks, int touches) {
