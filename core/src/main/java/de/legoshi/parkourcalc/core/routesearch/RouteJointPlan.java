@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.Arrays;
+import java.util.Map;
+import java.util.TreeMap;
 
 final class RouteJointPlan {
 
@@ -36,6 +38,7 @@ final class RouteJointPlan {
     private final double[] box = new double[4];
     boolean[] cutX;
     boolean[] cutZ;
+    final Map<Integer, Double> forced = new TreeMap<Integer, Double>();
     private double nearX;
     private double nearZ;
     private int[][] sides;
@@ -173,6 +176,15 @@ final class RouteJointPlan {
             if (steps[t].jump && steps[t].radius > JUMP_PUSH && !free(t)) {
                 chain.full[t] = true;
                 any |= Math.hypot(chain.thrustX[t], chain.thrustZ[t]) < 0.9999 * steps[t].radius;
+            }
+        }
+        for (Map.Entry<Integer, Double> e : forced.entrySet()) {
+            int t = e.getKey();
+            if (t >= chain.from && t < n && !free(t)) {
+                chain.full[t] = true;
+                chain.thrustX[t] = -steps[t].radius * Math.sin(e.getValue());
+                chain.thrustZ[t] = steps[t].radius * Math.cos(e.getValue());
+                any = true;
             }
         }
         if (!any) {

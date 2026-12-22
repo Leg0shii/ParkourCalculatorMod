@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 
 final class RouteJointPool {
@@ -16,6 +17,7 @@ final class RouteJointPool {
     static final double ENOUGH = 1.0e-13;
     static final int SPREADS = 25;
     static final int LEANS = 3;
+    private static final int FIXES = 12;
     private static final int MORE = 4;
     private static final double SAME_PLACE = 2.5;
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -141,6 +143,7 @@ final class RouteJointPool {
     int cutCount;
     long solves;
     long windows;
+    long fixes;
     BooleanSupplier over = () -> false;
 
     RouteJointPool(FastWorld world, FastWorld[] worlds, FastPlayer start, double[] goal) {
@@ -161,9 +164,13 @@ final class RouteJointPool {
         return nodes.size();
     }
 
-    Row add(int[] keys, float[] yaws, boolean arrives) {
+    boolean add(int[] keys, float[] yaws, boolean arrives) {
+        return row(keys, yaws, arrives) != null;
+    }
+
+    Row row(int[] keys, float[] yaws, boolean arrives) {
         RouteJointScript s = new RouteJointScript(world, worlds, start, keys, yaws);
-        if (!s.whole) {
+        if (!s.whole || s.stays.isEmpty() || !arrives && s.last == null) {
             return null;
         }
         int m = s.stays.size();
@@ -183,7 +190,8 @@ final class RouteJointPool {
             } else if (arrives) {
                 next = sink;
             } else {
-                return null;
+                next = node(at, s.last.from, s.last.bounces, s.path[n][0], s.path[n][1], s.last);
+                next.highest = Math.max(next.highest, s.last.bounces ? 1 : MORE);
             }
             legs[k] = leg(at, next, s, from, to);
             if (stay != null) {
@@ -388,6 +396,36 @@ final class RouteJointPool {
             }
         }
         return best;
+    }
+
+    RouteJointLand land(Row row, RouteJointPlan plan, RouteGoal to) {
+        RouteJointPlan now = plan;
+        RouteJointLand land = null;
+        for (int round = 0; round < FIXES && now != null && !over.getAsBoolean(); round++) {
+            now.spread(SPREADS);
+            land = new RouteJointLand(now);
+            if (land.walk(to) || land.broke < 0) {
+                return land;
+            }
+            Map<Integer, Double> forced = new TreeMap<Integer, Double>(now.forced);
+            RouteJointPlan next = null;
+            for (int side = -1; side <= 1; side += 2) {
+                if (side > 0 && land.brokeWide < 1.0e-6) {
+                    continue;
+                }
+                RouteJointPlan p = plan(row, 0);
+                p.forced.putAll(forced);
+                p.forced.put(land.broke, land.brokeAt + side * land.brokeWide);
+                p.settle(ENOUGH);
+                p.jumpsFull(ENOUGH);
+                fixes++;
+                if (next == null || p.cost < next.cost) {
+                    next = p;
+                }
+            }
+            now = next.cost < CLEAN ? next : null;
+        }
+        return land;
     }
 
     private static List<Integer> names(Row row, int a, int b) {

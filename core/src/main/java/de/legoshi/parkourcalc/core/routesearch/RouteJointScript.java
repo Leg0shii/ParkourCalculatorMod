@@ -92,6 +92,7 @@ final class RouteJointScript {
     final int[] stayOf;
     final List<Stay> stays = new ArrayList<Stay>();
     final boolean whole;
+    Step last;
     private final int[] eras;
 
     RouteJointScript(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
@@ -123,6 +124,13 @@ final class RouteJointScript {
             collidedEarlier = b.collidedHorizontally || steps[i].sneaks;
         }
         whole = dry;
+        if (p.onGround) {
+            Step under = new Step();
+            under.from = p.posY;
+            under.drag = (double) at(n).at(floor(p.posX), floor(p.posY) - 1, floor(p.posZ)).slipperiness * (double) MovementRules.AIR_DRAG;
+            last = run(under, n);
+            last.bounces = p.motionY > 0.1;
+        }
         for (int i = 0; i < n; ) {
             stayOf[i] = -1;
             if (!steps[i].grounded) {

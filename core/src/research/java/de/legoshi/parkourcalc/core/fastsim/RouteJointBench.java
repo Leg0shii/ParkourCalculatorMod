@@ -38,13 +38,12 @@ public final class RouteJointBench {
             }
             allKeys.add(keys);
             allYaws.add(yaws);
-            if (args[0].equals("pool")) {
-                continue;
-            }
-            new RouteJointProbe(world, p.timeline, start, p.goal, keys, yaws, (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y)).run(args[0]);
         }
-        if (args[0].equals("pool")) {
-            RouteJointProbe.pool(world, p.timeline, start, p.goal, allKeys, allYaws, (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y));
+        java.util.function.BiConsumer<int[], float[]> save = (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y);
+        if (args[0].equals("rows")) {
+            RouteJointProbe.rows(world, p.timeline, start, p.goal, allKeys, allYaws, save);
+            return;
         }
+        RouteJointProbe.pool(world, p.timeline, start, p.goal, allKeys, allYaws, save);
     }
 }

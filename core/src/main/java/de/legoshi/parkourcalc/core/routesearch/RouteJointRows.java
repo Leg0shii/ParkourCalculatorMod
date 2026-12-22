@@ -4,132 +4,144 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 public final class RouteJointRows {
 
-    private static final double OWN_FITS = 1.0e-9;
-    private static final int MOST_LANDINGS = 24;
+    private static final long SLICE_NANOS = 150_000_000L;
+    private static final int MOST_WAITING = 400;
 
-    private final FastWorld world;
-    private final FastWorld[] worlds;
-    private final FastPlayer start;
+    private static final class Given {
+        final int[] keys;
+        final float[] yaws;
+        final boolean arrives;
+
+        Given(int[] keys, float[] yaws, boolean arrives) {
+            this.keys = keys;
+            this.yaws = yaws;
+            this.arrives = arrives;
+        }
+    }
+
     private final RouteGoal goal;
+    private final RouteJointPool pool;
     private final BooleanSupplier stopped;
-    private final long mostNanos;
-    private final int leastTicks;
     private final StringBuilder note = new StringBuilder();
-    private int[] keys;
-    private float[] yaws;
-    private int seen = Integer.MAX_VALUE;
+    private final List<Given> waiting = new ArrayList<Given>();
+    private int best = Integer.MAX_VALUE;
     private boolean busy;
+    private boolean done = true;
+    private int routes;
+    private int refused;
+    private int landings;
+    private long nanos;
 
-    public RouteJointRows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, int leastTicks, long mostNanos, BooleanSupplier stopped) {
-        this.world = world;
-        this.worlds = worlds;
-        this.start = start.copy();
+    public RouteJointRows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, BooleanSupplier stopped) {
         this.goal = goal;
-        this.leastTicks = leastTicks;
-        this.mostNanos = mostNanos;
         this.stopped = stopped;
+        AABB region = goal.region();
+        pool = new RouteJointPool(world, worlds, start, new double[]{region.min.x, region.max.x, region.min.z, region.max.z});
+        pool.over = stopped;
     }
 
     public static PlanSearch.Given shorter(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws, long mostNanos, BooleanSupplier stopped) {
-        RouteJointLand better = new RouteJointRows(world, worlds, start, goal, 0, mostNanos, stopped).shorten(keys, yaws);
-        return better == null ? null : new PlanSearch.Given(better.keys, better.yaws);
+        long began = System.nanoTime();
+        BooleanSupplier over = () -> stopped.getAsBoolean() || System.nanoTime() - began > mostNanos;
+        RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, over);
+        rows.add(keys, yaws, true);
+        PlanSearch.Given[] out = new PlanSearch.Given[1];
+        while (out[0] == null && !over.getAsBoolean() && rows.slice((k, y) -> out[0] = new PlanSearch.Given(k, y))) {
+            continue;
+        }
+        return out[0];
     }
 
-    public synchronized void add(int[] newKeys, float[] newYaws) {
-        if (newKeys.length >= leastTicks && newKeys.length < seen) {
-            seen = newKeys.length;
-            keys = newKeys.clone();
-            yaws = newYaws.clone();
+    public synchronized void add(int[] keys, float[] yaws, boolean arrives) {
+        if (arrives) {
+            best = Math.min(best, keys.length);
         }
+        if (waiting.size() < MOST_WAITING || arrives) {
+            waiting.add(new Given(keys.clone(), yaws.clone(), arrives));
+        }
+    }
+
+    private synchronized List<Given> take() {
+        if (busy || waiting.isEmpty() && (done || best == Integer.MAX_VALUE)) {
+            return null;
+        }
+        busy = true;
+        List<Given> out = new ArrayList<Given>(waiting);
+        waiting.clear();
+        done &= out.isEmpty();
+        return out;
+    }
+
+    private synchronized int best() {
+        return best;
     }
 
     public boolean slice(BiConsumer<int[], float[]> found) {
-        int[] nowKeys;
-        float[] nowYaws;
-        synchronized (this) {
-            if (busy || keys == null) {
-                return false;
-            }
-            busy = true;
-            nowKeys = keys;
-            nowYaws = yaws;
-            keys = null;
-            yaws = null;
+        List<Given> fresh = take();
+        if (fresh == null) {
+            return false;
         }
+        long began = System.nanoTime();
+        RouteJointLand landed = null;
         try {
-            RouteJointLand better = shorten(nowKeys, nowYaws);
-            if (better != null) {
-                found.accept(better.keys, better.yaws);
+            for (Given g : fresh) {
+                routes++;
+                refused += pool.add(g.keys, g.yaws, g.arrives) ? 0 : 1;
+            }
+            while (landed == null && !done && !stopped.getAsBoolean() && System.nanoTime() - began < SLICE_NANOS) {
+                landed = round();
+            }
+            if (landed != null) {
+                synchronized (this) {
+                    best = Math.min(best, landed.keys.length);
+                }
+                note.append(' ').append(landed.keys.length);
             }
         } finally {
+            nanos += System.nanoTime() - began;
             synchronized (this) {
                 busy = false;
             }
         }
+        if (landed != null) {
+            found.accept(landed.keys, landed.yaws);
+        }
         return true;
     }
 
-    private RouteJointLand shorten(int[] nowKeys, float[] nowYaws) {
-        long began = System.nanoTime();
-        BooleanSupplier over = () -> stopped.getAsBoolean() || System.nanoTime() - began > mostNanos;
-        RouteJointScript script = new RouteJointScript(world, worlds, start, nowKeys, nowYaws);
-        if (!script.whole || script.stays.isEmpty()) {
-            note(nowKeys.length, "wet or without ground", began);
+    private RouteJointLand round() {
+        int below = best();
+        RouteJointPool.Row row = below == Integer.MAX_VALUE ? null : pool.next(below);
+        if (row == null) {
+            done = true;
             return null;
         }
-        AABB region = goal.region();
-        RouteJointSearch search = new RouteJointSearch(script, new double[]{region.min.x, region.max.x, region.min.z, region.max.z});
-        search.over = over;
-        int[] own = RouteJointPlan.ownCounts(script);
-        RouteJointPlan base = search.plan();
-        base.begin(own, null);
-        double fits = base.settle(RouteJointSearch.ENOUGH);
-        if (fits > OWN_FITS) {
-            note(nowKeys.length, String.format(Locale.ROOT, "own rows miss by %.1e", Math.sqrt(fits)), began);
+        RouteJointPlan plan = pool.whole(row);
+        if (plan.cost >= RouteJointPool.CLEAN) {
+            pool.learn(row, plan);
             return null;
         }
-        RouteJointPlan[] likes = {base};
-        int landings = 0;
-        int sum = 0;
-        for (int c : own) {
-            sum += c;
+        landings++;
+        RouteJointLand land = pool.land(row, plan, goal);
+        if (land != null && (land.landed || land.land(goal))) {
+            return land;
         }
-        while (!over.getAsBoolean() && landings < MOST_LANDINGS) {
-            int[] counts = search.next(sum);
-            if (counts == null) {
-                note(nowKeys.length, "nothing shorter in this order, " + landings + " landings", began);
-                return null;
-            }
-            RouteJointPlan plan = search.whole(counts, likes);
-            if (plan.cost >= RouteJointSearch.CLEAN) {
-                search.learn(counts, plan, likes);
-                continue;
-            }
-            landings++;
-            plan.spread(RouteJointSearch.SPREADS);
-            RouteJointLand land = new RouteJointLand(plan);
-            if (land.walk(goal) || land.land(goal)) {
-                note(nowKeys.length, "to " + land.keys.length + " " + Arrays.toString(counts), began);
-                return land;
-            }
-            search.closed(counts);
+        if (!stopped.getAsBoolean()) {
+            pool.close(row);
         }
-        note(nowKeys.length, "time is up", began);
         return null;
     }
 
-    private synchronized void note(int ticks, String what, long began) {
-        note.append(String.format(Locale.ROOT, "%s%d: %s (%.1f s)", note.length() == 0 ? "" : "; ", ticks, what, (System.nanoTime() - began) / 1.0e9));
-    }
-
-    public synchronized String note() {
-        return note.length() == 0 ? "whole route: nothing tried" : "whole route: " + note;
+    public String note() {
+        return String.format(Locale.ROOT, "whole route: %d routes (%d refused), %d flights, %d landings, %d cuts, %d windows, %.1f s, found%s",
+                routes, refused, pool.legs(), landings, pool.cutCount, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
     }
 }
