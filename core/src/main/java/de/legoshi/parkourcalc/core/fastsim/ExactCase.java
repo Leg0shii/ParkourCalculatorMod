@@ -36,12 +36,13 @@ final class ExactCase {
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
         worlds = distinct(allTimes, world, horizon + 1);
         FastWorld any = worlds.get(0);
-        double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - 0.6 * horizon - 2.0);
-        double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + 0.6 * horizon + 3.0);
+        ExactBlocksEffects effects = ExactBlocksEffects.of(start);
+        double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - Math.max(0.6, -0.5 * start.motionY) * horizon - 2.0);
+        double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + effects.climb * horizon + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double gapX = gap(start.posX, goal.minX, goal.maxX);
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
-        length = new ProofReach(worlds, around(0.3 * horizon, low, high), goal.y, GOAL_TOLERANCE, 0).farthest(horizon, speed);
+        length = new ProofReach(worlds, around(effects.stride * horizon, low, high), goal.y, GOAL_TOLERANCE, 0, null, effects).farthest(horizon, speed);
         margin = margin(length, gapX, gapZ);
         double[] wide = around(margin, low, high);
         long before = System.nanoTime();
@@ -51,7 +52,7 @@ final class ExactCase {
                     ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ)));
         }
         mapSeconds = (System.nanoTime() - before) / 1e9;
-        reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map);
+        reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
         heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
@@ -68,10 +69,6 @@ final class ExactCase {
     }
 
     static final int NEVER = ProofMap.NEVER;
-
-    boolean plain() {
-        return start.speed == 0 && start.slowness == 0 && start.jumpBoost == 0;
-    }
 
     private double[] around(double margin, double low, double high) {
         return new double[] {
