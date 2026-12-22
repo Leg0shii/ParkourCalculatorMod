@@ -18,6 +18,7 @@ final class WindowScene {
     static final double HALF_WIDTH = 0.3F;
     static final double BODY = 1.8F;
     private static final int SUPPORT_REACH = 3;
+    private static final int SUPPORT_CELLS = 2 * SUPPORT_REACH + 1;
     private static final int LADDER_SPREAD = 5;
     private static final int MARGIN = 10;
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -206,20 +207,25 @@ final class WindowScene {
                         double[] rect = grown(kind.boxes, q * 6, bx, bz);
                         c.rects.add(rect);
                         double d = distance(rect, x, z);
-                        if (bounces && kind.has(BlockKind.SLIME)) {
-                            c.bounces.add(new double[]{bx, bx + 1.0, bz, bz + 1.0});
-                        } else if (bounces) {
+                        if (bounces && !PlanGrip.around(world, bx, by, height, bz).contains(PlanGrip.SLIME)) {
                             continue;
                         }
                         float under = PlanGrip.under(world, bx, height, bz);
                         if (d < best && (Float.isNaN(grip) || grip == under || PlanGrip.around(world, bx, by, height, bz).contains(grip))) {
                             best = d;
-                            c.slip = Float.isNaN(grip) ? under : grip;
+                            c.slip = !Float.isNaN(grip) ? grip : bounces ? PlanGrip.SLIME : under;
                             c.kind = PlanGrip.still(kind, c.slip);
                             c.cell = by;
                         }
                     }
                 }
+            }
+        }
+        for (int cell = 0; bounces && c.kind != null && cell < SUPPORT_CELLS * SUPPORT_CELLS; cell++) {
+            int bx = floor(x) - SUPPORT_REACH + cell % SUPPORT_CELLS;
+            int bz = floor(z) - SUPPORT_REACH + cell / SUPPORT_CELLS;
+            if (PlanGrip.springsAt(world, bx, height, bz)) {
+                c.bounces.add(new double[]{bx, bx + 1.0, bz, bz + 1.0});
             }
         }
         if (c.kind != null) {
@@ -558,7 +564,7 @@ final class WindowScene {
     }
 
     private FastWorld slipperyAir(float slipperiness, int cell) {
-        return layer(new BlockKind("minecraft:air", 1, 0, slipperiness, new double[0]), cell);
+        return layer(new BlockKind("minecraft:air", 1, slipperiness == PlanGrip.SLIME ? BlockKind.SLIME : 0, slipperiness, new double[0]), cell);
     }
 
     private FastWorld carried(FastWorld plane, WindowContact c) {

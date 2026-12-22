@@ -29,6 +29,8 @@ public class PlanSearchTest {
 
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind CARPET = BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1});
+
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
@@ -74,6 +76,10 @@ public class PlanSearchTest {
     }
 
     private void assertLands(PlanSearch.Result r, double x, double z, double y) {
+        assertLands(r, x, z, y, 0.0);
+    }
+
+    private void assertLands(PlanSearch.Result r, double x, double z, double y, double past) {
         FastPlayer p = new FastPlayer();
         p.copyFrom(from);
         Movement189 movement = new Movement189(world);
@@ -83,7 +89,7 @@ public class PlanSearchTest {
         }
         assertTrue(p.onGround);
         assertEquals(y, p.posY, 1.0e-9);
-        assertTrue(Math.abs(p.posX - x - 0.5) <= 0.8 && Math.abs(p.posZ - z - 0.5) <= 0.8);
+        assertTrue(Math.abs(p.posX - x - 0.5) <= 0.8 + past && Math.abs(p.posZ - z - 0.5) <= 0.8);
     }
 
     @Test
@@ -282,6 +288,27 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertEquals(16, r.ticks);
         assertLands(r, 5, 0, 1.0);
+    }
+
+    @Test
+    public void bouncesOnACarpetOverASlimeBlock() {
+        for (int x = 3; x <= 7; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 0, z, STONE);
+                world.set(x, 1, z, CARPET);
+            }
+        }
+        world.set(0, 3, 0, STONE);
+        world.set(8, 2, 0, STONE);
+        new Movement189(world).setPosition(from, 0.5, 4.0, 0.5);
+        config.maxWork = 20_000_000L;
+        assertFalse(new PlanSearch(world, null, from, on(8, 0, 3.0), config).run().found);
+        world.set(5, 0, 0, SLIME);
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        config.cancelled = () -> !lengths.isEmpty();
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(8, 0, 3.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 8, 0, 3.0);
     }
 
     @Test
