@@ -718,6 +718,7 @@ public class RouteBenchSuite {
         c.lateLandReplays = Long.getLong("pkc.hop.lateLandReplays", c.lateLandReplays);
         c.longFalls = !"false".equals(System.getProperty("pkc.hop.longFalls"));
         c.rescue = !"false".equals(System.getProperty("pkc.hop.rescue"));
+        c.cacheTargets = !"false".equals(System.getProperty("pkc.hop.cacheTargets"));
         c.catchNear = Double.parseDouble(System.getProperty("pkc.hop.catchNear", String.valueOf(c.catchNear)));
         c.catchHold = !"false".equals(System.getProperty("pkc.hop.catchHold"));
         c.sneakDrift = !"false".equals(System.getProperty("pkc.hop.sneakDrift"));

@@ -72,6 +72,7 @@ public final class HopSearch {
         public double entryOffset = 0.8;
         public int[] entryEarly = {1, 3};
         public int leadHeadings = 8;
+        public boolean cacheTargets = true;
         public boolean patches = true;
         public boolean freeAim = true;
         public boolean goalWatch = true;
@@ -256,6 +257,7 @@ public final class HopSearch {
     private double goalMiss = Double.POSITIVE_INFINITY;
     private int goalTick = -1;
     private boolean deepFall;
+    private final Map<FastWorld, Map<Long, List<Spot>[]>> spotCache = new java.util.IdentityHashMap<FastWorld, Map<Long, List<Spot>[]>>();
     private final FastPlayer holdScratch = new FastPlayer();
     private final Movement189 holdMovement;
     private double catchBest = Double.POSITIVE_INFINITY;
@@ -351,6 +353,10 @@ public final class HopSearch {
                 result.simsAtFirst = result.sims;
                 result.expandedAtFirst = result.expanded;
             }
+        }
+        if (bestKeys != null && bestKeys != told && config.listener != null && !cancelled) {
+            told = bestKeys;
+            config.listener.route(bestKeys.clone(), bestYaws.clone(), result.sims);
         }
         if (bestKeys != null) {
             result.found = true;
@@ -457,37 +463,38 @@ public final class HopSearch {
         return Double.isInfinite(best) ? 100.0 : best + 8.0;
     }
 
-    private List<Target> targets(Node n) {
-        FastPlayer p = n.state;
-        FastWorld w = worldAt(n.ticks);
-        List<Target> out = new ArrayList<Target>();
-        deepFall = false;
-        boolean flying = (!p.onGround || p.motionY > 0.1) && !special(p);
-        double riseLimit = 1.26 + 0.6 * p.jumpBoost;
-        if (flying) {
-            double up = 0.0;
-            double vy = p.motionY;
-            while (vy > 0.0) {
-                up += vy;
-                vy = (vy - 0.08) * 0.98;
-            }
-            riseLimit = up;
+    private static final class Spot {
+        int x;
+        int y;
+        int z;
+        double top;
+        double value;
+        boolean medium;
+        double[] patch;
+    }
+
+    private List<Spot> cachedSpots(FastWorld w, int px, int py, int pz, int topY, int r) {
+        Map<Long, List<Spot>[]> cache = spotCache.get(w);
+        if (cache == null) {
+            cache = new HashMap<Long, List<Spot>[]>();
+            spotCache.put(w, cache);
         }
-        double slack = (flying ? config.airSlack : config.valueSlack) + slackNow;
-        int px = floor(p.posX);
-        int py = floor(p.posY + 1.0e-9);
-        int pz = floor(p.posZ);
-        int r = (int) Math.ceil(config.reach + 3.0);
-        int topY = py + 1 + (flying ? (int) Math.ceil(Math.max(0.0, riseLimit)) : 0);
-        int lowest = py - 10;
-        for (int y = lowest; y <= topY; y++) {
-            if (y == topY && out.isEmpty() && flying && config.longFalls && lowest == py - 10 && n.parent == null) {
-                deepFall = true;
-                topY = lowest - 1;
-                lowest = py - config.fallDepth;
-                y = lowest - 1;
-                continue;
-            }
+        long key = (((long) px & 0x1FFFFFL) << 42) | (((long) py & 0x1FFFFFL) << 21) | ((long) pz & 0x1FFFFFL);
+        List<Spot>[] slots = cache.get(key);
+        if (slots == null) {
+            @SuppressWarnings("unchecked")
+            List<Spot>[] made = new List[8];
+            slots = made;
+            cache.put(key, slots);
+        }
+        int slot = Math.max(0, topY - py);
+        if (slots[slot] == null) slots[slot] = spots(w, px, pz, py - 10, topY, r);
+        return slots[slot];
+    }
+
+    private List<Spot> spots(FastWorld w, int px, int pz, int yLow, int yHigh, int r) {
+        List<Spot> out = new ArrayList<Spot>();
+        for (int y = yLow; y <= yHigh; y++) {
             for (int x = px - r; x <= px + r; x++) {
                 for (int z = pz - r; z <= pz + r; z++) {
                     BlockKind k = w.at(x, y, z);
@@ -511,13 +518,6 @@ public final class HopSearch {
                             if (patch == NO_PATCH) continue;
                         }
                     }
-                    double rise = top - p.posY;
-                    if (rise > riseLimit) continue;
-                    double dx = gap(p.posX, x, x + 1.0);
-                    double dz = gap(p.posZ, z, z + 1.0);
-                    double d = Math.sqrt(dx * dx + dz * dz);
-                    double allowed = config.reach + (rise < 0 ? Math.min(3.0, -rise * 0.45) : -rise * 0.9);
-                    if (d > allowed) continue;
                     double v = medium ? cellValue(x, y, z, x + 0.5, y + 0.2, z + 0.5, false)
                             : cellValue(x, y, z, patch != null ? patch[0] : x + 0.5, top, patch != null ? patch[1] : z + 0.5, true);
                     if (medium && (Double.isNaN(v) || Double.isInfinite(v))) {
@@ -531,26 +531,82 @@ public final class HopSearch {
                             }
                         }
                     }
-                    if (Double.isNaN(v) || Double.isInfinite(v) || v >= n.h - 0.01 + slack) continue;
-                    Target t = new Target();
-                    t.x = x + 0.5;
-                    t.z = z + 0.5;
-                    t.y = top;
-                    t.halfX = 0.5;
-                    t.halfZ = 0.5;
-                    if (patch != null && !medium) {
-                        t.x = patch[0];
-                        t.z = patch[1];
-                        t.halfX = patch[2];
-                        t.halfZ = patch[3];
-                        result.patchTargets++;
-                    }
-                    if (medium) t.patch = patch;
-                    t.value = v;
-                    t.medium = medium;
-                    out.add(t);
+                    if (Double.isNaN(v) || Double.isInfinite(v)) continue;
+                    Spot spot = new Spot();
+                    spot.x = x;
+                    spot.y = y;
+                    spot.z = z;
+                    spot.top = top;
+                    spot.value = v;
+                    spot.medium = medium;
+                    spot.patch = patch;
+                    out.add(spot);
                 }
             }
+        }
+        return out;
+    }
+
+    private void pick(List<Target> out, List<Spot> spots, Node n, double riseLimit, double slack) {
+        FastPlayer p = n.state;
+        double limit = n.h - 0.01 + slack;
+        for (int i = 0; i < spots.size(); i++) {
+            Spot spot = spots.get(i);
+            if (spot.value >= limit) continue;
+            double rise = spot.top - p.posY;
+            if (rise > riseLimit) continue;
+            double dx = gap(p.posX, spot.x, spot.x + 1.0);
+            double dz = gap(p.posZ, spot.z, spot.z + 1.0);
+            double d = Math.sqrt(dx * dx + dz * dz);
+            double allowed = config.reach + (rise < 0 ? Math.min(3.0, -rise * 0.45) : -rise * 0.9);
+            if (d > allowed) continue;
+            Target t = new Target();
+            t.x = spot.x + 0.5;
+            t.z = spot.z + 0.5;
+            t.y = spot.top;
+            t.halfX = 0.5;
+            t.halfZ = 0.5;
+            if (spot.patch != null && !spot.medium) {
+                t.x = spot.patch[0];
+                t.z = spot.patch[1];
+                t.halfX = spot.patch[2];
+                t.halfZ = spot.patch[3];
+                result.patchTargets++;
+            }
+            if (spot.medium) t.patch = spot.patch;
+            t.value = spot.value;
+            t.medium = spot.medium;
+            out.add(t);
+        }
+    }
+
+    private List<Target> targets(Node n) {
+        FastPlayer p = n.state;
+        FastWorld w = worldAt(n.ticks);
+        List<Target> out = new ArrayList<Target>();
+        deepFall = false;
+        boolean flying = (!p.onGround || p.motionY > 0.1) && !special(p);
+        double riseLimit = 1.26 + 0.6 * p.jumpBoost;
+        if (flying) {
+            double up = 0.0;
+            double vy = p.motionY;
+            while (vy > 0.0) {
+                up += vy;
+                vy = (vy - 0.08) * 0.98;
+            }
+            riseLimit = up;
+        }
+        double slack = (flying ? config.airSlack : config.valueSlack) + slackNow;
+        int px = floor(p.posX);
+        int py = floor(p.posY + 1.0e-9);
+        int pz = floor(p.posZ);
+        int r = (int) Math.ceil(config.reach + 3.0);
+        int topY = py + 1 + (flying ? (int) Math.ceil(Math.max(0.0, riseLimit)) : 0);
+        List<Spot> near = config.cacheTargets && topY - py < 8 ? cachedSpots(w, px, py, pz, topY, r) : spots(w, px, pz, py - 10, topY, r);
+        pick(out, near, n, riseLimit, slack);
+        if (out.isEmpty() && flying && config.longFalls && n.parent == null) {
+            deepFall = true;
+            pick(out, spots(w, px, pz, py - config.fallDepth, py - 11, r), n, riseLimit, slack);
         }
         Collections.sort(out, new Comparator<Target>() {
             @Override
@@ -640,6 +696,10 @@ public final class HopSearch {
         double[] cached = cache.get(key);
         if (cached != null) return cached;
         BlockKind k = w.at(bx, by, bz);
+        if (support && (covers(w.at(bx, by + 1, bz)) || covers(w.at(bx, by + 2, bz)))) {
+            cache.put(key, NO_PATCH);
+            return NO_PATCH;
+        }
         double lo = support ? -0.25 : 0.03125;
         double hi = support ? 1.25 : 0.96875;
         double step = 0.0625;
@@ -665,6 +725,13 @@ public final class HopSearch {
         }
         cache.put(key, out);
         return out;
+    }
+
+    private static boolean covers(BlockKind k) {
+        for (int i = 0; i < k.boxCount; i++) {
+            if (k.boxes[i * 6] <= 0.2 && k.boxes[i * 6 + 3] >= 0.8 && k.boxes[i * 6 + 2] <= 0.2 && k.boxes[i * 6 + 5] >= 0.8) return true;
+        }
+        return false;
     }
 
     private static boolean supported(BlockKind k, int bx, int by, int bz, double top, double px, double pz) {
