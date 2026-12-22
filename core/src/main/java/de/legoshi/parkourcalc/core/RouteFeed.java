@@ -303,6 +303,10 @@ final class RouteFeed {
         w.cancel();
     }
 
+    synchronized boolean waiting() {
+        return pending != null;
+    }
+
     synchronized Candidate take() {
         Candidate c = pending;
         pending = null;
