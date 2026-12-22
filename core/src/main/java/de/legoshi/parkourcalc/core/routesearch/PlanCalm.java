@@ -21,6 +21,7 @@ public final class PlanCalm {
         public int runs = 1000;
         public int rounds = 1500;
         public long seed;
+        public double warmth = 25.0;
         public BooleanSupplier cancelled = () -> false;
     }
 
@@ -42,7 +43,7 @@ public final class PlanCalm {
     private static final double WATCH = 4.0;
     private static final double CLOSE = 1.0e-3;
     private static final int COLD = 4;
-    private static final double WARM = 8.0;
+    static final double WARM = 8.0;
     private static final double NONE = 1.0e18;
     private static final double[] STIFFS = {1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10};
     private static final double[] QUICK = {1.0e5, 1.0e7};
@@ -423,7 +424,7 @@ public final class PlanCalm {
 
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
         Draft now = from == null ? first() : draft(from.keys, from.yaws);
-        double warmth = from == null ? 25.0 : WARM;
+        double warmth = from == null ? config.warmth : Math.min(config.warmth, WARM);
         int rounds = from == null ? config.rounds : config.rounds * 2 / 3;
         refine(now, STIFFS, 20, NONE);
         Draft least = now;
