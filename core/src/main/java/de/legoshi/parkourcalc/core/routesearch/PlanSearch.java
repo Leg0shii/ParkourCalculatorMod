@@ -65,6 +65,7 @@ public final class PlanSearch {
         final PlanMap map;
         final PlanDeadEnds deadEnds = new PlanDeadEnds();
         PlanOpening opening;
+        PlanKicks.Kick kick;
         private final Map<List<Integer>, int[]> kicks = new HashMap<List<Integer>, int[]>();
         final Set<List<Object>> grabs = ConcurrentHashMap.<List<Object>>newKeySet();
 
@@ -123,7 +124,7 @@ public final class PlanSearch {
         Level(Root root, int target, int extra) {
             this.root = root;
             this.target = target;
-            this.rank = target + extra;
+            this.rank = target + extra + (root.kick != null && root.kick.behind ? BEHIND_RANK : 0);
             this.extra = extra;
         }
 
@@ -136,6 +137,7 @@ public final class PlanSearch {
         }
     }
 
+    private static final int BEHIND_RANK = 8;
     private static final int CLIMB_RANK = 4;
     private static final int MOST_KICKS = 3;
     private static final int KICK_SPAN = 3;
@@ -179,6 +181,7 @@ public final class PlanSearch {
     private volatile int firstPossibleTick = -1;
     private PlanMap map;
     private Root first;
+    private final PlanKicks firstKicks = new PlanKicks();
     private final AtomicInteger grabs = new AtomicInteger();
     private final Map<List<Object>, Integer> touches = new ConcurrentHashMap<List<Object>, Integer>();
     private PlanForward forward;
@@ -460,7 +463,7 @@ public final class PlanSearch {
         return new Task(Stage.SCREEN, level, round) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                boolean dead = level.root.deadEnds.covers(draft.path, 0, draft.ticks) || level.root.kickedBefore(draft.grab);
+                boolean dead = level.root.deadEnds.covers(draft.path, 0, draft.ticks) || late(level.root, draft.grab);
                 WindowPlan plan = dead ? null : PlanCandidate.plan(draft, level.root.map, scene);
                 PlanCandidate candidate = plan == null ? null : new PlanCandidate(plan, draft, level.root.map);
                 boolean passes = candidate != null && solver.screen(candidate);
@@ -480,6 +483,10 @@ public final class PlanSearch {
                 }
             }
         };
+    }
+
+    private boolean late(Root root, PlanReach.Climb grab) {
+        return grab != null && map.ladders[grab.ladder].wet() && (root.kickedBefore(grab) || firstKicks.late(map.ladders[grab.ladder], root.offset + grab.touch, grab.height));
     }
 
     private int spread(Level level) {
@@ -515,14 +522,16 @@ public final class PlanSearch {
         return new Task(Stage.SOLVE, level, round) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                if (candidate.grab == null || candidate.touches.get() < config.mostTouches && !level.root.kickedBefore(candidate.grab)) {
+                if (candidate.grab == null || candidate.touches.get() < config.mostTouches && !late(level.root, candidate.grab)) {
                     replay.toward(candidate);
                     boolean ok = solver.attempt(candidate, start);
                     if (replay.touch != null) {
                         Touch plain = replay.touch;
-                        touched(level, candidate, plain);
+                        boolean leads = touched(level, candidate, plain);
                         if (map.ladders[plain.ladder].wet()) {
                             level.root.kicked(new PlanReach.Climb(plain.ladder, 0, 0, plain.keys.length, PlanPool.height(plain.player.posY), PlanReach.NEVER));
+                        }
+                        if (leads) {
                             push(solver, replay, candidate);
                             if (replay.touch != null && replay.touch != plain) {
                                 touched(level, candidate, replay.touch);
@@ -571,28 +580,30 @@ public final class PlanSearch {
         }
     }
 
-    private void touched(Level level, PlanCandidate candidate, Touch touch) {
+    private boolean touched(Level level, PlanCandidate candidate, Touch touch) {
         Root root = level.root;
         FastPlayer player = touch.player;
         List<Object> place = Arrays.<Object>asList(touch.ladder, root.offset + touch.keys.length, Math.round(player.posY * PLACES),
                 Math.round(player.posX * PLACES), Math.round(player.posZ * PLACES), Math.round(player.motionX * PLACES), Math.round(player.motionZ * PLACES));
         candidate.touches.incrementAndGet();
         if (touches.putIfAbsent(place, 1) != null) {
-            return;
+            return false;
         }
         Root next = new Root(player, joined(root.keys, touch.keys), joined(root.yaws, touch.yaws), map.holding(player, touch.ladder));
         roots.incrementAndGet();
+        PlanLadder wall = map.ladders[touch.ladder];
+        next.kick = wall.wet() ? firstKicks.add(map, wall, player, next.offset) : null;
         open(next, level.target, level.extra);
+        return next.kick != null && !next.kick.behind;
     }
 
     private void push(PlanSolver solver, final Replay replay, PlanCandidate candidate) {
         final PlanLadder ladder = map.ladders[replay.touch.ladder];
-        final double[] ahead = {ladder.normalX != 0 ? 0.0 : Math.signum(map.goalX - replay.touch.player.posX),
-                ladder.normalX != 0 ? Math.signum(map.goalZ - replay.touch.player.posZ) : 0.0, 0.0};
+        final double[] ahead = PlanKicks.ahead(map, ladder, replay.touch.player);
         final Touch[] best = {replay.touch};
         solver.push(candidate, new PlanSolver.Pushed() {
             private double got(Touch t) {
-                return ahead[0] * (t.player.posX + WindowRows.AHEAD * t.player.motionX) + ahead[1] * (t.player.posZ + WindowRows.AHEAD * t.player.motionZ);
+                return PlanKicks.reach(ahead, t.player);
             }
 
             @Override
