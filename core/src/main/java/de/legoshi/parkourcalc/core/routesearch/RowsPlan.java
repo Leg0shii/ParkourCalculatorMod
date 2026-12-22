@@ -53,6 +53,7 @@ public final class RowsPlan {
         c.extraTicks = Math.max(c.extraTicks, c.maxTicks);
         c.proves = true;
         c.ownOrders = config.ownOrders;
+        c.siftsGuided = false;
         c.given.add(new PlanSearch.Given(keys, yaws));
         final int[] least = {old.size()};
         c.cancelled = () -> {
