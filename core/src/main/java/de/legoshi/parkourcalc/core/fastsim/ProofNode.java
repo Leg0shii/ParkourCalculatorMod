@@ -4,6 +4,9 @@ final class ProofNode {
 
     static final int CONTACT = 1;
     static final int SLOW = 2;
+    static final int BRANCH = 4;
+    static final int LOW = 64;
+    private static final int BRANCHES = 15 * BRANCH;
     static final int FLAGS = CONTACT | SLOW;
 
     final int tick;
@@ -25,15 +28,23 @@ final class ProofNode {
     }
 
     static int gait(FastPlayer p) {
-        return (p.collidedHorizontally ? CONTACT : 0) | (p.jumpMovementFactor == 0.02F ? SLOW : 0);
+        return (p.collidedHorizontally ? CONTACT : 0) | (p.jumpMovementFactor == 0.02F ? SLOW : 0) | (p.lowBox ? LOW : 0);
     }
 
     boolean carries(FastPlayer p) {
-        return (gait & FLAGS & ~gait(p)) == 0;
+        return (gait & FLAGS & ~gait(p)) == 0 && (ProofRuleStep.CROUCH_ALWAYS ? (gait & LOW) == (gait(p) & LOW) : (gait & LOW) <= (gait(p) & LOW));
+    }
+
+    int state() {
+        return gait & ~BRANCHES;
     }
 
     boolean contact() {
         return (gait & CONTACT) != 0;
+    }
+
+    boolean crouched() {
+        return (gait & LOW) != 0;
     }
 
     boolean slow() {

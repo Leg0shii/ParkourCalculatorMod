@@ -151,7 +151,12 @@ public class FastParityRun {
         } else {
             box = new double[] {0, 0, 0, 1, 1, 1};
         }
-        return BlockKind.of(id, 0, 0.6F, box);
+        return BlockKind.of(id, id.endsWith("trapdoor") ? trapdoorMeta(props) : 0, 0.6F, box);
+    }
+
+    private static int trapdoorMeta(Map<String, String> props) {
+        int facing = Math.max(0, java.util.Arrays.asList("north", "south", "west", "east").indexOf(props.get("facing")));
+        return facing | ("true".equals(props.get("open")) ? 4 : 0) | ("top".equals(props.get("half")) ? 8 : 0);
     }
 
     static double[] doorBox(String facing, boolean open, boolean flipped) {

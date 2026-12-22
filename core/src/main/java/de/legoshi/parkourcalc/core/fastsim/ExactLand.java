@@ -19,6 +19,9 @@ final class ExactLand {
     private static final double WALK = 0.1;
     private static final double WALK_AIR = 0.02F;
     private static final int MOST_CHOICES = 400;
+    private static final double NEXT_TO = 1.0e-3;
+    private static final double LEVEL = 1.0e-9;
+    private static final double TOUCH = 2.0e-5;
     private static final double CLOSE = 1.0e-6;
     private static final int W = FastMovement.W;
     private static final int S = FastMovement.S;
@@ -97,7 +100,7 @@ final class ExactLand {
         now = new Choice(way.rests, new int[radius.length], new double[radius.length], new double[radius.length]);
         for (int t = 0; t < radius.length; t++) {
             ExactLandStep step = way.steps.get(t);
-            radius[t] = step.crept ? 0.045 : step.push / 1.00006;
+            radius[t] = step.unknown ? 0.045 : step.push / 1.00006;
         }
         places = new double[radius.length][];
         for (int t = 0; t < radius.length; t++) {
@@ -129,10 +132,10 @@ final class ExactLand {
                 cone.stop[axis][g] = last != null && !last.free(axis);
                 if (cone.stop[axis][g]) cone.wall[axis][g] = last.stop[axis];
                 int slides = way.slides[axis][t];
-                double by = slides * step.clamp;
-                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * last.clamp;
+                double by = slides * way.limit(axis, t);
+                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * way.limit(axis, t - 1);
                 if (slides != 0) {
-                    cone.row(g + 1, axis, true, -slides, -step.clamp);
+                    cone.row(g + 1, axis, true, -slides, -way.limit(axis, t));
                     if (g > 0 && !cone.stop[axis][g] && cone.slide[axis][g] == 0.0) {
                         box(cone, g, axis, moved(step.next, by), null);
                         if (step.free(axis)) box(cone, g, axis, moved(step.after, by), g + 1 < n ? moved(places[t + 1], by) : null);
@@ -278,7 +281,7 @@ final class ExactLand {
 
     private double kept(ExactLandStep last, int axis, int t) {
         if (last == null || !last.free(axis) || now.rests[axis][t] == ExactLandWay.RESTS) return 0.0;
-        return last.crept ? 0.546 : last.keep[axis];
+        return last.unknown ? 0.546 : last.keep[axis];
     }
 
     private static double[] moved(double[] rows, double by) {
@@ -318,13 +321,15 @@ final class ExactLand {
         if (t == way.ticks()) return true;
         ProofNode node = way.nodes.get(t);
         ExactLandStep step = way.steps.get(t - 1);
-        if (q.posY != node.y || q.motionY != node.vy || q.onGround != node.ground || !node.carries(q)) return false;
+        if (Math.abs(q.posY - node.y) > LEVEL || Math.abs(q.motionY - node.vy) > LEVEL || q.onGround != node.ground || !node.carries(q)) return false;
         for (int axis = 0; axis < 2; axis++) {
             double at = axis == 0 ? q.posX : q.posZ;
             if (!step.free(axis) && (Math.abs(at - step.stop[axis]) > SAME || (axis == 0 ? q.motionX : q.motionZ) != 0.0)) return false;
             if (at < step.after[2 * axis] - SAME || at > step.after[2 * axis + 1] + SAME) return false;
         }
-        return rules.inTile(node, q);
+        if (!step.unknown && (node.gait & ProofNode.CONTACT) != (ProofNode.gait(q) & ProofNode.CONTACT)) return false;
+        ProofTiles.Tile tile = rules.tile(node);
+        return rules.inTile(node, q) || q.posX >= tile.x0 - SAME && q.posX <= tile.x1 + SAME && q.posZ >= tile.z0 - SAME && q.posZ <= tile.z1 + SAME;
     }
 
     private List<Move> tries(Move from, int t) {
@@ -335,11 +340,11 @@ final class ExactLand {
         double uz = pushZ[0];
         if (!step.free(0) || !step.free(1)) {
             double r = radius[t];
-            if (!step.free(0) && step.free(1)) ux = Math.copySign(Math.sqrt(Math.max(0.0, r * r - uz * uz)), step.stop[0] - p.posX - p.motionX);
-            else if (!step.free(1) && step.free(0)) uz = Math.copySign(Math.sqrt(Math.max(0.0, r * r - ux * ux)), step.stop[1] - p.posZ - p.motionZ);
+            if (!step.free(0) && step.free(1)) ux = against(needed(step, 0, p.posX, p.motionX), r, uz);
+            else if (!step.free(1) && step.free(0)) uz = against(needed(step, 1, p.posZ, p.motionZ), r, ux);
             else {
-                ux = Math.copySign(r, step.stop[0] - p.posX - p.motionX);
-                uz = Math.copySign(r, step.stop[1] - p.posZ - p.motionZ);
+                ux = Math.copySign(r, needed(step, 0, p.posX, p.motionX));
+                uz = Math.copySign(r, needed(step, 1, p.posZ, p.motionZ));
             }
         }
         double size = Math.hypot(ux, uz);
@@ -390,6 +395,18 @@ final class ExactLand {
             }
         }
         return out;
+    }
+
+    private static double needed(ExactLandStep step, int axis, double place, double speed) {
+        double stop = step.stop[axis];
+        double off = stop - place - (Math.abs(speed) < SLOW ? 0.0 : speed);
+        if (Math.abs(step.next[2 * axis] - stop) < NEXT_TO) return Math.max(off, Double.MIN_VALUE);
+        if (Math.abs(step.next[2 * axis + 1] - stop) < NEXT_TO) return Math.min(off, -Double.MIN_VALUE);
+        return off;
+    }
+
+    private static double against(double needed, double r, double along) {
+        return Math.copySign(Math.max(Math.abs(needed) + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
     }
 
     private void side(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {
