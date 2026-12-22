@@ -45,13 +45,11 @@ final class ExactRival {
     private static final double RUNG = 0.15000000596046448;
     boolean unsure;
     int crept;
-    private final boolean wet;
 
     ExactRival(ExactCase problem) {
         this.problem = problem;
         originX = problem.start.posX;
         originZ = problem.start.posZ;
-        wet = problem.liquids != null || problem.map == null || problem.map.webbed();
     }
 
     private static double[] bounds(ProofSet set) {
@@ -297,7 +295,6 @@ final class ExactRival {
         double[] top = null;
         double[] row = new double[2 * ExactRivalField.ROW];
         ExactLandStep step = ExactLandSet.step(node.set);
-        if (wet && !unsure) unsure = !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node), true, Math.min(from.entry.low, node.y - from.entry.high + from.entry.low), Math.max(from.entry.high, node.y + from.entry.high - from.entry.low));
         boolean web = step != null && step.web;
         if (step == null || step.unknown && !web) {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
