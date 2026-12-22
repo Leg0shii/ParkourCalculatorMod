@@ -61,6 +61,8 @@ final class ProofSearch {
             this.node = node;
             this.parent = parent;
             this.joins = joins;
+            node.low = low;
+            node.high = high;
         }
     }
 
@@ -102,6 +104,7 @@ final class ProofSearch {
         long joins;
         long pruned;
         long doubled;
+        long ahead;
         double seconds;
         boolean stopped;
         Entry goal;
@@ -132,6 +135,7 @@ final class ProofSearch {
     private final double[] dirX = new double[ANGLES];
     private final double[] dirZ = new double[ANGLES];
     ProofMap map;
+    ExactLookAhead[] ahead = {};
     ProofTrail trail;
     ProofTiles tiles;
     boolean through;
@@ -175,6 +179,7 @@ final class ProofSearch {
         long joins;
         long pruned;
         long doubled;
+        long ahead;
     }
 
     private static final double[] PROBE_X = new double[8];
@@ -243,6 +248,13 @@ final class ProofSearch {
         if (joined.sources != null) for (Entry s : entry.sources) if (joined.sources.get(joined.sources.size() - 1) != s) joined.sources.add(s);
         list.set(best, joined);
         made.joins++;
+    }
+
+    private boolean dead(ProofNode node, double low, double high, int left) {
+        node.low = low;
+        node.high = high;
+        for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
+        return false;
     }
 
     private ProofNode trimmed(ProofNode node, double[] lines) {
@@ -320,6 +332,10 @@ final class ProofSearch {
                         double[] lines = left > EARLY && node.set instanceof ProofBox ? null : reach.ways(left, from, to, node.vy, node.ground);
                         cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
                     }
+                    if (cut != null && dead(cut, from, to, left)) {
+                        cut = null;
+                        made.ahead++;
+                    }
                     if (cut != node && !(liquids != null && liquids.possible(node.set, from, to, node.vy, left))) node = cut;
                     if (node == null) {
                         made.pruned++;
@@ -366,6 +382,7 @@ final class ProofSearch {
             all.joins += part.joins;
             all.pruned += part.pruned;
             all.doubled += part.doubled;
+            all.ahead += part.ahead;
             for (Map.Entry<Key, List<Entry>> e : part.map.entrySet()) {
                 for (Entry entry : e.getValue()) add(all, e.getKey(), entry);
             }
@@ -411,6 +428,7 @@ final class ProofSearch {
                 result.joins += all.joins;
                 result.pruned += all.pruned;
                 result.doubled += all.doubled;
+                result.ahead += all.ahead;
                 for (Entry[] hit : hits) {
                     if (hit[0] == null || result.goalTick >= 0) continue;
                     result.goalTick = tick + 1;

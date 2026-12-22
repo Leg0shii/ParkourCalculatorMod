@@ -9,6 +9,8 @@ final class ProofNode {
     final int cellX;
     final int cellZ;
     ProofSet set;
+    double low;
+    double high;
     final ProofTiles.Tile tile;
 
     ProofNode(int tick, double y, double vy, boolean ground, int cellX, int cellZ, ProofSet set) {
@@ -18,6 +20,8 @@ final class ProofNode {
     ProofNode(int tick, double y, double vy, boolean ground, int cellX, int cellZ, ProofSet set, ProofTiles.Tile tile) {
         this.tick = tick;
         this.y = y;
+        this.low = y;
+        this.high = y;
         this.vy = vy;
         this.ground = ground;
         this.cellX = cellX;
