@@ -717,8 +717,9 @@ public final class PlanSearch {
             p.yaw = given.yaws[t];
             movement.world(worldAt(t));
             movement.tick(p, given.keys[t]);
-            int ladder = !p.onGround && WindowScene.holds(p) ? map.ladderUnder(p) : PlanMap.NONE;
-            boolean grabs = ladder >= 0 && !map.ladders[ladder].wet() && (last < 0 || ladder != last && !map.ladders[last].sameColumn(map.ladders[ladder]));
+            int ladder = !p.onGround && (WindowScene.holds(p) || WindowScene.kicked(p)) ? map.ladderUnder(p) : PlanMap.NONE;
+            boolean wet = ladder >= 0 && map.ladders[ladder].wet();
+            boolean grabs = wet || ladder >= 0 && (last < 0 || ladder != last && !map.ladders[last].sameColumn(map.ladders[ladder]));
             int ground = p.onGround && !grounded ? map.surfaceUnder(p) : PlanMap.NONE;
             if (grabs || ground >= 0) {
                 order = new ArrayList<Integer>(order);
