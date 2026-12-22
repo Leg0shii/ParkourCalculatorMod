@@ -7,13 +7,13 @@ final class PlanOdds {
     private static final int SELDOM = 16;
 
     private final double[] below;
-    private final int[] used;
+    private final double[] used;
     private final int[] gained;
     private final int[] asked;
 
     PlanOdds(double... below) {
         this.below = below;
-        this.used = new int[below.length + 1];
+        this.used = new double[below.length + 1];
         this.gained = new int[below.length + 1];
         this.asked = new int[below.length + 1];
     }
@@ -24,8 +24,12 @@ final class PlanOdds {
     }
 
     void tell(double miss, boolean gain) {
+        tell(miss, gain, 1.0);
+    }
+
+    void tell(double miss, boolean gain, double cost) {
         int k = band(miss);
-        used[k]++;
+        used[k] += cost;
         if (gain) {
             gained[k]++;
         }
