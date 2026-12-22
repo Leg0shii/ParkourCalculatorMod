@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -24,8 +26,8 @@ final class PlanForward implements PlanReach.Landings {
     private final PlanBackward direct;
     final PlanClimbs climbs;
     private final PlanClimbs none;
-    private final Map<List<Integer>, Drops> drops = new HashMap<List<Integer>, Drops>();
-    private final Set<List<Integer>> dropped = new HashSet<List<Integer>>();
+    private final Map<PlanClimbs.Node, Drops> drops = new HashMap<PlanClimbs.Node, Drops>();
+    private final Map<PlanClimbs.Node, long[]> arrived = new HashMap<PlanClimbs.Node, long[]>();
     private final Map<Integer, Map<List<Number>, PlanCells>> bounces = new HashMap<Integer, Map<List<Number>, PlanCells>>();
     private final BooleanSupplier stopped;
     private long extraWork;
@@ -104,15 +106,46 @@ final class PlanForward implements PlanReach.Landings {
     @Override
     public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
         climbs.grabbed(leg, climb);
-        if (dropped.add(Arrays.asList(climb.ladder, climb.height, climb.touch))) {
-            List<Integer> from = Arrays.asList(climb.ladder, climb.height);
-            for (Drop drop : drops.computeIfAbsent(from, k -> new Drops(climb, cells.height)).all) {
-                if (climb.touch + drop.ticks <= limit) {
-                    settle(drop.surface, climb.touch + drop.ticks, drop.cells.copy(), drop.bounce);
+        dropsOf(climb, cells.height);
+        PlanClimbs.spread(arrived, climbs.node(climb), PlanTicks.of(climb.touch), this::arrive);
+        return false;
+    }
+
+    private Drops dropsOf(PlanReach.Climb climb, double height) {
+        PlanClimbs.Node node = climbs.node(climb);
+        Drops known = drops.get(node);
+        if (known != null) {
+            return known;
+        }
+        Deque<Drops> open = new ArrayDeque<Drops>();
+        known = new Drops(climb, height);
+        drops.put(node, known);
+        open.add(known);
+        while (!open.isEmpty()) {
+            for (Map.Entry<PlanReach.Climb, Double> next : open.poll().next.entrySet()) {
+                PlanClimbs.Node to = climbs.node(next.getKey());
+                if (!drops.containsKey(to) && !stopped.getAsBoolean()) {
+                    Drops made = new Drops(next.getKey(), next.getValue());
+                    drops.put(to, made);
+                    open.add(made);
                 }
             }
         }
-        return false;
+        return known;
+    }
+
+    private void arrive(PlanClimbs.Node node, long[] ticks) {
+        Drops from = drops.get(node);
+        if (from == null) {
+            return;
+        }
+        for (int tick = PlanTicks.next(ticks, 0); tick >= 0 && tick <= limit; tick = PlanTicks.next(ticks, tick + 1)) {
+            for (Drop drop : from.all) {
+                if (tick + drop.ticks <= limit) {
+                    settle(drop.surface, tick + drop.ticks, drop.cells.copy(), drop.bounce);
+                }
+            }
+        }
     }
 
     private static final class Drop {
@@ -131,6 +164,8 @@ final class PlanForward implements PlanReach.Landings {
 
     private final class Drops implements PlanReach.Landings {
         final List<Drop> all = new ArrayList<Drop>();
+        final Map<PlanReach.Climb, Double> next = new LinkedHashMap<PlanReach.Climb, Double>();
+        private final Set<PlanClimbs.Node> reached = new HashSet<PlanClimbs.Node>();
 
         Drops(PlanReach.Climb climb, double height) {
             PlanReach fall = new PlanReach(map, this, false);
@@ -140,7 +175,14 @@ final class PlanForward implements PlanReach.Landings {
 
         @Override
         public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
-            return true;
+            if (leg.climb == null) {
+                return true;
+            }
+            climbs.chained(leg.climb, climb);
+            if (reached.add(climbs.node(climb))) {
+                next.put(climb, cells.height);
+            }
+            return false;
         }
 
         @Override

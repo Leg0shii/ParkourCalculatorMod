@@ -25,13 +25,16 @@ final class PlanMap implements Cloneable {
     private static final double ROUNDING = 1.0e-12;
     private static final double START_REACH = 0.75;
     private static final double START_SPILL = 1.0;
+    private static final double KICKED_SPEED = 0.26;
 
     FastPlayer origin;
     PlanReach.Climb held;
     final PlanSurface[] surfaces;
     final PlanLadder[] ladders;
+    final PlanPool[] pools;
     final long[][] columns;
     final long[][] strips;
+    final long[][] faces;
     final long[][] support;
     final long[][] solid;
     final long[] goalCells;
@@ -76,12 +79,28 @@ final class PlanMap implements Cloneable {
         for (int i = 0; i < ceilings.length; i++) {
             ceilings[i] -= WindowScene.BODY;
         }
-        ladders = PlanLadder.collect(world, low, high).toArray(new PlanLadder[0]);
+        List<PlanLadder> holds = PlanLadder.collect(world, low, high);
+        pools = PlanPool.collect(world, low, high).toArray(new PlanPool[0]);
+        for (int i = 0; i < pools.length; i++) {
+            List<PlanLadder> wet = PlanLadder.wet(pools[i], i, blocks);
+            pools[i].walls = new int[wet.size()];
+            for (int k = 0; k < wet.size(); k++) {
+                pools[i].walls[k] = holds.size();
+                holds.add(wet.get(k));
+            }
+            pools[i].outer = new long[size()];
+            pools[i].inner = new long[size()];
+            fill(pools[i].outer, pools[i].rect(), true);
+            fill(pools[i].inner, pools[i].rect(), false);
+        }
+        ladders = holds.toArray(new PlanLadder[0]);
         columns = new long[ladders.length][size()];
         strips = new long[ladders.length][size()];
+        faces = new long[ladders.length][size()];
         for (int i = 0; i < ladders.length; i++) {
             fill(columns[i], ladders[i].column(), true);
             fill(strips[i], ladders[i].strip(), true);
+            fill(faces[i], ladders[i].wholeStrip(), true);
         }
         support = new long[surfaces.length][size()];
         solid = new long[surfaces.length][size()];
@@ -117,7 +136,8 @@ final class PlanMap implements Cloneable {
     }
 
     private PlanReach.Climb grip(FastPlayer player, int ladder) {
-        return new PlanReach.Climb(ladder, 0, false, 0, PlanReach.rounded(player.posY, lowest), PlanReach.NEVER);
+        int height = ladders[ladder].wet() ? PlanPool.height(player.posY) : PlanReach.rounded(player.posY, lowest);
+        return new PlanReach.Climb(ladder, 0, 0, 0, height, PlanReach.NEVER);
     }
 
     int ladderUnder(FastPlayer player) {
@@ -302,7 +322,7 @@ final class PlanMap implements Cloneable {
     PlanCells strip(int ladder, double height) {
         PlanCells out = new PlanCells(0, rows - 1, 0, words - 1);
         System.arraycopy(strips[ladder], 0, out.bits, 0, size());
-        out.speed = PlanReach.SLIDE;
+        out.speed = ladders[ladder].wet() ? KICKED_SPEED : PlanReach.SLIDE;
         out.spill = START_SPILL;
         out.height = height;
         return out;
