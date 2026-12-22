@@ -47,6 +47,7 @@ final class WindowRollout {
     final int[] standsOn = new int[MAX_TICKS];
     final int[] landsLowOn = new int[MAX_TICKS];
     final int[] stepsTo = new int[MAX_TICKS];
+    final PlanHop[] hops = new PlanHop[MAX_TICKS];
     final int[] bumpsUnder = new int[MAX_TICKS];
     final int[] climbsTo = new int[MAX_TICKS + 1];
     final int[] keys = new int[MAX_TICKS];
@@ -114,6 +115,11 @@ final class WindowRollout {
 
     Mark mark() {
         Mark out = new Mark();
+        mark(out);
+        return out;
+    }
+
+    void mark(Mark out) {
         out.player.copyFrom(player);
         out.at = at;
         out.ground = ground;
@@ -121,7 +127,6 @@ final class WindowRollout {
         out.t = t;
         out.hanging = hanging;
         out.airborne = airborne;
-        return out;
     }
 
     void resume(Mark mark) {
@@ -178,6 +183,7 @@ final class WindowRollout {
         standsOn[t] = ground && (!leaves || steps) ? at : NONE;
         landsLowOn[t] = NONE;
         stepsTo[t] = NONE;
+        hops[t] = null;
         bumpsUnder[t] = NONE;
         climbsTo[t] = !ground && (contact.ladder != null || contact.climbedTo) ? at : NONE;
         keys[t] = leaves && contact.exit == WindowContact.Exit.JUMP ? LEAP : RUN;
@@ -223,7 +229,8 @@ final class WindowRollout {
             } else {
                 if (contact.bumpsAtTakeoff()) {
                     bump(contact, p);
-                    stepsTo[t] = at + 1;
+                    hops[t] = contact.hop;
+                    stepsTo[t] = contact.hop == null ? at + 1 : NONE;
                     bumpsUnder[t] = NONE;
                 }
                 if (p.onGround) {
