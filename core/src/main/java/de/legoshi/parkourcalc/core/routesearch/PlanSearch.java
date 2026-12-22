@@ -83,6 +83,7 @@ public final class PlanSearch {
         public int quickList = Integer.getInteger("pkc.route.quickList", 2);
         public long orderFrom = Long.getLong("pkc.route.orderFrom", 150_000L);
         public boolean splits = !"false".equals(System.getProperty("pkc.route.splits"));
+        boolean siftsGuided = true;
         public PlanTally tally;
         public final List<Given> given = new ArrayList<Given>();
         public BooleanSupplier cancelled = () -> false;
@@ -1477,7 +1478,7 @@ public final class PlanSearch {
     private PlanTree grown(Level level, int round) {
         Root root = level.root;
         int ticks = level.target - root.offset;
-        PlanAlive alive = root.offer == null && config.byOrder && (root.offset == 0 || root.guide != null || root.listed.get() > SIFT_FROM) ? alive(level) : null;
+        PlanAlive alive = root.offer == null && config.byOrder && (root.guide != null ? config.siftsGuided : root.offset == 0 || root.listed.get() > SIFT_FROM) ? alive(level) : null;
         PlanTree tree = new PlanTree(root.map, alive == null ? root.remaining(ticks) : alive.mask(), root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, root.deadEnds, root.grabs.upTo(ticks), root::refuses, config.mostPlans << round,
                 root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> level.target >= limit || abandoned());
         tree.until = level.target;
