@@ -22,6 +22,7 @@ import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
 import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
 import de.legoshi.parkourcalc.core.routesearch.RouteWarmup;
 import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
+import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.TailSearch;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -92,6 +93,9 @@ public final class RouteSearchController {
     private static final long TAIL_POLL_MILLIS = 10L;
     private static final long TAIL_QUIET_PER_STATE = Long.getLong("pkc.route.tailQuiet", 2_000L);
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
+    private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 0);
+    private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 60_000_000L);
+    private static final String PLAN_TASK = "plan";
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
     private static final long RETRY_SMALL_ROW_NANOS = Long.getLong("pkc.route.retrySmallRowMs", 250L) * 1_000_000L;
@@ -204,11 +208,13 @@ public final class RouteSearchController {
     private volatile List<InputRow> hopLater;
     private boolean tails = !"false".equals(System.getProperty("pkc.route.tails"));
     private boolean tailCarry = !"false".equals(System.getProperty("pkc.route.tailCarry"));
+    private boolean plans = !"false".equals(System.getProperty("pkc.route.plan"));
     private volatile Object tailRun;
     private volatile boolean tailWarm;
     private volatile WaveRoute unlooping;
     private volatile int unloopTicks;
     private volatile List<InputRow> tailLater;
+    private volatile String tailSource = "front tails";
     private final java.util.concurrent.atomic.AtomicInteger tailLanes = new java.util.concurrent.atomic.AtomicInteger();
     private volatile HopSearch retryHop;
     private volatile int frontCheapLeft;
@@ -1390,6 +1396,12 @@ public final class RouteSearchController {
             }
             tailQueue = own;
         }
+        if (plans) {
+            java.util.Queue<String> own = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+            own.add(PLAN_TASK);
+            queues.add(own);
+            tailLanes.incrementAndGet();
+        }
         if (retryFront && fastModel && retryRow < 0 && !retryRange().isEmpty()) {
             java.util.Queue<String> own = new java.util.concurrent.ConcurrentLinkedQueue<String>();
             own.add("retry");
@@ -1404,14 +1416,15 @@ public final class RouteSearchController {
         frontLandTraced = ownLander;
         for (int i = 0; i < queues.size(); i++) {
             final java.util.Queue<String> queue = queues.get(i);
-            final boolean tailing = queue == tailQueue;
-            final boolean waits = tailing && i > 0 && queues.get(i - 1) == queue;
+            final boolean tailing = queue == tailQueue || PLAN_TASK.equals(queue.peek());
+            final boolean waits = queue == tailQueue && i > 0 && queues.get(i - 1) == queue;
             Thread t = new Thread(() -> {
                 try {
                     if (waits) awaitTails(run);
                     String task;
                     while ((task = nextFront(run, queue)) != null) {
-                        List<InputRow> rows = task.startsWith("tails:") ? frontTails(run, f, task, index, template, g, patches, note)
+                        List<InputRow> rows = PLAN_TASK.equals(task) ? frontPlan(run, f, template, g, note)
+                                : task.startsWith("tails:") ? frontTails(run, f, task, index, template, g, patches, note)
                                 : "hop".equals(task) ? frontHop(run, f, template, g, note)
                                 : "retry".equals(task) ? frontRetry(run, g, patches, note)
                                 : frontBeam(run, f, task, index, template, g, patches, note);
@@ -1465,8 +1478,12 @@ public final class RouteSearchController {
     private String nextFront(Object run, java.util.Queue<String> queue) {
         if (portfolioStopped) return null;
         String task = queue.peek();
-        boolean wanted = task != null && (frontRun == run && frontRows == null || task.startsWith("tails:") && tailsWanted(run));
+        boolean wanted = task != null && (frontRun == run && frontRows == null || outlastsFirst(task) && tailsWanted(run));
         return wanted ? queue.poll() : null;
+    }
+
+    private static boolean outlastsFirst(String task) {
+        return PLAN_TASK.equals(task) || task.startsWith("tails:");
     }
 
     private void awaitTails(Object run) throws InterruptedException {
@@ -1477,15 +1494,18 @@ public final class RouteSearchController {
         return !portfolioStopped && tailRun == run && (tailCarry || frontRun == run && frontRows == null);
     }
 
-    private void tailRoute(Object run, List<InputRow> rows) {
+    private void tailRoute(Object run, List<InputRow> rows, String source) {
         synchronized (frontLock) {
             if (frontRun == run && frontRows == null) {
-                frontSource = "front tails";
+                frontSource = source;
                 frontRows = rows;
                 return;
             }
             List<InputRow> later = tailLater;
-            if (tailRun == run && (later == null || rows.size() < later.size())) tailLater = rows;
+            if (tailRun == run && (later == null || rows.size() < later.size())) {
+                tailSource = source;
+                tailLater = rows;
+            }
             WaveRoute loop = unlooping;
             if (loop != null && rows.size() < unloopTicks) loop.cancel();
         }
@@ -1498,7 +1518,7 @@ public final class RouteSearchController {
         String[] parts = task.split(":");
         int width = Integer.parseInt(parts[1]);
         long cap = Long.parseLong(parts[2]);
-        TailSearch search = tailSearch(f, width, index, template, g, patches, () -> tailsWanted(run), rows -> tailRoute(run, rows));
+        TailSearch search = tailSearch(f, width, index, template, g, patches, () -> tailsWanted(run), rows -> tailRoute(run, rows, "front tails"));
         RouteSearch beam = search.beam();
         try {
             while (search.covered() && tailsWanted(run) && beam.simTicks() < cap && search.advance()) {
@@ -1513,6 +1533,45 @@ public final class RouteSearchController {
         note.append(String.format(Locale.ROOT, " tails %d[%s, depth %d, %.2fM sims, %s, %.1fs]", width,
                 best == null ? "none" : best.size() + " ticks, " + search.how(), beam.depth(), beam.simTicks() / 1e6, search.note(),
                 (System.nanoTime() - t0) / 1e9));
+        return null;
+    }
+
+    private List<InputRow> frontPlan(final Object run, FastRoute f, InputRow template, ConstraintGoal g, StringBuffer note) {
+        SimTrace.enter("front plan");
+        long t0 = System.nanoTime();
+        FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        FastWorld base = timeline != null ? timeline[0] : f.world;
+        FastPlayer start = ((FastSimulator.State) f.start).player.copy();
+        if (template != null) {
+            start.speed = template.getSpeedAmplifier();
+            start.jumpBoost = template.getJumpBoostAmplifier();
+            start.slowness = template.getSlownessAmplifier();
+        }
+        final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
+        final StringBuffer gains = new StringBuffer();
+        final int[] known = {Integer.MAX_VALUE};
+        final PlanSearch[] search = new PlanSearch[1];
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.maxWork = PLAN_WORK;
+        c.threads = PLAN_THREADS > 0 ? PLAN_THREADS : workerCount() >= 16 ? 4 : workerCount() >= 8 ? 2 : 1;
+        c.cancelled = () -> {
+            int best = offeredTicks;
+            if (best > 0 && best < known[0]) {
+                known[0] = best;
+                search[0].shorterThan(best);
+            }
+            return !tailsWanted(run);
+        };
+        c.onRoute = (keys, yaws) -> {
+            List<InputRow> rows = build.rows(keys, yaws);
+            boolean lands = rows != null && build.lands(rows);
+            gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
+            if (lands) tailRoute(run, rows, "plan");
+        };
+        search[0] = new PlanSearch(base, timeline, start, g, c);
+        PlanSearch.Result r = search[0].run();
+        note.append(String.format(Locale.ROOT, " plan[%s, first possible %d,%s %.1fM work, %.1fs]", r.note, r.firstPossibleTick, gains,
+                r.work / 1e6, (System.nanoTime() - t0) / 1e9));
         return null;
     }
 
@@ -2663,7 +2722,7 @@ public final class RouteSearchController {
                 List<InputRow> hl = hopLater;
                 if (hl != null) submit(hl, "front hop");
                 List<InputRow> tl = tailLater;
-                if (tl != null) submit(tl, "front tails");
+                if (tl != null) submit(tl, tailSource);
                 if (improving) {
                     RouteLander ll = lander;
                     noteBasin(stagedRows);
@@ -2800,7 +2859,7 @@ public final class RouteSearchController {
         List<InputRow> hl = hopLater;
         if (hl != null) submit(hl, "front hop");
         List<InputRow> tl = tailLater;
-        if (tl != null) submit(tl, "front tails");
+        if (tl != null) submit(tl, tailSource);
         List<InputRow> last;
         int lastVersion;
         synchronized (laneLock) {
