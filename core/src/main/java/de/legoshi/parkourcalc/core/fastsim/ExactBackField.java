@@ -56,7 +56,7 @@ final class ExactBackField implements ExactLookAhead {
     final Run[][] runs = new Run[KINDS][];
     final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
-    private static final int CHAIN = Integer.getInteger("pkc.back.chain", 300);
+    private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
     private final double fastest;
     private final boolean swims;
     private final double stream;
@@ -566,6 +566,17 @@ final class ExactBackField implements ExactLookAhead {
             Arrays.fill(rows, NONE);
         }
 
+        Most rising() {
+            Most out = new Most();
+            for (int d = 0; d < SIDES; d++) {
+                double least = ExactBackReason.LOT;
+                for (int r = (d + 1) * COUNT - 1; r >= d * COUNT; r--) out.rows[r] = least = Math.min(least, rows[r]);
+            }
+            System.arraycopy(speeds, 0, out.speeds, 0, SIDES);
+            System.arraycopy(runs, 0, out.runs, 0, runs.length);
+            return out;
+        }
+
         boolean covers(Most o) {
             for (int r = 0; r < rows.length; r++) if (rows[r] < o.rows[r] && rows[r] < ExactBackReason.LOT) return false;
             for (int d = 0; d < SIDES; d++) if (speeds[d] < o.speeds[d] && speeds[d] < ExactBackReason.LOT) return false;
@@ -758,18 +769,23 @@ final class ExactBackField implements ExactLookAhead {
             if (told == null && arrivals[i][ticks].under(from)) return true;
             reason = failures[i][ticks].over(from);
             if (reason != null) return false;
-            if (--left < 0) return true;
+            if (left < 0) return true;
             boolean ladder = pads[i].ladder;
             Most slide = ladder ? held(from, null) : from;
             Most climb = ladder ? held(from, grips[i]) : from;
             ExactBackReason slides = new ExactBackReason(ExactBackField.this, slide);
             ExactBackReason climbs = ladder ? new ExactBackReason(ExactBackField.this, climb) : slides;
             for (Way w : ways[i]) {
+                int widest = ladder ? GRIP : 2 * soils[i] + (w.jump != 0 ? JUMP : WALK);
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
+                    n = open(slides, climbs, widest, w.to, ticks, n);
+                    if (n < 1) break;
+                    if (!w.takes(n)) continue;
                     double[] need = needs[w.to][ticks - n];
-                    if (!w.takes(n) || need == null) continue;
                     boolean walks = w.walks(n);
                     int kind = ladder ? GRIP : 2 * soils[i] + (walks ? WALK : JUMP);
+                    if ((walks ? slides : climbs).skips(kind, n, w.to, need)) continue;
+                    if (--left < 0) return true;
                     Most then = after(walks ? slide : climb, kind, n, w.to, need);
                     Most refused = null;
                     if (then != null && meets(then, need)) {
@@ -804,8 +820,9 @@ final class ExactBackField implements ExactLookAhead {
 
         private void check(Most from, int i, int ticks) {
             if (!reason.covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
-            Most slide = pads[i].ladder ? held(reason, null) : reason;
-            Most climb = pads[i].ladder ? held(reason, grips[i]) : reason;
+            Most start = reason.rising();
+            Most slide = pads[i].ladder ? held(start, null) : start;
+            Most climb = pads[i].ladder ? held(start, grips[i]) : start;
             for (Way w : ways[i]) {
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
                     double[] need = needs[w.to][ticks - n];
@@ -920,6 +937,23 @@ final class ExactBackField implements ExactLookAhead {
         return out;
     }
 
+    private int open(ExactBackReason a, ExactBackReason b, int kind, int to, int ticks, int most) {
+        int size = most;
+        while (most >= 1) {
+            int least = Math.max(1, most - size + 1);
+            double[] need = needs[to][ticks - least];
+            if (need == null || a.skips(kind, most, to, need) && (a == b || b.skips(kind, most, to, need))) {
+                most = least - 1;
+                size *= 2;
+            } else if (least == most) {
+                return most;
+            } else {
+                size = (most - least + 1) / 2;
+            }
+        }
+        return 0;
+    }
+
     private boolean linked(Asked a, Chain chain) {
         int ticksLeft = a.ticks;
         Most first = most(a.look);
@@ -949,11 +983,16 @@ final class ExactBackField implements ExactLookAhead {
             if (most < 1) continue;
             long[] masks = masks(a, i);
             if ((masks[0] | masks[1]) == 0) continue;
+            int widest = a.kind(masks[1] != 0);
             for (int n = most; n >= 1; n--) {
+                n = open(reasons, reasons, widest, i, ticksLeft, n);
+                if (n < 1) break;
                 int bit = Math.min(LAST_BIT, n);
                 boolean jump = (masks[1] >>> bit & 1L) != 0;
                 double[] need = needs[i][ticksLeft - n];
-                if (!jump && (masks[0] >>> bit & 1L) == 0 || need == null) continue;
+                if (!jump && (masks[0] >>> bit & 1L) == 0) continue;
+                if (reasons.skips(a.kind(jump), n, i, need)) continue;
+                if (--chain.left < 0) return true;
                 Most then = after(first, a.kind(jump), n, i, need);
                 Most refused = null;
                 if (then != null && meets(then, need)) {
@@ -985,9 +1024,9 @@ final class ExactBackField implements ExactLookAhead {
         Look look = new Look(node.set);
         int soil = node.ground ? soil(-look.place[4], look.place[0], -look.place[6], look.place[2], node.low, node.high) : 0;
         boolean trips = map.trips(node, -look.place[4], look.place[0], -look.place[6], look.place[2]);
-        Chain chain = new Chain(100000, new StringBuilder());
+        Chain chain = new Chain(10000000, new StringBuilder());
         boolean found = linked(new Asked(node, look, soil, trips, ticksLeft, pads.length), chain);
-        return " tries " + (100000 - chain.left) + (found ? chain.told : " none");
+        return " tries " + (10000000 - chain.left) + (found ? chain.told : " none");
     }
 
     private String name(int i, int n, boolean jump) {
