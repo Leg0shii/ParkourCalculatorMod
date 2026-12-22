@@ -41,11 +41,13 @@ final class ExactRival {
     private final double originZ;
     private ProofRules rules;
     boolean unsure;
+    private final boolean wet;
 
     ExactRival(ExactCase problem) {
         this.problem = problem;
         originX = problem.start.posX;
         originZ = problem.start.posZ;
+        wet = problem.liquids != null || problem.map == null || problem.map.webbed();
     }
 
     private static double[] bounds(ProofSet set) {
@@ -90,6 +92,7 @@ final class ExactRival {
             List<Spot> own = new ArrayList<Spot>();
             for (ProofSearch.Entry e : layer) {
                 if (!e.alive) continue;
+                unsure |= e.shape != null;
                 own.add(new Spot(e, node(box(e.node.set), new ExactRivalPlace(e.node, e.low, e.high, rules.tile(e.node), false))));
                 entries.add(e);
             }
@@ -99,6 +102,7 @@ final class ExactRival {
             List<Spot> next = t + 1 < spots.size() ? spots.get(t + 1) : new ArrayList<Spot>();
             for (Spot s : spots.get(t)) expand(s, next);
         }
+        unsure |= rules.unsupported || rules.leftRegion;
         return field();
     }
 
@@ -223,7 +227,15 @@ final class ExactRival {
         return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, ExactRivalField.More.of(from.length), lift);
     }
 
-    private void expand(final Spot from, final List<Spot> next) {
+    private void expand(Spot from, List<Spot> next) {
+        for (int mode : rules.modesOf(from.entry.node)) {
+            rules.mode = mode;
+            expandIn(from, next);
+        }
+        unsure |= rules.unsupported;
+    }
+
+    private void expandIn(final Spot from, final List<Spot> next) {
         ProofSearch.Entry e = from.entry;
         final ProofNode n = e.node;
         final ProofSet set = ExactLandSet.of(n.set);
@@ -281,9 +293,10 @@ final class ExactRival {
         double[] top = null;
         double[] row = new double[2 * ExactRivalField.ROW];
         ExactLandStep step = ExactLandSet.step(node.set);
+        if (wet && !unsure) unsure = !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node), Math.min(from.entry.low, node.y - from.entry.high + from.entry.low), Math.max(from.entry.high, node.y + from.entry.high - from.entry.low));
         if (step == null || step.unknown) {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
-            unsure |= step != null && sneak.unknown;
+            unsure |= sneak.unknown && (step != null || !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node)));
             step = sneak.unknown ? null : sneak;
             if (node.ground && node.y <= from.entry.high + LOOSE) top = top(from.entry.node.tick, node.y, own);
         }

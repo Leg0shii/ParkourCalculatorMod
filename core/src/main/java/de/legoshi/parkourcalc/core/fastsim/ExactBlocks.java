@@ -14,7 +14,8 @@ final class ExactBlocks {
     private ExactBlocks() {
     }
 
-    static ProofSet slowed(ProofSet set) {
+    static ProofSet slowed(ProofSet moved) {
+        ProofSet set = ExactLandSet.inner(moved);
         if (set instanceof ProofBox) {
             double x0 = -set.support(-1, 0, 0);
             double x1 = set.support(1, 0, 0);

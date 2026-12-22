@@ -523,6 +523,17 @@ final class ExactRivalField {
         return nodeOpen[n] ? front[n] + back[n] : Double.NEGATIVE_INFINITY;
     }
 
+    void spare(ExactRivalField from, boolean[] dead) {
+        System.arraycopy(from.weight, 0, weight, 0, weight.length);
+        System.arraycopy(from.hint, 0, hint, 0, hint.length);
+        value();
+        forward();
+        for (int i = 0; i < liveCount; i++) {
+            int e = live[i];
+            if (front[this.from[e]] + cost[e] + back[to[e]] < -DEAD) dead[e] = true;
+        }
+    }
+
     int shrink() {
         forward();
         int killed = 0;
@@ -795,6 +806,41 @@ final class ExactRivalField {
             }
         }
         return true;
+    }
+
+    ExactRivalField trimmed(boolean[] own, int a, double low, double high, boolean runs) {
+        double[] newBox = box.clone();
+        double[] newRows = rows.clone();
+        boolean[] shut = new boolean[nodes];
+        for (int n = 0; n < nodes; n++) {
+            if (!own[n]) continue;
+            int i = 2 * (n * DIM + 2 + a);
+            newBox[i] = Math.max(newBox[i], low);
+            newBox[i + 1] = Math.min(newBox[i + 1], high);
+            if (newBox[i] <= newBox[i + 1]) continue;
+            shut[n] = true;
+            newBox[i] = newBox[i + 1];
+        }
+        if (runs) for (int e = 0; e < edges; e++) if (own[from[e]]) newRows[(2 * e + a) * ROW + CREEP] = 0.0;
+        return made(newBox, newRows, shut, more());
+    }
+
+    ExactRivalField aimed(int t, double middle, double half) {
+        More more = more();
+        more.arc = arc.clone();
+        for (int e = 0; e < edges; e++) {
+            if (!edgeOpen[e] || tick[from[e]] != t || !ExactRivalCut.leaps(this, e)) continue;
+            more.arc[3 * e] = middle;
+            more.arc[3 * e + 1] = half;
+            more.arc[3 * e + 2] = ExactRivalCut.inner(push[e]);
+        }
+        return made(box.clone(), rows.clone(), new boolean[nodes], more);
+    }
+
+    private ExactRivalField made(double[] newBox, double[] newRows, boolean[] shut, More more) {
+        ExactRivalField out = new ExactRivalField(newBox, tick, end, from, to, newRows, push, clamp, soft, nodeOpen, edgeOpen, shut, lift, more);
+        System.arraycopy(origin, 0, out.origin, 0, nodes);
+        return out;
     }
 
     ExactRivalField along(boolean[] kept) {

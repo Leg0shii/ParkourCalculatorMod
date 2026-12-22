@@ -9,8 +9,8 @@ final class ExactDuel implements ExactRun.Decide {
     static final String WALK = "walk";
     static final String TREE = "tree";
     static final String CHAIN = "chain";
-    private static final double PROBED = Double.parseDouble(System.getProperty("pkc.proof.probed", "0.4"));
-    private static final double WORTH = 0.9;
+    private static final double SHORT_SHARE = Double.parseDouble(System.getProperty("pkc.proof.shortWalk", "0.35"));
+    private static final int SHORT_MOST = 6000;
 
     final ExactLandDecide walk;
     final ExactRivalDecide tree;
@@ -20,11 +20,10 @@ final class ExactDuel implements ExactRun.Decide {
 
     ExactDuel(ExactCase problem, BooleanSupplier stop, long nanos, String mode) {
         BooleanSupplier over = () -> settled || stop.getAsBoolean();
-        walk = TREE.equals(mode) ? null : new ExactLandDecide(problem, over, nanos);
-        boolean plain = problem.modes == null && (problem.map == null || !problem.map.webbed()) && (problem.liquids == null);
-        tree = WALK.equals(mode) || !plain ? null : new ExactRivalDecide(problem, over, nanos);
+        boolean fits = problem.world.rules() == MovementRules.V1_8_9;
+        walk = fits && TREE.equals(mode) ? null : new ExactLandDecide(problem, over, nanos);
+        tree = !fits || WALK.equals(mode) ? null : new ExactRivalDecide(problem, over, nanos);
         chain = CHAIN.equals(mode);
-        if (tree != null) tree.probing = chain;
     }
 
     List<ExactLand.Move> found() {
@@ -36,27 +35,35 @@ final class ExactDuel implements ExactRun.Decide {
         return thinned;
     }
 
-    private static int places(List<List<ProofSearch.Entry>> open) {
-        int n = 0;
-        for (List<ProofSearch.Entry> layer : open) for (ProofSearch.Entry e : layer) if (e.alive) n++;
-        return n;
-    }
-
-    private int chained(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
-        long begin = System.nanoTime();
-        int before = places(open);
-        int answer = tree.decide(trail, open, (long) (PROBED * nanos));
-        if (answer != UNKNOWN) return answer;
-        thinned = places(open) < WORTH * before;
-        return thinned ? UNKNOWN : walk.decide(trail, open, nanos - (System.nanoTime() - begin));
+    @Override
+    public int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        thinned = false;
+        if (!chain || tree == null) return UNKNOWN;
+        settled = false;
+        tree.probing = true;
+        int answer = tree.decide(trail, open, walk == null ? nanos : (long) ((1.0 - SHORT_SHARE) * nanos));
+        thinned = answer == UNKNOWN && tree.thinned();
+        if (answer != UNKNOWN || walk == null || places(open) > SHORT_MOST) return answer;
+        return walk.decide(trail, open, (long) (SHORT_SHARE * nanos));
     }
 
     @Override
     public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        thinned = false;
         if (tree == null) return walk.decide(trail, open, nanos);
         if (walk == null) return tree.decide(trail, open, nanos);
+        tree.probing = false;
+        return side(trail, open, nanos);
+    }
+
+    private static int places(List<List<ProofSearch.Entry>> open) {
+        int out = 0;
+        for (List<ProofSearch.Entry> layer : open) for (ProofSearch.Entry e : layer) if (e.alive) out++;
+        return out;
+    }
+
+    private int side(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
         settled = false;
-        if (chain) return chained(trail, open, nanos);
         int[] answers = new int[2];
         Throwable[] failed = new Throwable[1];
         Thread other = new Thread(() -> {
