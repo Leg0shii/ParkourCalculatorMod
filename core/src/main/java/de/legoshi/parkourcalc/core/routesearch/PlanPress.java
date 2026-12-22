@@ -50,8 +50,9 @@ final class PlanPress {
             ground[t] = rollout.states[t].onGround;
         }
         try {
-            for (int t = 0; t < c.ticks; t++) {
-                if (!ground[t + 1] && (t == 0 || ground[t])) {
+            int first = c.held == null ? 0 : c.held.release;
+            for (int t = first; t < c.ticks; t++) {
+                if (!ground[t + 1] && (t == first || ground[t])) {
                     int end = t + 1;
                     while (end < c.ticks && !ground[end]) {
                         end++;

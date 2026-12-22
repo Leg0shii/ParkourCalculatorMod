@@ -25,7 +25,7 @@ final class PlanCatchCorners {
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.catchShare", "0.3"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "1.5"));
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.catchPatience", "100"));
-    private static final double LEADING = Double.parseDouble(System.getProperty("pkc.route.catchLeads", "3"));
+    private static final double LEADING = Double.parseDouble(System.getProperty("pkc.route.catchLeads", "0.3"));
     private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
     private static final int DRY = Integer.getInteger("pkc.route.catchDry", 300);
     private static final int MOST_RESTS = 2000;
