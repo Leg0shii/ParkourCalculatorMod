@@ -13,6 +13,8 @@ import java.util.Locale;
 
 final class PlanKeysBench {
 
+    private static final double[] MARKS = {0.1, 0.2, 0.4, 0.8};
+
     private PlanKeysBench() {
     }
 
@@ -29,8 +31,10 @@ final class PlanKeysBench {
                 yaws[i] = Float.parseFloat(f[1]);
             }
             for (String ms : System.getProperty("pkc.calm.ms", "1200").split(",")) {
-                int seeds = Integer.getInteger("pkc.calm.seeds", 5);
+                int seeds = Integer.getInteger("pkc.calm.seeds", 9);
                 double[] rates = new double[seeds];
+                double[] early = new double[MARKS.length];
+                long drafts = 0;
                 StringBuilder out = new StringBuilder();
                 PlanCalm.Result least = null;
                 for (int seed = 0; seed < seeds; seed++) {
@@ -42,10 +46,21 @@ final class PlanKeysBench {
                     long began = System.nanoTime();
                     PlanCalm.Result r = wave.planCalm(keys, yaws, c);
                     double took = (System.nanoTime() - began) / 1e9;
+                    drafts += r.drafts;
                     boolean valid = r.found && p.replays(wave.rows(r.keys, r.yaws));
                     rates[seed] = valid ? PlanCalm.rate(start.yaw, r.yaws) : 999.0;
                     out.append(String.format(Locale.ROOT, " %.0f(%.0f/%.0f)", rates[seed], valid ? PlanCalmBench.most(start.yaw, r.yaws) : 0.0,
                             valid ? PlanCalmBench.sum(start.yaw, r.yaws) : 0.0));
+                    for (int m = 0; seed > 0 && m < MARKS.length; m++) {
+                        double at = 400.0;
+                        for (PlanCalm.Result q = r; q != null; q = q.before) {
+                            if (q.found && q.seconds <= MARKS[m]) {
+                                at = q.cost;
+                                break;
+                            }
+                        }
+                        early[m] += at;
+                    }
                     if (Boolean.getBoolean("pkc.calm.notes")) {
                         System.out.println("NOTE " + seed + String.format(Locale.ROOT, " %.2f s ", took) + r.note);
                     }
@@ -53,10 +68,18 @@ final class PlanKeysBench {
                         least = r;
                     }
                 }
-                double[] sorted = rates.clone();
+                double[] sorted = Arrays.copyOfRange(rates, 1, seeds);
                 Arrays.sort(sorted);
-                System.out.println(String.format(Locale.ROOT, "KEYS %s %s ms: median %.0f worst %.0f best %.0f |%s", Paths.get(path).getFileName(), ms,
-                        sorted[seeds / 2], sorted[seeds - 1], sorted[0], out));
+                double mean = 0.0;
+                for (double rate : sorted) {
+                    mean += rate / sorted.length;
+                }
+                StringBuilder marks = new StringBuilder();
+                for (int m = 0; m < MARKS.length; m++) {
+                    marks.append(String.format(Locale.ROOT, " %.1f:%.0f", MARKS[m], early[m] / (seeds - 1)));
+                }
+                System.out.println(String.format(Locale.ROOT, "KEYS %-14s cold %.0f | mean %.0f median %.0f worst %.0f best %.0f | mean at%s | drafts %dk |%s", Paths.get(path).getFileName(),
+                        rates[0], mean, sorted[(sorted.length - 1) / 2], sorted[sorted.length - 1], sorted[0], marks, drafts / 1000 / seeds, out));
                 if (least != null && Boolean.getBoolean("pkc.calm.show")) {
                     StringBuilder b = new StringBuilder("BEST");
                     float before = start.yaw;
