@@ -84,7 +84,7 @@ public class Movement263Test {
         assertEquals(rules.speedCut, m.speedCut(), 0.0D);
         assertEquals(rules.sneakProbe, m.sneakProbe(), 0.0D);
         assertTrue(rules.joinedCut && rules.wideTable && rules.airTap && rules.lateSneak);
-        assertTrue(rules.carriedPosition && rules.longerFirst);
+        assertTrue(rules.carriedPosition && rules.longAxisFirst);
         assertSame(rules, MovementRules.forVersion("26.3"));
         assertSame(rules, MovementRules.forVersion("26.2"));
         assertNull(MovementRules.forVersion("1.21.3"));

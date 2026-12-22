@@ -182,8 +182,8 @@ final class WindowRows {
         }
     }
 
-    boolean longerFirst() {
-        return scene.at(0).rules().longerFirst;
+    boolean xFirst() {
+        return !scene.at(0).rules().longAxisFirst;
     }
 
     FastPlayer before(int t) {

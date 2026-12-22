@@ -51,11 +51,12 @@ public final class MovementRules {
     public final boolean airTap;
     public final boolean lateSneak;
     public final boolean carriedPosition;
-    public final boolean longerFirst;
     public final double sneakHeight;
+    public final boolean longAxisFirst;
 
     private MovementRules(String version, double speedCut, double sneakProbe, boolean lowSneak, boolean foldedYaw,
                           boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge, boolean facedFlow) {
+        longAxisFirst = false;
         this.version = version;
         this.speedCut = speedCut;
         this.sneakProbe = sneakProbe;
@@ -70,11 +71,11 @@ public final class MovementRules {
         this.airTap = false;
         this.lateSneak = false;
         this.carriedPosition = false;
-        this.longerFirst = false;
         this.sneakHeight = lowSneak ? LOW_HEIGHT : HEIGHT;
     }
 
     private MovementRules() {
+        longAxisFirst = true;
         this.version = "26.3";
         this.speedCut = SPEED_CUT_1_12;
         this.sneakProbe = STEP_HEIGHT;
@@ -89,7 +90,6 @@ public final class MovementRules {
         this.airTap = true;
         this.lateSneak = true;
         this.carriedPosition = true;
-        this.longerFirst = true;
         this.sneakHeight = CROUCH_HEIGHT;
     }
 

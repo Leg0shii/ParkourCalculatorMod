@@ -78,19 +78,15 @@ final class PlanWholeSides {
         now[NORTH] = p.posZ - rects[at + 2];
         now[SOUTH] = rects[at + 3] - p.posZ;
         double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
-        if (TURNS && atFeet && t > 1) {
-            FastPlayer before = rows.before(t);
-            boolean zFirst = rows.longerFirst() && Math.abs(p.posZ - before.posZ) > Math.abs(p.posX - before.posX);
-            int low = zFirst ? WEST : NORTH;
-            int high = zFirst ? EAST : SOUTH;
-            double last = zFirst ? before.posX : before.posZ;
-            double under = last - rects[at + low];
-            double over = rects[at + high] - last;
-            double turned = Math.min(Math.min(now[2 - low], now[3 - low]), Math.min(under, over));
+        if (TURNS && atFeet && t > 1 && rows.xFirst()) {
+            double before = rows.before(t).posZ;
+            double north = before - rects[at + 2];
+            double south = rects[at + 3] - before;
+            double turned = Math.min(Math.min(now[WEST], now[EAST]), Math.min(north, south));
             if (turned > TURNED && turned + rows.margin > depth) {
                 depth = turned + rows.margin;
-                now[low] = Math.max(now[low], under);
-                now[high] = Math.max(now[high], over);
+                now[NORTH] = Math.max(now[NORTH], north);
+                now[SOUTH] = Math.max(now[SOUTH], south);
             }
         }
         if (depth > deepest) {
