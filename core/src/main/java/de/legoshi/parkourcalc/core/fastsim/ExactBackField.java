@@ -189,9 +189,11 @@ final class ExactBackField implements ExactLookAhead {
         return out;
     }
 
-    private void leads(int i, ProofNode node, boolean trips, long[] masks) {
-        if (pads[i].web) map.caught(pads[i], node, trips, masks);
-        else map.ways(spots[i], node, trips, masks);
+    private long[] leads(int i, ProofNode node, boolean trips) {
+        if (!pads[i].web) return map.ways(spots[i], node, trips);
+        long[] masks = new long[2];
+        map.caught(pads[i], node, trips, masks);
+        return masks;
     }
 
     private boolean flows() {
@@ -944,7 +946,7 @@ final class ExactBackField implements ExactLookAhead {
 
     private long[] masks(Asked a, int i) {
         long[] out = a.masks[i];
-        if (out == null) leads(i, a.node, a.trips, out = a.masks[i] = new long[2]);
+        if (out == null) out = a.masks[i] = leads(i, a.node, a.trips);
         return out;
     }
 
@@ -1052,6 +1054,10 @@ final class ExactBackField implements ExactLookAhead {
     @Override
     public boolean dead(ProofNode node, int ticksLeft) {
         if (ticksLeft > horizon) return false;
+        return CHAIN > 0 ? unlinked(asked(node, ticksLeft)) : rough(node, ticksLeft);
+    }
+
+    private Asked asked(ProofNode node, int ticksLeft) {
         Look look = new Look(node.set);
         double x0 = -look.place[4];
         double x1 = look.place[0];
@@ -1059,8 +1065,18 @@ final class ExactBackField implements ExactLookAhead {
         double z1 = look.place[2];
         int soil = node.ground ? soil(x0, x1, z0, z1, node.low, node.high) : 0;
         boolean trips = map.trips(node, x0, x1, z0, z1);
-        Asked asked = new Asked(node, look, soil, trips, ticksLeft, pads.length);
-        if (CHAIN > 0) return unlinked(asked);
+        return new Asked(node, look, soil, trips, ticksLeft, pads.length);
+    }
+
+    @Override
+    public boolean rough(ProofNode node, int ticksLeft) {
+        if (ticksLeft > horizon) return false;
+        Asked asked = asked(node, ticksLeft);
+        Look look = asked.look;
+        double x0 = -look.place[4];
+        double x1 = look.place[0];
+        double z0 = -look.place[6];
+        double z1 = look.place[2];
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
             if (p.toGoal > ticksLeft) break;
