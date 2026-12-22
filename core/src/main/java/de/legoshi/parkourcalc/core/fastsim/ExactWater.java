@@ -27,6 +27,10 @@ final class ExactWater {
     private static final double[] STILL = {0.0D, 0.0D, 0.0D};
     static final Medium DRY = new Medium(1.0D, 1.0D, STILL);
 
+    static final int IN_AIR = 1;
+    static final int IN_WATER = 2;
+    static final int IN_LAVA = 4;
+
     static final class Medium {
         final double keep;
         final double gain;
@@ -218,6 +222,40 @@ final class ExactWater {
         for (int bx = floor(x - half); bx <= floor(x + half); bx++) {
             for (int bz = floor(z - half); bz <= floor(z + half); bz++) {
                 for (int y = y0; y <= y1; y++) if (world.at(bx, y, bz).has(BlockKind.LAVA)) return true;
+            }
+        }
+        return false;
+    }
+
+    int media(FastWorld world, double lowX, double highX, double lowZ, double highZ, double low, double high) {
+        double half = HALF - INSET;
+        double deep = DEEP + INSET;
+        double tall = HEIGHT - DEEP - INSET;
+        int out = 0;
+        boolean sure = false;
+        for (int x = floor(lowX - half - TIE); x <= floor(highX + half + TIE); x++) {
+            for (int z = floor(lowZ - half - TIE); z <= floor(highZ + half + TIE); z++) {
+                for (int y = floor(low + deep - TIE); y <= floor(high + tall + TIE); y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.LAVA)) out |= IN_LAVA;
+                    if (!kind.has(BlockKind.WATER)) continue;
+                    out |= IN_WATER;
+                    sure |= lowX + half - TIE >= x && highX - half + TIE < x + 1 && lowZ + half - TIE >= z && highZ - half + TIE < z + 1
+                            && high + deep + TIE < y + 1 && low + tall - TIE >= y;
+                }
+            }
+        }
+        return sure ? IN_WATER : out | IN_AIR;
+    }
+
+    boolean flowing(FastWorld world, int x0, int y0, int z0, int x1, int y1, int z1) {
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y <= y1; y++) {
+                    if (!world.at(x, y, z).has(BlockKind.WATER)) continue;
+                    double[] own = model(world).flowVector(x, y, z, BlockKind.WATER);
+                    if (own[0] != 0.0D || own[2] != 0.0D) return true;
+                }
             }
         }
         return false;

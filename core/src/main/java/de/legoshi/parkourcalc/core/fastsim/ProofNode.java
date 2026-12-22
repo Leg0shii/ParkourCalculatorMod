@@ -4,7 +4,10 @@ final class ProofNode {
 
     static final int CONTACT = 1;
     static final int SLOW = 2;
-    static final int LOW = 4;
+    static final int BRANCH = 4;
+    static final int LOW = 64;
+    private static final int BRANCHES = 15 * BRANCH;
+    static final int FLAGS = CONTACT | SLOW;
 
     final int tick;
     final double y;
@@ -29,7 +32,11 @@ final class ProofNode {
     }
 
     boolean carries(FastPlayer p) {
-        return (gait & ExactWorldsModes.GAIT & ~gait(p)) == 0 && (ProofRuleStep.CROUCH_ALWAYS ? (gait & LOW) == (gait(p) & LOW) : (gait & LOW) <= (gait(p) & LOW));
+        return (gait & FLAGS & ~gait(p)) == 0 && (ProofRuleStep.CROUCH_ALWAYS ? (gait & LOW) == (gait(p) & LOW) : (gait & LOW) <= (gait(p) & LOW));
+    }
+
+    int state() {
+        return gait & ~BRANCHES;
     }
 
     boolean contact() {

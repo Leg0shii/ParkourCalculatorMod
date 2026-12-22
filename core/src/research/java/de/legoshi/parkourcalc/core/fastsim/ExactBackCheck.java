@@ -40,6 +40,7 @@ public final class ExactBackCheck {
     private FastWorld build(String kind) {
         int[][] offsets = {{4800, 8450}, {0, 0}, {-5, -5}, {-700, 123}};
         int[] at = offsets[random.nextInt(offsets.length)];
+        if (ExactWaterArena.builds(kind)) return ExactWaterArena.build(random, at[0], at[1], kind);
         if (kind.equals("water")) return ProofWalks.waterArena(random, at[0], at[1]);
         if (kind.equals("ladders")) return ProofWalks.ladderArena(random, at[0], at[1]);
         if (kind.equals("bounce")) return ProofWalks.bounceArena(random, at[0], at[1]);
@@ -100,7 +101,7 @@ public final class ExactBackCheck {
             double miss = Double.POSITIVE_INFINITY;
             int near = 0;
             for (ProofSearch.Entry e : entries) {
-                if (q.posY < e.low - 1e-9 || q.posY > e.high + 1e-9 || Math.abs(e.node.vy - q.motionY) > 1e-9 || e.node.ground != q.onGround) continue;
+                if (q.posY < e.low - 1e-9 || q.posY > e.high + 1e-9 || (e.shape == null ? Math.abs(e.node.vy - q.motionY) > 1e-9 : !e.shape.holds(q.posY, q.motionY, 1e-9)) || e.node.ground != q.onGround) continue;
                 near++;
                 if (!e.node.carries(q)) continue;
                 if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, TOLERANCE)) return;

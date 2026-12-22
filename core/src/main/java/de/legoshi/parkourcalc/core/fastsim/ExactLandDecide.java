@@ -35,7 +35,10 @@ final class ExactLandDecide implements ExactRun.Decide {
         learn.lander = way -> {
             hold(learn, way);
             List<ExactLand.Move> moves = land(way, over);
-            if (moves == null) return false;
+            if (moves == null) {
+                if (say != null && SHOW) show(learn, way);
+                return false;
+            }
             found.addAll(moves);
             return true;
         };
@@ -70,8 +73,25 @@ final class ExactLandDecide implements ExactRun.Decide {
         land.stop = over;
         double room = land.settled(problem.start, 0);
         List<ExactLand.Move> out = room < HOPELESS || over.getAsBoolean() ? null : land.land(LEAST);
-        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom));
+        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.why() : ""));
         return out;
+    }
+
+    private static final boolean SHOW = Boolean.getBoolean("pkc.land.show");
+
+    private void show(ExactLearn learn, ExactLandWay way) {
+        for (int t = 0; t < way.ticks(); t++) {
+            ExactLandStep s = way.steps.get(t);
+            ProofNode n = way.nodes.get(t);
+            tell(String.format(Locale.ROOT, "WALK %d y %.4f vy %.4f %s x %.5f z %.5f v %.5f %.5f push %.5f %.5f of %.5f keep %.4f %.4f stop %.3f %.3f clamp %.3f slides %d %d rests %d %d crept %s place %s", t, n.y, n.vy, n.ground ? "g" : "a", learn.place(t, 0), learn.place(t, 1),
+                    learn.solver.value[ExactChainSolver.SPEED][2 * t], learn.solver.value[ExactChainSolver.SPEED][2 * t + 1], learn.solver.thrust[2 * t], learn.solver.thrust[2 * t + 1], s.push, s.keep[0], s.keep[1], s.stop[0], s.stop[1], s.clamp, way.slides[0][t], way.slides[1][t], way.rests[0][t], way.rests[1][t], s.crept, java.util.Arrays.toString(s.place)));
+        }
+    }
+
+    private static String loose(ExactLandWay way) {
+        StringBuilder out = new StringBuilder(" loose");
+        for (int t = 0; t < way.ticks(); t++) if (way.steps.get(t).unknown) out.append(' ').append(t);
+        return out.toString();
     }
 
     private void tell(String line) {

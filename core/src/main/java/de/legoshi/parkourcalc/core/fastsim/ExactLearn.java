@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -29,6 +30,8 @@ final class ExactLearn {
         void way(Edge[] path, int tick, double[] reason);
 
         void step(Edge edge, int tick, List<double[]> reasons);
+
+        void closed(Edge edge);
     }
 
     interface Lander {
@@ -36,6 +39,7 @@ final class ExactLearn {
     }
 
     static final double SLOW = 0.005;
+    static boolean flat = Boolean.getBoolean("pkc.learn.flat");
     private static final double SURE = 1.0e-9;
     private static final double HEIGHT = 1.0e-9;
     private static final double SAME = 1.0e-9;
@@ -45,6 +49,8 @@ final class ExactLearn {
     private static final int MOST_TESTS = 60;
     private static final int MOST_ROWS = 24;
     private static final int TRIES = 6;
+    private static final int SIDES = 16;
+    private static final double[] LEADS = {0.0, 1.0, 1.91, 2.7381, 3.4917, 4.8014, 6.4354, 8.3, 11.0, Double.POSITIVE_INFINITY};
     private static final int[] SLIDES = {FITS, RIGHT, LEFT};
     private static final double FAR = Double.POSITIVE_INFINITY;
 
@@ -129,7 +135,7 @@ final class ExactLearn {
             }
         }
 
-        private static void hull(double[] into, double[] from) {
+        static void hull(double[] into, double[] from) {
             for (int i = 0; i < into.length; i += 2) {
                 into[i] = Math.min(into[i], from[i]);
                 into[i + 1] = Math.max(into[i + 1], from[i + 1]);
@@ -206,6 +212,8 @@ final class ExactLearn {
         final List<ProofNode> tiles = new ArrayList<ProofNode>();
         Edge[] edges;
         int visits;
+        double[][] rows;
+        double[] box;
 
         Spot(int tick, double y, double vy, boolean ground, int gait) {
             this.tick = tick;
@@ -213,6 +221,35 @@ final class ExactLearn {
             this.vy = vy;
             this.ground = ground;
             this.gait = gait;
+        }
+
+        double[] beyond(double[] state) {
+            if (rows == null) reach();
+            double most = SURE;
+            double[] best = null;
+            for (double[] row : rows) {
+                double over = at(row, state);
+                if (over <= most) continue;
+                most = over;
+                best = row;
+            }
+            return best;
+        }
+
+        private void reach() {
+            rows = new double[SIDES * LEADS.length][];
+            for (int i = 0; i < SIDES; i++) {
+                double x = StrictMath.cos(2.0 * StrictMath.PI * i / SIDES);
+                double z = StrictMath.sin(2.0 * StrictMath.PI * i / SIDES);
+                for (int k = 0; k < LEADS.length; k++) {
+                    double lead = LEADS[k];
+                    double far = -FAR;
+                    for (ProofNode n : tiles) far = Math.max(far, lead < FAR ? n.set.support(x, z, lead) : n.set.supportSpeed(x, z));
+                    double by = lead < FAR ? 1.0 : 0.0;
+                    double fast = lead < FAR ? lead : 1.0;
+                    rows[i * LEADS.length + k] = new double[] {by * x, by * z, fast * x, fast * z, -far - SAME};
+                }
+            }
         }
     }
 
@@ -291,6 +328,14 @@ final class ExactLearn {
     private int budget;
     final Map<String, Spot> spots = new HashMap<String, Spot>();
     Spot start;
+    private Spot origin;
+    private int base;
+    private int off;
+    private long most = Long.MAX_VALUE;
+    int share = Integer.getInteger("pkc.learn.share", 0);
+    final long[] splits = new long[4];
+    long settled;
+    long shut;
     long programs;
     long tests;
     long refused;
@@ -340,24 +385,27 @@ final class ExactLearn {
     }
 
     private Spot spot(ProofNode n) {
-        String key = n.tick + " " + Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy + 0.0) + " " + n.ground + " " + n.gait;
+        int gait = flat ? 0 : n.gait & ProofNode.FLAGS;
+        String key = n.tick + " " + Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy + 0.0) + " " + n.ground + " " + gait;
         Spot s = spots.get(key);
         if (s != null || spots.containsKey(key)) return s;
         Map<String, ProofNode> tiles = new LinkedHashMap<String, ProofNode>();
         if (n.tick < layers.size()) {
             for (ProofSearch.Entry e : layers.get(n.tick)) {
                 ProofNode m = e.node;
-                if (!e.alive || m.vy != n.vy || m.ground != n.ground || (m.gait & ~n.gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
+                if (!e.alive || m.vy != n.vy || m.ground != n.ground || !flat && (m.gait & ProofNode.FLAGS & ~gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
                 ProofTiles.Tile o = rules.tile(m);
                 String at = o.x0 + " " + o.x1 + " " + o.z0 + " " + o.z1;
                 ProofNode same = tiles.get(at);
-                if (same == null) tiles.put(at, new ProofNode(n.tick, n.y, n.vy, n.ground, m.cellX, m.cellZ, n.gait, m.set.copy(), o));
+                if (same == null) tiles.put(at, new ProofNode(n.tick, n.y, n.vy, n.ground, m.cellX, m.cellZ, gait, m.set.copy(), o));
                 else same.set.join(m.set);
             }
         }
         if (!tiles.isEmpty()) {
-            s = new Spot(n.tick, n.y, n.vy, n.ground, n.gait);
+            s = new Spot(n.tick, n.y, n.vy, n.ground, gait);
             s.tiles.addAll(tiles.values());
+            s.box = new double[] {FAR, -FAR, FAR, -FAR, FAR, -FAR, FAR, -FAR};
+            for (ProofNode m : s.tiles) Bunch.hull(s.box, box(m.set));
         }
         spots.put(key, s);
         return s;
@@ -393,11 +441,11 @@ final class ExactLearn {
                     Move m = new Move(n, box, tile, bare, step, goal, speed);
                     kinds.computeIfAbsent("goal " + m.kind(), k -> new ArrayList<Move>()).add(m);
                 }
-                if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.ground, plain) == null) return;
+                if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
                 Spot to = spot(bare);
                 if (to == null) return;
                 Move m = new Move(n, box, tile, bare, step, null, speed);
-                String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + next.gait + " " + m.kind();
+                String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (flat ? 0 : next.gait & ProofNode.FLAGS) + " " + m.kind();
                 targets.put(key, to);
                 kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
             });
@@ -426,18 +474,24 @@ final class ExactLearn {
     private boolean solve(int length) {
         while (true) {
             programs++;
-            FastPlayer s = problem.start;
-            solver.begin(length, s.posX, s.posZ, s.motionX, s.motionZ);
-            for (int t = 0; t < length; t++) fill(t, part[t], t + 1 == length && path[t].to == null);
-            for (int t = 0; t < length; t++) for (double[] cut : used.get(t)) solver.cut(t, cut, 0, -cut[4], cut.length > 5 ? cut[5] : 1.0);
-            for (double[] pick : picks) solver.cut(pickedAt, pick, 0, -pick[4]);
+            begin(length - off);
+            for (int t = base; t < length; t++) fill(t, part[t]);
+            for (int t = base; t < length; t++) for (double[] cut : used.get(t)) solver.cut(t - off, cut, 0, -cut[4], cut.length > 5 ? cut[5] : 1.0);
+            for (double[] pick : picks) solver.cut(pickedAt - off, pick, 0, -pick[4]);
             double miss = solver.solve();
             rounds += solver.rounds;
             if (miss > SURE) return true;
             boolean more = false;
-            for (int t = 1; t < length; t++) {
+            for (int t = Math.max(1, base); t < length; t++) {
                 double[] state = state(t);
                 List<double[]> have = used.get(t);
+                if (t == base) {
+                    double[] row = origin.beyond(state);
+                    if (row != null) {
+                        have.add(row);
+                        more = true;
+                    }
+                }
                 for (double[] side : part[t].sides) {
                     if (at(side, state) <= SURE || have.contains(side)) continue;
                     have.add(side);
@@ -459,12 +513,32 @@ final class ExactLearn {
         }
     }
 
-    private void fill(int t, Bunch b, boolean last) {
+    private void begin(int length) {
+        if (base == 0) {
+            FastPlayer s = problem.start;
+            solver.begin(length, s.posX, s.posZ, s.motionX, s.motionZ);
+            return;
+        }
+        double[] box = origin.box;
+        solver.begin(length, 0.5 * (box[0] + box[1]), 0.5 * (box[2] + box[3]), 0.0, 0.0);
+        solver.push[0] = 0.01;
+        for (int axis = 0; axis < 2; axis++) {
+            double half = 0.5 * (box[2 * axis + 1] - box[2 * axis]) + 1.0e-6;
+            solver.crept[axis] = true;
+            solver.carry[axis] = 0.0;
+            solver.creep(0, axis, -half, half);
+            solver.drift(0, axis, box[4 + 2 * axis] - 1.0e-6, box[5 + 2 * axis] + 1.0e-6);
+        }
+    }
+
+    private void fill(int tick, Bunch b) {
+        int t = tick - off;
         ExactLandStep step = b.step;
         boolean loose = b.speed != null;
         solver.push[t] = loose ? b.fastest() : step.push;
         for (int axis = 0; axis < 2; axis++) {
             int i = 2 * t + axis;
+            int split = 2 * tick + axis;
             int low = 2 * axis;
             int high = low + 1;
             solver.stop[i] = step.stop[axis];
@@ -485,9 +559,9 @@ final class ExactLearn {
             if (b.creeps() && free) {
                 where = ExactChainSolver.LAND;
                 solver.crept[i] = true;
-                double back = Math.min(0.0, least - step.push - 1.0e-6);
-                double forth = Math.max(0.0, most + step.push + 1.0e-6);
-                int sign = signs[i] != OPEN ? signs[i] : back == 0.0 ? RIGHT : forth == 0.0 ? LEFT : OPEN;
+                double back = Math.min(0.0, (b.slow(axis) ? Math.min(least, 0.0) : least) - step.push - 1.0e-6);
+                double forth = Math.max(0.0, (b.slow(axis) ? Math.max(most, 0.0) : most) + step.push + 1.0e-6);
+                int sign = signs[split] != OPEN ? signs[split] : back == 0.0 ? RIGHT : forth == 0.0 ? LEFT : OPEN;
                 solver.creep(t, axis, sign == RIGHT ? 0.0 : back, sign == LEFT ? 0.0 : forth);
                 if (sign == RIGHT) solver.between(ExactChainSolver.HELD, t, axis, 0.0, FAR);
                 if (sign == LEFT) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
@@ -496,7 +570,7 @@ final class ExactLearn {
             if (free) solver.between(where, t, axis, b.after[low], b.after[high]);
             double down = 0.0;
             double up = 0.0;
-            int rest = rests[i];
+            int rest = rests[split];
             if (rest == RESTS) {
                 solver.carry[i] = 0.0;
                 solver.between(ExactChainSolver.SPEED, t, axis, -SLOW, SLOW);
@@ -505,7 +579,7 @@ final class ExactLearn {
                 up = -Math.min(0.0, Math.max(-SLOW, least));
             }
             if (step.clamp < FAR) {
-                int slide = slides[i];
+                int slide = slides[split];
                 solver.between(ExactChainSolver.MOVE, t, axis, slide == RIGHT ? step.clamp : -step.clamp, slide == LEFT ? -step.clamp : step.clamp);
                 if (slide == OPEN || slide == RIGHT) down = Math.min(down, Math.min(0.0, step.clamp - most));
                 if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - least));
@@ -516,16 +590,17 @@ final class ExactLearn {
 
     private double[] reason(int length) {
         double[] out = new double[5 * length];
-        for (int t = 0; t < length; t++) {
-            System.arraycopy(solver.weights, 4 * t, out, 5 * t, 4);
-            out[5 * t + 4] = solver.rest[t];
+        for (int t = base; t < length; t++) {
+            System.arraycopy(solver.weights, 4 * (t - off), out, 5 * t, 4);
+            out[5 * t + 4] = solver.rest[t - off];
         }
         return out;
     }
 
     private double[] state(int t) {
-        return new double[] {solver.value[ExactChainSolver.PLACE][2 * t], solver.value[ExactChainSolver.PLACE][2 * t + 1],
-                solver.value[ExactChainSolver.SPEED][2 * t], solver.value[ExactChainSolver.SPEED][2 * t + 1]};
+        int i = 2 * (t - off);
+        return new double[] {solver.value[ExactChainSolver.PLACE][i], solver.value[ExactChainSolver.PLACE][i + 1],
+                solver.value[ExactChainSolver.SPEED][i], solver.value[ExactChainSolver.SPEED][i + 1]};
     }
 
     static double at(double[] row, double[] s) {
@@ -534,7 +609,58 @@ final class ExactLearn {
 
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
-        return visit(start, 0, new ArrayList<double[]>());
+        int early = settle();
+        if (early != OVER) return visit(start, 0, new ArrayList<double[]>());
+        return early;
+    }
+
+    private int settle() {
+        if (share <= 0) return DEAD;
+        List<List<Spot>> all = new ArrayList<List<Spot>>();
+        List<Spot> layer = Collections.singletonList(start);
+        for (int t = 0; !layer.isEmpty(); t++) {
+            all.add(layer);
+            Map<Spot, Boolean> next = new LinkedHashMap<Spot, Boolean>();
+            for (Spot s : layer) {
+                if (halted()) return OVER;
+                if (s.edges == null) expand(s);
+                for (Edge e : s.edges) if (e.to != null && !e.closed) next.put(e.to, true);
+            }
+            layer = new ArrayList<Spot>(next.keySet());
+        }
+        if (rules.unsupported || rules.leftRegion || problem.modes != null) return DEAD;
+        for (int t = all.size() - 1; t > 0; t--) {
+            for (Spot s : all.get(t)) {
+                for (Edge e : s.edges) {
+                    if (e.closed) continue;
+                    settle(s, e, t);
+                    if (late()) return OVER;
+                }
+            }
+            tell();
+        }
+        base = 0;
+        off = 0;
+        most = Long.MAX_VALUE;
+        return DEAD;
+    }
+
+    private void settle(Spot s, Edge e, int t) {
+        origin = s;
+        base = t;
+        off = t - 1;
+        most = programs + share;
+        Arrays.fill(path, null);
+        Arrays.fill(rests, OPEN);
+        Arrays.fill(signs, OPEN);
+        Arrays.fill(slides, OPEN);
+        picks.clear();
+        settled++;
+        int end = step(e, t, new ArrayList<double[]>());
+        if (end != DEAD) return;
+        e.closed = true;
+        shut++;
+        if (judge != null) judge.closed(e);
     }
 
     private int visit(Spot s, int t, List<double[]> reasons) {
@@ -550,23 +676,23 @@ final class ExactLearn {
         }
         for (Edge e : s.edges) {
             if (e.closed) continue;
-            take(t, e);
-            if (solve(t + 1)) {
-                refused++;
-                reasons.add(reason(t + 1));
-                if (judge != null) judge.way(path, t, reasons.get(reasons.size() - 1));
-                continue;
-            }
-            List<double[]> own = new ArrayList<double[]>();
-            long before = failed;
-            if (e.to == null) {
-                int end = choose(t + 1, own);
-                if (end != DEAD) return end;
-                take(t, e);
-                if (failed == before) learn(e, t, own);
-                reasons.addAll(own);
-                continue;
-            }
+            int end = step(e, t, reasons);
+            if (end != DEAD) return end;
+        }
+        return DEAD;
+    }
+
+    private int step(Edge e, int t, List<double[]> reasons) {
+        take(t, e);
+        if (solve(t + 1)) {
+            refused++;
+            reasons.add(reason(t + 1));
+            if (judge != null) judge.way(path, t, reasons.get(reasons.size() - 1));
+            return DEAD;
+        }
+        List<double[]> own = new ArrayList<double[]>();
+        long before = failed;
+        if (e.to != null) {
             budget = MOST_TESTS;
             pickedAt = t;
             boolean dead = covered(e, t, own);
@@ -574,15 +700,15 @@ final class ExactLearn {
             if (dead) {
                 covered++;
                 reasons.addAll(own);
-                continue;
+                return DEAD;
             }
             own.clear();
-            int end = visit(e.to, t + 1, own);
-            if (end != DEAD) return end;
-            take(t, e);
-            if (failed == before) learn(e, t, own);
-            reasons.addAll(own);
         }
+        int end = e.to == null ? choose(t + 1, own) : visit(e.to, t + 1, own);
+        if (end != DEAD) return end;
+        take(t, e);
+        if (failed == before) learn(e, t, own);
+        reasons.addAll(own);
         return DEAD;
     }
 
@@ -683,7 +809,7 @@ final class ExactLearn {
         if (halted()) return OVER;
         int place = -1;
         double far = 1.0e-6;
-        for (int t = 0; t < length; t++) {
+        for (int t = base; t < length; t++) {
             if (part[t].moves.length == 1) continue;
             double off = part[t].off(place(t, 0), place(t, 1), aim(t, 0), aim(t, 1));
             if (off <= far) continue;
@@ -692,6 +818,7 @@ final class ExactLearn {
         }
         if (place >= 0) {
             Bunch whole = part[place];
+            splits[0]++;
             for (int side = 0; side < 2; side++) {
                 part[place] = whole.half(side);
                 int end = solve(length) ? DEAD : FREE;
@@ -705,16 +832,17 @@ final class ExactLearn {
         }
         int turn = -1;
         far = 1.0e-6;
-        for (int i = 0; i < 2 * length; i++) {
+        for (int i = 2 * base; i < 2 * length; i++) {
             if (!part[i / 2].creeps() || signs[i] != OPEN || !part[i / 2].step.free(i % 2)) continue;
-            double go = solver.value[ExactChainSolver.CREEP][i];
-            double held = solver.value[ExactChainSolver.HELD][i];
+            double go = solver.value[ExactChainSolver.CREEP][i - 2 * off];
+            double held = solver.value[ExactChainSolver.HELD][i - 2 * off];
             double off = go * held >= 0.0 ? 0.0 : Math.min(Math.abs(go), Math.abs(held));
             if (off <= far) continue;
             far = off;
             turn = i;
         }
         if (turn >= 0) {
+            splits[1]++;
             for (int sign = LEFT; sign <= RIGHT; sign += 2) {
                 signs[turn] = sign;
                 int end = solve(length) ? DEAD : FREE;
@@ -727,25 +855,26 @@ final class ExactLearn {
         }
         int best = -1;
         double most = 1.0e-9;
-        for (int i = 0; i < 2 * length; i++) {
+        for (int i = 2 * base; i < 2 * length; i++) {
             if (rests[i] != OPEN || !part[i / 2].slow(i % 2)) continue;
-            double d = Math.abs(solver.value[ExactChainSolver.DRIFT][i]);
+            double d = Math.abs(solver.value[ExactChainSolver.DRIFT][i - 2 * off]);
             if (d <= most) continue;
             most = d;
             best = i;
         }
         if (best < 0) {
-            for (int i = 0; i < 2 * length; i++) {
+            for (int i = 2 * base; i < 2 * length; i++) {
                 double limit = part[i / 2].step.clamp;
                 if (slides[i] != OPEN || !(limit < FAR) || part[i / 2].speed != null) continue;
-                double drift = solver.value[ExactChainSolver.DRIFT][i];
-                double move = solver.value[ExactChainSolver.MOVE][i];
+                double drift = solver.value[ExactChainSolver.DRIFT][i - 2 * off];
+                double move = solver.value[ExactChainSolver.MOVE][i - 2 * off];
                 double off = Math.min(Math.abs(drift), drift < 0.0 ? limit - move : limit + move);
                 if (off <= most) continue;
                 most = off;
                 best = i;
             }
             if (best >= 0) {
+                splits[3]++;
                 for (int slide : SLIDES) {
                     slides[best] = slide;
                     int end = solve(length) ? DEAD : FREE;
@@ -756,6 +885,7 @@ final class ExactLearn {
                 slides[best] = OPEN;
                 return DEAD;
             }
+            if (base > 0) return FREE;
             ExactLandWay way = hand(length);
             if (lander != null && !lander.lands(way)) {
                 failed++;
@@ -764,6 +894,7 @@ final class ExactLearn {
             found = way;
             return FREE;
         }
+        splits[2]++;
         for (int how = RESTS; how <= KEEPS; how++) {
             rests[best] = how;
             int end = solve(length) ? DEAD : FREE;
@@ -776,11 +907,11 @@ final class ExactLearn {
     }
 
     double place(int t, int axis) {
-        return solver.value[ExactChainSolver.PLACE][2 * t + axis];
+        return solver.value[ExactChainSolver.PLACE][2 * (t - off) + axis];
     }
 
     private double aim(int t, int axis) {
-        return solver.value[part[t].creeps() && part[t].step.free(axis) ? ExactChainSolver.LAND : ExactChainSolver.WISH][2 * t + axis];
+        return solver.value[part[t].creeps() && part[t].step.free(axis) ? ExactChainSolver.LAND : ExactChainSolver.WISH][2 * (t - off) + axis];
     }
 
     private ExactLandWay hand(int length) {
@@ -798,6 +929,10 @@ final class ExactLearn {
     }
 
     private boolean halted() {
+        return programs > most || late();
+    }
+
+    private boolean late() {
         return System.nanoTime() > deadline || stop != null && stop.getAsBoolean();
     }
 
@@ -824,7 +959,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d",
-                programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits));
     }
 }
