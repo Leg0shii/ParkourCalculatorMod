@@ -198,18 +198,42 @@ final class ProofBox extends ProofSet {
         a[up] = Math.min(a[up], high);
         a[down] = Math.min(a[down], -low);
         if (a[up] + a[down] < -GAP) return null;
+        return out.settled();
+    }
+
+    private ProofBox settled() {
         for (int round = 0; round < 2; round++) {
-            around(out.place);
-            around(out.next);
-            around(out.speed);
+            around(place);
+            around(next);
+            around(speed);
             for (int d = 0; d < SIDES; d++) {
                 int b = back(d);
-                out.place[d] = Math.min(out.place[d], out.next[d] + out.speed[b] + PAD);
-                out.next[d] = Math.min(out.next[d], out.place[d] + out.speed[d] + PAD);
-                out.speed[d] = Math.min(out.speed[d], out.next[d] + out.place[b] + PAD);
+                place[d] = Math.min(place[d], next[d] + speed[b] + PAD);
+                next[d] = Math.min(next[d], place[d] + speed[d] + PAD);
+                speed[d] = Math.min(speed[d], next[d] + place[b] + PAD);
             }
         }
-        return out.empty() ? null : out;
+        return empty() ? null : this;
+    }
+
+    @Override
+    ProofSet meet(ProofSet other) {
+        ProofBox o = (ProofBox) other;
+        ProofBox out = (ProofBox) copy();
+        boolean less = lower(out.place, o.place);
+        less |= lower(out.next, o.next);
+        less |= lower(out.speed, o.speed);
+        return less ? out.settled() : out;
+    }
+
+    private static boolean lower(double[] a, double[] b) {
+        boolean less = false;
+        for (int d = 0; d < SIDES; d++) {
+            if (b[d] + PAD >= a[d]) continue;
+            a[d] = b[d] + PAD;
+            less = true;
+        }
+        return less;
     }
 
     private static void around(double[] a) {

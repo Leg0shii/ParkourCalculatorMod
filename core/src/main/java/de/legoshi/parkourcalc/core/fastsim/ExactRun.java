@@ -3,17 +3,22 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 final class ExactRun {
 
     static final class Pass {
+        final boolean box;
+        final boolean paired;
         final int sets;
         final double near;
         final double coarse;
         final double tile;
 
-        Pass(int sets, double near, double coarse, double tile) {
+        Pass(boolean box, boolean paired, int sets, double near, double coarse, double tile) {
+            this.box = box;
+            this.paired = paired;
             this.sets = sets;
             this.near = near;
             this.coarse = coarse;
@@ -30,6 +35,7 @@ final class ExactRun {
     boolean prune = !"false".equals(System.getProperty("pkc.proof.prune"));
     ProofSearch.Watch watch;
     Consumer<String> say;
+    BooleanSupplier stopped;
     ProofSearch.Result last;
     ProofTrail trail;
 
@@ -38,13 +44,15 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        String[] sets = System.getProperty("pkc.proof.sets", "0,1").split(",");
+        String[] sets = System.getProperty("pkc.proof.sets", "b1,1,4,p4,p16").split(",");
         String[] nears = System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.004,0.001").split(",");
         String[] wides = System.getProperty("pkc.proof.coarse", "4,1").split(",");
         String[] tiles = System.getProperty("pkc.proof.tiles", "2,2,2,1,1").split(",");
         List<Pass> out = new ArrayList<Pass>();
         for (int i = 0; i < sets.length; i++) {
-            out.add(new Pass(Integer.parseInt(sets[i]), number(nears, i), number(wides, i), number(tiles, i)));
+            boolean box = sets[i].startsWith("b");
+            boolean paired = sets[i].startsWith("p");
+            out.add(new Pass(box, paired, Integer.parseInt(box || paired ? sets[i].substring(1) : sets[i]), number(nears, i), number(wides, i), number(tiles, i)));
         }
         return out;
     }
@@ -63,15 +71,16 @@ final class ExactRun {
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
-                    Math.max(1, pass.sets), pass.near, prune, deadline - System.nanoTime(), watch);
+                    pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
+            search.stop = stopped;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = i + 1 < turns;
-            ProofSearch.Result r = search.run(problem.first(rules, pass.sets == 0));
+            ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired));
             last = r;
             report.passes++;
             report.nodes += r.nodes;
@@ -80,7 +89,7 @@ final class ExactRun {
             report.stopped = r.stopped;
             report.unsupported |= search.unsupported;
             report.leftRegion |= search.leftRegion;
-            tell("PASS sets %d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d layers %s", pass.sets, r.goalTick, r.stopped,
+            tell("PASS %s%d first %d stopped %s nodes %d made %d joins %d pruned %d ahead %d seconds %.2f partitions %d layers %s", pass.box ? "box " : pass.paired ? "paired " : "sets ", pass.sets, r.goalTick, r.stopped,
                     r.nodes, r.made, r.joins, r.pruned, r.ahead, r.seconds, tiles.partitions(), r.perLayer);
             if (r.stopped) break;
             report.open = r.goal == null ? null : ExactChain.of(r.goal);

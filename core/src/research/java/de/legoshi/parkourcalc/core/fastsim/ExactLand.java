@@ -263,6 +263,7 @@ final class ExactLand {
     }
 
     private boolean fits(FastPlayer q, int t) {
+        if (t == way.ticks()) return true;
         ProofNode node = way.nodes.get(t);
         ExactLandStep step = way.steps.get(t - 1);
         if (q.posY != node.y || q.motionY != node.vy || q.onGround != node.ground || !node.carries(q)) return false;
