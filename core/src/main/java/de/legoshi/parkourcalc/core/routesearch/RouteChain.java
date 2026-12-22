@@ -85,6 +85,7 @@ public final class RouteChain {
     private static final long GRAB_NANOS = 2_500_000_000L;
     private static final long GRAB_AFTER = 200_000L;
     private static final double GRIP = 0.3;
+    private static final long HARD_AFTER = 40_000_000_000L;
     private static final int MOST_GRABS = 4;
     private static final int MOST_TRIES = 24;
     private static final int[] LOOKS = {60, 90};
@@ -515,13 +516,17 @@ public final class RouteChain {
         return least;
     }
 
+    private boolean stuck() {
+        return !result.found() && chaining.get() - moved >= config.stalled * config.threads * 1.0e9;
+    }
+
     private Leg front() {
         double least = least();
         if (least < furthest) {
             furthest = least;
             moved = chaining.get();
         }
-        if (chaining.get() - moved < config.stalled * config.threads * 1.0e9) {
+        if (!stuck()) {
             return null;
         }
         double most = least + config.frontier;
@@ -923,7 +928,7 @@ public final class RouteChain {
     }
 
     private void rung(Map<List<Object>, Rung> rungs, Stop from, RouteChainMap.Hop hop, int before, double floor) {
-        if (!hop.to.stands() && hop.to.ladder != from.node.ladder && hop.to.left < from.node.left) {
+        if (!hop.to.stands() && hop.to.ladder != from.node.ladder && hop.to.left < from.node.left && (!RouteChainGrab.above(floor - Math.floor(hop.to.height)) || stuck() || !result.found() && chaining.get() > HARD_AFTER)) {
             Rung rung = new Rung(hop.to, before + hop.ticks, floor);
             rungs.merge(cell(hop.to), rung, (a, b) -> a.ticks <= b.ticks ? a : b);
         }

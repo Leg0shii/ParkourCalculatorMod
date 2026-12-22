@@ -22,6 +22,7 @@ final class RouteChainGrab {
     private static final double HALF = 0.5;
     private static final double LEAST_HIGH = 0.05;
     private static final double JUMP = 0.42;
+    private static final double REACH = 1.2;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98;
     private static final double SIDE = 0.24;
@@ -45,7 +46,14 @@ final class RouteChainGrab {
         this.high = high(floor - y);
     }
 
+    static boolean above(double floor) {
+        return floor + REACH < HALF;
+    }
+
     static double high(double floor) {
+        if (!above(floor)) {
+            return HALF;
+        }
         double height = floor;
         double speed = JUMP;
         while (speed > 0.0 || height + speed >= 0.0) {

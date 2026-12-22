@@ -94,7 +94,7 @@ public class RouteChainGrabTest {
     @Test
     public void thePostStandsWhereAJumpFallsIntoTheCell() {
         assertEquals(0.10, RouteChainGrab.high(-1.0), 0.01);
-        assertEquals(0.31, RouteChainGrab.high(0.0), 0.01);
+        assertEquals(0.5, RouteChainGrab.high(0.0), 0.0);
         assertEquals(0.5, RouteChainGrab.high(-2.0), 0.0);
     }
 }
