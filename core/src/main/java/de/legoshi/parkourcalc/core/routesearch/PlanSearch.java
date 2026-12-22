@@ -380,6 +380,8 @@ public final class PlanSearch {
     private static final double KICK_MISS = Double.parseDouble(System.getProperty("pkc.route.kickMiss", "0.03"));
     private static final double DRY_NEAR = Double.parseDouble(System.getProperty("pkc.route.dryNear", "0.05"));
     private static final int PLANS_PER_TRY = Integer.getInteger("pkc.plan.plansPerTry", 4);
+    private static final boolean IN_TURN = !"false".equals(System.getProperty("pkc.route.inTurn"));
+    private static final boolean LISTS_ONCE = !"false".equals(System.getProperty("pkc.route.listsOnce"));
     private static final boolean SHARED = !"false".equals(System.getProperty("pkc.plan.lanes"));
 
     private enum Stage { MAP, LIST, SCREEN, SOLVE }
@@ -975,7 +977,7 @@ public final class PlanSearch {
                     plan(target, TO_GOAL, PlanAlive.Aim.TO_GOAL, 0L);
                     plan(target, BY_LADDER, PlanAlive.Aim.TO_LADDER, 0L);
                 } else {
-                    plan(target, level.lane, PlanAlive.Aim.ALL, 0L);
+                    plan(target, IN_TURN && goalFrom < target ? TO_GOAL : level.lane, PlanAlive.Aim.ALL, 0L);
                 }
                 if (target + 1 < limit && target < least + config.extraTicks) {
                     Task next = ahead(target + 1);
@@ -1334,7 +1336,7 @@ public final class PlanSearch {
                 }
                 if (config.byOrder && round == 0 && root == first && heavy(level)) {
                     if (splits(level)) {
-                        split(level, config.orderFrom + 1L);
+                        split(level, config.orderFrom + 1L, 0L);
                     } else {
                         add(ordering(level, round));
                     }
@@ -1346,7 +1348,7 @@ public final class PlanSearch {
                 }
                 if (round == 0 && tree.cut && splits(level)) {
                     listed = tree.work();
-                    split(level, tree.work());
+                    split(level, tree.work(), LISTS_ONCE && tree.grabs.isEmpty() ? Math.max(tree.work(), config.orderFrom + 1L) : 0L);
                     return;
                 }
                 if (round == 0 && root == wading) {
@@ -1383,10 +1385,11 @@ public final class PlanSearch {
         splitFrom = Math.min(splitFrom, target);
     }
 
-    private void split(Level level, long listed) {
+    private void split(Level level, long listed, long goals) {
         splitFrom(level.target);
         heard(level.target, PlanAlive.Aim.TO_LADDER, listed);
-        plan(level.target, TO_GOAL, PlanAlive.Aim.TO_GOAL, 0L);
+        heard(level.target, PlanAlive.Aim.TO_GOAL, goals);
+        plan(level.target, TO_GOAL, PlanAlive.Aim.TO_GOAL, goals);
         plan(level.target, BY_LADDER, PlanAlive.Aim.TO_LADDER, listed);
     }
 
