@@ -15,6 +15,8 @@ final class PlanSolver {
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
     static final double SCREEN = 0.15;
+    private static final double BEHIND = 0.14;
+    private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
     private static final double AGAIN = 0.25;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
@@ -56,6 +58,7 @@ final class PlanSolver {
     private final WindowThrift catches = new WindowThrift();
     private final WindowThrift landings = new WindowThrift();
     private final PlanOdds pressed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
@@ -107,6 +110,10 @@ final class PlanSolver {
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
             if (c.miss > UNSURE && c.miss < AGAIN) {
                 again(c);
+            }
+            if (c.start != null && c.miss >= SCREEN && c.miss < WALLED && walled.worth(c.miss)) {
+                walled.tell(c.miss, false);
+                alongWalls(c);
             }
             return c.miss < SCREEN;
         }
@@ -210,6 +217,22 @@ final class PlanSolver {
         }
     }
 
+    private void alongWalls(PlanCandidate c) {
+        double before = c.miss;
+        rollout.realWalls = true;
+        try {
+            double[] start = descent.relaxQuickly(c.plan, c.start, null);
+            if (start != null && descent.relaxedMiss < SCREEN) {
+                c.start = start;
+                c.miss = Math.max(BEHIND, descent.relaxedMiss);
+                c.walls = true;
+                c.paid = () -> walled.gain(before);
+            }
+        } finally {
+            rollout.realWalls = false;
+        }
+    }
+
     private double[] steered(PlanCandidate c) {
         double[] out = new double[WindowRollout.MAX_TICKS];
         boolean alongZ = c.ladder.normalX != 0;
@@ -282,13 +305,16 @@ final class PlanSolver {
 
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
+        rollout.realWalls = c.walls;
         double[] headings = headings(c, start);
+        rollout.realWalls = false;
         descent.hurried = c.held != null ? HELD_HURRY : start > 0;
         c.failed();
         if (headings == null) {
             return false;
         }
-        if (descent.solve(c.plan, headings, SOLVE_ROUNDS) && replay.gained()) {
+        if ((c.walls ? descent.solveAlongWalls(c.plan, headings, SOLVE_ROUNDS) : descent.solve(c.plan, headings, SOLVE_ROUNDS)) && replay.gained()) {
+            c.paid.run();
             return true;
         }
         if (!descent.impossible) {

@@ -660,6 +660,54 @@ final class PlanReach {
             return;
         }
         PlanHangs hangs = map.hangs(height, motion);
+        List<List<PlanHangs.Way>> wanted = wanted(ladder, hangs, tick, limit);
+        int last = wanted.size();
+        boolean bound = landings.bindsTouchToLeave();
+        BitSet at = linked ? null : told(leg.climb != null, ladder, hangs, bound ? leg.leave : -1, tick, bound ? leg.from : PlanMap.NONE);
+        BitSet by = linked || bound ? at : told(leg.climb != null, ladder, hangs, tick - leg.leave, PlanMap.NONE, leg.from);
+        while (at != null && last > 0 && (at.get(last) && by.get(last) || wanted.get(last - 1).isEmpty())) {
+            last--;
+        }
+        if (last > 0) {
+            hangs(leg, ladder, hangs, wanted.subList(0, last), from, tick, height, at, by, limit);
+        }
+    }
+
+    private void hangs(Leg leg, int ladder, PlanHangs hangs, List<List<PlanHangs.Way>> wanted, PlanCells from, int tick, double height, BitSet at, BitSet by, int limit) {
+        PlanCells cells = from;
+        Map<Integer, Swing> swings = linked ? new HashMap<Integer, Swing>() : null;
+        if (linked) {
+            swings.put(1, new Swing(hangs.height, hangs.motion, from, from));
+        }
+        for (int n = 1; n <= wanted.size() && cells != null; n++) {
+            cells = hovered(cells, height, hangs.lowest(n) + WindowScene.BODY);
+            PlanCells touching = wanted.get(n - 1).isEmpty() || at != null && at.get(n) && by.get(n) ? null : within(cells, map.strips[ladder]);
+            if (touching != null && caught(leg, ladder, wanted.get(n - 1), touching, swings, tick, n, limit) && at != null) {
+                at.set(n);
+                by.set(n);
+            }
+            cells = within(cells, map.columns[ladder]);
+        }
+    }
+
+    private boolean caught(Leg leg, int ladder, List<PlanHangs.Way> ways, PlanCells touching, Map<Integer, Swing> swings, int tick, int ticks, int limit) {
+        boolean ends = true;
+        for (int i = 0; i < ways.size(); i++) {
+            PlanHangs.Way way = ways.get(i);
+            Climb climb = new Climb(ladder, tick, way.presses, tick + ticks, rounded(way.height), NEVER);
+            if (linked && landings.had(leg, climb)) {
+                continue;
+            }
+            PlanCells caught = linked ? within(swung(swings, ladder, way.presses, ticks).after, map.strips[ladder]) : i == ways.size() - 1 ? touching : touching.copy();
+            if (caught != null) {
+                caught.height = way.height;
+                ends &= !climb(leg, climb, caught, tick + ticks, way.height, limit);
+            }
+        }
+        return ends;
+    }
+
+    private List<List<PlanHangs.Way>> wanted(int ladder, PlanHangs hangs, int tick, int limit) {
         int most = Math.min(limit - tick, PlanHangs.MOST_TICKS);
         int last = 0;
         List<List<PlanHangs.Way>> wanted = new ArrayList<List<PlanHangs.Way>>();
@@ -673,36 +721,7 @@ final class PlanReach {
             wanted.add(ways);
             last = ways.isEmpty() ? last : n;
         }
-        boolean bound = landings.bindsTouchToLeave();
-        BitSet at = linked ? null : told(leg.climb != null, ladder, hangs, bound ? leg.leave : -1, tick, bound ? leg.from : PlanMap.NONE);
-        BitSet by = linked || bound ? at : told(leg.climb != null, ladder, hangs, tick - leg.leave, PlanMap.NONE, leg.from);
-        while (at != null && last > 0 && (at.get(last) && by.get(last) || wanted.get(last - 1).isEmpty())) {
-            last--;
-        }
-        PlanCells cells = from;
-        Map<Integer, Swing> swings = new HashMap<Integer, Swing>();
-        swings.put(1, new Swing(hangs.height, hangs.motion, from, from));
-        for (int n = 1; n <= last && cells != null; n++) {
-            cells = hovered(cells, height, hangs.lowest(n) + WindowScene.BODY);
-            PlanCells touching = wanted.get(n - 1).isEmpty() || at != null && at.get(n) && by.get(n) ? null : within(cells, map.strips[ladder]);
-            boolean ends = touching != null && at != null;
-            for (PlanHangs.Way way : touching == null ? Collections.<PlanHangs.Way>emptyList() : wanted.get(n - 1)) {
-                Climb climb = new Climb(ladder, tick, way.presses, tick + n, rounded(way.height), NEVER);
-                if (linked && landings.had(leg, climb)) {
-                    continue;
-                }
-                PlanCells caught = linked ? within(swung(swings, ladder, way.presses, n).after, map.strips[ladder]) : touching.copy();
-                if (caught != null) {
-                    caught.height = way.height;
-                    ends &= !climb(leg, climb, caught, tick + n, way.height, limit);
-                }
-            }
-            if (ends) {
-                at.set(n);
-                by.set(n);
-            }
-            cells = within(cells, map.columns[ladder]);
-        }
+        return wanted.subList(0, last);
     }
 
     private BitSet told(boolean climbs, int ladder, PlanHangs hangs, int flown, int tick, int from) {
