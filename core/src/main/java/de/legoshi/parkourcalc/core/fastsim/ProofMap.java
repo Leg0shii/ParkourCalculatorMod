@@ -230,7 +230,7 @@ final class ProofMap {
         }
         if (!within(worlds, start)) {
             pads = open(worlds, pads);
-            if (ROOM) roomy(worlds);
+            if (ROOM) roomy(worlds, effects.game.lowSneak ? LOW : BODY);
         }
         if (ExactWater.ON) for (double[] b : ExactWater.pools(worlds, region)) {
             Pad pool = new Pad(b[0], b[3], b[2], b[5], b[1], b[4], false, false);
@@ -500,11 +500,11 @@ final class ProofMap {
         return out;
     }
 
-    private void roomy(List<FastWorld> worlds) {
+    private void roomy(List<FastWorld> worlds, double body) {
         List<Head> open = new ArrayList<Head>(heads.size());
         for (Head h : heads) {
             double[] own = {h.x0, h.x1, h.z0, h.z1};
-            if (roomy(own, beside(worlds, h.x0, h.x1, h.z0, h.z1, h.y, h.y + BODY))) open.add(new Head(own[0], own[1], own[2], own[3], h.y, h.sticky));
+            if (roomy(own, beside(worlds, h.x0, h.x1, h.z0, h.z1, h.y, h.y + body))) open.add(new Head(own[0], own[1], own[2], own[3], h.y, h.sticky));
         }
         heads.clear();
         heads.addAll(open);
