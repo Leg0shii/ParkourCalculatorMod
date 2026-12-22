@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 final class ExactWindow {
 
     static final int PASSES = 3;
-    private static final int THIN_PASSES = 4;
+    private static final boolean LAZY = !"false".equals(System.getProperty("pkc.rail.lazy"));
     static final int ROUNDS = 3;
     private static final boolean UPRIGHT = !"false".equals(System.getProperty("pkc.rail.upright"));
     private static final boolean SEEKS = !"false".equals(System.getProperty("pkc.rail.seeks"));
@@ -149,9 +149,10 @@ final class ExactWindow {
         ExactDuel end = new ExactDuel(problem, over, nanos, decides);
         if (end.walk != null) end.walk.before = walk -> {
             walk.seeks = SEEKS;
-            walk.upright = thin > 0.0 && UPRIGHT;
-            rail.lead(walk, round % ExactRail.KINDS, over);
+            walk.upright = UPRIGHT;
+            if (thin == 0.0 || !LAZY) rail.lead(walk, round % ExactRail.KINDS, over);
         };
+        if (end.walk != null && thin > 0.0 && LAZY) end.walk.orders = worker -> rail.along(ExactRail.NEAREST);
         if (end.walk != null) end.walk.say = say;
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
@@ -163,7 +164,7 @@ final class ExactWindow {
         if (tube || thin > 0.0 || close()) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, beside, beside));
         run.ahead.add(rail);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
-        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < (thin > 0.0 ? THIN_PASSES : PASSES))) passes.add(pass);
+        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
         run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));
         ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
         moves = end.found();
