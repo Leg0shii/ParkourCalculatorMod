@@ -177,7 +177,7 @@ final class PlanSolver {
 
     private void again(PlanCandidate c) {
         if (c.miss < SCREEN) {
-            better(c, chased(c));
+            c.chase = true;
             return;
         }
         better(c, steeredFreely(c));
@@ -388,6 +388,9 @@ final class PlanSolver {
 
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
+        if (start == 0 && c.chase) {
+            better(c, chased(c));
+        }
         rollout.realWalls = c.walls;
         double[] headings = headings(c, start);
         rollout.realWalls = false;
