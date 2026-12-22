@@ -72,6 +72,7 @@ public final class RouteChain {
         public long work;
         public int windows;
         public double left = Double.NaN;
+        public boolean dry;
         public String note = "";
 
         public boolean found() {
@@ -549,6 +550,7 @@ public final class RouteChain {
                 continue;
             }
             if (busy == 0 || result.found()) {
+                result.dry |= !result.found();
                 return null;
             }
             try {
