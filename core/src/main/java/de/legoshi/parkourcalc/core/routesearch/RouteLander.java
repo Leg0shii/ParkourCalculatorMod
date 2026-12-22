@@ -38,6 +38,7 @@ public final class RouteLander {
     private static final double STAGE_FAR = Double.parseDouble(System.getProperty("pkc.route.stageFar", "0.3"));
     private static final double STAGE_LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageLateShare", "0.35"));
     private static final double REPEAT_GAIN = 0.5;
+    private static final float SAME_YAW = 1000.0F;
     private static final double STAGE_SHARE = Double.parseDouble(System.getProperty("pkc.route.stageShare", "1"));
 
     private final WaveRoute route;
@@ -62,6 +63,7 @@ public final class RouteLander {
     private final AtomicLong lateNanos = new AtomicLong();
     private final AtomicLong slowNanos = new AtomicLong();
     private final Map<Long, Double> failed = new HashMap<Long, Double>();
+    private final Set<List<Object>> modelStarts = Collections.synchronizedSet(new HashSet<List<Object>>());
     private long firstOffer;
     private int sequence;
     private int repairs;
@@ -369,6 +371,15 @@ public final class RouteLander {
             return true;
         }
 
+        private List<Object> startPath() {
+            List<Object> path = new ArrayList<Object>();
+            for (int i = 0; i < keys.length; i++) {
+                path.add(keys[i]);
+                path.add(Math.round(yaws[i] * SAME_YAW));
+            }
+            return path;
+        }
+
         private void again() {
             synchronized (pending) {
                 if (!closed) {
@@ -388,7 +399,7 @@ public final class RouteLander {
                     return closed || !shorter(miss.ticks);
                 }
             };
-            boolean fromModel = round == 0 && !raw && keys != null;
+            boolean fromModel = round == 0 && !raw && keys != null && (grounded || modelStarts.add(startPath()));
             if (round == 0 && !fromModel) {
                 startedRaw = true;
                 keys = new int[miss.rows.size()];
