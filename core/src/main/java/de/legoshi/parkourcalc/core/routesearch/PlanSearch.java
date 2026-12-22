@@ -404,6 +404,7 @@ public final class PlanSearch {
     private enum Stage { MAP, LIST, SCREEN, SOLVE }
 
     private final PlanDull dull = new PlanDull();
+    private final PlanStartOdds odds = new PlanStartOdds();
     private final PlanEarlier earlier = new PlanEarlier();
     private final PlanLeads leading = new PlanLeads();
     private static final int EARLIER = Integer.getInteger("pkc.route.earlier", 4);
@@ -1308,7 +1309,7 @@ public final class PlanSearch {
         }
         final int[] current = {Integer.MAX_VALUE};
         Replay replay = new Replay();
-        PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay,
+        PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay, odds,
                 () -> current[0] >= limit || abandoned());
         solver.keepsTurns &= !config.slices;
         for (Task task = take(lead); task != null; task = take(lead)) {
