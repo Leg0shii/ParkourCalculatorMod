@@ -71,8 +71,9 @@ final class ExactLearn {
     private static final double ASIDE = SEEKS ? 1.1e-5 : 0.0;
     private static final double STEP = Double.parseDouble(System.getProperty("pkc.learn.step", "0"));
     private static final int CHECKS = Integer.getInteger("pkc.learn.checks", 0);
+    private static final int SKIP = Math.max(1, Integer.getInteger("pkc.learn.skip", 1));
     private static final int CHECK_SOLVES = 60;
-    private static final int REPLAY_SOLVES = 6;
+    private static final int REPLAY_SOLVES = 12;
     private static final int MOST_STUCK = 2;
     private static final int MOST_LANDINGS = 6;
     private static final double SIDE = 3.0;
@@ -500,6 +501,7 @@ final class ExactLearn {
     private static final int PULL = 4;
     private static final int MOVING = 5;
     private static final int STRENGTH = 6;
+    static final String[] KINDS = {" half ", " sign ", " rest ", " slide ", " pull ", " moving ", " push "};
     private final List<Split> levels = new ArrayList<Split>();
     private BitSet blame = new BitSet();
     private static final boolean REFINE = !"false".equals(System.getProperty("pkc.learn.refine"));
@@ -533,11 +535,16 @@ final class ExactLearn {
     final ExactLearn chief;
     Order order;
     private double wave;
+    private double miss;
+    final double[] misses;
+    final long[] shots;
+    final long[] blames;
     private double spare = FAR;
     private int leapTo = -1;
     private int left = Integer.MAX_VALUE;
     private int landings;
     private boolean prefix;
+    private boolean replays;
     private List<Split> witness = new ArrayList<Split>();
     private long checked;
     private long leaps;
@@ -603,6 +610,10 @@ final class ExactLearn {
         strongest = new double[problem.horizon + 1];
         least = new double[problem.horizon + 1];
         angle = new double[problem.horizon + 1];
+        misses = new double[problem.horizon + 1];
+        shots = new long[problem.horizon + 1];
+        blames = new long[7 * problem.horizon + 7];
+        Arrays.fill(misses, FAR);
         half = new double[problem.horizon + 1];
         plain();
         for (int t = 0; t <= problem.horizon + 1; t++) used.add(new ArrayList<double[]>());
@@ -732,7 +743,7 @@ final class ExactLearn {
         while (true) {
             programs++;
             load(length);
-            double miss = solver.solve();
+            miss = solver.solve();
             rounds += solver.rounds;
             if (miss > SURE) return true;
             boolean more = false;
@@ -1051,8 +1062,11 @@ final class ExactLearn {
 
     private int step(Edge e, int t, Reason reasons) {
         take(t, e);
-        if (solve(t + 1)) {
+        boolean ask = e.to == null || base > 0 || (t + 1) % SKIP == 0;
+        if (ask && solve(t + 1)) {
             refused++;
+            misses[t] = Math.min(misses[t], miss);
+            shots[t]++;
             Reason why = leaf(t + 1);
             reasons.parts.add(why);
             if (judge != null) judge.way(path, t, why.row);
@@ -1063,7 +1077,7 @@ final class ExactLearn {
         if (e.to != null) {
             budget = MOST_TESTS;
             pickedAt = t;
-            boolean dead = covered(e, t, own);
+            boolean dead = ask && covered(e, t, own);
             picks.clear();
             if (dead) {
                 covered++;
@@ -1150,7 +1164,10 @@ final class ExactLearn {
         for (Split s : levels) s.back();
         left = REPLAY_SOLVES;
         if (solve(length)) return LATER;
-        return choose(length, all());
+        replays = true;
+        int end = choose(length, all());
+        replays = false;
+        return end;
     }
 
     private void keep() {
@@ -1614,6 +1631,10 @@ final class ExactLearn {
     private BitSet needed(int length) {
         BitSet out = new BitSet();
         int most = levels.size();
+        if (replays) {
+            out.set(0, most);
+            return out;
+        }
         solver.recall();
         for (int i = 0; i < most; i++) {
             Split s = levels.get(i);
@@ -1662,6 +1683,10 @@ final class ExactLearn {
                 own.parts.add(again);
             } else if (end == DEAD) {
                 blame = needed(length);
+                if (!replays) for (int k = blame.nextSetBit(0); k >= 0; k = blame.nextSetBit(k + 1)) {
+                    Split b = levels.get(k);
+                    blames[7 * (b.kind == HALVES ? b.index : b.index / 2) + b.kind]++;
+                }
                 Reason leaf = leaf(length);
                 own.parts.add(leaf);
                 remember(blame, leaf);
