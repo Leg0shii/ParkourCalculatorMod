@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 
 public final class WaveYaw {
 
@@ -55,11 +56,16 @@ public final class WaveYaw {
 
     public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                 WaveSearch.Goal goal) {
-        return new WaveYaw(world, worlds, start, keys.clone(), yaws.clone(), goal).run();
+        return smooth(world, worlds, start, keys, yaws, goal, () -> false);
+    }
+
+    public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
+                                WaveSearch.Goal goal, BooleanSupplier stop) {
+        return new WaveYaw(world, worlds, start, keys.clone(), yaws.clone(), goal).run(stop);
     }
 
     static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
-        if (worlds == null) {
+        if (worlds == null || worlds.length == 0) {
             return world;
         }
         return worlds[Math.min(tick, worlds.length - 1)];
@@ -82,7 +88,7 @@ public final class WaveYaw {
     public static boolean replay(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                  WaveSearch.Goal goal) {
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         for (int i = 0; i < keys.length; i++) {
             p.yaw = yaws[i];
             movement.world(at(world, worlds, i));
@@ -91,11 +97,25 @@ public final class WaveYaw {
         return goal.reached(p);
     }
 
+    public static FastPlayer[] trace(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
+        Movement189 movement = Movement189.on(at(world, worlds, 0));
+        FastPlayer p = start.copy();
+        FastPlayer[] out = new FastPlayer[keys.length + 1];
+        out[0] = p.copy();
+        for (int t = 0; t < keys.length; t++) {
+            p.yaw = yaws[t];
+            movement.world(at(world, worlds, t));
+            movement.tick(p, keys[t]);
+            out[t + 1] = p.copy();
+        }
+        return out;
+    }
+
     public static int dropIdleJumps(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
         int n = keys.length;
         double[] path = new double[n * 3];
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer[] before = new FastPlayer[n];
         for (int i = 0; i < n; i++) {
             before[i] = p.copy();
@@ -130,7 +150,7 @@ public final class WaveYaw {
         return dropped;
     }
 
-    private Result run() {
+    private Result run(BooleanSupplier stop) {
         Result result = new Result();
         result.idle = dropIdleJumps(world, worlds, start, keys, yaws);
         result.keys = keys.clone();
@@ -155,7 +175,7 @@ public final class WaveYaw {
         }
         result.planLanded = replay(world, worlds, start, outKeys, outYaws, goal);
         long t0 = System.nanoTime();
-        relax(outKeys, outYaws, result);
+        relax(outKeys, outYaws, result, stop);
         result.relaxNanos = System.nanoTime() - t0;
         double after = travel(start.yaw, outYaws);
         if (after >= result.before) return result;
@@ -168,10 +188,10 @@ public final class WaveYaw {
         return result;
     }
 
-    private void relax(int[] k, float[] y, Result result) {
+    private void relax(int[] k, float[] y, Result result, BooleanSupplier stop) {
         long end = System.nanoTime() + RELAX_NANOS;
         FastPlayer p = new FastPlayer();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         double cost = travel(start.yaw, y);
         float[] saved = new float[n];
         boolean moved = true;
@@ -179,6 +199,9 @@ public final class WaveYaw {
             moved = false;
             for (int span : SPANS) {
                 for (int i = 0; i + span <= n; i++) {
+                    if (stop.getAsBoolean() || System.nanoTime() >= end) {
+                        return;
+                    }
                     double before = i == 0 ? start.yaw : y[i - 1];
                     double after = i + span < n ? before + wrap(y[i + span] - before) : before;
                     System.arraycopy(y, i, saved, 0, span);
@@ -251,7 +274,7 @@ public final class WaveYaw {
 
     private void classify() {
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         for (int i = 0; i < n; i++) {
             int k = keys[i];
             p.yaw = yaws[i];

@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
+import de.legoshi.parkourcalc.core.routesearch.EvenTurn;
+
+import java.util.function.BooleanSupplier;
 
 public final class TurnSmooth {
 
@@ -75,7 +77,7 @@ public final class TurnSmooth {
             prev = yaws[i];
             turn[i] = sum;
         }
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
         this.before = new FastPlayer[n];
         for (int i = 0; i < n; i++) {
             before[i] = new FastPlayer();
@@ -92,9 +94,22 @@ public final class TurnSmooth {
         this.held = new boolean[n];
     }
 
+    private BooleanSupplier stop = () -> false;
+
     public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                 WaveSearch.Goal goal, long budgetNanos) {
-        return new TurnSmooth(world, worlds, start, keys.clone(), yaws, goal).run(yaws, budgetNanos);
+        return smooth(world, worlds, start, keys, yaws, goal, budgetNanos, () -> false);
+    }
+
+    public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
+                                WaveSearch.Goal goal, long budgetNanos, BooleanSupplier stop) {
+        TurnSmooth smooth = new TurnSmooth(world, worlds, start, keys.clone(), yaws, goal);
+        smooth.stop = stop;
+        return smooth.run(yaws, budgetNanos);
+    }
+
+    private boolean running(long end) {
+        return !stop.getAsBoolean() && System.nanoTime() < end;
     }
 
     public static double cost(float startYaw, float[] yaws) {
@@ -142,7 +157,7 @@ public final class TurnSmooth {
         double first = watch(turn);
         double[] best = turn.clone();
         double bestWatch = first;
-        for (int round = 0; round < ROUNDS && System.nanoTime() < end; round++) {
+        for (int round = 0; round < ROUNDS && running(end); round++) {
             result.steps += descend(pinned, end);
             int pins = pin(pinned, end);
             double w = watch(turn);
@@ -173,7 +188,7 @@ public final class TurnSmooth {
             d[i] = wrap(yaws[i] - prev);
             prev = yaws[i];
         }
-        return WatchScore.ofDeltas(d).cost;
+        return EvenTurn.watch(d);
     }
 
     private static double watch(double[] v) {
@@ -183,7 +198,7 @@ public final class TurnSmooth {
             d[i] = v[i] - prev;
             prev = v[i];
         }
-        return WatchScore.ofDeltas(d).cost;
+        return EvenTurn.watch(d);
     }
 
     private int descend(boolean[] pinned, long end) {
@@ -192,7 +207,7 @@ public final class TurnSmooth {
         double[] trial = new double[n];
         double[] fixed = new double[n];
         int steps = 0;
-        while (System.nanoTime() < end && stiff <= STIFF_MAX) {
+        while (running(end) && stiff <= STIFF_MAX) {
             path(turn, true);
             slopes();
             for (int i = 0; i < n; i++) {
@@ -302,7 +317,7 @@ public final class TurnSmooth {
         double[] fixed = new double[n];
         boolean[] tried = new boolean[n];
         double score = watch(turn);
-        while (System.nanoTime() < end) {
+        while (running(end)) {
             int pick = -1;
             double least = PIN_DEG;
             double prev = 0.0;
