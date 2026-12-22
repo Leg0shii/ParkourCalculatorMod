@@ -34,6 +34,7 @@ final class ExactLongHops {
 
     private final ExactLongAhead ahead;
     private final int limit;
+    private final Map<ProofMap.Pad, Object[]> next = new java.util.concurrent.ConcurrentHashMap<ProofMap.Pad, Object[]>();
     final AtomicInteger dropped = new AtomicInteger();
 
     ExactLongHops(ExactLong run, ProofMap map, ExactLongAhead ahead, int limit, int most) {
@@ -66,7 +67,7 @@ final class ExactLongHops {
 
     void measure(int threads, final long deadline) throws Exception {
         final List<ProofMap.Pad> list = new ArrayList<ProofMap.Pad>();
-        for (ProofMap.Pad p : map.useful()) if (!p.touch() && !p.goal && !p.slime && p.only == null) list.add(p);
+        for (ProofMap.Pad p : map.useful()) if (!p.touch() && !p.goal && !p.slime) list.add(p);
         list.sort((a, b) -> Integer.compare(a.fromStart + a.toGoal, b.fromStart + b.toGoal));
         final AtomicInteger next = new AtomicInteger();
         ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -81,6 +82,12 @@ final class ExactLongHops {
             for (Future<?> f : jobs) f.get();
         } finally {
             pool.shutdownNow();
+        }
+        for (Map.Entry<ProofMap.Pad, Object[]> e : this.next.entrySet()) {
+            @SuppressWarnings("unchecked")
+            Map<ProofMap.Pad, Long> found = (Map<ProofMap.Pad, Long>) e.getValue()[0];
+            e.getKey().only = found;
+            e.getKey().beyond = (Long) e.getValue()[1];
         }
     }
 
@@ -134,9 +141,13 @@ final class ExactLongHops {
         }
         if (!layer.isEmpty()) longer.incrementAndGet();
         measured.incrementAndGet();
-        p.beyond = layer.isEmpty() ? 0L : -1L << most + 1;
-        if (p.beyond != 0) for (Map.Entry<ProofMap.Pad, Long> e : found.entrySet()) e.setValue(e.getValue() | p.beyond);
-        p.only = found;
+        long beyond = layer.isEmpty() ? 0L : -1L << most + 1;
+        if (beyond != 0) for (Map.Entry<ProofMap.Pad, Long> e : found.entrySet()) e.setValue(e.getValue() | beyond);
+        if (p.only != null) {
+            for (Map.Entry<ProofMap.Pad, Long> e : found.entrySet()) e.setValue(e.getValue() & p.only.getOrDefault(e.getKey(), p.beyond));
+            beyond &= p.beyond;
+        }
+        next.put(p, new Object[] {found, beyond});
     }
 
     private void add(Map<ExactLong.Place, Load> layer, ExactLong.Place place, double[] set, int gait) {

@@ -11,6 +11,7 @@ final class ExactLongAhead {
     private static final int FLY = 7;
 
     private static final class Window {
+        ExactLongAhead owner;
         int[] pad;
         long[] walk;
         long[] jump;
@@ -50,6 +51,7 @@ final class ExactLongAhead {
             jump[n++] = masks[1];
         }
         Window made = new Window();
+        made.owner = this;
         made.pad = Arrays.copyOf(pad, n);
         made.walk = Arrays.copyOf(walk, n);
         made.jump = Arrays.copyOf(jump, n);
@@ -58,7 +60,8 @@ final class ExactLongAhead {
     }
 
     private void prepare(ExactLong.Place p, ProofNode node) {
-        if (p.window != null) return;
+        Window old = (Window) p.window;
+        if (old != null && old.owner == this) return;
         ProofTiles.Tile t = p.tile;
         boolean trips = p.key.ground && map.trips(node, t.x0, t.x1, t.z0, t.z1);
         float most = 0.0F;
@@ -72,6 +75,7 @@ final class ExactLongAhead {
             }
         }
         p.soil = most > 0.81F ? 2 : most > 0.61F ? 1 : 0;
+        p.witness = -1;
         p.window = window(p, node, trips);
     }
 
