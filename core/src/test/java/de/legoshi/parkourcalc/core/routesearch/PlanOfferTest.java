@@ -124,9 +124,12 @@ public class PlanOfferTest {
         assertEquals(2, offers.size());
         for (int i = 0; i < offers.size(); i++) {
             assertEquals(longer.ticks - 1 - i, offers.get(i).ticks);
-            BitSet[] leaves = offers.get(i).leaves(0, 0);
-            assertEquals(offers.get(i).order.size(), leaves.length);
-            for (BitSet window : leaves) {
+            PlanLeaves leaves = offers.get(i).leaves(0, 0);
+            int contacts = offers.get(i).order.size();
+            assertTrue(leaves.ends(contacts));
+            assertFalse(leaves.ends(contacts - 1));
+            for (int at = 0; at < contacts; at++) {
+                BitSet window = leaves.from(at, 0);
                 assertTrue(window.toString(), !window.isEmpty() && window.cardinality() <= i + 2);
             }
         }
