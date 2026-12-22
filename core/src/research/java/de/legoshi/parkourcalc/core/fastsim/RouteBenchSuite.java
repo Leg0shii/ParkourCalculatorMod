@@ -693,10 +693,20 @@ public class RouteBenchSuite {
         start.jumpBoost = 0;
         de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes routes = new de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes(
                 p.label, p.timeline != null ? p.timeline : new FastWorld[]{p.world}, start, p.goal);
-        routes.check("human", p.reference);
+        boolean trial = Boolean.getBoolean("pkc.oracle.trial");
+        if (trial && System.getProperty("pkc.oracle.rows", "").isEmpty()) {
+            routes.trial("human", p.reference);
+        } else if (!trial) {
+            routes.check("human", p.reference);
+        }
         for (String path : System.getProperty("pkc.oracle.rows", "").split(",")) {
             if (!path.isEmpty()) {
-                routes.check(path.substring(path.lastIndexOf('/', path.lastIndexOf('/') - 1) + 1), de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.read(path));
+                String name = path.substring(path.lastIndexOf('/', path.lastIndexOf('/') - 1) + 1);
+                if (trial) {
+                    routes.trial(name, de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.read(path));
+                } else {
+                    routes.check(name, de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.read(path));
+                }
             }
         }
         return res;
@@ -721,16 +731,20 @@ public class RouteBenchSuite {
         c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);
         c.proves = Boolean.getBoolean("pkc.plan.proves");
         OrderBench.prepare(p, c);
-        c.cancelled = () -> System.nanoTime() - t0 > budget;
+        final int enough = Integer.getInteger("pkc.plan.enough", 0);
+        final int[] shortest = {Integer.MAX_VALUE};
+        final de.legoshi.parkourcalc.core.routesearch.PlanSearch[] search = new de.legoshi.parkourcalc.core.routesearch.PlanSearch[1];
+        c.cancelled = () -> System.nanoTime() - t0 > budget || shortest[0] <= enough;
         c.onRoute = (keys, yaws) -> {
             double at = (System.nanoTime() - t0) / 1e9;
             if (res.first <= 0.0 || !res.found) res.first = at;
             res.found = true;
             res.best = at;
-            steps.append(String.format(Locale.ROOT, " [%d at %.2f s]", keys.length, at));
+            shortest[0] = keys.length;
+            steps.append(String.format(Locale.ROOT, " [%d at %.2f s, %.2fM]", keys.length, at, de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.work(search[0]) / 1.0e6));
         };
-        de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit =
-                new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c).run();
+        search[0] = new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c);
+        de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit = search[0].run();
         OrderBench.report(c);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.note = steps + " BOUND " + (hit.bound.shortest(hit.ticks) ? "yes " : "no ") + hit.ticks + " [" + hit.bound.note(hit.ticks) + "] " + hit.note;
