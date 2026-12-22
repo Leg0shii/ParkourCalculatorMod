@@ -58,6 +58,7 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
+        public int heads = -1;
         public int open = 8;
         public int openWhenFound = 2;
         public int newest = Integer.getInteger("pkc.route.chainNewest", 2);
@@ -80,6 +81,9 @@ public final class RouteChain {
         }
     }
 
+    static final int STEPPED = 0;
+    static final int BUSY = 1;
+    static final int DRY = 2;
     private static final long IDLE_NANOS = 3_000_000_000L;
     private static final long REST_MILLIS = 20L;
     private static final double WORK_PER_NANO = 4.0e-4;
@@ -89,6 +93,7 @@ public final class RouteChain {
     private static final double GRAB_LOOSE = 20.0;
     private static final double HIGH_GRAB = 2.0;
     private static final long GRAB_AFTER = 200_000L;
+    private static final long GRAB_FIRST = 40_000L;
     private static final long GRAB_WORK = 250_000L;
     private static final long GRAB_NANOS = 1_500_000_000L;
     private static final double GRIP = 0.3;
@@ -97,6 +102,7 @@ public final class RouteChain {
     private static final int MOST_ARRIVALS = 40;
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
+    private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 8);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_LOOKS = 3;
     private static final int CLOSED = 6;
@@ -173,6 +179,7 @@ public final class RouteChain {
         boolean grabs;
         boolean swims;
         boolean second;
+        boolean kicked;
         double floor;
         boolean climbed;
 
@@ -239,6 +246,15 @@ public final class RouteChain {
             }
             if (swims) {
                 RouteGoal there = to.left == 0.0 ? goal : new Landing(map.whole(to));
+                if (!kicked) {
+                    kicked = true;
+                    long kicks = RouteChainSwim.kicks(worldAt(from.tick), later(from.tick), from.player, there, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
+                    work += kicks;
+                    if (kicks > 0L) {
+                        opened = false;
+                        return;
+                    }
+                }
                 mapped = map.swimmable(from.player, from.node, to, there.region(), RouteChain.this::over);
                 int first = mapped.seekGoal();
                 done = first < 0;
@@ -308,10 +324,10 @@ public final class RouteChain {
                 opened = true;
                 open();
             }
-            if (!done) {
+            if (!done && opened) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
-                search.slice(grabs ? GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
+                search.slice(grabs ? work == 0L ? GRAB_FIRST : GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
                 work += Math.max(1L, search.work() - before);
                 if (fresh && !swims) {
                     fresh = false;
@@ -352,12 +368,17 @@ public final class RouteChain {
     private int arrivals;
     private volatile int outside = Integer.MAX_VALUE;
     private final RouteChainSeams seams;
+    private final RouteChainSeams.Config sewing = new RouteChainSeams.Config();
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
     private boolean mapped;
     private int busy;
     private int turn;
+    private RouteChainFirst first;
+    private int head;
+    private boolean rested;
+    private final List<Stop> roots = new ArrayList<Stop>();
 
     public RouteChain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -367,7 +388,6 @@ public final class RouteChain {
         this.reach = WaveRoute.reach(goal);
         this.config = config;
         this.arrivals = config.behind;
-        RouteChainSeams.Config sewing = new RouteChainSeams.Config();
         sewing.cancelled = this::over;
         sewing.full = () -> config.crowded.getAsBoolean();
         sewing.threads = config.threads;
@@ -436,12 +456,20 @@ public final class RouteChain {
         outside = ticks;
     }
 
+    public double look() {
+        if (map == null) {
+            map = new RouteChainMap(world, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
+            map.aim(goal.region());
+            seams.map(map.map, map.fallen);
+        }
+        return map.start.left;
+    }
+
     public Result run() {
-        map = new RouteChainMap(world, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
-        map.aim(goal.region());
-        seams.map(map.map, map.fallen);
+        look();
+        sewing.threads = config.threads;
         result.left = map.start.left;
-        note(String.format(Locale.ROOT, "map %s left %.0f", map, map.start.left));
+        note(String.format(Locale.ROOT, "map %s left %.0f, %s", map, map.start.left, map.times));
         if (config.leastLeft > 0.0 && (map.start.left < config.leastLeft || map.start.left == Double.POSITIVE_INFINITY)) {
             result.work += map.work();
             result.note = note.toString();
@@ -454,9 +482,20 @@ public final class RouteChain {
                 shorten(route.keys, route.yaws);
             }
         }
+        int ahead = !result.found() ? RouteChainFirst.heads(config, map.start.left) : 0;
+        first = ahead > 0 ? new RouteChainFirst(this, map, origin, goal, config, ahead) : null;
+        if (guesses()) {
+            guess(stops.get(0));
+        }
         PlanLoose.together(config.threads, () -> {
             long idle = 0L;
+            if (first != null) {
+                first.work();
+            }
             while (idle < IDLE_NANOS) {
+                if (first != null && !finished() && first.join()) {
+                    continue;
+                }
                 Leg leg = take();
                 if (leg != null) {
                     long t0 = System.nanoTime();
@@ -485,19 +524,119 @@ public final class RouteChain {
         result.work += map.work();
         note(closed + " closed");
         note(seams.note());
+        if (first != null) {
+            note(first.note());
+        }
         result.note = note.toString();
         return result;
+    }
+
+    boolean finished() {
+        return result.found() || over();
+    }
+
+    void startAt(RouteChainMap known, RouteChainMap.Node node, FastPlayer resting, FastPlayer moving, RouteChainFirst first, int head) {
+        this.map = new RouteChainMap(known);
+        this.first = first;
+        this.head = head;
+        this.mapped = true;
+        RouteChainMap.Node own = map.nodes.get(node.id);
+        for (FastPlayer player : new FastPlayer[]{moving, resting}) {
+            Stop root = new Stop(null, player, new int[0], new float[0], own);
+            guess(root);
+            roots.add(root);
+        }
+        stops.add(roots.get(0));
+    }
+
+    synchronized String notes() {
+        return note.toString();
+    }
+
+    synchronized void drop() {
+        legs.clear();
+        stops.clear();
+    }
+
+    FastPlayer root(int[] keys, float[] yaws) {
+        for (Stop stop : roots) {
+            if (ends(stop, keys, yaws)) {
+                return stop.player.copy();
+            }
+        }
+        return null;
+    }
+
+    private boolean ends(Stop from, int[] keys, float[] yaws) {
+        FastPlayer p = from.player.copy();
+        Movement189 movement = Movement189.on(world);
+        for (int t = 0; t < keys.length; t++) {
+            p.yaw = yaws[t];
+            movement.world(worldAt(t));
+            movement.tick(p, keys[t]);
+        }
+        return reach.reached(p);
+    }
+
+    int step() {
+        Leg leg;
+        synchronized (this) {
+            leg = over() ? null : next();
+            if (leg == null) {
+                boolean dry = busy == 0 && arrivals >= MOST_ARRIVALS;
+                if (busy == 0 && !rested && !roots.isEmpty()) {
+                    rested = true;
+                    stops.add(roots.get(1));
+                    return BUSY;
+                }
+                arrivals += busy == 0 && !dry ? config.behind : 0;
+                return dry || over() ? DRY : BUSY;
+            }
+            busy++;
+            leg.busy = true;
+        }
+        long t0 = System.nanoTime();
+        try {
+            leg.slice();
+        } finally {
+            done(leg);
+        }
+        chaining.addAndGet(System.nanoTime() - t0);
+        return STEPPED;
+    }
+
+    boolean joined(Stop from, int[] keys, float[] yaws) {
+        if (head == 0) {
+            synchronized (this) {
+                int before = limit;
+                shorten(keys, yaws);
+                if (limit < before && config.onRoute != null) {
+                    config.onRoute.accept(result.keys.clone(), result.yaws.clone());
+                }
+                return limit < before;
+            }
+        }
+        synchronized (this) {
+            if (result.found()) {
+                return false;
+            }
+            result.keys = keys;
+            result.yaws = yaws;
+            notifyAll();
+        }
+        config.onRoute.accept(keys, yaws);
+        return true;
     }
 
     private boolean over() {
         return config.cancelled.getAsBoolean() || config.firstOnly && result.found();
     }
 
-    private FastWorld worldAt(int tick) {
+    FastWorld worldAt(int tick) {
         return timeline == null ? world : timeline[Math.min(tick, timeline.length - 1)];
     }
 
-    private FastWorld[] later(int tick) {
+    FastWorld[] later(int tick) {
         return timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(tick, timeline.length - 1), timeline.length);
     }
 
@@ -895,6 +1034,9 @@ public final class RouteChain {
                 stop.looks = 1;
             } else {
                 borrow(stop, way);
+                if (guesses() && !stop.lent && stop.node.bounce == 0.0) {
+                    guess(stop);
+                }
             }
             stop.crowd = config.crowd * stop.node.visits++;
             beat(stop, way);
@@ -904,6 +1046,9 @@ public final class RouteChain {
                 seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
             }
             result.windows++;
+            if (first != null) {
+                first.landed(head, stop);
+            }
             note(String.format(Locale.ROOT, "%s at %d lands on %s at %d after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, leg.nanos / 1.0e9, leg.work / 1.0e6));
             if (leg.to.left == 0.0 && reach.reached(p) && stop.tick < limit) {
                 limit = stop.tick;
@@ -912,6 +1057,16 @@ public final class RouteChain {
             notifyAll();
             return leg.to.left == 0.0 ? null : way;
         }
+    }
+
+    private boolean guesses() {
+        return first != null && !result.found() && config.threads >= GUESS_THREADS;
+    }
+
+    private void guess(Stop stop) {
+        stop.ahead = map.guessed(stop.node, LOOKS[0], config.sight);
+        stop.looking = true;
+        stop.lent = true;
     }
 
     private void borrow(Stop stop, double[] way) {
@@ -934,7 +1089,7 @@ public final class RouteChain {
         }
     }
 
-    private static int[] keys(Stop stop) {
+    static int[] keys(Stop stop) {
         int[] keys = new int[stop.tick];
         for (Stop at = stop; at.before != null; at = at.before) {
             System.arraycopy(at.keys, 0, keys, at.before.tick, at.keys.length);
@@ -942,7 +1097,7 @@ public final class RouteChain {
         return keys;
     }
 
-    private static float[] yaws(Stop stop) {
+    static float[] yaws(Stop stop) {
         float[] yaws = new float[stop.tick];
         for (Stop at = stop; at.before != null; at = at.before) {
             System.arraycopy(at.yaws, 0, yaws, at.before.tick, at.yaws.length);
@@ -956,6 +1111,10 @@ public final class RouteChain {
         boolean first = !result.found();
         result.keys = keys;
         result.yaws = yaws;
+        if (head > 0) {
+            config.onRoute.accept(keys, yaws);
+            return;
+        }
         seams.add(keys, yaws);
         handOver(first);
         note("ROUTE " + keys.length);

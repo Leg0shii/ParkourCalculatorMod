@@ -20,6 +20,8 @@ final class PlanSolver {
     static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
     static final double SCREEN = 0.15;
+    static final double CATCHES = 0.03;
+    private static final boolean LEARNS = !"false".equals(System.getProperty("pkc.plan.catchOdds"));
     private static final double AGAIN = 0.25;
     private static final double REFUSED = 0.17;
     private static final int STEER_FAR = 8;
@@ -116,6 +118,8 @@ final class PlanSolver {
     private final PlanOdds pressed;
     private final PlanOdds seconds;
     private final PlanOdds passed = new PlanOdds();
+    private final PlanOdds further = new PlanOdds(CATCHES, 0.06, 0.1, SCREEN, 0.3);
+    private final PlanOdds chasing = new PlanOdds(CATCHES, 0.06, 0.1);
     private final PlanPress press;
     private final PlanOdds bumped;
 
@@ -192,8 +196,12 @@ final class PlanSolver {
             descent.quick.toGoal = c.grab == null;
             c.start = descent.relaxOnce(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
-            if (c.start != null && (c.miss >= SCREEN && c.miss < REFUSED || c.grab != null)) {
+            if (c.start != null && (c.miss >= SCREEN && c.miss < REFUSED || c.grab != null && (!LEARNS || further.worth(c.miss)))) {
+                double before = c.miss;
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
+                if (c.grab != null) {
+                    further.tell(before, before >= CATCHES && c.miss < CATCHES);
+                }
             } else if (SECONDS && c.start != null && c.miss >= AGAIN && descent.mayPass(c.miss) && seconds.worth(c.miss)) {
                 double before = c.miss;
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
@@ -207,9 +215,11 @@ final class PlanSolver {
                 better(c, steeredFreely(c));
             }
             if (c.miss > UNSURE && c.miss < SCREEN) {
-                c.rough = c.grab == null || c.ticks > CHASED_AT_ONCE;
+                c.rough = c.grab == null || c.ticks > CHASED_AT_ONCE || LEARNS && !chasing.worth(c.miss);
                 if (!c.rough) {
+                    double before = c.miss;
                     better(c, chased(c));
+                    chasing.tell(before, before >= CATCHES && c.miss < CATCHES);
                 }
             }
             if (FIRMLY && c.start != null && c.miss > (c.grab == null ? UNSURE : SCREEN) && firm.worth(c.miss)) {
