@@ -94,6 +94,7 @@ public final class ExactLongMain {
                 if (whole) bound = Math.max(bound, found);
                 say("ROUND %d of %s limit %d at least %d %s places %d in %.1f s lost %d%s", ++number, text, now, found, one.goalTick >= 0 ? "goal met" : one.stopped ? "stopped at tick " + one.tick + "," : "nothing left", one.places.size(), (System.nanoTime() - own) / 1e9, beside.lost(),
                         whole ? "" : " NO BOUND, a way was not followed from tick " + Math.min(one.firstWet, one.firstLeft));
+                if (!one.facts.isEmpty()) say("BARRED %d times, odd %d", one.bars, one.odd);
                 if (one.goalTick >= 0 || one.stopped || !whole || now >= limit) break;
                 now = Math.min(limit, now + step);
                 beside = new Follow(follow.path);

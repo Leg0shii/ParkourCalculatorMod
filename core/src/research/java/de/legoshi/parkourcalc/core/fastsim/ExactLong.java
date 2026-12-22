@@ -239,6 +239,7 @@ final class ExactLong {
     int limit = NEVER;
     int front;
     long bars;
+    long odd;
     ExactLongNeed left;
     ExactCase known;
     ExactLongAhead field;
@@ -963,6 +964,10 @@ final class ExactLong {
         List<Place> kept = new ArrayList<Place>(layer.size());
         for (Place s : layer) {
             int until = barred(s);
+            if (until >= NEVER && s.vy != HOLD && s.vy != CLIMB) {
+                odd++;
+                until = 0;
+            }
             if (until > now) {
                 if (until < NEVER) postpone(s);
                 bars++;
