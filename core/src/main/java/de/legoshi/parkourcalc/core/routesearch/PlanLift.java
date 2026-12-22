@@ -20,7 +20,7 @@ final class PlanLift {
     static final double HAIR = 1.0e-9;
     private static final double SAME = 1.0e-6;
     private static final double NEAR = 0.35;
-    private static final double LEAST_GAIN = 0.05;
+    private static final double LEAST_GAIN = 0.01;
     private static final double FIRST_REACH = 0.8;
     private static final double AIR_REACH = 0.4;
     private static final int PROBES = 4;
@@ -226,7 +226,8 @@ final class PlanLift {
             out.addAll(sides.perches());
         }
         double[] detours = out.stream().mapToDouble(s -> detour(s.rects, start, goal)).toArray();
-        return IntStream.range(0, detours.length).boxed().sorted(Comparator.comparingDouble(i -> detours[i])).limit(MOST_PERCHES).map(out::get).collect(Collectors.toList());
+        int most = Math.max(MOST_PERCHES, 2 * surfaces.size());
+        return IntStream.range(0, detours.length).boxed().sorted(Comparator.comparingDouble(i -> detours[i])).limit(most).map(out::get).collect(Collectors.toList());
     }
 
     static IntStream each(int count) {

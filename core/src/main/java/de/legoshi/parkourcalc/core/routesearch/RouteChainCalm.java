@@ -406,7 +406,8 @@ public final class RouteChainCalm {
         c.worth = config.worth;
         c.steep = config.steep;
         c.mend = last || config.nudges == 0 ? null : r -> nudged(w, r, goal, config.nudges);
-        c.joins = last ? Float.NaN : on.yaws[w.to];
+        c.joins = !last;
+        c.after = last ? Double.NaN : on.yaws[w.to];
         return PlanCalm.solve(worldAt(w.from), later(w.from), on.states[w.from], Arrays.copyOfRange(on.keys, w.from, w.to),
                 Arrays.copyOfRange(on.yaws, w.from, w.to), goal, box, c);
     }

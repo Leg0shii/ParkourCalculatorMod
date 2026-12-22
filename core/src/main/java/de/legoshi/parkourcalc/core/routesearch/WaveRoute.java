@@ -628,6 +628,7 @@ public final class WaveRoute {
     public volatile long quickNanos = QUICK_NANOS;
     private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
     private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1500L) * 1_000_000L;
+    private static final long FLICK_NANOS = Long.getLong("pkc.route.planFlickMs", 8000L) * 1_000_000L;
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 1);
     private static final long SEEDS_APART = 1000L;
@@ -639,6 +640,10 @@ public final class WaveRoute {
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
+    public volatile CalmerLength.Result calmerLength;
+    public volatile boolean seeksCalmerLength = CalmerLength.ON;
+    public volatile Runnable onCalmed = () -> {};
+    private PlanForward lately;
     public volatile String guideNote = "";
     public volatile String guideProfile = "";
 
@@ -647,7 +652,12 @@ public final class WaveRoute {
     }
 
     private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, int workers, StringBuilder note) {
+        return plannedCalm(keys, yaws, nanos, warm, start, workers, note, false);
+    }
+
+    private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, int workers, StringBuilder note, boolean flick) {
         PlanCalm.Config config = new PlanCalm.Config();
+        config.flickOnly = flick;
         config.threads = Math.max(1, workers);
         config.nanos = nanos;
         config.seed = SEEDS_APART * start;
@@ -699,9 +709,38 @@ public final class WaveRoute {
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
         PlanCalm.Result best = siblings.calmest(keys, yaws, plan);
+        lately = siblings.ways();
         note.append(String.format(Locale.ROOT, " | siblings rate %.0f to %.0f in %.1fs: %s", plan == null ? -1.0 : plan.cost, best == null ? -1.0 : best.cost,
                 (System.nanoTime() - began) / 1e9, siblings.note()));
         return best;
+    }
+
+    private void lengthen(List<List<InputRow>> found) {
+        List<InputRow> shown = found.get(0);
+        PlanForward known = lately;
+        lately = null;
+        if (!seeksCalmerLength || cancelled || turns(shown)[2] <= CalmerLength.MOST_TURN) {
+            return;
+        }
+        List<PlanSearch.Given> routes = new ArrayList<PlanSearch.Given>();
+        for (List<InputRow> route : found) {
+            int[] keys = new int[route.size()];
+            float[] yaws = new float[route.size()];
+            played(route, keys, yaws);
+            routes.add(new PlanSearch.Given(keys, yaws));
+        }
+        CalmerLength.Config config = new CalmerLength.Config();
+        config.threads = Math.max(1, threads);
+        config.cancelled = () -> cancelled;
+        CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, this::planCalm, config);
+        PlanCalm.Result calm = longer.seek(routes, known);
+        List<InputRow> rows = calm == null ? null : calmRows(calm.keys, calm.yaws);
+        double[] turns = rows == null ? null : turns(rows);
+        if (rows != null && turns[2] <= CalmerLength.MOST_TURN + EDGE) {
+            calmerLength = new CalmerLength.Result(rows, String.format(Locale.ROOT, "%d ticks, largest turn %.0f instead of %.0f degrees",
+                    rows.size(), turns[2], turns(shown)[2]));
+        }
+        calmNote += " | longer " + longer.note();
     }
 
     public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
@@ -786,6 +825,8 @@ public final class WaveRoute {
 
     public List<InputRow> calm(List<InputRow> rows, boolean quick) {
         calmChoices = new ArrayList<List<InputRow>>();
+        calmerLength = null;
+        lately = null;
         if (cancelled || rows == null || rows.isEmpty()) {
             calmNote = cancelled ? "cancelled" : "no rows";
             return null;
@@ -835,6 +876,10 @@ public final class WaveRoute {
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
                 PlanCalm.Result next = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, threads, note);
+                if (!quick && FLICK_NANOS > 0L && !cancelled && PlanCalm.largest(origin.yaw, next == null ? yaws : next.yaws) > PlanCalm.FLICK) {
+                    PlanCalm.Result calmer = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, FLICK_NANOS, false, from + 1, threads, note, true);
+                    next = calmer != null && (next == null || calmer.cost < next.cost) ? calmer : next;
+                }
                 if (quick || from > 0) {
                     next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
                 }
@@ -922,12 +967,17 @@ public final class WaveRoute {
             choices.add(calm);
         }
         calmChoices = choices;
-        if (!choices.isEmpty()) {
-            return choices.get(0);
+        if (choices.isEmpty()) {
+            calmNote = String.format(Locale.ROOT, "no gain steps=%d watch=%.2f travel=%.0f | %s", keySteps.size(), firstWatch,
+                    firstTravel, note);
         }
-        calmNote = String.format(Locale.ROOT, "no gain steps=%d watch=%.2f travel=%.0f | %s", keySteps.size(), firstWatch,
-                firstTravel, note);
-        return null;
+        if (!quick) {
+            List<List<InputRow>> found = new ArrayList<List<InputRow>>(choices);
+            found.add(rows);
+            onCalmed.run();
+            lengthen(found);
+        }
+        return choices.isEmpty() ? null : choices.get(0);
     }
 
     private static int pressed(InputRow row) {
@@ -1002,6 +1052,19 @@ public final class WaveRoute {
         float[] settled = new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle();
         List<InputRow> rows = settled == null ? null : build(keys, settled, startYaw, TURN);
         return rows != null && lands(rows) ? rows : null;
+    }
+
+    private List<InputRow> calmRows(int[] keys, float[] yaws) {
+        List<InputRow> held = rows(keys, yaws);
+        List<InputRow> turned = build(keys, yaws, origin().yaw, TURN);
+        return lands(turned) && (held == null || rate(turned) < rate(held)) ? turned : held;
+    }
+
+    private double rate(List<InputRow> rows) {
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        return PlanCalm.rate(origin().yaw, yaws);
     }
 
     private List<InputRow> settledTurns(int[] keys, float[] yaws, float startYaw) {

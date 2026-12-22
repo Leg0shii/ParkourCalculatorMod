@@ -26,7 +26,6 @@ final class PlanForward implements PlanReach.Landings {
     private final PlanReach reach;
     final int limit;
     private final Fallen shared;
-    private final Map<Drop, Drop> copies = new IdentityHashMap<Drop, Drop>();
     private final boolean[] stands;
     private final boolean[] holds;
     private final PlanMap falling;
@@ -491,16 +490,28 @@ final class PlanForward implements PlanReach.Landings {
         for (Drops from : fresh) {
             from.all.sort(IN_TIME);
             from.all.replaceAll(d -> shared(d, seen));
-            if (this.shared != null && !stopped.getAsBoolean()) {
-                this.shared.known.put(PlanClimbs.key(from.climb), from);
+            if (shared != null && !stopped.getAsBoolean()) {
+                shared.known.put(PlanClimbs.key(from.climb), new Fell(from.all, from.links, from.caught));
             }
+        }
+    }
+
+    private static final class Fell {
+        final List<Drop> all;
+        final Map<Long, Link> links;
+        final long[][] caught;
+
+        Fell(List<Drop> all, Map<Long, Link> links, long[][] caught) {
+            this.all = all;
+            this.links = links;
+            this.caught = caught;
         }
     }
 
     static final class Fallen {
         final PlanMap map;
         final int limit;
-        private final Map<Long, Drops> known = new ConcurrentHashMap<Long, Drops>();
+        private final Map<Long, Fell> known = new ConcurrentHashMap<Long, Fell>();
 
         Fallen(PlanMap map, int limit) {
             this.map = map;
@@ -580,12 +591,14 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         boolean known() {
-            Drops other = shared == null ? null : shared.known.get(PlanClimbs.key(climb));
+            Fell other = shared == null ? null : shared.known.get(PlanClimbs.key(climb));
             if (other != null) {
+                Map<PlanCells, PlanCells> seen = new IdentityHashMap<PlanCells, PlanCells>();
                 for (Drop drop : other.all) {
-                    all.add(copies.computeIfAbsent(drop, k -> new Drop(k.surface, k.ticks, k.cells, k.bounce)));
+                    all.add(shared(new Drop(drop.surface, drop.ticks, drop.cells, drop.bounce), seen));
                 }
                 links.putAll(other.links);
+                caught = other.caught;
                 fallen = true;
             }
             return other != null;

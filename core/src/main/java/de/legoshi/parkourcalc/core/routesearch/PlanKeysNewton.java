@@ -14,8 +14,6 @@ final class PlanKeysNewton {
     private final PlanCalmModel model;
     private final int n;
     private final double start;
-    private final double joins;
-    private final int turned;
 
     private final double[] knownYaw;
     private final int[] knownSet;
@@ -50,6 +48,7 @@ final class PlanKeysNewton {
     private final double[] two = new double[2];
 
     private int rows;
+    private int all;
     private int[] active = new int[0];
     private int[] ends = new int[0];
     private double[] weight = new double[0];
@@ -59,24 +58,26 @@ final class PlanKeysNewton {
     private double[][] small = new double[0][];
     private double soft;
     private boolean[] still;
+    private boolean[][] gates;
+    private boolean guarded;
     private final boolean rungs;
     private final int[][] opened;
     private final double[][] carried;
     private final double[][] steps;
     private int[] spot = new int[0];
+    double after = Double.NaN;
 
     private final class Spots {
         final double[] place = new double[2 * n + 2];
         final double[][] goes = new double[2][n];
         final boolean[][] keeps = new boolean[2][n];
         final boolean[][] clamped = new boolean[2][n];
+        final double[][] ways = new double[2][n];
         double[] miss = new double[0];
         double over;
     }
 
-    PlanKeysNewton(PlanCalmModel model, double start, double joins) {
-        this.joins = joins;
-        turned = model.joins ? model.n + 1 : model.n;
+    PlanKeysNewton(PlanCalmModel model, double start) {
         this.model = model;
         this.start = start;
         n = model.n;
@@ -119,11 +120,17 @@ final class PlanKeysNewton {
         factor = new double[n];
         base = new double[n];
         gains = new double[n];
-        crowds = new double[turned + PlanCalm.CROWD_TICKS];
+        crowds = new double[model.n + PlanCalm.CROWD_TICKS];
         move = new double[n];
     }
 
     boolean refine(double[] yaw, int[] set, double[] stiffs, int steps, double bar, double soft, boolean[] still) {
+        return refine(yaw, set, stiffs, steps, bar, soft, still, null, false);
+    }
+
+    boolean refine(double[] yaw, int[] set, double[] stiffs, int steps, double bar, double soft, boolean[] still, boolean[][] gates, boolean guarded) {
+        this.gates = gates;
+        this.guarded = guarded;
         this.soft = soft;
         this.still = still;
         begin(yaw, set);
@@ -213,9 +220,7 @@ final class PlanKeysNewton {
             before = yaw[t];
             fast = model.sprintsAfter(t, set[t], fast);
         }
-        if (model.joins) {
-            turn[n] = PlanCalm.wrap(joins - before);
-        }
+        turn[n] = Double.isNaN(after) ? 0.0 : PlanCalm.wrap(after - before);
         rows();
         smooth = turns(turn, root);
         walk(thrustX, thrustZ, at);
@@ -223,15 +228,16 @@ final class PlanKeysNewton {
 
     private void rows() {
         rows = model.count;
-        if (active.length < rows) {
-            int size = rows + 16;
+        all = guarded ? rows + 2 * n : rows;
+        if (active.length < all) {
+            int size = all + 16;
             active = new int[size];
             spot = new int[size];
         }
-        if (at.miss.length < rows) {
+        if (at.miss.length < all) {
             at.miss = new double[active.length];
         }
-        if (next.miss.length < rows) {
+        if (next.miss.length < all) {
             next.miss = new double[active.length];
         }
         for (int k = 0; k < rows; k++) {
@@ -282,12 +288,12 @@ final class PlanKeysNewton {
         for (int t = 1; t < size; t++) {
             to[t] = from[t] + scale * (m[t] - m[t - 1]);
         }
-        to[size] = from[size] - scale * m[size - 1];
-        for (int t = 0; t < turned; t++) {
+        for (int t = 0; t < size; t++) {
             if (Math.abs(to[t]) > 180.0) {
                 to[t] = PlanCalm.wrap(to[t]);
             }
         }
+        to[size] = Double.isNaN(after) ? 0.0 : PlanCalm.wrap(from[size] - scale * m[size - 1]);
         nextSmooth = turns(to, nextRoot);
         walk(toX, toZ, next);
     }
@@ -296,7 +302,7 @@ final class PlanKeysNewton {
         double[] out = terms;
         double edge = soft;
         double edge2 = edge * edge;
-        int size = turned;
+        int size = n;
         for (int t = 0; t < size; t++) {
             double v = d[t];
             double over = Math.abs(v) - PlanCalm.KNEE;
@@ -318,11 +324,15 @@ final class PlanKeysNewton {
         for (int t = 0; t < size; t++) {
             sum += out[t];
         }
+        if (!Double.isNaN(after)) {
+            r[size] = Math.sqrt(d[size] * d[size] + edge2);
+            sum += r[size] - edge + PlanCalm.steep(d[size]);
+        }
         return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.crowd(d, size) : sum;
     }
 
     private void crowd(double[] d, double[] r, double[] w) {
-        int size = turned;
+        int size = n;
         int wide = PlanCalm.CROWD_TICKS;
         double sum = 0.0;
         double price = 0.0;
@@ -342,7 +352,7 @@ final class PlanKeysNewton {
     }
 
     private void walk(double[] x, double[] z, Spots out) {
-        if (model.held != null || rungs) {
+        if (model.held != null || gates != null || rungs) {
             walk(x, 0, out);
             walk(z, 1, out);
         } else {
@@ -366,6 +376,9 @@ final class PlanKeysNewton {
             if (m > 0.0) {
                 sum += m * m;
             }
+        }
+        for (int k = rows; k < all; k++) {
+            sum += miss[k] > 0.0 ? miss[k] * miss[k] : 0.0;
         }
         out.over = sum;
     }
@@ -447,7 +460,7 @@ final class PlanKeysNewton {
         double[] wall = model.wall[i];
         int[] hit = model.hit[i];
         boolean[] rung = model.rung;
-        boolean[] held = model.held == null ? null : model.held[i];
+        boolean[] held = gates != null ? gates[i] : model.held == null ? null : model.held[i];
         boolean[] keep = out.keeps[i];
         boolean[] clamped = out.clamped[i];
         double p = i == 0 ? model.trace[0].posX : model.trace[0].posZ;
@@ -459,6 +472,10 @@ final class PlanKeysNewton {
             double goes = keeps ? speed + thrust[t] : thrust[t];
             keep[t] = keeps;
             moves[t] = goes;
+            if (guarded) {
+                out.miss[rows + i * n + t] = PlanKeysRelax.shut(model, i, t) ? 0.0 : PlanKeysRelax.slip(model.inertia, speed, keeps, drag[t - 1]);
+                out.ways[i][t] = keeps == speed < 0.0 ? 1.0 : -1.0;
+            }
             boolean stuck = rung[t] && Math.abs(goes) > PlanCalmModel.RUNG_SPEED;
             clamped[t] = stuck;
             if (stuck) {
@@ -482,10 +499,10 @@ final class PlanKeysNewton {
         double[] w = weighed;
         double[] pull = pullOf;
         int size = n;
-        for (int t = 0; t < turned; t++) {
+        for (int t = 0; t < size; t++) {
             w[t] = 1.0 / r[t];
         }
-        for (int t = 0; t < turned; t++) {
+        for (int t = 0; t < size; t++) {
             double far = Math.abs(d[t]);
             if (far > PlanCalm.KNEE) {
                 w[t] += 2.0 * (PlanCalm.STEEP * (far - PlanCalm.KNEE) + PlanCalm.WILD * Math.max(0.0, far - PlanCalm.BAR)) / far;
@@ -501,7 +518,12 @@ final class PlanKeysNewton {
                 }
             }
         }
-        for (int t = 0; t < turned; t++) {
+        if (!Double.isNaN(after)) {
+            double far = Math.abs(d[size]);
+            w[size] = 1.0 / r[size] + (far > PlanCalm.KNEE ? 2.0 * (PlanCalm.STEEP * (far - PlanCalm.KNEE) + PlanCalm.WILD * Math.max(0.0, far - PlanCalm.BAR)) / far : 0.0);
+            pull[size] = w[size] * d[size];
+        }
+        for (int t = 0; t < size; t++) {
             pull[t] = w[t] * d[t];
         }
         double[] on = pullOn;
@@ -513,7 +535,7 @@ final class PlanKeysNewton {
         Arrays.fill(stiffOn, 0.0);
         int count = 0;
         double[] miss = at.miss;
-        for (int k = 0; k < rows; k++) {
+        for (int k = 0; k < all; k++) {
             if (miss[k] > 0.0) {
                 active[count++] = k;
             }
@@ -543,9 +565,10 @@ final class PlanKeysNewton {
     }
 
     private void slope(int k, int j, double stiff, double miss) {
-        int i = model.axis[k];
-        int kind = model.kind[k];
-        int tick = model.tick[k];
+        boolean gate = k >= rows;
+        int i = gate ? (k - rows) / n : model.axis[k];
+        int kind = gate ? PlanCalmModel.MOVE : model.kind[k];
+        int tick = gate ? (k - rows) % n - 1 : model.tick[k];
         double[] gain = gains;
         double[] share = carried[i];
         double[] own = steps[i];
@@ -586,7 +609,7 @@ final class PlanKeysNewton {
         double[] on = pullOn;
         double[] diag = diagonal;
         double[] firm = stiffOn;
-        double unit = model.sign[k] * RAD;
+        double unit = (gate ? at.ways[i][tick + 1] : model.sign[k]) * RAD;
         double way = i == 0 ? -unit : unit;
         double pull = 2.0 * stiff * miss;
         double bend = -0.5 * pull * unit * RAD;

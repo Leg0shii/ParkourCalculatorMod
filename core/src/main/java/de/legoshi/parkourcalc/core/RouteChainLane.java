@@ -22,6 +22,7 @@ final class RouteChainLane {
     private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 8);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
+    private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 4000L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
     private static final long LEND_MILLIS = 100L;
@@ -59,13 +60,8 @@ final class RouteChainLane {
 
     String run() {
         long t0 = System.nanoTime();
-        while (!clearlyLong() && known.getAsInt() == 0 && wanted.getAsBoolean() && System.nanoTime() - t0 < WAIT_NANOS) {
-            try {
-                Thread.sleep(POLL_MILLIS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return " chain[stopped]";
-            }
+        if (!clearlyLong() && !waited(t0, WAIT_NANOS)) {
+            return " chain[stopped]";
         }
         if (enough()) {
             return " chain[not needed]";
@@ -100,11 +96,27 @@ final class RouteChainLane {
         RouteChain.Result r;
         try {
             r = chain[0].run();
+            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
+                c.leastLeft = 0.0;
+                r = chain[0].run();
+            }
         } finally {
             over.set(true);
         }
         return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs]", r.left, r.windows, lent, gains, r.work / 1e6,
                 (System.nanoTime() - t0) / 1e9);
+    }
+
+    private boolean waited(long from, long nanos) {
+        while (known.getAsInt() == 0 && wanted.getAsBoolean() && System.nanoTime() - from < nanos) {
+            try {
+                Thread.sleep(POLL_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     private void lend(RouteChain chain, AtomicBoolean over) {

@@ -219,7 +219,7 @@ final class PlanEdge {
                 double normal = x ? p.rows.normalX[k] : p.rows.normalZ[k];
                 FastPlayer at = p.rollout.states[p.rows.tick[k]];
                 double bound = normal * (x ? at.posX : at.posZ) - p.rows.value[k];
-                if ((x ? stopX : stopZ)[t - 1]) {
+                if (t < 1 || (x ? stopX : stopZ)[t - 1]) {
                     continue;
                 }
                 cone.row(t, x ? 0 : 1, false, normal, bound);
