@@ -229,13 +229,26 @@ public final class RouteChainSeams {
                 strode.addAndGet(System.nanoTime() - t0);
                 return true;
             }
-            Stride s = stride();
-            if (s != null) {
-                run(s);
+            if (walk(false)) {
                 return true;
             }
         }
-        Hunt h = System.getProperty("pkc.stride") != null ? null : take();
+        if (hunt(false) || walk(false) || walk(true)) {
+            return true;
+        }
+        return hunt(true);
+    }
+
+    private boolean walk(boolean any) {
+        Stride s = stride(any);
+        if (s != null) {
+            run(s);
+        }
+        return s != null;
+    }
+
+    private boolean hunt(boolean waits) {
+        Hunt h = take(waits);
         if (h == null) {
             return false;
         }
@@ -256,7 +269,7 @@ public final class RouteChainSeams {
         finished(h, hit, problem);
     }
 
-    private synchronized Hunt take() {
+    private synchronized Hunt take(boolean waits) {
         while (failure == null && !config.cancelled.getAsBoolean() && work.get() < config.maxWork) {
             Hunt next = null;
             for (Hunt h : hunts) {
@@ -269,7 +282,7 @@ public final class RouteChainSeams {
                 busy++;
                 return next;
             }
-            if (busy == 0) {
+            if (busy == 0 || !waits) {
                 return null;
             }
             try {
@@ -932,7 +945,7 @@ public final class RouteChainSeams {
     }
 
     private double gain(Stand stand, int mark) {
-        double plain = stand.beside ? gain(stand.player, stand.tick, mark) : best.ticks() - stand.tick - stand.left;
+        double plain = stand.beside ? gain(stand.player, stand.tick, mark) : Double.isNaN(stand.left) ? 0.0 : best.ticks() - stand.tick - stand.left;
         double lost = lost(stand, mark);
         return Double.isNaN(lost) ? plain : lost + FINE * plain;
     }
@@ -1054,14 +1067,14 @@ public final class RouteChainSeams {
         return out;
     }
 
-    private synchronized Stride stride() {
+    private synchronized Stride stride(boolean any) {
         if (failure != null || config.cancelled.getAsBoolean() || work.get() >= config.maxWork || best == null) {
             return null;
         }
         Stride next = null;
         double least = Double.MAX_VALUE;
         for (Stride s : strides) {
-            double rank = s.busy ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from));
+            double rank = s.busy || !any && steep(s.from) ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from));
             if (rank < least) {
                 least = rank;
                 next = s;
@@ -1070,13 +1083,12 @@ public final class RouteChainSeams {
         Stand from = null;
         int to = 0;
         for (Stand stand : stands) {
+            if (!any && steep(stand)) {
+                continue;
+            }
             int better = better(stand);
             for (int k = stand.mark + 1; k < marks.length && k <= stand.mark + config.skips && better < config.crowd; k++) {
                 int ticks = marks[k].tick - stand.tick;
-                String only = System.getProperty("pkc.stride");
-                if (only != null && !only.equals(stand.mark + "," + k)) {
-                    continue;
-                }
                 if (ticks <= 0 || ticks > config.strideTicks || stand.aimed(marks[k].player) || k < marks.length - 2 && beside(marks[k].player, marks[k + 1].player) || stand.tick > 0 && k < marks.length - 1 && beside(stand.player, marks[k].player)) {
                     continue;
                 }
@@ -1106,7 +1118,7 @@ public final class RouteChainSeams {
             return Double.MAX_VALUE / 2.0;
         }
         double prior = config.strideFirst * Math.max(1.0, (double) ticks / config.quickTicks);
-        double sure = bound(from.player) == null || steep(from) ? BLIND : 1.0;
+        double sure = bound(from.player) == null ? BLIND : 1.0;
         return (prior + used) * (1.0 + config.crowded * better) * sure / (config.floor * ticks + spare + CARRIED * Math.max(0.0, from.gain));
     }
 
@@ -1206,7 +1218,7 @@ public final class RouteChainSeams {
         final List<FastPlayer> aims = new ArrayList<FastPlayer>();
         int mark;
         double gain;
-        double left;
+        double left = Double.NaN;
         boolean beside;
 
         Stand(FastPlayer player, int[] keys, float[] yaws) {
@@ -1277,9 +1289,6 @@ public final class RouteChainSeams {
             }
             long before = search.work();
             search.slice(config.strideWork);
-            if (System.getProperty("pkc.stride") != null) {
-                note("slice " + this + " | " + search.note());
-            }
             long cost = Math.max(1L, search.work() - before);
             used += cost;
             work.addAndGet(cost);
