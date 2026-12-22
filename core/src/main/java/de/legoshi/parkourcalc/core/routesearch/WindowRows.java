@@ -59,6 +59,7 @@ final class WindowRows {
     final List<Gate> gates = new ArrayList<Gate>();
     double margin;
     boolean stepsFromEdge;
+    boolean anyMotion;
     int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
     int offset;
@@ -127,11 +128,11 @@ final class WindowRows {
     void collect(WindowPlan plan) {
         count = 0;
         for (Gate g : gates) {
-            if (g.tick >= 1 && g.tick < rollout.length) {
+            if (g.tick >= 1 && g.tick < Math.min(rollout.length, until)) {
                 addMotion(g.tick, g.alongX, -g.sign, GATE_SPEED);
             }
         }
-        if (target.motion != null) {
+        if (target.motion != null && !anyMotion && until >= rollout.length) {
             int end = rollout.length;
             addMotion(end, true, -1, target.motion[0]);
             addMotion(end, true, 1, -target.motion[1]);

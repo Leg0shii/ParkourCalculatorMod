@@ -112,6 +112,8 @@ public final class ControllerBench {
         c.search();
         long pressNanos = System.nanoTime() - t0;
         StringBuilder trail = new StringBuilder();
+        Map<Integer, List<InputRow>> kept = new TreeMap<Integer, List<InputRow>>();
+        int keptAt = 0;
         int last = 0;
         int firstTicks = 0;
         double firstAt = Double.NaN;
@@ -135,6 +137,12 @@ public final class ControllerBench {
                 trail.append(String.format(Locale.ROOT, "%s%.1fs %d (%s)", last == 0 ? "" : " > ", at, live, c.liveSource()));
                 last = live;
                 String out = System.getProperty("pkc.ctl.rowsOut");
+                if (System.getProperty("pkc.ctl.absOut") != null) {
+                    List<InputRow> copy = new ArrayList<InputRow>();
+                    for (InputRow row : rig.inputs.getRows().subList(c.insertedAt(), c.insertedAt() + live)) copy.add(row.copy());
+                    kept.put(live, copy);
+                    keptAt = c.insertedAt();
+                }
                 if (out != null) RouteBenchSuite.saveRows(out + "." + live, rig.inputs.getRows().subList(c.insertedAt(), c.insertedAt() + live));
                 finalAt = at;
                 if (untilFirst) {
@@ -166,6 +174,9 @@ public final class ControllerBench {
                 (System.currentTimeMillis() - real0) / 1e3,
                 last == 0 ? "FAILED " + c.failure() : valid ? "replay ok" : "REPLAY FAILED",
                 c.retryTick() > 0 ? " | from retry tick " + c.retryTick() : ""));
+        for (Map.Entry<Integer, List<InputRow>> e : kept.entrySet()) {
+            Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
+        }
         System.out.println("  routes: " + (last == 0 ? "-" : trail.toString()));
         if (last > 0) System.out.println("  turns: " + turns(rig.inputs.getRows(), c.insertedAt(), last));
         System.out.println(String.format(Locale.ROOT, "  press blocks the client %.0f ms, longest poll %.0f ms, found at %.2f s, inserted at %.2f s | world reads %dk state strings, %dk snapshot cells | start %s",
@@ -468,6 +479,21 @@ public final class ControllerBench {
             p.prevSneak = machine.prevSneak;
             p.sprintingTicksLeft = machine.sprintingTicksLeft;
             p.sprintToggleTimer = machine.sprintToggleTimer;
+        }
+
+        String absolute(int at, List<InputRow> rows) {
+            model.restoreCheckpoint(checkpoints.get(at));
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < rows.size(); i++) {
+                model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(at + i));
+                model.applyInput(rows.get(i));
+                for (InputRow.Key k : InputRow.Key.values()) {
+                    if (rows.get(i).isKeyActive(k)) out.append(k.name()).append('+');
+                }
+                out.append(' ').append(model.player().yaw).append('\n');
+                model.tick();
+            }
+            return out.toString();
         }
 
         boolean lands(int at, int ticks) {
