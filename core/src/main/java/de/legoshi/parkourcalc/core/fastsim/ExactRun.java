@@ -61,6 +61,7 @@ final class ExactRun {
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
+    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "0.5"));
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
@@ -212,7 +213,7 @@ final class ExactRun {
             boolean soon = !late && i + 1 < passes.size() && passes.get(i + 1).sets > 1 && trail.size() <= SOON_MOST;
             if (EARLY && decide != null && (soon || late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
-                if (decided(report, r, soon ? left / 5 : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
+                if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
             }
             r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
