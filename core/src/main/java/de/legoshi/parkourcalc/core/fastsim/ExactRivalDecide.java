@@ -13,6 +13,8 @@ final class ExactRivalDecide implements ExactRun.Decide {
     private static final double LEVEL = 1.0e-6;
     private static final double OFF = 0.02;
     private static final double SAME = 1.0e-3;
+    private static final double WON = 0.03;
+    private static final int DULL = 8;
     private static final int LOOKS = Integer.getInteger("pkc.rival.looks", 600);
 
     final List<ExactLand.Move> found = new ArrayList<ExactLand.Move>();
@@ -25,6 +27,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
     List<ExactRivalPlace> places;
     boolean probing;
     private boolean thinned;
+    private int dull;
 
     private final ExactCase problem;
     private final BooleanSupplier stop;
@@ -43,7 +46,9 @@ final class ExactRivalDecide implements ExactRun.Decide {
         ExactRival rival = new ExactRival(problem);
         ExactRivalField field = rival.graph(open);
         if (rival.unsure && probing) return UNKNOWN;
+        int asked = field.openEdges();
         long left = Math.min(nanos, most) - (System.nanoTime() - begin);
+        if (probing && dull > 0 && asked > dull / 2) left /= DULL;
         ExactRivalTree tree = new ExactRivalTree(rival.places, left / 1.0e9);
         tree.say = say;
         tree.stop = stop;
@@ -57,6 +62,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         faults += tree.faults;
         tell("%s", tree.state());
         rest = tree.thin;
+        if (probing && tree.thin != null) dull = tree.thin.openEdges() > (1 - WON) * asked ? asked : 0;
         places = rival.places;
         if (!found.isEmpty()) return FOUND;
         if (!rival.unsure && tree.thin != null) {
