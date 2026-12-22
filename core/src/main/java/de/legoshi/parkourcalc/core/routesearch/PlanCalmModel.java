@@ -221,9 +221,11 @@ final class PlanCalmModel {
     private void read() {
         sprintsAtStart = trace[0].jumpMovementFactor > 0.021F;
         double[] v = new double[2];
+        boolean strays = false;
         for (int t = 0; t < n; t++) {
             FastPlayer a = trace[t];
             FastPlayer b = trace[t + 1];
+            strays |= freed != null && t > 0 && (freed[0][t - 1] || freed[1][t - 1]);
             burns[t] = (b.medium & (Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA)) == Movement189.MEDIUM_LAVA;
             wet[t] = burns[t] || (b.medium & Movement189.MEDIUM_WATER) != 0;
             ground[t] = a.onGround && !wet[t];
@@ -262,6 +264,9 @@ final class PlanCalmModel {
                     kick[i][t] = motion(b, i) - drag[t] * moved;
                 }
                 if (Math.abs(move - moved) <= ALIKE && !stopped) {
+                    continue;
+                }
+                if (!stopped && strays) {
                     continue;
                 }
                 if (!stopped) {

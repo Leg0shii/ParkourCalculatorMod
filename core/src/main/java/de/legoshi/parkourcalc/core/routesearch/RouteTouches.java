@@ -31,13 +31,16 @@ final class RouteTouches {
     private final RouteLanding landing;
     private final Deque<Touch> open = new ArrayDeque<Touch>();
     private final Set<String> known = new HashSet<String>();
+    private final int most;
+    private int busy;
     private int tried;
     private int landed;
     private int broken;
     private long nanos;
 
-    RouteTouches(RouteLanding landing) {
+    RouteTouches(RouteLanding landing, int most) {
         this.landing = landing;
+        this.most = most;
     }
 
     synchronized String note() {
@@ -45,7 +48,7 @@ final class RouteTouches {
     }
 
     synchronized boolean idle() {
-        return open.isEmpty();
+        return open.isEmpty() || busy >= most;
     }
 
     void add(PlanCalm.Result from) {
@@ -103,8 +106,9 @@ final class RouteTouches {
         Touch touch;
         int seed;
         synchronized (this) {
-            touch = open.poll();
+            touch = busy < most ? open.poll() : null;
             tried += touch == null ? 0 : 1;
+            busy += touch == null ? 0 : 1;
             seed = tried;
         }
         if (touch == null) {
@@ -120,6 +124,7 @@ final class RouteTouches {
             }
         }
         synchronized (this) {
+            busy--;
             nanos += System.nanoTime() - began;
             landed += out == null ? 0 : 1;
             if (out == null && ++touch.tries < TRIES) {

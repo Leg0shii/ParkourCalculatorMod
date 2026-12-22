@@ -103,7 +103,7 @@ final class RouteSiblings {
         this.solver = solver;
         this.config = config;
         this.end = System.nanoTime() + config.nanos;
-        touches = new RouteTouches(new RouteLanding(world, worlds, origin, goal, this::over));
+        touches = new RouteTouches(new RouteLanding(world, worlds, origin, goal, this::over), Math.max(1, config.threads / 2));
     }
 
     synchronized String note() {
