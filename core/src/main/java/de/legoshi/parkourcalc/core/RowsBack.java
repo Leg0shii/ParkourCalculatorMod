@@ -31,7 +31,8 @@ final class RowsBack {
     private static final int MOST = 60;
     private static final int MOST_FOUND = 400;
     private static final int[] LEADS = {0, 12, 24, 40};
-    private static final int CHECKED = 200;
+    private static final int CHECKED = 1000;
+    private static final int AGAIN = 4;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final InputRow.Key[] STEPS = {InputRow.Key.W, InputRow.Key.A, InputRow.Key.S, InputRow.Key.D, InputRow.Key.SPRINT};
     private static final int[] BITS = {FastMovement.W, FastMovement.A, FastMovement.S, FastMovement.D, FastMovement.SPRINT};
@@ -85,18 +86,22 @@ final class RowsBack {
             if (rows.get(i).isTeleportEnabled()) break;
             old.add(rows.get(i).copy());
         }
-        if (old.size() < 2 || end == null) return null;
+        if (end == null) return null;
         return mc.runOnServerThread(() -> {
             FastRoute.Start start = FastRoute.Start.read(real, end);
-            AABB region = region(real, end, old, first, patches);
-            FastRoute world = FastRoute.build(mc, start, region, patches, first, old.size());
-            if (world == null) return null;
-            FastWorld[] timeline = world.timeline(patches, first, old.size());
-            if (timeline == null) {
-                timeline = new FastWorld[old.size() + 1];
-                Arrays.fill(timeline, world.world);
+            for (int n = old.size(); n >= 2; n = n > MOST ? Math.max(MOST, n / 2) : 0) {
+                List<InputRow> part = old.subList(0, n);
+                AABB region = region(real, end, part, first, patches);
+                FastRoute world = FastRoute.build(mc, start, region, patches, first, n);
+                if (world == null) continue;
+                FastWorld[] timeline = world.timeline(patches, first, n);
+                if (timeline == null) {
+                    timeline = new FastWorld[n + 1];
+                    Arrays.fill(timeline, world.world);
+                }
+                return new RowsBack(world, part, timeline, patches, spanFirst);
             }
-            return new RowsBack(world, old, timeline, patches, spanFirst);
+            return null;
         });
     }
 
@@ -157,8 +162,12 @@ final class RowsBack {
             if (k == last || stopped.getAsBoolean()) return null;
             last = k;
             Joined joined = new Joined(found, k);
-            RunReturn.Result back = joined.solve();
-            boolean good = back.keys != null && joined.holds(back, goal);
+            RunReturn.Result back = joined.solve(1);
+            boolean good = false;
+            for (int again = 0; again < AGAIN && back.keys != null && !good; again++) {
+                good = joined.holds(back, goal);
+                if (!good && again + 1 < AGAIN && back.ticks - k < most) back = joined.solve(back.ticks - k + 1);
+            }
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
             tried.append(String.format(Locale.ROOT, ", lead %d %s", k, good ? "in " + (back.ticks - k) : back.keys == null ? "none" : "breaks"));
             if (good) return new Fit(found, joined, back);
@@ -240,8 +249,8 @@ final class RowsBack {
             System.arraycopy(states, 0, all, lead, old.size() + 1);
         }
 
-        RunReturn.Result solve() {
-            return RunReturn.back(worlds, from.copy(), allKeys, allYaws, all, lead, came, lead + 1, lead + most);
+        RunReturn.Result solve(int least) {
+            return RunReturn.back(worlds, from.copy(), allKeys, allYaws, all, lead, came, lead + least, lead + most);
         }
 
         boolean holds(RunReturn.Result back, RouteGoal goal) {
@@ -251,7 +260,13 @@ final class RowsBack {
             for (int i = 0; i < allKeys.length; i++) {
                 if (i == lead && lead > 0 && !goal.reached(probe(probe, p))) return false;
                 effects(p, effects.get(i));
-                p.yaw = i < back.ticks ? back.yaws[i] : allYaws[i];
+                InputRow row = effects.get(i);
+                if (i > back.ticks) {
+                    if (row.getYaw() != null) p.yaw = row.isYawLocked() ? row.getYaw() : p.yaw + row.getYaw();
+                } else {
+                    float want = i < back.ticks ? back.yaws[i] : allYaws[i];
+                    p.yaw = row.isYawLocked() ? want : p.yaw + turn(p.yaw, want);
+                }
                 movement.world(worlds[i]);
                 movement.tick(p, i < back.ticks ? back.keys[i] : allKeys[i]);
                 FastPlayer q = i + 1 == lead ? came : all[i + 1];
@@ -272,13 +287,18 @@ final class RowsBack {
                     row.setYaw(want);
                     facing = want;
                 } else {
-                    float turn = FacingTurn.to(facing, want);
+                    float turn = turn(facing, want);
                     row.setYaw(turn == 0.0F ? null : Float.valueOf(turn));
                     facing += turn;
                 }
             }
             changed = back.ticks - lead + 1;
         }
+    }
+
+    private static float turn(float facing, float want) {
+        float turn = (float) ((double) want - facing);
+        return facing + turn == want ? turn : FacingTurn.to(facing, want);
     }
 
     private static RouteProbe probe(FastSimulator sim, FastPlayer p) {
