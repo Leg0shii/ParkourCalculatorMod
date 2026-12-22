@@ -24,7 +24,6 @@ public final class ContactSwap {
         public long firstWork = 50_000L;
         public int longest = 72;
         public int quickTicks = 12;
-        public int ladderRound = 2;
         public int threads = 1;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
@@ -313,7 +312,7 @@ public final class ContactSwap {
             c.threads = 1;
             c.eager = true;
             c.slices = true;
-            c.ladderRound = climbs ? 0 : config.ladderRound;
+            c.waterWork = 0L;
             c.maxTicks = to - from - 1;
             c.cancelled = config.cancelled;
             RouteGoal aim = goal;
