@@ -285,6 +285,10 @@ final class PlanLadder {
         return cell >= low && cell <= high && (wet() || touches(feet));
     }
 
+    double inside(double feet) {
+        return Math.max(low, Math.min(high + 1 - PRESS, feet));
+    }
+
     boolean holds(FastPlayer p) {
         if (Math.abs((normalX != 0 ? p.posX : p.posZ) - wall) >= SAME) {
             return false;

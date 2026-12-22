@@ -40,6 +40,7 @@ final class PlanMap implements Cloneable {
     private final long[][] grips;
     private final FastWorld ground;
     private final BitSet[] present;
+    private PlanCells anywhere;
     final PlanSurface[] surfaces;
     final PlanLift[] lifts;
     final PlanLadder[] ladders;
@@ -103,10 +104,10 @@ final class PlanMap implements Cloneable {
         blocks = blocks(world, low, high);
         slows = slows(world, low, high);
         stop.check();
-        stands.addAll(PlanLift.perches(stands, blocks, effects.jump));
+        stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posZ}, new double[]{goalX, goalZ}, effects.jump));
         if (origin.onGround && under(stands, origin, world) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
-            stands.add(PlanSurface.perch(origin.posY, NONE, Collections.singletonList(here)));
+            stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));
         }
         surfaces = stands.toArray(new PlanSurface[0]);
         present = timed == null ? null : present(surfaces, times);
@@ -223,10 +224,21 @@ final class PlanMap implements Cloneable {
             out.origin = player;
             out.held = grip(player, ladder);
             out.start = NONE;
+            out.anywhere = null;
             return out;
         } catch (CloneNotSupportedException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    PlanMap along(PlanReach.Climb climb, double height) {
+        FastPlayer player = origin.copy();
+        player.onGround = false;
+        player.posY = height;
+        PlanMap out = holding(player, climb.ladder);
+        out.held = new PlanReach.Climb(climb.ladder, 0, 0, 0, climb.height, PlanReach.NEVER);
+        out.anywhere = strip(climb.ladder, height);
+        return out;
     }
 
     private PlanReach.Climb grip(FastPlayer player, int ladder) {
@@ -492,6 +504,9 @@ final class PlanMap implements Cloneable {
     }
 
     PlanCells origin() {
+        if (anywhere != null) {
+            return anywhere.copy();
+        }
         int x = (int) Math.floor((origin.posX - cornerX) * PER_BLOCK);
         int z = (int) Math.floor((origin.posZ - cornerZ) * PER_BLOCK);
         PlanCells out = new PlanCells(z, z, x >> 6, x >> 6);
