@@ -152,6 +152,7 @@ public class ForgeParkourCalculator {
         application.initSettingsStorage(configPath);
         blockCaptureEnabled = application.getSettings().experimentalBlockCapture;
         application.setPhysicsVariant(BpkModBridge.physicsVariant());
+        application.setConstraintKeyName(this::landingConstraintsKeyName);
         application.setupUi();
         application.setOverlayOpener(open -> {
             Minecraft client = Minecraft.getMinecraft();
@@ -761,6 +762,15 @@ public class ForgeParkourCalculator {
         }
         if (code < 0) return Mouse.isButtonDown(code + 100);
         return code != Keyboard.KEY_NONE && Keyboard.isKeyDown(code);
+    }
+
+    private String landingConstraintsKeyName() {
+        //? if >=1.12 {
+        return landingConstraintsKeyBinding == null ? null : landingConstraintsKeyBinding.getDisplayName();
+        //?} else {
+        /*if (landingConstraintsKeyBinding == null) return null;
+        return GameSettings.getKeyDisplayString(landingConstraintsKeyBinding.getKeyCode());
+        *///?}
     }
 
     public static String rerunSimulationKeyName() {

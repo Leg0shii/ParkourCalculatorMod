@@ -147,14 +147,13 @@ public final class ControllerBench {
         meter.start();
         long t0 = System.nanoTime();
         if (rig.across != null) {
-            int[] both = c.bothRoutes();
-            System.out.println("  both routes: " + (both == null ? "none" : both[0] + " to " + both[1]) + ", by hand " + rig.across[0] + " to " + rig.across[1]);
-            if (both == null) c.shorten(rig.across[0], rig.across[1]);
-            else c.shortenBothRoutes();
+            c.shorten(rig.across[0], rig.across[1]);
         } else if (SHORTEN > 0) {
             int from = rig.before.size() - SHORTEN - 1;
             if (Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, rig.before.size() - 2);
             else c.shortenSpan(from, rig.before.size() - 2);
+        } else if (Boolean.getBoolean("pkc.ctl.span")) {
+            c.searchSpan(c.endIndex(), c.endIndex() - 1);
         } else {
             c.search();
         }
