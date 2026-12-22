@@ -1,0 +1,95 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastParityRun;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+
+import java.io.PrintWriter;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+public final class PathOracle {
+
+    private PathOracle() {
+    }
+
+    private static void blocks(PrintWriter log, PathOracleMaker.Path path, int tick) {
+        FastPlayer p = path.states[tick];
+        for (int y = WindowScene.floor(p.posY) + 2; y >= WindowScene.floor(p.posY) - 2; y--) {
+            for (int z = WindowScene.floor(p.posZ) - 1; z <= WindowScene.floor(p.posZ) + 1; z++) {
+                for (int x = WindowScene.floor(p.posX) - 1; x <= WindowScene.floor(p.posX) + 1; x++) {
+                    de.legoshi.parkourcalc.core.fastsim.BlockKind k = path.world.at(x, y, z);
+                    if (k.boxCount > 0) {
+                        log.println("   block " + x + " " + y + " " + z + " " + k.id.replace("minecraft:", "") + ":" + k.meta + " " + java.util.Arrays.toString(k.boxes));
+                    }
+                }
+            }
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        FastWorld world = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
+        String overrides = System.getProperty("pkc.probe.overrides");
+        FastParityRun.applyOverrides(world, FastParityRun.loadOverrides(overrides), Integer.getInteger("pkc.oracle.tick", 1));
+        final int count = Integer.getInteger("pkc.oracle.paths", 200);
+        final long seed = Long.getLong("pkc.oracle.seed", 1L);
+        final int one = Integer.getInteger("pkc.oracle.one", -1);
+        final boolean solves = !"false".equals(System.getProperty("pkc.oracle.solves"));
+        long began = System.nanoTime();
+        final PathOracleMaker first = new PathOracleMaker(world);
+        System.out.println(String.format(Locale.ROOT, "%d places to stand, %.1f s", first.spots(), (System.nanoTime() - began) / 1.0e9));
+        final Map<String, AtomicInteger> tally = new TreeMap<String, AtomicInteger>();
+        final PrintWriter log = new PrintWriter(System.getProperty("pkc.oracle.out", "/tmp/oracle.txt"), "UTF-8");
+        final AtomicInteger next = new AtomicInteger(Math.max(0, one));
+        final AtomicLong nanos = new AtomicLong();
+        final AtomicInteger done = new AtomicInteger();
+        List<Thread> crew = new ArrayList<Thread>();
+        for (int i = 0; i < (one >= 0 ? 1 : Integer.getInteger("pkc.probe.threads", 3)); i++) {
+            Thread t = new Thread(() -> {
+                PathOracleMaker maker = new PathOracleMaker(world);
+                for (int k = next.getAndIncrement(); k < (one >= 0 ? one + 1 : count); k = next.getAndIncrement()) {
+                    Random random = new Random(seed * 1_000_003L + k);
+                    PathOracleMaker.Path path = null;
+                    while (path == null) {
+                        path = maker.make(random);
+                    }
+                    long at = System.nanoTime();
+                    PathOracleCheck.Answer a = new PathOracleCheck(path, solves).run();
+                    long took = System.nanoTime() - at;
+                    nanos.addAndGet(took);
+                    done.incrementAndGet();
+                    synchronized (tally) {
+                        tally.computeIfAbsent(a.verdict.name(), v -> new AtomicInteger()).incrementAndGet();
+                        if (a.verdict != PathOracleCheck.Verdict.LANDS || one >= 0) {
+                            FastPlayer s = path.start;
+                            log.println(String.format(Locale.ROOT, "#%d %s part %d-%d of %d ladder %d first %d ms %d | %s | %s | start %.4f %.4f %.4f v %.4f %.4f%s", k, a.verdict, a.from, a.to, path.keys.length,
+                                    a.ladder, a.firstPossible, took / 1000000L, a.cause, a.events, s.posX, s.posY, s.posZ, s.motionX, s.motionZ, a.text));
+                            if (one >= 0) {
+                                blocks(log, path, Integer.getInteger("pkc.oracle.at", path.ticks()));
+                                for (int q = 0; q < path.states.length; q++) {
+                                    FastPlayer p = path.states[q];
+                                    log.println(String.format(Locale.ROOT, "   %d %.5f %.5f %.5f v %.4f %.4f %.4f %s%s%s m %d keys %d yaw %.2f", q, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, p.onGround ? "G" : "a",
+                                            p.collidedHorizontally ? "H" : "", p.collidedVertically ? "V" : "", p.medium, q < path.keys.length ? path.keys[q] : 0, q < path.keys.length ? path.yaws[q] : 0.0F));
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            t.start();
+            crew.add(t);
+        }
+        for (Thread t : crew) {
+            t.join();
+        }
+        log.close();
+        System.out.println(String.format(Locale.ROOT, "%d paths, %.1f ms each, %.1f s: %s", done.get(), nanos.get() / 1.0e6 / Math.max(1, done.get()), (System.nanoTime() - began) / 1.0e9, tally));
+    }
+}
