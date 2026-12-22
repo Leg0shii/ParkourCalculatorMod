@@ -349,6 +349,7 @@ final class ExactRivalField {
         for (int i = liveCount - 1; i >= 0; i--) {
             int e = live[i];
             double c = solve(e);
+            if (Double.isNaN(c)) return last = Double.POSITIVE_INFINITY;
             cost[e] = c;
             double sum = c + back[to[e]];
             if (sum > back[from[e]]) {

@@ -40,8 +40,8 @@ final class ExactRival {
     private final double originX;
     private final double originZ;
     private ProofRules rules;
-    ProofTrail trail;
     boolean unsupported;
+    private boolean odd;
     boolean refused;
 
     ExactRival(ExactCase problem) {
@@ -83,41 +83,33 @@ final class ExactRival {
         return boxes.size() - 1;
     }
 
-    ExactRivalField build(List<ExactRun.Pass> passes, int threads, long nanos) throws Exception {
-        long deadline = System.nanoTime() + nanos;
+    ExactRivalField build(int threads, long nanos) throws Exception {
         rules = problem.rules();
         rules.liquids = problem.liquids;
         rules.horizon = problem.horizon;
-        ProofTiles tiles = rules.tiles;
-        List<List<ProofSearch.Entry>> layers = null;
-        double wide = 0;
-        for (ExactRun.Pass pass : passes) {
-            ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
-                    pass.sets, pass.near, true, deadline - System.nanoTime(), null);
-            search.map = problem.map;
-            search.liquids = problem.liquids;
-            search.trail = trail;
-            search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
-            search.wide = ProofReach.WIDEST * pass.coarse;
-            search.through = true;
-            ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
-            unsupported |= search.unsupported | search.leftRegion;
-            System.out.println(String.format(Locale.ROOT, "PASS sets %d goal %d stopped %s nodes %d seconds %.2f", pass.sets, r.goalTick, r.stopped, r.nodes, r.seconds));
-            if (r.stopped) return null;
-            if (r.goal == null) {
-                refused = !unsupported;
-                return null;
+        final ExactRivalField[] out = new ExactRivalField[1];
+        ExactRun run = new ExactRun(problem);
+        run.threads = threads;
+        run.say = new Consumer<String>() {
+            @Override
+            public void accept(String line) {
+                System.out.println(line);
             }
-            trail = new ProofTrail(r.layers);
-            layers = r.layers;
-            wide = search.wide;
-            rules.tiles = search.tiles;
-            System.out.println("KEPT " + trail.kept);
-        }
-        return graph(layers, wide);
+        };
+        run.decide = new ExactRun.Decide() {
+            @Override
+            public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long left) {
+                out[0] = graph(open);
+                return UNKNOWN;
+            }
+        };
+        ExactReport report = run.run(nanos);
+        unsupported = odd | report.unsupported | report.leftRegion;
+        refused = report.refused == problem.horizon;
+        return out[0];
     }
 
-    private ExactRivalField graph(List<List<ProofSearch.Entry>> layers, double wide) {
+    private ExactRivalField graph(List<List<ProofSearch.Entry>> layers) {
         List<List<Spot>> spots = new ArrayList<List<Spot>>();
         for (List<ProofSearch.Entry> layer : layers) {
             List<Spot> own = new ArrayList<Spot>();
@@ -265,9 +257,10 @@ final class ExactRival {
                 }
                 if (problem.goal.possible(node, a, b)) finish(from, node);
                 double[] own = null;
+                int gait = node.ground ? node.gait & ~ProofNode.SLOW : node.gait;
                 for (Spot s : next) {
                     ProofNode o = s.entry.node;
-                    if (o.vy != node.vy || o.ground != node.ground || s.entry.low > b + LOOSE || s.entry.high < a - LOOSE) continue;
+                    if (o.gait != gait || o.vy != node.vy || o.ground != node.ground || s.entry.low > b + LOOSE || s.entry.high < a - LOOSE) continue;
                     if (own == null) own = bounds(ExactLandSet.inner(node.set));
                     if (touch(own, s.bound)) link(from, s.id, node);
                 }
@@ -290,6 +283,7 @@ final class ExactRival {
         double[] own = boxes.get(from.id);
         double[] row = new double[2 * ExactRivalField.ROW];
         ExactLandStep step = ExactLandSet.step(node.set);
+        odd |= step != null && step.unknown;
         for (int a = 0; a < 2; a++) {
             int r = a * ExactRivalField.ROW;
             double origin = a == 0 ? originX : originZ;
@@ -334,9 +328,6 @@ final class ExactRival {
         return 0.10000000149011612D * (0.16277136F / (keep * keep * keep)) * SNEAK * 1.0001 + 1.0e-6;
     }
 
-    private static void show(List<String> names, ExactRivalField f) {
-        for (int e : f.worst()) System.out.println("WAY " + names.get(f.origin[f.from[e]]) + (f.soft[e] ? " SNEAK" : "") + " push " + f.push[e]);
-    }
 
     private static final class Stored implements java.io.Serializable {
         private static final long serialVersionUID = 1L;
@@ -490,13 +481,12 @@ final class ExactRival {
 
     public static void main(String[] args) throws Exception {
         String file = args[0];
-        double seconds = Double.parseDouble(args[1]);
         List<String> names = new ArrayList<String>();
         boolean[] open = new boolean[1];
         if (!new java.io.File(file).exists()) {
             int horizon = Integer.parseInt(file.substring(file.lastIndexOf('-') + 1));
             ExactRival rival = new ExactRival(ProofMain.problem(ProofMain.load(), horizon));
-            ExactRivalField f = rival.build(ExactRun.passes(), 2, 150000000000L);
+            ExactRivalField f = rival.build(2, 150000000000L);
             if (f == null) {
                 System.out.println("NO GRAPH refused " + rival.refused + " unsupported " + rival.unsupported);
                 return;
@@ -504,58 +494,7 @@ final class ExactRival {
             write(file, f, rival);
         }
         ExactRivalField f = read(file, names, open);
-        boolean unsupported = open[0];
-        System.out.println(String.format(Locale.ROOT, "GRAPH nodes %d edges %d open nodes %d edges %d unsupported %s", f.nodes, f.edges, f.openNodes(), f.openEdges(), unsupported));
-        double carry = Double.parseDouble(System.getProperty("pkc.rival.carry", "0.3"));
-        int every = Integer.getInteger("pkc.rival.every", 25);
-        int stall = Integer.getInteger("pkc.rival.stall", 200);
-        int splits = Integer.getInteger("pkc.rival.splits", 20);
-        int extra = Integer.getInteger("pkc.rival.extra", 8);
-        long begin = System.nanoTime();
-        double shown = 0.5;
-        ExactRivalMix mix = new ExactRivalMix(f, carry);
-        java.util.Random dice = new java.util.Random(1);
-        int since = 0;
-        while (f.openEdges() > 0) {
-            double v = f.value();
-            double at = (System.nanoTime() - begin) / 1e9;
-            if (v < -1.0e-6 && !mix.ways.isEmpty()) {
-                say("REFUSED value %.6f passes %d seconds %.2f unsupported %s", v, f.passes, at, unsupported);
-                return;
-            }
-            if (!mix.ways.isEmpty() && ++since % every == 0) {
-                f.shrink();
-                if (f.openEdges() == 0) break;
-                f.value();
-            }
-            mix.add(f.way());
-            f.forward();
-            int layer = 1 + dice.nextInt(Math.max(1, f.tick[f.nodes - 1] - 1));
-            List<Integer> open2 = new ArrayList<Integer>();
-            for (int n = 0; n < f.nodes; n++) if (f.tick[n] == layer && f.through(n) > -0.5) open2.add(n);
-            java.util.Collections.shuffle(open2, dice);
-            for (int i = 0; i < Math.min(extra, open2.size()); i++) mix.add(f.way(open2.get(i)));
-            mix.clean(30);
-            mix.solve(3000);
-            mix.apply();
-            if (at > shown) {
-                shown *= 1.4;
-                say("AT %.1f s passes %d value %.5f size %.3e gap %.5f ways %d open nodes %d edges %d", at, f.passes, v, mix.size, mix.worstGap(null), mix.ways.size(), f.openNodes(), f.openEdges());
-            }
-            if (at > seconds) break;
-            if (since >= stall || mix.size < 1.0e-9) {
-                f = f.split(mix.ways, splits, 0.05);
-                mix = mix.onto(f);
-                say("SPLIT nodes %d edges %d ways %d size %.3e at %.1f s", f.openNodes(), f.openEdges(), mix.ways.size(), mix.size, at);
-                since = 0;
-            }
-        }
-        if (f.openEdges() == 0) {
-            say("REFUSED nothing left, passes %d seconds %.2f unsupported %s", f.passes, (System.nanoTime() - begin) / 1e9, unsupported);
-            return;
-        }
-        f.value();
-        show(names, f);
+        say("GRAPH nodes %d edges %d open nodes %d edges %d unsupported %s", f.nodes, f.edges, f.openNodes(), f.openEdges(), open[0]);
     }
 
     static void say(String format, Object... values) {

@@ -159,7 +159,7 @@ final class ExactRivalTree {
         String[] w = names.get(f.origin[n]).trim().split("\\s+");
         int at = 0;
         while (!w[at].equals("cell")) at++;
-        return new double[] {Double.parseDouble(w[at + 2].split("\\.\\.")[0]), Double.parseDouble(w[at + 4].split("\\.\\.")[0]), w[at - 3].hashCode() % 100003 + 7.0 * (w[at - 2].hashCode() % 100003) + 13.0 * w[at - 1].charAt(0)};
+        return new double[] {Double.parseDouble(w[at + 2].split("\\.\\.")[0]), Double.parseDouble(w[at + 4].split("\\.\\.")[0]), w[at - 3].hashCode() % 100003 + 7.0 * (w[at - 2].hashCode() % 100003) + 13.0 * (w[at - 1].hashCode() % 100003)};
     }
 
     private List<Leaf> sort(Leaf leaf, double[] flow, double[] pushes) {
