@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -283,7 +284,7 @@ final class ExactLearn {
         final List<ProofNode> tiles = new ArrayList<ProofNode>();
         volatile Edge[] edges;
         int visits;
-        double[][] rows;
+        volatile double[][] rows;
         double[] box;
         boolean slowed;
 
@@ -321,7 +322,7 @@ final class ExactLearn {
         }
 
         private void reach() {
-            rows = new double[SIDES * LEADS.length][];
+            double[][] made = new double[SIDES * LEADS.length][];
             for (int i = 0; i < SIDES; i++) {
                 double x = StrictMath.cos(2.0 * StrictMath.PI * i / SIDES);
                 double z = StrictMath.sin(2.0 * StrictMath.PI * i / SIDES);
@@ -331,16 +332,17 @@ final class ExactLearn {
                     for (ProofNode n : tiles) far = Math.max(far, lead < FAR ? n.set.support(x, z, lead) : n.set.supportSpeed(x, z));
                     double by = lead < FAR ? 1.0 : 0.0;
                     double fast = lead < FAR ? lead : 1.0;
-                    rows[i * LEADS.length + k] = new double[] {by * x, by * z, fast * x, fast * z, -far - SAME};
+                    made[i * LEADS.length + k] = new double[] {by * x, by * z, fast * x, fast * z, -far - SAME};
                 }
             }
+            rows = made;
         }
     }
 
     static final class Later {
-        final List<double[][]> claims = new ArrayList<double[][]>();
-        final Map<Edge, Later> options = new IdentityHashMap<Edge, Later>();
-        boolean shut;
+        final List<double[][]> claims = new CopyOnWriteArrayList<double[][]>();
+        final Map<Edge, Later> options = new ConcurrentHashMap<Edge, Later>();
+        volatile boolean shut;
 
         Later at(Edge[] way) {
             Later now = this;
@@ -348,7 +350,7 @@ final class ExactLearn {
             return now;
         }
 
-        boolean add(Edge e, double[][] rows) {
+        synchronized boolean add(Edge e, double[][] rows) {
             if (shut) return true;
             if (rows.length == 0) {
                 shut = true;
@@ -872,6 +874,12 @@ final class ExactLearn {
     }
 
     private Spot slowed(Spot s) {
+        synchronized (spots) {
+            return copied(s);
+        }
+    }
+
+    private Spot copied(Spot s) {
         if (s.slowed) return s;
         Spot out = spots.get(s.key() + SLOWED);
         if (out != null) return out;
@@ -971,7 +979,7 @@ final class ExactLearn {
 
     private Edge[] before(Spot s) {
         for (ExactLearn l = older; l != null; l = l.older) {
-            if (l.width != width || !l.sound()) continue;
+            if (l.width != width || l.unsure || l.failed > 0 && l.judge == null) continue;
             Spot had = l.spots.get(s.key());
             if (had != null && had.edges != null) return had.edges;
         }
@@ -1401,6 +1409,12 @@ final class ExactLearn {
     }
 
     private boolean refine(int t) {
+        synchronized (spots) {
+            return split(t);
+        }
+    }
+
+    private boolean split(int t) {
         jump = t;
         for (int k = t; k >= 0; k--) {
             Edge e = path[k];
