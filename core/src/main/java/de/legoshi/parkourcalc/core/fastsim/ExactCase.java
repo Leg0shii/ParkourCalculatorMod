@@ -27,6 +27,9 @@ final class ExactCase {
     final double[] heights;
     final double margin;
     final boolean leavesWorld;
+    private final double deepest;
+    private final double highest;
+    private Boolean enclosed;
     final String beyond;
     private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
@@ -49,6 +52,10 @@ final class ExactCase {
     }
 
     ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop, IntSupplier above) {
+        this(allTimes, world, start, goal, horizon, mapped, modes, stop, above, null);
+    }
+
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop, IntSupplier above, double[] frame) {
         this.modes = modes;
         long begin = System.nanoTime();
         this.world = world;
@@ -59,8 +66,8 @@ final class ExactCase {
         worlds = ExactWorlds.distinct(allTimes, world, modes == null ? null : modes.others(), horizon + 1);
         FastWorld any = worlds.get(0);
         effects = ExactBlocksEffects.of(start, world);
-        double deepest = Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon, effects.climb);
-        double highest = Math.max(start.posY, goal.y) + height(start.motionY, horizon, effects.climb);
+        deepest = Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon, effects.climb);
+        highest = Math.max(start.posY, goal.y) + height(start.motionY, horizon, effects.climb);
         double low = Math.max(any.minY(), deepest - 2.0);
         double high = Math.min(any.maxY(), highest + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);
@@ -74,7 +81,7 @@ final class ExactCase {
         beyond = !elsewhere.isEmpty() ? elsewhere : over && !under ? "above" : "";
         leavesWorld = !beyond.isEmpty();
         margin = margin(length, gapX, gapZ);
-        double[] wide = around(margin, low, high);
+        double[] wide = clip(around(margin, low, high), frame);
         long before = System.nanoTime();
         map = mapped ? new ProofMap(worlds, wide, goal, start, stop) : null;
         if (map != null) {
@@ -92,7 +99,7 @@ final class ExactCase {
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
         double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
+        region = clip(around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0), frame);
         if (under) region[4] = Math.min(region[4], any.maxY() - 1.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
@@ -243,6 +250,32 @@ final class ExactCase {
         return deepest;
     }
 
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, double[] inside) {
+        long begin = System.nanoTime();
+        modes = null;
+        this.world = world;
+        this.start = start.copy();
+        this.goal = goal;
+        this.horizon = horizon;
+        timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
+        worlds = ExactWorlds.distinct(allTimes, world, null, horizon + 1);
+        map = null;
+        mapSeconds = 0.0;
+        effects = ExactBlocksEffects.of(start, world);
+        reach = new ProofReach(worlds, inside, goal.y, GOAL_TOLERANCE, horizon + 2, null, effects);
+        heights = new double[] {inside[1], inside[4], 0.0};
+        liquids = null;
+        region = inside;
+        deepest = inside[1];
+        highest = inside[4];
+        enclosed = false;
+        margin = 0.0;
+        length = 0.0;
+        beyond = "";
+        leavesWorld = false;
+        seconds = (System.nanoTime() - begin) / 1e9;
+    }
+
     int least() {
         if (map == null) return 0;
         int least = NEVER;
@@ -258,6 +291,15 @@ final class ExactCase {
                 Math.max(start.posX, goal.maxX) + margin, high, Math.max(start.posZ, goal.maxZ) + margin};
     }
 
+    private static double[] clip(double[] box, double[] frame) {
+        if (frame == null) return box;
+        for (int k = 0; k < 3; k++) {
+            box[k] = Math.max(box[k], frame[k]);
+            box[k + 3] = Math.min(box[k + 3], frame[k + 3]);
+        }
+        return box;
+    }
+
     static double margin(double length, double gapX, double gapZ) {
         double x = Math.sqrt(Math.max(0.0, length * length - gapZ * gapZ)) - gapX;
         double z = Math.sqrt(Math.max(0.0, length * length - gapX * gapX)) - gapZ;
@@ -270,7 +312,21 @@ final class ExactCase {
 
     String unseen() {
         String sides = new ExactWorlds(timeline, world, horizon).unseen(region);
-        return sides.isEmpty() && leavesWorld ? "far " + beyond : sides;
+        if (sides.isEmpty() && !leavesWorld) return "";
+        if (enclosed()) return "";
+        return sides.isEmpty() ? "far " + beyond : sides;
+    }
+
+    private boolean enclosed() {
+        if (enclosed == null) {
+            enclosed = false;
+            for (double cell : ExactWorldsEdge.CELLS) {
+                double there = ExactWorldsEdge.nearest(worlds, start, out[horizon], deepest, highest, cell);
+                enclosed = !inTime(there, 0.0) || !inTime(there, ExactWorldsEdge.nearest(worlds, goal, back[horizon], deepest, highest, cell));
+                if (enclosed) break;
+            }
+        }
+        return enclosed;
     }
 
     ProofRules rules() {

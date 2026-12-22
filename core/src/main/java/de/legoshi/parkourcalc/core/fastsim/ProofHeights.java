@@ -13,14 +13,34 @@ final class ProofHeights {
     private static final double LOW = 1.65F;
     private static final double STEP = 0.6F;
     private static final double BELOW = 0.20000000298023224D;
+    private static final double SKIN = 0.001D;
+    private static final double INSET = 0.4000000059604645D;
+    private static final double[] THIN = {SKIN};
+    private static final double[] LIQUID = {INSET, INSET + SKIN};
+    private static final double[] BOTH = {SKIN, INSET, INSET + SKIN};
+    private static final int ROWS = 3;
+    private static final double AIR = 0.1D;
+    private static final double WIDE = 1.2D;
+    private static final double SINK = 0.2D;
     private static final double BESIDE = ProofRuleLines.HALF + 0.05;
-    private static final double[] FEET = {0.001D, 0.4000000059604645D, 0.4000000059604645D + 0.001D};
-    private static final int MEDIUM = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND;
+
+    static final int STAY = 0;
+    static final int SWIM = 1;
+    static final int HOP = 2;
+    static final int RAISE = 3;
 
     private final TreeSet<Double> tops = new TreeSet<Double>();
     private final TreeSet<Double> bottoms = new TreeSet<Double>();
+    private final TreeSet<Double> hopTops;
+    private final TreeSet<Double> hopBottoms;
     private final List<double[]> boxes = new ArrayList<double[]>();
-    private boolean medium;
+    private final boolean ground;
+    private final double slow;
+    private final double leap;
+    private final boolean[] change;
+    private final int[] rows;
+    private final boolean whole;
+    private final int base;
     private boolean ladder;
     private boolean liquid;
     private boolean water;
@@ -28,51 +48,111 @@ final class ProofHeights {
     private boolean walled;
     private boolean slime;
     private boolean web;
-    private final double leap;
+    private boolean soul;
     private final ExactBlocksGame game;
     private final double[] bodies;
 
-    ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy) {
-        this(world, set, low, high, vy, ExactBlocksEffects.NONE);
-    }
-
-    ProofHeights(FastWorld world, ProofSet set, double low, double high, double vy, ExactBlocksEffects effects) {
+    ProofHeights(FastWorld world, ProofSet set, double low, double high, double slow, double fast, boolean ground, ExactBlocksEffects effects) {
+        this.ground = ground;
         this.leap = effects.leap;
         this.game = effects.game;
         bodies = game.lowSneak ? new double[] {HEIGHT, LOW} : new double[] {HEIGHT};
-        int x0 = floor(-set.support(-1, 0, 0) - 1.5);
-        int x1 = floor(set.support(1, 0, 0) + 1.5);
-        int z0 = floor(-set.support(0, -1, 0) - 1.5);
-        int z1 = floor(set.support(0, 1, 0) + 1.5);
-        int y0 = floor(low + Math.min(vy, 0.0) - 1.0) - 2;
-        int y1 = floor(high + HEIGHT + Math.max(Math.max(vy, STEP), leap)) + 2;
+        this.slow = Math.min(slow, 0.0);
+        int y0 = floor(low + this.slow - 1.0) - 2;
+        int y1 = floor(high + HEIGHT + Math.max(Math.max(fast, STEP), leap)) + 2;
+        double west = -Math.max(set.support(-1, 0, 0), set.support(-1, 0, 1)) - ProofRuleLines.HALF;
+        double east = Math.max(set.support(1, 0, 0), set.support(1, 0, 1)) + ProofRuleLines.HALF;
+        double north = -Math.max(set.support(0, -1, 0), set.support(0, -1, 1)) - ProofRuleLines.HALF;
+        double south = Math.max(set.support(0, 1, 0), set.support(0, 1, 1)) + ProofRuleLines.HALF;
+        boolean wet = (world.near(floor(west - WIDE), y0, floor(north - WIDE), floor(east + WIDE), y1, floor(south + WIDE)) & (BlockKind.WATER | BlockKind.LAVA)) != 0;
+        double reach = ground || wet ? WIDE : AIR;
+        int x0 = floor(west - reach);
+        int x1 = floor(east + reach);
+        int z0 = floor(north - reach);
+        int z1 = floor(south + reach);
+        double touch = ground ? reach : AIR;
+        List<double[]> all = new ArrayList<double[]>();
+        rows = new int[y1 - y0 + 1];
         for (int x = x0; x <= x1; x++) {
             for (int z = z0; z <= z1; z++) {
+                boolean close = x >= floor(west - touch) && x <= floor(east + touch) && z >= floor(north - touch) && z <= floor(south + touch);
                 for (int y = y0; y <= y1; y++) {
                     BlockKind kind = world.at(x, y, z);
-                    if (kind.has(MEDIUM)) medium = true;
-                    if (game.grips(kind)) ladder = true;
-                    if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
-                    if (kind.has(BlockKind.WATER)) water = true;
-                    if (kind.has(BlockKind.LAVA)) lava = true;
-                    if (kind.has(BlockKind.SLIME)) slime = true;
-                    if (kind.has(BlockKind.WEB)) web = true;
+                    rows[y - y0] |= kind.flags & (BlockKind.WATER | BlockKind.LAVA) | (game.grips(kind) ? BlockKind.LADDER : 0);
+                    ladder |= game.grips(kind);
+                    liquid |= kind.has(BlockKind.WATER | BlockKind.LAVA);
+                    water |= kind.has(BlockKind.WATER);
+                    lava |= kind.has(BlockKind.LAVA);
+                    slime |= game.bounces(kind);
+                    web |= kind.has(BlockKind.WEB);
+                    soul |= kind.has(BlockKind.SOUL_SAND);
                     for (int i = 0; i < kind.boxCount; i++) {
-                        boxes.add(ProofRuleLines.box(kind, i, x, y, z));
-                        tops.add(y + kind.boxes[i * 6 + 4]);
-                        bottoms.add(y + kind.boxes[i * 6 + 1]);
+                        double[] box = ProofRuleLines.box(kind, i, x, y, z);
+                        all.add(box);
+                        if (close) boxes.add(box);
                     }
                 }
             }
         }
-        walled = beside(set, low - Math.abs(vy) - 0.1, high + Math.abs(vy) + 0.1);
+        ends(boxes, tops, bottoms);
+        boolean same = all.size() == boxes.size();
+        hopTops = same ? tops : new TreeSet<Double>();
+        hopBottoms = same ? bottoms : new TreeSet<Double>();
+        if (!same) ends(all, hopTops, hopBottoms);
+        double quick = Math.max(Math.abs(slow), Math.abs(fast));
+        walled = beside(set, low - quick - 0.1, high + quick + 0.1);
+        base = y0 - ROWS;
+        whole = ground || web || soul;
+        change = ground || web || soul || !ladder && !liquid && !slime ? null : changes(world, x0, x1, z0, z1, y1 + ROWS);
+    }
+
+    private static void ends(List<double[]> boxes, TreeSet<Double> tops, TreeSet<Double> bottoms) {
+        for (double[] b : boxes) {
+            if (!goesOn(boxes, b, 4, 1)) tops.add(b[4]);
+            if (!goesOn(boxes, b, 1, 4)) bottoms.add(b[1]);
+        }
+    }
+
+    private static boolean goesOn(List<double[]> boxes, double[] box, int side, int other) {
+        for (double[] b : boxes) {
+            if (b[other] == box[side] && b[0] == box[0] && b[2] == box[2] && b[3] == box[3] && b[5] == box[5]) return true;
+        }
+        return false;
+    }
+
+    private boolean[] changes(FastWorld world, int x0, int x1, int z0, int z1, int last) {
+        int more = liquid ? 1 : 0;
+        boolean[] out = new boolean[last - base + 1];
+        for (int x = x0 - more; x <= x1 + more; x++) {
+            for (int z = z0 - more; z <= z1 + more; z++) {
+                BlockKind before = world.at(x, base - 1, z);
+                for (int i = 0; i < out.length; i++) {
+                    BlockKind kind = world.at(x, base + i, z);
+                    out[i] |= liquid || game.hatchLadders ? kind != before : ((kind.flags ^ before.flags) & (BlockKind.LADDER | BlockKind.SLIME)) != 0;
+                    before = kind;
+                }
+            }
+        }
+        if (!liquid) return out;
+        boolean[] wide = new boolean[out.length];
+        for (int i = 0; i < out.length; i++) {
+            for (int k = Math.max(0, i - ROWS + 1); k < Math.min(out.length, i + ROWS); k++) wide[i] |= out[k];
+        }
+        return wide;
+    }
+
+    private boolean changes(double row) {
+        if (change == null) return true;
+        int i = (int) row - base;
+        return i < 0 || i >= change.length || change[i];
     }
 
     private static int floor(double v) {
         return (int) Math.floor(v);
     }
 
-    boolean fixed(double y) {
+    boolean fixed(double y, double byV) {
+        if (byV != 0.0) return false;
         if (near(tops, y)) return true;
         for (double body : bodies) if (near(bottoms, y + body)) return true;
         return false;
@@ -99,8 +179,25 @@ final class ProofHeights {
         for (double level : levels.subSet(low + offset - SAME, true, high + offset + SAME, true)) out.add(level - offset);
     }
 
-    private static void whole(TreeSet<Double> out, double offset, double low, double high) {
-        for (double y = Math.ceil(low + offset - SAME); y <= high + offset + SAME; y++) out.add(y - offset);
+    private void whole(TreeSet<Double> out, double offset, double low, double high) {
+        for (double y = Math.ceil(low + offset - SAME); y <= high + offset + SAME; y++) if (changes(y)) out.add(y - offset);
+    }
+
+    private boolean holds(double row, int flags) {
+        int i = (int) row - base - ROWS;
+        return i < 0 || i >= rows.length || (rows[i] & flags) != 0;
+    }
+
+    private void feet(TreeSet<Double> out, double offset, double low, double high, int flags, boolean both) {
+        for (double y = Math.ceil(low + offset - SAME); y <= high + offset + SAME; y++) {
+            if (changes(y) && (holds(y - 1.0, flags) || both && holds(y, flags))) out.add(y - offset);
+        }
+    }
+
+    private void head(TreeSet<Double> out, double offset, double low, double high, int flags) {
+        for (double y = Math.ceil(low + offset - SAME); y <= high + offset + SAME; y++) {
+            if (changes(y) && holds(y, flags)) out.add(y - offset);
+        }
     }
 
     private static double[] joined(double[] a, double[] b) {
@@ -109,26 +206,50 @@ final class ProofHeights {
         return all;
     }
 
-    List<double[]> parts(double low, double high, double vy) {
+    double still() {
+        return game.speedCut;
+    }
+
+    private boolean steps(double low, double high) {
+        if (ground) return true;
+        Double top = tops.ceiling(low + slow - SINK);
+        return slow < 0.0 && top != null && top <= high + SAME || liquid;
+    }
+
+    List<double[]> parts(double low, double high, double vy, ExactHeights.Pulls pulls) {
         double speed = game.cut(vy);
-        TreeSet<Double> found = new TreeSet<Double>();
-        double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, leap, -0.15D} : new double[] {0.0, speed, STEP, leap};
-        if (liquid) moves = joined(moves, ExactWater.moves(vy));
+        double[] moves = {0.0, speed};
+        if (ladder && speed < -0.15D) moves = joined(moves, new double[] {-0.15D});
+        boolean raised = steps(low, high);
+        if (whole && raised) moves = joined(moves, new double[] {STEP});
+        if (ground) moves = joined(moves, new double[] {leap});
         if (web) moves = ExactBlocks.withWeb(moves);
-        for (double move : moves) {
-            add(found, tops, move, low, high);
-            for (double body : bodies) add(found, bottoms, move + body, low, high);
-            whole(found, move, low, high);
-            whole(found, move - BELOW, low, high);
-            if (liquid) whole(found, move + HEIGHT, low, high);
-            if (!medium) continue;
-            for (double inset : FEET) {
-                whole(found, move + inset, low, high);
-                for (double body : bodies) whole(found, move + body - inset, low, high);
-            }
+        TreeSet<Double> found = new TreeSet<Double>();
+        for (double move : moves) levels(found, move, low, high, STAY);
+        if (!whole && raised) levels(found, STEP, low, high, RAISE);
+        if (ground) {
+            edges(found, low, high);
         }
+        if (liquid && pulls != null) {
+            TreeSet<Double> more = new TreeSet<Double>();
+            for (double[] part : parts(found, low, high)) {
+                for (double pull : pulls.at(part[2])) {
+                    double[] swims = ExactWater.moves(vy + pull);
+                    if (web) swims = ExactBlocks.withWeb(swims);
+                    for (int i = 0; i < swims.length; i++) levels(more, swims[i], part[0], part[1], i % 3 == 0 && i < 6 ? SWIM : HOP);
+                }
+            }
+            found.addAll(more);
+        }
+        return parts(found, low, high);
+    }
+
+    private void edges(TreeSet<Double> found, double low, double high) {
         add(found, tops, -game.sneakProbe, low, high);
         for (double body : bodies) add(found, bottoms, body - game.sneakProbe, low, high);
+    }
+
+    private static List<double[]> parts(TreeSet<Double> found, double low, double high) {
         List<double[]> out = new ArrayList<double[]>();
         double from = low;
         double least = Double.NEGATIVE_INFINITY;
@@ -188,41 +309,64 @@ final class ProofHeights {
         return slime;
     }
 
-    double[] cuts(double low, double high, boolean ground, double speed) {
+    double[] cuts(double low, double high, double speed) {
         TreeSet<Double> found = new TreeSet<Double>();
-        levels(found, 0.0, low, high, ground);
-        levels(found, STEP, low, high, ground);
+        levels(found, 0.0, low, high, STAY);
+        if (steps(low, high)) levels(found, STEP, low, high, RAISE);
         if (ground) {
-            levels(found, leap, low, high, true);
-            add(found, tops, -1.0, low, high);
-            add(found, bottoms, HEIGHT - 1.0, low, high);
+            levels(found, leap, low, high, STAY);
+            edges(found, low, high);
         }
-        if (ladder && speed < -0.15D) levels(found, -0.15D, low, high, ground);
+        if (ladder && speed < -0.15D) levels(found, -0.15D, low, high, STAY);
         if (web) {
-            levels(found, STEP * ExactBlocks.WEB_FALL, low, high, ground);
-            levels(found, leap * ExactBlocks.WEB_FALL, low, high, ground);
-            levels(found, -0.15D * ExactBlocks.WEB_FALL, low, high, ground);
+            levels(found, STEP * ExactBlocks.WEB_FALL, low, high, STAY);
+            levels(found, leap * ExactBlocks.WEB_FALL, low, high, STAY);
+            levels(found, -0.15D * ExactBlocks.WEB_FALL, low, high, STAY);
         }
         return sorted(found);
     }
 
-    double[] cuts(double low, double high) {
+    double[] cuts(double low, double high, int reads) {
         TreeSet<Double> found = new TreeSet<Double>();
-        levels(found, 0.0, low, high, false);
+        levels(found, 0.0, low, high, reads);
         return sorted(found);
     }
 
-    private void levels(TreeSet<Double> found, double move, double low, double high, boolean ground) {
+    private void levels(TreeSet<Double> found, double move, double low, double high, int reads) {
+        if (whole) {
+            every(found, move, low, high);
+            return;
+        }
+        if (reads >= HOP && !walled) return;
+        add(found, reads == HOP ? hopTops : tops, move, low, high);
+        for (double body : bodies) add(found, reads == HOP ? hopBottoms : bottoms, move + body, low, high);
+        if (slime) whole(found, move - BELOW, low, high);
+        if (reads == HOP) {
+            feet(found, move, low, high, BlockKind.WATER | BlockKind.LAVA, false);
+            for (double body : bodies) head(found, move + body, low, high, BlockKind.WATER | BlockKind.LAVA);
+        }
+        if (reads == STAY && ladder) feet(found, move, low, high, BlockKind.LADDER, true);
+        if (reads == STAY && water || reads == SWIM && water && lava) {
+            feet(found, move + INSET + SKIN, low, high, BlockKind.WATER, false);
+            for (double body : bodies) head(found, move + body - INSET - SKIN, low, high, BlockKind.WATER);
+        }
+        if (lava && reads != RAISE && reads != HOP) {
+            feet(found, move + INSET, low, high, BlockKind.LAVA, false);
+            for (double body : bodies) head(found, move + body - INSET, low, high, BlockKind.LAVA);
+        }
+    }
+
+    private void every(TreeSet<Double> found, double move, double low, double high) {
         add(found, tops, move, low, high);
-        add(found, bottoms, move + HEIGHT, low, high);
-        if (!ladder && !slime && !medium && !ground) return;
-        whole(found, move, low, high);
-        whole(found, move - BELOW, low, high);
+        for (double body : bodies) add(found, bottoms, move + body, low, high);
+        boolean medium = liquid || web || soul;
+        if (ladder || medium || ground) whole(found, move, low, high);
+        if (slime) whole(found, move - BELOW, low, high);
         if (liquid) whole(found, move + HEIGHT, low, high);
         if (!medium) return;
-        for (double inset : FEET) {
+        for (double inset : !liquid ? THIN : web || soul ? BOTH : LIQUID) {
             whole(found, move + inset, low, high);
-            whole(found, move + HEIGHT - inset, low, high);
+            for (double body : bodies) whole(found, move + body - inset, low, high);
         }
     }
 
@@ -231,6 +375,13 @@ final class ProofHeights {
         int n = 0;
         for (double v : found) out[n++] = v;
         return out;
+    }
+
+    static double[] moved(double[] part, double y, boolean fixed, boolean ground, double pad) {
+        if (fixed && (ground || part[1] - part[0] >= 2.0 * INSIDE)) return new double[] {y, y};
+        double low = part[0] + (y - part[2]) - pad;
+        double high = part[1] + (y - part[2]) + pad;
+        return fixed ? new double[] {Math.min(low, y), Math.max(high, y)} : new double[] {low, high};
     }
 
     private static double[] part(double from, double to, double least, double most) {
