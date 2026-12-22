@@ -995,7 +995,7 @@ final class ExactLearn {
     }
 
     private static boolean inside(double[] a, double[] b) {
-        for (int i = 0; i < 4; i += 2) if (a[i] < b[i] - SAME || a[i + 1] > b[i + 1] + SAME) return false;
+        for (int i = 0; i < a.length; i += 2) if (a[i] < b[i] - SAME || a[i + 1] > b[i + 1] + SAME) return false;
         return true;
     }
 
