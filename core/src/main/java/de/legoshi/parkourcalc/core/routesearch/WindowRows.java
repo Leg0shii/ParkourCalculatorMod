@@ -71,6 +71,7 @@ final class WindowRows {
     final double[] normalZ = new double[CAPACITY];
     final double[] lead = new double[CAPACITY];
     double[] ahead;
+    final WindowSides sides = new WindowSides();
     double reached;
 
     private final WindowScene scene;
@@ -261,6 +262,7 @@ final class WindowRows {
             return;
         }
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
+        obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
     }
 
@@ -580,6 +582,9 @@ final class WindowRows {
                     }
                 }
             }
+        }
+        if (sides.recording && support == null) {
+            sides.record(obstacles, obstacleCount, box, p);
         }
         boolean stuckX = p.collidedHorizontally && p.motionX == 0.0 && (box[0] > p.posX || box[1] < p.posX);
         boolean stuckZ = p.collidedHorizontally && p.motionZ == 0.0 && (box[2] > p.posZ || box[3] < p.posZ);

@@ -1,0 +1,151 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+final class PlanAlive implements PlanReach.Landings {
+
+    private static final double BOUNCE_SCALE = 1000.0;
+
+    private final PlanMap map;
+    private final PlanCells[][] remaining;
+    private final int target;
+    private final PlanClimbs climbs;
+    private final BooleanSupplier stopped;
+    private final PlanReach reach;
+    private final PlanCells[][] reached;
+    private final List<Map<List<Integer>, PlanCells>> bounces = new ArrayList<Map<List<Integer>, PlanCells>>();
+    private final BitSet[] sources;
+    private final BitSet alive = new BitSet();
+    private final Deque<Integer> open = new ArrayDeque<Integer>();
+    private int from;
+    private int tick;
+
+    PlanAlive(PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, BooleanSupplier stopped) {
+        this.map = map;
+        this.remaining = remaining;
+        this.target = target;
+        this.climbs = climbs;
+        this.stopped = stopped;
+        this.reach = new PlanReach(map, this, false);
+        this.reached = new PlanCells[target + 1][map.surfaces.length];
+        this.sources = new BitSet[(target + 1) * map.surfaces.length];
+        for (int t = 0; t <= target; t++) {
+            bounces.add(new HashMap<List<Integer>, PlanCells>());
+        }
+    }
+
+    long work() {
+        return reach.work();
+    }
+
+    PlanCells[][] mask() {
+        from = PlanMap.NONE;
+        if (map.origin.onGround) {
+            arrive(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
+        } else {
+            reach.start(target);
+        }
+        for (tick = 0; tick < target; tick++) {
+            if (stopped.getAsBoolean()) {
+                return remaining;
+            }
+            for (Map.Entry<List<Integer>, PlanCells> e : bounces.get(tick).entrySet()) {
+                from = e.getKey().get(0);
+                reach.bounce(from, tick, e.getValue(), e.getKey().get(1) / BOUNCE_SCALE, target);
+            }
+            for (int s = 0; s < map.surfaces.length; s++) {
+                PlanCells cells = reached[tick][s];
+                if (cells != null) {
+                    from = s;
+                    reach.leave(s, tick, cells, target);
+                    land(null, s, tick + 1, reach.stay(s, cells), 0.0);
+                }
+            }
+        }
+        for (int s = 0; s < map.surfaces.length; s++) {
+            if (map.goals[s] && reach.within(reached[target][s], map.goalCells) != null) {
+                keep(place(s, target));
+            }
+        }
+        while (!open.isEmpty()) {
+            BitSet before = sources[open.poll()];
+            for (int at = before == null ? -1 : before.nextSetBit(0); at >= 0; at = before.nextSetBit(at + 1)) {
+                keep(at);
+            }
+        }
+        PlanCells[][] out = new PlanCells[target + 1][map.surfaces.length];
+        for (int t = 0; t <= target; t++) {
+            for (int s = 0; s < map.surfaces.length; s++) {
+                out[target - t][s] = alive.get(place(s, t)) ? remaining[target - t][s] : null;
+            }
+        }
+        return out;
+    }
+
+    private int place(int surface, int at) {
+        return at * map.surfaces.length + surface;
+    }
+
+    private void keep(int place) {
+        if (!alive.get(place)) {
+            alive.set(place);
+            open.add(place);
+        }
+    }
+
+    private void arrive(int surface, int at, PlanCells cells, double bounce) {
+        int place = place(surface, at);
+        if (from >= 0) {
+            sources[place] = sources[place] == null ? new BitSet() : sources[place];
+            sources[place].set(place(from, tick));
+        }
+        if (bounce > PlanReach.BOUNCE && at < target) {
+            join(bounces.get(at), Arrays.asList(surface, (int) Math.round(bounce * BOUNCE_SCALE)), cells);
+            return;
+        }
+        if (reached[at][surface] == null) {
+            reached[at][surface] = cells.copy();
+        } else {
+            reached[at][surface].add(cells);
+        }
+    }
+
+    private static void join(Map<List<Integer>, PlanCells> all, List<Integer> key, PlanCells cells) {
+        PlanCells known = all.putIfAbsent(key, cells.copy());
+        if (known != null) {
+            known.add(cells);
+        }
+    }
+
+    @Override
+    public boolean expects(PlanReach.Climb climb) {
+        return climbs.arrives(climb, remaining, target);
+    }
+
+    @Override
+    public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+        if (map.held != null && from < 0 && leg.climb == null) {
+            return true;
+        }
+        if (from >= 0 && expects(climb)) {
+            keep(place(from, tick));
+        }
+        return false;
+    }
+
+    @Override
+    public void land(PlanReach.Leg leg, int surface, int at, PlanCells cells, double bounce) {
+        PlanCells kept = at > target ? null : reach.within(cells, remaining[target - at][surface]);
+        if (kept != null) {
+            arrive(surface, at, kept, bounce);
+        }
+    }
+}

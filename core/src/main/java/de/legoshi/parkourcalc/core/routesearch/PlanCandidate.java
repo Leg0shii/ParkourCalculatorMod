@@ -19,6 +19,8 @@ final class PlanCandidate {
     final AtomicInteger touches = new AtomicInteger();
     double miss = Double.MAX_VALUE;
     double[] start;
+    PlanDraft draft;
+    int slides;
     private static final int PATIENCE = 5;
     private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
@@ -38,6 +40,7 @@ final class PlanCandidate {
     private int repairs;
     private int starts;
     private double nearest = Double.MAX_VALUE;
+    private boolean close;
     private double[] nearestHeadings;
     private byte[] nearestEased;
 
@@ -117,6 +120,12 @@ final class PlanCandidate {
         }
         misses.add(miss);
         return false;
+    }
+
+    synchronized boolean closeAtLast() {
+        boolean now = !close && nearest < CLOSE;
+        close |= now;
+        return now;
     }
 
     synchronized int starts() {
