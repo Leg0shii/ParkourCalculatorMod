@@ -104,7 +104,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         land.stop = stop;
         double room = land.settled(problem.start, 0);
         List<ExactLand.Move> out = room < HOPELESS || stop.getAsBoolean() ? null : land.land(LEAST);
-        tell("RIVAL way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom);
+        tell("RIVAL way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f%s", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom, out == null && land.stuck != null ? land.stuck : "");
         synchronized (found) {
             if (out != null && found.isEmpty()) found.addAll(out);
         }
