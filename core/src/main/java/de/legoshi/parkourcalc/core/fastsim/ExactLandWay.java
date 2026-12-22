@@ -73,6 +73,8 @@ final class ExactLandWay {
         ProofNode out = new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, n.gait, set, n.tile);
         out.low = n.low;
         out.high = n.high;
+        out.backs = n.backs;
+        out.past = n.past;
         return out;
     }
 
@@ -102,7 +104,11 @@ final class ExactLandWay {
     static ExactLandStep step(ProofRules rules, ProofNode from, ProofNode next) {
         if (from.set instanceof ExactLandSet && !(next.set instanceof ExactLandSet) && plain(rules, from, next)) {
             ExactLandStep out = ((ExactLandSet) from.set).sneaked(next.set);
-            if (out != null) return out;
+            if (out != null) {
+                out.backs = next.backs;
+                if (next.past != null) System.arraycopy(next.past, 0, out.past, 0, 4);
+                return out;
+            }
         }
         return step(next);
     }

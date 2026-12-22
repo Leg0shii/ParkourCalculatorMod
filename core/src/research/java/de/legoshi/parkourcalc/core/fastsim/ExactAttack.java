@@ -147,7 +147,7 @@ public final class ExactAttack {
             boolean beside = c.liquids != null && c.liquids.beside(point, q.posY, q.posY, q.motionY, q.motionY, last - t);
             if (!beside && c.map != null && !c.map.alive(point, q.posY, q.posY, q.motionY, q.onGround, last - t)) fault = "MAP CALLS IT DEAD: " + (last - t) + " ticks left";
             else if (!wet && !search.alive(node, c.reach.ways(last - t, q.posY, q.posY, q.motionY, q.onGround))) fault = "REACH CALLS IT DEAD: " + (last - t) + " ticks left";
-            for (ExactLookAhead a : ahead) if (!wet && fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
+            for (ExactLookAhead a : ahead) if ((!wet || a.swims()) && fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
         }
         if (fault != null) return fault;
         fault = walled(c, path);

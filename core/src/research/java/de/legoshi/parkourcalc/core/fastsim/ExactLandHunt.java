@@ -9,10 +9,12 @@ final class ExactLandHunt {
     private ExactLandHunt() {
     }
 
-    static List<ExactLand.Move> hunt(ExactCase c, long nanos, long learnNanos, List<FastPlayer> known, ExactLookAhead near) throws Exception {
+    static List<ExactLand.Move> hunt(ExactCase c, long nanos, long learnNanos, List<FastPlayer> known, List<List<FastPlayer>> routes) throws Exception {
         ExactRun run = new ExactRun(c);
         run.say = System.out::println;
-        if (near != null) run.ahead.add(near);
+        if (routes != null) {
+            run.ahead.add(new ExactLandNear(routes, c.horizon, Integer.getInteger("pkc.land.early", 2), Double.parseDouble(System.getProperty("pkc.land.wide", "0.6")), Double.parseDouble(System.getProperty("pkc.land.tall", "0.7"))));
+        }
         List<ExactRun.Pass> plain = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : run.passes) if (!pass.paired) plain.add(pass);
         run.passes = plain;
@@ -20,14 +22,16 @@ final class ExactLandHunt {
         ExactLandDecide decide = duel.walk;
         decide.say = System.out::println;
         if (duel.tree != null) duel.tree.say = System.out::println;
-        if (known != null) decide.before = learn -> {
+        decide.before = learn -> {
+            if (routes != null) learn.order = ExactLandNear.along(routes, c.horizon);
+            if (known == null) return;
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
             System.out.println("HUNT known route followed to tick " + judge.follow(known));
         };
         run.decide = duel;
         ExactReport report = run.run(nanos);
-        System.out.println(String.format(Locale.ROOT, "HUNT horizon %d " + (near == null ? "" : "near known routes ") + "refused %d stopped %s unsupported %s left region %s landed %s setup %.1f s sets %.1f s", c.horizon, report.refused, report.stopped, report.unsupported, report.leftRegion,
+        System.out.println(String.format(Locale.ROOT, "HUNT horizon %d " + (routes == null ? "" : "near known routes ") + "refused %d stopped %s unsupported %s left region %s landed %s setup %.1f s sets %.1f s", c.horizon, report.refused, report.stopped, report.unsupported, report.leftRegion,
                 !duel.found().isEmpty(), c.seconds, report.seconds));
         return duel.found().isEmpty() ? null : duel.found();
     }
@@ -37,13 +41,12 @@ final class ExactLandHunt {
         RouteBenchSuite.Problem p = ProofMain.load();
         ExactCase c = ProofMain.problem(p, target);
         List<FastPlayer> known = System.getProperty("pkc.land.trace") == null ? null : ProofMain.route(p, System.getProperty("pkc.proof.route"));
-        ExactLookAhead near = null;
+        List<List<FastPlayer>> routes = null;
         if (System.getProperty("pkc.land.near") != null) {
-            List<List<FastPlayer>> routes = new ArrayList<List<FastPlayer>>();
+            routes = new ArrayList<List<FastPlayer>>();
             for (String file : System.getProperty("pkc.land.near").split(",")) routes.add(ProofMain.route(p, file));
-            near = new ExactLandNear(routes, target, Integer.getInteger("pkc.land.early", 2), Double.parseDouble(System.getProperty("pkc.land.wide", "0.6")), Double.parseDouble(System.getProperty("pkc.land.tall", "0.7")));
         }
-        List<ExactLand.Move> out = hunt(c, (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "60")) * 1e9), (long) (Double.parseDouble(System.getProperty("pkc.learn.seconds", "30")) * 1e9), known, near);
+        List<ExactLand.Move> out = hunt(c, (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "60")) * 1e9), (long) (Double.parseDouble(System.getProperty("pkc.learn.seconds", "30")) * 1e9), known, routes);
         if (out != null) for (ExactLand.Move m : out) System.out.println("ROW " + m.keys + " " + m.yaw);
     }
 }

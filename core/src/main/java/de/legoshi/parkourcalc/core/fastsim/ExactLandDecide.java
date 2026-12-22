@@ -21,7 +21,9 @@ final class ExactLandDecide implements ExactRun.Decide {
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 ? null : shuffled(worker);
 
+    private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
+    private ExactLearn last;
     private final BooleanSupplier stop;
     private final long most;
 
@@ -37,11 +39,13 @@ final class ExactLandDecide implements ExactRun.Decide {
         final AtomicInteger verdict = new AtomicInteger(ExactLearn.OVER);
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
         final ExactLearn learn = new ExactLearn(problem, trail, open);
+        if (HANDED && threads == 1) learn.older = last;
+        last = learn;
         if (before != null) before.accept(learn);
         List<ExactLearn> walks = new ArrayList<ExactLearn>();
         walks.add(learn);
         for (int i = 1; i < threads; i++) walks.add(new ExactLearn(learn));
-        for (int i = 0; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
+        for (int i = learn.order == null ? 0 : 1; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
         List<Thread> others = new ArrayList<Thread>();
         for (final ExactLearn walk : walks) {
             walk.stop = over;
@@ -93,7 +97,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         tell(line.toString());
         tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (sure ? "" : " unsure"));
         if (!found.isEmpty()) return FOUND;
-        return sure && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
+        return sure && threads == 1 && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
     }
 
     private boolean lands(ExactLearn learn, ExactLandWay way, BooleanSupplier over) {
@@ -121,7 +125,7 @@ final class ExactLandDecide implements ExactRun.Decide {
             ExactLandStep step = way.steps.get(t);
             if (!step.crept || step.unknown) continue;
             for (int axis = 0; axis < 2; axis++) {
-                if (!step.free(axis)) continue;
+                if (!step.free(axis) || !learn.solver.crept[2 * t + axis]) continue;
                 double wanted = learn.solver.value[ExactChainSolver.MOVE][2 * t + axis];
                 double move = learn.solver.value[ExactChainSolver.CREEP][2 * t + axis];
                 if (Math.abs(wanted - move) > HELD) way.hold(t, axis, move, wanted);

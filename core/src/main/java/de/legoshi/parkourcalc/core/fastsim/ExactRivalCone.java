@@ -166,7 +166,7 @@ final class ExactRivalCone {
         java.util.List<Part> list = new java.util.ArrayList<Part>();
         for (int e = 0; e < field.edges; e++) {
             if (!field.edgeOpen[e]) continue;
-            for (int k = 0; k < (field.soft[e] ? 4 : 1); k++) list.add(part(e, k));
+            for (int k = 0; k < 4; k++) if ((field.loose(e, 0) || (k & 1) == 0) && (field.loose(e, 1) || k < 2)) list.add(part(e, k));
         }
         parts = list.toArray(new Part[0]);
         nu = new double[rows];
@@ -291,7 +291,9 @@ final class ExactRivalCone {
                 p.row(c);
                 extra += 2;
             }
+            double gain = field.loose(e, a) ? variant >> a & 1 : field.rows[r + ExactRivalField.GAIN];
             double[] raw = w.clone();
+            if (field.soft[e]) for (int i = 0; i < size; i++) raw[i] *= gain;
             raw[place] += 1;
             double low = field.rows[r + ExactRivalField.NEXT_LOW];
             double high = field.rows[r + ExactRivalField.NEXT_HIGH];
@@ -312,15 +314,14 @@ final class ExactRivalCone {
             if (keep > 0 && !field.end[t]) {
                 p.slow[a] = p.count;
                 double[] c = w.clone();
-                c[0] -= field.box[2 * (t * 4 + 2 + a)] / keep - THIN;
+                c[0] -= field.wantLow(e, a) - THIN;
                 p.row(c);
                 p.fast[a] = p.count;
                 c = new double[size];
                 for (int i = 0; i < size; i++) c[i] = -w[i];
-                c[0] += field.box[2 * (t * 4 + 2 + a) + 1] / keep + THIN;
+                c[0] += field.wantHigh(e, a) + THIN;
                 p.row(c);
             }
-            double gain = field.soft[e] ? variant >> a & 1 : field.rows[r + ExactRivalField.GAIN];
             for (int i = 0; i < size; i++) {
                 p.move[(1 + a) * size + i] = gain * w[i];
                 p.move[(3 + a) * size + i] = keep * w[i];
