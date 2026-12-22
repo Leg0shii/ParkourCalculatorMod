@@ -126,6 +126,7 @@ final class PlanCalmModel {
     private final List<List<double[]>> dries = new ArrayList<List<double[]>>();
     private final List<List<double[]>> tops = new ArrayList<List<double[]>>();
     private final List<List<double[]>> rungs = new ArrayList<List<double[]>>();
+    private final List<List<double[]>> blips = new ArrayList<List<double[]>>();
     private final List<List<double[]>> vines = new ArrayList<List<double[]>>();
     private final List<List<double[]>> odd = new ArrayList<List<double[]>>();
     private final List<List<double[]>> bogs = new ArrayList<List<double[]>>();
@@ -543,6 +544,7 @@ final class PlanCalmModel {
                 gap = "clipped jump at " + t;
             }
         }
+        blips.add(stands && floor.isEmpty() ? blip(w, a, b, floor) : new ArrayList<double[]>());
         vines.add(beside);
         leaps.add(leap);
         ledges.add(ledge);
@@ -556,6 +558,38 @@ final class PlanCalmModel {
         pools.add(pool);
         dries.add(dry);
         this.tops.add(over);
+    }
+
+    private static List<double[]> blip(FastWorld w, FastPlayer a, FastPlayer b, List<double[]> floor) {
+        List<double[]> kept = new ArrayList<double[]>();
+        if (a.onGround || a.motionY >= 0.0 || Math.abs(b.posY - a.posY) > SAME) {
+            return kept;
+        }
+        double pad = -FAR;
+        for (int pass = 0; pass < 3; pass++) {
+            for (int bx = floor(b.posX - NEAR); bx <= floor(b.posX + NEAR); bx++) {
+                for (int bz = floor(b.posZ - NEAR); bz <= floor(b.posZ + NEAR); bz++) {
+                    for (int by = floor(a.posY + a.motionY) - 2; by <= floor(a.posY); by++) {
+                        BlockKind block = w.at(bx, by, bz);
+                        for (int q = 0; q < block.boxCount; q++) {
+                            double top = by + block.boxes[q * 6 + 4];
+                            double[] rect = WindowScene.grown(block.boxes, q * 6, bx, bz);
+                            if (top < a.posY + a.motionY - SAME || top > a.posY + SAME) {
+                                continue;
+                            }
+                            if (pass == 0 && within(rect, a.posX, a.posZ)) {
+                                pad = Math.max(pad, top);
+                            } else if (pass == 1 && Math.abs(top - pad) < SAME) {
+                                floor.add(rect);
+                            } else if (pass == 2 && pad > -FAR && top > pad + SAME) {
+                                kept.add(rect);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return kept;
     }
 
     private List<double[]> strange(FastWorld w, int t) {
@@ -625,6 +659,9 @@ final class PlanCalmModel {
                 if (sneaks[t] && ground[t] && trace[t + 1].onGround) {
                     stay(floors.get(t), t + 1, place);
                 }
+            }
+            if (!blips.get(t).isEmpty()) {
+                stay(blips.get(t), t + 1, place);
             }
             if (rungCounts[t] && rung[t]) {
                 stay(rungs.get(t), t, place);
