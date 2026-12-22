@@ -64,7 +64,7 @@ final class WindowRollout {
     private final WindowScene scene;
     private final Movement189 movement;
     private final FastPlayer player = new FastPlayer();
-    private int at;
+    int at;
     private boolean ground;
     private int left;
     private int t;
@@ -86,7 +86,7 @@ final class WindowRollout {
 
     static final class Mark {
         private final FastPlayer player = new FastPlayer();
-        private int at;
+        int at;
         private boolean ground;
         private int left;
         private int t;
