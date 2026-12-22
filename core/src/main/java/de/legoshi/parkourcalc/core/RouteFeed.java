@@ -24,6 +24,7 @@ final class RouteFeed {
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
     private static final long SETTLE_NANOS = Long.getLong("pkc.route.settleMs", 6000L) * 1_000_000L;
     private static final long LAST_NANOS = Long.getLong("pkc.route.lastCalmMs", 1500L) * 1_000_000L;
+    private static final long LONGER_NANOS = Long.getLong("pkc.route.longerWaitMs", 7000L) * 1_000_000L;
     private static final double SAME_RATE = 1.0e-6;
 
     private static final long CUT_AGAIN_MILLIS = 100L;
@@ -92,8 +93,13 @@ final class RouteFeed {
     private boolean closing;
     private boolean cut;
     private boolean overdue;
+    private int calming;
+    private WaveRoute calmed;
+    private List<InputRow> calmedRows;
     private Thread worker;
     private Candidate pending;
+    private List<InputRow> kept;
+    private String keptSource = "";
     private CalmerLength.Result longer;
 
     RouteFeed(IntFunction<WaveRoute> calmers, Rate rate, Stage stage, int threads, int ceiling, long began) {
@@ -138,7 +144,7 @@ final class RouteFeed {
     }
 
     synchronized boolean settled() {
-        return level >= FULL && running == null;
+        return level >= FULL && running == null && kept == null;
     }
 
     boolean found(List<InputRow> rows, String from) {
@@ -158,6 +164,7 @@ final class RouteFeed {
         source = from;
         level = RAW;
         longer = null;
+        kept = null;
         shownRate = Double.NaN;
         gainedAt = System.nanoTime();
         gains.add(new Gain(rows.size(), from, gainedAt));
@@ -313,6 +320,7 @@ final class RouteFeed {
     }
 
     synchronized void shown(int shownTicks) {
+        if (shownTicks == ticks) kept = null;
         for (Gain g : gains) if (g.ticks == shownTicks && g.shown == 0L) g.shown = System.nanoTime();
     }
 
@@ -333,6 +341,27 @@ final class RouteFeed {
         pending = null;
         cut();
         return true;
+    }
+
+    synchronized void keeps(List<InputRow> live, String from) {
+        kept = live;
+        keptSource = from;
+        notifyAll();
+    }
+
+    private void backToKept() {
+        best = kept;
+        calmest = kept;
+        source = keptSource;
+        ticks = kept.size();
+        kept = null;
+        longer = null;
+        shownRate = Double.NaN;
+        level = FIRST;
+        long now = System.nanoTime();
+        Gain gain = new Gain(ticks, source, now);
+        gain.shown = now;
+        gains.add(gain);
     }
 
     synchronized void forget(Candidate c) {
@@ -369,10 +398,14 @@ final class RouteFeed {
         if (w == null) return;
         boolean interrupted = false;
         long left = closingNanos();
+        boolean waited = !CalmerLength.ON;
         while (w.isAlive()) {
             try {
                 if (left > 0L) {
                     w.join(Math.max(1L, left / 1_000_000L));
+                } else if (!waited) {
+                    waited = true;
+                    awaitLonger(w);
                 } else {
                     synchronized (this) {
                         overdue = true;
@@ -386,6 +419,16 @@ final class RouteFeed {
             }
         }
         if (interrupted) Thread.currentThread().interrupt();
+    }
+
+    private void awaitLonger(Thread w) throws InterruptedException {
+        long end = System.nanoTime() + LONGER_NANOS;
+        while (w.isAlive() && System.nanoTime() < end) {
+            synchronized (this) {
+                if (stops > 0 || calming != FULL || settled() || CalmerLength.calm(shownRate)) return;
+            }
+            w.join(CUT_AGAIN_MILLIS);
+        }
     }
 
     private synchronized long closingNanos() {
@@ -415,6 +458,7 @@ final class RouteFeed {
                 synchronized (this) {
                     if (best != rows || stops != stopped) continue;
                     running = w;
+                    calming = next;
                     cut = false;
                 }
                 calm(w, rows, from, next);
@@ -438,15 +482,24 @@ final class RouteFeed {
             wait(Math.max(1L, left / 1_000_000L));
             return RAW;
         }
-        if (stops > 0) return -1;
+        if (stops > 0) {
+            if (kept == null || pending != null) return -1;
+            backToKept();
+            return RAW;
+        }
         if (level < FULL) {
             long left = FULL_AFTER_NANOS - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone) return FULL;
             wait(Math.max(1L, left / 1_000_000L));
             return RAW;
         }
-        if (closing) return -1;
-        wait();
+        if (closing && (kept == null || overdue)) return -1;
+        if (closing && pending == null) {
+            backToKept();
+            return RAW;
+        }
+        if (closing) wait(CUT_AGAIN_MILLIS);
+        else wait();
         return RAW;
     }
 
@@ -478,7 +531,10 @@ final class RouteFeed {
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
             if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
             w.onCalmed = () -> early[0] |= offered(w, rows, from);
+            if (next == FULL && calmedRows == rows) w.continues(calmed);
             w.calm(rows, next < FULL);
+            calmed = next == FULL ? null : w;
+            calmedRows = rows;
             choices.addAll(sized(w, rows));
             if (choices.isEmpty() && next > FIRST) {
                 List<InputRow> tidy = w.tidy(rows);

@@ -90,6 +90,10 @@ final class PlanTimed {
         return new BlockKind(like.id, like.meta, like.flags & ~BlockKind.AIR, like.slipperiness, Arrays.copyOf(boxes, n));
     }
 
+    PlanTimed changing(Integer... ticks) {
+        return new PlanTimed(loose, versions, Arrays.asList(ticks));
+    }
+
     List<FastWorld> versions() {
         return versions;
     }

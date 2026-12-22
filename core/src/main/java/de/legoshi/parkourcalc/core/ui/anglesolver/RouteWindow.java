@@ -7,17 +7,71 @@ import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImGui;
 import imgui.ImGuiIO;
-import imgui.ImVec2;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public final class RouteWindow implements RenderInterface {
 
-    public enum Phase {IDLE, RUNNING, CALMING, FOUND, FAILED, STOPPED}
+    public enum Mode {EXTEND, IMPROVE, RECALCULATE}
+
+    public enum Tone {PLAIN, RUNNING, OK, WARNING, FAILED}
+
+    public static final class Line {
+        final String label;
+        final String text;
+        final Tone tone;
+
+        private Line(String label, String text, Tone tone) {
+            this.label = label;
+            this.text = text;
+            this.tone = tone;
+        }
+    }
+
+    public static final class Panel {
+        public final Tone tone;
+        public final String header;
+        public final double seconds;
+        public final List<Line> lines = new ArrayList<Line>();
+
+        public Panel(Tone tone, String header, double seconds) {
+            this.tone = tone;
+            this.header = header;
+            this.seconds = seconds;
+        }
+
+        public Panel row(String label, String text) {
+            lines.add(new Line(label, text, Tone.PLAIN));
+            return this;
+        }
+
+        public Panel warn(String label, String text) {
+            lines.add(new Line(label, text, Tone.WARNING));
+            return this;
+        }
+
+        public Panel text(String text) {
+            return row(null, text);
+        }
+
+        public Panel next(String text) {
+            lines.add(new Line(null, text, Tone.RUNNING));
+            return this;
+        }
+
+        @Override
+        public String toString() {
+            StringBuilder all = new StringBuilder(header);
+            for (Line l : lines) all.append('\n').append(l.label == null ? "" : l.label + ": ").append(l.text);
+            return all.toString();
+        }
+    }
 
     public interface Host {
         int rowCount();
@@ -30,64 +84,68 @@ public final class RouteWindow implements RenderInterface {
 
         void setEnd(int row);
 
-        boolean canAddEndRow();
+        Mode mode();
 
-        void addEndRow();
+        void setMode(Mode mode);
 
-        String goalText();
+        String[] goalLines();
 
-        boolean ownGoal();
+        boolean hasGoal();
 
-        String cannotImprove();
+        boolean calmer();
 
-        String cannotRecalculate();
+        void setCalmer(boolean calmer);
 
-        void improve();
+        boolean pressesButtons();
 
-        void recalculate();
+        void setPressesButtons(boolean presses);
+
+        boolean canSearch();
+
+        boolean isRunning();
+
+        void search();
 
         void stop();
 
-        Phase phase();
-
-        boolean improving();
-
-        int ticksNow();
-
-        double elapsedSeconds();
-
-        String status();
-
-        String message();
-
-        String warning();
+        Panel panel();
     }
 
     public static final String TITLE = "Route";
     public static final String WINDOW_ID = "###route_window";
-    private static final float WIN_W = 350f;
+    private static final float WIN_W = 390f;
+    private static final int PANEL_ROWS = 6;
     private static final String TICKS = "Ticks";
+    private static final String MODE = "Mode";
     private static final String GOAL = "Goal";
-    private static final String IMPROVE = "Improve";
-    private static final String RECALCULATE = "Recalculate";
+    private static final String PATH = "Path";
+    private static final String BUTTONS = "Buttons";
+    private static final String SEARCH = "Search";
     private static final String STOP = "Stop";
-    private static final String ADD_END = "Add End row";
-    private static final String ADD_END_TIP = "Adds an empty tick after the last one and makes it the Route End, to search a new route from where your TAS stops."
-            + " Put X or Z constraints on it, then press Recalculate.";
-    private static final String NO_END = "Right-click ticks in the tick list to set Route Start and Route End, or add an End row after the last tick.";
-    private static final String ONLY_START = "Route Start is tick %d. Right-click the tick where the path has to arrive to set Route End.";
-    private static final String START_TIP = "Route Start: the search begins where your path stands at this tick, with its speed and facing."
+    private static final String[] LABELS = {TICKS, MODE, GOAL, PATH, BUTTONS};
+    private static final String[] MODES = {"Extend", "Improve", "Recalculate"};
+    private static final String[] MODE_TIPS = {
+            "Goes on from the end of your TAS to a new goal block. The rows you already have stay as they are.",
+            "Makes the part from Start to End shorter. Starts from your rows and replaces them only with fewer ticks.",
+            "Searches the part from Start to End from scratch and ignores your rows there."
+                    + " Use it when the way itself is bad or the goal has moved."
+                    + " If your rows already reach the goal, it never puts in a longer route."};
+    private static final String[] PATHS = {"Shortest", "Calmer"};
+    private static final String[] PATH_TIPS = {
+            "The path with the fewest ticks.",
+            "Up to one tick longer, but the camera turns less. Without such a path the shortest one stays."};
+    private static final String[] PRESSES = {"Ignore", "Press"};
+    private static final String[] PRESS_TIPS = {
+            "Route leaves buttons alone. Trapdoors stay as they are.",
+            "Route may press a button on the way when that opens a trapdoor it needs."
+                    + " It turns the camera to the button, clicks and goes on over the open trapdoor."
+                    + " The shorter path wins, with or without a press."};
+    private static final String EXTEND_TICKS_TIP = "Extend goes on from the end of your TAS. Pick Improve or Recalculate to choose the ticks.";
+    private static final String START_TIP = "The search begins where your path stands at this tick, with its speed and facing."
             + " Rows before it are never changed.";
-    private static final String END_TIP = "Route End: the tick where the path has to arrive. Its X, Y and Z constraints say where.";
-    private static final String GOAL_TIP = "Where the path has to stand at Route End. Put X or Z constraints on that tick to choose the place;"
-            + " without them it is within 0.1 blocks of where your path stands there now.";
-    private static final String IMPROVE_TIP = "Looks for a path with fewer ticks and uses your rows as the guide."
-            + " Your rows stay until a shorter path is found.";
-    private static final String RECALCULATE_TIP = "Ignores the rows between Start and End and searches the way from Start anew."
-            + " If your rows already reach the End, only a path that is not longer replaces them."
-            + " Takes longer than Improve on hard stretches.";
-    private static final String BOTH_TIP = " Constraints on the ticks between Start and End are removed once a path is put in."
-            + " Ctrl+Z brings your rows back.";
+    private static final String END_TIP = "The tick where the path has to arrive.";
+    private static final String GOAL_TIP = "Where the path has to stand at the last of these ticks.";
+    private static final String SEARCH_TIP = "Search, then put the path into your TAS. Ctrl+Z brings your rows back.";
     private static final String STOP_TIP = "Stop the search and keep the shortest path found so far.";
 
     private final Host host;
@@ -123,50 +181,44 @@ public final class RouteWindow implements RenderInterface {
     }
 
     private void body(ImGuiIO io, float scale) {
-        boolean busy = running();
-        if (host.end() < 0) {
-            noEnd();
-            return;
-        }
-        float labelW = Math.max(ImGui.calcTextSize(TICKS).x, ImGui.calcTextSize(GOAL).x) + ThemeManager.SM * scale;
-        if (busy) ImGui.beginDisabled(true);
-        ticks(labelW, scale);
-        if (busy) ImGui.endDisabled();
-        goal(labelW);
-        if (!busy && host.canAddEndRow()) {
-            if (Controls.secondaryButton(ADD_END)) host.addEndRow();
-            TooltipUtil.onHover(ADD_END_TIP);
-        }
-        ThemeManager.sectionSpacing();
-        actions(busy);
-        if (host.phase() != Phase.IDLE) {
-            ThemeManager.paddedSeparator();
-            panel(io, scale);
-        }
-    }
-
-    private void noEnd() {
-        ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-        ImGui.textWrapped(host.start() < 0 ? NO_END : String.format(Locale.ROOT, ONLY_START, host.start() + 1));
-        ThemeManager.popTextColor();
-        ThemeManager.sectionSpacing();
-        if (Controls.primaryButton(ADD_END)) host.addEndRow();
-        TooltipUtil.onHover(ADD_END_TIP);
-    }
-
-    private boolean running() {
-        return host.phase() == Phase.RUNNING || host.phase() == Phase.CALMING;
-    }
-
-    private void ticks(float labelW, float scale) {
+        boolean busy = host.isRunning();
+        float labelW = 0f;
+        for (String l : LABELS) labelW = Math.max(labelW, ImGui.calcTextSize(l).x);
+        labelW += ThemeManager.SM * scale;
         Controls.pushInputFrameHeight();
+        ticks(labelW, scale, busy);
+        if (busy) ImGui.beginDisabled(true);
+        SolverWidgets.rowLabel(MODE, labelW);
+        int mode = SolverWidgets.segmented("routeMode", MODES, MODE_TIPS, host.mode().ordinal(), ImGui.getContentRegionAvail().x);
+        if (mode >= 0 && !busy) host.setMode(Mode.values()[mode]);
+        goal(labelW);
+        if (busy) ImGui.endDisabled();
+        SolverWidgets.rowLabel(PATH, labelW);
+        int path = SolverWidgets.segmented("routePath", PATHS, PATH_TIPS, host.calmer() ? 1 : 0, ImGui.getContentRegionAvail().x);
+        if (path >= 0) host.setCalmer(path == 1);
+        if (busy) ImGui.beginDisabled(true);
+        SolverWidgets.rowLabel(BUTTONS, labelW);
+        int press = SolverWidgets.segmented("routeButtons", PRESSES, PRESS_TIPS, host.pressesButtons() ? 1 : 0, ImGui.getContentRegionAvail().x);
+        if (press >= 0 && !busy) host.setPressesButtons(press == 1);
+        if (busy) ImGui.endDisabled();
+        Controls.popInputFrameHeight();
+        ThemeManager.sectionSpacing();
+        action(busy);
+        ThemeManager.paddedSeparator();
+        panel(io, scale);
+    }
+
+    private void ticks(float labelW, float scale, boolean busy) {
+        boolean automatic = host.mode() == Mode.EXTEND;
+        if (busy || automatic) ImGui.beginDisabled(true);
         SolverWidgets.rowLabel(TICKS, labelW);
+        ImGui.beginGroup();
         float gap = ImGui.getStyle().getItemInnerSpacing().x;
         float fieldW = Math.max(40f * scale, (ImGui.getContentRegionAvail().x - ImGui.calcTextSize("to").x - 2f * gap) * 0.5f);
         int last = Math.max(0, host.rowCount() - 1);
         startBuf.set(host.start() + 1);
         if (Controls.inputInt("##routeStart", startBuf, fieldW)) host.setStart(Math.max(0, Math.min(last, startBuf.get() - 1)));
-        TooltipUtil.onHover(START_TIP);
+        if (!automatic) TooltipUtil.onHover(START_TIP);
         ImGui.sameLine(0, gap);
         ThemeManager.pushTextColor(ThemeManager.textDimColor());
         ImGui.alignTextToFramePadding();
@@ -175,80 +227,100 @@ public final class RouteWindow implements RenderInterface {
         ImGui.sameLine(0, gap);
         endBuf.set(host.end() + 1);
         if (Controls.inputInt("##routeEnd", endBuf, fieldW)) host.setEnd(Math.max(0, Math.min(last, endBuf.get() - 1)));
-        TooltipUtil.onHover(END_TIP);
-        Controls.popInputFrameHeight();
+        if (!automatic) TooltipUtil.onHover(END_TIP);
+        ImGui.endGroup();
+        if (busy || automatic) ImGui.endDisabled();
+        if (automatic) TooltipUtil.onHover(EXTEND_TICKS_TIP);
     }
 
     private void goal(float labelW) {
+        String[] lines = host.goalLines();
         SolverWidgets.rowLabel(GOAL, labelW);
-        ThemeManager.pushTextColor(host.ownGoal() ? ThemeManager.textColor() : ThemeManager.textMutedColor());
-        ImGui.textWrapped(host.goalText());
+        ThemeManager.pushTextColor(host.hasGoal() ? ThemeManager.textColor() : ThemeManager.textMutedColor());
+        ImGui.text(lines[0] + "\n" + lines[1]);
         ThemeManager.popTextColor();
         TooltipUtil.onHover(GOAL_TIP);
     }
 
-    private void actions(boolean busy) {
-        button(IMPROVE, IMPROVE_TIP, busy, host.cannotImprove(), true, host::improve);
-        ImGui.sameLine();
-        button(RECALCULATE, RECALCULATE_TIP, busy, host.cannotRecalculate(), false, host::recalculate);
-        if (!busy) return;
-        ImGui.sameLine();
-        Controls.cursorToRightAlignedButton(STOP);
-        if (Controls.secondaryButton(STOP)) host.stop();
-        TooltipUtil.onHover(STOP_TIP);
-    }
-
-    private static void button(String label, String tip, boolean busy, String refusal, boolean primary, Runnable action) {
-        if (busy || refusal != null) {
-            Controls.disabledButton(label);
-            TooltipUtil.onHover(refusal != null ? refusal : tip + BOTH_TIP);
-            return;
+    private void action(boolean busy) {
+        if (busy) {
+            if (Controls.secondaryButton(STOP)) host.stop();
+            TooltipUtil.onHover(STOP_TIP);
+        } else if (!host.canSearch()) {
+            Controls.disabledButton(SEARCH);
+        } else {
+            if (Controls.primaryButton(SEARCH)) host.search();
+            TooltipUtil.onHover(SEARCH_TIP);
         }
-        if (primary ? Controls.primaryButton(label) : Controls.secondaryButton(label)) action.run();
-        TooltipUtil.onHover(tip + BOTH_TIP);
     }
 
     private void panel(ImGuiIO io, float scale) {
         float pad = ThemeManager.SM * scale;
-        Phase phase = host.phase();
-        String clock = String.format(Locale.ROOT, "%.1fs", host.elapsedSeconds());
-        String warning = host.warning();
-        float width = ImGui.getContentRegionAvailX() - 4f * pad;
-        int rows = Math.max(4, 2 + (running() ? 1 : lines(host.message(), width)) + (warning == null ? 0 : lines(warning, width)));
-        if (running()) {
-            AngleSolverWindow.beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), rows, pad);
-            AngleSolverWindow.drawPanelHeader(runningHeader(), ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
-            ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-            ImGui.text(host.status());
-            ThemeManager.popTextColor();
-        } else if (phase == Phase.FOUND) {
-            AngleSolverWindow.beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), rows, pad);
-            AngleSolverWindow.drawPanelHeader(host.improving() ? "Path improved" : "Route found", ThemeManager.okColor(), Float.NaN, 0f,
-                    false, clock, null, pad, scale);
-            ImGui.textWrapped(host.message());
-        } else {
-            AngleSolverWindow.beginResultChild(io, ThemeManager.dangerTintColor(0.10f), ThemeManager.dangerTintColor(0.45f), rows, pad);
-            AngleSolverWindow.drawPanelHeader(phase == Phase.STOPPED ? "Stopped" : host.improving() ? "No shorter path" : "No route",
-                    ThemeManager.dangerColor(), Float.NaN, 0f, false, clock, null, pad, scale);
-            ImGui.textWrapped(host.message());
+        Panel panel = host.panel();
+        String clock = Double.isNaN(panel.seconds) ? null : String.format(Locale.ROOT, "%.1fs", panel.seconds);
+        float labelW = 0f;
+        for (Line l : panel.lines) {
+            if (l.label != null) labelW = Math.max(labelW, ImGui.calcTextSize(l.label).x + 2f * pad);
         }
-        if (warning != null) {
-            ThemeManager.pushTextColor(ThemeManager.warningColor());
-            ImGui.textWrapped(warning);
+        AngleSolverWindow.beginResultChild(io, fill(panel.tone), border(panel.tone), PANEL_ROWS, pad);
+        AngleSolverWindow.drawPanelHeader(panel.header, header(panel.tone), Float.NaN, 0f, panel.tone == Tone.RUNNING, clock, null, pad, scale);
+        for (Line l : panel.lines) {
+            if (l.label != null) {
+                float left = ImGui.getCursorPosX();
+                ThemeManager.pushTextColor(ThemeManager.textMutedColor());
+                ImGui.text(l.label);
+                ThemeManager.popTextColor();
+                ImGui.sameLine();
+                ImGui.setCursorPosX(left + labelW);
+            }
+            ThemeManager.pushTextColor(l.tone == Tone.WARNING ? ThemeManager.warningColor()
+                    : l.tone == Tone.RUNNING ? ThemeManager.accentColor() : ThemeManager.textColor());
+            ImGui.textWrapped(l.text);
             ThemeManager.popTextColor();
         }
         AngleSolverWindow.endResultChild();
     }
 
-    private static int lines(String text, float width) {
-        ImVec2 size = new ImVec2();
-        ImGui.calcTextSize(size, text, false, width);
-        return Math.round(size.y / ImGui.getTextLineHeight());
+    private static int fill(Tone tone) {
+        switch (tone) {
+            case RUNNING:
+                return ThemeManager.accentTintColor(0.10f);
+            case OK:
+                return ThemeManager.okTintColor(0.10f);
+            case WARNING:
+                return ThemeManager.warningTintColor(0.10f);
+            case FAILED:
+                return ThemeManager.dangerTintColor(0.10f);
+            default:
+                return ThemeManager.accentTintColor(0.04f);
+        }
     }
 
-    private String runningHeader() {
-        if (host.phase() == Phase.CALMING) return "Calming turns";
-        if (host.ticksNow() > 0) return String.format(Locale.ROOT, "%d ticks, still improving", host.ticksNow());
-        return host.improving() ? "Improving" : "Searching route";
+    private static int border(Tone tone) {
+        switch (tone) {
+            case RUNNING:
+                return ThemeManager.accentTintColor(0.45f);
+            case OK:
+                return ThemeManager.okTintColor(0.45f);
+            case WARNING:
+                return ThemeManager.warningTintColor(0.45f);
+            case FAILED:
+                return ThemeManager.dangerTintColor(0.45f);
+            default:
+                return ThemeManager.accentTintColor(0.20f);
+        }
+    }
+
+    private static int header(Tone tone) {
+        switch (tone) {
+            case OK:
+                return ThemeManager.okColor();
+            case WARNING:
+                return ThemeManager.warningColor();
+            case FAILED:
+                return ThemeManager.dangerColor();
+            default:
+                return ThemeManager.textColor();
+        }
     }
 }

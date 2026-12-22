@@ -76,6 +76,18 @@ public class RouteTrendTest {
     }
 
     @Test
+    public void ofTwoEvenTurnsTheSmallerOneWins() {
+        double[][] still = new double[2][11];
+        double[] wide = new double[10];
+        double[] small = new double[10];
+        for (int t = 0; t < 10; t++) {
+            wide[t] = 9.0 * (t + 1);
+            small[t] = 4.0 * (t + 1);
+        }
+        assertTrue(RouteTrend.score(9.0, wide, still) > RouteTrend.score(4.0, small, still));
+    }
+
+    @Test
     public void aRouteThatMissesIsNoStart() {
         ConstraintGoal goal = climb();
         RouteTrend trend = new RouteTrend(world, null, from, WaveRoute.reach(goal), RECT, () -> false);
