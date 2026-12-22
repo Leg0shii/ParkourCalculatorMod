@@ -7,6 +7,7 @@ final class ExactReport {
     boolean unsupported;
     boolean leftRegion;
     boolean stopped;
+    boolean found;
     String unseen = "";
     long nodes;
     long made;

@@ -58,7 +58,7 @@ final class ExactCase {
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
         worlds = ExactWorlds.distinct(allTimes, world, modes == null ? null : modes.others(), horizon + 1);
         FastWorld any = worlds.get(0);
-        effects = ExactBlocksEffects.of(start);
+        effects = ExactBlocksEffects.of(start, world);
         double deepest = Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon, effects.climb);
         double highest = Math.max(start.posY, goal.y) + height(start.motionY, horizon, effects.climb);
         double low = Math.max(any.minY(), deepest - 2.0);
@@ -84,13 +84,15 @@ final class ExactCase {
         check(stop);
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
-        heights = map != null ? map.heights() : reach.heights(horizon, start.posY, start.motionY, start.onGround);
+        if (modes != null) modes.prepare(wide, reach, goal, map != null ? map.fastest : Math.max(speed, effects.iceSpeed), horizon);
+        heights = map == null ? reach.heights(horizon, start.posY, start.motionY, start.onGround)
+                : new double[] {Math.min(Math.min(map.bounds()[1], map.lowStart), Math.min(start.posY, goal.y)), map.top(), 0};
         check(stop);
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
-        double bottom = liquids != null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && ExactWater.ON ? map != null ? Math.max(heights[1], map.top()) : high : heights[1]) + 3.0);
+        double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
+        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
         if (under) region[4] = Math.min(region[4], any.maxY() - 1.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
