@@ -176,7 +176,7 @@ final class PlanBackward {
         PlanCells out = s.perch ? null : before(later[surface], distance);
         for (int other = 0; other < later.length; other++) {
             double up = map.surfaces[other].height - s.height;
-            if (other != surface && !s.perch && !map.surfaces[other].perch && up > -PlanReach.SAME && up <= PlanReach.STEP) {
+            if (other != surface && !s.perch && !map.surfaces[other].perch && up > -Math.max(PlanReach.SAME, PlanMovesHeights.HELD) && up <= PlanReach.STEP) {
                 out = joined(out, before(reach.within(later[other], map.support[other]), distance));
                 if (layers.size() >= PlanVault.TICKS && PlanVault.fits(map, surface, other)) {
                     out = joined(out, PlanVault.backward(reach, surface, other, layers.get(layers.size() - PlanVault.TICKS)[other], groundSpeed));
