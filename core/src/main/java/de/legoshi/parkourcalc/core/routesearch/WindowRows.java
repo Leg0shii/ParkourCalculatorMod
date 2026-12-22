@@ -24,7 +24,7 @@ final class WindowRows {
     private static final double RELEVANT = 1.0;
     private static final double FAR = 1.0e9;
     private static final double EDGE = 1.0e-8;
-    private static final double PRESSED = 1.0e-3;
+    private static final double PRESSED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
     private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
@@ -216,11 +216,11 @@ final class WindowRows {
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
         boolean lost = !end && !stepped && losesJump(t - 1);
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost) {
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
-        if (climbing && !end && t <= flown.kicks.length && flown.kicks[t - 1] && !rollout.states[t].collidedHorizontally) {
+        if (climbing && !end && rollout.unpressed[t - 1]) {
             FastPlayer p = rollout.states[t];
             PlanLadder wall = flown.kicked;
             double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
@@ -233,7 +233,7 @@ final class WindowRows {
             add(t, -face.normalX, -face.normalZ, left + HAIR);
         }
         if (climbing && (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab)) {
-            boolean floats = !end && flown.climbedTo && flown.ladder.wet() && t > flown.release + 1;
+            boolean floats = !end && flown.ladder.wet() && (!flown.climbedTo || t > flown.release + 1);
             if (!floats) {
                 collectHang(flown.ladder, t, end);
             }
@@ -266,8 +266,11 @@ final class WindowRows {
         }
         List<double[]> region = end ? target.rects : bumps ? plan.contact(rollout.bumpsUnder[t]).ceiling == null ? null
                 : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
-        if (!end && flown != null && flown.climbedTo && flown.endsAtGrab && t >= flown.ladder.since) {
+        if (!end && flown != null && (flown.climbedTo || flown.ladder.wet()) && flown.endsAtGrab && t >= flown.ladder.since) {
             region = Collections.singletonList(flown.ladder.cell);
+        }
+        if (region == null && rollout.hops[t - 1] != null) {
+            region = rollout.hops[t - 1].roof;
         }
         boolean backOn = t == 1 && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
                 && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
@@ -282,7 +285,8 @@ final class WindowRows {
         atFeet = ownAtFeet;
         obstacleCount = 0;
         sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
-        if ((!rollout.realWalls || stepped) && !climbing || climbing && stands) {
+        boolean shut = !end && region != null && p.collidedHorizontally && !inside(region, p.posX, p.posZ, 0.0);
+        if ((!rollout.realWalls || stepped || shut) && !climbing || climbing && stands) {
             gatherObstacles(p, t, end);
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
                 own();
@@ -395,12 +399,12 @@ final class WindowRows {
     private void collectHop(int t, boolean end) {
         FastPlayer p = rollout.states[t];
         PlanHop next = end ? null : rollout.hops[t];
-        if (next != null) {
+        if (next != null && next.roof == null) {
             add(t, 0, -1, next.low - p.posZ + HAIR);
             add(t, 0, 1, p.posZ - next.high + HAIR);
         }
         PlanHop hop = rollout.hops[t - 1];
-        if (hop != null) {
+        if (hop != null && hop.roof == null) {
             add(t, -hop.sideX, 0, hop.sideX * (hop.face - p.posX) + HAIR);
             add(t, 0, -hop.sideZ, hop.sideZ * (hop.edge - p.posZ) + HAIR);
         }

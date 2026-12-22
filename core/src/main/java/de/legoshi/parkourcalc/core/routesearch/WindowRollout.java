@@ -50,6 +50,7 @@ final class WindowRollout {
     final PlanHop[] hops = new PlanHop[MAX_TICKS];
     final int[] bumpsUnder = new int[MAX_TICKS];
     final int[] climbsTo = new int[MAX_TICKS + 1];
+    final boolean[] unpressed = new boolean[MAX_TICKS + 1];
     final int[] keys = new int[MAX_TICKS];
     final float[] yaws = new float[MAX_TICKS];
     final double[][] gainX = new double[MAX_TICKS + 1][MAX_TICKS];
@@ -223,6 +224,11 @@ final class WindowRollout {
         double fromX = p.posX;
         double fromZ = p.posZ;
         movement.tick(p, keys[t]);
+        unpressed[t] = contact.climbedTo && climbsTo[t] >= 0 && t < contact.kicks.length && contact.kicks[t] && !p.collidedHorizontally;
+        if (unpressed[t]) {
+            p.motionY = PlanPool.KICK;
+            p.collidedHorizontally = true;
+        }
         if (stop != null) {
             stop.hit(scene.real, p, fromX, fromZ);
         }
@@ -377,7 +383,7 @@ final class WindowRollout {
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
             return contact.climbedTo ? support.planeOverReal : realWalls ? support.planeInReal : support.plane;
         }
-        if (contact.ceiling != null && contact.lower == null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
+        if (contact.ceiling != null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
             return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
         }
         return realWalls || contact.climbedTo ? scene.real : scene.empty;

@@ -33,14 +33,16 @@ public class RouteBoundTest {
     @Test
     public void openPlansUnderTheRouteGiveNoVerdict() {
         RouteBound ladders = tried(30);
-        ladders.climbs(29);
+        ladders.climbs(29, () -> 0.3);
+        assertTrue(ladders.shortest(30));
+        ladders.climbs(29, () -> 0.01);
         assertFalse(ladders.shortest(30));
-        assertEquals("open under 30, 29: 1 ladder plans", ladders.note(30));
+        assertEquals("open under 30, 29: 1 of 2 ladder plans, nearest 0.0100", ladders.note(30));
         RouteBound close = tried(30);
         close.missed(28, 0.001);
         assertFalse(close.shortest(30));
         RouteBound longer = tried(30);
-        longer.climbs(30);
+        longer.climbs(30, () -> 0.0);
         longer.missed(29, 0.2);
         assertTrue(longer.shortest(30));
     }

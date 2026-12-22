@@ -223,7 +223,11 @@ final class PlanPool {
     }
 
     boolean spans(double feet) {
-        return WindowScene.floor(feet + INSET) <= high && WindowScene.floor(feet + WindowScene.BODY - INSET) >= low;
+        return side(feet) == 0;
+    }
+
+    int side(double feet) {
+        return WindowScene.floor(feet + INSET) > high ? 1 : WindowScene.floor(feet + WindowScene.BODY - INSET) < low ? -1 : 0;
     }
 
     boolean blocksKick(double feet, double motion) {

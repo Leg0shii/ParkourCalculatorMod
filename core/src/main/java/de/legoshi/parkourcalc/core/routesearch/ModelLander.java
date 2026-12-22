@@ -115,6 +115,7 @@ public final class ModelLander {
     private final double[][] normal = new double[ROWS][ROWS + 1];
     private final double[] excess = new double[ROWS];
     private final double[] step = new double[MAX];
+    private int active;
     private final int[] rowTick = new int[ROWS];
     private final boolean[] rowOnX = new boolean[ROWS];
     private final double[] rowSign = new double[ROWS];
@@ -879,35 +880,10 @@ public final class ModelLander {
         double best = Double.POSITIVE_INFINITY;
         for (int round = 0; round < SOLVE_STEPS; round++) {
             forward(from, to);
-            int active = 0;
+            active = 0;
             double value = 0.0;
             for (int r = 0; r < rows; r++) {
-                int t = rowTick[r];
-                double lead = rowLead[r];
-                double p = rowOnX[r] ? modelX[t] + lead * modelVx[t] : modelZ[t] + lead * modelVz[t];
-                double over = rowSign[r] * p - rowBound[r];
-                if (over <= -ACTIVE) {
-                    continue;
-                }
-                double weight = r < supports ? HOLD : 1.0;
-                double push = weight * Math.max(0.0, over);
-                value += push * push;
-                excess[active] = push;
-                double[] g = slope[active++];
-                Arrays.fill(g, from, to, 0.0);
-                double reach = 1.0 + (t > from ? lead * friction[t - 1] : 0.0);
-                boolean[] wall = rowOnX[r] ? wallX : wallZ;
-                boolean[] held = rowOnX[r] ? heldX : heldZ;
-                boolean[] stopped = rowOnX[r] ? stoppedX : stoppedZ;
-                for (int i = t - 1; i >= from && !wall[i]; i--) {
-                    if (i < t - 1) {
-                        reach = held[i + 1] || stopped[i + 1] ? 1.0 : 1.0 + friction[i] * reach;
-                    }
-                    if (held[i]) {
-                        continue;
-                    }
-                    g[i] = weight * rowSign[r] * reach * (rowOnX[r] ? -turnedZ[i] : turnedX[i]);
-                }
+                value += push(r, from, r < supports ? HOLD : 1.0, to);
             }
             if (value < best) {
                 best = value;
@@ -919,34 +895,77 @@ public final class ModelLander {
             lambda = value < last ? Math.max(1.0e-9, lambda * 0.3) : lambda * 6.0;
             last = value;
             for (int r = 0; r < active; r++) {
-                for (int s = 0; s <= r; s++) {
-                    double dot = 0.0;
-                    for (int i = from; i < to; i++) {
-                        dot += slope[r][i] * slope[s][i];
-                    }
-                    normal[r][s] = dot;
-                    normal[s][r] = dot;
-                }
+                gram(r, from, to);
                 normal[r][r] += lambda + 1.0e-9;
                 normal[r][active] = excess[r];
             }
             eliminate(active);
-            double widest = 0.0;
-            for (int i = from; i < to; i++) {
-                double d = 0.0;
-                for (int r = 0; r < active; r++) {
-                    d -= slope[r][i] * normal[r][active] / normal[r][r];
-                }
-                step[i] = d;
-                widest = Math.max(widest, Math.abs(d));
-            }
-            double scale = widest > TRUST ? TRUST / widest : 1.0;
-            for (int i = from; i < to; i++) {
-                turn[i] += scale * step[i];
-            }
+            turnBy(from, to);
         }
         System.arraycopy(bestTurn, from, turn, from, to - from);
         return Math.sqrt(best);
+    }
+
+    private double push(int r, int from, double weight, int to) {
+        int t = rowTick[r];
+        double lead = rowLead[r];
+        double p = rowOnX[r] ? modelX[t] + lead * modelVx[t] : modelZ[t] + lead * modelVz[t];
+        double over = rowSign[r] * p - rowBound[r];
+        if (over <= -ACTIVE) {
+            return 0.0;
+        }
+        double push = weight * Math.max(0.0, over);
+        excess[active] = push;
+        double[] g = slope[active++];
+        Arrays.fill(g, from, to, 0.0);
+        if (rowOnX[r]) {
+            lean(g, t, from, lead, weight * rowSign[r], wallX, heldX, stoppedX, turnedZ, -1.0);
+        } else {
+            lean(g, t, from, lead, weight * rowSign[r], wallZ, heldZ, stoppedZ, turnedX, 1.0);
+        }
+        return push * push;
+    }
+
+    private void lean(double[] g, int t, int from, double lead, double scale, boolean[] wall, boolean[] held, boolean[] stopped,
+                      double[] across, double sign) {
+        double reach = 1.0 + (t > from ? lead * friction[t - 1] : 0.0);
+        for (int i = t - 1; i >= from && !wall[i]; i--) {
+            if (i < t - 1) {
+                reach = held[i + 1] || stopped[i + 1] ? 1.0 : 1.0 + friction[i] * reach;
+            }
+            if (!held[i]) {
+                g[i] = scale * reach * (sign * across[i]);
+            }
+        }
+    }
+
+    private void gram(int r, int from, int to) {
+        double[] a = slope[r];
+        for (int s = 0; s <= r; s++) {
+            double[] b = slope[s];
+            double dot = 0.0;
+            for (int i = from; i < to; i++) {
+                dot += a[i] * b[i];
+            }
+            normal[r][s] = dot;
+            normal[s][r] = dot;
+        }
+    }
+
+    private void turnBy(int from, int to) {
+        double widest = 0.0;
+        for (int i = from; i < to; i++) {
+            double d = 0.0;
+            for (int r = 0; r < active; r++) {
+                d -= slope[r][i] * normal[r][active] / normal[r][r];
+            }
+            step[i] = d;
+            widest = Math.max(widest, Math.abs(d));
+        }
+        double scale = widest > TRUST ? TRUST / widest : 1.0;
+        for (int i = from; i < to; i++) {
+            turn[i] += scale * step[i];
+        }
     }
 
     private void eliminate(int size) {
