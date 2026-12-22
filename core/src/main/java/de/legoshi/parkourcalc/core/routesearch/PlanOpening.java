@@ -1,0 +1,69 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final class PlanOpening implements PlanReach.Landings {
+
+    private static final class Event {
+        final int surface;
+        final int tick;
+        final PlanCells cells;
+
+        Event(int surface, int tick, PlanCells cells) {
+            this.surface = surface;
+            this.tick = tick;
+            this.cells = cells;
+        }
+    }
+
+    private final PlanReach reach;
+    private final List<Event> landings = new ArrayList<Event>();
+    private final Map<List<Integer>, PlanReach.Climb> touches = new LinkedHashMap<List<Integer>, PlanReach.Climb>();
+
+    PlanOpening(PlanMap map, int limit) {
+        reach = new PlanReach(map, this, false);
+        reach.start(limit);
+    }
+
+    long work() {
+        return reach.work();
+    }
+
+    boolean possible(PlanCells[][] remaining, PlanClimbs climbs, int ticks) {
+        for (Event e : landings) {
+            if (e.tick <= ticks && reach.within(e.cells, remaining[ticks - e.tick][e.surface]) != null) {
+                return true;
+            }
+        }
+        for (PlanReach.Climb climb : touches.values()) {
+            if (climbs.arrives(climb, remaining, ticks)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+        if (leg.climb == null) {
+            return true;
+        }
+        touches.putIfAbsent(Arrays.asList(climb.ladder, climb.height, climb.touch), climb);
+        return false;
+    }
+
+    @Override
+    public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+        for (Event e : landings) {
+            if (e.surface == surface && e.tick == tick) {
+                e.cells.add(cells);
+                return;
+            }
+        }
+        landings.add(new Event(surface, tick, cells.copy()));
+    }
+}

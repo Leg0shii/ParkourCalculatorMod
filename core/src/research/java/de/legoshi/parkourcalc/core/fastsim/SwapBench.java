@@ -93,6 +93,10 @@ final class SwapBench {
             ground = p.onGround;
             held = holds;
             wet = p.inWater;
+            if (Boolean.getBoolean("pkc.swap.trace")) {
+                System.out.println(String.format(Locale.ROOT, "TRACE %s %d (%.4f %.4f %.4f) v (%.4f %.4f %.4f) ground %b hit %b medium %d wet %b keys %s", name, i, p.posX, p.posY, p.posZ,
+                        p.motionX, p.motionY, p.motionZ, p.onGround, p.collidedHorizontally, p.medium, p.inWater, i < keys.length ? Integer.toBinaryString(keys[i]) + " " + yaws[i] : ""));
+            }
             if (i < keys.length) {
                 p.yaw = yaws[i];
                 movement.world(timeline == null ? world : timeline[Math.min(i, timeline.length - 1)]);

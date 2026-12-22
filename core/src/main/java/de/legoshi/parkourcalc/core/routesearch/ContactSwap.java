@@ -9,11 +9,13 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
@@ -21,10 +23,10 @@ public final class ContactSwap {
 
     public static final class Config {
         public long maxWork = 60_000_000L;
-        public long firstWork = 300_000L;
+        public long firstWork = 100_000L;
         public int workGrowth = 4;
-        public int passes = 4;
-        public int longest = 40;
+        public int passes = 5;
+        public int longest = 72;
         public int threads = 1;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
@@ -48,9 +50,9 @@ public final class ContactSwap {
     private final WaveSearch.Goal reach;
     private final Config config;
     private final StringBuilder note = new StringBuilder();
-    private final Set<List<Object>> tried = new HashSet<List<Object>>();
-    private long work;
-    private long sims;
+    private final Set<List<Object>> closed = ConcurrentHashMap.<List<Object>>newKeySet();
+    private final AtomicLong work = new AtomicLong();
+    private final AtomicLong sims = new AtomicLong();
 
     public ContactSwap(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -90,44 +92,111 @@ public final class ContactSwap {
             best = shorter;
             result.keys = best.keys;
             result.yaws = best.yaws;
-            note.append(String.format(Locale.ROOT, " -> %d at %.1fM work", best.ticks(), work / 1.0e6));
+            note(String.format(Locale.ROOT, " -> %d at %.1fM work", best.ticks(), work.get() / 1.0e6));
             if (config.onRoute != null) {
                 config.onRoute.accept(best.keys.clone(), best.yaws.clone());
             }
         }
-        result.work = work;
-        result.sims = sims;
+        result.work = work.get();
+        result.sims = sims.get();
         result.note = (best == null ? "does not land" : note.toString().trim());
         return result;
     }
 
     private boolean spent() {
-        return work >= config.maxWork || config.cancelled.getAsBoolean();
+        return work.get() >= config.maxWork || config.cancelled.getAsBoolean();
     }
 
-    private Route shorter(Route route) {
-        List<int[]> windows = windows(route);
+    private Route shorter(final Route route) {
+        final List<Stretch> stretches = stretches(route);
+        final Hunt hunt = new Hunt();
         long budget = config.firstWork;
-        for (int pass = 0; pass < config.passes && !spent(); pass++, budget *= config.workGrowth) {
-            for (Iterator<int[]> it = windows.iterator(); it.hasNext(); ) {
-                if (spent()) {
-                    return null;
+        for (int pass = 0; pass < config.passes && !stretches.isEmpty() && hunt.found == null && !spent(); pass++, budget *= config.workGrowth) {
+            final long room = budget;
+            final Iterator<Stretch> left = new ArrayList<Stretch>(stretches).iterator();
+            Runnable work = () -> {
+                for (Stretch s = next(left, hunt); s != null; s = next(left, hunt)) {
+                    try {
+                        search(route, s, room, hunt);
+                    } catch (RuntimeException | Error e) {
+                        hunt.failure = e;
+                    }
                 }
-                int[] window = it.next();
-                long before = work;
-                Route found = search(route, window[0], window[1], budget);
-                if (work - before < budget) {
-                    it.remove();
-                }
-                if (found != null) {
-                    return found;
+            };
+            List<Thread> crew = new ArrayList<Thread>();
+            for (int i = 1; i < Math.min(config.threads, stretches.size()); i++) {
+                Thread t = new Thread(work, "pkc-route-swap-" + i);
+                t.setDaemon(true);
+                t.start();
+                crew.add(t);
+            }
+            work.run();
+            join(crew);
+            if (hunt.failure != null) {
+                throw new IllegalStateException("contact swap failed", hunt.failure);
+            }
+            stretches.removeIf(s -> s.exhausted);
+        }
+        return hunt.found;
+    }
+
+    private Stretch next(Iterator<Stretch> left, Hunt hunt) {
+        synchronized (left) {
+            return hunt.over() || spent() || !left.hasNext() ? null : left.next();
+        }
+    }
+
+    private static void join(List<Thread> crew) {
+        boolean interrupted = false;
+        for (Thread t : crew) {
+            while (t.isAlive()) {
+                try {
+                    t.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
                 }
             }
         }
-        return null;
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
-    private List<int[]> windows(Route route) {
+    private static final class Hunt {
+        volatile Route found;
+        volatile Throwable failure;
+
+        boolean over() {
+            return found != null || failure != null;
+        }
+
+        synchronized void offer(Route route) {
+            if (found == null || route.ticks() < found.ticks()) {
+                found = route;
+            }
+        }
+    }
+
+    private static final class Stretch {
+        final int from;
+        final int to;
+        final List<Object> name;
+        volatile boolean exhausted;
+
+        Stretch(Route route, int from, int to) {
+            this.from = from;
+            this.to = to;
+            FastPlayer a = route.states[from];
+            FastPlayer b = route.states[to];
+            name = Arrays.<Object>asList(from, to, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, b.posX, b.posY, b.posZ, b.motionX, b.motionZ);
+        }
+
+        int ticks() {
+            return to - from;
+        }
+    }
+
+    private List<Stretch> stretches(Route route) {
         List<Integer> joints = new ArrayList<Integer>();
         joints.add(0);
         for (int t = 1; t < route.ticks(); t++) {
@@ -140,31 +209,36 @@ public final class ContactSwap {
             }
         }
         joints.add(route.ticks());
-        List<int[]> out = new ArrayList<int[]>();
+        List<Stretch> out = new ArrayList<Stretch>();
         for (int hops = 2; hops < joints.size(); hops++) {
             for (int i = 0; i + hops < joints.size(); i++) {
                 int from = joints.get(i);
                 int to = joints.get(i + hops);
                 boolean whole = to == route.ticks();
                 if (to - from >= SHORTEST && to - from <= config.longest && (whole || route.states[to].onGround)) {
-                    out.add(new int[]{from, to});
+                    Stretch stretch = new Stretch(route, from, to);
+                    if (!closed.contains(stretch.name)) {
+                        out.add(stretch);
+                    }
                 }
             }
         }
-        out.sort((a, b) -> Integer.compare(a[1] - a[0], b[1] - b[0]));
+        out.sort(Comparator.comparingInt(Stretch::ticks));
         return out;
     }
 
-    private Route search(Route route, int from, int to, long budget) {
+    private void search(Route route, Stretch stretch, long budget, Hunt hunt) {
+        int from = stretch.from;
+        int to = stretch.to;
         boolean whole = to == route.ticks();
         FastPlayer start = route.states[from];
         PlanSearch.Config c = new PlanSearch.Config();
-        c.maxWork = Math.min(budget, config.maxWork - work);
-        c.threads = config.threads;
+        c.maxWork = Math.min(budget, config.maxWork - work.get());
+        c.threads = 1;
+        c.eager = true;
         c.maxTicks = to - from - 1;
         c.leastTicks = to - from - 1;
-        if (System.getProperty("pkc.dbg.window") != null && !System.getProperty("pkc.dbg.window").equals(from + "-" + to)) return null;
-        c.cancelled = config.cancelled;
+        c.cancelled = () -> hunt.over() || config.cancelled.getAsBoolean();
         RouteGoal end = goal;
         WindowTail tail = null;
         if (!whole) {
@@ -174,9 +248,10 @@ public final class ContactSwap {
                     Arrays.copyOfRange(route.yaws, to, route.ticks()), reach,
                     new double[]{finite(r.min.x, -wide), finite(r.max.x, wide), finite(r.min.z, -wide), finite(r.max.z, wide)}, r.min.y, config.cancelled);
             WindowRows.Target target = tail.target(to - 1);
-            work += tail.ticks;
+            work.addAndGet(tail.ticks);
             if (target == null) {
-                return null;
+                stretch.exhausted = true;
+                return;
             }
             double[] rect = target.rects.get(0);
             double height = route.states[to].posY;
@@ -189,11 +264,16 @@ public final class ContactSwap {
         FastWorld[] later = worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(from, worlds.length - 1), worlds.length);
         PlanSearch search = new PlanSearch(world, later, start, end, c);
         PlanSearch.Result hit = search.run();
-        work += hit.work + (tail == null ? 0L : tail.ticks - before);
-        sims += hit.sims;
-        note.append(String.format(Locale.ROOT, "%n [%d-%d %.1fM %s]", from, to, hit.work / 1.0e6, hit.note));
+        long used = hit.work + (tail == null ? 0L : tail.ticks - before);
+        work.addAndGet(used);
+        sims.addAndGet(hit.sims);
+        note(String.format(Locale.ROOT, "%n [%d-%d %.1fM %s]", from, to, hit.work / 1.0e6, hit.note));
         if (!hit.found) {
-            return null;
+            if (hit.work < c.maxWork && !hunt.over() && !config.cancelled.getAsBoolean()) {
+                stretch.exhausted = true;
+                closed.add(stretch.name);
+            }
+            return;
         }
         int joint = from + hit.keys.length;
         int[] keys = Arrays.copyOf(route.keys, joint + (tail == null ? 0 : tail.landedKeys.length));
@@ -205,7 +285,13 @@ public final class ContactSwap {
             System.arraycopy(tail.landedYaws, 0, yaws, joint, tail.landedYaws.length);
         }
         Route out = play(keys, yaws);
-        return out == null || out.ticks() >= route.ticks() ? null : out;
+        if (out != null && out.ticks() < route.ticks()) {
+            hunt.offer(out);
+        }
+    }
+
+    private synchronized void note(String text) {
+        note.append(text);
     }
 
     private static double finite(double v, double other) {
@@ -266,7 +352,7 @@ public final class ContactSwap {
             p.yaw = yaws[i];
             movement.world(worlds == null ? world : worlds[Math.min(i, worlds.length - 1)]);
             movement.tick(p, keys[i]);
-            work++;
+            work.incrementAndGet();
             states.add(p.copy());
             if (reach.reached(p)) {
                 return new Route(Arrays.copyOf(keys, i + 1), Arrays.copyOf(yaws, i + 1), states.toArray(new FastPlayer[0]));

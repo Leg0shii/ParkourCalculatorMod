@@ -42,6 +42,14 @@ final class PlanCells {
         before = o.before;
     }
 
+    int count() {
+        int n = 0;
+        for (long word : bits) {
+            n += Long.bitCount(word);
+        }
+        return n;
+    }
+
     void add(PlanCells o) {
         if (o.low < low || o.high > high || o.west < west || o.east > east) {
             PlanCells wide = new PlanCells(Math.min(low, o.low), Math.max(high, o.high), Math.min(west, o.west), Math.max(east, o.east));
