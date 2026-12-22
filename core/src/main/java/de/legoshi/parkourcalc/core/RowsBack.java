@@ -166,15 +166,16 @@ final class RowsBack {
         Fit best = null;
         int last = -1;
         long until = System.nanoTime() + LOOK_NANOS;
+        BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() > until + LOOK_NANOS;
         for (int lead : LEADS) {
             int k = Math.min(lead, found.size());
-            if (k == last || stopped.getAsBoolean() || best != null && System.nanoTime() > until) break;
+            if (k == last || late.getAsBoolean() || best != null && System.nanoTime() > until) break;
             last = k;
             Joined joined = new Joined(found, k);
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
             int least = 1;
-            for (int again = 0; again < AGAIN && least <= most && !stopped.getAsBoolean() && System.nanoTime() < until + LOOK_NANOS; again++) {
-                RunReturn.Result back = joined.solve(least);
+            for (int again = 0; again < AGAIN && least <= most && !late.getAsBoolean(); again++) {
+                RunReturn.Result back = joined.solve(least, late);
                 if (back.keys == null) break;
                 least = back.ticks - k + 1 + 2 * again;
                 if (!joined.holds(back, goal)) continue;
@@ -276,8 +277,8 @@ final class RowsBack {
             was = most;
         }
 
-        RunReturn.Result solve(int least) {
-            return RunReturn.back(worlds, from.copy(), allKeys, allYaws, all, lead, came, lead + least, lead + most);
+        RunReturn.Result solve(int least, BooleanSupplier late) {
+            return RunReturn.back(worlds, from.copy(), allKeys, allYaws, all, lead, came, lead + least, lead + most, late);
         }
 
         boolean holds(RunReturn.Result back, Predicate<RouteProbe> goal) {

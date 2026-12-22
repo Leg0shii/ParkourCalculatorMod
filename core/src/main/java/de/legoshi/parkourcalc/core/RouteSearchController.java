@@ -1242,7 +1242,7 @@ public final class RouteSearchController {
         BackJob job = backJob;
         if (job == null) {
             RouteFeed.Candidate c = feed.take();
-            if (c != null && fast == null) return c;
+            if (c != null && (fast == null || liveTicks == 0 && c.plain.size() > spanCap)) return c;
             if (c != null) back.start(fast);
             if (c != null) backJob = new BackJob(back, c, goal, () -> rowsBack != back);
             return null;
