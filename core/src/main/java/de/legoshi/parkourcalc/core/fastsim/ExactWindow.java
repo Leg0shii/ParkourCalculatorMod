@@ -159,7 +159,7 @@ final class ExactWindow {
         run.ahead.add(rail);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
-        run.passes = guide == null ? passes : passes.subList(passes.size() - 1, passes.size());
+        run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));
         ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
         moves = end.found();
         if (!moves.isEmpty()) return ExactRun.Decide.FOUND;
