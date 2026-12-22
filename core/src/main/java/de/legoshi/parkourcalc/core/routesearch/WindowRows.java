@@ -71,6 +71,7 @@ final class WindowRows {
     }
 
     final List<Gate> gates = new ArrayList<Gate>();
+    double rest = REST_SPEED;
     double margin;
     boolean stepsFromEdge;
     boolean anyMotion;
@@ -185,8 +186,8 @@ final class WindowRows {
         for (Gate g : gates) {
             if (g.tick >= 1 && g.tick < Math.min(rollout.length, until)) {
                 if (g.sign == 0) {
-                    addMotion(g.tick, g.alongX, 1, -REST_SPEED);
-                    addMotion(g.tick, g.alongX, -1, -REST_SPEED);
+                    addMotion(g.tick, g.alongX, 1, -rest);
+                    addMotion(g.tick, g.alongX, -1, -rest);
                 } else {
                     addMotion(g.tick, g.alongX, -g.sign, GATE_SPEED);
                 }
