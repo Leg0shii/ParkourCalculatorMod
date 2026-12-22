@@ -135,6 +135,24 @@ public final class ProofMain {
         }
     }
 
+    private static void slice(FastWorld w, String[] at) {
+        int[] n = new int[at.length];
+        for (int i = 0; i < n.length; i++) n[i] = Integer.parseInt(at[i]);
+        for (int y = n[1]; y >= n[0]; y--) {
+            System.out.println("SLICE y " + y + " x " + n[2] + ".." + n[3] + " left to right, z down from " + n[4]);
+            for (int z = n[4]; z <= n[5]; z++) {
+                StringBuilder line = new StringBuilder("SLICE ");
+                for (int x = n[2]; x <= n[3]; x++) {
+                    BlockKind k = w.at(x, y, z);
+                    double top = 0;
+                    for (int i = 0; i < k.boxCount; i++) top = Math.max(top, k.boxes[6 * i + 4]);
+                    line.append(k.boxCount == 0 ? '.' : k.boxCount == 1 && k.boxes[0] <= 0 && k.boxes[3] >= 1 && k.boxes[2] <= 0 && k.boxes[5] >= 1 ? top >= 1 ? '#' : '_' : 'o');
+                }
+                System.out.println(line);
+            }
+        }
+    }
+
     private static void least(ExactCase c, List<FastPlayer> path, int target) {
         ProofSearch search = new ProofSearch(c::rules, c.reach, c.goal, c.horizon, 1, 1, 0.0, true, 0L, null);
         ExactBackField field = c.map == null || c.map.webbed() ? null : new ExactBackField(c);
@@ -154,6 +172,7 @@ public final class ProofMain {
             need = 0;
             while (need <= c.horizon && field.dead(at, need)) need++;
             line.append('/').append(need);
+            if (i % 8 == 0 && Boolean.getBoolean("pkc.proof.way")) System.out.println("WAY " + i + " at " + q.describe() + " in " + need + field.way(at, need));
         }
         System.out.println(line);
     }
@@ -166,6 +185,7 @@ public final class ProofMain {
         FastPlayer start = c.start;
         ProofSearch.Goal goal = c.goal;
         long nanos = (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9);
+        if (System.getProperty("pkc.proof.slice") != null) slice(c.worlds.get(0), System.getProperty("pkc.proof.slice").split(","));
         if (c.map != null) {
             say("MAP pads %d useful %d slime %d least %d seconds %.1f", c.map.size(), c.map.useful().length, c.map.slimes(), c.least(), c.mapSeconds);
             if (Boolean.getBoolean("pkc.proof.pads")) System.out.print(c.map.describe());
