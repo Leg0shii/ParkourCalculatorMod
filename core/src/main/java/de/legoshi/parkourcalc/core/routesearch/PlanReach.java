@@ -130,6 +130,7 @@ final class PlanReach {
 
     static final double BOUNCE = 0.1;
     private static final long PHASES = 64L;
+    private static final boolean LONG_CATCHES = !"false".equals(System.getProperty("pkc.route.longCatches"));
     private static final int MOST_SLIDES = Integer.getInteger("pkc.plan.slides", 6);
     static final double DEPTH = 0.1;
     private static final double GRAVITY = 0.08;
@@ -142,12 +143,13 @@ final class PlanReach {
     private static final double STILL = 0.005;
     static final double STEP = 0.6;
     private static final double GAP_STEP = 0.52;
-    private static final double ROUNDING = 0.5;
+    static final double ROUNDING = 0.5;
     static final double SAME = 1.0e-6;
     private static final double LID = 2.0e-3;
     static final double SLIDE = 0.15F;
     private static final double HANGING_REACH = SLIDE * Math.sqrt(2.0);
     private static final double SNEAKING = 0.3;
+    private static final int LATE_SLIDES = LONG_CATCHES ? 1 : 0;
     private static final int MOST_HANGING = 12;
     static final int NEVER = -1;
     static final int ALL = -1;
@@ -155,7 +157,7 @@ final class PlanReach {
     private static final double SWUM = 0.5;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
-    private static final int EARLY_RELEASES = 3;
+    private static final int EARLY_RELEASES = LONG_CATCHES ? 8 : 3;
     static final double CLIMB = falling(0.2);
     static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
@@ -168,6 +170,7 @@ final class PlanReach {
     private final boolean linked;
     private final int words;
     private final long[] scratch;
+    private final PlanQuickGrow grow;
     private final Map<Long, PlanCells> climbed = new HashMap<Long, PlanCells>();
     private long touched;
 
@@ -177,6 +180,7 @@ final class PlanReach {
         this.linked = linked;
         this.words = map.words;
         this.scratch = new long[map.size()];
+        this.grow = new PlanQuickGrow(map.rows, map.words);
     }
 
     long work() {
@@ -212,111 +216,104 @@ final class PlanReach {
         int high = Math.min(cells.high, mask.high);
         int west = Math.max(cells.west, mask.west);
         int east = Math.min(cells.east, mask.east);
-        if (low > high || west > east) {
-            return null;
-        }
+        return low > high || west > east ? null
+                : cut(cells, low, high, west, east, mask.bits, (low - mask.low) * mask.width() + west - mask.west, mask.width(), 0L);
+    }
+
+    private PlanCells both(PlanCells cells, long[] mask, long flip) {
+        return cut(cells, cells.low, cells.high, cells.west, cells.east, mask, cells.low * words + cells.west, words, flip);
+    }
+
+    private PlanCells cut(PlanCells cells, int low, int high, int west, int east, long[] mask, int start, int step, long flip) {
+        int width = east - west + 1;
+        int from = (low - cells.low) * cells.width() + west - cells.west;
+        int fromStep = cells.width();
         int n = 0;
-        for (int z = low; z <= high; z++) {
-            int a = cells.row(z);
-            int b = mask.row(z);
-            for (int w = west; w <= east; w++) {
-                scratch[n++] = cells.bits[a + w] & mask.bits[b + w];
+        if (width == 1) {
+            for (int a = from, b = start; n <= high - low; a += fromStep, b += step) {
+                scratch[n++] = cells.bits[a] & (mask[b] ^ flip);
+            }
+        } else {
+            for (int z = low, a = from, b = start; z <= high; z++, a += fromStep, b += step) {
+                for (int w = 0; w < width; w++) {
+                    scratch[n++] = cells.bits[a + w] & (mask[b + w] ^ flip);
+                }
             }
         }
         return trimmed(cells, low, high, west, east);
     }
 
-    private PlanCells both(PlanCells cells, long[] mask, long flip) {
-        int n = 0;
-        for (int z = cells.low; z <= cells.high; z++) {
-            int row = z * words;
-            for (int w = cells.west; w <= cells.east; w++) {
-                scratch[n] = cells.bits[n] & (mask[row + w] ^ flip);
-                n++;
-            }
-        }
-        return trimmed(cells, cells.low, cells.high, cells.west, cells.east);
-    }
-
     private PlanCells trimmed(PlanCells source, int fromRow, int toRow, int fromWord, int toWord) {
         int width = toWord - fromWord + 1;
-        touched += (toRow - fromRow + 1L) * width;
-        int low = -1;
-        int high = -1;
-        int west = toWord + 1;
-        int east = fromWord - 1;
-        for (int z = fromRow; z <= toRow; z++) {
-            int row = (z - fromRow) * width - fromWord;
-            int first = fromWord;
-            while (first <= toWord && scratch[row + first] == 0L) {
-                first++;
-            }
-            if (first > toWord) {
-                continue;
-            }
-            int last = toWord;
-            while (scratch[row + last] == 0L) {
-                last--;
-            }
-            low = low < 0 ? z : low;
-            high = z;
-            west = Math.min(west, first);
-            east = Math.max(east, last);
+        int size = (toRow - fromRow + 1) * width;
+        touched += size;
+        int first = 0;
+        while (first < size && scratch[first] == 0L) {
+            first++;
         }
-        if (low < 0) {
+        if (first == size) {
             return null;
         }
-        PlanCells out = new PlanCells(low, high, west, east);
-        for (int z = low; z <= high; z++) {
-            System.arraycopy(scratch, (z - fromRow) * width + west - fromWord, out.bits, (z - low) * out.width(), out.width());
+        int last = size - 1;
+        while (scratch[last] == 0L) {
+            last--;
+        }
+        int low = first / width;
+        int high = last / width;
+        int west = 0;
+        int east = width - 1;
+        while (west < east && blank(west, low, high, width)) {
+            west++;
+        }
+        while (east > west && blank(east, low, high, width)) {
+            east--;
+        }
+        PlanCells out = new PlanCells(fromRow + low, fromRow + high, fromWord + west, fromWord + east);
+        if (west == 0 && east == width - 1) {
+            System.arraycopy(scratch, low * width, out.bits, 0, out.bits.length);
+        } else {
+            int n = 0;
+            for (int z = low; z <= high; z++) {
+                for (int w = west; w <= east; w++) {
+                    out.bits[n++] = scratch[z * width + w];
+                }
+            }
         }
         out.describe(source);
         return out;
     }
 
+    private boolean blank(int word, int low, int high, int width) {
+        for (int z = low; z <= high; z++) {
+            if (scratch[z * width + word] != 0L) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     PlanCells moved(PlanCells cells, double distance, double speed, double height) {
+        return moved(cells, distance, speed, height, null);
+    }
+
+    PlanCells moved(PlanCells cells, double distance, double speed, double height, long[] mask) {
         double cover = cells.spill + distance * PlanMap.PER_BLOCK;
         int radius = (int) Math.floor(cover);
         int margin = (radius >> 6) + 1;
-        PlanCells out = new PlanCells(Math.max(0, cells.low - radius), Math.min(map.rows - 1, cells.high + radius),
-                Math.max(0, cells.west - margin), Math.min(words - 1, cells.east + margin));
+        long width = Math.min(words - 1, cells.east + margin) - Math.max(0, cells.west - margin) + 1;
+        touched += (cells.high - cells.low + 1L) * width * (3L * radius + 3L);
+        if (mask != null) {
+            touched += (Math.min(map.rows - 1, cells.high + radius) - Math.max(0, cells.low - radius) + 1L) * width;
+        }
+        PlanCells out = grow.grown(cells, radius, mask);
+        if (out == null) {
+            return null;
+        }
         out.speed = speed;
         out.spill = cover - radius;
         out.height = height;
         out.before = linked ? cells : null;
         out.drift = drifting(cells, distance, speed, PlanDrift.ANY);
-        int[] reach = new int[radius + 1];
-        for (int dz = 0; dz <= radius; dz++) {
-            reach[dz] = (int) Math.floor(Math.sqrt((radius + ROUNDING) * (radius + ROUNDING) - dz * dz));
-        }
-        int width = out.width();
-        long[] now = new long[width];
-        long[] next = new long[width];
-        for (int z = cells.low; z <= cells.high; z++) {
-            Arrays.fill(now, 0L);
-            System.arraycopy(cells.bits, (z - cells.low) * cells.width(), now, cells.west - out.west, cells.width());
-            int spread = 0;
-            for (int dz = radius; dz >= 0; dz--) {
-                for (; spread < reach[dz]; spread++) {
-                    long carry = 0L;
-                    for (int i = 0; i < width; i++) {
-                        long v = now[i];
-                        next[i] = v | v << 1 | v >>> 1 | carry | (i < width - 1 ? now[i + 1] << 63 : 0L);
-                        carry = v >>> 63;
-                    }
-                    long[] swap = now;
-                    now = next;
-                    next = swap;
-                }
-                if (z + dz < map.rows) {
-                    join(out.bits, (z + dz - out.low) * width, now, width);
-                }
-                if (dz > 0 && z - dz >= 0) {
-                    join(out.bits, (z - dz - out.low) * width, now, width);
-                }
-            }
-        }
-        touched += (cells.high - cells.low + 1L) * width * (3L * radius + 3L);
         return out;
     }
 
@@ -352,11 +349,11 @@ final class PlanReach {
 
     PlanCells travelled(PlanCells cells, double distance, double speed, double height, double from, double to) {
         long[] open = map.free(from, to);
-        PlanCells wide = moved(cells, distance, speed, height);
-        if (cells.drift == null) {
-            return within(wide, open);
+        PlanCells wide = moved(cells, distance, speed, height, open);
+        if (cells.drift == null || wide == null) {
+            return wide;
         }
-        PlanCells swept = clipped(within(wide, open), PlanDrift.joined(cells.drift, wide.drift));
+        PlanCells swept = clipped(wide, PlanDrift.joined(cells.drift, wide.drift));
         if (swept == null) {
             return null;
         }
@@ -419,12 +416,6 @@ final class PlanReach {
             return 0L;
         }
         return -1L << Math.max(0, from) & -1L >>> 63 - Math.min(63, to);
-    }
-
-    private static void join(long[] to, int at, long[] from, int width) {
-        for (int i = 0; i < width; i++) {
-            to[at + i] |= from[i];
-        }
     }
 
     void start(int limit) {
@@ -572,6 +563,9 @@ final class PlanReach {
                 for (int slides = 1; slides <= mostSlides; slides++) {
                     hang(leg, i, ALL << slides, inside, t, y, vy, limit);
                 }
+                for (int slides = 1; slides <= LATE_SLIDES; slides++) {
+                    hang(leg, i, ALL << slides + 1 | 1, inside, t, y, vy, limit);
+                }
             }
             if (vy < -SLIDE) {
                 left = without(left, map.columns[i]);
@@ -595,8 +589,8 @@ final class PlanReach {
 
     private void hang(Leg leg, int ladder, int sneaks, PlanCells from, int tick, double height, double motion, int limit) {
         int settledAfter = sneaks == 0 || sneaks == ALL ? 0 : Integer.SIZE - Integer.numberOfLeadingZeros(~sneaks);
-        int phase = sneaks == 0 ? 0 : sneaks == ALL ? 1 : 2 + settledAfter;
-        if (known(ladder, phase, tick, height, from)) {
+        int phase = sneaks == 0 ? 0 : sneaks == ALL ? 1 : 2 + 2 * settledAfter + (sneaks & 1);
+        if (leg.climb != null && known(ladder, phase, tick, height, from)) {
             return;
         }
         PlanCells cells = from;
@@ -618,18 +612,21 @@ final class PlanReach {
     }
 
     private void swim(Leg leg, int index, PlanCells from, int tick, double height, double motion, int limit) {
-        if (known(map.ladders.length + index, 0, tick, height + Math.round((motion + MOST_FALL) * HEIGHTS) * HEIGHT_SPAN, from)) {
+        if (leg.climb != null && known(map.ladders.length + index, 0, tick, height + Math.round((motion + MOST_FALL) * HEIGHTS) * HEIGHT_SPAN, from)) {
             return;
         }
         PlanPool pool = map.pools[index];
         PlanCells wide = moved(from, from.speed / (1.0 - PlanPool.DRAG) + SWUM, 0.0, height);
-        for (int wall : pool.walls) {
-            if (within(wide, map.strips[wall]) == null) {
+        PlanPool.Kick[][] kicks = pool.kicksByWall(map.ladders, height, motion);
+        for (int i = 0; i < kicks.length; i++) {
+            int wall = pool.walls[i];
+            if (kicks[i].length == 0 || within(wide, map.strips[wall]) == null) {
                 continue;
             }
-            for (PlanPool.Kick kick : pool.kicks(map.ladders, height, motion)) {
+            boolean back = turnsBack(leg, map.ladders[wall]);
+            for (PlanPool.Kick kick : kicks[i]) {
                 Climb climb = new Climb(kick.wall, tick, kick.presses, tick + kick.ticks, PlanPool.height(kick.y), NEVER);
-                if (kick.wall != wall || climb.touch > limit || kick.ticks < TURNING && turnsBack(leg, map.ladders[wall]) || !landings.expects(climb)) {
+                if (climb.touch > limit || kick.ticks < TURNING && back || !landings.expects(climb)) {
                     continue;
                 }
                 PlanCells cells = linked ? swum(pool, kick, from, height, motion) : new PlanCells(0, 0, 0, 0);
@@ -812,9 +809,11 @@ final class PlanReach {
         if (open == null) {
             return null;
         }
-        PlanCells out = moved(open, distance, distance * DRAG, nextY);
-        out.drift = null;
-        return within(out, map.free(nextY, nextY + WindowScene.BODY));
+        PlanCells out = moved(open, distance, distance * DRAG, nextY, map.free(nextY, nextY + WindowScene.BODY));
+        if (out != null) {
+            out.drift = null;
+        }
+        return out;
     }
 
     private void bump(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {

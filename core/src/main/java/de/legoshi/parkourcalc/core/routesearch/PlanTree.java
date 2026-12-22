@@ -45,6 +45,7 @@ final class PlanTree implements PlanReach.Landings {
     boolean cut;
     PlanOrders.Guide guide;
     BitSet[] leaves;
+    PlanAlive alive;
     int mostRepeats = Integer.MAX_VALUE;
     boolean coarse;
     int mostAlike = Integer.MAX_VALUE;
@@ -166,12 +167,12 @@ final class PlanTree implements PlanReach.Landings {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            if (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t)) {
+            if ((alive == null || alive.leaves(surface, t)) && (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t))) {
                 if (coarse && Arrays.binarySearch(WAITS, t - landed) < 0) {
-                cut = true;
-            } else {
-                reach.leave(surface, t, now, target);
-            }
+                    cut = true;
+                } else {
+                    reach.leave(surface, t, now, target);
+                }
             }
             now = useful(surface, t + 1, reach.stay(surface, now));
         }
@@ -188,7 +189,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder))) && climbs.arrives(climb, remaining, target) && !known.test(climb);
+        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder))) && climbs.arrives(climb, alive == null ? remaining : alive.remaining, target) && !known.test(climb);
     }
 
     @Override
