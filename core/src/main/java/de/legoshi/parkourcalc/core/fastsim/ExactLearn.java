@@ -73,7 +73,7 @@ final class ExactLearn {
     private static final int CHECKS = Integer.getInteger("pkc.learn.checks", 0);
     private static final int SKIP = Math.max(1, Integer.getInteger("pkc.learn.skip", 1));
     private static final int CHECK_SOLVES = 60;
-    private static final int REPLAY_SOLVES = 6;
+    private static final int REPLAY_SOLVES = 12;
     private static final int MOST_STUCK = 2;
     private static final int MOST_LANDINGS = 6;
     private static final double SIDE = 3.0;
@@ -515,6 +515,7 @@ final class ExactLearn {
     private int left = Integer.MAX_VALUE;
     private int landings;
     private boolean prefix;
+    private boolean replays;
     private List<Split> witness = new ArrayList<Split>();
     private long checked;
     private long leaps;
@@ -1133,7 +1134,10 @@ final class ExactLearn {
         for (Split s : levels) s.back();
         left = REPLAY_SOLVES;
         if (solve(length)) return LATER;
-        return choose(length, all());
+        replays = true;
+        int end = choose(length, all());
+        replays = false;
+        return end;
     }
 
     private void keep() {
@@ -1484,6 +1488,10 @@ final class ExactLearn {
     private BitSet needed(int length) {
         BitSet out = new BitSet();
         int most = levels.size();
+        if (replays) {
+            out.set(0, most);
+            return out;
+        }
         solver.recall();
         for (int i = 0; i < most; i++) {
             Split s = levels.get(i);
