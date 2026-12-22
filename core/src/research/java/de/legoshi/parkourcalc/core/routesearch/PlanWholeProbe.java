@@ -265,8 +265,8 @@ public final class PlanWholeProbe {
                     System.out.println(shape + "exact" + solver.trace() + "\n" + solver.describe(true));
                 }
             }
-            System.out.println(String.format(Locale.ROOT, "ORDER %d: %d touches, %d fit, %d ways, %d open, lands %b | %.2f s in all, land %.2f, list %.2f, alone %d, trunks %d", ticks, tree.grabs.size(), fits, ways, open, lands,
-                    1.0e-9 * (System.nanoTime() - began), 1.0e-9 * (System.nanoTime() - relaxed), 1.0e-9 * listed, alone.size(), trunks.size()));
+            System.out.println(String.format(Locale.ROOT, "ORDER %d: %d touches, %d fit, %d ways, %d open, lands %b | %.2f s in all, land %.2f, list %.2f, alone %d, trunks %d shut %d", ticks, tree.grabs.size(), fits, ways, open, lands,
+                    1.0e-9 * (System.nanoTime() - began), 1.0e-9 * (System.nanoTime() - relaxed), 1.0e-9 * listed, alone.size(), trunks.size(), trunks.shut()));
             if (lands || System.nanoTime() - began > 20_000_000_000L) {
                 return;
             }

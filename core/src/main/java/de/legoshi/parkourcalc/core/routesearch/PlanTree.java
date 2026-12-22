@@ -125,9 +125,19 @@ final class PlanTree implements PlanReach.Landings {
                 path.remove(path.size() - 1);
                 continue;
             }
+            if (trunks != null && missed(landing)) {
+                refused++;
+                path.remove(path.size() - 1);
+                continue;
+            }
             descend(landing.surface, landing.tick, landing.cells, landing.bounce);
             path.remove(path.size() - 1);
         }
+    }
+
+    private boolean missed(Landing landing) {
+        PlanCells after = landing.bounce > PlanReach.BOUNCE ? null : reach.stay(landing.surface, landing.cells);
+        return after != null && trunks.misses(path, landing.tick, () -> whole.apply(new PlanDraft(map, path, landing.tick + 1, after)));
     }
 
     private void descend(int surface, int landed, PlanCells cells, double bounce) {

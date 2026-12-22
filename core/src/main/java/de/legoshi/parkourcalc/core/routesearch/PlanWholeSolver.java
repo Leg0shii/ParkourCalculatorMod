@@ -58,6 +58,7 @@ final class PlanWholeSolver {
     private static final double SLACK = Double.parseDouble(System.getProperty("pkc.whole.slack", "1e-3"));
     private static final int FORCINGS = Integer.getInteger("pkc.whole.forcings", 6);
     private static final double DONE = 3.0e-5;
+    private static final int HINTED_NODES = 4;
     private static final double SETTLED = 1.0e-6;
     private static final int OUTER = 4;
     private static final double SAME_MISS = 0.95;
@@ -75,6 +76,7 @@ final class PlanWholeSolver {
     final PlanWholeChain chain = new PlanWholeChain(WindowRollout.MAX_TICKS);
     double worst;
     int nodes;
+    private double done = DONE;
     boolean proven;
     private boolean leaf;
     private final List<PlanWholeSides.Choice> fixed = new ArrayList<PlanWholeSides.Choice>();
@@ -110,6 +112,7 @@ final class PlanWholeSolver {
     private final double[] thrownX = new double[WindowRollout.MAX_TICKS];
     private final double[] thrownZ = new double[WindowRollout.MAX_TICKS];
     private boolean coasting;
+    private Hint hint;
     private final double[] bestZ = new double[WindowRollout.MAX_TICKS];
     private int count;
     private int ticks;
@@ -435,14 +438,41 @@ final class PlanWholeSolver {
         return relax(Math.sqrt(FAILED));
     }
 
+    static final class Hint {
+        final List<PlanWholeSides.Choice> sides;
+        final List<PlanWholeSides.Choice> aims;
+
+        Hint(List<PlanWholeSides.Choice> sides, List<PlanWholeSides.Choice> aims) {
+            this.sides = new ArrayList<PlanWholeSides.Choice>(sides);
+            this.aims = new ArrayList<PlanWholeSides.Choice>(aims);
+        }
+    }
+
+    Hint hint() {
+        return new Hint(kept, aimed);
+    }
+
+    boolean fits(int tick, double most, Hint first) {
+        hint = new Hint(first.sides, first.aims);
+        hint.sides.removeIf(c -> c.tick > tick);
+        hint.aims.removeIf(c -> c.tick >= tick);
+        try {
+            return relaxTo(tick, most) <= most;
+        } finally {
+            hint = null;
+        }
+    }
+
     double relaxTo(int tick, double most) {
         Piece piece = pool.get(0);
         ticks = tick;
+        done = most;
         piece.rows.until = tick;
         try {
             return relax(most);
         } finally {
             piece.rows.until = Integer.MAX_VALUE;
+            done = DONE;
             ticks = 0;
             for (int i = 0; i < count; i++) {
                 ticks += pool.get(i).plan.ticks;
@@ -456,6 +486,10 @@ final class PlanWholeSolver {
         least = FAILED;
         kept.clear();
         aimed.clear();
+        if (hint != null) {
+            kept.addAll(hint.sides);
+            aimed.addAll(hint.aims);
+        }
         for (int outer = 0; outer < OUTER; outer++) {
             if (!play()) {
                 return best;
@@ -480,7 +514,7 @@ final class PlanWholeSolver {
                 collect();
             }
             least = most * most;
-            stop = nodes + MOST_NODES;
+            stop = nodes + (hint != null ? HINTED_NODES : MOST_NODES);
             leaf = false;
             bounded = false;
             Node root = new Node(null, null);
@@ -510,12 +544,12 @@ final class PlanWholeSolver {
                 pieceAt(c.tick).sides.made.add(c);
             }
             opened(false);
-            boolean done = miss > SAME_MISS * best || miss < DONE;
+            boolean settled = miss > SAME_MISS * best || miss < done;
             best = Math.min(best, miss);
             for (int i = 0; i < count; i++) {
                 steer(pool.get(i), 0);
             }
-            if (done) {
+            if (settled) {
                 break;
             }
         }
@@ -564,7 +598,7 @@ final class PlanWholeSolver {
                 return;
             }
             Node node = open.poll();
-            if (node.cost > least || least < DONE * DONE) {
+            if (node.cost > least || least < done * done) {
                 break;
             }
             for (PlanWholeSides.Choice c : node.children) {
@@ -585,7 +619,7 @@ final class PlanWholeSolver {
                 place();
                 collect();
                 look(next, settle(NEXT), open);
-                if (least < DONE * DONE) {
+                if (least < done * done) {
                     break;
                 }
             }
@@ -803,7 +837,7 @@ final class PlanWholeSolver {
                 deepest = sides;
             }
         }
-        PlanWholeSides.Choice fast = cost > DONE * DONE ? tooFast() : null;
+        PlanWholeSides.Choice fast = cost > done * done ? tooFast() : null;
         PlanWholeSides.Choice[] weak = weak();
         if (deepest == null && weak == null) {
             aimed.clear();
@@ -858,7 +892,7 @@ final class PlanWholeSolver {
                 chain.remember();
                 continue;
             }
-            if (pass >= holds.length - 4 && Math.abs(cost - inside) < SETTLED * SETTLED || pass > 0 && cost < SETTLED * SETTLED) {
+            if (pass >= holds.length - 4 && Math.abs(cost - inside) < SETTLED * SETTLED || pass > 0 && cost < SETTLED * SETTLED || done > DONE && cost < done * done) {
                 break;
             }
         }
