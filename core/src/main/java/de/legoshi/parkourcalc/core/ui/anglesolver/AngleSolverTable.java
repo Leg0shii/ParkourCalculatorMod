@@ -1097,8 +1097,7 @@ public final class AngleSolverTable {
     private void renderConstraintValues(Constraint c) {
         float s = ThemeManager.uiScale();
         float numW = 108f * s;
-        if (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z
-                || c.getField() == Constraint.Field.Y) {
+        if (c.getField() == Constraint.Field.X || c.getField() == Constraint.Field.Z) {
             refBuf.set(c.getRefTick() == null ? 0 : c.getRefTick() + 1);
             ImGui.setNextItemWidth(44f * s);
             if (ImGui.inputInt("##ref", refBuf, 0)) {
