@@ -336,6 +336,8 @@ public final class Application {
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange);
         routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
+        inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
+                this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         inputOverlay.setRouteSearch(routeSearch, () -> {
             if (!settings.viewAngleSolver) {
                 settings.viewAngleSolver = true;
