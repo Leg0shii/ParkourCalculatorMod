@@ -104,6 +104,8 @@ final class WindowContact implements Cloneable {
     boolean climbedTo;
     int release;
     boolean[] jumps = new boolean[0];
+    boolean[] kicks = new boolean[0];
+    PlanLadder kicked;
     double bumpHeight = Double.NaN;
     double bumpMotion;
 

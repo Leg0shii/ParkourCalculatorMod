@@ -24,7 +24,7 @@ final class WindowDescent {
     private static final double WALL_REACH = 0.4;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
-    private static final double RELAX_FAR = 1.0e-2;
+    private static final double RELAX_FAR = 6.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
     private static final int SLOW_ROUNDS = 3;

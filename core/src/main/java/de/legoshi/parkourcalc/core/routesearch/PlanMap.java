@@ -52,6 +52,7 @@ final class PlanMap implements Cloneable {
     private final int cornerX;
     private final int cornerZ;
     private final double[][] blocks;
+    private final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
     private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
@@ -76,6 +77,7 @@ final class PlanMap implements Cloneable {
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
         blocks = blocks(world, low, high);
+        slows = slows(world, low, high);
         stands.addAll(PlanLift.perches(stands, blocks));
         if (origin.onGround && under(stands, origin) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
@@ -181,6 +183,19 @@ final class PlanMap implements Cloneable {
         for (boolean g : goals) {
             if (g) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean slows(FastWorld world, int[] low, int[] high) {
+        for (int x = low[0] - BORDER; x <= high[0] + BORDER; x++) {
+            for (int z = low[2] - BORDER; z <= high[2] + BORDER; z++) {
+                for (int y = low[1] - 2; y <= high[1]; y++) {
+                    if (world.at(x, y, z).has(BlockKind.SOUL_SAND)) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
@@ -338,6 +353,14 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
+    int column(double x, double extra) {
+        return (int) Math.floor((x - cornerX) * PER_BLOCK + extra);
+    }
+
+    int row(double z, double extra) {
+        return (int) Math.floor((z - cornerZ) * PER_BLOCK + extra);
+    }
+
     PlanCells origin() {
         int x = (int) Math.floor((origin.posX - cornerX) * PER_BLOCK);
         int z = (int) Math.floor((origin.posZ - cornerZ) * PER_BLOCK);
@@ -346,6 +369,7 @@ final class PlanMap implements Cloneable {
         out.speed = Math.hypot(origin.motionX, origin.motionZ);
         out.spill = START_SPILL;
         out.height = origin.posY;
+        out.drift = slows ? null : PlanDrift.at(origin.posX, origin.posZ, origin.motionX, origin.motionZ);
         return out;
     }
 
