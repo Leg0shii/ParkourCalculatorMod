@@ -234,6 +234,9 @@ public final class PlanSearch {
     private static final int MOST_KICKS = 3;
     private static final boolean WAYS = !"false".equals(System.getProperty("pkc.route.ways"));
     private static final int MOST_FURTHER = 60;
+    private static final long SCREEN_SHARE = 600L;
+    private static final long LIST_SHARE = 6L;
+    private static final double LAG_RANK = Double.parseDouble(System.getProperty("pkc.plan.lagRank", "8"));
     private static final int SAME_AGAIN = 1;
     private static final int MOST_AGAIN = 24;
     private static final int KICK_SPAN = 3;
@@ -535,8 +538,8 @@ public final class PlanSearch {
     }
 
     private static PriorityQueue<Task> lane() {
-        return new PriorityQueue<Task>(64, Comparator.<Task>comparingInt(t -> t.round + t.lag + t.level.root.lag)
-                .thenComparingDouble(t -> t.level.rank - t.dive).thenComparingLong(t -> t.order));
+        return new PriorityQueue<Task>(64, Comparator.<Task>comparingDouble(t -> t.level.rank - t.dive + 1000 * t.round + LAG_RANK * (t.lag + t.level.root.lag))
+                .thenComparingLong(t -> t.order));
     }
 
     private Task next() {
@@ -621,7 +624,7 @@ public final class PlanSearch {
             work.addAndGet(cost);
             nanos.addAndGet(task.stage.ordinal(), System.nanoTime() - began);
             sims.addAndGet(solver.sims() + replay.ticks - simsBefore);
-            finished(task, System.nanoTime() - began, problem);
+            finished(task, config.threads > 1 ? System.nanoTime() - began : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
         }
     }
 
