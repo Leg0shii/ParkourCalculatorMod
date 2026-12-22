@@ -47,7 +47,8 @@ final class PlanCandidate {
     private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
     private static final double TOUCHING = 1.0e-6;
-    private static final double NO_ROOM = 1.0e-7;
+    static final double NO_ROOM = 1.0e-7;
+    private static final int TIGHT_PATIENCE = Integer.getInteger("pkc.plan.tightPatience", 2);
     private static final int NO_ROOM_PATIENCE = Integer.getInteger("pkc.plan.noRoomPatience", 5);
     private static final int TOUCH_REPAIRS = 3;
     private static final int TOUCH_PATIENCE = 60;
@@ -64,6 +65,7 @@ final class PlanCandidate {
     private int repairs;
     private int starts;
     volatile boolean closed;
+    volatile boolean tight;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
     private double[] nearestHeadings;
@@ -173,6 +175,7 @@ final class PlanCandidate {
         }
         int patience = nearest <= NO_ROOM ? NO_ROOM_PATIENCE : nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
         patience = held != null && ladder.wet() ? Math.min(patience, KICK_PATIENCE) : patience;
+        patience = tight ? Math.min(patience, TIGHT_PATIENCE) : patience;
         return idle >= patience << Math.max(0, round - CALM_ROUNDS);
     }
 
@@ -200,6 +203,10 @@ final class PlanCandidate {
 
     synchronized int starts() {
         return starts;
+    }
+
+    synchronized boolean roomless() {
+        return closed || tight && idle >= TIGHT_PATIENCE;
     }
 
     synchronized int nextStart() {

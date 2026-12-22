@@ -243,6 +243,9 @@ final class PlanReach {
     private final int[][] lands = new int[1 << SLOT_BITS][];
     private final double[] landFrom = new double[1 << SLOT_BITS];
     private final double[] landTo = new double[1 << SLOT_BITS];
+    private final double[] liftFrom = new double[1 << SLOT_BITS];
+    private final double[] liftTo = new double[1 << SLOT_BITS];
+    private final PlanLift[][] lifts = new PlanLift[1 << SLOT_BITS][];
     private long touched;
     List<Flight> aloft;
 
@@ -545,6 +548,16 @@ final class PlanReach {
             landTo[slot] = to;
         }
         return lands[slot];
+    }
+
+    private PlanLift[] lifts(double from, double to) {
+        int slot = slot(from, to);
+        if (lifts[slot] == null || liftFrom[slot] != from || liftTo[slot] != to) {
+            lifts[slot] = map.liftsBetween(from, to);
+            liftFrom[slot] = from;
+            liftTo[slot] = to;
+        }
+        return lifts[slot];
     }
 
     private static int slot(double from, double to) {
@@ -1312,8 +1325,8 @@ final class PlanReach {
         if (leg.climb != null && leg.climb.across) {
             return;
         }
-        for (PlanLift lift : map.lifts) {
-            PlanCells out = landings.wants(lift.onto, t + 1) && lift.fits(map.surfaces, y, nextY) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
+        for (PlanLift lift : lifts(y, nextY)) {
+            PlanCells out = landings.wants(lift.onto, t + 1) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
             if (out != null) {
                 landings.land(leg.over(lift.floor), lift.onto, t + 1, out, 0.0);
             }
