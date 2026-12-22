@@ -49,7 +49,7 @@ final class PlanWholeList {
     }
 
     void upTo(int ticks) {
-        horizon = Math.max(horizon, Math.min(ticks, whole.forward.last()));
+        horizon = Math.max(horizon, Math.min(ticks, whole.last()));
         whole.upTo(horizon);
     }
 

@@ -50,6 +50,8 @@ public final class WaveRoute {
     private static final int[] TURN_STEPS = {1, 1, 2, 3, 5, 8, 20, 60, 150};
     private static final int TURN_CELLS = 300;
     private static final double TURN_DRIFT = 1.0e-3;
+    private static final int LONG_TURNS = 72;
+    private static final long LONG_TURN_WORK = 3_000_000L;
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
@@ -59,6 +61,7 @@ public final class WaveRoute {
             {1.0, 10, 80_000, 1.0 / 256.0, 1.0 / 512.0},
             {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
     private static final double GUIDE_CELL = 1.0 / 16.0;
+    private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
     private static final long QUICK_NANOS = 2_000_000_000L;
@@ -669,6 +672,16 @@ public final class WaveRoute {
         return plan.found ? plan : null;
     }
 
+    private PlanCalm.Result windowCalm(int[] keys, float[] yaws, boolean quick, StringBuilder note) {
+        RouteChainCalm.Config config = new RouteChainCalm.Config();
+        config.threads = Math.max(1, threads);
+        config.nanos = quick ? Math.min(quickNanos, RouteChainCalm.QUICK_NANOS) : RouteChainCalm.FULL_NANOS;
+        config.cancelled = () -> cancelled;
+        PlanCalm.Result plan = new RouteChainCalm(world, worlds, origin(), goal, config).calm(keys, yaws);
+        note.append(" | ").append(plan.note).append(" | ");
+        return plan.found ? plan : null;
+    }
+
     private PlanCalm.Result sectioned(PlanCalm.Result plan, StringBuilder note) {
         RouteSections sections = new RouteSections(world, worlds, origin(), reach(), calmRect(), SECTION_NANOS, () -> cancelled);
         PlanCalm.Result out = sections.calm(plan, threads);
@@ -735,6 +748,25 @@ public final class WaveRoute {
         return PlanCalm.solve(world, worlds, origin(), keys, yaws, reach(), calmRect(), config);
     }
 
+    public float[] trend(int[] keys, float[] yaws, long nanos) {
+        RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
+        trend.start(keys, yaws);
+        RouteTrend.Result out = trend.smooth(nanos, threads);
+        calmNote = trend.note();
+        if (out == null) {
+            return yaws;
+        }
+        System.arraycopy(out.keys, 0, keys, 0, keys.length);
+        return out.yaws;
+    }
+
+    public double worth(List<InputRow> rows) {
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        return RouteTrend.worth(world, worlds, origin(), keys, yaws);
+    }
+
     private double[] calmRect() {
         FastPlayer origin = origin();
         AABB r = goal.region();
@@ -780,7 +812,7 @@ public final class WaveRoute {
             largest = Math.max(largest, Math.abs(Math.IEEEremainder(yaw - before, 360.0)));
             before = yaw;
         }
-        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws), largest};
+        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws), largest, worth(rows)};
     }
 
     public double[] path(List<InputRow> rows) {
@@ -856,7 +888,10 @@ public final class WaveRoute {
         double swapped = PlanCalm.rate(origin.yaw, nowYaws);
         note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
         boolean tracks = false;
-        if (PLAN_CALM && !cancelled) {
+        boolean windows = PLAN_CALM && RouteChainCalm.covers(keys.length);
+        if (windows && !cancelled) {
+            plan = windowCalm(idleKeys, yaws, quick, note);
+        } else if (PLAN_CALM && !cancelled) {
             boolean sought = quick || SIBLING_NANOS <= 0L;
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
@@ -917,7 +952,7 @@ public final class WaveRoute {
         if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
             plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, threads, note), planNanos / 2, ROUNDS, 0, note);
         }
-        if (!quick && SECTION_NANOS > 0L && plan != null && keys.length >= RouteSections.WORTH_TICKS && !cancelled) {
+        if (!quick && !windows && SECTION_NANOS > 0L && plan != null && keys.length >= RouteSections.WORTH_TICKS && !cancelled) {
             plan = sectioned(plan, note);
         }
         if (plan != null && plan.cost < PlanCalm.rate(origin.yaw, nowYaws)) {
@@ -931,16 +966,29 @@ public final class WaveRoute {
             TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS, () -> cancelled);
             note.append(String.format(Locale.ROOT, " | solve watch=%.2f to %.2f steps=%d", settled.watchBefore,
                     settled.watchAfter, settled.steps));
-            if (settled.watchAfter < settled.watchBefore) {
+            if (settled.watchAfter < settled.watchBefore && PlanCalm.rate(origin.yaw, settled.yaws) < PlanCalm.rate(origin.yaw, nowYaws)) {
                 nowKeys = settled.keys;
                 nowYaws = settled.yaws;
                 keySteps.add(nowKeys);
                 yawSteps.add(nowYaws);
             }
         }
+        if (TREND_NANOS > 0L && !cancelled) {
+            RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled);
+            trend.start(nowKeys, nowYaws);
+            trend.start(idleKeys, yaws);
+            RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : TREND_NANOS, Math.max(1, threads));
+            note.append(" | trend ").append(trend.note());
+            if (even != null) {
+                nowKeys = even.keys;
+                nowYaws = even.yaws;
+                keySteps.add(nowKeys);
+                yawSteps.add(nowYaws);
+            }
+        }
         List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
         for (int i = keySteps.size() - 1; i >= 0; i--) {
-            List<InputRow> calm = rows(keySteps.get(i), yawSteps.get(i));
+            List<InputRow> calm = calmRows(keySteps.get(i), yawSteps.get(i));
             if (calm == null) {
                 continue;
             }
@@ -951,6 +999,7 @@ public final class WaveRoute {
             }
             choices.add(calm);
         }
+        choices.sort(Comparator.comparingDouble(this::worth));
         calmChoices = choices;
         if (choices.isEmpty()) {
             calmNote = String.format(Locale.ROOT, "no gain steps=%d watch=%.2f travel=%.0f | %s", keySteps.size(), firstWatch,
@@ -1028,20 +1077,21 @@ public final class WaveRoute {
                 return rows;
             }
         }
-        return lands(build(keys, yaws, startYaw, LOCKED)) ? settledTurns(keys, yaws, startYaw) : null;
+        if (!lands(build(keys, yaws, startYaw, LOCKED))) {
+            return null;
+        }
+        if (keys.length < LONG_TURNS) {
+            return settledTurns(keys, yaws, startYaw);
+        }
+        float[] settled = new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle();
+        List<InputRow> rows = settled == null ? null : build(keys, settled, startYaw, TURN);
+        return rows != null && lands(rows) ? rows : null;
     }
 
     private List<InputRow> calmRows(int[] keys, float[] yaws) {
         List<InputRow> held = rows(keys, yaws);
         List<InputRow> turned = build(keys, yaws, origin().yaw, TURN);
-        return lands(turned) && (held == null || rate(turned) < rate(held)) ? turned : held;
-    }
-
-    private double rate(List<InputRow> rows) {
-        int[] keys = new int[rows.size()];
-        float[] yaws = new float[rows.size()];
-        played(rows, keys, yaws);
-        return PlanCalm.rate(origin().yaw, yaws);
+        return lands(turned) && (held == null || worth(turned) < worth(held)) ? turned : held;
     }
 
     private List<InputRow> settledTurns(int[] keys, float[] yaws, float startYaw) {

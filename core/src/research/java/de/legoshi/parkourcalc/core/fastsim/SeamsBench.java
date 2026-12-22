@@ -17,6 +17,28 @@ final class SeamsBench {
 
     static RouteBenchSuite.Result run(final RouteBenchSuite.Problem p, final long budget) throws Exception {
         RouteBenchSuite.Result res = new RouteBenchSuite.Result();
+        if ("hand".equals(System.getProperty("pkc.swap.route"))) {
+            FastSimulator sim = p.newSim();
+            sim.restoreCheckpoint(p.start);
+            int most = Math.min(p.reference.size(), Integer.getInteger("pkc.seams.hand", p.target));
+            int[] keys = new int[most];
+            float[] yaws = new float[most];
+            for (int i = 0; i < most; i++) {
+                InputRow row = p.reference.get(i);
+                keys[i] = (row.isKeyActive(InputRow.Key.W) ? FastMovement.W : 0) | (row.isKeyActive(InputRow.Key.A) ? FastMovement.A : 0) | (row.isKeyActive(InputRow.Key.S) ? FastMovement.S : 0)
+                        | (row.isKeyActive(InputRow.Key.D) ? FastMovement.D : 0) | (row.isKeyActive(InputRow.Key.JUMP) ? FastMovement.JUMP : 0) | (row.isKeyActive(InputRow.Key.SPRINT) ? FastMovement.SPRINT : 0)
+                        | (row.isKeyActive(InputRow.Key.SNEAK) ? FastMovement.SNEAK : 0);
+                if (p.patches != null) {
+                    sim.setBlockPatches(p.patches.at(p.startRow + i));
+                }
+                sim.applyInput(row);
+                sim.tick();
+                yaws[i] = sim.player().yaw;
+            }
+            String saved = Paths.get(System.getProperty("java.io.tmpdir"), p.label + ".hand").toString();
+            SwapBench.save(Paths.get(saved), keys, yaws);
+            System.setProperty("pkc.swap.route", saved);
+        }
         List<String> lines = Files.readAllLines(Paths.get(System.getProperty("pkc.swap.route").replace("{label}", p.label)), StandardCharsets.UTF_8);
         int[] keys = new int[lines.size()];
         float[] yaws = new float[lines.size()];
@@ -44,6 +66,7 @@ final class SeamsBench {
         c.trust = Double.parseDouble(System.getProperty("pkc.seams.trust", "" + c.trust));
         c.alike = Double.parseDouble(System.getProperty("pkc.seams.alike", "" + c.alike));
         c.shared = Double.parseDouble(System.getProperty("pkc.seams.shared", "" + c.shared));
+        c.strides = Double.parseDouble(System.getProperty("pkc.seams.strides", "" + c.strides));
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (k, y) -> steps.append(String.format(Locale.ROOT, " %d at %.1f s", k.length, (System.nanoTime() - t0) / 1e9));
         RouteChainSeams seams = new RouteChainSeams(w0, p.timeline, start, p.goal, c);

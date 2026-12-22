@@ -85,6 +85,22 @@ public class PlanCalmTest {
     }
 
     @Test
+    public void aStopAtAnyMomentKeepsWhatLanded() {
+        path();
+        world.set(9, 1, 1, STONE);
+        PlanSearch.Result route = new PlanSearch(world, null, from, goal(2.0), new PlanSearch.Config()).run();
+        config.runs = 2;
+        config.nanos = 20_000_000_000L;
+        boolean kept = false;
+        for (int last = 0; last < 6000; last = last + 1 + last / 12) {
+            int[] left = {last};
+            config.cancelled = () -> left[0]-- <= 0;
+            kept |= PlanCalm.solve(world, null, from, route.keys, route.yaws, WaveRoute.reach(goal(2.0)), RECT, config).found;
+        }
+        assertTrue(kept);
+    }
+
+    @Test
     public void calmsALadderClimb() {
         path();
         for (int y = 0; y <= 4; y++) {
