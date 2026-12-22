@@ -252,7 +252,7 @@ public class RouteBenchSuite {
                 first = false;
                 sb.append('"').append(k.name()).append('"');
             }
-            sb.append("],\"yaw\":").append(r.getYaw() == null ? 0f : r.getYaw().floatValue()).append(",\"pitch\":0}");
+            sb.append("],\"yaw\":").append(r.getYaw() == null ? 0f : r.getYaw().floatValue()).append(",\"pitch\":0,\"locked\":").append(r.isYawLocked()).append('}');
         }
         sb.append("]}");
         Files.write(Paths.get(path), sb.toString().getBytes(StandardCharsets.UTF_8));
@@ -913,6 +913,7 @@ public class RouteBenchSuite {
             }
             row.setYaw(r.get("yaw").getAsFloat());
             row.setPitch(r.get("pitch").getAsFloat());
+            row.setYawLocked(r.has("locked") && r.get("locked").getAsBoolean());
             out.add(row);
         }
         return out;
