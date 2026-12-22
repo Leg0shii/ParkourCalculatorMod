@@ -340,7 +340,7 @@ public class RouteBenchSuite {
             }
         }
         List<InputRow> reference = new ArrayList<InputRow>();
-        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + 160); i++) reference.add(row(tas.rows.get(i)));
+        for (int i = tick - 1; i < Math.min(tas.rows.size(), tick - 1 + Integer.getInteger("pkc.suite.reference", 160)); i++) reference.add(row(tas.rows.get(i)));
         for (int i = 0; i < skip; i++) {
             sim.applyInput(reference.get(0));
             sim.tick();
