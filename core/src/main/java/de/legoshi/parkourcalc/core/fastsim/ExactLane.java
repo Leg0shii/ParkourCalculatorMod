@@ -24,7 +24,7 @@ public final class ExactLane implements Runnable {
         public long nanos = Long.getLong("pkc.route.exactMs", 60_000L) * 1_000_000L;
         public long firstNanos = Long.getLong("pkc.route.exactFirstMs", 1_500L) * 1_000_000L;
         public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / 5);
-        public int most = Integer.getInteger("pkc.route.exactMost", 60);
+        public int most = Integer.getInteger("pkc.route.exactMost", 120);
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
@@ -66,6 +66,8 @@ public final class ExactLane implements Runnable {
     private int step = STEP;
     private double lastSeconds;
     private double height;
+    private int above = NONE;
+    private boolean lookedUp;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
@@ -165,7 +167,7 @@ public final class ExactLane implements Runnable {
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
         ExactCase problem;
         try {
-            problem = new ExactCase(timeline, world, start, new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE), horizon, true, null, stop);
+            problem = new ExactCase(timeline, world, start, target(), horizon, true, null, stop, () -> above(stop));
         } catch (CancellationException e) {
             note("%d %s in the setup %.2fs", horizon, full ? "too big" : "cut", (System.nanoTime() - since) / 1.0e9);
             if (!glance || full) unfinished(horizon);
@@ -201,6 +203,16 @@ public final class ExactLane implements Runnable {
         if (glance && report.stopped) return;
         if (!report.stopped) ceiling = Math.min(ceiling, horizon);
         else unfinished(horizon);
+    }
+
+    private int above(BooleanSupplier stop) {
+        if (!lookedUp) above = ExactCase.above(ExactWorlds.distinct(timeline, world, null, config.most + 1), start, target(), config.most, stop);
+        lookedUp = true;
+        return above;
+    }
+
+    private ProofSearch.Goal target() {
+        return new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE);
     }
 
     private boolean tooBig() {
