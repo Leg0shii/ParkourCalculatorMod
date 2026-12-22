@@ -1,0 +1,89 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.function.IntFunction;
+
+final class PlanOrders {
+
+    private static final int FIRST_LADDER = -2;
+
+    private PlanOrders() {
+    }
+
+    static int ladder(int index) {
+        return FIRST_LADDER - index;
+    }
+
+    static int contact(PlanTree.Landing landing) {
+        return landing.leg.grab == null ? landing.surface : ladder(landing.leg.grab.ladder);
+    }
+
+    static List<Integer> after(List<Integer> before, Collection<PlanTree.Landing> path) {
+        List<Integer> out = new ArrayList<Integer>(before);
+        for (PlanTree.Landing landing : path) {
+            out.add(contact(landing));
+        }
+        return out;
+    }
+
+    static List<int[]> contacts(PlanMap map, FastWorld world, IntFunction<FastWorld> worlds, FastPlayer start, int[] keys, float[] yaws) {
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = start.copy();
+        List<int[]> out = new ArrayList<int[]>();
+        int last = map.start;
+        for (int t = 0; t < keys.length; t++) {
+            boolean grounded = p.onGround;
+            p.yaw = yaws[t];
+            movement.world(worlds.apply(t));
+            movement.tick(p, keys[t]);
+            int now = p.onGround ? map.surfaceUnder(p) : WindowScene.holds(p) ? map.ladderUnder(p) : PlanMap.NONE;
+            if (now < 0) {
+                last = p.onGround ? last : PlanMap.NONE;
+                continue;
+            }
+            int contact = p.onGround ? now : ladder(now);
+            if (contact != last || p.onGround && !grounded) {
+                out.add(new int[]{contact, t + 1});
+            }
+            last = contact;
+        }
+        return out;
+    }
+
+    static List<Integer> order(List<int[]> contacts) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int[] c : contacts) {
+            out.add(c[0]);
+        }
+        return out;
+    }
+
+    static final class Guide {
+        final List<Integer> order;
+        final int depth;
+
+        Guide(List<Integer> order, int depth) {
+            this.order = order;
+            this.depth = depth;
+        }
+
+        boolean allows(int steps, int contact) {
+            int at = depth + steps;
+            return at < order.size() && order.get(at) == contact;
+        }
+
+        boolean ends(int steps) {
+            return depth + steps == order.size();
+        }
+
+        Guide deeper(int steps) {
+            return new Guide(order, depth + steps);
+        }
+    }
+}

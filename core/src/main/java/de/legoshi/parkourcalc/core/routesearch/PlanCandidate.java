@@ -19,6 +19,8 @@ final class PlanCandidate {
     final AtomicInteger touches = new AtomicInteger();
     double miss = Double.MAX_VALUE;
     double[] start;
+    PlanDraft draft;
+    int slides;
     private static final int PATIENCE = 5;
     private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
@@ -38,7 +40,9 @@ final class PlanCandidate {
     private int repairs;
     private int starts;
     private double nearest = Double.MAX_VALUE;
+    private boolean close;
     private double[] nearestHeadings;
+    private byte[] nearestEased;
 
     PlanCandidate(WindowPlan plan, PlanDraft draft, PlanMap map) {
         this.plan = plan;
@@ -74,6 +78,7 @@ final class PlanCandidate {
             c.exit = draft.exits[i];
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
+            c.slack = c.climbedTo ? draft.climbs[0].slack - 1 : -1;
             if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);
@@ -87,6 +92,10 @@ final class PlanCandidate {
             }
             if (c.climbedTo && map.ladders[map.held.ladder].wet() || c.climbedTo && grabs && map.ladders[draft.grab.ladder].wet()) {
                 c.jumps = jumps(draft, map);
+            }
+            if (c.climbedTo && map.ladders[map.held.ladder].wet()) {
+                c.kicked = map.ladders[map.held.ladder];
+                c.kicks = presses(draft.climbs[0].kicks, c.release);
             }
             out.contacts.add(c);
         }
@@ -112,6 +121,12 @@ final class PlanCandidate {
         }
         misses.add(miss);
         return false;
+    }
+
+    synchronized boolean closeAtLast() {
+        boolean now = !close && nearest < CLOSE;
+        close |= now;
+        return now;
     }
 
     synchronized int starts() {
@@ -164,13 +179,14 @@ final class PlanCandidate {
         return out;
     }
 
-    synchronized void missed(double worst, double[] headings) {
+    synchronized void missed(double worst, double[] headings, byte[] eased) {
         if (worst < nearest * CLOSER) {
             idle = 0;
         }
         if (worst < nearest) {
             nearest = worst;
             nearestHeadings = headings.clone();
+            nearestEased = eased.clone();
         }
     }
 
@@ -178,7 +194,11 @@ final class PlanCandidate {
         return nearest;
     }
 
-    synchronized double[] nearestHeadings() {
-        return nearestHeadings == null ? null : nearestHeadings.clone();
+    synchronized double[] nearestHeadings(byte[] eased) {
+        if (nearestHeadings == null) {
+            return null;
+        }
+        System.arraycopy(nearestEased, 0, eased, 0, eased.length);
+        return nearestHeadings.clone();
     }
 }
