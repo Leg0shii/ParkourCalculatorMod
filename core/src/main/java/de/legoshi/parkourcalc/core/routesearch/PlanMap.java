@@ -332,8 +332,8 @@ final class PlanMap implements Cloneable {
         west = Math.max(0, west);
         east = Math.min(words * 64 - 1, east);
         for (int z = Math.max(0, north); z <= Math.min(rows - 1, south); z++) {
-            for (int x = west; x <= east; x++) {
-                cells[z * words + (x >> 6)] |= 1L << x;
+            for (int w = west >> 6; w <= east >> 6; w++) {
+                cells[z * words + w] |= -1L << Math.max(0, west - w * 64) & -1L >>> 63 - Math.min(63, east - w * 64);
             }
         }
     }

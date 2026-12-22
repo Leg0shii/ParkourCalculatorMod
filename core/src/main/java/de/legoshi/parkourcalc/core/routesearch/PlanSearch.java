@@ -57,6 +57,7 @@ public final class PlanSearch {
         boolean shares;
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
+        Harvest harvest;
         PlanForward mapped;
         public int extraTicks = 24;
         public int mostPlans = 3000;
@@ -103,6 +104,10 @@ public final class PlanSearch {
         public long sims;
         public String note = "";
         public final RouteBound bound = new RouteBound();
+    }
+
+    interface Harvest {
+        boolean ends(FastPlayer player, int[] keys, float[] yaws);
     }
 
     interface End {
@@ -1350,8 +1355,13 @@ public final class PlanSearch {
                 movement.tick(p, rollout.keys[i]);
                 ticks++;
                 if (config.end == null ? reach.reached(p) : i == rollout.length - 1 && config.end.finish(p, root.offset + i + 1)) {
+                    int[] keys = joined(root.keys, Arrays.copyOf(rollout.keys, i + 1));
+                    float[] yaws = joined(root.yaws, Arrays.copyOf(rollout.yaws, i + 1));
+                    if (config.harvest != null && !config.harvest.ends(p, keys, yaws)) {
+                        return false;
+                    }
                     gained = true;
-                    found(joined(root.keys, Arrays.copyOf(rollout.keys, i + 1)), joined(root.yaws, Arrays.copyOf(rollout.yaws, i + 1)));
+                    found(keys, yaws);
                     return true;
                 }
                 int ladder = grabbing != null && (WindowScene.holds(p) || WindowScene.kicked(p)) ? map.ladderUnder(p) : PlanMap.NONE;

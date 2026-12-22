@@ -420,12 +420,23 @@ final class RouteChainMap {
         }
     }
 
-    List<Reached> reached(FastPlayer player, Node from, int ticks, int spare, BooleanSupplier stopped) {
+    List<Reached> reached(FastPlayer player, Node from, int[] looks, int spare, BooleanSupplier stopped) {
+        List<Reached> out = new ArrayList<Reached>();
+        for (int ticks : looks) {
+            out.clear();
+            if (reached(player, from, ticks, spare, stopped, out)) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    private boolean reached(FastPlayer player, Node from, int ticks, int spare, BooleanSupplier stopped, List<Reached> out) {
         double[] there = distances(from, true);
         boolean[] stands = new boolean[map.surfaces.length];
         boolean[] holds = new boolean[map.ladders.length];
         for (Node node : nodes) {
-            if (node != start && there[node.id] <= ticks && there[node.id] + node.bare <= from.bare + spare) {
+            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
                 if (node.stands()) {
                     stands[node.surface] = true;
                 } else {
@@ -438,8 +449,8 @@ final class RouteChainMap {
             stands[under] = true;
         }
         PlanForward forward = new PlanForward(map.window(player, goal, stands, holds), ticks, stopped);
-        List<Reached> out = new ArrayList<Reached>();
         Set<Node> known = new HashSet<Node>();
+        boolean nearer = false;
         for (int tick = 0; tick <= ticks && !stopped.getAsBoolean(); tick++) {
             PlanCells[] cells = forward.reached(tick);
             for (int s = 0; s < cells.length; s++) {
@@ -447,11 +458,12 @@ final class RouteChainMap {
                     if (node.left < Double.POSITIVE_INFINITY && !known.contains(node) && meets(cells[s], node.cells)) {
                         known.add(node);
                         out.add(new Reached(node, tick));
+                        nearer |= node.part != from.part && node.bare < from.bare;
                     }
                 }
             }
         }
-        return out;
+        return nearer;
     }
 
     void aim(AABB at) {

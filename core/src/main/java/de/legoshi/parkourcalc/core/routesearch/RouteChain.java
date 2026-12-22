@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
@@ -22,18 +23,21 @@ public final class RouteChain {
 
     public static final class Config {
         public int threads = 1;
-        public long windowWork = 100_000L;
+        public long windowWork = 300_000L;
         public long sliceWork = 30_000L;
-        public int corridor = 25;
-        public int[] spares = {12, 24};
+        public int[] corridors = {15, 25, 40};
+        public int[] spares = {5, 12, 24};
         public double[] descents = {0.6, 0.3};
         public double greed = 1.6;
         public double again = 12.0;
         public double crowd = 3.0;
         public int[] spans = {14, 24, 36};
-        public int behind = 5;
+        public int behind = 8;
+        public int longer = 8;
+        public double alike = 0.5;
         public int whole = 42;
         public int around = 6;
+        public double seams = 0.5;
         public boolean firstOnly;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
@@ -53,8 +57,12 @@ public final class RouteChain {
 
     private static final int MOST_TICKS = 100;
     private static final int MOST_TRIES = 24;
-    private static final int LOOK = 90;
-    private static final double LOOSE = 1.1;
+    private static final int[] LOOKS = {45, 90};
+    private static final int[] FAR_LOOKS = {90};
+    private static final int MOST_LOOKS = 4;
+    private static final int CLOSED = 6;
+    private static final double SPEED = 0.2;
+    private static final int AHEAD = 45;
     private static final int FLAT = 24;
     private static final double FAR = 1000.0;
     private static final double BLAME = 10.0;
@@ -71,6 +79,7 @@ public final class RouteChain {
         int tries;
         final Set<RouteChainMap.Node> tried = new HashSet<RouteChainMap.Node>();
         boolean looking;
+        int looks;
         volatile List<RouteChainMap.Reached> ahead;
 
         Stop(Stop before, FastPlayer player, int[] keys, float[] yaws, RouteChainMap.Node node) {
@@ -98,6 +107,7 @@ public final class RouteChain {
         boolean busy;
         boolean done;
         boolean blamed;
+        volatile boolean fresh;
         final boolean looks;
 
         Leg(Stop from, RouteChainMap.Node to, int least) {
@@ -109,8 +119,8 @@ public final class RouteChain {
         }
 
         double rank() {
-            double ticks = landed < Integer.MAX_VALUE ? landed : LOOSE * least + BLAME * failures(from.node, to);
-            return from.tick + ticks + config.greed * to.left + from.crowd + config.again * Math.log(1.0 + (double) work / config.windowWork) / Math.log(2.0);
+            double ticks = landed < Integer.MAX_VALUE ? landed + config.again : config.greed * least + BLAME * failures(from.node, to);
+            return from.tick + ticks + config.greed * to.left + from.crowd + config.again * work / config.windowWork;
         }
 
         boolean hopeless() {
@@ -118,10 +128,14 @@ public final class RouteChain {
         }
 
         void open() {
-            PlanMap window = map.window(from.player, from.node, to, aim.region(), config.corridor);
-            mapped = new PlanForward(window, MOST_TICKS, RouteChain.this::over);
-            least = mapped.seekGoal();
-            work += mapped.work();
+            int wanted = least;
+            least = PlanMap.NONE;
+            for (int i = 0; i < config.corridors.length && least < 0; i++) {
+                PlanMap window = map.window(from.player, from.node, to, aim.region(), config.corridors[i]);
+                mapped = new PlanForward(window, Math.min(MOST_TICKS, i == 0 ? wanted + AHEAD : MOST_TICKS), RouteChain.this::over);
+                least = mapped.seekGoal();
+                work += mapped.work();
+            }
             if (least < 0) {
                 done = true;
                 return;
@@ -138,10 +152,11 @@ public final class RouteChain {
             c.leastTicks = target;
             c.spare = spare;
             c.extraTicks = MOST_TICKS;
-            c.listWork = 100_000L;
+            c.listWork = 30_000L;
+            c.shares = true;
             c.eager = true;
             c.slices = true;
-            c.eagerMiss = 0.15;
+            c.eagerMiss = 0.05;
             c.byOrder = false;
             c.dive = 0.1;
             c.ways = true;
@@ -150,6 +165,7 @@ public final class RouteChain {
             c.coarse = true;
             c.mostAlike = 6;
             c.mapped = mapped;
+            c.harvest = (player, keys, yaws) -> harvested(this, player, keys, yaws);
             c.cancelled = RouteChain.this::over;
             return new PlanSearch(worldAt(from.tick), later(from.tick), from.player, aim, c);
         }
@@ -157,7 +173,8 @@ public final class RouteChain {
         void slice() {
             long t0 = System.nanoTime();
             if (looks) {
-                from.ahead = map.reached(from.player, from.node, LOOK, config.corridor, RouteChain.this::over);
+                from.ahead = map.reached(from.player, from.node, from.looks == 0 ? LOOKS : FAR_LOOKS, config.corridors[1] << from.looks, RouteChain.this::over);
+                from.looks++;
                 done = true;
                 nanos += System.nanoTime() - t0;
                 spent[0].addAndGet(nanos);
@@ -171,14 +188,11 @@ public final class RouteChain {
             }
             if (!done) {
                 PlanSearch search = turns.get(next++ % turns.size());
-                search.shorterThan(landed);
                 long before = search.work();
-                PlanSearch.Result hit = search.slice(config.sliceWork);
+                search.slice(config.sliceWork);
                 work += Math.max(1L, search.work() - before);
-                if (hit.found) {
-                    landed(this, hit.keys, hit.yaws);
-                    landed = hit.keys.length;
-                    turns.clear();
+                if (fresh) {
+                    fresh = false;
                     for (double descent : config.descents) {
                         int target = least + (int) Math.round(descent * (landed - least));
                         if (target < landed) {
@@ -209,6 +223,9 @@ public final class RouteChain {
     private final long began = System.nanoTime();
     private RouteChainMap map;
     private volatile int limit = Integer.MAX_VALUE;
+    private final RouteChainSeams seams;
+    private final AtomicLong seaming = new AtomicLong();
+    private final AtomicLong chaining = new AtomicLong();
     private int busy;
 
     public RouteChain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
@@ -218,6 +235,33 @@ public final class RouteChain {
         this.goal = goal;
         this.reach = WaveRoute.reach(goal);
         this.config = config;
+        RouteChainSeams.Config sewing = new RouteChainSeams.Config();
+        sewing.cancelled = this::over;
+        sewing.onRoute = this::shortened;
+        this.seams = new RouteChainSeams(world, timeline, origin, goal, sewing);
+    }
+
+    private synchronized void shortened(int[] keys, float[] yaws) {
+        if (keys.length < limit) {
+            limit = keys.length;
+            result.keys = keys.clone();
+            result.yaws = yaws.clone();
+            note("SEAMS " + keys.length);
+            if (config.onRoute != null) {
+                config.onRoute.accept(keys.clone(), yaws.clone());
+            }
+        }
+    }
+
+    private void sew() {
+        while (result.found() && !over() && (chaining.get() + seaming.get()) * config.seams >= seaming.get()) {
+            long t0 = System.nanoTime();
+            boolean more = seams.slice();
+            seaming.addAndGet(System.nanoTime() - t0);
+            if (!more) {
+                return;
+            }
+        }
     }
 
     public Result run() {
@@ -228,11 +272,14 @@ public final class RouteChain {
         stops.add(new Stop(null, origin.copy(), new int[0], new float[0], map.start));
         PlanLoose.together(config.threads, () -> {
             for (Leg leg = take(); leg != null; leg = take()) {
+                long t0 = System.nanoTime();
                 try {
                     leg.slice();
                 } finally {
                     done(leg);
                 }
+                chaining.addAndGet(System.nanoTime() - t0);
+                sew();
             }
         });
         for (Leg leg : legs) {
@@ -265,7 +312,7 @@ public final class RouteChain {
     }
 
     private double rank(Stop stop) {
-        return stop.tick + (stop.ahead == null ? config.greed * stop.node.left : ahead(stop)) + config.again * stop.tries + stop.crowd;
+        return stop.tick + (stop.ahead == null || ahead(stop) == Double.POSITIVE_INFINITY && stop.looks < MOST_LOOKS ? config.greed * stop.node.left : ahead(stop)) + config.again * stop.tries + stop.crowd;
     }
 
     private synchronized Leg take() {
@@ -299,7 +346,7 @@ public final class RouteChain {
         while (true) {
             Stop best = null;
             for (Stop stop : stops) {
-                if ((!stop.looking || stop.ahead != null) && stop.tries < MOST_TRIES && !late(stop) && stop.tick + stop.node.bare < limit && rank(stop) < (best == null ? FAR : rank(best))) {
+                if ((!stop.looking || stop.ahead != null) && stop.tries < MOST_TRIES && !late(stop) && stop.tick + stop.node.bare < limit && rank(stop) < (best == null ? Double.POSITIVE_INFINITY : rank(best))) {
                     best = stop;
                 }
             }
@@ -308,6 +355,10 @@ public final class RouteChain {
             }
             if (best.ahead == null) {
                 best.looking = true;
+                return new Leg(best, null, 0);
+            }
+            if (ahead(best) == Double.POSITIVE_INFINITY && best.looks < MOST_LOOKS) {
+                best.ahead = null;
                 return new Leg(best, null, 0);
             }
             Leg leg = leg(best, best.tries == 0 && best.node.bare <= config.whole ? 0.0 : config.spans[best.tries % config.spans.length]);
@@ -342,7 +393,7 @@ public final class RouteChain {
         if (at.node == from.node || !last && (!at.node.stands() || at.node.part == from.node.part && at.tick < FLAT)) {
             return Double.POSITIVE_INFINITY;
         }
-        return LOOSE * at.tick + config.greed * at.node.left + BLAME * failures(from.node, at.node);
+        return config.greed * (at.tick + at.node.left) + BLAME * failures(from.node, at.node);
     }
 
     private double ahead(Stop from) {
@@ -381,21 +432,26 @@ public final class RouteChain {
         return failed.getOrDefault(Arrays.<Object>asList(from, to), 0);
     }
 
-    private void landed(Leg leg, int[] keys, float[] yaws) {
-        FastPlayer p = leg.from.player.copy();
-        Movement189 movement = new Movement189(world);
-        for (int i = 0; i < keys.length; i++) {
-            p.yaw = yaws[i];
-            if (timeline != null) {
-                movement.world(timeline[Math.min(leg.from.tick + i, timeline.length - 1)]);
-            }
-            movement.tick(p, keys[i]);
+    private boolean harvested(Leg leg, FastPlayer player, int[] keys, float[] yaws) {
+        if (keys.length - config.longer > leg.landed) {
+            return false;
         }
+        FastPlayer p = player.copy();
         synchronized (this) {
+            if (keys.length < leg.landed) {
+                leg.landed = keys.length;
+                leg.fresh = true;
+            }
             RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
             Stop stop = new Stop(leg.from, p, keys, yaws, at == null ? leg.to : at);
-            stop.node.stops.add(stop);
+            for (Stop other : stop.node.stops) {
+                if (other.tick <= stop.tick && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
+                        && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
+                    return false;
+                }
+            }
             stop.crowd = config.crowd * stop.node.visits++;
+            stop.node.stops.add(stop);
             stops.add(stop);
             result.windows++;
             note(String.format(Locale.ROOT, "%s at %d lands on %s at %d after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, leg.nanos / 1.0e9, leg.work / 1.0e6));
@@ -405,6 +461,7 @@ public final class RouteChain {
             }
             notifyAll();
         }
+        return false;
     }
 
     private void publish(Stop stop) {
@@ -416,6 +473,7 @@ public final class RouteChain {
         }
         result.keys = keys;
         result.yaws = yaws;
+        seams.add(keys, yaws);
         note("ROUTE " + keys.length);
         if (config.onRoute != null) {
             config.onRoute.accept(keys.clone(), yaws.clone());
@@ -433,10 +491,11 @@ public final class RouteChain {
         }
         if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > config.windowWork) && !over()) {
             leg.blamed = true;
-            failed.merge(Arrays.<Object>asList(leg.from.node, leg.to), 1, Integer::sum);
+            int blame = leg.done ? CLOSED : 1;
+            failed.merge(Arrays.<Object>asList(leg.from.node, leg.to), blame, Integer::sum);
             RouteChainMap.Hop hop = leg.from.node.hops.get(leg.to);
             if (hop != null) {
-                hop.failures++;
+                hop.failures += blame;
                 map.aim(goal.region());
             }
         }

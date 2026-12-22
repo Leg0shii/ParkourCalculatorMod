@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.TreeMap;
 
@@ -84,6 +85,7 @@ final class PlanLift {
         }
         List<PlanSurface> out = new ArrayList<PlanSurface>();
         TreeMap<Double, Boolean> seen = new TreeMap<Double, Boolean>(open);
+        List<List<double[]>> beside = new ArrayList<List<double[]>>(Collections.nCopies(surfaces.size(), (List<double[]>) null));
         for (int round = 0; round < ROUNDS && !open.isEmpty(); round++) {
             TreeMap<Double, Boolean> next = new TreeMap<Double, Boolean>();
             for (double height : open.keySet()) {
@@ -93,7 +95,7 @@ final class PlanLift {
                         vy = PlanReach.settled(vy);
                         double nextY = y + vy;
                         if (vy < 0.0 && y != height) {
-                            rest(surfaces, blocks, y, nextY, out);
+                            rest(surfaces, blocks, beside, y, nextY, out);
                         }
                         y = nextY;
                     }
@@ -110,19 +112,22 @@ final class PlanLift {
         return out;
     }
 
-    private static void rest(List<PlanSurface> surfaces, double[][] blocks, double y, double nextY, List<PlanSurface> out) {
-        for (int i = 0; i < surfaces.size(); i++) {
+    private static void rest(List<PlanSurface> surfaces, double[][] blocks, List<List<double[]>> beside, double y, double nextY, List<PlanSurface> out) {
+        for (int i = 0; i < surfaces.size() && out.size() < MOST_PERCHES; i++) {
             PlanSurface floor = surfaces.get(i);
             if (floor.bouncy || floor.height > y - SAME || floor.height < nextY) {
                 continue;
             }
+            if (beside.get(i) == null) {
+                beside.set(i, beside(floor, blocks));
+            }
             List<double[]> sides = new ArrayList<double[]>();
-            for (double[] b : blocks) {
-                if (b[5] > floor.height + SAME && b[5] <= y - LEAST_GAIN && b[4] < floor.height + WindowScene.BODY && near(floor.rects, b)) {
+            for (double[] b : beside.get(i)) {
+                if (b[5] <= y - LEAST_GAIN) {
                     sides.add(new double[]{b[0], b[1], b[2], b[3]});
                 }
             }
-            boolean known = sides.isEmpty() || out.size() >= MOST_PERCHES;
+            boolean known = sides.isEmpty();
             for (PlanSurface s : out) {
                 known |= s.floor == i && Math.abs(s.height - y) < SAME;
             }
@@ -130,6 +135,16 @@ final class PlanLift {
                 out.add(PlanSurface.perch(y, i, sides));
             }
         }
+    }
+
+    private static List<double[]> beside(PlanSurface floor, double[][] blocks) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] b : blocks) {
+            if (b[5] > floor.height + SAME && b[4] < floor.height + WindowScene.BODY && near(floor.rects, b)) {
+                out.add(b);
+            }
+        }
+        return out;
     }
 
     private static boolean near(List<double[]> a, List<double[]> b) {
