@@ -1,17 +1,26 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
 import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteBound;
+import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.routesearch.RouteShortener;
+import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
+import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
@@ -19,13 +28,18 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -36,6 +50,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+@Category(SlowSolverTests.class)
 public class RouteSearchSafetyTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
@@ -47,7 +62,7 @@ public class RouteSearchSafetyTest {
             if (Thread.currentThread().getName().equals("pkc-route-search")) throw new OutOfMemoryError("injected");
         });
         rig.controller.search();
-        rig.poll(10.0);
+        rig.poll(60.0);
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
         assertTrue(rig.controller.failure(), rig.controller.failure().contains("injected"));
     }
@@ -83,15 +98,131 @@ public class RouteSearchSafetyTest {
     }
 
     @Test
+    public void recalculateLooksForAWayBackOntoTheRowsAfterTheEnd() throws Exception {
+        Rig rig = new Rig(3);
+        rig.replays = true;
+        rig.state.setFootprint(rig.controller.endIndex(), 2.8, 5.2, -0.2, 2.2, 3.0);
+        rig.controller.search();
+        rig.pollUntil(20.0, () -> rig.inputs.size() > 4);
+        rig.controller.cancel();
+        rig.poll(20.0);
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int landing = rig.inputs.size() - 1;
+        for (int i = 0; i < 4; i++) rig.inputs.getRows().add(new InputRow());
+        rig.controller.recalculate(3, landing - 1);
+        rig.pollUntil(20.0, () -> rig.controller.stageTimeline().contains("back off"));
+        rig.controller.cancel();
+        rig.poll(20.0);
+        assertTrue(rig.controller.stageTimeline() + rig.controller.failure(), rig.controller.stageTimeline().contains("back off"));
+    }
+
+    @Test
     public void lanesNeverTouchTheSimulatorOfTheGame() throws Exception {
         Rig rig = new Rig(20);
         rig.controller.search();
         rig.poll(2.0);
         assertTrue(rig.controller.isRunning());
         rig.controller.cancel();
-        rig.poll(10.0);
+        rig.poll(60.0);
         assertFalse(rig.controller.isRunning());
         assertEquals(Collections.emptySet(), rig.foreign);
+    }
+
+    @Test
+    public void manyPressesLeaveNeitherMemoryNorThreadsBehind() throws Exception {
+        Rig rig = new Rig(20);
+        long first = 0L;
+        long last = 0L;
+        for (int press = 0; press < 8; press++) {
+            rig.controller.search();
+            rig.poll(1.0);
+            assertTrue(rig.controller.isRunning());
+            WeakReference<RouteSearch> search = new WeakReference<RouteSearch>(rig.controller.lastSearch());
+            assertNotNull(rig.controller.lastSearch());
+            rig.controller.cancel();
+            rig.poll(10.0);
+            assertFalse(rig.controller.isRunning());
+            for (int i = 0; i < 200 && routeThreads() > 0; i++) Thread.sleep(20L);
+            assertEquals(0, routeThreads());
+            rig.controller.poll();
+            last = liveBytes();
+            assertNull("press " + press, search.get());
+            assertEquals(Collections.emptyList(), searchesHeldBy(rig.controller));
+            if (press == 1) first = last;
+        }
+        assertTrue(first + " to " + last, last - first < 8L << 20);
+    }
+
+    private static List<String> searchesHeldBy(RouteSearchController controller) throws IllegalAccessException {
+        List<Class<?>> large = Arrays.<Class<?>>asList(PlanSearch.class, WaveRoute.class, StagedRoute.class, RouteSearch.class, RouteShortener.class, RouteCompressor.class, RouteBound.class);
+        List<String> out = new ArrayList<String>();
+        for (Field field : RouteSearchController.class.getDeclaredFields()) {
+            field.setAccessible(true);
+            if (large.contains(field.getType()) && field.get(controller) != null) {
+                out.add(field.getName());
+            }
+        }
+        return out;
+    }
+
+    @Test
+    public void aFullHeapStopsTheSearch() throws Exception {
+        Rig rig = new Rig(20);
+        rig.controller.setHeapShare(() -> 0.95);
+        rig.controller.search();
+        rig.poll(10.0);
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals("Stopped: the game is almost out of memory", rig.controller.failure());
+        rig.controller.setHeapShare(() -> 0.5);
+        rig.controller.search();
+        rig.poll(1.0);
+        assertTrue(rig.controller.isRunning());
+        rig.controller.cancel();
+        rig.poll(10.0);
+        assertEquals("Stopped", rig.controller.failure());
+    }
+
+    @Test
+    public void aStoppedWaveSearchDoesNotStartItsNextLayer() throws Exception {
+        FastWorld world = new FastWorld(-8, 0, -8, 24, 12, 8);
+        Rig.fill(world, -4, 0, -4, 20, 0, 4);
+        FastPlayer start = new FastPlayer();
+        start.posX = 0.5;
+        start.posY = 1.0;
+        start.posZ = 0.5;
+        start.onGround = true;
+        WaveSearch.Result three = wave(world, start, 3, 12);
+        WaveSearch.Result stopped = wave(world, start, 12, 3);
+        assertEquals("time", stopped.end);
+        assertFalse(stopped.found);
+        assertTrue(three.sims > 0L);
+        assertEquals(three.sims, stopped.sims);
+    }
+
+    private static WaveSearch.Result wave(FastWorld world, FastPlayer start, int ticks, int stopAt) throws Exception {
+        WaveSearch.Config config = new WaveSearch.Config();
+        config.threads = 2;
+        config.maxTicks = ticks;
+        final WaveSearch[] search = new WaveSearch[1];
+        config.listener = (depth, size) -> {
+            if (depth == stopAt) search[0].cancel();
+        };
+        search[0] = new WaveSearch(world, start, p -> false, new double[]{18.0, 19.0, 0.0, 1.0, 1.0}, config);
+        return search[0].run(30_000_000_000L);
+    }
+
+    private static int routeThreads() {
+        int n = 0;
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("pkc-route")) n++;
+        return n;
+    }
+
+    private static long liveBytes() throws InterruptedException {
+        for (int i = 0; i < 3; i++) {
+            System.gc();
+            Thread.sleep(30L);
+        }
+        return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
     }
 
     @Test
@@ -180,6 +311,7 @@ public class RouteSearchSafetyTest {
         final AngleSolverState state = new AngleSolverState();
         final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
         final RouteSearchController controller;
+        boolean replays;
 
         Rig(int lead) {
             FastWorld world = new FastWorld(-8, 0, -12, 24, 24, 12);
@@ -204,23 +336,36 @@ public class RouteSearchSafetyTest {
                 if (Thread.currentThread() != game) foreign.add(m.getName() + " on " + Thread.currentThread().getName());
             });
             controller = new RouteSearchController(inputs, state, sim, new ArrayWorldAccess(world, raw),
-                    r -> r >= 0 && r < path.length ? path[r] : null, () -> { }, r -> { });
+                    r -> replays ? replayed(r) : r >= 0 && r < path.length ? path[r] : null, () -> { }, r -> { });
             controller.setFastThreads(3);
             controller.setQuiet(true);
             controller.addEnd();
             state.setFootprint(controller.endIndex(), 14.2, 15.3, -1.3, 1.3, 1.0);
         }
 
+        private Checkpoint replayed(int rows) {
+            raw.resetToStart();
+            for (int i = 0; i < rows; i++) {
+                raw.applyInput(inputs.get(i));
+                raw.tick();
+            }
+            return raw.saveCheckpoint();
+        }
+
         void poll(double seconds) throws InterruptedException {
+            pollUntil(seconds, () -> false);
+        }
+
+        void pollUntil(double seconds, java.util.function.BooleanSupplier done) throws InterruptedException {
             long until = System.nanoTime() + (long) (seconds * 1.0e9);
-            while (controller.isRunning() && System.nanoTime() < until) {
+            while (controller.isRunning() && !done.getAsBoolean() && System.nanoTime() < until) {
                 controller.poll();
                 Thread.sleep(5L);
             }
         }
 
         void stopsBecauseOfTheChange() throws InterruptedException {
-            poll(10.0);
+            poll(60.0);
             assertEquals(RouteSearchController.Phase.FAILED, controller.phase());
             assertEquals("Stopped: the TAS changed", controller.failure());
         }

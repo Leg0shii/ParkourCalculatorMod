@@ -13,8 +13,16 @@ final class PlanLeaves {
     private final int depth;
     private final List<Map<Integer, BitSet>> leaves = new ArrayList<Map<Integer, BitSet>>();
     private final BitSet[] lands;
+    private final BitSet[] always;
+
+    PlanLeaves(BitSet[] always) {
+        this.depth = always.length;
+        this.lands = null;
+        this.always = always;
+    }
 
     PlanLeaves(int depth) {
+        this.always = null;
         this.depth = depth;
         this.lands = new BitSet[depth + 1];
         for (int d = 0; d <= depth; d++) {
@@ -36,14 +44,14 @@ final class PlanLeaves {
     }
 
     BitSet from(int at, int landed) {
-        return at >= depth ? NONE : leaves.get(at).getOrDefault(landed, NONE);
+        return at >= depth ? NONE : always != null ? always[at] : leaves.get(at).getOrDefault(landed, NONE);
     }
 
     boolean lands(int at, int tick) {
-        return at <= depth && lands[at].get(tick);
+        return always != null || at <= depth && lands[at].get(tick);
     }
 
     boolean landsFrom(int at, int tick) {
-        return at <= depth && lands[at].nextSetBit(tick) >= 0;
+        return always != null || at <= depth && lands[at].nextSetBit(tick) >= 0;
     }
 }

@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -59,6 +60,24 @@ public class RouteFeedTest {
                 c.thread.join(PATIENCE_MILLIS);
             }
         }
+    }
+
+    @Test
+    public void aRunThatIsOverEndsTheCalmThreadQuietly() throws Exception {
+        final List<Throwable> thrown = Collections.synchronizedList(new ArrayList<Throwable>());
+        final Thread[] calm = new Thread[1];
+        final CountDownLatch asked = new CountDownLatch(1);
+        RouteFeed late = new RouteFeed(n -> {
+            calm[0] = Thread.currentThread();
+            calm[0].setUncaughtExceptionHandler((t, e) -> thrown.add(e));
+            asked.countDown();
+            throw new CancellationException("over");
+        }, rows -> 1.0, (name, from, before, after) -> { }, THREADS, CEILING, System.nanoTime());
+        assertTrue(late.found(route(10, 100.0), "a"));
+        assertTrue(asked.await(PATIENCE_MILLIS, TimeUnit.MILLISECONDS));
+        calm[0].join(PATIENCE_MILLIS);
+        assertFalse(calm[0].isAlive());
+        assertEquals(Collections.emptyList(), thrown);
     }
 
     @Test

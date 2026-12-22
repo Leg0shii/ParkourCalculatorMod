@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
+import de.legoshi.parkourcalc.core.routesearch.PlanFlipProbe;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteChainCalm;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -155,6 +157,21 @@ final class PlanCalmBench {
         return yaws;
     }
 
+    private static void trended(String name, FastPlayer start, int[] keys, float[] yaws) {
+        StringBuilder out = new StringBuilder();
+        double before = start.yaw;
+        for (int t = 0; t < keys.length; t++) {
+            double d = yaws[t] - before;
+            d -= 360.0 * Math.rint(d / 360.0);
+            before = yaws[t];
+            String held = ((keys[t] & 1) != 0 ? "W" : "") + ((keys[t] & 4) != 0 ? "A" : "") + ((keys[t] & 2) != 0 ? "S" : "")
+                    + ((keys[t] & 8) != 0 ? "D" : "") + ((keys[t] & 16) != 0 ? "J" : "");
+            out.append(String.format(Locale.ROOT, " %.1f%s", d, held.isEmpty() ? "-" : held));
+        }
+        System.out.printf(Locale.ROOT, "TURNS %s watch %.2f sum %.0f most %.0f:%s%n", name, TurnSmooth.watch(start.yaw, yaws),
+                sum(start.yaw, yaws), most(start.yaw, yaws), out);
+    }
+
     private static void show(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, String path) throws Exception {
         int[][] pressed = new int[1][];
         float[] yaws = load(path, pressed);
@@ -162,6 +179,40 @@ final class PlanCalmBench {
         unround(p, start, world, keys, yaws);
         if (Boolean.getBoolean("pkc.calm.dump")) {
             dump(p, start, world, keys, yaws);
+        }
+        if (Double.parseDouble(System.getProperty("pkc.calm.flip", "0")) > 0.0) {
+            double[] rect = {p.goal.region().min.x, p.goal.region().max.x, p.goal.region().min.z, p.goal.region().max.z};
+            PlanFlipProbe.run(world, p.timeline, start, keys, yaws, rect, Double.parseDouble(System.getProperty("pkc.calm.flip")),
+                    Double.parseDouble(System.getProperty("pkc.calm.flipSlack", "5")), Double.parseDouble(System.getProperty("pkc.calm.flipBar", "0.01")), Double.parseDouble(System.getProperty("pkc.calm.flipSecs", "15")),
+                    new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)::planCalm);
+            PlanCalm.Result r = PlanFlipProbe.last;
+            if (r != null && r.found) {
+                System.out.println("replays " + p.replays(new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(r.keys, r.yaws)));
+                dump(p, start, world, r.keys, r.yaws);
+                save(Paths.get(path + ".flip"), r.keys, r.yaws);
+            }
+            return;
+        }
+        if (Integer.getInteger("pkc.calm.trend", 0) > 0) {
+            WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)
+                    .threads(Integer.getInteger("pkc.calm.threads", 4));
+            trended("before", start, keys, yaws);
+            for (int run = 0; run < Integer.getInteger("pkc.calm.runs", 1); run++) {
+                int[] own = keys.clone();
+                float[] smooth = wave.trend(own, yaws, Integer.getInteger("pkc.calm.trend") * 1_000_000L);
+                List<InputRow> rows = wave.rows(own, smooth);
+                System.out.println("NOTE " + wave.calmNote + " replays " + (rows != null && p.replays(rows)));
+                trended("after", start, own, smooth);
+                if (Integer.getInteger("pkc.calm.windows", 0) > 0) {
+                    float[] calmer = wave.evenTurns(own, smooth, Integer.getInteger("pkc.calm.windows") * 1_000_000L);
+                    smooth = calmer == null ? smooth : calmer;
+                    List<InputRow> shown = wave.rows(own, smooth);
+                    System.out.println("WINDOWS " + wave.evenNote + " replays " + (shown != null && p.replays(shown)));
+                    trended("windows", start, own, smooth);
+                }
+                save(Paths.get(path + ".trend"), own, smooth);
+            }
+            return;
         }
         if (System.getProperty("pkc.calm.stops") != null) {
             for (String after : System.getProperty("pkc.calm.stops").split(",")) {
@@ -197,10 +248,17 @@ final class PlanCalmBench {
                         after[i] = (float) yaw;
                     }
                 }
+                System.out.printf(Locale.ROOT, "TURNS %s %s:%s%n", path, quick ? "quick" : "full", turnLine(start.yaw, after));
                 System.out.printf(Locale.ROOT, "%s %d ticks: %s %b valid %b in %.1f s | sum %.0f to %.0f, most %.0f to %.0f, watch %.1f to %.1f | rate %.0f | %s%n",
                         path, keys.length, quick ? "quick" : "full", rows != null, rows != null && rows.size() == keys.length && p.replays(rows), took,
                         sum(start.yaw, yaws), sum(start.yaw, after), most(start.yaw, yaws), most(start.yaw, after),
                         TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, after), PlanCalm.rate(start.yaw, after), wave.calmNote);
+                if (wave.calmerLength != null) {
+                    List<InputRow> longer = wave.calmerLength.rows;
+                    double[] turns = wave.turns(longer);
+                    System.out.printf(Locale.ROOT, "LONGER %s %d ticks to %d: valid %b, largest %.0f, sum %.0f, watch %.1f | %s%n", p.label, keys.length, longer.size(),
+                            p.replays(longer), turns[2], turns[1], turns[0], wave.calmerLength.note);
+                }
                 if (rows != null && !quick) {
                     int[] held = new int[after.length];
                     wave.played(rows, held, after);
@@ -212,12 +270,17 @@ final class PlanCalmBench {
             }
             return;
         }
+        if (Boolean.getBoolean("pkc.calm.windows")) {
+            windows(p, start, world, path, keys, yaws);
+            return;
+        }
         PlanCalm.Config c = new PlanCalm.Config();
         c.nanos = Long.getLong("pkc.calm.ms", 5000L) * 1_000_000L;
         c.runs = Integer.getInteger("pkc.calm.runs", c.runs);
         c.rounds = Integer.getInteger("pkc.calm.rounds", c.rounds);
         c.threads = Integer.getInteger("pkc.calm.threads", 4);
         c.seed = Long.getLong("pkc.calm.seed", 0L);
+        c.flickOnly = Boolean.getBoolean("pkc.calm.flick");
         long began = System.nanoTime();
         WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
         PlanCalm.Result r = wave.planCalm(keys, yaws, c);
@@ -229,8 +292,57 @@ final class PlanCalmBench {
             if (Boolean.getBoolean("pkc.calm.dump")) {
                 dump(p, start, world, r.keys, r.yaws);
             }
-            save(Paths.get(path + ".calm"), r.keys, r.yaws);
+            save(Paths.get(System.getProperty("pkc.calm.save", path + ".calm")), r.keys, r.yaws);
         }
+    }
+
+    private static void windows(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, String path, int[] keys, float[] yaws) throws IOException {
+        for (int round = 0; round < Integer.getInteger("pkc.calm.repeat", 2); round++) {
+            RouteChainCalm.Config c = new RouteChainCalm.Config();
+            if (!Boolean.getBoolean("pkc.calm.keep")) {
+                RouteChainCalm.forget();
+            }
+            c.threads = Integer.getInteger("pkc.calm.threads", 4);
+            c.nanos = Long.getLong("pkc.calm.ms", 1500L) * 1_000_000L;
+            c.firstNanos = Long.getLong("pkc.calm.firstMs", 250L) * 1_000_000L;
+            c.grows = Double.parseDouble(System.getProperty("pkc.calm.grows", "" + c.grows));
+            c.worth = Double.parseDouble(System.getProperty("pkc.calm.worth", "" + c.worth));
+            c.steep = Double.parseDouble(System.getProperty("pkc.calm.steep", "" + c.steep));
+            c.nudges = Integer.getInteger("pkc.calm.nudges", c.nudges);
+            c.firm = Double.parseDouble(System.getProperty("pkc.calm.firm", "" + c.firm));
+            if (System.getProperty("pkc.calm.sizes") != null) {
+                c.sizes = java.util.Arrays.stream(System.getProperty("pkc.calm.sizes").split(",")).mapToInt(Integer::parseInt).toArray();
+            }
+            final long began = System.nanoTime();
+            final StringBuilder told = new StringBuilder();
+            c.onCalmer = (k, y) -> told.append(String.format(Locale.ROOT, " %.1f:%.0f", (System.nanoTime() - began) / 1e9, PlanCalm.rate(start.yaw, y)));
+            PlanCalm.Result out = new RouteChainCalm(world, p.timeline, start, p.goal, c).calm(keys, yaws);
+            System.out.printf(Locale.ROOT, "%s %d ticks valid %b | most %.0f to %.0f sum %.0f to %.0f over 20 %d to %d watch %.1f to %.1f | %s%n", path, keys.length,
+                    out.found && p.replays(new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(out.keys, out.yaws)),
+                    most(start.yaw, yaws), most(start.yaw, out.yaws), sum(start.yaw, yaws), sum(start.yaw, out.yaws), over(start.yaw, yaws), over(start.yaw, out.yaws),
+                    TurnSmooth.watch(start.yaw, yaws), TurnSmooth.watch(start.yaw, out.yaws), told + " | " + out.note);
+            save(Paths.get(path + ".windows"), out.keys, out.yaws);
+        }
+    }
+
+    private static int over(float from, float[] yaws) {
+        int out = 0;
+        double before = from;
+        for (float yaw : yaws) {
+            out += Math.abs(wrap(yaw - before)) > 20.0 ? 1 : 0;
+            before = yaw;
+        }
+        return out;
+    }
+
+    private static String turnLine(float from, float[] yaws) {
+        StringBuilder out = new StringBuilder();
+        float before = from;
+        for (float yaw : yaws) {
+            out.append(String.format(Locale.ROOT, " %.1f", Math.IEEEremainder(yaw - before, 360.0)));
+            before = yaw;
+        }
+        return out.toString();
     }
 
     private static void unround(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, int[] keys, float[] yaws) {

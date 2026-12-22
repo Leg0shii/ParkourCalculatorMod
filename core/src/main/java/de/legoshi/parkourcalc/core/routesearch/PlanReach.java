@@ -645,7 +645,7 @@ final class PlanReach {
         Leg step = new Leg(surface, tick, WindowContact.Exit.STEP);
         for (int other = 0; other < map.surfaces.length; other++) {
             double up = map.surfaces[other].height - height;
-            if (other == surface || map.surfaces[other].perch || up < -SAME || up > STEP || !landings.wants(other, tick + 1) && !landings.wants(other, tick + PlanVault.TICKS)) {
+            if (other == surface || !map.keeps(other) || map.surfaces[other].perch || up < -SAME || up > STEP || !landings.wants(other, tick + 1) && !landings.wants(other, tick + PlanVault.TICKS)) {
                 continue;
             }
             PlanCells vaulted = tick + PlanVault.TICKS <= limit && PlanVault.fits(map, surface, other) ? PlanVault.forward(this, surface, other, cells) : null;

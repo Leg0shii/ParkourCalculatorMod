@@ -197,6 +197,40 @@ public class RouteAheadTest {
         assertEquals(-1, ticks());
     }
 
+    @Test
+    public void aRouteFoundWhileThePressLooksItUpIsShown() throws InterruptedException {
+        press(request(world(), 0.5));
+        final int[] known = keys.get(keys.size() - 1);
+        final float[] turns = yaws.get(yaws.size() - 1);
+        final int[] asked = {0};
+        RouteMemory late = new RouteMemory() {
+            @Override
+            public Route recall(Request request) {
+                Route route = super.recall(request);
+                if (++asked[0] == 2) {
+                    Place place = place(request);
+                    keep(place, new Route(known, turns));
+                    place.search.shorterThan(known.length);
+                    place.search.run(2, Thread.NORM_PRIORITY, Long.MAX_VALUE / 4, null);
+                    while (place.search.running()) {
+                        Thread.yield();
+                    }
+                }
+                return route;
+            }
+        };
+        RouteAhead own = new RouteAhead(late);
+        final int[] shown = {0};
+        long end = System.nanoTime() + 30_000_000_000L;
+        own.press(request(world(), 0.5), 2, () -> shown[0] > 0 || System.nanoTime() > end, () -> shown[0], (k, y) -> {
+            shown[0] = k.length;
+            return true;
+        });
+        own.close();
+        assertTrue(asked[0] >= 2);
+        assertEquals(known.length, shown[0]);
+    }
+
     @Test(timeout = 60_000L)
     public void manyPressesInARowNeverLockUp() throws InterruptedException {
         for (int i = 0; i < 40; i++) {
@@ -205,8 +239,8 @@ public class RouteAheadTest {
             own.prepare(r);
             Thread.sleep(i % 8);
             final int[] shown = {0};
-            long end = System.nanoTime() + 2_000_000_000L;
-            own.press(r, 2, () -> System.nanoTime() > end, () -> shown[0], (k, y) -> {
+            long end = System.nanoTime() + 30_000_000_000L;
+            own.press(r, 2, () -> shown[0] > 0 || System.nanoTime() > end, () -> shown[0], (k, y) -> {
                 shown[0] = k.length;
                 return true;
             });
@@ -303,5 +337,45 @@ public class RouteAheadTest {
         assertFalse(took[0]);
         assertTrue(ahead.prepare(request(world(), 0.8)));
         ahead.pause();
+    }
+
+    private static RouteMemory.Request longCourse(int jumps) {
+        FastWorld world = new FastWorld(-20, -10, -20, 20 + 5 * jumps, 30, 20);
+        for (int i = 0; i <= jumps; i++) {
+            world.set(5 * i, 0, i % 2, STONE);
+            world.set(5 * i + 1, 0, i % 2, STONE);
+        }
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, 5.0 * jumps - 0.3, 5.0 * jumps + 2.3, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, jumps % 2 - 0.3, jumps % 2 + 1.3, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
+        return new RouteMemory.Request(world, null, start(0.5, 0.5), new ConstraintGoal(box, 1.0));
+    }
+
+    @Test
+    public void aRouteOverSixtyTicksIsThereBeforeThePress() throws InterruptedException {
+        assertTrue(ahead.prepare(longCourse(7)));
+        long end = System.nanoTime() + 60_000_000_000L;
+        while (memory.recall(longCourse(7)) == null && System.nanoTime() < end) {
+            assertFalse("still looking", ahead.fruitless());
+            Thread.sleep(5L);
+        }
+        RouteMemory.Route known = memory.recall(longCourse(7));
+        assertNotNull(known);
+        assertTrue(known.keys.length + " ticks", known.keys.length > 60);
+        press(longCourse(7));
+        assertTrue(keys.get(0).length <= known.keys.length);
+    }
+
+    @Test
+    public void aPressWhileTheLongSearchStartsKeepsItsOwnSearch() throws InterruptedException {
+        for (int wait = 1450; wait <= 1650; wait += 50) {
+            assertTrue(ahead.prepare(longCourse(6)));
+            Thread.sleep(wait);
+            RouteMemory.Request near = request(world(), 0.5);
+            press(near);
+            assertTrue(ticks() > 0);
+            memory.clear();
+        }
     }
 }

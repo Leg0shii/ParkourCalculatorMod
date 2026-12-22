@@ -40,7 +40,7 @@ final class PlanCatches {
     }
 
     boolean arrives(PlanReach.Climb climb, int left) {
-        if (!ON || forward.map.ladders[climb.ladder].wet()) {
+        if (!ON || forward.map.ladders[climb.ladder].wet() || stopped.getAsBoolean()) {
             return true;
         }
         Known at = known.computeIfAbsent(PlanClimbs.key(climb), k -> new Known());

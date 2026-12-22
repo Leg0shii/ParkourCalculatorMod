@@ -257,6 +257,10 @@ final class FastRoute {
         return String.format(Locale.ROOT, "The found route parts from the game at tick %d (%.4f blocks)", parted, gap);
     }
 
+    FastPlayer startPlayer() {
+        return ((FastSimulator.State) start).player.copy();
+    }
+
     static boolean inReach(Vec3dCore pos, AABB goal) {
         return box(pos, goal) != null;
     }

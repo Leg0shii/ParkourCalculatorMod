@@ -41,6 +41,10 @@ final class PlanKeysNewton {
     private final double[] pullOn;
     private final double[] pivot;
     private final double[] factor;
+    private final double[] beyond;
+    private final double[] second;
+    private final double[] evens;
+    private final double[] evenPull;
     private final double[] base;
     private final double[] gains;
     private final double[] crowds;
@@ -48,6 +52,7 @@ final class PlanKeysNewton {
     private final double[] two = new double[2];
 
     private int rows;
+    private int all;
     private int[] active = new int[0];
     private int[] ends = new int[0];
     private double[] weight = new double[0];
@@ -57,6 +62,8 @@ final class PlanKeysNewton {
     private double[][] small = new double[0][];
     private double soft;
     private boolean[] still;
+    private boolean[][] gates;
+    private boolean guarded;
     private final boolean rungs;
     private final int[][] opened;
     private final double[][] carried;
@@ -69,6 +76,7 @@ final class PlanKeysNewton {
         final double[][] goes = new double[2][n];
         final boolean[][] keeps = new boolean[2][n];
         final boolean[][] clamped = new boolean[2][n];
+        final double[][] ways = new double[2][n];
         double[] miss = new double[0];
         double over;
     }
@@ -106,7 +114,7 @@ final class PlanKeysNewton {
         }
         at = new Spots();
         next = new Spots();
-        terms = new double[n];
+        terms = new double[n + 1];
         pullOf = new double[n + 1];
         weighed = new double[n + 1];
         diagonal = new double[n];
@@ -114,13 +122,23 @@ final class PlanKeysNewton {
         pullOn = new double[n];
         pivot = new double[n];
         factor = new double[n];
+        beyond = new double[n];
+        second = new double[n];
+        evens = new double[n + 2];
+        evenPull = new double[n + 2];
         base = new double[n];
         gains = new double[n];
-        crowds = new double[n + PlanCalm.CROWD_TICKS];
+        crowds = new double[model.n + PlanCalm.CROWD_TICKS];
         move = new double[n];
     }
 
     boolean refine(double[] yaw, int[] set, double[] stiffs, int steps, double bar, double soft, boolean[] still) {
+        return refine(yaw, set, stiffs, steps, bar, soft, still, null, false);
+    }
+
+    boolean refine(double[] yaw, int[] set, double[] stiffs, int steps, double bar, double soft, boolean[] still, boolean[][] gates, boolean guarded) {
+        this.gates = gates;
+        this.guarded = guarded;
         this.soft = soft;
         this.still = still;
         begin(yaw, set);
@@ -218,15 +236,16 @@ final class PlanKeysNewton {
 
     private void rows() {
         rows = model.count;
-        if (active.length < rows) {
-            int size = rows + 16;
+        all = guarded ? rows + 2 * n : rows;
+        if (active.length < all) {
+            int size = all + 16;
             active = new int[size];
             spot = new int[size];
         }
-        if (at.miss.length < rows) {
+        if (at.miss.length < all) {
             at.miss = new double[active.length];
         }
-        if (next.miss.length < rows) {
+        if (next.miss.length < all) {
             next.miss = new double[active.length];
         }
         for (int k = 0; k < rows; k++) {
@@ -303,7 +322,7 @@ final class PlanKeysNewton {
             out[t] = far - edge + PlanCalm.STEEP * over * over + PlanCalm.WILD * wild * wild;
         }
         if (still != null) {
-            for (int t = 0; t < size; t++) {
+            for (int t = 0; t < n; t++) {
                 if (still[t]) {
                     out[t] = PlanCalm.PIN * d[t] * d[t];
                 }
@@ -317,6 +336,7 @@ final class PlanKeysNewton {
             r[size] = Math.sqrt(d[size] * d[size] + edge2);
             sum += r[size] - edge + PlanCalm.steep(d[size]);
         }
+        sum += EvenTurn.cost(d, size);
         return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.crowd(d, size) : sum;
     }
 
@@ -341,7 +361,7 @@ final class PlanKeysNewton {
     }
 
     private void walk(double[] x, double[] z, Spots out) {
-        if (model.held != null || rungs) {
+        if (model.held != null || gates != null || rungs) {
             walk(x, 0, out);
             walk(z, 1, out);
         } else {
@@ -365,6 +385,9 @@ final class PlanKeysNewton {
             if (m > 0.0) {
                 sum += m * m;
             }
+        }
+        for (int k = rows; k < all; k++) {
+            sum += miss[k] > 0.0 ? miss[k] * miss[k] : 0.0;
         }
         out.over = sum;
     }
@@ -446,7 +469,7 @@ final class PlanKeysNewton {
         double[] wall = model.wall[i];
         int[] hit = model.hit[i];
         boolean[] rung = model.rung;
-        boolean[] held = model.held == null ? null : model.held[i];
+        boolean[] held = gates != null ? gates[i] : model.held == null ? null : model.held[i];
         boolean[] keep = out.keeps[i];
         boolean[] clamped = out.clamped[i];
         double p = i == 0 ? model.trace[0].posX : model.trace[0].posZ;
@@ -458,6 +481,10 @@ final class PlanKeysNewton {
             double goes = keeps ? speed + thrust[t] : thrust[t];
             keep[t] = keeps;
             moves[t] = goes;
+            if (guarded) {
+                out.miss[rows + i * n + t] = PlanKeysRelax.shut(model, i, t) ? 0.0 : PlanKeysRelax.slip(model.inertia, speed, keeps, drag[t - 1]);
+                out.ways[i][t] = keeps == speed < 0.0 ? 1.0 : -1.0;
+            }
             boolean stuck = rung[t] && Math.abs(goes) > PlanCalmModel.RUNG_SPEED;
             clamped[t] = stuck;
             if (stuck) {
@@ -514,10 +541,16 @@ final class PlanKeysNewton {
             on[t] = pull[t + 1] - pull[t];
             diag[t] = w[t + 1] + w[t];
         }
+        EvenTurn.weigh(d, size, evens, evenPull);
+        for (int t = 0; t < size; t++) {
+            on[t] -= evenPull[t] - 2.0 * evenPull[t + 1] + evenPull[t + 2];
+            diag[t] += evens[t] + 4.0 * evens[t + 1] + evens[t + 2];
+            second[t] = w[t + 1] + 2.0 * (evens[t + 1] + evens[t + 2]);
+        }
         Arrays.fill(stiffOn, 0.0);
         int count = 0;
         double[] miss = at.miss;
-        for (int k = 0; k < rows; k++) {
+        for (int k = 0; k < all; k++) {
             if (miss[k] > 0.0) {
                 active[count++] = k;
             }
@@ -547,9 +580,10 @@ final class PlanKeysNewton {
     }
 
     private void slope(int k, int j, double stiff, double miss) {
-        int i = model.axis[k];
-        int kind = model.kind[k];
-        int tick = model.tick[k];
+        boolean gate = k >= rows;
+        int i = gate ? (k - rows) / n : model.axis[k];
+        int kind = gate ? PlanCalmModel.MOVE : model.kind[k];
+        int tick = gate ? (k - rows) % n - 1 : model.tick[k];
         double[] gain = gains;
         double[] share = carried[i];
         double[] own = steps[i];
@@ -590,7 +624,7 @@ final class PlanKeysNewton {
         double[] on = pullOn;
         double[] diag = diagonal;
         double[] firm = stiffOn;
-        double unit = model.sign[k] * RAD;
+        double unit = (gate ? at.ways[i][tick + 1] : model.sign[k]) * RAD;
         double way = i == 0 ? -unit : unit;
         double pull = 2.0 * stiff * miss;
         double bend = -0.5 * pull * unit * RAD;
@@ -610,20 +644,27 @@ final class PlanKeysNewton {
         int size = n;
         double[] diag = diagonal;
         double[] firm = stiffOn;
-        double[] w = weighed;
         double[] on = pullOn;
         double[] f = factor;
+        double[] g = beyond;
         double[] inverse = pivot;
         double[] from = base;
         double grown = 1.0 + damping;
         double before = 0.0;
         double value = 0.0;
+        double beyondValue = 0.0;
         for (int t = size - 1; t >= 0; t--) {
-            double beside = w[t + 1];
-            double share = t == size - 1 ? 0.0 : beside * before;
+            double beside = t == size - 1 ? 0.0 : second[t];
+            double far = t < size - 2 ? -evens[t + 2] : 0.0;
+            double farShare = t < size - 2 ? far * inverse[t + 2] : 0.0;
+            beside += t < size - 2 ? far * f[t + 1] : 0.0;
+            double share = beside * before;
             f[t] = share;
-            before = 1.0 / (diag[t] * grown + damping * firm[t] - share * beside);
-            value = on[t] + share * value;
+            g[t] = farShare;
+            before = 1.0 / (diag[t] * grown + damping * firm[t] - share * beside - farShare * far);
+            double now = on[t] + share * value + farShare * beyondValue;
+            beyondValue = value;
+            value = now;
             inverse[t] = before;
             from[t] = value;
         }
@@ -675,10 +716,8 @@ final class PlanKeysNewton {
                 out[t] -= to[t] * v;
             }
         }
-        double last = 0.0;
         for (int t = 0; t < size; t++) {
-            last = out[t] * inverse[t] + (t > 0 ? f[t - 1] * last : 0.0);
-            out[t] = last;
+            out[t] = out[t] * inverse[t] + (t > 0 ? f[t - 1] * out[t - 1] : 0.0) + (t > 1 ? g[t - 2] * out[t - 2] : 0.0);
         }
     }
 
@@ -686,6 +725,7 @@ final class PlanKeysNewton {
         int a = ends[i] >= ends[j] ? i : j;
         int b = i + j - a;
         double[] f = factor;
+        double[] g = beyond;
         double[] inverse = pivot;
         double[] lineA = lines[a];
         double[] lineB = lines[b];
@@ -695,17 +735,26 @@ final class PlanKeysNewton {
         double[] overB = scaled[b];
         double v = 0.0;
         double w = 0.0;
+        double farV = 0.0;
+        double farW = 0.0;
         int t = ends[a] - 1;
         for (int until = ends[b]; t >= until; t--) {
-            v = lineA[t] + f[t] * v;
+            double now = lineA[t] + f[t] * v + g[t] * farV;
+            farV = v;
+            v = now;
             toA[t] = v;
             overA[t] = v * inverse[t];
         }
         for (; t >= 0; t--) {
             double share = f[t];
             double part = inverse[t];
-            v = lineA[t] + share * v;
-            w = lineB[t] + share * w;
+            double beyondShare = g[t];
+            double nowV = lineA[t] + share * v + beyondShare * farV;
+            double nowW = lineB[t] + share * w + beyondShare * farW;
+            farV = v;
+            farW = w;
+            v = nowV;
+            w = nowW;
             toA[t] = v;
             toB[t] = w;
             overA[t] = v * part;

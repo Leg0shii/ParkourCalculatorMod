@@ -16,7 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class RouteMemory {
+public class RouteMemory {
 
     private static final int MOST_ROUTES = 6;
     private static final int MOST_PLACES = Integer.getInteger("pkc.route.memoryPlaces", 12);
@@ -85,6 +85,7 @@ public final class RouteMemory {
         final Request request;
         final List<Route> routes = new ArrayList<Route>();
         RouteAheadSearch search;
+        volatile boolean chained;
         private int calmTicks;
         private int calmSteps;
 
