@@ -73,8 +73,8 @@ public final class PlanSearch {
         public boolean byOrder = !"false".equals(System.getProperty("pkc.route.byOrder"));
         public int mostOrders = Integer.getInteger("pkc.route.mostOrders", 16);
         public long orderWork = Long.getLong("pkc.route.orderWork", 400_000L);
-        public int quickList = Integer.getInteger("pkc.route.quickList", 4);
-        public long orderFrom = Long.getLong("pkc.route.orderFrom", 20_000L);
+        public int quickList = Integer.getInteger("pkc.route.quickList", 2);
+        public long orderFrom = Long.getLong("pkc.route.orderFrom", 150_000L);
         public boolean splits = !"false".equals(System.getProperty("pkc.route.splits"));
         public PlanTally tally;
         public final List<Given> given = new ArrayList<Given>();

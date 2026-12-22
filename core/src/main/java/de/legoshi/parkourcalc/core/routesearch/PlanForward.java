@@ -453,7 +453,7 @@ final class PlanForward implements PlanReach.Landings {
             told = true;
             extraWork += work;
             for (Drop drop : all) {
-                climbs.landed(node, drop.surface, drop.ticks);
+                climbs.landed(node, drop.surface, drop.ticks, drop.cells);
             }
             for (Link link : links.values()) {
                 climbs.chained(node, climbs.node(link.climb), link.ticks);
