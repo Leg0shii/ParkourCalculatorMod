@@ -104,6 +104,10 @@ final class ExactLong {
         boolean icy;
         boolean freshIcy;
         boolean late;
+        volatile Object window;
+        int witness = -1;
+        int after;
+        int soil;
         volatile ExactLongTape tape;
 
         Place(Key key, ProofTiles.Tile tile, double vy, double low, double high) {
@@ -182,7 +186,7 @@ final class ExactLong {
     int limit = NEVER;
     ExactLongNeed left;
     ExactCase known;
-    ExactBackField field;
+    ExactLongAhead field;
     final java.util.concurrent.atomic.LongAdder late = new java.util.concurrent.atomic.LongAdder();
     final java.util.concurrent.atomic.LongAdder asking = new java.util.concurrent.atomic.LongAdder();
     int goalTick = -1;
@@ -390,11 +394,12 @@ final class ExactLong {
     private boolean late(Place s, int now) {
         int left = limit - now;
         if (left < 0) return true;
+        if (!field.dead(s, s.set, left)) return false;
+        if (known.liquids == null) return true;
         ProofNode node = new ProofNode(now, (s.low + s.high) / 2, s.vy, s.key.ground, 0, 0, s.gait, new ExactLongView(s.set), null);
         node.low = s.low;
         node.high = s.high;
-        if (known.map.alive(node.set, s.low, s.high, s.vy, s.key.ground, left) && !field.dead(node, left)) return false;
-        return known.liquids == null || !known.liquids.possible(node, s.low, s.high, left);
+        return !known.liquids.possible(node, s.low, s.high, left);
     }
 
     private void record(final Worker w, final ExactLongTape.Book book, final Place from, int gait, double[] cover, int now, final boolean keep) {

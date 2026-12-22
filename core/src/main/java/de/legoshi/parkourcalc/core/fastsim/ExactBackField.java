@@ -532,7 +532,7 @@ final class ExactBackField implements ExactLookAhead {
         return false;
     }
 
-    private static boolean meets(Look look, double[][] needs) {
+    static boolean meets(Look look, double[][] needs) {
         for (double[] need : needs) if (meets(look, need)) return true;
         return false;
     }

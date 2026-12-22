@@ -63,7 +63,7 @@ public final class ExactLongMain {
         if (Boolean.getBoolean("pkc.long.only")) return;
         deadline = Math.max(deadline, System.nanoTime() + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9));
         run.known = known;
-        run.field = field;
+        run.field = new ExactLongAhead(known, field);
         run.limit = limit;
         run.run(horizon, deadline);
         boolean dry = !run.stopped && run.goalTick < 0 && run.open == 0;
