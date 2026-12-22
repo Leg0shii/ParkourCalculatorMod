@@ -988,7 +988,7 @@ public final class ProofContainment {
             ProofReach any = reach != null ? reach : new ProofReach(worlds(scene, last), scene.region, target.posY, 1e-4, 1);
             liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), any, start, last, map.slimes() > 0);
         }
-        if (ExactWater.ON) liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), reach, start, last, map.slimes() > 0, map);
+        if (ExactWater.ON) liquidsNow = new ProofLiquids(worlds(scene, last), scene.region, goal(target, 1e-6), reach != null ? reach : new ProofReach(worlds(scene, last), scene.region, target.posY, 1e-4, 1), start, last, map.slimes() > 0, map);
         alongPath(scene, path, keys, last, goal(target, 1e-6), map, reach, search);
     }
 
