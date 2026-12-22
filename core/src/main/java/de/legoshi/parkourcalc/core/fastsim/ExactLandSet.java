@@ -12,6 +12,13 @@ final class ExactLandSet extends ProofSet {
         double keep = Double.NaN;
         ProofSet pushed;
         ExactLandStep step;
+
+        void restart() {
+            push = Double.POSITIVE_INFINITY;
+            keep = Double.NaN;
+            pushed = null;
+            step = null;
+        }
     }
 
     private ExactLandSet(ProofSet own, ExactLandStep step, boolean moved, Sneak sneak) {
@@ -56,6 +63,7 @@ final class ExactLandSet extends ProofSet {
         out.crept = true;
         out.push = sneak.push;
         out.slow = sneak.step.slow;
+        System.arraycopy(sneak.step.place, 0, out.place, 0, 4);
         for (int axis = 0; axis < 2; axis++) {
             double x = 1 - axis;
             double low = -after.support(-x, -axis, 0.0);
@@ -128,7 +136,11 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet stopSlow(double limit) {
         ExactLandStep next = step.copy();
-        if (moved) next.unknown = true;
+        if (moved) {
+            next.unknown = true;
+        } else {
+            sneak.restart();
+        }
         next.slow = limit;
         return with(own.stopSlow(limit), next);
     }

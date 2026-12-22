@@ -211,6 +211,7 @@ public final class RouteSearchController {
     private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
     private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
+    private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
     private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 8_000L) * 1_000_000L;
     private final ExactMemory exactMemory = new ExactMemory();
@@ -656,7 +657,10 @@ public final class RouteSearchController {
         c.presses = EXACT_PRESSES && pressesButtons.getAsBoolean();
         c.memory = c.presses ? exactPressMemory : exactMemory;
         c.landed = rows -> rows == exactPressed;
-        if (!EXACT_AFTER) c.firstNanos = Math.max(c.firstNanos, EXACT_WAIT_NANOS);
+        if (!EXACT_AFTER) {
+            c.firstNanos = Math.max(c.firstNanos, EXACT_WAIT_NANOS);
+            c.longest = EXACT_LONGEST;
+        }
         c.searching = () -> {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;

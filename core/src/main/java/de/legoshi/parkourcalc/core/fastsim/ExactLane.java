@@ -33,6 +33,7 @@ public final class ExactLane implements Runnable {
         public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / (WORDS ? 5 : 8));
         public long hungerNanos = Long.getLong("pkc.route.exactHungerMs", 4_000L) * 1_000_000L;
         public int most = Integer.getInteger("pkc.route.exactMost", 120);
+        public int longest = Integer.MAX_VALUE;
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
@@ -152,7 +153,7 @@ public final class ExactLane implements Runnable {
                 if (there) return ExactVerdict.State.SETTLED;
                 if (!config.searching.getAsBoolean()) throw new IllegalStateException("the route ends at another height");
             }
-            int horizon = best <= 0 ? first() : best > QUICK_TICKS && config.improving.getAsBoolean() ? 0 : next(best);
+            int horizon = best <= 0 ? first() : best > config.longest || best > QUICK_TICKS && config.improving.getAsBoolean() ? 0 : next(best);
             if (horizon <= 0) {
                 asked = 0;
                 boolean done = best > 0 && refused >= highest(best);
