@@ -89,6 +89,7 @@ public final class PlanWhole {
     private PlanWholeMap whole;
     private WindowScene scene;
     private PlanWholeSolver solver;
+    private PlanWholeTrunks trunks;
     private long listed;
     private long solved;
     private long relaxes;
@@ -117,6 +118,7 @@ public final class PlanWhole {
         scene = new WindowScene(this::worldAt, bounds());
         listedTo = Math.max(config.leastTicks, first) - 1;
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
+        trunks = new PlanWholeTrunks(solver, config.possible);
         int least = Math.max(config.leastTicks, first);
         PriorityQueue<int[]> levels = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(l -> l[0] + LATER_TOUCH * (l[1] - 1)).thenComparingInt(l -> l[1]));
         for (int touches = 1; touches <= config.mostTouches; touches++) {
@@ -237,10 +239,17 @@ public final class PlanWhole {
     private boolean chains(List<PlanCandidate> way) {
         Boolean known = chained.get(way);
         if (known == null) {
-            known = relaxed(way) < config.possible;
+            known = !(way.size() == 1 && refusedEarly(way.get(0))) && relaxed(way) < config.possible;
             chained.put(way, known);
         }
         return known;
+    }
+
+    private boolean refusedEarly(PlanCandidate way) {
+        long began = System.nanoTime();
+        boolean out = trunks.refuses(way);
+        solved += System.nanoTime() - began;
+        return out;
     }
 
     private void weigh(List<PlanCandidate> way, List<Way> open, int[] tried) {

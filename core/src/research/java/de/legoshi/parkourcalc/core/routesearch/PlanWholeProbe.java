@@ -184,10 +184,13 @@ public final class PlanWholeProbe {
         }
         long began = System.nanoTime();
         int from = Integer.getInteger("pkc.whole.order", 0);
+        long listed = 0L;
+        PlanWholeTrunks trunks = new PlanWholeTrunks(solver, 1.0e-3);
         java.util.Map<Object, Double> alone = new java.util.HashMap<Object, Double>();
         for (int ticks = from; ticks <= n; ticks++) {
+            long start = System.nanoTime();
             PlanTree tree = whole.tree(map, ticks, new PlanOrders.Guide(order, 0), new java.util.HashSet<List<Object>>(), 200000, 400_000_000L);
-            long listed = System.nanoTime();
+            listed += System.nanoTime() - start;
             int fits = 0;
             int ways = 0;
             int open = 0;
@@ -220,6 +223,9 @@ public final class PlanWholeProbe {
                     continue;
                 }
                 PlanCandidate head = new PlanCandidate(plan, d, map);
+                if (trunks.refuses(head)) {
+                    continue;
+                }
                 Double miss = alone.computeIfAbsent(PlanDeadEnds.whole(d.path), k -> solver.begin(Collections.singletonList(head)) ? solver.relax(1.0e-3) : 1.0);
                 if (miss > 1.0e-3) {
                     continue;
@@ -254,8 +260,8 @@ public final class PlanWholeProbe {
                     System.out.println(shape + "exact" + solver.trace() + "\n" + solver.describe(true));
                 }
             }
-            System.out.println(String.format(Locale.ROOT, "ORDER %d: %d touches, %d fit, %d ways, %d open, lands %b | %.2f s in all, land %.2f, alone %d", ticks, tree.grabs.size(), fits, ways, open, lands,
-                    1.0e-9 * (System.nanoTime() - began), 1.0e-9 * (System.nanoTime() - relaxed), alone.size()));
+            System.out.println(String.format(Locale.ROOT, "ORDER %d: %d touches, %d fit, %d ways, %d open, lands %b | %.2f s in all, land %.2f, list %.2f, alone %d, trunks %d", ticks, tree.grabs.size(), fits, ways, open, lands,
+                    1.0e-9 * (System.nanoTime() - began), 1.0e-9 * (System.nanoTime() - relaxed), 1.0e-9 * listed, alone.size(), trunks.size()));
             if (lands || System.nanoTime() - began > 20_000_000_000L) {
                 return;
             }

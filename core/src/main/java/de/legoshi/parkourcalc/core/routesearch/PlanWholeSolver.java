@@ -231,7 +231,7 @@ final class PlanWholeSolver {
             Piece piece = pool.get(i);
             WindowRollout r = piece.rollout;
             PlanLadder wall = i == 0 ? null : wall(pool.get(i - 1));
-            for (int j = 0; j < r.length; j++, t++) {
+            for (int j = 0; j < r.length && t < ticks; j++, t++) {
                 FastPlayer a = r.states[j];
                 FastPlayer b = r.states[j + 1];
                 r.ignoreInertia = free;
@@ -418,7 +418,7 @@ final class PlanWholeSolver {
     private void place() {
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
-            for (int t = 1; t <= piece.plan.ticks; t++) {
+            for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
                 piece.rollout.states[t].posX = chain.placeX[piece.from + t];
                 piece.rollout.states[t].posZ = chain.placeZ[piece.from + t];
             }
@@ -433,6 +433,21 @@ final class PlanWholeSolver {
 
     double relax() {
         return relax(Math.sqrt(FAILED));
+    }
+
+    double relaxTo(int tick, double most) {
+        Piece piece = pool.get(0);
+        ticks = tick;
+        piece.rows.until = tick;
+        try {
+            return relax(most);
+        } finally {
+            piece.rows.until = Integer.MAX_VALUE;
+            ticks = 0;
+            for (int i = 0; i < count; i++) {
+                ticks += pool.get(i).plan.ticks;
+            }
+        }
     }
 
     double relax(double most) {
@@ -615,7 +630,7 @@ final class PlanWholeSolver {
         }
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
-            for (int t = 1; t < piece.plan.ticks; t++) {
+            for (int t = 1; t < piece.plan.ticks && piece.from + t <= ticks; t++) {
                 hull(piece, piece.from + t, piece.rollout.standsOn[t]);
                 hull(piece, piece.from + t, piece.rollout.stepsTo[t - 1]);
             }
@@ -665,7 +680,7 @@ final class PlanWholeSolver {
             }
             for (int i = 0; i < count; i++) {
                 Piece piece = pool.get(i);
-                for (int t = 1; t <= piece.plan.ticks; t++) {
+                for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
                     if (piece.sides.asked[t] && !forces(piece, t, stale)) {
                         shut++;
                         return false;
@@ -853,7 +868,7 @@ final class PlanWholeSolver {
     private void steer(Piece piece, int lean) {
         int side = lean % 2 == 0 ? 1 : -1;
         int same = 0;
-        for (int j = 0; j < piece.plan.ticks; j++) {
+        for (int j = 0; j < piece.plan.ticks && piece.from + j < ticks; j++) {
             int t = piece.from + j;
             double radius = chain.radius[t];
             if (radius <= 0.0) {
