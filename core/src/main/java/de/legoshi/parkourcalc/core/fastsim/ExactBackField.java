@@ -57,10 +57,12 @@ final class ExactBackField implements ExactLookAhead {
     final Run[][] runs = new Run[KINDS][];
     final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
+    private static final int SPARE_TRIES = 20;
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
     private final double fastest;
     private final boolean swims;
     private final double stream;
+    private final AtomicInteger spare = new AtomicInteger(SPARE_TRIES * CHAIN);
     private final List<FastWorld> worlds;
     final int[] soils;
     private final double[][] flat = new double[KINDS][];
@@ -1048,7 +1050,15 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private boolean unlinked(Asked asked) {
-        return !linked(asked, new Chain(CHAIN, null));
+        int shallow = Math.max(1, CHAIN / 10);
+        boolean deep = spare.get() > 0;
+        int tries = deep ? CHAIN : shallow;
+        Chain chain = new Chain(tries, null);
+        boolean out = !linked(asked, chain);
+        int used = tries - chain.left;
+        if (chain.left < 0) spare.addAndGet(deep ? -CHAIN : 1);
+        else if (out && used > shallow && spare.get() < SPARE_TRIES * CHAIN) spare.addAndGet(4 * used);
+        return out;
     }
 
     @Override
