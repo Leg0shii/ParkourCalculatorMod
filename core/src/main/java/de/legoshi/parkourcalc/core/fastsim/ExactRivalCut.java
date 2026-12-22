@@ -10,6 +10,7 @@ final class ExactRivalCut {
     static final int BOTTOM = 3;
     static final int JUMP = 1;
     static final int LEAPT = 2;
+    private static final int LEAPS = 3;
     static final int SMALL = 4;
     static final int MOVES = 1;
     static final int STANDS = 2;
@@ -129,7 +130,7 @@ final class ExactRivalCut {
     }
 
     private static double least(int jump) {
-        return (jump & FAST) != 0 ? RUNS : (jump & EASY) != 0 ? MORE / PLAIN : MORE;
+        return (jump & FAST) != 0 ? RUNS : MORE;
     }
 
     static boolean banded(ExactRivalField f, int e) {
@@ -163,7 +164,11 @@ final class ExactRivalCut {
     }
 
     static boolean leaps(ExactRivalField f, int e) {
-        return f.jump != null && f.jump[e] == JUMP && f.push[e] > BOOST;
+        return f.jump != null && leaps(f.jump[e], f.push[e]);
+    }
+
+    private static boolean leaps(int jump, double push) {
+        return (jump & LEAPS) == JUMP && push > BOOST;
     }
 
     void on(ExactRivalField f, double[] box, boolean[] shutNodes, boolean[] openEdges, ExactRivalField.More more, double[] push, double[] rows) {
@@ -182,10 +187,7 @@ final class ExactRivalCut {
         for (int e = 0; e < f.edges; e++) {
             if (!openEdges[e]) continue;
             int t = f.tick[f.from[e]];
-            if (kind == WALK && t == tick + 1 && more.jump[e] == LEAPT && push[e] > SLOW_AIR) {
-                more.arc[3 * e + 2] *= SLOW_AIR / push[e];
-                push[e] = SLOW_AIR;
-            }
+            if (kind == WALK && t == tick + 1 && (more.jump[e] & LEAPS) == LEAPT) push[e] = Math.min(push[e], SLOW_AIR);
             if (t != tick) continue;
             if (kind == EDGES) openEdges[e] = !shut[more.base == null ? e : more.base[e]];
             else if (kind == LIMIT) {
@@ -196,36 +198,38 @@ final class ExactRivalCut {
                 else more.mode[i] = (byte) mode;
             } else if (kind == CLIP) {
                 clip(f, e, openEdges, more, rows);
-            } else if (kind == EVEN) {
-                if (more.jump[e] == JUMP && push[e] > BOOST || f.soft[e] || (more.jump[e] & SMALL) != 0) openEdges[e] = false;
-                else if ((more.jump[e] & (EASY | FAST)) == 0) {
-                    more.jump[e] |= low > 0 ? FAST : EASY;
-                    if (low <= 0) push[e] *= PLAIN;
-                    if (more.arc[3 * e + 1] > 0) more.arc[3 * e + 2] = least(more.jump[e]) * push[e];
-                }
-            } else if (kind == CREEP || kind == FULL) {
-                if (more.jump[e] == JUMP && push[e] > BOOST || f.soft[e]) {
-                    if (kind == FULL) openEdges[e] = false;
+            } else if (kind == EVEN || kind == CREEP || kind == FULL) {
+                if (f.soft[e]) {
+                    if (kind != CREEP) openEdges[e] = false;
                     continue;
                 }
+                if (leaps(more.jump[e], push[e])) continue;
                 boolean small = (more.jump[e] & SMALL) != 0;
+                if (kind == CREEP) {
+                    if ((more.jump[e] & (EASY | FAST)) != 0 || more.arc[3 * e + 1] > 0) openEdges[e] = false;
+                    push[e] = Math.min(push[e], LESS * more.whole[e]);
+                    more.jump[e] |= SMALL;
+                    continue;
+                }
+                if (small) {
+                    openEdges[e] = false;
+                    continue;
+                }
                 if (kind == FULL) {
-                    if (small) {
-                        openEdges[e] = false;
-                        continue;
-                    }
                     more.arc[3 * e] = low;
                     more.arc[3 * e + 1] = high;
-                    more.arc[3 * e + 2] = least(more.jump[e]) * push[e];
-                } else if (more.arc[3 * e + 1] > 0) openEdges[e] = false;
-                else if (!small) {
-                    push[e] *= LESS;
-                    more.jump[e] |= SMALL;
+                } else {
+                    int band = low > 0 ? FAST : EASY;
+                    if ((more.jump[e] & (EASY | FAST) & ~band) != 0) openEdges[e] = false;
+                    more.jump[e] |= band;
+                    if (band == EASY) push[e] = Math.min(push[e], PLAIN * more.whole[e]);
+                    if (push[e] < least(band) * more.whole[e]) openEdges[e] = false;
                 }
+                if (more.arc[3 * e + 1] > 0) more.arc[3 * e + 2] = least(more.jump[e]) * more.whole[e];
             } else {
-                boolean leaps = more.jump[e] == JUMP && push[e] > BOOST;
+                boolean leaps = leaps(more.jump[e], push[e]);
                 if (kind == WALK) {
-                    if (leaps) push[e] = speed(push[e]) / 1.3 * 1.0002;
+                    if (leaps) more.whole[e] = push[e] = speed(push[e]) / 1.3 * 1.0002;
                 } else if (!leaps) openEdges[e] = false;
                 else {
                     more.arc[3 * e] = low;

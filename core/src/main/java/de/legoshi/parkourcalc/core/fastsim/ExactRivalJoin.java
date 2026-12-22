@@ -110,7 +110,8 @@ final class ExactRivalJoin {
         for (int e = 0; e < f.edges; e++) {
             if (!f.edgeOpen[e]) continue;
             boolean high = level == 0 && f.lift != null;
-            double[] key = new double[21];
+            double[] key = new double[22];
+            key[21] = f.whole[e];
             key[0] = place[to[f.from[e]]];
             key[1] = place[to[f.to[e]]];
             key[2] = f.push[e];
@@ -170,6 +171,7 @@ final class ExactRivalJoin {
         double[] clamp = new double[many];
         boolean[] soft = new boolean[many];
         ExactRivalField.More more = ExactRivalField.More.of(many);
+        more.whole = new double[many];
         double[] lift = level > 0 || f.lift == null ? null : new double[ExactRivalField.LIFT * many];
         int at = 0;
         for (Map.Entry<DoubleBuffer, List<double[]>> one : all) {
@@ -183,6 +185,7 @@ final class ExactRivalJoin {
                 clamp[at] = key[3];
                 soft[at] = key[4] > 0;
                 more.jump[at] = (byte) key[5];
+                more.whole[at] = key[21];
                 System.arraycopy(key, 6, more.arc, 3 * at, 3);
                 for (int a = 0; a < 2; a++) more.mode[2 * at + a] = (byte) key[19 + a];
                 if (lift != null) System.arraycopy(own, PAIR, lift, ExactRivalField.LIFT * at, ExactRivalField.LIFT);
