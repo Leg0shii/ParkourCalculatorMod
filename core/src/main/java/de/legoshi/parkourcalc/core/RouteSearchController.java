@@ -842,6 +842,8 @@ public final class RouteSearchController {
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
         searchPatches = patches();
         endAt = e;
+        searchEnd = e;
+        searchStart = cp;
         replaced = 0;
         retryRow = -1;
         retries = null;
