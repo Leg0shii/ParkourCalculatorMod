@@ -63,7 +63,7 @@ final class ExactCase {
         FastWorld any = worlds.get(0);
         effects = ExactBlocksEffects.of(start, world);
         deepest = Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon, effects.climb);
-        highest = Math.max(start.posY, goal.y) + height(start.motionY, horizon, effects.climb);
+        highest = Math.max(start.posY, goal.y) + height(Math.abs(start.motionY), horizon, effects.climb);
         double low = Math.max(any.minY(), deepest - 2.0);
         double high = Math.min(any.maxY(), highest + 3.0);
         double half = ExactStart.half();
