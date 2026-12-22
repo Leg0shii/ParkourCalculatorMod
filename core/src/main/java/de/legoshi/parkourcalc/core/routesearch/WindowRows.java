@@ -216,7 +216,7 @@ final class WindowRows {
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
         boolean lost = !end && !stepped && losesJump(t - 1);
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost) {
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -268,6 +268,9 @@ final class WindowRows {
                 : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
         if (!end && flown != null && (flown.climbedTo || flown.ladder.wet()) && flown.endsAtGrab && t >= flown.ladder.since) {
             region = Collections.singletonList(flown.ladder.cell);
+        }
+        if (region == null && rollout.hops[t - 1] != null) {
+            region = rollout.hops[t - 1].roof;
         }
         boolean backOn = t == 1 && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
                 && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
@@ -396,12 +399,12 @@ final class WindowRows {
     private void collectHop(int t, boolean end) {
         FastPlayer p = rollout.states[t];
         PlanHop next = end ? null : rollout.hops[t];
-        if (next != null) {
+        if (next != null && next.roof == null) {
             add(t, 0, -1, next.low - p.posZ + HAIR);
             add(t, 0, 1, p.posZ - next.high + HAIR);
         }
         PlanHop hop = rollout.hops[t - 1];
-        if (hop != null) {
+        if (hop != null && hop.roof == null) {
             add(t, -hop.sideX, 0, hop.sideX * (hop.face - p.posX) + HAIR);
             add(t, 0, -hop.sideZ, hop.sideZ * (hop.edge - p.posZ) + HAIR);
         }

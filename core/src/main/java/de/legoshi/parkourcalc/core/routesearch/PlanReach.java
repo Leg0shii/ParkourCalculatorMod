@@ -487,12 +487,6 @@ final class PlanReach {
         if (map.surfaces[surface].perch) {
             return;
         }
-        for (int i = 0; i < map.hops.length; i++) {
-            PlanCells hopped = map.hops[i].surface != surface || tick + PlanHop.TICKS > limit || !landings.wants(surface, tick + PlanHop.TICKS) ? null : map.hops[i].forward(this, cells);
-            if (hopped != null) {
-                landings.land(new Leg(surface, tick, WindowContact.Exit.JUMP).over(PlanHop.LEG - i), surface, tick + PlanHop.TICKS, hopped, 0.0);
-            }
-        }
         PlanCells on = standing(cells, surface);
         PlanCells off = without(edge, map.support[surface]);
         Leg step = new Leg(surface, tick, WindowContact.Exit.STEP);
@@ -595,11 +589,14 @@ final class PlanReach {
         if (vy > 0.0) {
             if (!f.leg.bumped()) {
                 bump(f.leg, cells, t, f.y, nextY, distance, speed, f.limit);
+                if (f.first > 0.0) {
+                    duck(f.leg, cells, t, f.y, nextY, distance, speed, f.limit);
+                }
             }
             cells = within(cells, map.free(f.y, nextY + WindowScene.BODY));
         } else {
             land(f.leg, cells, t, f.y, nextY, vy, distance, speed, f.first > 0.0);
-            if (f.first == 0.0) {
+            if (f.first == 0.0 && f.leg.floor == PlanMap.NONE) {
                 lift(f.leg, cells, t, f.y, nextY, distance, speed);
             }
             cells = within(cells, map.free(nextY, f.y + WindowScene.BODY));
@@ -1042,6 +1039,23 @@ final class PlanReach {
             }
             below = travelled(below, distance, speed, feet, feet, feet + WindowScene.BODY);
             fly(leg.under(feet), below, t + 1, feet, RESTING, 0.0, limit);
+        }
+    }
+
+    private void duck(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {
+        for (double feet : map.ceilingsBetween(y + 2.0 * SAME, nextY)) {
+            PlanCells open = within(cells, map.free(y, nextY + WindowScene.BODY));
+            PlanCells ahead = open == null ? null : travelled(open, distance, speed, y, y, y + WindowScene.BODY);
+            ahead = ahead == null ? null : under(ahead, y, feet);
+            if (ahead != null) {
+                fly(leg.under(feet).over(PlanHop.ROOF), ahead, t + 1, y, RESTING, 0.0, limit);
+            }
+        }
+        for (int i = 0; i < map.hops.length; i++) {
+            PlanCells past = map.hops[i].surface == leg.from ? map.hops[i].forward(this, cells, distance, speed) : null;
+            if (past != null) {
+                fly(leg.over(PlanHop.LEG - i), past, t + 1, y, RESTING, 0.0, limit);
+            }
         }
     }
 
