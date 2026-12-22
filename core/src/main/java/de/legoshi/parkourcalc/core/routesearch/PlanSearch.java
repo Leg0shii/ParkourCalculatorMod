@@ -1567,7 +1567,7 @@ public final class PlanSearch {
     }
 
     private boolean open(Level level, PlanCandidate c) {
-        return c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab);
+        return c.grab == null ? level.lane != LEAP || c.miss < PlanLeaps.TRIES : c.touches.get() < config.mostTouches && !late(level.root, c.grab);
     }
 
     private boolean attempt(PlanSolver solver, PlanCandidate candidate) {
@@ -1591,6 +1591,15 @@ public final class PlanSearch {
             replay.toward(candidate);
             boolean ok = attempt(solver, candidate);
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
+            if (TRACE && candidate.grab == null && candidate.draft != null) {
+                StringBuilder tr = new StringBuilder("TR TRY " + level.target + " lane " + level.lane + " ok " + ok + " starts " + candidate.starts() + " miss " + candidate.miss + " near " + candidate.nearest() + " ");
+                for (PlanTree.Landing l : candidate.draft.path) tr.append(l.leg.leave).append(l.leg.exit.name().charAt(0)).append(l.leg.bumped() ? "r" : "").append(l.tick).append('@').append(l.surface).append(' ');
+                System.out.println(tr);
+            }
+            if (leaps != null && !ok && candidate.grab == null && candidate.draft != null && candidate.roomless()
+                    && leaps.refuse(PlanOrders.after(level.root.order, candidate.draft.path), level.target, candidate.draft)) {
+                leap(level);
+            }
             if (candidate.grab == null) {
                 result.bound.missed(level.target, candidate.nearest());
             }

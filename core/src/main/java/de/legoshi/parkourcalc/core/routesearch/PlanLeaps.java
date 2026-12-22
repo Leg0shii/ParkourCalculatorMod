@@ -41,6 +41,10 @@ final class PlanLeaps {
             return best.get(target).get(0).miss;
         }
 
+        boolean stuck(int target) {
+            return best.containsKey(target - 2) && best.containsKey(target) && miss(target) > 0.01 && miss(target - 2) - miss(target) < STUCK;
+        }
+
         int needs(int target) {
             double miss = miss(target);
             Integer before = best.lowerKey(target);
@@ -53,8 +57,11 @@ final class PlanLeaps {
     static final int SHARE = Integer.getInteger("pkc.route.leapShare", 1);
     static final long WORK = Long.getLong("pkc.route.leapWork", 60_000L);
     static final int PLANS = Integer.getInteger("pkc.route.leapPlans", 200);
+    static final double TRIES = Double.parseDouble(System.getProperty("pkc.route.leapTries", "0.02"));
     private static final int AT_ONCE = Integer.getInteger("pkc.route.leaps", 4);
     private static final int WIDTH = Integer.getInteger("pkc.route.leapWidth", 3);
+    private static final int KEPT = 4 * WIDTH;
+    private static final double STUCK = 0.004;
     private static final double USUAL_DROP = 0.06;
     private static final double LEAST_DROP = 0.03;
     private static final double MOST_DROP = 0.12;
@@ -66,20 +73,37 @@ final class PlanLeaps {
 
     synchronized void tell(List<Integer> order, int target, double miss, PlanDraft draft) {
         List<Seen> best = ways.computeIfAbsent(order, k -> new Way()).best.computeIfAbsent(target, k -> new ArrayList<Seen>());
-        if (best.size() < WIDTH || miss < best.get(best.size() - 1).miss) {
+        if (best.size() < KEPT || miss < best.get(best.size() - 1).miss) {
             best.add(new Seen(draft, miss));
             best.sort(Comparator.comparingDouble(s -> s.miss));
-            if (best.size() > WIDTH) {
+            if (best.size() > KEPT) {
                 best.remove(best.size() - 1);
             }
         }
+    }
+
+    synchronized boolean refuse(List<Integer> order, int target, PlanDraft draft) {
+        Way way = ways.get(order);
+        List<Seen> best = way == null ? null : way.best.get(target);
+        for (int i = 0; best != null && i < best.size(); i++) {
+            if (best.get(i).draft == draft) {
+                best.remove(i);
+                if (best.isEmpty()) {
+                    way.best.remove(target);
+                    return false;
+                }
+                way.stepped.remove(target);
+                return i < WIDTH && best.size() >= WIDTH;
+            }
+        }
+        return false;
     }
 
     synchronized List<Leap> after(int target, List<Integer> only) {
         List<List<Integer>> orders = new ArrayList<List<Integer>>();
         for (Map.Entry<List<Integer>, Way> e : ways.entrySet()) {
             Way way = e.getValue();
-            boolean asked = only == null || only.equals(e.getKey());
+            boolean asked = (only == null || only.equals(e.getKey())) && !way.stuck(target);
             if (asked && way.best.containsKey(target) && way.miss(target) < FAR && way.miss(target) < way.stepped.getOrDefault(target, Double.MAX_VALUE) - BETTER) {
                 orders.add(e.getKey());
             }
@@ -90,7 +114,8 @@ final class PlanLeaps {
             Way way = ways.get(order);
             way.stepped.put(target, way.miss(target));
             PlanLeaves leaves = new PlanLeaves(way.best.get(target).get(0).draft.path.size());
-            for (Seen seen : way.best.get(target)) {
+            List<Seen> best = way.best.get(target);
+            for (Seen seen : best.subList(0, Math.min(WIDTH, best.size()))) {
                 stretched(leaves, seen.draft);
             }
             out.add(new Leap(order, target + 1, target + way.needs(target), leaves));

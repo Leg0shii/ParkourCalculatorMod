@@ -19,6 +19,7 @@ final class PlanEdgeTry {
     private final WindowRows rows;
     private PlanEdgeStart start;
     private long solved;
+    boolean tight;
 
     PlanEdgeTry(WindowScene scene, FastPlayer origin, WindowRows.Target target) {
         this.scene = scene;
@@ -33,6 +34,7 @@ final class PlanEdgeTry {
     }
 
     Verdict ask(PlanCandidate c) {
+        tight = false;
         rows.anyMotion = c.grab != null;
         if (c.start == null || !rollout.play(c.plan, c.start) || rollout.length != c.ticks) {
             return Verdict.UNKNOWN;
@@ -45,6 +47,7 @@ final class PlanEdgeTry {
             start = new PlanEdgeStart(edge, search.best);
         }
         solved += edge.work();
+        tight = !open && !search.far && search.best != null && search.best.room > -PlanCandidate.NO_ROOM;
         if (open) {
             return Verdict.OPEN;
         }
