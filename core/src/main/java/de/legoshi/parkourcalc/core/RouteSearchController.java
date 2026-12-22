@@ -98,6 +98,7 @@ public final class RouteSearchController {
     private static final long QUIET_NANOS = Long.getLong("pkc.route.quietMs", 5000L) * 1_000_000L;
     private static final long PLAN_QUIET_NANOS = Long.getLong("pkc.route.planQuietMs", 10000L) * 1_000_000L;
     private static final long SWAP_QUIET_NANOS = Long.getLong("pkc.route.swapQuietMs", 10000L) * 1_000_000L;
+    private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.quietShare", "1.5"));
     private static final long RIVAL_NANOS = Long.getLong("pkc.route.rivalMs", 2500L) * 1_000_000L;
     private static final long RETRY_HOP_SIMS = Long.getLong("pkc.route.retryHopSims", 300_000L);
@@ -136,6 +137,7 @@ public final class RouteSearchController {
     private static final long ARCHIVE_MOST_BYTES = 1_500_000_000L;
     private static final long HEAP_POLL_NANOS = 500_000_000L;
     private static final double HEAP_SWAP_SHARE = 0.75;
+    private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
     private static final String HEAP_FULL = "Stopped: the game is almost out of memory";
     private static final int[] FAST_HOLDS = {4, 8};
@@ -332,6 +334,8 @@ public final class RouteSearchController {
     private boolean runLogPending;
     private boolean spent;
     private boolean heapStopped;
+    private volatile boolean chainTooBig;
+    private double shareAtStart;
     private boolean searchKept;
     private long heapReadAt;
     private java.util.function.DoubleSupplier heapShare = RouteHeap::shareAfterCollection;
@@ -770,6 +774,8 @@ public final class RouteSearchController {
         runLogPending = true;
         spent = true;
         heapStopped = false;
+        chainTooBig = false;
+        shareAtStart = heapShare.getAsDouble();
         firstFoundNanos = 0L;
         synchronized (stages) {
             stages.setLength(0);
@@ -1027,6 +1033,8 @@ public final class RouteSearchController {
         runLogPending = true;
         spent = true;
         heapStopped = false;
+        chainTooBig = false;
+        shareAtStart = heapShare.getAsDouble();
         ensureSimulated.run();
         int e = startIndex();
         joint = e < endIndex() ? solverState.tickConstraints(e).copy().getConstraints() : null;
@@ -1881,7 +1889,7 @@ public final class RouteSearchController {
         FastWorld base = timeline != null ? timeline[0] : f.world;
         WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
         note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(), this::laneBest,
-                () -> tailsWanted(run), rows -> tailRoute(run, rows, "chain")).run());
+                () -> tailsWanted(run) && !chainTooBig, rows -> tailRoute(run, rows, "chain")).run());
         return null;
     }
 
@@ -2657,6 +2665,7 @@ public final class RouteSearchController {
         double share = heapShare.getAsDouble();
         WaveRoute swaps = swapping;
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
+        if (share > HEAP_CHAIN_SHARE && share != shareAtStart) chainTooBig = true;
         if (share > HEAP_STOP_SHARE && !userStopped) {
             cancel();
             heapStopped = true;
@@ -3146,7 +3155,7 @@ public final class RouteSearchController {
                     if (d != Integer.MAX_VALUE && d != (i != 5 ? plainVer : ver)) settled = false;
                 }
                 if (hopKept && frontHop != null) settled = false;
-                if (tailLanes.get() > 0) settled = false;
+                if (tailLanes.get() > 0 || chainLanes.get() > 0) settled = false;
                 if (!swapped) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > capEnd) break;
@@ -3195,6 +3204,7 @@ public final class RouteSearchController {
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
+        if (chainLanes.get() > 0) return quiet > Math.max(QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
