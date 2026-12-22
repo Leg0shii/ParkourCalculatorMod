@@ -728,6 +728,8 @@ final class PlanWholeSolver {
         if (untilX < ticks && untilZ < ticks) {
             return FAILED;
         }
+        reach.back(chain, 0, SLACK);
+        reach.back(chain, 1, SLACK);
         List<PlanWholeSides.Choice> walls = new ArrayList<PlanWholeSides.Choice>();
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
@@ -799,7 +801,7 @@ final class PlanWholeSolver {
                 boolean meets = side % 2 == 0 ? step > 0.0 && stood[side] <= edge + SLACK && reach.most[axis][at] >= edge - SLACK : step > 0.0 && stood[side] >= edge - SLACK && reach.least[axis][at] <= edge + SLACK;
                 boolean across = beside[2 - 2 * axis] < rect[3 - 2 * axis] + SLACK && beside[3 - 2 * axis] > rect[2 - 2 * axis] - SLACK;
                 boolean allowed = edge >= now[2 * axis] - SLACK && edge <= now[2 * axis + 1] + SLACK;
-                if (meets && across && allowed && !joins(out, first, rect, side)) {
+                if (meets && across && allowed && reach.continues(chain, axis, at, edge, 4.0 * SLACK) && !joins(out, first, rect, side)) {
                     PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, rect, side);
                     c.stops = true;
                     out.add(c);
