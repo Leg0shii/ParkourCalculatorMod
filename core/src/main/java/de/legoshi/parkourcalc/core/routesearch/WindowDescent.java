@@ -185,7 +185,7 @@ final class WindowDescent {
         return thrift == null ? hit : thrift.spent(stage, rollout.ticks - before, hit);
     }
 
-    private boolean stopped(WindowPlan plan, double[] headings, int rounds, WindowSides.Side side) {
+    boolean stopped(WindowPlan plan, double[] headings, int rounds, WindowSides.Side side) {
         rollout.stop = side;
         try {
             return descend(plan, headings, rounds);
