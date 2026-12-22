@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PlanCandidate {
 
     final WindowPlan plan;
+    volatile boolean harvested;
     final int ticks;
     final double[][] trail;
     final List<PlanTree.Landing> path;

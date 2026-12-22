@@ -36,6 +36,7 @@ final class RouteChainMap {
         int visits;
         int part;
         double learned;
+        volatile double dull = -1.0;
         final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
 
         private Node(int id, int surface, int ladder, double height, PlanCells cells, double x, double z) {
@@ -77,6 +78,7 @@ final class RouteChainMap {
     private static final double UNDER = 5.0;
     private static final double TILE = 30.0;
     private static final double WALKING = 0.3;
+    private static final double INSIDE = 0.05;
     private static final double FASTEST = 0.6;
     private static final double RISING = 0.4;
     private static final double FALLING = 0.08;
@@ -414,9 +416,12 @@ final class RouteChainMap {
         final Node node;
         final int tick;
 
-        private Reached(Node node, int tick) {
+        final int hops;
+
+        private Reached(Node node, int tick, int hops) {
             this.node = node;
             this.tick = tick;
+            this.hops = hops;
         }
     }
 
@@ -450,20 +455,46 @@ final class RouteChainMap {
         }
         PlanForward forward = new PlanForward(map.window(player, goal, stands, holds), ticks, stopped);
         Set<Node> known = new HashSet<Node>();
-        boolean nearer = false;
         for (int tick = 0; tick <= ticks && !stopped.getAsBoolean(); tick++) {
             PlanCells[] cells = forward.reached(tick);
             for (int s = 0; s < cells.length; s++) {
                 for (Node node : cells[s] == null ? new ArrayList<Node>() : this.stands.get(s)) {
                     if (node.left < Double.POSITIVE_INFINITY && !known.contains(node) && meets(cells[s], node.cells)) {
                         known.add(node);
-                        out.add(new Reached(node, tick));
-                        nearer |= node.part != from.part && node.bare < from.bare;
+                        out.add(new Reached(node, tick, parts(from, node, there)));
                     }
                 }
             }
         }
-        return nearer;
+        return nearer(from, out);
+    }
+
+    private int parts(Node from, Node to, double[] there) {
+        int parts = 0;
+        for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
+            Node before = null;
+            for (Hop hop : at.back.values()) {
+                if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
+                    before = hop.from;
+                    break;
+                }
+            }
+            if (before == null) {
+                break;
+            }
+            parts += at.stands() && (!before.stands() || before.part != at.part) ? 1 : 0;
+            at = before;
+        }
+        return parts;
+    }
+
+    boolean nearer(Node from, List<Reached> seen) {
+        for (Reached at : seen) {
+            if (at.node.part != from.part && at.node.bare < from.bare) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void aim(AABB at) {
@@ -583,7 +614,7 @@ final class RouteChainMap {
                 x1 = Math.max(x1, map.x(w * 64 + 63 - Long.numberOfLeadingZeros(all)));
             }
         }
-        double half = 0.5 / PlanMap.PER_BLOCK;
+        double half = 0.5 / PlanMap.PER_BLOCK - (node.bounce > 0.0 ? RouteProbe.HALF_WIDTH + INSIDE : 0.0);
         return new AABB(new Vec3dCore(Math.max(west, x0) - half, node.height, map.z(node.cells.low) - half),
                 new Vec3dCore(Math.min(east, x1) + half, node.height, map.z(node.cells.high) + half));
     }

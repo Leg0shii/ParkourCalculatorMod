@@ -1094,10 +1094,11 @@ public final class PlanSearch {
     }
 
     private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
-        boolean tries = open(level, candidate) && !candidate.hopeless(round);
+        boolean tries = open(level, candidate) && !candidate.harvested && !candidate.hopeless(round);
         if (tries) {
             replay.toward(candidate);
             boolean ok = attempt(solver, candidate);
+            candidate.harvested = replay.kept;
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (candidate.grab == null) {
                 result.bound.missed(level.target, candidate.nearest());
@@ -1331,6 +1332,7 @@ public final class PlanSearch {
         Level level;
         PlanCandidate grabbing;
         boolean gained;
+        boolean kept;
         Touch touch;
         long ticks;
 
@@ -1344,6 +1346,7 @@ public final class PlanSearch {
         void toward(PlanCandidate candidate) {
             grabbing = candidate.grab == null ? null : candidate;
             touch = null;
+            kept = false;
         }
 
         @Override
@@ -1357,10 +1360,11 @@ public final class PlanSearch {
                 if (config.end == null ? reach.reached(p) : i == rollout.length - 1 && config.end.finish(p, root.offset + i + 1)) {
                     int[] keys = joined(root.keys, Arrays.copyOf(rollout.keys, i + 1));
                     float[] yaws = joined(root.yaws, Arrays.copyOf(rollout.yaws, i + 1));
-                    if (config.harvest != null && !config.harvest.ends(p, keys, yaws)) {
-                        return false;
-                    }
                     gained = true;
+                    if (config.harvest != null && !config.harvest.ends(p, keys, yaws)) {
+                        kept = true;
+                        return true;
+                    }
                     found(keys, yaws);
                     return true;
                 }
