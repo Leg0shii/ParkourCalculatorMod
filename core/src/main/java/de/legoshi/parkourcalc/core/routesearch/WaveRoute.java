@@ -1081,7 +1081,7 @@ public final class WaveRoute {
     private static final int[] ROUTE_ORDER = {3, 1, 4};
     public volatile boolean improveRouteRank;
     public volatile boolean improveMoves = true;
-    public volatile boolean improveSubGoal = !"false".equals(System.getProperty("pkc.route.subGoal"));
+    public volatile boolean improveSubGoal = Boolean.getBoolean("pkc.route.subGoal");
     public volatile long subGoalNanos = 1_500_000_000L;
     private volatile boolean retimeMoves;
     private static final int[] TAIL_ORDER = {2, 0};
