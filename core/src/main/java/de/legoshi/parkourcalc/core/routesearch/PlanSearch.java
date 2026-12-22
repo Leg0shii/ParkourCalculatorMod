@@ -105,6 +105,7 @@ public final class PlanSearch {
         public int sameWays = Integer.getInteger("pkc.route.sameWays", 5);
         Given near;
         int nearCatch;
+        int expected;
         int nearFrom;
         int nearTo = NEAR_TICKS;
         public BiConsumer<int[], float[]> onRoute;
@@ -114,15 +115,25 @@ public final class PlanSearch {
         final int[] keys;
         final float[] yaws;
         final FastPlayer from;
+        final Given then;
 
         public Given(int[] keys, float[] yaws) {
             this(keys, yaws, null);
         }
 
         public Given(int[] keys, float[] yaws, FastPlayer from) {
+            this(keys, yaws, from, null);
+        }
+
+        private Given(int[] keys, float[] yaws, FastPlayer from, Given then) {
             this.keys = keys;
             this.yaws = yaws;
             this.from = from;
+            this.then = then;
+        }
+
+        Given then(Given next) {
+            return new Given(keys, yaws, from, next);
         }
     }
 
@@ -227,6 +238,8 @@ public final class PlanSearch {
     private final PlanStartOdds odds = new PlanStartOdds();
     private final PlanEarlier earlier = new PlanEarlier();
     private final PlanLeads leading = new PlanLeads();
+    private static final int AROUND_EXPECTED = 6;
+    private static final int EXPECTED_RANK = 8;
     private static final int EARLIER = Integer.getInteger("pkc.route.earlier", 4);
     private final AtomicInteger put = new AtomicInteger();
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
@@ -858,16 +871,26 @@ public final class PlanSearch {
         }
     }
 
+    private List<int[]> contacts(Given given) {
+        return PlanOrders.contacts(map, world, this::worldAt, given.from, given.from.onGround ? map.surfaceUnder(given.from) : PlanMap.NONE, given.keys, given.yaws);
+    }
+
     private void follow(Given given) {
-        List<int[]> contacts = PlanOrders.contacts(map, world, this::worldAt, given.from == null ? origin : given.from, given.keys, given.yaws);
+        List<int[]> contacts = given.from == null || config.expected == 0 ? PlanOrders.contacts(map, world, this::worldAt, given.from == null ? origin : given.from, given.keys, given.yaws) : contacts(given);
         List<Integer> order = PlanOrders.order(contacts);
+        for (Given next = given.then; next != null; next = next.then) {
+            order.addAll(PlanOrders.order(contacts(next)));
+        }
         if (config.tally != null) {
             config.tally.given(contacts, map);
         }
         PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
         root.alive = first.alive;
-        for (int target = Math.max(config.leastTicks, Math.max(1, firstPossibleTick)); target < limit && (config.siblings || target <= firstPossibleTick + extra()); target++) {
-            add(listing(new PlanLevel(root, target, 0, lane(order)), 0));
+        int from = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
+        int to = Math.max(firstPossibleTick + extra(), config.expected + AROUND_EXPECTED);
+        for (int target = from; target < limit && (config.siblings || target <= to); target++) {
+            int sooner = target == config.expected ? Math.min(0, from + EXPECTED_RANK - target) : 0;
+            add(listing(new PlanLevel(root, target, sooner, lane(order)), 0));
         }
     }
 
