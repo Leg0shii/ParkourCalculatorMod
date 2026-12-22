@@ -1,0 +1,173 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+
+import java.util.Locale;
+import java.util.function.BiConsumer;
+
+public final class RouteJointProbe {
+
+    private final FastWorld world;
+    private final FastWorld[] worlds;
+    private final FastPlayer start;
+    private final RouteGoal goal;
+    private final int[] keys;
+    private final float[] yaws;
+    private final BiConsumer<int[], float[]> save;
+
+    public RouteJointProbe(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws, BiConsumer<int[], float[]> save) {
+        this.world = world;
+        this.worlds = worlds;
+        this.start = start;
+        this.goal = goal;
+        this.keys = keys;
+        this.yaws = yaws;
+        this.save = save;
+    }
+
+    private FastWorld at(int tick) {
+        return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
+    }
+
+    public void run(String what) {
+        if (what.equals("show")) {
+            show();
+        }
+        if (what.equals("why")) {
+            RouteJointPlan base = new RouteJointPlan(new RouteJointScript(world, worlds, start, keys, yaws), new double[]{-1e9, 1e9, -1e9, 1e9}, keys.length + 40);
+            base.begin(RouteJointPlan.ownCounts(base.script), null);
+            System.out.println("INSIDE" + base.inside(40));
+            for (int t = 118; t < 134 && keys.length > 260; t++) {
+                RouteJointScript.Step s = base.steps[t];
+                System.out.println(t + " " + base.x[t] + " " + base.z[t] + " y " + s.from + ">" + s.to + " ladder " + s.ladder + " climbs " + s.climbs + " stop " + s.stopX + s.stopZ + " carry " + s.carry + " u " + base.chain.thrustX[t] + " " + base.chain.thrustZ[t] + " r " + s.radius);
+            }
+        }
+        if (what.equals("greedy")) {
+            greedy();
+        }
+        if (what.equals("price")) {
+            price();
+        }
+    }
+
+    private boolean land(RouteJointPlan plan) {
+        long began = System.nanoTime();
+        RouteJointLand land = new RouteJointLand(plan);
+        boolean landed = land.land(goal);
+        System.out.println(String.format(Locale.ROOT, "LAND %d %b miss %.7f rounds %d ms %.1f %s %s", plan.n, landed, land.miss, land.rounds, (System.nanoTime() - began) / 1.0e6, java.util.Arrays.toString(plan.counts), landed ? "" : land.said + plan.where(8)));
+        if (landed) {
+            save.accept(land.keys, land.yaws);
+        }
+        return landed;
+    }
+
+    private void greedy() {
+        RouteJointScript script = new RouteJointScript(world, worlds, start, keys, yaws);
+        double[] region = {goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z};
+        int[] own = RouteJointPlan.ownCounts(script);
+        RouteJointPlan base = new RouteJointPlan(script, region, keys.length + 40);
+        base.begin(own, null);
+        System.out.println("OWN " + base.settle(1.0e-13));
+        land(base);
+        base.begin(own, null);
+        base.settle(1.0e-13);
+        java.util.Random random = new java.util.Random(5);
+        for (int round = 0; round < 12; round++) {
+            long began = System.nanoTime();
+            RouteJointPlan at = base;
+            java.util.List<Integer> open = new java.util.ArrayList<Integer>();
+            for (int i = 0; i < own.length; i++) {
+                open.add(i);
+            }
+            int solves = 0;
+            while (!open.isEmpty()) {
+                int i = open.get(round == 0 ? 0 : random.nextInt(open.size()));
+                if (at.counts[i] < 2) {
+                    open.remove((Integer) i);
+                    continue;
+                }
+                int[] counts = at.counts.clone();
+                counts[i]--;
+                RouteJointPlan next = new RouteJointPlan(script, region, keys.length + 40);
+                next.begin(counts, at);
+                solves++;
+                if (next.settle(1.0e-13) < 1.0e-11) {
+                    at = next;
+                } else {
+                    open.remove((Integer) i);
+                }
+            }
+            System.out.println("GREEDY " + at.n + " " + java.util.Arrays.toString(at.counts) + " solves " + solves + " ms " + (System.nanoTime() - began) / 1000000);
+            land(at);
+        }
+    }
+
+    private void price() {
+        long began = System.nanoTime();
+        RouteJointScript script = new RouteJointScript(world, worlds, start, keys, yaws);
+        double[] region = {goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z};
+        int[] own = RouteJointPlan.ownCounts(script);
+        StringBuilder out = new StringBuilder("STAYS " + keys.length);
+        int free = 0;
+        for (int i = 0; i < own.length; i++) {
+            out.append(String.format(Locale.ROOT, " %d:%d@%d", i, own[i], script.stays.get(i).first));
+            free += own[i] - 1;
+        }
+        System.out.println(out + " spare " + free + " read ms " + (System.nanoTime() - began) / 1000000);
+        RouteJointPlan base = new RouteJointPlan(script, region, keys.length + 40);
+        base.begin(own, null);
+        System.out.println("INSIDE" + base.inside(30));
+        base.collect();
+        double raw = base.chain.follow();
+        System.out.println("OWN raw cost " + raw + " at" + base.where(12));
+        for (int round = 0; round < 3; round++) {
+            began = System.nanoTime();
+            base.chain.rounds = 0;
+            double cost = base.settle(1.0e-13);
+            System.out.println("OWN settled " + cost + " passes " + base.passes + " newton " + base.chain.rounds + " ms " + (System.nanoTime() - began) / 1.0e6 + base.where(12));
+        }
+        RouteJointPlan less = new RouteJointPlan(script, region, keys.length + 40);
+        for (int i = 0; i < own.length; i++) {
+            if (own[i] < 2) {
+                continue;
+            }
+            int[] counts = own.clone();
+            counts[i]--;
+            began = System.nanoTime();
+            less.begin(counts, base);
+            less.chain.rounds = 0;
+            double cost = less.settle(1.0e-13);
+            System.out.println(String.format(Locale.ROOT, "LESS %d: miss %.6f b, passes %d newton %d ms %.1f%s", i, Math.sqrt(cost), less.passes, less.chain.rounds, (System.nanoTime() - began) / 1.0e6, less.where(6)));
+        }
+    }
+
+    private void show() {
+        Movement189 movement = Movement189.on(world);
+        FastPlayer p = start.copy();
+        FastPlayer before = p.copy();
+        StringBuilder out = new StringBuilder("SHOW " + keys.length + " goal " + goal.region().min.x + " " + goal.region().max.x + " " + goal.region().min.z + " " + goal.region().max.z + "\n");
+        String last = "";
+        int from = 0;
+        for (int i = 0; i <= keys.length; i++) {
+            String kind = (p.onGround ? "G" : "a") + (p.collidedHorizontally ? "h" + (p.motionX == 0 ? "x" : "") + (p.motionZ == 0 ? "z" : "") : "") + (p.collidedVertically && !p.onGround ? "^" : "") + (p.medium == 0 ? "" : "m" + p.medium) + (p.inWater ? "w" : "");
+            if (!kind.equals(last) || i == keys.length) {
+                out.append(i == 0 ? "" : " x" + (i - from) + "\n").append(String.format(Locale.ROOT, "%d %s (%.4f %.4f %.4f) v %.4f %.4f %.4f", i, kind, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ));
+                from = i;
+                last = kind;
+            }
+            if (i < keys.length) {
+                before.copyFrom(p);
+                p.yaw = yaws[i];
+                movement.world(at(i));
+                movement.tick(p, keys[i]);
+                if (Math.abs(before.motionX) < 0.005 && before.motionX != 0.0 || Math.abs(before.motionZ) < 0.005 && before.motionZ != 0.0) {
+                    out.append(" s").append(i);
+                }
+            }
+        }
+        out.append(" reached ").append(WaveRoute.reach(goal).reached(p));
+        System.out.println(out);
+    }
+}
