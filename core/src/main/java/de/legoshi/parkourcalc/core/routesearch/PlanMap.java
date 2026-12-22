@@ -310,12 +310,12 @@ final class PlanMap implements Cloneable {
         int out = under(Arrays.asList(surfaces), player, ground);
         double nearest = out < 0 ? PERCH_REACH : 0.0;
         for (int i = 0; i < surfaces.length; i++) {
-            double away = Math.abs(surfaces[i].height - player.posY);
-            if (surfaces[i].perch && away < nearest) {
+            double off = Math.abs(surfaces[i].height - player.posY);
+            if (surfaces[i].perch && off < nearest) {
                 for (double[] rect : surfaces[i].rects) {
                     if (WindowScene.distance(rect, player.posX, player.posZ) < START_REACH) {
                         out = i;
-                        nearest = away;
+                        nearest = off;
                     }
                 }
             }
