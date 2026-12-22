@@ -5,7 +5,9 @@ import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.LandRepair;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -37,6 +39,11 @@ public final class HopSearch {
         public boolean fallback = true;
         public boolean sideRuns = true;
         public double inset = 0.1;
+        public double nearMiss = 0.5;
+        public int nearKept = 4;
+        public double landMiss = 0.12;
+        public int landCalls = 12;
+        public long landNanos = 40_000_000L;
         public int[] backs = {3, 5, 8, 12};
         public int trace;
         public int traceFrom;
@@ -60,15 +67,21 @@ public final class HopSearch {
         public long nanosShoot;
         public long nanosQueue;
         public long nanosField;
+        public long nanosLand;
+        public int landCalls;
+        public int landed;
         public double closest = Double.NaN;
         public String closestAt = "";
         public final StringBuilder trace = new StringBuilder();
+        public final List<int[]> nearKeys = new ArrayList<int[]>();
+        public final List<float[]> nearYaws = new ArrayList<float[]>();
+        public final List<Double> nearMiss = new ArrayList<Double>();
 
         public String profile() {
             return String.format(Locale.ROOT,
-                    "sims %d (first %d) expanded %d (first %d) pushed %d macros %d routes %d | ms total %.1f first %.1f targets %.1f shoot %.1f field %.1f queue %.1f",
+                    "sims %d (first %d) expanded %d (first %d) pushed %d macros %d routes %d | ms total %.1f first %.1f targets %.1f shoot %.1f field %.1f queue %.1f land %.1f (%d calls, %d landed)",
                     sims, simsAtFirst, expanded, expandedAtFirst, pushed, macros, routes, nanosTotal / 1e6, nanosFirst / 1e6,
-                    nanosTargets / 1e6, nanosShoot / 1e6, nanosField / 1e6, nanosQueue / 1e6)
+                    nanosTargets / 1e6, nanosShoot / 1e6, nanosField / 1e6, nanosQueue / 1e6, nanosLand / 1e6, landCalls, landed)
                     + String.format(Locale.ROOT, " closest %.1f at %s", closest, closestAt) + trace;
         }
     }
@@ -128,7 +141,12 @@ public final class HopSearch {
     private boolean lastGoal;
     private int lastEdge;
     private volatile boolean cancelled;
+    private boolean landedRoute;
     private int prefixLength;
+    private double watchY = Double.NaN;
+    private double crossX;
+    private double crossZ;
+    private int crossTick = -1;
     private boolean targetHit;
     private int lastTargets;
     private String lastTargetNote = "";
@@ -168,7 +186,7 @@ public final class HopSearch {
             result.nanosQueue += System.nanoTime() - q0;
             if (n.ticks + minRemaining(n.h) >= bestTicks) continue;
             result.expanded++;
-            boolean had = best != null;
+            boolean had = bestKeys != null;
             int before = result.pushed;
             long simsBefore = result.sims;
             expand(n);
@@ -178,7 +196,7 @@ public final class HopSearch {
                         n.state.motionZ, n.state.onGround ? "1" : "0", n.state.medium, lastTargets, result.pushed - before,
                         result.sims - simsBefore, lastTargetNote));
             }
-            if (!had && best != null) {
+            if (!had && bestKeys != null) {
                 result.nanosFirst = System.nanoTime() - t0;
                 result.simsAtFirst = result.sims;
                 result.expandedAtFirst = result.expanded;
@@ -415,6 +433,7 @@ public final class HopSearch {
         prefixLength = 0;
         lastGoal = false;
         lastEdge = -1;
+        boolean crossed = false;
         result.macros++;
         for (int i = 0; i < cap; i++) {
             int k;
@@ -432,6 +451,8 @@ public final class HopSearch {
                 if (!jumped && jump) facing = runYaw;
             }
             p.yaw = facing;
+            double beforeX = p.posX;
+            double beforeZ = p.posZ;
             movement.world(worldAt(startTick + i));
             movement.tick(p, k);
             keyBuffer[n] = k;
@@ -440,6 +461,12 @@ public final class HopSearch {
             if (reached(p)) {
                 lastGoal = true;
                 break;
+            }
+            if (!crossed && p.posY <= watchY + 1.0e-9 && (jumped || left) && (p.motionY < 0.0 || p.onGround)) {
+                crossed = true;
+                crossX = beforeX;
+                crossZ = beforeZ;
+                crossTick = n;
             }
             if (!p.onGround && !left) {
                 left = true;
@@ -458,6 +485,12 @@ public final class HopSearch {
             }
         }
         result.sims += n - counted;
+        if (!crossed) {
+            crossX = p.posX;
+            crossZ = p.posZ;
+            crossTick = -1;
+        }
+        watchY = Double.NaN;
         lastLength = n;
         result.nanosShoot += System.nanoTime() - t0;
     }
@@ -538,6 +571,70 @@ public final class HopSearch {
         result.pushed++;
         result.nanosQueue += System.nanoTime() - q0;
         return c;
+    }
+
+    private void nearMiss(Node parent, double miss) {
+        if (miss > config.nearMiss) return;
+        int at = 0;
+        while (at < result.nearMiss.size() && result.nearMiss.get(at) <= miss) at++;
+        if (at >= config.nearKept) return;
+        int length = parent.ticks + crossTick;
+        int[] keys = new int[length];
+        float[] yaws = new float[length];
+        System.arraycopy(keyBuffer, 0, keys, parent.ticks, crossTick);
+        System.arraycopy(yawBuffer, 0, yaws, parent.ticks, crossTick);
+        int end = parent.ticks;
+        for (Node n = parent; n != null; n = n.parent) {
+            end -= n.keys.length;
+            System.arraycopy(n.keys, 0, keys, end, n.keys.length);
+            System.arraycopy(n.yaws, 0, yaws, end, n.yaws.length);
+        }
+        if (miss <= config.landMiss && result.landCalls < config.landCalls && length < bestTicks) {
+            if (land(keys, yaws)) return;
+        }
+        result.nearMiss.add(at, miss);
+        result.nearKeys.add(at, keys);
+        result.nearYaws.add(at, yaws);
+        if (result.nearMiss.size() > config.nearKept) {
+            int lastIndex = result.nearMiss.size() - 1;
+            result.nearMiss.remove(lastIndex);
+            result.nearKeys.remove(lastIndex);
+            result.nearYaws.remove(lastIndex);
+        }
+    }
+
+    private boolean land(int[] keys, float[] yaws) {
+        long t0 = System.nanoTime();
+        result.landCalls++;
+        LandRepair.Config c = new LandRepair.Config();
+        c.x0 = region.min.x - EDGE;
+        c.x1 = region.max.x + EDGE;
+        c.z0 = region.min.z - EDGE;
+        c.z1 = region.max.z + EDGE;
+        c.height = region.min.y;
+        c.budgetNanos = config.landNanos;
+        c.cancelled = new java.util.function.BooleanSupplier() {
+            @Override
+            public boolean getAsBoolean() {
+                return cancelled;
+            }
+        };
+        LandRepair.Result fixed = LandRepair.repair(world, timeline, origin, keys, yaws, new WaveSearch.Goal() {
+            @Override
+            public boolean reached(FastPlayer q) {
+                return HopSearch.this.reached(q);
+            }
+        }, c);
+        result.sims += fixed.replays * keys.length;
+        result.nanosLand += System.nanoTime() - t0;
+        if (!fixed.landed || fixed.ticks >= bestTicks) return false;
+        result.landed++;
+        result.routes++;
+        bestTicks = fixed.ticks;
+        bestKeys = fixed.keys;
+        bestYaws = fixed.yaws;
+        landedRoute = true;
+        return true;
     }
 
     private Node child(Node parent, FastPlayer p, int ticks) {
@@ -692,33 +789,49 @@ public final class HopSearch {
         boolean side = runAim != aim || back > 0;
         double along = 0.0;
         boolean onTarget = false;
-        int shots = t.goal ? config.shots + 2 : config.shots;
+        int shots = t.goal ? config.shots + 3 : config.shots;
         double tolerance = t.goal ? Math.max(0.005, Math.min(t.halfX, t.halfZ) * 0.3) : 0.08;
+        float previousYaw = 0f;
+        double previousMiss = 0.0;
+        boolean havePrevious = false;
         for (int shot = 0; shot < shots; shot++) {
             p.copyFrom(s);
             if (back > 0 && !backUp(p, n.ticks, runAim + 180.0f, back)) return;
+            watchY = t.y;
             simulate(p, n.ticks, side ? runAim : yaw, yaw, RUN, run, true, RUN, 99, 0, config.hopCap + run, floorY);
             if (lastGoal) {
                 push(n, p);
                 return;
             }
             if (t.goal && result.expanded <= config.trace && result.expanded >= config.traceFrom) {
-                result.trace.append(String.format(Locale.ROOT, "%n      shot back %d run %d runYaw %.1f yaw %.1f len %d -> %.3f %.3f %.3f g%s",
-                        back, run, runAim, yaw, lastLength, p.posX, p.posY, p.posZ, p.onGround ? "1" : "0"));
+                result.trace.append(String.format(Locale.ROOT, "%n      shot back %d run %d runYaw %.1f yaw %.1f len %d -> %.3f %.3f %.3f g%s cross %.3f %.3f",
+                        back, run, runAim, yaw, lastLength, p.posX, p.posY, p.posZ, p.onGround ? "1" : "0", crossX, crossZ));
             }
-            double lx = p.posX - s.posX;
-            double lz = p.posZ - s.posZ;
+            if (t.goal && crossTick > 0) {
+                nearMiss(n, Math.hypot(gap(crossX, region.min.x, region.max.x), gap(crossZ, region.min.z, region.max.z)));
+            }
+            double lx = crossX - s.posX;
+            double lz = crossZ - s.posZ;
             double len = Math.sqrt(lx * lx + lz * lz);
             along = (lx * tx + lz * tz) / dist;
-            double lateral = Math.abs(lx * tz - lz * tx) / dist;
+            double miss = (lx * tz - lz * tx) / dist;
+            double lateral = Math.abs(miss);
             onTarget = Math.abs(p.posY - t.y) < 1.0e-3 && Math.abs(p.posX - t.cx) <= t.halfX + 0.3 && Math.abs(p.posZ - t.cz) <= t.halfZ + 0.3
                     && (p.onGround || t.medium);
             boolean last = shot + 1 >= shots || lateral < tolerance || len < 0.3;
             if (last || onTarget || shot == 0) push(n, p);
             if (onTarget) targetHit = true;
             if (lateral < tolerance || len < 0.3) break;
-            double turn = wrap(yawToward(tx, tz) - yawToward(lx, lz));
-            yaw = (float) (yaw + turn);
+            float next;
+            if (havePrevious && previousMiss * miss < 0.0) {
+                next = (float) (previousYaw + (yaw - previousYaw) * previousMiss / (previousMiss - miss));
+            } else {
+                next = (float) (yaw + wrap(yawToward(tx, tz) - yawToward(lx, lz)));
+            }
+            previousYaw = yaw;
+            previousMiss = miss;
+            havePrevious = true;
+            yaw = next;
         }
         boolean inside = onTarget && (!t.goal || lastGoal);
         if (!inside && along > dist - (t.goal ? Math.max(t.halfX, t.halfZ) : 0.2)) {

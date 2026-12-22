@@ -651,6 +651,25 @@ public class RouteBenchSuite {
                 res.note += " ROWS-FAILED " + hr.ticks;
             }
         }
+        if (!hr.found && !hr.nearMiss.isEmpty() && !"false".equals(System.getProperty("pkc.hop.land"))) {
+            de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                    w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+            long each = (long) (Double.parseDouble(System.getProperty("pkc.hop.landMs", "400")) * 1e6);
+            for (int i = 0; i < hr.nearMiss.size() && !res.found; i++) {
+                long l0 = System.nanoTime();
+                List<InputRow> rows = w.repairPlan(hr.nearKeys.get(i), hr.nearYaws.get(i), each);
+                res.note += String.format(Locale.ROOT, " | lander %d: near %.3f len %d %s %.1f ms", i, hr.nearMiss.get(i), hr.nearKeys.get(i).length,
+                        w.repairNote, (System.nanoTime() - l0) / 1e6);
+                if (rows != null) {
+                    res.found = true;
+                    res.rows = rows;
+                    res.ticks = rows.size();
+                    res.valid = p.replays(rows);
+                    res.first = (System.nanoTime() - t0) / 1e9;
+                    res.best = res.first;
+                }
+            }
+        }
         res.total = (System.nanoTime() - t0) / 1e9;
         return res;
     }

@@ -289,6 +289,15 @@ public final class WaveRoute {
         return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
     }
 
+    public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos) {
+        if (cancelled || keys == null || keys.length == 0 || budgetNanos <= 0L) {
+            return null;
+        }
+        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), landing(budgetNanos));
+        repairNote = String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
+        return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
+    }
+
     public List<InputRow> unloop(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
         loopNote = "";
         if (cancelled || rows == null || rows.size() <= LOOP_GAP || budgetNanos <= 0L
