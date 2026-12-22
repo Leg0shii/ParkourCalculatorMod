@@ -233,6 +233,7 @@ final class PlanCalmBench {
             c.grows = Double.parseDouble(System.getProperty("pkc.calm.grows", "" + c.grows));
             c.worth = Double.parseDouble(System.getProperty("pkc.calm.worth", "" + c.worth));
             c.steep = Double.parseDouble(System.getProperty("pkc.calm.steep", "" + c.steep));
+            c.nudges = Integer.getInteger("pkc.calm.nudges", c.nudges);
             c.firm = Double.parseDouble(System.getProperty("pkc.calm.firm", "" + c.firm));
             if (System.getProperty("pkc.calm.sizes") != null) {
                 c.sizes = java.util.Arrays.stream(System.getProperty("pkc.calm.sizes").split(",")).mapToInt(Integer::parseInt).toArray();

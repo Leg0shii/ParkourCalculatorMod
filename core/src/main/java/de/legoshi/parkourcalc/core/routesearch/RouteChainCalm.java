@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
@@ -29,8 +30,11 @@ public final class RouteChainCalm {
         public double firm = 3.0;
         public double shares = 0.2;
         public int slides = 3;
-        public double worth = 200.0;
-        public double steep = 2000.0;
+        public int nudges = 60;
+        public int nudged = 10;
+        public int rejoins = 300;
+        public double worth = 2000.0;
+        public double steep = 100.0;
         public double grows = 1.0;
         public double enough = 12.0;
         public double least = 0.02;
@@ -45,6 +49,9 @@ public final class RouteChainCalm {
     private static final double NEAR = 1.0e-3;
     private static final double TIGHT = 4.0e-5;
     private static final String GAP = "not covered";
+    private static final int NUDGES = 3;
+    private static final int CELLS = 4;
+    private static final double CELL = 360.0 / 65536.0;
     private static final double WIDE = 1.0e6;
     private static final double PUSHED = 3.0e-5;
     private static final int PUSHES = 8;
@@ -386,9 +393,41 @@ public final class RouteChainCalm {
         c.cancelled = config.cancelled;
         c.worth = config.worth;
         c.steep = config.steep;
+        c.mend = last || config.nudges == 0 ? null : r -> nudged(w, r, goal, config.nudges);
         c.joins = last ? Float.NaN : on.yaws[w.to];
         return PlanCalm.solve(worldAt(w.from), later(w.from), on.states[w.from], Arrays.copyOfRange(on.keys, w.from, w.to),
                 Arrays.copyOfRange(on.yaws, w.from, w.to), goal, box, c);
+    }
+
+    private boolean nudged(Window w, PlanCalm.Result r, WaveSearch.Goal goal, int tries) {
+        int n = r.keys.length;
+        int first = Math.max(0, n - config.nudged);
+        Movement189 movement = Movement189.on(world);
+        FastPlayer at = run(movement, w.route.states[w.from].copy(), w.from, r.keys, r.yaws, 0, first);
+        if (!joins(run(movement, at.copy(), w.from, r.keys, r.yaws, first, n), w.route.states[w.to])) {
+            return false;
+        }
+        Random random = new Random(SEEDS_APART * w.nth + n);
+        for (int i = 0; i < tries; i++) {
+            float[] yaws = r.yaws.clone();
+            for (int k = 0; k < NUDGES; k++) {
+                yaws[first + random.nextInt(n - first)] += (float) (CELL * (random.nextInt(2 * CELLS + 1) - CELLS));
+            }
+            if (goal.reached(run(movement, at.copy(), w.from, r.keys, yaws, first, n))) {
+                System.arraycopy(yaws, 0, r.yaws, 0, n);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private FastPlayer run(Movement189 movement, FastPlayer p, int offset, int[] keys, float[] yaws, int from, int to) {
+        for (int t = from; t < to; t++) {
+            p.yaw = yaws[t];
+            movement.world(worldAt(offset + t));
+            movement.tick(p, keys[t]);
+        }
+        return p;
     }
 
     private static boolean joins(FastPlayer p, FastPlayer end) {
@@ -403,6 +442,7 @@ public final class RouteChainCalm {
             double before = rate;
             boolean landed = hit.found && hit.keys.length == w.to - w.from;
             Route next = landed ? play(spliced(w, hit)) : null;
+            next = landed && next == null && route != w.route ? rejoined(w, hit) : next;
             if (next != null && next.ticks() == route.ticks()) {
                 double now = PlanCalm.rate(origin.yaw, next.yaws);
                 if (now < rate) {
@@ -434,6 +474,17 @@ public final class RouteChainCalm {
         if (told != null && config.onCalmer != null) {
             config.onCalmer.accept(told.keys.clone(), told.yaws.clone());
         }
+    }
+
+    private Route rejoined(Window w, PlanCalm.Result hit) {
+        if (w.to == route.ticks()) {
+            return null;
+        }
+        Route on = route;
+        FastPlayer end = on.states[w.to];
+        Window again = new Window(w.from, w.to, w.size, w.nth);
+        again.route = on;
+        return nudged(again, hit, p -> joins(p, end) && lands(on, w.to, p), config.rejoins) ? play(spliced(w, hit)) : null;
     }
 
     private static int gapAt(String told) {
