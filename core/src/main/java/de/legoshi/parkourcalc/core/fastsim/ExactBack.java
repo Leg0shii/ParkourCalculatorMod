@@ -16,7 +16,6 @@ final class ExactBack {
     private static final double WALK_AIR_PUSH = 0.0200000006 * SINE + 1.0e-7;
     private static final double SNEAK = Math.sqrt(2.0) * 0.3 * 0.98 * 1.00001;
     private static final double SPRINT = 1.0D + 0.30000001192092896D;
-    private static final double LEAP = 0.42F;
     private static final double LOOSE = 1.0e-6;
     private static final int OWN_RULES = BlockKind.SOUL_SAND | BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
     private static final int ANY = -1;
@@ -118,8 +117,21 @@ final class ExactBack {
     }
 
     private ProofSet back(ProofSearch.Entry e, boolean ends, double[] own, List<Target> targets) {
+        double[] sum = ExactBackPull.nothing();
+        boolean any = false;
+        for (FastWorld world : rules.worldsAt(e.node)) {
+            if (rules.modes != null && targets != null) for (Target t : targets) t.walls = null;
+            Boolean found = gather(sum, e, world, ends, own, targets);
+            if (found == null) return e.node.set;
+            any |= found;
+        }
+        if (!any) return null;
+        ProofSet base = e.node.set instanceof ProofBox ? new ProofSet(own) : e.node.set.in(ExactSetShape.USUAL);
+        return base.meet(new ProofSet(sum));
+    }
+
+    private Boolean gather(double[] sum, ProofSearch.Entry e, FastWorld world, boolean ends, double[] own, List<Target> targets) {
         ProofNode node = e.node;
-        FastWorld world = rules.worldAt(node.tick);
         int x0 = floor(ExactBackPull.low(own, 0, ExactBackPull.ZERO));
         int x1 = floor(ExactBackPull.high(own, 0, ExactBackPull.ZERO));
         int z0 = floor(ExactBackPull.low(own, 1, ExactBackPull.ZERO));
@@ -127,7 +139,7 @@ final class ExactBack {
         int near = world.near(x0 - 2, floor(e.low + Math.min(0.0, node.vy)) - 2, z0 - 2, x1 + 2, floor(e.high + HEIGHT + STEP + Math.max(0.0, node.vy)) + 1, z1 + 2);
         if ((near & OWN_RULES) != 0) {
             open++;
-            return node.set;
+            return null;
         }
         boolean ladder = false;
         List<Double> keeps = new ArrayList<Double>(2);
@@ -149,7 +161,7 @@ final class ExactBack {
             }
         }
         double vy = Math.abs(node.vy) < 0.005D ? 0.0D : node.vy;
-        double[] sum = ExactBackPull.nothing();
+        double jump = ExactBlocksEffects.leap(rules.constants.jumpBoost);
         boolean any = false;
         for (double ground : keeps) {
             double stroll = node.ground ? walk(ground) : node.slow() ? WALK_AIR_PUSH : AIR_PUSH;
@@ -161,7 +173,7 @@ final class ExactBack {
                 double keep = ground * factor;
                 if (targets != null) {
                     for (Target t : targets) {
-                        boolean plain = t.ground || t.vy == (vy - 0.08D) * 0.9800000190734863D && vy != LEAP && vy != 0.0D;
+                        boolean plain = t.ground || t.vy == (vy - 0.08D) * 0.9800000190734863D && vy != jump && vy != 0.0D;
                         link(sum, own, e, world, t, keep, plain ? walk : leap, creep, ladder);
                         any = true;
                     }
@@ -172,9 +184,7 @@ final class ExactBack {
                 }
             }
         }
-        if (!any) return null;
-        ProofSet base = node.set instanceof ProofBox ? new ProofSet(own) : node.set.in(ExactSetShape.USUAL);
-        return base.meet(new ProofSet(sum));
+        return any;
     }
 
     private double walk(double keep) {
