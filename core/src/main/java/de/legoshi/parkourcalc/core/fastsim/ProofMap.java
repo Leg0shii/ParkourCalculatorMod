@@ -249,7 +249,7 @@ final class ProofMap {
             wade = n == 1 ? wade + AIR_PUSH : wade;
         }
         entry = start.motionY;
-        soar = ExactWater.soar(LONGEST, slippery() ? 4.0 : Math.max(start.motionY, (effects.leap - 0.08D) * 0.9801D));
+        soar = ExactWater.soar(LONGEST, slippery() ? 4.0 : Math.max(start.motionY, (effects.leap - 0.08D) * 0.9801D), effects.game.speedCut);
         reach(false, airLeads, airPushes);
         reach(true, groundLeads, groundPushes);
         List<Pad> goals = new ArrayList<Pad>();
@@ -464,7 +464,7 @@ final class ProofMap {
     private void lift() {
         for (Pad p : pads) p.bumps = null;
         for (Pad p : pads) {
-            if (p.pool) p.sink = ExactWater.sink(LONGEST, Math.min(entry, 0.0D) + fallen(p));
+            if (p.pool) p.sink = ExactWater.sink(LONGEST, Math.min(entry, 0.0D) + fallen(p), effects.game.speedCut);
             if (p.touch() || p.near.length == 0) continue;
             double most = p.low;
             for (double floor : p.near) {

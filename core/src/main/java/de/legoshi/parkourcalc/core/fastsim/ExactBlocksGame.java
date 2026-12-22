@@ -4,6 +4,8 @@ final class ExactBlocksGame {
 
     static final ExactBlocksGame V1_8_9 = new ExactBlocksGame(MovementRules.V1_8_9);
 
+    static final double LOW = MovementRules.LOW_HEIGHT;
+
     final double speedCut;
     final double sneakProbe;
     final boolean lowSneak;

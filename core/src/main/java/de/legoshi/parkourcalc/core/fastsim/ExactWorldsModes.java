@@ -36,7 +36,9 @@ final class ExactWorldsModes {
     private final FastWorld[] plain;
     private final Press[] presses;
     private final boolean[] stays;
-    private final int base;
+    private final int[] units;
+    private final int[] offsets;
+    private final boolean[] rough;
     private final int never;
     volatile int width;
     private ProofReach reach;
@@ -52,13 +54,22 @@ final class ExactWorldsModes {
         plain = new FastWorld[horizon + 2];
         for (int t = 0; t < plain.length; t++) plain[t] = ExactWorlds.at(timeline, world, t);
         never = horizon + 1;
-        base = OPEN + never + 1;
         width = never + 1;
-        double size = 1.0;
-        for (int i = 0; i < this.presses.length; i++) size *= base;
+        offsets = new int[this.presses.length];
+        for (int i = 0; i < offsets.length; i++) offsets[i] = Math.min(never, this.presses[i].ticks());
+        rough = new boolean[this.presses.length];
+        for (int i = rough.length - 1; i >= 0 && size(rough.length) > LARGEST; i--) rough[i] = true;
+        if (size(rough.length) > LARGEST) throw new IllegalArgumentException("too many buttons: " + this.presses.length);
+        units = new int[this.presses.length + 1];
+        for (int i = 0; i < units.length; i++) units[i] = (int) size(i);
         stays = new boolean[this.presses.length];
         for (int i = 0; i < stays.length; i++) for (FastWorld w : ExactWorlds.distinct(plain, world, null, horizon + 1)) stays[i] |= this.presses[i].used(w) != w;
-        if (size > LARGEST) throw new IllegalArgumentException("too many buttons: " + this.presses.length);
+    }
+
+    private double size(int many) {
+        double out = 1.0;
+        for (int i = 0; i < many; i++) out *= OPEN + 1 + (rough[i] ? 0 : never - offsets[i]);
+        return out;
     }
 
     static int mode(ProofNode node) {
@@ -125,10 +136,9 @@ final class ExactWorldsModes {
 
     FastWorld[][] others() {
         FastWorld[][] out = new FastWorld[2 * presses.length][];
-        int unit = 1;
-        for (int i = 0; i < presses.length; i++, unit *= base) {
-            out[2 * i] = line(OPEN * unit);
-            out[2 * i + 1] = line(USED * unit);
+        for (int i = 0; i < presses.length; i++) {
+            out[2 * i] = line(OPEN * units[i]);
+            out[2 * i + 1] = line(USED * units[i]);
         }
         return out;
     }
@@ -140,23 +150,23 @@ final class ExactWorldsModes {
     }
 
     private int digit(int mode, int i) {
-        int rest = mode;
-        for (int k = 0; k < i; k++) rest /= base;
-        return rest % base;
+        return mode / units[i] % (units[i + 1] / units[i]);
     }
 
     private int with(int mode, int i, int digit) {
-        int unit = 1;
-        for (int k = 0; k < i; k++) unit *= base;
-        return mode + (digit - digit(mode, i)) * unit;
+        return mode + (digit - digit(mode, i)) * units[i];
     }
 
-    private int soonest(int digit) {
-        return (digit - OPEN) * width;
+    private int open(int i, int closing) {
+        return rough[i] ? OPEN : OPEN + (Math.min(never, closing) - offsets[i]) / width;
     }
 
-    private int latest(int digit) {
-        return soonest(digit) + width - 1;
+    private int soonest(int i, int digit) {
+        return offsets[i] + (rough[i] ? 0 : (digit - OPEN) * width);
+    }
+
+    private int latest(int i, int digit) {
+        return rough[i] ? never + 1 : soonest(i, digit) + width - 1;
     }
 
     int closed(int mode, int tick) {
@@ -164,7 +174,7 @@ final class ExactWorldsModes {
         int out = mode;
         for (int i = 0; i < presses.length; i++) {
             int digit = digit(out, i);
-            if (digit >= OPEN && latest(digit) <= tick) out = with(out, i, stays[i] ? USED : UNTOUCHED);
+            if (digit >= OPEN && latest(i, digit) <= tick) out = with(out, i, stays[i] ? USED : UNTOUCHED);
         }
         return out;
     }
@@ -245,8 +255,8 @@ final class ExactWorldsModes {
             if (digit == UNTOUCHED) continue;
             int next = digit;
             if (last[i] < first[i]) next = UNTOUCHED;
-            else if (digit >= OPEN && soonest(digit) > last[i]) next = OPEN + never / width;
-            else if (digit >= OPEN && latest(digit) <= first[i]) next = stays[i] ? USED : UNTOUCHED;
+            else if (digit >= OPEN && soonest(i, digit) > last[i]) next = open(i, never);
+            else if (digit >= OPEN && latest(i, digit) <= first[i]) next = stays[i] ? USED : UNTOUCHED;
             if (next != digit) out = with(out, i, next);
         }
         return out;
@@ -257,12 +267,12 @@ final class ExactWorldsModes {
         out.add(mode(node));
         for (int i = 0; i < presses.length; i++) {
             int digit = digit(mode(node), i);
-            if (digit < OPEN || node.tick < Math.max(presses[i].ticks(), soonest(digit))) continue;
+            if (digit < OPEN || node.tick < Math.max(presses[i].ticks(), soonest(i, digit))) continue;
             for (int k = out.size() - 1; k >= 0; k--) out.add(with(out.get(k), i, stays[i] ? USED : UNTOUCHED));
         }
         for (int i = 0; i < presses.length; i++) {
             if (!reaches(node, presses[i].button())) continue;
-            int digit = OPEN + Math.min(never, node.tick + presses[i].ticks()) / width;
+            int digit = open(i, node.tick + presses[i].ticks());
             for (int k = out.size() - 1; k >= 0; k--) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
         }
         if (zones == null) return all(out);

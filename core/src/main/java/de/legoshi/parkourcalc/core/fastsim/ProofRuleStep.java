@@ -288,7 +288,7 @@ final class ProofRuleStep {
         }
         double[] cellX = {lines[0].low(cell(0)), lines[0].high(cell(0))};
         double[] cellZ = {lines[1].low(cell(1)), lines[1].high(cell(1))};
-        for (ExactWater.Piece piece : rules.water.pieces(world, set, cellX, cellZ, placeLow.clone(), placeHigh.clone(), feet)) {
+        for (ExactWater.Piece piece : rules.water.pieces(world, set, cellX, cellZ, placeLow.clone(), placeHigh.clone(), feet, head - feet)) {
             medium = piece.medium;
             range(piece.set);
             if (medium.wet()) swim(piece.set);
@@ -301,7 +301,7 @@ final class ProofRuleStep {
         friction = medium.keep;
         ProofSet carried = medium.flows() ? set.push(ExactWater.FLOW * SINE) : set;
         double vy = node.vy + medium.flow[1];
-        if (Math.abs(vy) < 0.005D) vy = 0.0D;
+        vy = game.cut(vy);
         double sneakPush = ExactWater.THRUST * SNEAK_INPUT;
         own = vy != 0.0D;
         for (Branch part : stopped(carried)) {
@@ -599,7 +599,7 @@ final class ProofRuleStep {
             if (met && medium.keep != (double) 0.8F) {
                 double[] spanX = x.free() ? new double[] {lines[0].low(x.cell), lines[0].high(x.cell)} : new double[] {x.stop, x.stop};
                 double[] spanZ = z.free() ? new double[] {lines[1].low(z.cell), lines[1].high(z.cell)} : new double[] {z.stop, z.stop};
-                for (double[] flow : rules.water.entries(world, spanX, spanZ, x.rep, z.rep, low)) {
+                for (double[] flow : rules.water.entries(world, spanX, spanZ, x.rep, z.rep, low, head - feet)) {
                     if (bounced && flow[1] != 0.0D) {
                         rules.unsupported = true;
                         continue;
@@ -653,7 +653,7 @@ final class ProofRuleStep {
                 }
                 if (highest[axis] < lowest[axis]) lowest[axis] = highest[axis] = (lowest[axis] + highest[axis]) / 2;
             }
-            for (ExactWater.Run run : rules.water.runs(world, boxes, lowest, highest, feet + after + ExactWater.LIFT)) {
+            for (ExactWater.Run run : rules.water.runs(world, boxes, lowest, highest, feet + after + ExactWater.LIFT, head - feet)) {
                 hop = loose ? null : run;
                 keepV = run.hop ? 0.0D : faded;
                 last(set, spread, x, z, low, high, run.hop ? ExactWater.HOP : after, ground, keep, soul);

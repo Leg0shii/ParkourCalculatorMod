@@ -32,6 +32,11 @@ final class ExactAttackMaker {
     }
 
     private FastWorld world(String kind, int x, int z) {
+        FastWorld world = built(kind, x, z);
+        return "1.12.2".equals(System.getProperty("pkc.attack.rules")) ? world.play(MovementRules.V1_12_2) : world;
+    }
+
+    private FastWorld built(String kind, int x, int z) {
         if (ExactWaterArena.builds(kind)) return ExactWaterArena.build(random, x, z, kind);
         if (kind.equals("water")) return ProofWalks.waterArena(random, x, z);
         if (kind.equals("ladders")) return ProofWalks.ladderArena(random, x, z);

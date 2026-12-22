@@ -375,7 +375,7 @@ final class ProofSearch {
             ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.quickest(), own.effects);
             ProofTiles.Tile tile = own.tile(n);
             own.wanted = null;
-            for (ExactHeights.Piece piece : from.shape.pieces(heights, n.ground, ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile))) {
+            for (ExactHeights.Piece piece : from.shape.pieces(heights, n.ground, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
                 if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
                 made.doubled++;
                 own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, piece, heights, made));

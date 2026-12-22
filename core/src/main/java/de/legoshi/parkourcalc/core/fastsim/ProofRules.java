@@ -56,7 +56,7 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        this.water = ExactWater.ON && game == ExactBlocksGame.V1_8_9 && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
+        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
         this.tiles.leap = effects.leap;
         if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
     }

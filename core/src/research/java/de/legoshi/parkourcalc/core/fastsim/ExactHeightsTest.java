@@ -121,7 +121,7 @@ public final class ExactHeightsTest {
         final boolean[] lost = {false};
         final ProofHeights heights = new ProofHeights(world, n.set, shape.low(), shape.high(), Math.abs(shape.slowest()) > Math.abs(shape.fastest()) ? shape.slowest() : shape.fastest());
         rules.unsupported = false;
-        for (final ExactHeights.Piece piece : shape.pieces(heights, n.ground, ExactHeights.pulls(rules.water, world, n.set, rules.tile(n)))) {
+        for (final ExactHeights.Piece piece : shape.pieces(heights, n.ground, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, rules.water, world, n.set, rules.tile(n)))) {
             if (ExactHeights.thin(piece) && heights.grazes(rules.tile(n), piece.y)) continue;
             rules.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), new Consumer<ProofNode>() {
                 @Override
@@ -147,7 +147,7 @@ public final class ExactHeightsTest {
             FastWorld world = test.world(kind);
             double[] region = {world.minX() - 3, world.minY() - 3, world.minZ() - 3, world.maxX() + 4, world.maxY() + 4, world.maxZ() + 4};
             ProofRules rules = new ProofRules(null, world, region);
-            Movement189 model = new Movement189(world);
+            Movement189 model = Movement189.on(world);
             for (int k = 0; k < 40; k++) test.path(world, rules, model, kind);
         }
         System.out.println("HEIGHTS " + test.counts);

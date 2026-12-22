@@ -102,11 +102,15 @@ final class ProofHeights {
         return all;
     }
 
+    double still() {
+        return game.speedCut;
+    }
+
     List<double[]> parts(double low, double high, double vy) {
         double speed = game.cut(vy);
         TreeSet<Double> found = new TreeSet<Double>();
         double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, leap, -0.15D} : new double[] {0.0, speed, STEP, leap};
-        if (liquid) moves = joined(moves, ExactWater.moves(vy));
+        if (liquid) moves = joined(moves, ExactWater.moves(speed));
         if (web) moves = ExactBlocks.withWeb(moves);
         for (double move : moves) {
             add(found, tops, move, low, high);

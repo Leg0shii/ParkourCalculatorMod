@@ -215,7 +215,7 @@ final class ExactBack {
         boolean flows = false;
         if (liquid) {
             media = rules.water.media(world, ExactBackPull.low(own, 0, ExactBackPull.ZERO), ExactBackPull.high(own, 0, ExactBackPull.ZERO),
-                    ExactBackPull.low(own, 1, ExactBackPull.ZERO), ExactBackPull.high(own, 1, ExactBackPull.ZERO), e.low, e.high);
+                    ExactBackPull.low(own, 1, ExactBackPull.ZERO), ExactBackPull.high(own, 1, ExactBackPull.ZERO), e.low, e.high, node.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL);
             flows = rules.water.flowing(world, x0 - 2, deepest, z0 - 2, x1 + 2, tallest, z1 + 2);
         }
         boolean ladder = false;
