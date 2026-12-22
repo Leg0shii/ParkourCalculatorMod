@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -37,6 +38,7 @@ final class PlanWholeList {
     private final BooleanSupplier stopped;
     private final Map<List<Object>, PlanWholePlace> places = new HashMap<List<Object>, PlanWholePlace>();
     private int horizon;
+    BiPredicate<PlanWholePlace, Integer> closes = this::endsAt;
 
     PlanWholeList(PlanWholeMap whole, int mostPlans, long startWork, long laterWork, BooleanSupplier stopped) {
         this.whole = whole;
@@ -97,7 +99,7 @@ final class PlanWholeList {
             return ticks > 0 && whole.goesOn(from.wet, PlanPool.height(from.map.origin.posY), ticks, touches);
         }
         if (touches == 0) {
-            return endsAt(from, ticks);
+            return closes.test(from, ticks);
         }
         if (ticks <= 0) {
             return false;
@@ -190,7 +192,8 @@ final class PlanWholeList {
     }
 
     private void search(PlanWholePlace from, int last, int low, int ticks, int fewest, int touches) {
-        if (stopped.getAsBoolean() || !from.searched.add((last * TICKS + ticks) * TOUCHES + touches)) {
+        int asked = (last * TICKS + ticks) * TOUCHES + touches;
+        if (stopped.getAsBoolean() || !from.searched.add(asked)) {
             return;
         }
         Map<Long, Boolean> wanted = new HashMap<Long, Boolean>();
@@ -207,7 +210,7 @@ final class PlanWholeList {
         cut |= tree.cut;
         more = atOnce > 0 && tree.cut && !tree.grabs.isEmpty();
         if (more) {
-            from.searched.remove(ticks * TOUCHES + touches);
+            from.searched.remove(asked);
         }
         for (PlanDraft draft : tree.grabs) {
             PlanWholePiece piece = new PlanWholePiece(draft, from.map, whole.map.kicks() ? draft.path.get(draft.path.size() - 1).cells.height : whole.forward.height(draft.grab));

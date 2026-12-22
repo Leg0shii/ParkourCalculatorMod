@@ -49,7 +49,7 @@ public class PlanCatchChainsTest {
         end.posY = 5.0;
         WindowScene scene = new WindowScene(t -> world, new FastPlayer[]{origin, end});
         WindowRows.Target target = new WindowRows.Target(new double[]{5.7, 7.3, -0.3, 1.3});
-        PlanCatchChains chains = new PlanCatchChains(scene, target, origin, whole, false, () -> LIMIT + 1, () -> false);
+        PlanCatchChains chains = new PlanCatchChains(scene, target, origin, whole, false, 1, () -> LIMIT + 1, () -> false);
         PlanTree tree = new PlanTree(whole.map, whole.forward.remaining(LIMIT), whole.forward.remainingWithoutLadders(LIMIT), LIMIT, whole.forward.climbs,
                 new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> false, 10, 1_000_000L, () -> false);
         tree.grow();
@@ -61,7 +61,7 @@ public class PlanCatchChainsTest {
             }
         }
         long until = System.nanoTime() + 1_000_000_000L;
-        chains.run(1_000_000_000L, true, (keys, yaws) -> false, () -> System.nanoTime() > until);
+        chains.run(1_000_000_000L, true, false, (keys, yaws) -> false, () -> System.nanoTime() > until);
         assertTrue(chains.leads());
     }
 }

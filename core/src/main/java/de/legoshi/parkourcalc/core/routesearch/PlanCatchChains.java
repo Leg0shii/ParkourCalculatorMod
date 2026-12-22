@@ -32,6 +32,9 @@ final class PlanCatchChains {
     private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
     private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
     private static final int SPARE = 8;
+    static final long BUSY = -1L;
+    private static final boolean CLOSED = !"false".equals(System.getProperty("pkc.route.chainClosed"));
+    private static final long BARE_AT_ONCE = Long.getLong("pkc.route.chainBareMs", 100L) * 1_000_000L;
     private static final int AHEAD = 16;
     private static final int FURTHER = Integer.getInteger("pkc.route.chainFurther", 4);
     private static final long LIST_WORK = 2_000_000L;
@@ -112,6 +115,7 @@ final class PlanCatchChains {
     private final PlanWholeMap whole;
     private final WindowScene scene;
     private final boolean alone;
+    private final int beside;
     private final IntSupplier limit;
     private final ReentrantLock busy = new ReentrantLock();
     private final Map<PlanWholePlace, Ways> places = new LinkedHashMap<PlanWholePlace, Ways>();
@@ -136,8 +140,9 @@ final class PlanCatchChains {
     private int landed;
     private int furthest;
 
-    PlanCatchChains(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap from, boolean changes, IntSupplier limit, BooleanSupplier stopped) {
+    PlanCatchChains(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap from, boolean changes, int beside, IntSupplier limit, BooleanSupplier stopped) {
         this.limit = limit;
+        this.beside = beside;
         this.scene = scene;
         alone = !changes;
         solver = new PlanWholeSolver(scene, target, origin, (keys, yaws) -> lander.lands(keys, yaws));
@@ -150,6 +155,9 @@ final class PlanCatchChains {
         list = new PlanWholeList(whole, MOST_PLANS, LIST_WORK, LIST_WORK, () -> spent.getAsBoolean());
         list.atOnce = LIST_AT_ONCE;
         list.spare = SPARE;
+        if (CLOSED) {
+            list.closes = (place, ticks) -> ticks > 0 && !ends(place, ticks).isEmpty();
+        }
     }
 
     void ask(PlanCandidate way, int target) {
@@ -159,9 +167,9 @@ final class PlanCatchChains {
         }
     }
 
-    long run(long single, boolean barren, PlanCorners.Lander lander, BooleanSupplier spent) {
+    long run(long single, boolean barren, boolean bare, PlanCorners.Lander lander, BooleanSupplier spent) {
         if (!busy.tryLock()) {
-            return 0L;
+            return BUSY;
         }
         long began = PlanCatchCorners.work(solver);
         try {
@@ -170,8 +178,9 @@ final class PlanCatchChains {
             others += single;
             leads = barren && landed == 0 && onlyByLadder();
             double share = leads ? SHARE : BESIDE;
+            double until = Math.max(share * others - UNTIL / beside, bare && landed == 0 ? nanos + BARE_AT_ONCE : 0.0);
             take();
-            for (Ways ways = next(); nanos < share * others - UNTIL && ways != null && !spent.getAsBoolean(); ways = next()) {
+            for (Ways ways = next(); nanos < until && ways != null && !spent.getAsBoolean(); ways = next()) {
                 long since = System.nanoTime();
                 long listed = listing;
                 Chain chain = ways.open.poll();
@@ -192,6 +201,10 @@ final class PlanCatchChains {
 
     boolean leads() {
         return leads;
+    }
+
+    boolean asked() {
+        return most > 0;
     }
 
     private boolean onlyByLadder() {
@@ -244,7 +257,7 @@ final class PlanCatchChains {
         if (!chain.steps.isEmpty() && !chain.fits) {
             chain.fits = !trunks.refuses(chain.stem.get(0)) && trunks.fits(chain.stem.get(0));
             if (!chain.fits) {
-                return false;
+                return spent.getAsBoolean();
             }
         }
         for (long until = joined + tried + AT_ONCE; chain.step < chain.steps.size() && joined + tried < until && !spent.getAsBoolean(); chain.step++) {
@@ -262,6 +275,9 @@ final class PlanCatchChains {
                 if (fails >= MOST_FAILS) {
                     joins.put(kinds(way), false);
                 }
+            }
+            if (spent.getAsBoolean()) {
+                break;
             }
         }
         if (chain.step >= chain.steps.size() && !spent.getAsBoolean()) {

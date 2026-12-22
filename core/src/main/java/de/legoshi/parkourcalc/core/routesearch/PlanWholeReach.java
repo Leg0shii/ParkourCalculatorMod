@@ -460,8 +460,12 @@ final class PlanWholeReach {
             }
             range(axis, t, free[t]);
             speeds(axis, t, free[t] - free[j]);
-            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
-            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
+            if (most[axis][t] > high[axis][t] + slack - TOUCHING) {
+                clip(1.0, 0.0, high[axis][t] + slack - free[t]);
+            }
+            if (least[axis][t] < low[axis][t] - slack + TOUCHING) {
+                clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
+            }
             passed[axis] = size == 0 ? j : t;
             if (size == 0) {
                 return false;
