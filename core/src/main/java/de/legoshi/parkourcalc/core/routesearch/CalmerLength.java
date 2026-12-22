@@ -62,7 +62,11 @@ public final class CalmerLength {
     }
 
     static boolean calm(double[] turns) {
-        return turns[2] <= MOST_TURN && turns[3] <= CALM;
+        return turns[2] <= MOST_TURN && calm(turns[3]);
+    }
+
+    public static boolean calm(double score) {
+        return score <= CALM;
     }
 
     public static boolean worthATick(double[] turns, double[] shortest) {

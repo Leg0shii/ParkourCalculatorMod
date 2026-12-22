@@ -397,7 +397,7 @@ final class RouteFeed {
         long end = System.nanoTime() + LONGER_NANOS;
         while (w.isAlive() && System.nanoTime() < end) {
             synchronized (this) {
-                if (stops > 0 || settled()) return;
+                if (stops > 0 || settled() || CalmerLength.calm(shownRate)) return;
             }
             w.join(CUT_AGAIN_MILLIS);
         }
