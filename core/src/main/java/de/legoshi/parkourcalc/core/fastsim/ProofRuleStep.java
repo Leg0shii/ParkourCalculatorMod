@@ -565,7 +565,7 @@ final class ProofRuleStep {
     private boolean hides(ProofSet set, int axis, double stop, double cross, double low, double high) {
         if (!STEP_HIDES) return false;
         double most = bottom(axis, stop, cross, low, high) - head;
-        if (most < -ProofRuleLines.SAME) most = STEP;
+        if (most < ProofRuleLines.SAME) most = STEP;
         for (double lift : lifts()) if (lift <= most + ProofRuleLines.SAME && !passes(set, feet + lift - ProofRuleLines.SAME, head + lift)) return false;
         return true;
     }
