@@ -26,6 +26,7 @@ final class ProofRuleStep {
     private static final double SINE = 1.00006;
     private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
     private static final double BOOST = 0.2F;
+    private static final int LEAP = 128;
     private static final double AIR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
     private static final double WALK_AIR = 0.02F;
     private static final double SNEAK_BACK = 0.0501;
@@ -63,6 +64,7 @@ final class ProofRuleStep {
     private boolean ceiling;
     private boolean special;
     private boolean slower;
+    private boolean strolls;
     private boolean web;
     private boolean bounced;
     private ExactWater.Medium medium = ExactWater.DRY;
@@ -140,6 +142,10 @@ final class ProofRuleStep {
         this.node = node;
         this.out = out;
         this.world = rules.worldAt(node.tick);
+    }
+
+    static boolean strolled(int gait) {
+        return (gait / LEAP & 15) == 1;
     }
 
     void run() {
@@ -332,6 +338,17 @@ final class ProofRuleStep {
                 own = false;
                 double straight = BOOST + 0.98 * push;
                 double side = Math.sqrt(BOOST * BOOST + push * push + 2 * BOOST * push * Math.sqrt(0.5));
+                if (rules.branches && rules.sectors > 2 && rules.modes == null && !node.contact() && !(set instanceof ProofBox)) {
+                    branch = part.gait + LEAP;
+                    strolls = true;
+                    go(part.set, stroll, sneakPush, leap(), ladder);
+                    strolls = false;
+                    for (int i = 0; i < rules.sectors; i++) {
+                        branch = part.gait + LEAP * (i + 2);
+                        leap(part.set, new ExactSector(Math.min(straight, side) / SINE - 1.0e-9, Math.max(straight, side) * SINE + 1.0e-9, i, rules.sectors), ladder);
+                    }
+                    continue;
+                }
                 go(part.set, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
             }
         }
@@ -368,6 +385,16 @@ final class ProofRuleStep {
         return ExactBlocksEffects.walkSpeed(rules.constants.speed, rules.constants.slowness);
     }
 
+    private void leap(ProofSet slow, ExactSector sector, boolean ladder) {
+        ProofSet moved = hindered(slow.push(sector), ladder);
+        double vy = web ? leap() * ExactBlocks.WEB_FALL : leap();
+        turns = 0.0D;
+        ranges(moved);
+        gather(vy);
+        thrown = vy;
+        walk(moved, vy, false);
+    }
+
     private void go(ProofSet slow, double push, double sneakPush, double vy, boolean ladder) {
         ProofSet moved = pushed(slow, push, ladder);
         double plain = ladder && vy < -0.15D ? -0.15D : vy;
@@ -391,7 +418,10 @@ final class ProofRuleStep {
     }
 
     private ProofSet pushed(ProofSet slow, double radius, boolean ladder) {
-        ProofSet moved = slow.push(radius * SINE + 1.0e-9);
+        return hindered(slow.push(radius * SINE + 1.0e-9), ladder);
+    }
+
+    private ProofSet hindered(ProofSet moved, boolean ladder) {
         if (ladder) moved = moved.clampSpeed((double) 0.15F);
         return web ? ExactBlocks.slowed(moved) : moved;
     }
@@ -501,7 +531,7 @@ final class ProofRuleStep {
     }
 
     private void walk(ProofSet moved, double vy, boolean sneaking) {
-        slower = sneaking || node.contact();
+        slower = sneaking || strolls || node.contact();
         crouching = sneaking;
         double dy = rise(from[0], from[1], feet, head, vy);
         double low = feet + dy;
