@@ -10,7 +10,7 @@ import java.util.function.Supplier;
 public final class DepthBands {
 
     public interface Runner {
-        void run(RouteSearch search, long nanos, int bandEnd);
+        long run(RouteSearch search, long nanos, int bandEnd);
 
         boolean stop();
 
@@ -63,8 +63,8 @@ public final class DepthBands {
                 if (left <= 0L) continue;
                 if (m.depth() < band) {
                     long t = System.nanoTime();
-                    runner.run(m, left, band);
-                    used[i] += System.nanoTime() - t;
+                    long rested = runner.run(m, left, band);
+                    used[i] += System.nanoTime() - t - rested;
                 }
                 if (m.status() == RouteSearch.Status.FOUND) {
                     r.found = m;

@@ -214,6 +214,46 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void recalculateKeepsTheSolverStartAndTheEffectsOfTheOldRows() {
+        Rig rig = routeWithIdleRows(6);
+        int landing = rig.inputs.size() - 1;
+        for (int i = 2; i < landing; i++) rig.inputs.get(i).setHotbarSlot(4);
+        rig.state.setStartTick(2);
+        rig.controller.recalculate(2, landing - 1);
+        rig.finish();
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(2, rig.state.getStartTick());
+        int found = rig.controller.foundTicks();
+        for (int i = 2; i < 2 + found; i++) assertEquals("tick " + i, 4, rig.inputs.get(i).getHotbarSlot());
+        assertEquals(2 + found + 1, rig.inputs.size());
+    }
+
+    @Test
+    public void recalculateKeepsWhatChangesOnTheStartRowDuringTheRun() {
+        Rig rig = routeWithIdleRows(6);
+        int landing = rig.inputs.size() - 1;
+        rig.controller.recalculate(2, landing - 1);
+        rig.state.tickConstraints(2).getConstraints().add(Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true));
+        rig.finish();
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(1, rig.rangeCount(2));
+    }
+
+    @Test
+    public void aBlockBehindTheOldRowsStaysOutOfALongerRoute() {
+        List<BlockOverride> rows = new ArrayList<BlockOverride>();
+        rows.add(new BlockOverride(4, 20, 0, 0, 0, "minecraft:stone", "minecraft:air"));
+        rows.add(new BlockOverride(1, 2, 1, 0, 0, "minecraft:stone", "minecraft:air"));
+        List<BlockOverride> out = RouteSearchController.shifted(rows, 2, 2, 1000);
+        assertEquals(1003, out.get(0).startTick);
+        assertEquals(1019, out.get(0).endTick);
+        assertEquals(1, out.get(1).startTick);
+        assertEquals(2, out.get(1).endTick);
+        out = RouteSearchController.shifted(rows, 3, 2, 1000);
+        assertEquals(1004, out.get(0).startTick);
+    }
+
+    @Test
     public void recalculateNamesWhatIsMissing() {
         Rig rig = new Rig(5);
         rig.controller.recalculate(2, 1);

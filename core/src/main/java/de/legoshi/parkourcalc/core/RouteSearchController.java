@@ -46,6 +46,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
@@ -538,7 +539,7 @@ public final class RouteSearchController {
     private void keepJoint(int row) {
         List<Constraint> kept = joint;
         joint = null;
-        if (kept != null && (replaced == 0 || spanFirst >= 0)) solverState.tickConstraints(row).getConstraints().addAll(kept);
+        if (kept != null && replaced == 0) solverState.tickConstraints(row).getConstraints().addAll(kept);
     }
 
     public void setReference(List<InputRow> rows) {
@@ -1032,8 +1033,7 @@ public final class RouteSearchController {
         }
         ensureSimulated.run();
         int e = span ? spanFirst : startIndex();
-        TickConstraints before = solverState.tickConstraintsOrNull(e);
-        if (before != null && (span ? spanRows > 0 : e < endIndex())) joint = before.copy().getConstraints();
+        if (!span && e < endIndex()) joint = solverState.tickConstraints(e).copy().getConstraints();
         Checkpoint cp = checkpointAt.apply(e);
         if (cp == null) {
             fail("The simulation does not reach the End row yet");
@@ -1055,7 +1055,7 @@ public final class RouteSearchController {
         }
         startsInAir = inAir(from);
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
-        searchPatches = frozenPatches();
+        searchPatches = span ? frozenPatches(live -> shifted(live, spanFirst, spanFirst + spanRows - 1, MAX_TICKS)) : frozenPatches();
         endAt = e;
         searchEnd = e;
         searchStart = cp;
@@ -2485,7 +2485,7 @@ public final class RouteSearchController {
 
     private List<Integer> retryRange() {
         List<Integer> rows = new ArrayList<Integer>();
-        if (spanFirst >= 0) return rows;
+        if (spanFirst >= 0 && phase == Phase.RUNNING) return rows;
         int lo = Math.max(0, endAt - RETRY_ROWS);
         for (int i = endAt - 1; i >= lo; i--) {
             InputRow r = inputData.get(i);
@@ -2859,7 +2859,8 @@ public final class RouteSearchController {
         runSliced(m, nanos, partner, Integer.MAX_VALUE);
     }
 
-    private void runSliced(RouteSearch m, long nanos, RouteSearch partner, int bandEnd) {
+    private long runSliced(RouteSearch m, long nanos, RouteSearch partner, int bandEnd) {
+        long rested = 0L;
         long end = System.nanoTime() + nanos;
         while (true) {
             long left = end - System.nanoTime();
@@ -2867,7 +2868,9 @@ public final class RouteSearchController {
             if (m.depth() >= bandEnd) break;
             long began = System.nanoTime();
             m.run(Math.min(feed.ticks() == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS, left));
-            end += giveWay(System.nanoTime() - began);
+            long rest = giveWay(System.nanoTime() - began);
+            rested += rest;
+            end += rest;
             RouteLander l = lander;
             if (l != null) l.offer(shorterMisses(m.nearMisses()));
             if (SimTrace.ON && feed.ticks() == 0) traceSlice("p", m, l);
@@ -2878,6 +2881,7 @@ public final class RouteSearchController {
             if (switchReady()) break;
             if (partner != null && partner.status() == RouteSearch.Status.FOUND) break;
         }
+        return rested;
     }
 
     private final StringBuilder sliceTrail = new StringBuilder();
@@ -3477,9 +3481,13 @@ public final class RouteSearchController {
     }
 
     private RouteSearch.Patches frozenPatches() {
+        return frozenPatches(live -> live);
+    }
+
+    private RouteSearch.Patches frozenPatches(UnaryOperator<List<BlockOverride>> timing) {
         BlockOverrides live = inputData.getBlockOverrides();
         final BlockOverrides overrides = new BlockOverrides();
-        if (live != null) overrides.replaceAll(new ArrayList<BlockOverride>(live.all()));
+        if (live != null) overrides.replaceAll(timing.apply(new ArrayList<BlockOverride>(live.all())));
         return new RouteSearch.Patches() {
             @Override
             public List<BlockPatch> at(int row) {
@@ -3527,7 +3535,7 @@ public final class RouteSearchController {
         synchronized (laneLock) {
             rivals.clear();
         }
-        final InputRow template = inputData.get(Math.max(0, index - 1));
+        final InputRow template = templateAt(index);
         feedTemplate = template;
         final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
@@ -3822,12 +3830,8 @@ public final class RouteSearchController {
         int e = searchEnd;
         double pitchSum = spanFirst >= 0 ? pitchOf(e, spanCurrent) : 0.0;
         if (liveTicks == 0) {
-            dropReplaced();
-            all.addAll(e, copies);
+            putFirst(e, copies);
             insertedAt = e;
-            solverState.onRowsInserted(e, copies.size(), inputData.size());
-            keepJoint(e);
-            if (spanFirst < 0) endRowId = -1;
             firstInsertNanos = System.nanoTime();
             firstSource = c.source;
             stage("insert", firstInsertNanos, 0, copies.size());
@@ -4280,11 +4284,11 @@ public final class RouteSearchController {
         }
         DepthBands.Result r = DepthBands.run(makers, depthBand, MAX_TICKS, slice, this::untilDeadline, new DepthBands.Runner() {
             @Override
-            public void run(RouteSearch m, long nanos, int bandEnd) {
+            public long run(RouteSearch m, long nanos, int bandEnd) {
                 if (m != s) portfolioMember = m;
                 String was = SimTrace.enter(labels.get(m));
                 try {
-                    runSliced(m, nanos, null, bandEnd);
+                    return runSliced(m, nanos, null, bandEnd);
                 } finally {
                     SimTrace.enter(was);
                     portfolioMember = null;
@@ -4465,10 +4469,14 @@ public final class RouteSearchController {
         return rows;
     }
 
+    private InputRow templateAt(int index) {
+        return spanFirst >= 0 && spanRows > 0 ? inputData.get(index).copy() : inputData.get(Math.max(0, index - 1));
+    }
+
     private List<InputRow> settled(List<InputRow> rows) {
         List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
         try {
-            List<InputRow> tidy = waveOn(inputData.get(Math.max(0, searchEnd - 1))).tidy(rows);
+            List<InputRow> tidy = waveOn(feedTemplate).tidy(rows);
             if (tidy != null && tidy.size() == rows.size()) choices.add(tidy);
         } catch (Throwable t) {
             calmNote += " | tidy threw " + t;
@@ -4598,6 +4606,12 @@ public final class RouteSearchController {
             wideStart = 0L;
         }
         if (noRoute && (findDeadline != Long.MAX_VALUE || beamStage + 1 >= BEAMS.length) && retryEarlier()) return;
+        if (spanCap < Integer.MAX_VALUE && feed.ticks() > 0 && st != RouteSearch.Status.FOUND && workerError == null && !userStopped
+                && tasSignature() == rowsSignature) {
+            search = null;
+            fail(oldRowsStay());
+            return;
+        }
         if (st == RouteSearch.Status.EXHAUSTED && beamStage + 1 < BEAMS.length) {
             beamStage++;
             wideStart = System.nanoTime();
@@ -4696,12 +4710,8 @@ public final class RouteSearchController {
         List<InputRow> copies = new ArrayList<InputRow>(found.size());
         for (InputRow r : found) copies.add(r.copy());
         double pitchSum = spanFirst >= 0 ? pitchOf(e, spanCurrent) : 0.0;
-        dropReplaced();
-        inputData.getRows().addAll(e, copies);
+        putFirst(e, copies);
         insertedAt = e;
-        solverState.onRowsInserted(e, copies.size(), inputData.size());
-        keepJoint(e);
-        if (spanFirst < 0) endRowId = -1;
         keepAfterSpan(e, copies, pitchSum);
         phase = Phase.FOUND;
         foundTicks = copies.size();
@@ -4709,8 +4719,33 @@ public final class RouteSearchController {
         onUserChange.accept(e);
     }
 
+    private void putFirst(int e, List<InputRow> copies) {
+        List<InputRow> all = inputData.getRows();
+        if (spanFirst < 0 || spanRows == 0) {
+            dropReplaced();
+            all.addAll(e, copies);
+            solverState.onRowsInserted(e, copies.size(), inputData.size());
+            keepJoint(e);
+            if (spanFirst < 0) endRowId = -1;
+            return;
+        }
+        int after = e + spanRows;
+        int same = Math.min(spanRows, copies.size());
+        solverState.clearConstraintsInRange(e + 1, after - 1);
+        for (int i = 0; i < same; i++) all.set(e + i, copies.get(i));
+        if (copies.size() > same) {
+            all.addAll(after, copies.subList(same, copies.size()));
+            solverState.onRowsInserted(after, copies.size() - same, inputData.size());
+            return;
+        }
+        List<Integer> drop = new ArrayList<Integer>(spanRows - same);
+        for (int i = after - 1; i >= e + same; i--) drop.add(i);
+        inputData.removeRows(drop);
+        solverState.onRowsRemoved(drop);
+    }
+
     private void dropReplaced() {
-        int rows = replaced + (joint == null || spanFirst >= 0 ? 0 : 1);
+        int rows = replaced + (joint == null ? 0 : 1);
         if (rows <= 0) return;
         List<Integer> drop = new ArrayList<Integer>(rows);
         for (int i = searchEnd + rows - 1; i >= searchEnd; i--) drop.add(i);
