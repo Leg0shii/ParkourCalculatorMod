@@ -422,7 +422,7 @@ final class WindowRollout {
             }
             at++;
         } else if (ground) {
-            if (!p.onGround && p.motionY <= 0.0
+            if (!p.onGround && p.motionY <= 0.0 && !PlanMovesHovers.keeps(p, before)
                     || realWalls && p.onGround && Math.abs(p.posY - contact.height) > SAME_HEIGHT) {
                 return false;
             }
