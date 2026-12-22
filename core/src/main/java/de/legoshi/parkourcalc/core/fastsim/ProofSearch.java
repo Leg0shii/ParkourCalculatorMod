@@ -98,7 +98,7 @@ final class ProofSearch {
             ground = n.ground;
             cellX = n.cellX;
             cellZ = n.cellZ;
-            gait = n.gait | 4;
+            gait = n.gait | SHAPED;
         }
 
         int shard() {
@@ -143,6 +143,7 @@ final class ProofSearch {
 
     private static final double ROUNDING = 1.0e-12;
     private static final int SHARDS = 64;
+    private static final int SHAPED = 1 << 20;
     private static final int CHUNK = 16;
     private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
     static final int ANGLES = ProofSet.ANGLES;
@@ -171,6 +172,7 @@ final class ProofSearch {
     double[][] cuts;
     ProofTiles tiles;
     boolean through;
+    boolean branches;
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
     double speeds;
@@ -437,7 +439,7 @@ final class ProofSearch {
     }
 
     private double[] lines(ProofNode node, double from, double to, ExactHeights shape, int left) {
-        if (left > EARLY && node.set instanceof ProofBox) return null;
+        if (left > EARLY && (trail != null || node.set instanceof ProofBox)) return null;
         if (shape == null) return reach.ways(left, from, to, node.vy, node.ground);
         double[] all = shape.speeds();
         if (all == null || all.length > MOST_SPEEDS) return null;
@@ -495,7 +497,7 @@ final class ProofSearch {
             boolean wet = false;
             boolean ahead = map == null || map.alive(node.set, from, to, slow, fast, node.ground, left);
             if (ahead) {
-                wet = liquids != null && !(left > EARLY && node.set instanceof ProofBox) && liquids.possible(node, from, to, slow, fast, left);
+                wet = liquids != null && !(left > EARLY && (trail != null || node.set instanceof ProofBox)) && liquids.possible(node, from, to, slow, fast, left);
                 double[] lines = wet ? null : lines(node, from, to, shape, left);
                 cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
             }
@@ -620,6 +622,7 @@ final class ProofSearch {
             ProofRules own = rules.get();
             own.liquids = liquids;
             own.horizon = horizon;
+            own.branches |= branches;
             if (tiles == null) tiles = own.tiles;
             own.tiles = tiles;
             workers.add(own);

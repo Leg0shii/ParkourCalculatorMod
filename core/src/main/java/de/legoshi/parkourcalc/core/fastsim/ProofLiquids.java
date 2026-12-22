@@ -82,7 +82,19 @@ final class ProofLiquids {
         while (ticks <= horizon && reach.farthest(ticks, b.basin ? BASIN_SPEED : fastest) < way) ticks++;
         double up = goal.y - b.top;
         double down = b.y - BODY - goal.y;
-        return Math.max(ticks, (int) Math.ceil(up > 0.0 ? up / rise - 1.0e-6 : down / FALL));
+        return Math.max(ticks, up > 0.0 ? (int) Math.ceil(up / rise - 1.0e-6) : map != null ? sunk(down, horizon) : (int) Math.ceil(down / FALL));
+    }
+
+    private static int sunk(double down, int horizon) {
+        double left = down - ProofMap.WEB_FALL;
+        double v = 0.0;
+        int n = 1;
+        while (left > 0.0 && n <= horizon) {
+            v = (v - 0.08) * 0.98;
+            left += v - 1.0e-6;
+            n++;
+        }
+        return n;
     }
 
     private static double inner(Block b, double dx, double dz) {

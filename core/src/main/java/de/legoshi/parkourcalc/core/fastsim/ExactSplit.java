@@ -133,6 +133,7 @@ final class ExactSplit {
         search.tiles = tiles;
         search.wide = ProofReach.WIDEST * pass.coarse;
         search.through = true;
+        search.branches = true;
         ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
         synchronized (this) {
             cells++;
