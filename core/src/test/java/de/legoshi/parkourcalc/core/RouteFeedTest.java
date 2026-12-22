@@ -16,6 +16,7 @@ import org.junit.Test;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -286,6 +287,48 @@ public class RouteFeedTest {
         assertEquals(THREADS, calms.get(1).threads);
         assertSame(calmer, feed.calmest());
         assertSame(calmer, feed.take().choices.get(0));
+    }
+
+    @Test
+    public void aSpareChoiceThatTurnsMoreThanTheShownRouteIsLeftOut() {
+        List<InputRow> shown = route(8, 50.0);
+        List<InputRow> rough = route(8, 70.0);
+        List<InputRow> calmer = route(8, 40.0);
+        List<InputRow> calmest = route(8, 30.0);
+        feed.found(shown, "a");
+        feed.take();
+        assertTrue(feed.offer(Arrays.asList(calmer, rough, calmest), shown, "calm"));
+        assertEquals(Arrays.asList(calmest, calmer), feed.take().choices);
+        assertFalse(feed.offer(Collections.singletonList(rough), shown, "calm"));
+    }
+
+    @Test
+    public void aCalmThatFailsTheReplayLeavesTheBarAtTheShownRoute() {
+        List<InputRow> shown = route(8, 50.0);
+        List<InputRow> failing = route(8, 20.0);
+        List<InputRow> later = route(8, 40.0);
+        feed.found(shown, "a");
+        feed.take();
+        assertTrue(offer(failing, shown));
+        feed.verified(feed.take(), null);
+        assertSame(shown, feed.calmest());
+        assertFalse(offer(route(8, 55.0), shown));
+        assertTrue(offer(later, shown));
+        assertSame(later, feed.take().choices.get(0));
+    }
+
+    @Test
+    public void theBarFollowsTheChoiceThatPassedTheReplay() {
+        List<InputRow> shown = route(8, 50.0);
+        List<InputRow> first = route(8, 20.0);
+        List<InputRow> second = route(8, 40.0);
+        feed.found(shown, "a");
+        feed.take();
+        feed.offer(Arrays.asList(first, second), shown, "calm");
+        feed.verified(feed.take(), second);
+        assertSame(second, feed.calmest());
+        assertFalse(offer(route(8, 45.0), shown));
+        assertTrue(offer(route(8, 30.0), shown));
     }
 
     private boolean offer(List<InputRow> choice, List<InputRow> rows) {

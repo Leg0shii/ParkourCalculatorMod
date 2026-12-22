@@ -3637,6 +3637,7 @@ public final class RouteSearchController {
     private List<InputRow> verified(RouteFeed.Candidate c) {
         List<InputRow> rows = firstPassing(c, this::verify);
         if (rows == null) calmNote += " | route verify failed";
+        feed.verified(c, rows);
         return rows;
     }
 

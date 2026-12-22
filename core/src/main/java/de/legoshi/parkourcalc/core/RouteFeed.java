@@ -42,6 +42,9 @@ final class RouteFeed {
         final List<InputRow> plain;
         final boolean same;
         String source = "";
+        private double[] rates = new double[0];
+        private List<InputRow> before;
+        private double beforeRate = Double.NaN;
 
         Candidate(List<List<InputRow>> choices, List<InputRow> plain, boolean same) {
             this.choices = choices;
@@ -167,7 +170,8 @@ final class RouteFeed {
 
     boolean offer(List<List<InputRow>> choices, List<InputRow> rows, String from) {
         if (choices.isEmpty() || rows.size() != ticks) return false;
-        double fresh = rate.of(choices.get(0));
+        double[] rates = new double[choices.size()];
+        for (int i = 0; i < rates.length; i++) rates[i] = rate.of(choices.get(i));
         while (true) {
             List<InputRow> against;
             double known;
@@ -180,14 +184,59 @@ final class RouteFeed {
             synchronized (this) {
                 if (rows.size() != ticks) return false;
                 if (calmest != against) continue;
-                if (fresh >= bar) return false;
-                shownRate = fresh;
-                calmest = choices.get(0);
-                pending = new Candidate(choices, rows, pending == null || pending.same);
-                pending.source = from;
+                Candidate next = calmer(choices, rates, rows, bar, pending);
+                if (next == null) return false;
+                if (pending == null) {
+                    next.before = against;
+                    next.beforeRate = bar;
+                }
+                next.source = from;
+                pending = next;
+                shownRate = next.rates[0];
+                calmest = next.choices.get(0);
                 source = from;
                 return true;
             }
+        }
+    }
+
+    private static Candidate calmer(List<List<InputRow>> choices, double[] rates, List<InputRow> rows, double bar, Candidate had) {
+        List<List<InputRow>> kept = new ArrayList<List<InputRow>>();
+        List<Double> keptRates = new ArrayList<Double>();
+        for (int i = 0; i < rates.length; i++) {
+            if (rates[i] >= bar) continue;
+            int at = kept.size();
+            while (at > 0 && keptRates.get(at - 1) > rates[i]) at--;
+            kept.add(at, choices.get(i));
+            keptRates.add(at, rates[i]);
+        }
+        if (kept.isEmpty()) return null;
+        if (had != null) {
+            kept.addAll(had.choices);
+            for (double d : had.rates) keptRates.add(d);
+        }
+        Candidate next = new Candidate(kept, rows, had == null || had.same);
+        next.rates = new double[kept.size()];
+        for (int i = 0; i < next.rates.length; i++) next.rates[i] = keptRates.get(i);
+        if (had != null) {
+            next.before = had.before;
+            next.beforeRate = had.beforeRate;
+        }
+        return next;
+    }
+
+    synchronized void verified(Candidate c, List<InputRow> passed) {
+        List<InputRow> first = c.choices.isEmpty() ? c.plain : c.choices.get(0);
+        if (passed == first || passed == null && !c.same) return;
+        List<InputRow> now = passed == null ? c.before : passed;
+        double nowRate = passed == null ? c.beforeRate : Double.NaN;
+        for (int i = 0; i < c.rates.length; i++) if (c.choices.get(i) == passed) nowRate = c.rates[i];
+        if (calmest == first) {
+            calmest = now;
+            shownRate = nowRate;
+        } else if (pending != null && pending.before == first) {
+            pending.before = now;
+            pending.beforeRate = nowRate;
         }
     }
 
