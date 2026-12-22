@@ -96,6 +96,8 @@ final class RouteFeed {
     private boolean overdue;
     private Thread worker;
     private Candidate pending;
+    private List<InputRow> kept;
+    private String keptSource = "";
     private CalmerLength.Result longer;
 
     RouteFeed(IntFunction<WaveRoute> calmers, Rate rate, Stage stage, int threads, int ceiling, long began) {
@@ -140,7 +142,7 @@ final class RouteFeed {
     }
 
     synchronized boolean settled() {
-        return level >= FULL && running == null;
+        return level >= FULL && running == null && kept == null;
     }
 
     boolean found(List<InputRow> rows, String from) {
@@ -160,6 +162,7 @@ final class RouteFeed {
         source = from;
         level = RAW;
         longer = null;
+        kept = null;
         shownRate = Double.NaN;
         gainedAt = System.nanoTime();
         gains.add(new Gain(rows.size(), from, gainedAt));
@@ -315,6 +318,7 @@ final class RouteFeed {
     }
 
     synchronized void shown(int shownTicks) {
+        if (shownTicks == ticks) kept = null;
         for (Gain g : gains) if (g.ticks == shownTicks && g.shown == 0L) g.shown = System.nanoTime();
     }
 
@@ -335,6 +339,27 @@ final class RouteFeed {
         pending = null;
         cut();
         return true;
+    }
+
+    synchronized void keeps(List<InputRow> live, String from) {
+        kept = live;
+        keptSource = from;
+        notifyAll();
+    }
+
+    private void backToKept() {
+        best = kept;
+        calmest = kept;
+        source = keptSource;
+        ticks = kept.size();
+        kept = null;
+        longer = null;
+        shownRate = Double.NaN;
+        level = FIRST;
+        long now = System.nanoTime();
+        Gain gain = new Gain(ticks, source, now);
+        gain.shown = now;
+        gains.add(gain);
     }
 
     synchronized void forget(Candidate c) {
@@ -454,15 +479,24 @@ final class RouteFeed {
             wait(Math.max(1L, left / 1_000_000L));
             return RAW;
         }
-        if (stops > 0) return -1;
+        if (stops > 0) {
+            if (kept == null || pending != null) return -1;
+            backToKept();
+            return RAW;
+        }
         if (level < FULL) {
             long left = FULL_AFTER_NANOS - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone) return FULL;
             wait(Math.max(1L, left / 1_000_000L));
             return RAW;
         }
-        if (closing) return -1;
-        wait();
+        if (closing && (kept == null || overdue)) return -1;
+        if (closing && pending == null) {
+            backToKept();
+            return RAW;
+        }
+        if (closing) wait(CUT_AGAIN_MILLIS);
+        else wait();
         return RAW;
     }
 

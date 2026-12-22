@@ -21,8 +21,10 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -32,12 +34,14 @@ final class RowsBack {
     private static final int MOST = 60;
     private static final int MOST_FOUND = 400;
     private static final int[] LEADS = {0, 12, 24, 40};
+    private static final int[] MORE_LEADS = {0, 12, 24, 40, 6, 18, 32, 52};
     private static final int CHECKED = 1000;
     private static final int AGAIN = 6;
     private static final double CALM = 60.0;
     private static final double EVEN = 30.0;
     private static final long EVEN_NANOS = 300_000_000L;
     private static final long LOOK_NANOS = 250_000_000L;
+    private static final long PATIENT_NANOS = 1_800_000_000L;
     private static final int EVEN_THREADS = 2;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final InputRow.Key[] STEPS = {InputRow.Key.W, InputRow.Key.A, InputRow.Key.S, InputRow.Key.D, InputRow.Key.SPRINT};
@@ -157,6 +161,10 @@ final class RowsBack {
     }
 
     Fit fit(List<List<InputRow>> choices, Predicate<RouteProbe> goal, BooleanSupplier stopped) {
+        return fit(choices, goal, stopped, () -> false);
+    }
+
+    Fit fit(List<List<InputRow>> choices, Predicate<RouteProbe> goal, BooleanSupplier stopped, BooleanSupplier patient) {
         long began = System.nanoTime();
         StringBuilder tried = new StringBuilder();
         Fit out = null;
@@ -164,21 +172,23 @@ final class RowsBack {
             List<InputRow> found = choices.get(i);
             if (found.isEmpty()) continue;
             tried.append(i == 0 ? "" : " / ");
-            out = fit(found, goal, stopped, tried);
+            out = fit(found, goal, stopped, began + PATIENT_NANOS, patient, tried);
         }
         note = String.format(Locale.ROOT, "back %s, %.0f ms", tried, (System.nanoTime() - began) / 1.0e6);
         return out;
     }
 
-    private Fit fit(List<InputRow> found, Predicate<RouteProbe> goal, BooleanSupplier stopped, StringBuilder tried) {
+    private Fit fit(List<InputRow> found, Predicate<RouteProbe> goal, BooleanSupplier stopped, long latest, BooleanSupplier patient,
+                    StringBuilder tried) {
         Fit best = null;
-        int last = -1;
+        Set<Integer> seen = new HashSet<Integer>();
         long until = System.nanoTime() + LOOK_NANOS;
-        BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() > until + LOOK_NANOS;
-        for (int lead : LEADS) {
+        BooleanSupplier late = () -> stopped.getAsBoolean()
+                || System.nanoTime() > until + LOOK_NANOS && (System.nanoTime() > latest || !patient.getAsBoolean());
+        for (int lead : patient.getAsBoolean() ? MORE_LEADS : LEADS) {
             int k = Math.min(lead, found.size());
-            if (k == last || late.getAsBoolean() || best != null && System.nanoTime() > until) break;
-            last = k;
+            if (late.getAsBoolean() || best != null && System.nanoTime() > until) break;
+            if (!seen.add(k)) continue;
             Joined joined = new Joined(found, k);
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
             int least = 1;
