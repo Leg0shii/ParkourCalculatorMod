@@ -1,6 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
+import de.legoshi.parkourcalc.core.routesearch.EvenTurn;
 
 import java.util.function.BooleanSupplier;
 
@@ -188,7 +188,7 @@ public final class TurnSmooth {
             d[i] = wrap(yaws[i] - prev);
             prev = yaws[i];
         }
-        return WatchScore.ofDeltas(d).cost;
+        return EvenTurn.watch(d);
     }
 
     private static double watch(double[] v) {
@@ -198,7 +198,7 @@ public final class TurnSmooth {
             d[i] = v[i] - prev;
             prev = v[i];
         }
-        return WatchScore.ofDeltas(d).cost;
+        return EvenTurn.watch(d);
     }
 
     private int descend(boolean[] pinned, long end) {
