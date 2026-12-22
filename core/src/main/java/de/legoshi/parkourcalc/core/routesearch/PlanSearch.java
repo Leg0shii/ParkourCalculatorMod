@@ -233,6 +233,7 @@ public final class PlanSearch {
     private enum Stage { MAP, LIST, SCREEN, SOLVE }
 
     private final PlanDull dull = new PlanDull();
+    private final PlanStarts starts = new PlanStarts();
 
     private abstract static class Task {
         final Stage stage;
@@ -871,7 +872,7 @@ public final class PlanSearch {
         level.left = 0;
         for (int turn = 0; turn < config.mostStarts && level.left < wanted; turn++) {
             for (PlanCandidate c : next) {
-                if (c.starts() + turn < config.mostStarts && level.left < wanted) {
+                if (c.starts() + turn < config.mostStarts && level.left < wanted && starts.pays(c, c.starts() + turn)) {
                     add(attempt(level, round, c));
                     level.left++;
                 }
@@ -887,12 +888,15 @@ public final class PlanSearch {
         return c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab);
     }
 
-    private static boolean attempt(PlanSolver solver, PlanCandidate candidate) {
+    private boolean attempt(PlanSolver solver, PlanCandidate candidate) {
         int start = candidate.nextStart();
         boolean ok = solver.attempt(candidate, start);
+        starts.tell(candidate, start, ok);
         if (start == 0 && candidate.grab != null && candidate.nearest() < NEAR_CATCH) {
-            for (int more = 0; more < NEAR_STARTS && !ok; more++) {
-                ok = solver.attempt(candidate, candidate.nextStart());
+            for (int more = 0; more < NEAR_STARTS && !ok && starts.pays(candidate, candidate.starts()); more++) {
+                int further = candidate.nextStart();
+                ok = solver.attempt(candidate, further);
+                starts.tell(candidate, further, ok);
             }
         }
         return ok;

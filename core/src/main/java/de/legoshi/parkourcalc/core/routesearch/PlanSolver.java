@@ -14,6 +14,7 @@ import java.util.function.BooleanSupplier;
 
 final class PlanSolver {
 
+    private static final boolean HELD_HURRY = !"false".equals(System.getProperty("pkc.plan.heldHurry"));
     private static final boolean HELD_ENDS = !"false".equals(System.getProperty("pkc.plan.heldEnds"));
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
@@ -309,7 +310,7 @@ final class PlanSolver {
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
         double[] headings = headings(c, start);
-        descent.hurried = start > 0 && c.held == null;
+        descent.hurried = c.held != null ? HELD_HURRY : start > 0;
         c.failed();
         if (headings == null) {
             return false;
