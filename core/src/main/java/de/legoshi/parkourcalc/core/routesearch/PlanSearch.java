@@ -2119,7 +2119,6 @@ public final class PlanSearch {
             if (ok && knowsKin(level.root, candidate.draft)) {
                 shorter(level, candidate.draft, solver.places());
             }
-            boolean ok = attempt(solver, candidate, level.root);
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (!ok && candidate.draft != null && candidate.touches.get() == 0 && candidate.roomless() && level.root.offset == 0 && stretches(level, candidate.draft)
                     && level.root.leaps.refuse(PlanOrders.after(Collections.<Integer>emptyList(), candidate.draft.path), level.target, candidate.draft)) {
