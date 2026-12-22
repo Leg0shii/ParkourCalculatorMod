@@ -1078,6 +1078,10 @@ public class RouteBenchSuite {
             c.aim = !"false".equals(System.getProperty("pkc.retime.aim"));
             c.swap = !"false".equals(System.getProperty("pkc.retime.swap"));
             c.climb = !"false".equals(System.getProperty("pkc.retime.climb"));
+            c.aimJumpStep = Float.parseFloat(System.getProperty("pkc.retime.aimJump", String.valueOf(c.aimJumpStep)));
+            c.aimAirStep = Float.parseFloat(System.getProperty("pkc.retime.aimAir", String.valueOf(c.aimAirStep)));
+            c.aimSpan = Float.parseFloat(System.getProperty("pkc.retime.aimSpan", String.valueOf(c.aimSpan)));
+            c.aimLead = Integer.getInteger("pkc.retime.aimLead", c.aimLead);
             c.tryNanos = 600_000_000_000L;
             c.reach = Integer.getInteger("pkc.retime.reach", c.reach);
             c.tries = Integer.getInteger("pkc.retime.tries", c.tries);
