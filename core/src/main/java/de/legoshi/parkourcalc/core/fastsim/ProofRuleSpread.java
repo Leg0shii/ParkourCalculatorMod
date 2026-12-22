@@ -91,15 +91,15 @@ final class ProofRuleSpread {
         return shape;
     }
 
-    static ProofSet product(double[] places, double[] moves, double keep, boolean box) {
-        if (box) return ProofBox.hull(places, moves, keep);
-        if (!ProofPair.ON) return ProofSet.hull(places, moves, keep);
-        double[] outerPlaces = outer(places);
-        double[] outerMoves = outer(moves);
+    static ProofSet product(double[] places, double[] moves, double keep, ProofSet like) {
+        if (like instanceof ProofBox) return ProofBox.hull(places, moves, keep);
+        if (!ProofPair.ON) return ProofSet.hull(like.shape, places, moves, keep);
+        double[] outerPlaces = outer(places, like.shape.angles);
+        double[] outerMoves = outer(moves, like.shape.angles);
         ProofSet all = null;
         for (int i = 0; i < outerPlaces.length; i += 2) {
             for (int k = 0; k < outerMoves.length; k += 2) {
-                ProofSet one = ProofSet.point(outerPlaces[i], outerPlaces[i + 1], keep * outerMoves[k], keep * outerMoves[k + 1]);
+                ProofSet one = ProofSet.point(like.shape, outerPlaces[i], outerPlaces[i + 1], keep * outerMoves[k], keep * outerMoves[k + 1], true);
                 if (all == null) all = one;
                 else all.join(one);
             }
@@ -107,13 +107,13 @@ final class ProofRuleSpread {
         return all;
     }
 
-    private static double[] outer(double[] shape) {
+    private static double[] outer(double[] shape, int angles) {
         int n = shape.length / 2;
         boolean[] kept = new boolean[n];
         int count = 0;
-        for (int a = 0; a < ProofSet.ANGLES; a++) {
-            double dx = StrictMath.cos(2 * StrictMath.PI * a / ProofSet.ANGLES);
-            double dz = StrictMath.sin(2 * StrictMath.PI * a / ProofSet.ANGLES);
+        for (int a = 0; a < angles; a++) {
+            double dx = StrictMath.cos(2 * StrictMath.PI * a / angles);
+            double dz = StrictMath.sin(2 * StrictMath.PI * a / angles);
             int best = 0;
             double most = Double.NEGATIVE_INFINITY;
             for (int i = 0; i < n; i++) {

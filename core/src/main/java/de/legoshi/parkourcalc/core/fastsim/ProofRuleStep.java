@@ -530,7 +530,7 @@ final class ProofRuleStep {
 
     private void finish(ProofSet set, double[][] spread, Part x, Part z, double low, double after, boolean ground, double keep) {
         if (rules.wanted != null && !rules.wanted.level(low, after, ground)) return;
-        ProofSet next = spread == null ? set.advance(x.stop, z.stop, keep, keep) : ProofRuleSpread.product(spread[0], spread[1], keep, node.set instanceof ProofBox);
+        ProofSet next = spread == null ? set.advance(x.stop, z.stop, keep, keep) : ProofRuleSpread.product(spread[0], spread[1], keep, node.set);
         if (next == null) return;
         if (node.set.isPaired() && !next.isPaired()) next = next.paired();
         int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower && !ground ? ProofNode.SLOW : 0);
