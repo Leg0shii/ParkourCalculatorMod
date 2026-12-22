@@ -13,7 +13,8 @@ public final class RouteWarmup {
     public static final long DEFAULT_NANOS = Long.getLong("pkc.route.warmupMs", 8000L) * 1_000_000L;
     private static final long SLICE_NANOS = 100_000_000L;
     private static final long COURSE_NANOS = 800_000_000L;
-    private static final long IMPROVE_NANOS = 1_500_000_000L;
+    private static final long SOLVED_COURSE_NANOS = 1_500_000_000L;
+    private static final long IMPROVE_NANOS = 2_500_000_000L;
     private static final int NARROW_BEAM = 100;
     private static final boolean LOG = Boolean.getBoolean("pkc.route.warmupLog");
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
@@ -74,8 +75,9 @@ public final class RouteWarmup {
         int found = 0;
         for (int round = 0; end - System.nanoTime() > SLICE_NANOS && !cancel.get(); round++) {
             Course course = round < FIRST.length ? FIRST[round] : AGAIN[(round - FIRST.length) % AGAIN.length];
-            long share = Math.min(COURSE_NANOS, budgetNanos / FIRST.length);
-            long improve = course == Course.LINE ? IMPROVE_NANOS : share / 2;
+            boolean solvable = course == Course.HOPS || course == Course.LINE;
+            long share = Math.min(solvable ? SOLVED_COURSE_NANOS : COURSE_NANOS, budgetNanos / FIRST.length);
+            long improve = course == Course.LINE ? IMPROVE_NANOS : COURSE_NANOS / 2;
             RouteWarmupPress press = press(group, course, threads);
             if (press.run(Math.min(end, System.nanoTime() + share), improve, end, cancel)) found++;
             if (LOG) System.out.println("WARM " + course + " " + press.describe());
