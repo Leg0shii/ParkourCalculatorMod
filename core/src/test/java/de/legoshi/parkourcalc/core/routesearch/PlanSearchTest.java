@@ -198,6 +198,25 @@ public class PlanSearchTest {
         assertLands(r, 5, 0, 1.0);
     }
 
+    @Test
+    public void landsAfterAWallStopsTheFall() {
+        for (int y = -2; y <= 8; y++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(1, y, z, STONE);
+            }
+        }
+        world.set(0, 0, 2, STONE);
+        new Movement189(world).setPosition(from, 0.6, 4.0, 0.5);
+        from.motionX = 0.25;
+        from.motionY = -0.2;
+        from.motionZ = 0.15;
+        from.onGround = false;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 2, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(8, r.ticks);
+        assertLands(r, 0, 2, 1.0);
+    }
+
     private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
