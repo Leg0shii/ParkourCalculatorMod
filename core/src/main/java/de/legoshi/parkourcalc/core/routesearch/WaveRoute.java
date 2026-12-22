@@ -65,6 +65,7 @@ public final class WaveRoute {
     private static final long EVEN_NANOS = Long.getLong("pkc.route.evenMs", 2000L) * 1_000_000L;
     private static final int EVEN_STEPS = 5;
     private static final double EVEN_WORTH = 0.98;
+    private static final double EVEN_ENOUGH = 6.0;
     private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
@@ -785,12 +786,12 @@ public final class WaveRoute {
         List<InputRow> best = choices.isEmpty() ? rows : choices.get(0);
         double first = worth(best);
         double least = first;
+        int still = 0;
         for (int step = 0; step < EVEN_STEPS && !cancelled; step++) {
             int[] keys = new int[best.size()];
             float[] yaws = new float[best.size()];
             played(best, keys, yaws);
-            boolean windows = step % 2 == 0;
-            float[] calmer = windows ? evenTurns(keys, yaws, EVEN_NANOS) : trended(keys, yaws, TREND_NANOS);
+            float[] calmer = step % 2 == 0 ? evenTurns(keys, yaws, EVEN_NANOS) : trended(keys, yaws, TREND_NANOS);
             List<InputRow> next = calmer == null ? null : calmRows(keys, calmer);
             double worth = next == null ? least : worth(next);
             if (worth < least) {
@@ -802,10 +803,11 @@ public final class WaveRoute {
                 calmChoices = choices;
                 onCalmed.run();
                 if (clear) {
+                    still = 0;
                     continue;
                 }
             }
-            if (windows) {
+            if (++still > 1 || least < EVEN_ENOUGH) {
                 break;
             }
         }
