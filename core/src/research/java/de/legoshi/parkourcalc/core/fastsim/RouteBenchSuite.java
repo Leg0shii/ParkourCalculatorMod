@@ -1388,8 +1388,9 @@ public class RouteBenchSuite {
         s.run(1_000_000L);
         r.note = how + " depth " + s.depth() + " tries " + lander.tries() + " misses " + s.nearMisses().size();
         r.note += String.format(Locale.ROOT, " sims %.1fM expanded %dk", s.simTicks() / 1e6, s.expanded() / 1000);
+        r.note += " lander " + lander.work();
         r.note += " profile " + s.profile();
-        if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + lander.trail();
+        if (Boolean.getBoolean("pkc.suite.trail")) for (String t : lander.trail()) System.out.println("TRAIL " + p.label + " " + t);
         lander.close();
         r.total = (System.nanoTime() - t0) / 1e9;
         if (rows == null) return r;

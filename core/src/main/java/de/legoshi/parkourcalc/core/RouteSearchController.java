@@ -2065,7 +2065,7 @@ public final class RouteSearchController {
         RouteLander l = lander;
         if (l == null) return;
         lander = null;
-        landerNote = l.note() + ", tries " + l.tries();
+        landerNote = l.note() + ", tries " + l.tries() + ", " + l.work();
         l.close();
     }
 
@@ -2128,8 +2128,8 @@ public final class RouteSearchController {
         if (l == null) return;
         StringBuilder sb = new StringBuilder();
         for (String t : l.trail()) sb.append(String.format(Locale.ROOT, "%n    ")).append(t);
-        System.out.println(String.format(Locale.ROOT, "  %s tries (seconds since it was made at %.2fs):%s", name,
-                l.sinceNanos(searchStartedNanos) / 1e9, sb));
+        System.out.println(String.format(Locale.ROOT, "  %s: %s, tries (seconds since it was made at %.2fs):%s", name,
+                l.work(), l.sinceNanos(searchStartedNanos) / 1e9, sb));
     }
 
     private List<RouteSearch.NearMiss> shorterMisses(List<RouteSearch.NearMiss> misses) {
@@ -2709,7 +2709,7 @@ public final class RouteSearchController {
 
     private String liveLanderNote() {
         RouteLander l = lander;
-        return l == null ? landerNote : l.note() + ", tries " + l.tries();
+        return l == null ? landerNote : l.note() + ", tries " + l.tries() + ", " + l.work();
     }
 
     private String landedSource(List<InputRow> rows) {

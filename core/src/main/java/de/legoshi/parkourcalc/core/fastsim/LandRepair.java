@@ -32,6 +32,7 @@ public final class LandRepair {
         public double z0;
         public double z1;
         public double height;
+        public StandPatch stand;
         public int hold = 12;
         public int passes = 40;
         public long budgetNanos = 2_000_000_000L;
@@ -143,6 +144,7 @@ public final class LandRepair {
                 c.z0 = config.z0;
                 c.z1 = config.z1;
                 c.height = config.height;
+                c.stand = config.stand;
                 c.hold = config.hold;
                 c.passes = config.passes;
                 c.maxReplays = config.maxReplays;
@@ -432,12 +434,16 @@ public final class LandRepair {
             return 0.0;
         }
         if (p.onGround && Math.abs(p.posY - config.height) < LEVEL) {
-            return Math.max(LEVEL, flat(p.posX, p.posZ));
+            return Math.max(LEVEL, off(p.posX, config.height, p.posZ));
         }
         if (fromY >= config.height && p.posY < config.height && fall < 0.0) {
-            return Math.max(LEVEL, flat(fromX, fromZ));
+            return Math.max(LEVEL, off(fromX, fromY, fromZ));
         }
         return Double.POSITIVE_INFINITY;
+    }
+
+    private double off(double x, double feet, double z) {
+        return config.stand != null ? config.stand.distance(x, feet, z) : flat(x, z);
     }
 
     private double flat(double x, double z) {
