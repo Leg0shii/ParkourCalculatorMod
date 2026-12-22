@@ -27,6 +27,7 @@ final class WindowRows {
     private static final double EDGE = 1.0e-8;
     private static final double PRESSED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
+    private static final double STUCK = 1.0e-10;
     private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.plan.aside"));
     private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
@@ -413,7 +414,22 @@ final class WindowRows {
             keepOut(foreign);
             keepOut(webs);
         }
+        int before = count;
         addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || rollout.hops[t - 1] != null);
+        if (swims && t <= flown.release && (chosen == null || !chosen.open)) {
+            pressing(flown.kicked, p, before);
+        }
+    }
+
+    private void pressing(PlanLadder wall, FastPlayer p, int from) {
+        if (Math.abs(wall.normalX != 0 ? p.posX - wall.wall : p.posZ - wall.wall) > STUCK) {
+            return;
+        }
+        for (int k = from; k < count; k++) {
+            if (normalX[k] == wall.normalX && normalZ[k] == wall.normalZ && value[k] <= 2.0 * margin) {
+                value[k] = 0.0;
+            }
+        }
     }
 
     private boolean beforeLadder(WindowContact flown, int t) {
@@ -531,7 +547,10 @@ final class WindowRows {
         stayWet(flown, alongX, t);
         int beside = alongX ? t : t - 1;
         double at = alongX ? p.posX : rollout.states[beside].posZ;
-        add(t, -wall.normalX, -wall.normalZ, (alongX ? wall.normalZ * (wall.wall - p.posZ) : wall.normalX * (wall.wall - p.posX)) + PRESSED);
+        double left = alongX ? wall.normalZ * (wall.wall - p.posZ) : wall.normalX * (wall.wall - p.posX);
+        if (left > STUCK || chosen != null && chosen.open) {
+            add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
+        }
         if (beside == 0) {
             return;
         }

@@ -11,11 +11,13 @@ final class PlanWholeWorlds {
     static final boolean APART = !"false".equals(System.getProperty("pkc.whole.apart"));
     private static final int SPREAD = 3;
     private static final int BODY = 3;
+    private static final double INSIDE = 1.0e-3;
 
     boolean flights;
     private final WindowScene scene;
     private final Map<PlanLadder, Map<PlanLadder, FastWorld>> walls = new IdentityHashMap<PlanLadder, Map<PlanLadder, FastWorld>>();
     private final Map<PlanLadder, FastWorld> rungs = new IdentityHashMap<PlanLadder, FastWorld>();
+    private final Map<PlanLadder, FastWorld> pools = new IdentityHashMap<PlanLadder, FastWorld>();
 
     PlanWholeWorlds(WindowScene scene) {
         this.scene = scene;
@@ -23,7 +25,7 @@ final class PlanWholeWorlds {
 
     FastWorld at(WindowContact contact, int tick) {
         if (contact.kicked != null) {
-            return tick < contact.release ? water(contact.kicked) : !contact.endsAtGrab || tick < contact.ladder.since ? scene.empty : contact.ladder.wet() ? water(contact.ladder.plan) : scene.rungs(contact.ladder.plan);
+            return tick < contact.release ? flights ? water(contact.kicked) : beside(contact.kicked) : !contact.endsAtGrab || tick < contact.ladder.since ? scene.empty : contact.ladder.wet() ? water(contact.ladder.plan) : scene.rungs(contact.ladder.plan);
         }
         return tick < contact.release ? wall(contact.grip, contact.beside) : rungs(contact.grip);
     }
@@ -49,6 +51,27 @@ final class PlanWholeWorlds {
                 }
             }
             rungs.put(l, known);
+        }
+        return known;
+    }
+
+    private FastWorld beside(PlanLadder l) {
+        FastWorld known = pools.get(l);
+        if (known == null) {
+            known = water(l).copy();
+            boolean alongX = l.normalX == 0;
+            double[] whole = l.whole();
+            int face = WindowScene.floor(l.wall + (l.normalX + l.normalZ) * (WindowScene.HALF_WIDTH + INSIDE));
+            for (int y = WindowScene.floor(l.bottom + INSIDE); y < l.top - INSIDE; y++) {
+                for (int i = WindowScene.floor(whole[0]); i <= WindowScene.floor(whole[1]); i++) {
+                    int x = alongX ? i : face;
+                    int z = alongX ? face : i;
+                    if (scene.real.at(x, y, z).boxCount > 0) {
+                        known.set(x, y, z, scene.real.at(x, y, z));
+                    }
+                }
+            }
+            pools.put(l, known);
         }
         return known;
     }
