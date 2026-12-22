@@ -203,7 +203,12 @@ public class RouteBenchSuite {
                 }
                 final Problem fp = p;
                 problems.add(p);
-                futures.add(pool.submit(() -> strategy.run(fp, budget)));
+                futures.add(pool.submit(() -> {
+                    long c0 = cpuNanos();
+                    Result done = strategy.run(fp, budget);
+                    done.note += String.format(Locale.ROOT, " cpu %.1f s", (cpuNanos() - c0) / 1e9);
+                    return done;
+                }));
             }
             pool.shutdown();
             for (int i = 0; i < problems.size(); i++) {
@@ -216,7 +221,7 @@ public class RouteBenchSuite {
                 }
                 times.add(r.total);
                 if (r.found && r.rows != null && Boolean.getBoolean("pkc.suite.dump")) dump(p, r.rows);
-                if (r.found && r.rows != null && System.getProperty("pkc.suite.rowsOut") != null) saveRows(System.getProperty("pkc.suite.rowsOut"), r.rows);
+                if (r.found && r.rows != null && System.getProperty("pkc.suite.rowsOut") != null) saveRows(System.getProperty("pkc.suite.rowsOut").replace("{label}", p.label), r.rows);
                 System.out.println(String.format(Locale.ROOT, "%-7s %6d %6s %5s %7.1f %7.1f %7.1f %s%s", p.label, p.target,
                         r.found ? String.valueOf(r.ticks) : "-", r.found ? String.valueOf(r.ticks - p.target) : "-",
                         r.first, r.best, r.total, r.found && !r.valid ? "INVALID " : "", r.note));
@@ -227,6 +232,10 @@ public class RouteBenchSuite {
             System.out.println(String.format(Locale.ROOT, "SUMMARY %s found %d/%d gap %d median %.1f s", name, found, t.length,
                     gapSum, t.length == 0 ? 0.0 : t[t.length / 2]));
         }
+    }
+
+    static long cpuNanos() {
+        return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime();
     }
 
     static void saveRows(String path, List<InputRow> rows) throws java.io.IOException {
@@ -767,7 +776,9 @@ public class RouteBenchSuite {
     static Result beamLand(final Problem p, long budget) throws Exception {
         Result r = new Result();
         long t0 = System.nanoTime();
-        long end = t0 + budget;
+        boolean cpuBudget = Boolean.getBoolean("pkc.suite.cpuBudget");
+        long end = t0 + (cpuBudget ? budget * 8 : budget);
+        long cpuEnd = cpuBudget ? cpuNanos() + budget * Math.max(1, p.threads) : Long.MAX_VALUE;
         RouteSearchConfig c = baseConfig(p);
         if (c.nearMisses <= 0) c.nearMisses = 200;
         c.nearMissRadius = Double.parseDouble(System.getProperty("pkc.suite.missRadius", "0.5"));
@@ -780,7 +791,7 @@ public class RouteBenchSuite {
         long stopAt = end;
         List<InputRow> rows = null;
         String how = "";
-        while (System.nanoTime() < stopAt) {
+        while (System.nanoTime() < stopAt && (cpuEnd == Long.MAX_VALUE || cpuNanos() < cpuEnd)) {
             RouteSearch.Status st = s.run(Math.min(200_000_000L, Math.max(1L, stopAt - System.nanoTime())));
             lander.offer(s.nearMisses());
             List<InputRow> landed = lander.best();
@@ -1036,7 +1047,23 @@ public class RouteBenchSuite {
         de.legoshi.parkourcalc.core.routesearch.StagedRoute route = new de.legoshi.parkourcalc.core.routesearch.StagedRoute(
                 p.newSim(), p.timeline != null ? p.timeline[0] : p.world, p.timeline, p.start, p.startRow, new InputRow(), p.goal,
                 p.field, p.patches, setup, Integer.getInteger("pkc.suite.landers", 2));
-        List<InputRow> rows = route.run(budget);
+        boolean cpuBudget = Boolean.getBoolean("pkc.suite.cpuBudget");
+        Thread guard = null;
+        if (cpuBudget) {
+            final long cpuEnd = cpuNanos() + budget * Math.max(1, p.threads);
+            guard = new Thread(() -> {
+                try {
+                    while (cpuNanos() < cpuEnd) Thread.sleep(50L);
+                    route.cancel();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            guard.setDaemon(true);
+            guard.start();
+        }
+        List<InputRow> rows = route.run(cpuBudget ? budget * 8 : budget);
+        if (guard != null) guard.interrupt();
         r.total = (System.nanoTime() - t0) / 1e9;
         r.note = route.stages() + " columns, " + route.note();
         if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + route.trail();
