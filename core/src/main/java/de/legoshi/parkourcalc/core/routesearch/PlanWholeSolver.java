@@ -140,6 +140,7 @@ final class PlanWholeSolver {
     private final PlanWholeSides.Choice[][] walls = new PlanWholeSides.Choice[2][WindowRollout.MAX_TICKS + 1];
     private boolean walled;
     boolean stops;
+    boolean stopsTwice;
     boolean slows;
     private final int[] cutAxis = new int[MOST_CUTS];
     private final int[] cutTick = new int[MOST_CUTS];
@@ -760,6 +761,15 @@ final class PlanWholeSolver {
         reach.back(chain, 0, SLACK);
         reach.back(chain, 1, SLACK);
         List<Node> tries = stops(untilX, untilZ);
+        boolean settled = besideWalls(tries);
+        if (stopsTwice && !(leaf && least < done * done)) {
+            settled &= besideWalls(twice(untilX, untilZ));
+        }
+        proven = settled;
+        return leaf ? Math.sqrt(least) : FAILED;
+    }
+
+    private boolean besideWalls(List<Node> tries) {
         boolean settled = true;
         for (Node node : tries) {
             stopped++;
@@ -786,8 +796,122 @@ final class PlanWholeSolver {
                 break;
             }
         }
-        proven = settled;
-        return leaf ? Math.sqrt(least) : FAILED;
+        return settled;
+    }
+
+    private List<Node> twice(int untilX, int untilZ) {
+        choose(new Node(null, null));
+        unforced();
+        beside.widen(reach, chain, ticks);
+        List<PlanWholeSides.Choice> near = new ArrayList<PlanWholeSides.Choice>();
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
+                near.clear();
+                later(piece, t, near);
+                for (PlanWholeSides.Choice wall : near) {
+                    PlanWholeStops.Stop stop = new PlanWholeStops.Stop(wall);
+                    beside.follow(stop, chain, BOOSTED, BOOST, SLACK, ticks);
+                    if (stop.tail != null) {
+                        beside.cover(stop.axis(), stop.tail, ticks);
+                    }
+                    beside.all.add(stop);
+                }
+            }
+        }
+        boolean[] whole = {untilX == ticks, untilZ == ticks};
+        for (int axis = 0; axis < 2; axis++) {
+            beside.cover(axis, beside.wide[axis], ticks);
+        }
+        for (int i = 0; i < count; i++) {
+            beside.gather(pool.get(i), ticks);
+        }
+        List<Node> tries = new ArrayList<Node>();
+        for (int axis = 0; axis < 2; axis++) {
+            for (PlanWholeStops.Stop stop : beside.all) {
+                for (PlanWholeStops.Stop then : beside.all) {
+                    if (!whole[1 - axis] || stop.axis() != axis || then.axis() != axis || then.wall.tick <= stop.wall.tick || stop.onward == null || then.tail == null
+                            || !PlanWholeStops.passes(stop, beside.base[1 - axis], SLACK) || !PlanWholeStops.passes(then, beside.base[1 - axis], SLACK)) {
+                        continue;
+                    }
+                    double[] along = beside.joined(stop, then, SLACK, ticks);
+                    if (along != null && clears(stop, along, beside.base[1 - axis])) {
+                        tries.add(new Node(new Node(new Node(null, null), stop.wall), then.wall));
+                    }
+                }
+            }
+        }
+        corners(tries);
+        return tries;
+    }
+
+    private void corners(List<Node> tries) {
+        List<List<PlanWholeStops.Stop>> groups = new ArrayList<List<PlanWholeStops.Stop>>();
+        List<double[]> hulls = new ArrayList<double[]>();
+        for (int axis = 0; axis < 2; axis++) {
+            for (int at = 0; at <= ticks; at++) {
+                List<PlanWholeStops.Stop> group = new ArrayList<PlanWholeStops.Stop>();
+                for (PlanWholeStops.Stop stop : beside.all) {
+                    if (stop.axis() == axis && stop.wall.tick == at && stop.loose != null) {
+                        group.add(stop);
+                    }
+                }
+                groups.add(group);
+                hulls.add(PlanWholeStops.hull(PlanWholeStops.loose(group), ticks));
+            }
+        }
+        for (int a = 1; a <= ticks; a++) {
+            for (int b = 1; b <= ticks; b++) {
+                double[] acrossX = hulls.get(a);
+                double[] acrossZ = hulls.get(ticks + 1 + b);
+                if (a == b || acrossX == null || acrossZ == null || !clears(acrossX, acrossZ)) {
+                    continue;
+                }
+                for (PlanWholeStops.Stop x : groups.get(a)) {
+                    if (!PlanWholeStops.passes(x, acrossZ, SLACK) || !clears(x.loose, acrossZ)) {
+                        continue;
+                    }
+                    for (PlanWholeStops.Stop z : groups.get(ticks + 1 + b)) {
+                        if (PlanWholeStops.passes(x, z.loose, SLACK) && PlanWholeStops.passes(z, x.loose, SLACK) && clears(x.loose, z.loose)) {
+                            tries.add(new Node(new Node(new Node(null, null), x.wall), z.wall));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void later(Piece piece, int t, List<PlanWholeSides.Choice> out) {
+        int at = piece.from + t;
+        if (keptX[at - 1] == 0.0 || keptZ[at - 1] == 0.0) {
+            return;
+        }
+        for (int side = 0; side < 4; side++) {
+            stood[side] = beside.wide[side / 2][2 * at - 2 + side % 2];
+            span[side] = stood[side] + (side % 2 == 0 ? -FASTEST : FASTEST);
+        }
+        if (stood[0] > stood[1] || stood[2] > stood[3]) {
+            return;
+        }
+        double[] rects = Arrays.copyOf(room, 4 * piece.rows.within(piece.plan.plan, t, span, room));
+        for (int k = 0; k < rects.length; k += 4) {
+            double[] rect = Arrays.copyOfRange(rects, k, k + 4);
+            for (int side = 0; side < 4; side++) {
+                int axis = side / 2;
+                double edge = rect[side];
+                boolean lower = side % 2 == 0;
+                boolean meets = lower ? stood[side] <= edge + SLACK && beside.far[axis][2 * at + 1] >= edge - SLACK : stood[side] >= edge - SLACK && beside.far[axis][2 * at] <= edge + SLACK;
+                double west = axis == 0 ? stood[2] : Math.min(beside.far[0][2 * at], beside.wide[0][2 * at]);
+                double east = axis == 0 ? stood[3] : Math.max(beside.far[0][2 * at + 1], beside.wide[0][2 * at + 1]);
+                boolean across = west < rect[3 - 2 * axis] + SLACK && east > rect[2 - 2 * axis] - SLACK;
+                boolean allowed = edge >= reach.low[axis][at] - SLACK && edge <= reach.high[axis][at] + SLACK;
+                if (meets && across && allowed && !joins(out, 0, rect, side)) {
+                    PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, rect, side);
+                    c.stops = true;
+                    out.add(c);
+                }
+            }
+        }
     }
 
     private List<Node> stops(int untilX, int untilZ) {
