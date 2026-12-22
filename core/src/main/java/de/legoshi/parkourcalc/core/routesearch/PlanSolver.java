@@ -15,6 +15,8 @@ final class PlanSolver {
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
     static final double SCREEN = 0.15;
+    private static final double AGAIN = 0.25;
+    private static final int STEER_FAR = 8;
     private static final double BEHIND = 0.14;
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
@@ -130,6 +132,9 @@ final class PlanSolver {
             if (c.miss > UNSURE) {
                 overParts(c);
             }
+            if (c.start != null && c.miss >= SCREEN && c.miss < AGAIN) {
+                better(c, steeredFreely(c));
+            }
             if (c.miss > UNSURE && c.miss < SCREEN) {
                 c.rough = c.grab == null;
                 if (!c.rough) {
@@ -205,6 +210,29 @@ final class PlanSolver {
         descent.play(c.plan, WindowSearch.CIRCLE);
         double[] headings = chase(c, along(c));
         return headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
+    }
+
+    private double[] steeredFreely(PlanCandidate c) {
+        double[] out = new double[WindowRollout.MAX_TICKS];
+        rollout.begin(c.plan);
+        for (int t = 0; t < c.ticks; t++) {
+            FastPlayer p = rollout.player();
+            int ahead = Math.min(STEER_FAR, c.ticks - t);
+            double drag = p.onGround ? GROUND_DRAG : PlanReach.DRAG;
+            double coast = 0.0;
+            for (int k = 0; k < ahead; k++) {
+                coast = 1.0 + drag * coast;
+            }
+            double[] at = c.trail[t + ahead];
+            double dx = at[0] - p.posX - coast * p.motionX;
+            double dz = at[1] - p.posZ - coast * p.motionZ;
+            out[t] = Math.toDegrees(Math.atan2(-dx, dz));
+            if (!rollout.step(c.plan, out[t])) {
+                return null;
+            }
+        }
+        Arrays.fill(out, c.ticks, out.length, out[c.ticks - 1]);
+        return descent.relaxQuickly(c.plan, out, null);
     }
 
     private void better(PlanCandidate c, double[] start) {
