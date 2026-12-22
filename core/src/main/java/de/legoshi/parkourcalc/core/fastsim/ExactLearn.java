@@ -100,6 +100,8 @@ final class ExactLearn {
     private static final double[] SHARES = {0.25, 1.0, 4.0};
     private static final double CLOSER = 0.02 * SAME;
     private static final int MOST_SHARP = Integer.getInteger("pkc.learn.mostSharp", 12);
+    private static final int TURNS_GROW = Integer.getInteger("pkc.learn.turns", 2);
+    private static final boolean OPEN_FIRST = !"false".equals(System.getProperty("pkc.learn.openFirst"));
     private static final int MOST_ARRIVING = 12;
     private static final int MOST_PLACED = 300;
     private static final double REST_PUSH = 1.0e-6;
@@ -600,6 +602,7 @@ final class ExactLearn {
         Edge parent;
         private volatile double[] speeds;
         volatile boolean closed;
+        volatile double[] open;
         final AtomicInteger busy = new AtomicInteger();
         int stuck;
 
@@ -648,6 +651,7 @@ final class ExactLearn {
             System.arraycopy(mixtures, 0, e.mixtures, 0, 7);
             e.parent = this;
             e.closed = closed;
+            e.open = open;
             e.dead.addAll(dead);
             for (double[] row : cuts) {
                 if (e.least(row) > SURE) e.closed = true;
@@ -1930,13 +1934,15 @@ final class ExactLearn {
                 return DEAD;
             }
             int had = own.parts.size();
+            int patience = PATIENCE;
             end = open(length, own);
-            if (end == LATER && leapTo < 0 && TOGETHER && !stills) {
+            while (end == LATER && leapTo < 0 && TOGETHER && PATIENCE > 0) {
                 restarts++;
                 clear();
                 own.parts.subList(had, own.parts.size()).clear();
-                stills = true;
-                left = Integer.MAX_VALUE;
+                patience = TURNS_GROW == 0 ? Integer.MAX_VALUE : (int) Math.min(Integer.MAX_VALUE, (long) patience * (stills ? TURNS_GROW : 2));
+                stills = !stills;
+                left = patience;
                 if (solve(length)) {
                     own.parts.add(leaf(length));
                     return DEAD;
@@ -2025,7 +2031,12 @@ final class ExactLearn {
         for (Edge o = e; o != null; o = o.parent) about.add(o.later);
         List<Pick> best = new ArrayList<Pick>();
         groups = 0;
-        if (!mix(e, about, e, new ArrayList<Edge>(), state(t), best)) return false;
+        double[] here = state(t);
+        if (!mix(e, about, e, new ArrayList<Edge>(), here, best)) {
+            e.open = here;
+            return false;
+        }
+        if (OPEN_FIRST) openFirst(best, e.open);
         Reason group = null;
         int number = -1;
         List<double[]> done = new ArrayList<double[]>();
@@ -2069,6 +2080,22 @@ final class ExactLearn {
             picks.remove(picks.size() - 1);
         }
         return true;
+    }
+
+    private static void openFirst(List<Pick> all, double[] open) {
+        if (open == null || all.size() < 2) return;
+        final Set<Integer> hot = new HashSet<Integer>();
+        final Set<Pick> first = Collections.newSetFromMap(new IdentityHashMap<Pick, Boolean>());
+        for (Pick p : all) {
+            if (p.row == null || at(p.row, open) > SURE) continue;
+            hot.add(p.group);
+            first.add(p);
+        }
+        if (first.isEmpty()) return;
+        all.sort((a, b) -> {
+            if (a.group != b.group) return hot.contains(a.group) != hot.contains(b.group) ? hot.contains(a.group) ? -1 : 1 : Integer.compare(a.group, b.group);
+            return Boolean.compare(first.contains(b), first.contains(a));
+        });
     }
 
     private boolean mix(Edge e, List<Later> about, Edge last, List<Edge> way, double[] s, List<Pick> into) {
