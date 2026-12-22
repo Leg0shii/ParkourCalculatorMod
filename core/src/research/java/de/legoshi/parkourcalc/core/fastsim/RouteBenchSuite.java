@@ -1047,7 +1047,23 @@ public class RouteBenchSuite {
         de.legoshi.parkourcalc.core.routesearch.StagedRoute route = new de.legoshi.parkourcalc.core.routesearch.StagedRoute(
                 p.newSim(), p.timeline != null ? p.timeline[0] : p.world, p.timeline, p.start, p.startRow, new InputRow(), p.goal,
                 p.field, p.patches, setup, Integer.getInteger("pkc.suite.landers", 2));
-        List<InputRow> rows = route.run(budget);
+        boolean cpuBudget = Boolean.getBoolean("pkc.suite.cpuBudget");
+        Thread guard = null;
+        if (cpuBudget) {
+            final long cpuEnd = cpuNanos() + budget * Math.max(1, p.threads);
+            guard = new Thread(() -> {
+                try {
+                    while (cpuNanos() < cpuEnd) Thread.sleep(50L);
+                    route.cancel();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            guard.setDaemon(true);
+            guard.start();
+        }
+        List<InputRow> rows = route.run(cpuBudget ? budget * 8 : budget);
+        if (guard != null) guard.interrupt();
         r.total = (System.nanoTime() - t0) / 1e9;
         r.note = route.stages() + " columns, " + route.note();
         if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + route.trail();
