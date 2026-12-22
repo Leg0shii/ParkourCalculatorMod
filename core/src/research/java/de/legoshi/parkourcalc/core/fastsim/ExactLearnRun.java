@@ -137,7 +137,6 @@ final class ExactLearnRun implements ExactLearn.Judge {
             ExactLearn learn = new ExactLearn(c, trail, open);
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
-            learn.knife = Double.parseDouble(System.getProperty("pkc.learn.knife", "0"));
             if (Boolean.getBoolean("pkc.learn.say")) learn.say = System.out::println;
             if (real != null) System.out.println("LEARN real way of " + (real.size() - 1) + " ticks followed up to " + judge.follow(real));
             if (Boolean.getBoolean("pkc.learn.all")) learn.lander = way -> false;

@@ -307,7 +307,6 @@ final class ExactLearn {
     int widest;
     boolean unsure;
     long deadline;
-    double knife;
     BooleanSupplier stop;
     Consumer<String> say;
     Judge judge;
@@ -493,9 +492,8 @@ final class ExactLearn {
                 if (sign == RIGHT) solver.between(ExactChainSolver.HELD, t, axis, 0.0, FAR);
                 if (sign == LEFT) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
             }
-            double in = free ? knife : 0.0;
-            solver.between(where, t, axis, b.next[low] + in, b.next[high] - in);
-            if (free) solver.between(where, t, axis, b.after[low] + in, b.after[high] - in);
+            solver.between(where, t, axis, b.next[low], b.next[high]);
+            if (free) solver.between(where, t, axis, b.after[low], b.after[high]);
             double down = 0.0;
             double up = 0.0;
             int rest = rests[i];
