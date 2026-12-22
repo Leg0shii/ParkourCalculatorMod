@@ -10,10 +10,44 @@ public final class RouteAhead {
     private static final int THREADS = Integer.getInteger("pkc.route.aheadThreads", 2);
     private static final long WORK = Long.getLong("pkc.route.aheadWork", 20_000_000L);
     private static final int MOST_SEARCHES = Integer.getInteger("pkc.route.aheadKept", 3);
+    private static final boolean REPAIR = !"false".equals(System.getProperty("pkc.route.aheadRepair"));
     private static final long POLL_MILLIS = 20L;
 
     public interface Found {
         boolean lands(int[] keys, float[] yaws);
+    }
+
+    private final class Offer {
+        private final RouteMemory.Request request;
+        private final RouteAheadSearch search;
+        private final Found onRoute;
+        private int least = Integer.MAX_VALUE;
+
+        Offer(RouteMemory.Request request, RouteAheadSearch search, Found onRoute) {
+            this.request = request;
+            this.search = search;
+            this.onRoute = onRoute;
+        }
+
+        synchronized boolean any() {
+            return least < Integer.MAX_VALUE;
+        }
+
+        void route(RouteMemory.Route route) {
+            if (route != null && offered(route)) {
+                memory.remember(request, route.keys, route.yaws);
+                search.shorterThan(route.keys.length);
+            }
+        }
+
+        private synchronized boolean offered(RouteMemory.Route route) {
+            int ticks = route.keys.length;
+            if (ticks >= least || request.landing(route.keys, route.yaws, 0) != ticks || !onRoute.lands(route.keys, route.yaws)) {
+                return false;
+            }
+            least = ticks;
+            return true;
+        }
     }
 
     private final RouteMemory memory;
@@ -59,16 +93,12 @@ public final class RouteAhead {
         }
         RouteAheadSearch search = place.search;
         try {
-            RouteMemory.Route known = memory.recall(request);
-            if (known != null && onRoute.lands(known.keys, known.yaws)) {
-                memory.remember(request, known.keys, known.yaws);
-                search.shorterThan(known.keys.length);
+            Offer offer = new Offer(request, search, onRoute);
+            offer.route(memory.recall(request));
+            search.run(threads, Thread.NORM_PRIORITY, Long.MAX_VALUE, (keys, yaws) -> offer.route(new RouteMemory.Route(keys, yaws)));
+            if (REPAIR && !search.finished() && !offer.any()) {
+                offer.route(memory.repair(request));
             }
-            search.run(threads, Thread.NORM_PRIORITY, Long.MAX_VALUE, (keys, yaws) -> {
-                if (request.landing(keys, yaws, 0) == keys.length) {
-                    onRoute.lands(keys, yaws);
-                }
-            });
             search.await(() -> {
                 int ticks = shown.getAsInt();
                 if (ticks > 0) {

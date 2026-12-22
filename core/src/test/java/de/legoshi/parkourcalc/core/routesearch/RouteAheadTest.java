@@ -167,6 +167,37 @@ public class RouteAheadTest {
         assertEquals(-1, ticks());
     }
 
+    @Test(timeout = 60_000L)
+    public void manyPressesInARowNeverLockUp() throws InterruptedException {
+        for (int i = 0; i < 40; i++) {
+            RouteAhead own = new RouteAhead(new RouteMemory());
+            RouteMemory.Request r = request(world(), 0.5 + 0.01 * i);
+            own.prepare(r);
+            Thread.sleep(i % 8);
+            final int[] shown = {0};
+            long end = System.nanoTime() + 2_000_000_000L;
+            own.press(r, 2, () -> System.nanoTime() > end, () -> shown[0], (k, y) -> {
+                shown[0] = k.length;
+                return true;
+            });
+            assertTrue("press " + i, shown[0] > 0);
+            own.close();
+        }
+    }
+
+    @Test
+    public void aStartNextToAKnownRouteGetsARouteThatReplays() throws InterruptedException {
+        press(request(world(), 0.5));
+        int known = ticks();
+        RouteMemory.Route near = memory.repair(request(world(), 0.501));
+        assertNotNull(near);
+        assertEquals(near.keys.length, request(world(), 0.501).landing(near.keys, near.yaws, 0));
+        assertTrue(near.keys.length <= known);
+        FastWorld gone = world();
+        gone.set(9, 1, 1, BlockKind.EMPTY);
+        assertNull(memory.repair(request(gone, 0.501)));
+    }
+
     @Test
     public void anotherStartOrGoalIsAnotherPlace() throws InterruptedException {
         RouteMemory.Request plain = request(world(), 0.5);

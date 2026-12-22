@@ -137,6 +137,18 @@ public final class RouteMemory {
         return best;
     }
 
+    Route repair(Request request) {
+        RouteAheadRepair repair = new RouteAheadRepair(request);
+        synchronized (this) {
+            for (int i = places.size() - 1; i >= 0; i--) {
+                for (Route route : places.get(i).routes) {
+                    repair.add(places.get(i).request, route);
+                }
+            }
+        }
+        return repair.best();
+    }
+
     private static List<Integer> near(Request old, Route route, FastPlayer start, double reach) {
         List<Integer> out = new ArrayList<Integer>();
         FastPlayer p = old.start.copy();
