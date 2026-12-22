@@ -48,6 +48,7 @@ final class ExactBackField implements ExactLookAhead {
     private final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 60);
+    private static final int HOPS = Integer.getInteger("pkc.back.hops", 1500);
     private final double fastest;
     private final boolean swims;
     private final List<FastWorld> worlds;
@@ -675,9 +676,11 @@ final class ExactBackField implements ExactLookAhead {
         final List<Object[]> failed = new ArrayList<Object[]>();
         final StringBuilder told;
         int left;
+        int hops;
 
         Chain(int tries, StringBuilder told) {
             left = tries;
+            hops = tries == CHAIN ? HOPS : Integer.MAX_VALUE;
             this.told = told;
         }
 
@@ -692,6 +695,7 @@ final class ExactBackField implements ExactLookAhead {
                     int bit = Math.min(LAST_BIT, n);
                     boolean walk = (w.walk >>> bit & 1L) != 0;
                     if (!walk && (w.jump >>> bit & 1L) == 0 || needs[w.to][ticks - n] == null) continue;
+                    if (--hops < 0) return true;
                     Most then = pads[i].ladder ? after(walk ? slide : climb, GRIP, n, w.to) : after(from, 2 * soils[i] + (walk ? WALK : JUMP), n, w.to);
                     if (then == null || !meets(then, needs[w.to][ticks - n])) continue;
                     if (ends(then, w.to, ticks - n)) {
