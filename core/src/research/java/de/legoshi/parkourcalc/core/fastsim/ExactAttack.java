@@ -148,7 +148,7 @@ public final class ExactAttack {
             if (!beside && c.map != null && !c.map.alive(point, q.posY, q.posY, q.motionY, q.onGround, last - t)) fault = "MAP CALLS IT DEAD: " + (last - t) + " ticks left";
             else if (!wet && !search.alive(node, c.reach.ways(last - t, q.posY, q.posY, q.motionY, q.onGround))) fault = "REACH CALLS IT DEAD: " + (last - t) + " ticks left";
             for (ExactLookAhead a : ahead) {
-                if (fault != null || (a.swims() ? beside : wet)) continue;
+                if (fault != null || wet && !a.swims()) continue;
                 if (a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
                 node.low -= 0.3 * random.nextDouble();
                 node.high += 0.3 * random.nextDouble();

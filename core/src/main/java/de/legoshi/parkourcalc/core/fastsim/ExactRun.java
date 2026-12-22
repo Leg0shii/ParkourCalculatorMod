@@ -52,6 +52,9 @@ final class ExactRun {
             return false;
         }
 
+        default void pace(double seconds) {
+        }
+
         default int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
             return UNKNOWN;
         }
@@ -75,13 +78,13 @@ final class ExactRun {
     private static final double WORTH_LATE = 0.9;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
-    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 4000);
+    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 600);
     private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "1.0"));
     private static final int SECTORS = Integer.getInteger("pkc.proof.sectors", 8);
     private static final double THIN_LATE = Double.parseDouble(System.getProperty("pkc.proof.thinLate", "0.4"));
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
     private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", 20000);
-    private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
+    private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 600);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
@@ -267,6 +270,7 @@ final class ExactRun {
 
     private int decided(ExactReport report, ProofSearch.Result r, long nanos, boolean thin) throws Exception {
         long begin = System.nanoTime();
+        decide.pace(r.seconds);
         int verdict = thin ? decide.thin(trail, r.layers, nanos) : decide.decide(trail, r.layers, nanos);
         report.seconds += (System.nanoTime() - begin) / 1e9;
         report.found = verdict == Decide.FOUND;

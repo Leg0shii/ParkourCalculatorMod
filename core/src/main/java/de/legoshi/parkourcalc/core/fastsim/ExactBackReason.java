@@ -140,9 +140,12 @@ final class ExactBackReason {
         speeds(then, kind, n, d, Math.max(then.speeds[d], fast - SPARE));
     }
 
+    boolean skips(int kind, int n, int to, double[] need) {
+        return ExactBackField.falls(limit, field.pushed(kind, n, to), need);
+    }
+
     void fails(int kind, int n, int to, double[] need, ExactBackField.Most then, ExactBackField.Most refused) {
         ExactBackField.Push p = field.pushed(kind, n, to);
-        if (ExactBackField.falls(limit, p, need)) return;
         if (then == null) {
             falls(p, to, need);
             return;
@@ -156,7 +159,7 @@ final class ExactBackReason {
                 most = slack;
                 best = r;
             }
-            rows(then, p, kind, n, to, best / COUNT, best % COUNT, need[best] - ExactBackField.ROOM - SPARE);
+            rows(then, p, kind, n, to, best / COUNT, best % COUNT, Math.max(then.rows[best], need[best] - ExactBackField.ROOM - SPARE));
             return;
         }
         for (int r = 0; r < need.length; r++) {

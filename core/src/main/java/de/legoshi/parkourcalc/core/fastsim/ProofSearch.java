@@ -675,7 +675,7 @@ final class ProofSearch {
             int left = horizon - node.tick;
             ProofNode cut = null;
             boolean wet = false;
-            if (liquids != null && sunk(node, from, to, slow, fast, left)) {
+            if (liquids != null && !once(node) && sunk(node, from, to, slow, fast, left)) {
                 made.pruned++;
                 made.ahead++;
                 return;
