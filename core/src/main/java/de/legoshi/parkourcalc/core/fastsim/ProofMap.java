@@ -1127,35 +1127,6 @@ final class ProofMap {
         return n >= BITS ? -1L : (1L << n + 1) - 1L;
     }
 
-    double[] only(Pad from, Pad to, int n, boolean leap) {
-        if (from.touch() || from.slime || from.goal || n >= BITS) return null;
-        long bit = 1L << n;
-        for (Bump b : bumps(from)) if ((lands(b, to) & bit) != 0) return null;
-        return only(from.foot, from.high, to, from.trips, bit, leap);
-    }
-
-    double[] only(int index, ProofNode node, boolean trips, int n, boolean leap) {
-        if (n >= BITS) return null;
-        long bit = 1L << n;
-        Window window = window(node.low, node.high, node.vy, node.vy, node.ground);
-        for (Hit hit : window.hits) if ((hit.falls(index) & bit) != 0) return null;
-        Pad to = useful[index];
-        if (node.ground) return node.vy > -0.0784 || node.vy < -0.0785 ? null : only(node.low, node.high, to, trips, bit, leap);
-        return (lands(window.arc, 0, node.low, node.high, to) & bit) == 0 ? null : window.arc;
-    }
-
-    private double[] only(double low, double high, Pad to, boolean trips, long bit, boolean leap) {
-        long fall = lands(DROP, 0, low, high, to);
-        if (!leap) return bit < 4L || (fall & bit) == 0 ? null : DROP;
-        long rise = lands(jump, 0, low, high, to);
-        if ((rise & bit) == 0) return null;
-        return trips && ((lands(DROP, 1, low, high, to) | 4L) & bit) != 0 ? null : jump;
-    }
-
-    double body() {
-        return effects.game.lowSneak ? LOW : BODY;
-    }
-
     void ways(int index, ProofNode node, boolean trips, long[] out) {
         Window window = window(node.low, node.high, node.vy, node.vy, node.ground);
         Pad to = useful[index];
