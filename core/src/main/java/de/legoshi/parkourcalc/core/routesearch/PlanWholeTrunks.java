@@ -68,6 +68,10 @@ final class PlanWholeTrunks {
         return known;
     }
 
+    boolean fits(PlanCandidate way) {
+        return fits(way, way.path, way.ticks);
+    }
+
     private boolean fits(PlanCandidate way, List<PlanTree.Landing> path, int until) {
         List<Object> all = PlanDeadEnds.whole(path);
         PlanWholeSolver.Hint own = hints.get(all);

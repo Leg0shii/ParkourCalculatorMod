@@ -239,7 +239,7 @@ public final class PlanWhole {
     private boolean chains(List<PlanCandidate> way) {
         Boolean known = chained.get(way);
         if (known == null) {
-            known = relaxed(way) < config.possible;
+            known = way.size() == 1 ? whole.trunks.fits(way.get(0)) : relaxed(way) < config.possible;
             chained.put(way, known);
         }
         return known;

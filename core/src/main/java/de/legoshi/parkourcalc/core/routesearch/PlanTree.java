@@ -65,6 +65,8 @@ final class PlanTree implements PlanReach.Landings {
     private List<Landing> found;
     private int refused;
     private PlanWants wants;
+    private PlanReach.Leg shutLeg;
+    private int shutAt;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this.known = known;
@@ -113,6 +115,7 @@ final class PlanTree implements PlanReach.Landings {
     private void follow(List<Landing> landings) {
         for (Landing landing : landings) {
             int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
+            shutLeg = null;
             path.add(landing);
             if (mostRepeats < path.size() && PlanSpread.repeats(path) > mostRepeats) {
                 cut = true;
@@ -228,12 +231,19 @@ final class PlanTree implements PlanReach.Landings {
         if (!expects(climb)) {
             return false;
         }
+        boolean again = trunks != null && shutAt == path.size() && shutLeg != null && shutLeg.leave == leg.leave && shutLeg.exit == leg.exit && Double.compare(shutLeg.roof, leg.roof) == 0 && shutLeg.grab.ladder == climb.ladder && shutLeg.grab.enter == climb.enter;
+        if (again && climb.touch - climb.enter >= 2) {
+            refused++;
+            return false;
+        }
         int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
         path.add(new Landing(leg.into(climb), PlanMap.NONE, climb.touch, cells, 0.0));
         if (deadEnds.covers(path, before, climb.touch)) {
             refused++;
         } else if (trunks != null && trunks.refuses(path, () -> whole.apply(new PlanDraft(map, path, climb.touch, cells)))) {
             refused++;
+            shutLeg = leg.into(climb);
+            shutAt = path.size() - 1;
         } else if (grabbed.add(PlanDeadEnds.whole(path))) {
             PlanDraft draft = new PlanDraft(map, path, climb.touch, cells);
             draft.room = cells.count();
