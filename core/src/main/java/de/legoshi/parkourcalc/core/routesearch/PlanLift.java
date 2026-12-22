@@ -8,6 +8,7 @@ import java.util.TreeMap;
 
 final class PlanLift {
 
+    static final double HAIR = 1.0e-9;
     private static final double SAME = 1.0e-6;
     private static final double NEAR = 0.35;
     private static final double LEAST_GAIN = 0.1;
@@ -27,7 +28,7 @@ final class PlanLift {
     boolean fits(PlanSurface[] surfaces, double y, double nextY) {
         double low = surfaces[floor].height;
         double high = surfaces[onto].height;
-        return low <= y - SAME && low >= nextY - 1.0e-9 && (held ? Math.abs(high - y) < SAME : high > y + SAME && high <= y + PlanReach.STEP);
+        return low <= y - SAME && low >= nextY - HAIR && (held ? Math.abs(high - y) < SAME : high > y + SAME && high <= y + PlanReach.STEP);
     }
 
     static PlanCells forward(PlanReach reach, PlanLift lift, PlanCells cells, double y, double distance, double speed) {

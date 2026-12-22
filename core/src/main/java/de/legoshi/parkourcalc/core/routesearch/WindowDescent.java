@@ -214,6 +214,7 @@ final class WindowDescent {
                     return true;
                 }
                 if (cost == 0.0) {
+                    System.arraycopy(best, 0, headings, 0, headings.length);
                     worst = 0.0;
                     return false;
                 }
