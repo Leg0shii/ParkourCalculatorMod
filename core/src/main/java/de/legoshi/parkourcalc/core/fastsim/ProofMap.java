@@ -52,6 +52,7 @@ final class ProofMap {
         boolean web;
         double[] sink;
         int toGoal = NEVER;
+        int toWater = NEVER;
         int fromStart = NEVER;
         Bump[] bumps;
         int kind;
@@ -973,14 +974,23 @@ final class ProofMap {
     }
 
     private void backward(int horizon) {
+        int[] least = backward(horizon, false);
+        for (int i = 0; i < least.length; i++) pads.get(i).toGoal = least[i];
+        boolean wet = false;
+        for (Pad p : pads) wet |= p.pool && p.toGoal <= horizon;
+        if (wet) least = backward(horizon, true);
+        for (int i = 0; i < least.length; i++) pads.get(i).toWater = wet ? least[i] : NEVER;
+    }
+
+    private int[] backward(int horizon, boolean wet) {
         int[] first = new int[pads.size()];
         int[] apart = new int[first.length];
         for (int i = 0; i < first.length; i++) {
             Pad p = pads.get(i);
-            first[i] = p.toGoal;
+            first[i] = wet && !p.pool ? NEVER : p.toGoal;
             if (!p.goal) apart[i] = distance(gap(p, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - (p.touch() ? 0.0 : overrun));
         }
-        int[] least = grid.spread(first, apart, horizon, new Hops() {
+        return grid.spread(first, apart, horizon, new Hops() {
             @Override
             public int ticks(int known, int open, int most) {
                 return ProofMap.this.ticks(pads.get(open), pads.get(known), most + 1);
@@ -991,7 +1001,6 @@ final class ProofMap {
                 return springs || knownLow - STEP <= openHigh + effects.apex + EDGE;
             }
         });
-        for (int i = 0; i < least.length; i++) pads.get(i).toGoal = least[i];
     }
 
     int over(double level, int most, ProofNode start) {
@@ -1365,9 +1374,10 @@ final class ProofMap {
         for (int i = 0; i < useful.length; i++) {
             Pad p = useful[i];
             if (p.toGoal > ticks) break;
-            if (wet && !p.pool) continue;
+            int rest = wet ? p.toWater : p.toGoal;
+            if (rest > ticks) continue;
             if (inside(p, low, high, ground, x0, x1, z0, z1) && !(p.pool && entry != null && bodies.body(p) != null)) return true;
-            int most = Math.min(LONGEST, ticks - p.toGoal);
+            int most = Math.min(LONGEST, ticks - rest);
             if (!near(p, most, leads, pushes, x0, x1, z0, z1, left, right, back, forth)) continue;
             if (i >= window.ready) window.fill(this, i);
             if (near(p, last(window.ways[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth) && !(p.pool && entry != null && entry.refuses(p))) return true;
