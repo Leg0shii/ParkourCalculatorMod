@@ -9,6 +9,7 @@ final class ExactRivalCone {
     static final double SPEED_PRICE = 12.0;
     private static final double THIN = 1.0e-6;
     private static final double NEAR = 1.0e-5;
+    private static final double SLOW = 0.005;
     private static final double START = Double.parseDouble(System.getProperty("pkc.rival.start", "300"));
     private static final double STEP = Double.parseDouble(System.getProperty("pkc.rival.step", "0.98"));
     private static final double LEAST = Double.parseDouble(System.getProperty("pkc.rival.sigma", "1e-4"));
@@ -899,7 +900,7 @@ final class ExactRivalCone {
                 if (p.limited[a] > 0 || field.slow(p.edge, a) != ExactRivalField.BOTH) continue;
                 double still = p.x[extra];
                 double run = p.x[3 + a] + p.mid[3 + a] * p.x[0] - still;
-                out[p.edge * 4 + 2 + a] += Math.min(Math.abs(still), Math.abs(run));
+                out[p.edge * 4 + 2 + a] += Math.abs(still + run) < SLOW * p.x[0] ? Math.abs(run) : Math.abs(still);
                 extra += 2;
             }
         }
