@@ -184,12 +184,12 @@ final class WindowRows {
         boolean stepped = rollout.stepsTo[t - 1] >= 0;
         boolean stands = !end && (rollout.standsOn[t] >= 0 || rollout.landsLowOn[t] >= 0);
         boolean bumps = !end && rollout.bumpsUnder[t] >= 0;
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped) {
-            return;
-        }
         int climb = end ? WindowRollout.NONE : rollout.climbsTo[t];
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
+        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing) {
+            return;
+        }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
         if (climbing && !end && t <= flown.kicks.length && flown.kicks[t - 1] && !rollout.states[t].collidedHorizontally) {
             FastPlayer p = rollout.states[t];
@@ -295,7 +295,10 @@ final class WindowRows {
         }
         if (end) {
             double left = ladder.normalX != 0 ? ladder.normalX * (ladder.wall - p.posX) : ladder.normalZ * (ladder.wall - p.posZ);
-            add(t, -ladder.normalX, -ladder.normalZ, left + HAIR);
+            boolean pressed = rollout.realWalls && p.collidedHorizontally && Math.abs(left) < 1.0e-9;
+            if (!pressed) {
+                add(t, -ladder.normalX, -ladder.normalZ, left + HAIR);
+            }
             if (t > 1) {
                 FastPlayer before = rollout.states[t - 1];
                 double past = ladder.normalX != 0 ? ladder.normalX * (before.posX - ladder.wall) : ladder.normalZ * (before.posZ - ladder.wall);

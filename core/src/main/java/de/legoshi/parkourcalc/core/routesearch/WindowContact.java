@@ -97,6 +97,7 @@ final class WindowContact implements Cloneable {
     Exit exit = Exit.END;
     FastWorld plane;
     FastWorld planeInReal;
+    FastWorld planeOverReal;
     FastWorld open;
     Ceiling ceiling;
     Ladder ladder;
