@@ -102,6 +102,7 @@ final class WindowRows {
         return sum;
     }
 
+
     double worst() {
         double most = 0.0;
         for (int i = 0; i < count; i++) {
@@ -297,8 +298,8 @@ final class WindowRows {
             add(t, -ladder.normalX, -ladder.normalZ, left + HAIR);
             if (t > 1) {
                 FastPlayer before = rollout.states[t - 1];
-                double behind = ladder.normalX != 0 ? ladder.normalX * (before.posX - ladder.wall) : ladder.normalZ * (before.posZ - ladder.wall);
-                add(t - 1, ladder.normalX, ladder.normalZ, behind);
+                double past = ladder.normalX != 0 ? ladder.normalX * (before.posX - ladder.wall) : ladder.normalZ * (before.posZ - ladder.wall);
+                add(t - 1, ladder.normalX, ladder.normalZ, past - margin - HAIR);
             }
             if (ladder.dry != null) {
                 stayDry(ladder, t);
@@ -531,6 +532,12 @@ final class WindowRows {
                 box[1] = Math.min(box[1], obstacles[i * 4]);
             } else if (most == east) {
                 box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
+            } else if (t == 1 && atFeet[i] && west < 0.0 && east < 0.0 && rollout.states[0].posZ > obstacles[i * 4 + 2] && rollout.states[0].posZ < obstacles[i * 4 + 3]) {
+                if (rollout.states[0].posX <= obstacles[i * 4]) {
+                    box[1] = Math.min(box[1], obstacles[i * 4]);
+                } else {
+                    box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
+                }
             } else {
                 boolean stopsNorth = most == north;
                 if (stopsNorth) {
@@ -538,14 +545,10 @@ final class WindowRows {
                 } else {
                     box[2] = Math.max(box[2], obstacles[i * 4 + 3]);
                 }
-                if (atFeet[i] && !stepped && west < 0.0 && east < 0.0) {
+                if (atFeet[i] && t > 1 && !stepped && west < 0.0 && east < 0.0) {
                     double before = rollout.states[t - 1].posZ;
                     double over = stopsNorth ? before - obstacles[i * 4 + 2] : obstacles[i * 4 + 3] - before;
-                    if (t == 1) {
-                        if (over > 0.0) {
-                            box[west > east ? 1 : 0] = west > east ? Math.min(box[1], obstacles[i * 4]) : Math.max(box[0], obstacles[i * 4 + 1]);
-                        }
-                    } else if (over > -HALF_BODY) {
+                    if (over > -HALF_BODY) {
                         add(t - 1, 0, stopsNorth ? 1 : -1, over + HAIR);
                     }
                 }
