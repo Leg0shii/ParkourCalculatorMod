@@ -38,7 +38,7 @@ final class ProofLiquids {
 
     ProofLiquids(List<FastWorld> worlds, double[] region, ProofSearch.Goal goal, ProofReach reach, FastPlayer start, int horizon, boolean slime) {
         this.reach = reach;
-        this.rise = slime ? BOUNCE : Math.max(RISE, start.motionY);
+        this.rise = slime ? BOUNCE : Math.max(ExactBlocksEffects.of(start).climb, start.motionY);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double fastest = speed;
         for (int t = 0; t < horizon; t++) fastest = Math.max(fastest, reach.farthest(t + 1, speed) - reach.farthest(t, speed));
