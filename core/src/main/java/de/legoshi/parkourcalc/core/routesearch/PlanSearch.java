@@ -168,6 +168,8 @@ public final class PlanSearch {
     private static final double MOST_SPARE = 0.95;
     private static final int LEAST_SPARE = 20;
     private static final boolean FEWER_HOPS = !"false".equals(System.getProperty("pkc.route.fewerHops"));
+    private static final boolean SKIPS = !"false".equals(System.getProperty("pkc.route.skips"));
+    private static final int MOST_SKIPPED = 7;
     private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
     private static final boolean WAYS = !"false".equals(System.getProperty("pkc.route.ways"));
@@ -891,7 +893,8 @@ public final class PlanSearch {
         if (config.expected > 0 && FEWER_HOPS) {
             Set<List<Integer>> fewer = new LinkedHashSet<List<Integer>>();
             for (int i = 0; i < order.size(); i++) {
-                if (order.get(i) >= 0 && order.get(i) == (i == 0 ? map.start : order.get(i - 1).intValue())) {
+                boolean again = order.get(i) >= 0 && order.get(i) == (i == 0 ? map.start : order.get(i - 1).intValue());
+                if (again || SKIPS && i + 1 < order.size() && order.size() <= MOST_SKIPPED) {
                     List<Integer> without = new ArrayList<Integer>(order);
                     without.remove(i);
                     fewer.add(without);
