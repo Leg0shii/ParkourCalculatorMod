@@ -177,6 +177,30 @@ final class RouteJointChain {
         return tiltFrom != null || tiltTo != null;
     }
 
+    void slopes(double[] onX, double[] onZ) {
+        double q0 = 0.0;
+        double q1 = 0.0;
+        double q2 = 0.0;
+        double q3 = 0.0;
+        for (int j = n - 1; j >= from; j--) {
+            if (stopX[j]) {
+                q0 = q1 = 0.0;
+            }
+            if (stopZ[j]) {
+                q2 = q3 = 0.0;
+            }
+            int k = 2 * (j + 1);
+            q0 += 2.0 * miss(meantX[j + 1], low[k], high[k]);
+            q2 += 2.0 * miss(meantZ[j + 1], low[k + 1], high[k + 1]);
+            q1 += 2.0 * miss(goneX[j + 1], lowMove[k], highMove[k]);
+            q3 += 2.0 * miss(goneZ[j + 1], lowMove[k + 1], highMove[k + 1]);
+            onX[j] = clamps[j] && heldX[j] ? 0.0 : q0 + q1;
+            onZ[j] = clamps[j] && heldZ[j] ? 0.0 : q2 + q3;
+            q1 = carryX[j] * onX[j];
+            q3 = carryZ[j] * onZ[j];
+        }
+    }
+
     double[] prices(int at) {
         double q0 = 0.0;
         double q1 = 0.0;

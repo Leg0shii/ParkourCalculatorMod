@@ -211,6 +211,32 @@ public final class RouteJointProbe {
                     }
                     good.warm = true;
                     double right = good.settle(1.0e-13);
+                    for (int k = 2 * good.first + 2; k <= 2 * good.n + 1; k++) {
+                        if (good.chain.low[k] > good.chain.high[k]) {
+                            out.append(String.format(Locale.ROOT, "%n clash at tick %d %s from %.5f to %.5f", k / 2, k % 2 == 0 ? "x" : "z", good.chain.low[k], good.chain.high[k]));
+                            int tt = k / 2;
+                            for (int what = 0; what < 4; what++) {
+                                double px = good.x[tt];
+                                double pz = good.z[tt];
+                                double[][] rects = what == 0 ? tt < good.n ? good.script.sweep(good.steps[tt], px, pz, tt) : good.script.still(good.steps[tt - 1], px, pz, tt - 1) : what == 1 ? good.script.edges(good.steps[tt - 1], px, pz, tt - 1) : what == 2 ? tt < good.n ? good.script.tops(good.steps[tt], px, pz, tt) : new double[0][] : good.script.ends(good.steps[tt - 1], px, pz, tt - 1);
+                                for (double[] r : rects) {
+                                    if (px > r[0] - 0.4 && px < r[1] + 0.4 && pz > r[2] - 0.4 && pz < r[3] + 0.4) {
+                                        out.append(String.format(Locale.ROOT, "%n    %s %.3f %.3f %.3f %.3f for %.4f %.4f", what == 0 ? "wall" : what == 1 ? "roof" : what == 2 ? "floor" : "step", r[0], r[1], r[2], r[3], px, pz));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for (int t = good.first; cost > 1.0 && t < good.n && t + shift >= 0; t++) {
+                        if (own.steps[t + shift].slips) {
+                            double[] q = own.path[t + shift + 1];
+                            for (double[] r : RouteJointScript.boxes(pool.world, RouteJointScript.floor(q[0]), RouteJointScript.floor(q[1]), own.steps[t + shift].from - 1.0, own.steps[t + shift].from + 3.0)) {
+                                if (q[0] > r[0] - 0.9 && q[0] < r[3] + 0.9 && q[1] > r[2] - 0.9 && q[1] < r[5] + 0.9) {
+                                    out.append(String.format(Locale.ROOT, "%n  BOX x %.3f %.3f y %.3f %.3f z %.3f %.3f", r[0], r[3], r[1], r[4], r[2], r[5]));
+                                }
+                            }
+                        }
+                    }
                     java.util.List<String> x = bad.choices();
                     java.util.List<String> y = good.choices();
                     java.util.List<String> both = new java.util.ArrayList<String>(x);

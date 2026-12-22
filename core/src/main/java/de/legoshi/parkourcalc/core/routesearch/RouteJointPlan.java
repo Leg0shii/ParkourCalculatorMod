@@ -20,6 +20,7 @@ final class RouteJointPlan {
     private static final double TOUCH_HEIGHT = 1.0e-7;
     private static final double PRESS = 1.0e-4;
     private static final double CUT = 0.00499;
+    private static final double CUT_OUT = 0.00501;
     private static final RouteJointScript.Step NOTHING = new RouteJointScript.Step();
     private static final int PASSES = 24;
     private static final int TILTS = 6;
@@ -58,6 +59,10 @@ final class RouteJointPlan {
     private static final int SUPPORT = 4;
     private static final int SIDE_LATE = 5;
     private static final int SIDE_EARLY = 6;
+    private static final int CUTS = 7;
+    private static final int MOST_CUTS = Integer.getInteger("pkc.route.jointCuts", 2);
+    private static final double CUT_REACH = 4.0;
+    private static final double CUT_WORTH = 0.1;
     private int later;
     private Choice[] why;
     List<Choice> banned = new ArrayList<Choice>();
@@ -143,7 +148,7 @@ final class RouteJointPlan {
             int have = oldCounts[k];
             int want = counts[k];
             for (int j = 0; j < want; j++) {
-                steps[to] = j == want - 1 ? script.steps[stay.first + stay.ticks - 1] : stay.run;
+                steps[to] = j == want - 1 ? script.steps[stay.first + stay.ticks - 1] : have == want ? script.steps[stay.first + j] : stay.run;
                 stayAt[to] = k;
                 double at = lean == 1 ? j == want - 1 ? have - 1 : Math.min(j, Math.max(0, have - 2))
                         : lean == 2 ? Math.max(0, j - want + have)
@@ -602,6 +607,59 @@ final class RouteJointPlan {
             cutX[t] = Math.abs(chain.goneX[t] + steps[t].driftX / steps[t - 1].carry) <= most * (cutX[t] ? 1.05 : 1.0);
             cutZ[t] = Math.abs(chain.goneZ[t] + steps[t].driftZ / steps[t - 1].carry) <= most * (cutZ[t] ? 1.05 : 1.0);
         }
+        holdCuts();
+    }
+
+    private void holdCuts() {
+        for (Choice c : banned) {
+            if (c.kind == CUTS && c.tick > chain.from && c.tick < n && !free(c.tick)) {
+                (c.rect[0] == 0.0 ? cutX : cutZ)[c.tick] = c.rect[1] == 0.0;
+            }
+        }
+    }
+
+    private void pushCuts() {
+        for (Choice c : banned) {
+            if (c.kind == CUTS && c.rect[1] != 0.0 && c.tick > chain.from && c.tick < n && !free(c.tick)) {
+                RouteJointScript.Step before = steps[c.tick - 1];
+                boolean x = c.rect[0] == 0.0;
+                if (x ? before.stopX : before.stopZ) {
+                    continue;
+                }
+                double drift = (x ? steps[c.tick].driftX : steps[c.tick].driftZ) / before.carry;
+                int k = 2 * c.tick + (x ? 0 : 1);
+                if (c.rect[1] > 0.0) {
+                    chain.lowMove[k] = CUT_OUT / before.carry - drift;
+                } else {
+                    chain.highMove[k] = -CUT_OUT / before.carry - drift;
+                }
+            }
+        }
+    }
+
+    private void cutDoubts(List<Choice> out) {
+        double[][] slope = new double[2][n];
+        chain.slopes(slope[0], slope[1]);
+        List<Choice> found = new ArrayList<Choice>();
+        for (int t = chain.from + 1; t < n; t++) {
+            RouteJointScript.Step before = steps[t - 1];
+            for (int axis = 0; axis < 2 && !free(t) && !free(t - 1); axis++) {
+                if (axis == 0 ? before.stopX : before.stopZ) {
+                    continue;
+                }
+                boolean cut = axis == 0 ? cutX[t] : cutZ[t];
+                double v = before.carry * (axis == 0 ? chain.goneX[t] : chain.goneZ[t]) + (axis == 0 ? steps[t].driftX : steps[t].driftZ);
+                double on = slope[axis][t];
+                double gain = cut ? CUT * Math.abs(on) : Math.abs(v) < CUT_REACH * CUT ? v * on : 0.0;
+                if (gain > CUT_WORTH * cost) {
+                    Choice c = new Choice(t, CUTS, new double[]{axis, cut ? on > 0.0 ? -1.0 : 1.0 : 0.0, 0.0, 0.0});
+                    c.price = gain;
+                    found.add(c);
+                }
+            }
+        }
+        found.sort((p, q) -> Double.compare(q.price, p.price));
+        out.addAll(found.size() > MOST_CUTS ? found.subList(0, MOST_CUTS) : found);
     }
 
     void collect() {
@@ -611,7 +669,9 @@ final class RouteJointPlan {
         }
         Arrays.fill(why, null);
         lost = 0;
+        holdCuts();
         carries();
+        pushCuts();
         for (int t = first + (blank ? 2 : 1); t <= n; t++) {
             RouteJointScript.Step before = loose && t <= first + 2 ? NOTHING : steps[t - 1];
             RouteJointScript.Step s = t < steps.length ? steps[t] : null;
@@ -991,7 +1051,11 @@ final class RouteJointPlan {
             }
         }
         out.sort((p, q) -> Double.compare(q.price, p.price));
-        return out.size() > most ? out.subList(0, most) : out;
+        List<Choice> best = out.size() > most ? new ArrayList<Choice>(out.subList(0, most)) : out;
+        if (MOST_CUTS > 0) {
+            cutDoubts(best);
+        }
+        return best;
     }
 
     void from(RouteJointPlan other, Choice ban) {

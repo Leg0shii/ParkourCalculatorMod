@@ -280,7 +280,11 @@ final class RouteJointScript {
                     steps[t++] = stay.run;
                 }
             }
-            Step[] own = k > 0 && count == 1 && ends(row.legs[k - 1].steps) ? leg.walked(start) : leg.steps;
+            boolean walks = k > 0 && (ends(row.legs[k - 1].steps) || k == 1 && offset == 0 && row.legs[0].steps.length == 0 && start.collidedHorizontally);
+            if (walks && count > 1 && stays.get(k - 1).run.radius > steps[t - count + 1].stroll) {
+                steps[t - count + 1] = slowed(stays.get(k - 1).run);
+            }
+            Step[] own = walks && count == 1 ? leg.walked(start) : leg.steps;
             for (int j = 0; j < leg.steps.length; j++) {
                 stayOf[t] = k > 0 && j == 0 ? k - 1 : -1;
                 path[t] = shape[0][j].clone();
@@ -367,6 +371,13 @@ final class RouteJointScript {
             out[1].radius = walks ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
         }
         return out;
+    }
+
+    private Step slowed(Step run) {
+        Step s = run.copy();
+        s.walks = true;
+        s.radius = groundPush(run.drag, true);
+        return s;
     }
 
     static Step[] soft(FastPlayer start, Step[] steps) {
