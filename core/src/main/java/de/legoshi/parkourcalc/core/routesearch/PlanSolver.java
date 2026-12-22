@@ -51,11 +51,14 @@ final class PlanSolver {
     private static final double LEAN = 1.0e-3;
     private static final double FAILED = Double.MAX_VALUE;
 
+    private static final boolean EDGES = !"0".equals(System.getProperty("pkc.route.edges"));
+
     private final double goalX;
     private final double goalZ;
     private final WindowRollout rollout;
     private final PlanFollow beam;
     private final WindowRows rows;
+    private final PlanEdgeTry edge;
     private final WindowDescent descent;
     private final WindowDescent.Replay replay;
     private final WindowThrift catches = new WindowThrift();
@@ -70,6 +73,7 @@ final class PlanSolver {
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
+        this.edge = new PlanEdgeTry(scene, origin, target);
         this.rollout = new WindowRollout(origin, scene);
         this.beam = new PlanFollow(rollout);
         this.rows = new WindowRows(scene, rollout, target);
@@ -91,12 +95,13 @@ final class PlanSolver {
     }
 
     long work() {
-        return rollout.ticks + descent.math.work();
+        return rollout.ticks + descent.math.work() + edge.work();
     }
 
     void startAt(FastPlayer start, int tick) {
         rollout.startAt(start);
         rows.offset = tick;
+        edge.startAt(start, tick);
     }
 
 
@@ -428,6 +433,22 @@ final class PlanSolver {
         }
         if (!descent.impossible) {
             c.missed(descent.worst, headings, rollout.eased);
+        }
+        return EDGES && start == 0 && !c.walls && c.miss < PlanEdgeTry.NEAR && atTheEdge(c);
+    }
+
+    private boolean atTheEdge(PlanCandidate c) {
+        PlanEdgeTry.Verdict verdict = edge.ask(c);
+        c.closed = verdict == PlanEdgeTry.Verdict.CLOSED;
+        if (verdict != PlanEdgeTry.Verdict.OPEN) {
+            return false;
+        }
+        prepare(c);
+        for (int turn = 0; turn < PlanEdgeTry.TURNS; turn++) {
+            double[] headings = edge.headings(turn, rollout.eased);
+            if (descent.solve(c.plan, headings, SOLVE_ROUNDS) && replay.gained()) {
+                return true;
+            }
         }
         return false;
     }
