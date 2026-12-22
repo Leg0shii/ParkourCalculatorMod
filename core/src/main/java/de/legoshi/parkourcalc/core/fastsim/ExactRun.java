@@ -60,6 +60,8 @@ final class ExactRun {
     private static final double WORTH_LATE = 0.9;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 3000);
+    private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 3000);
+    private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
@@ -190,15 +192,9 @@ final class ExactRun {
             }
             tell("KEPT %s", trail.kept);
             if (decide != null && i + 1 == passes.size()) {
-                int verdict = decide.decide(trail, r.layers, deadline - System.nanoTime());
-                tell("DECIDED %d", verdict);
-                if (verdict == Decide.REFUSED) {
-                    report.open = null;
-                    if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
-                }
+                decided(report, r, deadline - System.nanoTime());
                 break;
             }
-            r.layers.clear();
             boolean late = pass.sets > 1;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
             if (late && same != pass) again = AGAIN;
@@ -207,11 +203,29 @@ final class ExactRun {
             if (again > 0 && shrunk && i > 0 && i < passes.size()) {
                 again--;
                 i--;
+                r.layers.clear();
                 continue;
             }
+            if (EARLY && decide != null && late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST) {
+                if (decided(report, r, (deadline - System.nanoTime()) / 3) != Decide.UNKNOWN) break;
+            }
+            r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;
+    }
+
+    private int decided(ExactReport report, ProofSearch.Result r, long nanos) throws Exception {
+        long begin = System.nanoTime();
+        int verdict = decide.decide(trail, r.layers, nanos);
+        report.seconds += (System.nanoTime() - begin) / 1e9;
+        report.found = verdict == Decide.FOUND;
+        tell("DECIDED %s seconds %.2f", verdict == Decide.FOUND ? "found" : verdict == Decide.REFUSED ? "refused" : "unknown", (System.nanoTime() - begin) / 1e9);
+        if (verdict == Decide.REFUSED) {
+            report.open = null;
+            if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;
+        }
+        return verdict;
     }
 
     static boolean pulled(ExactBack back, List<List<ProofSearch.Entry>> layers, boolean unsupported) {

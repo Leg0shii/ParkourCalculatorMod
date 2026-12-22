@@ -185,7 +185,16 @@ public final class ProofMain {
         ExactRun run = new ExactRun(c);
         run.watch = watch;
         run.say = System.out::println;
+        ExactLandDecide decide = "false".equals(System.getProperty("pkc.proof.decide")) ? null : new ExactLandDecide(c, () -> false, nanos);
+        if (decide != null) decide.say = System.out::println;
+        if (decide != null && path != null) decide.before = learn -> {
+            ExactLearnRun judge = new ExactLearnRun(learn);
+            learn.judge = judge;
+            System.out.println("HUNT known route followed to tick " + judge.follow(path));
+        };
+        run.decide = decide;
         ExactReport report = run.run(nanos);
+        if (decide != null) for (ExactLand.Move m : decide.found) System.out.println("ROW " + m.keys + " " + m.yaw);
         if (Boolean.getBoolean("pkc.proof.follow") && run.trail != null && report.open != null) {
             follow(c, run.trail, (long) (Double.parseDouble(System.getProperty("pkc.tube.seconds", "30")) * 1e9));
         }
@@ -195,7 +204,7 @@ public final class ProofMain {
             for (ProofSearch.Entry e = run.last.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
             for (String line : chain) System.out.println(line);
         }
-        String verdict = report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
+        String verdict = report.found ? "LANDED in " + horizon : report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
                 : report.open != null ? "OPEN goal possible at " + report.open.ticks() + (report.stopped ? " in the last full pass" : "")
                 : report.stopped ? "OPEN time out in layer " + run.last.reachedLayers : "UNSUPPORTED nothing up to " + horizon;
         say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,
