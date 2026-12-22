@@ -212,6 +212,7 @@ public final class RouteSearchController {
     private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
     private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
+    private static final boolean EXACT_OTHERS = Boolean.getBoolean("pkc.route.exactOthers");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
     private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 8_000L) * 1_000_000L;
     private final ExactMemory exactMemory = new ExactMemory();
@@ -655,6 +656,7 @@ public final class RouteSearchController {
             c.longest = EXACT_LONGEST;
             c.climbs = false;
             c.tailNanos = EXACT_TAIL_NANOS;
+            if (EXACT_OTHERS) c.others = this::otherRoutes;
         }
         c.searching = () -> {
             Thread w = worker;
@@ -4337,6 +4339,14 @@ public final class RouteSearchController {
             for (java.util.Iterator<Rival> it = rivals.iterator(); it.hasNext(); ) if (it.next().rows.size() > rows.size()) it.remove();
             rivals.add(new Rival(rows, source));
         }
+    }
+
+    private List<List<InputRow>> otherRoutes() {
+        List<List<InputRow>> out = new ArrayList<List<InputRow>>();
+        synchronized (laneLock) {
+            for (Rival r : rivals) out.add(r.rows);
+        }
+        return out;
     }
 
     int rivalCount() {
