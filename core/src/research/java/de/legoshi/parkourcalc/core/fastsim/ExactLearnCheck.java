@@ -18,6 +18,7 @@ public final class ExactLearnCheck {
         double[] slow;
         boolean[] crept;
         double[] end;
+        double[][] cuts;
     }
 
     private static Way way(Random r) {
@@ -30,6 +31,7 @@ public final class ExactLearnCheck {
         w.keep = new double[2 * w.n];
         w.slow = new double[2 * w.n];
         w.crept = new boolean[w.n];
+        w.cuts = new double[w.n][];
         double x = w.s[0];
         double z = w.s[1];
         double vx = w.s[2];
@@ -50,6 +52,13 @@ public final class ExactLearnCheck {
             if (r.nextInt(12) == 0) {
                 w.stop[2 * t] = x + 0.5 * wx;
                 goX = 0.5 * wx;
+            }
+            if (r.nextInt(5) == 0) {
+                double a = r.nextGaussian();
+                double b = r.nextGaussian();
+                double c = r.nextGaussian() * 3.0;
+                double d = r.nextGaussian() * 3.0;
+                w.cuts[t] = new double[] {a, b, c, d, a * x + b * z + c * vx + d * vz + r.nextGaussian() * 0.1 + 0.05};
             }
             x += goX;
             z += goZ;
@@ -79,6 +88,7 @@ public final class ExactLearnCheck {
         for (int t = 0; t < w.n; t++) {
             c.push[t] = w.push[t];
             c.crept[t] = w.crept[t];
+            if (w.cuts[t] != null) c.cut(t, w.cuts[t], 0, w.cuts[t][4]);
             for (int a = 0; a < 2; a++) {
                 c.stop[2 * t + a] = w.stop[2 * t + a];
                 c.keep[2 * t + a] = w.keep[2 * t + a];
