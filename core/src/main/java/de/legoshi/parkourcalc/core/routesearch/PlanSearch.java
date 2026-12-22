@@ -357,6 +357,7 @@ public final class PlanSearch {
         boolean waited;
         boolean whole;
         boolean corner;
+        boolean caught;
 
         Task(Stage stage, Level level, int round) {
             this.stage = stage;
@@ -403,6 +404,7 @@ public final class PlanSearch {
     private PlanForward forward;
     private WindowScene scene;
     private PlanCorners corners;
+    private PlanCatchCorners catches;
     private long orders;
     private int running;
     private boolean searching;
@@ -602,6 +604,7 @@ public final class PlanSearch {
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
         corners = PlanCorners.ON && config.ownOrders && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin) : null;
+        catches = PlanCatchCorners.ON && corners != null && map.ladders.length > 0 ? new PlanCatchCorners(scene, new WindowRows.Target(target()), origin, new PlanWholeMap(map, forward, this::abandoned)) : null;
         least = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
         if (config.spare >= 0) {
             limit = Math.min(limit, firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
@@ -950,6 +953,10 @@ public final class PlanSearch {
         if (ask != null) {
             return corner(ask);
         }
+        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos, running == 0 && toGoal.isEmpty() && byLadder.isEmpty(), limit, result.found);
+        if (caught != null) {
+            return corner(caught);
+        }
         if (!beside.isEmpty()) {
             boolean opens = beside.peek().stage == Stage.MAP;
             boolean idle = toGoal.isEmpty() && byLadder.isEmpty() && (running == 0 || !opens);
@@ -973,6 +980,17 @@ public final class PlanSearch {
             }
         };
         out.corner = true;
+        return out;
+    }
+
+    private Task corner(PlanCatchCorners.Ask ask) {
+        Task out = new Task(Stage.SOLVE, new Level(first, ask.target, 0, BY_LADDER), 0) {
+            @Override
+            void run(PlanSolver solver, Replay replay) {
+                replay.catches().answer(ask);
+            }
+        };
+        out.caught = true;
         return out;
     }
 
@@ -1052,6 +1070,8 @@ public final class PlanSearch {
         running--;
         if (task.corner) {
             corners.took(took);
+        } else if (task.caught) {
+            catches.took(took);
         } else if (task.level.root.ways.beside) {
             besideNanos += took;
         } else if (!task.whole) {
@@ -1433,7 +1453,9 @@ public final class PlanSearch {
                     return;
                 }
                 boolean dead = level.root.deadEnds.covers(draft.path, 0, draft.ticks) || late(level.root, draft.grab);
-                boolean turns = corners != null && draft.grab == null && level.root.offset == 0 && level.root.map.held == null && !level.root.ways.beside && level.root.kick == null;
+                boolean fromStart = corners != null && level.root.offset == 0 && level.root.map.held == null && !level.root.ways.beside && level.root.kick == null;
+                boolean turns = fromStart && draft.grab == null;
+                boolean catching = fromStart && catches != null && draft.grab != null && !map.ladders[draft.grab.ladder].wet();
                 WindowPlan plan = dead && !turns ? null : PlanCandidate.plan(draft, level.root.map, scene);
                 PlanCandidate candidate = plan == null || dead ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null) {
@@ -1454,6 +1476,9 @@ public final class PlanSearch {
                 }
                 if (turns && plan != null && level.target < limit) {
                     corners.ask(plan, draft, level.root.map);
+                }
+                if (catching && plan != null && level.target < limit) {
+                    catches.ask(plan, draft, level.root.map, level.target);
                 }
                 if (config.ways && draft.grab != null) {
                     level.ways.screened(draft, candidate == null ? Double.MAX_VALUE : candidate.miss);
@@ -1809,14 +1834,20 @@ public final class PlanSearch {
         Touch touch;
         long ticks;
         private PlanCorners.Desk corners;
+        private PlanCatchCorners.Desk catches;
 
         PlanCorners.Desk corners() {
             corners = corners == null ? PlanSearch.this.corners.new Desk(this::plays, () -> level.target >= limit || abandoned()) : corners;
             return corners;
         }
 
+        PlanCatchCorners.Desk catches() {
+            catches = catches == null ? PlanSearch.this.catches.new Desk(this::plays, () -> level.target >= limit || abandoned()) : catches;
+            return catches;
+        }
+
         long work() {
-            return ticks + (corners == null ? 0L : corners.work());
+            return ticks + (corners == null ? 0L : corners.work()) + (catches == null ? 0L : catches.work());
         }
 
         void start(Level level) {
@@ -1878,7 +1909,7 @@ public final class PlanSearch {
     private String describe() {
         StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "first possible %d, %d surfaces, %d ladders, %d dead ends, %d grabs, %d touched, %d put back, %.1fM work", firstPossibleTick,
                 map.surfaces.length, map.ladders.length, first == null ? 0 : first.deadEnds.size(), grabs.get(), roots.get(), put.get(), result.work / 1.0e6));
-        out.append(corners == null ? "" : ", " + corners);
+        out.append(corners == null ? "" : ", " + corners).append(catches == null ? "" : ", " + catches);
         for (Stage stage : Stage.values()) {
             out.append(String.format(Locale.ROOT, ", %s %.2f s", stage.name().toLowerCase(Locale.ROOT), nanos.get(stage.ordinal()) / 1.0e9));
         }
