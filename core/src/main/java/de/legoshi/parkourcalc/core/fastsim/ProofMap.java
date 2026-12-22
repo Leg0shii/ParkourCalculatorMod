@@ -149,7 +149,7 @@ final class ProofMap {
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
-    private static final double SOAKED = 0.03;
+    private static final double SOAKED = 0.001;
     private static final int SLICES = Integer.getInteger("pkc.back.slices", 8);
     private static final double LOW = 1.65F;
     private static final Bump[] FREE = new Bump[0];
@@ -1144,7 +1144,7 @@ final class ProofMap {
     }
 
     long freed(Pad web, Pad to) {
-        double top = web.high + SOAKED;
+        double top = web.high + ExactBlocks.WEB_FALL * rise + SOAKED;
         double step = to.touch() ? 0.0 : STEP;
         if (to.low > top + step + EDGE) return 0;
         int first = Math.max(1, sinking(web.low - to.high));
