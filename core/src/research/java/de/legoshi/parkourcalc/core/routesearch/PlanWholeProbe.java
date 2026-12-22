@@ -22,8 +22,11 @@ public final class PlanWholeProbe {
 
     public static void explain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, int[] keys, float[] yaws) {
         int n = keys.length;
-        PlanMap map = new PlanMap(world, origin, goal.region(), false);
-        PlanForward forward = new PlanForward(map, n + 4, () -> false);
+        PlanMap dry = new PlanMap(world, origin, goal.region(), false);
+        PlanForward walks = new PlanForward(dry, n + 4, () -> false);
+        boolean swims = walks.seekGoal() < 0;
+        PlanMap map = swims ? new PlanMap(world, origin, goal.region(), true) : dry;
+        PlanForward forward = swims ? new PlanForward(map, n + 4, () -> false) : walks;
         System.out.println("first possible " + forward.seekGoal() + " route " + n);
         java.util.function.IntFunction<FastWorld> worlds = t -> timeline == null || timeline.length == 0 ? world : timeline[Math.min(t, timeline.length - 1)];
         FastPlayer[] states = new FastPlayer[n + 1];
@@ -38,9 +41,17 @@ public final class PlanWholeProbe {
         }
         List<int[]> contacts = new ArrayList<int[]>();
         PlanLadder on = null;
-        for (int[] c : PlanOrders.contacts(map, world, worlds, origin, keys, yaws)) {
+        List<int[]> touched = new ArrayList<int[]>(PlanOrders.contacts(map, world, worlds, origin, keys, yaws));
+        for (int t = 1; t < n; t++) {
+            int wet = WindowScene.kicked(states[t]) ? map.ladderUnder(states[t]) : PlanMap.NONE;
+            if (wet >= 0 && map.ladders[wet].wet()) {
+                touched.add(new int[]{PlanOrders.ladder(wet), t});
+            }
+        }
+        touched.sort((x, y) -> Integer.compare(x[1], y[1]));
+        for (int[] c : touched) {
             PlanLadder next = c[0] >= 0 ? null : map.ladders[PlanOrders.ladderOf(c[0])];
-            if (on == null || next == null || !on.sameColumn(next)) {
+            if (on == null || next == null || !on.sameColumn(next) && !(on.wet() && on.pool == next.pool)) {
                 contacts.add(c);
             }
             on = next;
