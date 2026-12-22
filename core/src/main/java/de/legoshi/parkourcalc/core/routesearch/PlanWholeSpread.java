@@ -31,6 +31,7 @@ final class PlanWholeSpread implements PlanReach.Landings {
     private final PlanMap map;
     private final PlanCells[][] useful;
     private final PlanClimbs climbs;
+    private PlanClimbs.Ends ends;
     private final PlanCells[][] remaining;
     private final Predicate<PlanReach.Climb> refused;
     private final PlanReach reach;
@@ -52,7 +53,7 @@ final class PlanWholeSpread implements PlanReach.Landings {
         for (int t = 0; t <= limit; t++) {
             bounces.add(new HashMap<List<Integer>, PlanCells>());
         }
-        wants = new PlanWants(map, remaining, useful, limit, climbs);
+        wants = new PlanWants(map, remaining, useful, limit, climbs, Integer.MAX_VALUE);
         reach.start(limit);
         starting = false;
         for (int t = 0; t <= limit && !stopped.getAsBoolean(); t++) {
@@ -108,10 +109,15 @@ final class PlanWholeSpread implements PlanReach.Landings {
         return wants.lowest(tick);
     }
 
+    private PlanClimbs.Ends ends() {
+        ends = climbs.fresh(ends, remaining, Integer.MAX_VALUE);
+        return ends;
+    }
+
     @Override
     public long[] later(int ladder, int height) {
         return later.computeIfAbsent(PlanClimbs.key(ladder, height), k -> {
-            long[] ticks = climbs.arrivals(ladder, height, remaining);
+            long[] ticks = climbs.arrivals(ends(), ladder, height);
             return ticks == null ? PlanTicks.none() : PlanTicks.since(PlanTicks.first(ticks));
         });
     }

@@ -137,6 +137,31 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void provesAGoalUnderTheStart() {
+        config.proves = true;
+        PlanSearch.Result r = search(on(0, 0, 1.0)).run();
+        assertTrue(r.note, r.found);
+        assertEquals(1, r.ticks);
+    }
+
+    @Test
+    public void stepsBackOntoItsBlockForARunUp() {
+        world.set(0, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(1, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1}));
+        world.set(6, -8, 8, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        new Movement189(world).setPosition(from, 1.370680009656, 6.0, -0.300067463613);
+        from.motionX = -0.03288913730679145;
+        from.motionY = -0.0784000015258789;
+        from.motionZ = -0.12001266039208135;
+        from.onGround = true;
+        config.proves = true;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(6, 8, -7.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 6, 8, -7.0);
+        assertEquals(r.note, 36, r.ticks);
+    }
+
+    @Test
     public void climbsAStairByTheVeryEdgeOfEveryStep() {
         BlockKind step = BlockKind.of("minecraft:stone_slab", 8, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
         world.set(0, 0, 0, step);
@@ -351,6 +376,24 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertEquals(16, r.ticks);
         assertLands(r, -2, 3, 1.0);
+    }
+
+    @Test
+    public void runsIntoTheEdgeOfALowCeilingToDropBelowIt() {
+        for (int z = -1; z <= 5; z++) {
+            world.set(0, z <= 0 ? 0 : -1, z, STONE);
+            world.set(0, z <= 1 ? 3 : 2, z, STONE);
+            for (int y = -1; y <= 3; y++) {
+                world.set(-1, y, z, STONE);
+                world.set(1, y, z, STONE);
+            }
+        }
+        new Movement189(world).setPosition(from, 0.4, 1.0, 0.606);
+        from.motionZ = 0.226;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 2, 0.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(7, r.ticks);
+        assertLands(r, 0, 2, 0.0);
     }
 
     private void assertClimbs() {
