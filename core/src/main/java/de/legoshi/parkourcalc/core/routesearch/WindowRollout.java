@@ -19,10 +19,14 @@ final class WindowRollout {
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
     static final byte SIDEWAYS = 1;
-    static final byte CREEPING = 3;
     static final byte RELEASED = 2;
+    static final byte SLANTED = 3;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double INERTIA = 0.005;
+    private static final boolean GROUND_STOPS = !"false".equals(System.getProperty("pkc.plan.groundStops"));
+    private static final double RUN_PUSH = 0.1274;
+    private static final double LEAP_PUSH = 0.3249;
+    private static final double LEAST_PART = 0.2;
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
@@ -340,7 +344,7 @@ final class WindowRollout {
             keys[t] |= FastMovement.JUMP;
         }
         if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
-            keys[t] = eased[t] == CREEPING ? keys[t] | FastMovement.SNEAK : eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
+            keys[t] = eased[t] == SLANTED ? keys[t] | FastMovement.A : eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
         }
         if (contact.climbedTo && t == contact.slack) {
             keys[t] &= ~(FastMovement.W | FastMovement.A);
@@ -363,6 +367,9 @@ final class WindowRollout {
         if (unpressed[t]) {
             p.motionY = PlanPool.KICK;
             p.collidedHorizontally = true;
+        }
+        if (p.onGround && p.inWater && climbsTo[t] >= 0 && (contact.ladder != null || Math.abs(p.posY - contact.height) > SAME_HEIGHT)) {
+            p.onGround = false;
         }
         if (stop != null) {
             stop.hit(scene.real, p, fromX, fromZ);
@@ -697,12 +704,28 @@ final class WindowRollout {
 
     private double pushed(int tick, boolean alongX) {
         FastPlayer a = states[tick];
-        if (a.onGround || (keys[tick] & (FastMovement.W | FastMovement.A)) == 0) {
+        if (a.onGround && !GROUND_STOPS || (keys[tick] & (FastMovement.W | FastMovement.A)) == 0) {
             return 0.0;
         }
         double heading = Math.toRadians(yaws[tick] - turn(keys[tick]));
+        if (a.onGround) {
+            return groundPush(tick, alongX, heading) * (alongX ? -Math.sin(heading) : Math.cos(heading));
+        }
         double push = a.jumpMovementFactor * ((keys[tick] & FastMovement.SNEAK) != 0 ? SNEAKING : 1.0) * ((keys[tick] & FastMovement.A) == 0 ? 0.98 : 1.0);
         return push * (alongX ? -Math.sin(heading) : Math.cos(heading));
+    }
+
+    private double groundPush(int tick, boolean stopsX, double heading) {
+        FastPlayer a = states[tick];
+        FastPlayer b = states[tick + 1];
+        double part = Math.abs(stopsX ? Math.cos(heading) : Math.sin(heading));
+        double free = stopsX ? b.motionZ : b.motionX;
+        if (part > LEAST_PART && free != 0.0) {
+            double before = stopsX ? a.motionZ : a.motionX;
+            double moved = stopsX ? b.posZ - a.posZ : b.posX - a.posX;
+            return Math.abs(moved - (Math.abs(before) < INERTIA ? 0.0 : before)) / part;
+        }
+        return (keys[tick] & FastMovement.JUMP) != 0 ? LEAP_PUSH : RUN_PUSH;
     }
 
     void places(PlanRelax from) {

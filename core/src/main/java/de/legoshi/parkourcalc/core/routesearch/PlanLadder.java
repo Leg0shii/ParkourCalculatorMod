@@ -35,6 +35,7 @@ final class PlanLadder {
     private double first;
     private double last;
     private boolean dry;
+    private boolean floored;
     private double[] region;
     private List<PlanLadder> faces;
 
@@ -150,6 +151,7 @@ final class PlanLadder {
                 piece.from = part[0];
                 piece.to = part[1];
                 piece.dry = i >= wet;
+                piece.floored = pool.floored();
                 piece.first = l.first;
                 piece.last = l.last;
                 piece.region = r;
@@ -208,6 +210,10 @@ final class PlanLadder {
     boolean behind(double low, double high) {
         boolean enters = from + to < (normalX != 0 ? region[2] + region[3] : region[0] + region[1]);
         return enters ? high < (normalX != 0 ? region[2] : region[0]) : low > (normalX != 0 ? region[3] : region[1]);
+    }
+
+    boolean floored() {
+        return floored;
     }
 
     boolean dry() {

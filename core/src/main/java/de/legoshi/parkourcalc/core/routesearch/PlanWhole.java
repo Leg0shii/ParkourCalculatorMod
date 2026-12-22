@@ -295,24 +295,26 @@ public final class PlanWhole {
             }
             String shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
             double[] headings = solver.all();
+            byte[] eased = solver.eased();
             boolean lands = solver.land(40);
             if (!lands && !map.kicks() && slowed(way) < config.possible) {
                 headings = solver.all();
                 lands = solver.land(40);
             }
-            if (!lands && !map.kicks() && solver.begin(way.pieces)) {
-                lands = solver.landGently(config.possible, 40);
-            }
             String by = lands ? "whole" : "";
             if (PlanWholeGround.covers(way.pieces) && !lands) {
-                boolean also = ground.land(way.pieces.get(0), headings);
+                boolean also = ground.land(way.pieces.get(0), headings, eased);
                 by += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
                 lands |= also;
+            }
+            if (!lands && solver.landLater(way.pieces, config.possible, 40)) {
+                lands = true;
+                by = "later";
             }
             if (lands) {
                 landed++;
             }
-            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by, way.text()));
+            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by + ", " + (System.nanoTime() - landing) / 1000000L + " ms", way.text()));
             if (!shape.isEmpty()) {
                 result.notes.add(shape + "after the exact tries:" + solver.trace() + solver.describe(true));
             }
