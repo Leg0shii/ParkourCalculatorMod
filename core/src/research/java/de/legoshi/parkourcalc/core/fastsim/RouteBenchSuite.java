@@ -623,6 +623,7 @@ public class RouteBenchSuite {
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
         if (name.equals("loose")) return (p, budget) -> loose(p, budget);
+        if (name.equals("ahead")) return (p, budget) -> AheadBench.run(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
         if (name.equals("oracle")) return (p, budget) -> oracle(p);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
