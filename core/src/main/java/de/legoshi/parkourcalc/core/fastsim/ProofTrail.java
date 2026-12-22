@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 final class ProofTrail {
 
@@ -71,6 +72,73 @@ final class ProofTrail {
         public int hashCode() {
             return (int) (vy ^ vy >>> 32) * 31 + (ground ? 1 : 0);
         }
+    }
+
+    private static final class Chart {
+        static final int CELLS = 96;
+        private final double y0;
+        private final double v0;
+        private final double perY;
+        private final double perV;
+        private final int[][] sums = new int[CELLS + 1][CELLS + 1];
+        private final boolean none;
+
+        Chart(List<double[]> spans) {
+            double yMost = Double.NEGATIVE_INFINITY;
+            double vMost = Double.NEGATIVE_INFINITY;
+            double yLeast = Double.POSITIVE_INFINITY;
+            double vLeast = Double.POSITIVE_INFINITY;
+            for (double[] s : spans) {
+                yLeast = Math.min(yLeast, s[0]);
+                yMost = Math.max(yMost, s[1]);
+                vLeast = Math.min(vLeast, s[2]);
+                vMost = Math.max(vMost, s[3]);
+            }
+            none = spans.isEmpty();
+            y0 = yLeast;
+            v0 = vLeast;
+            perY = (CELLS - 1) / Math.max(yMost - yLeast, 1.0e-3);
+            perV = (CELLS - 1) / Math.max(vMost - vLeast, 1.0e-3);
+            for (double[] s : spans) {
+                int yTo = cell(s[1], y0, perY);
+                int vTo = cell(s[3], v0, perV);
+                for (int i = cell(s[0], y0, perY); i <= yTo; i++) for (int k = cell(s[2], v0, perV); k <= vTo; k++) sums[i + 1][k + 1] = 1;
+            }
+            for (int i = 1; i <= CELLS; i++) for (int k = 1; k <= CELLS; k++) sums[i][k] += sums[i - 1][k] + sums[i][k - 1] - sums[i - 1][k - 1];
+        }
+
+        private static int cell(double v, double from, double per) {
+            return (int) Math.max(0.0, Math.min(CELLS - 1, Math.floor((v - from) * per)));
+        }
+
+        boolean any(double low, double high, double slow, double fast) {
+            if (none || high < y0 || fast < v0) return false;
+            if ((low - y0) * perY >= CELLS || (slow - v0) * perV >= CELLS) return false;
+            int a = cell(low, y0, perY);
+            int b = cell(high, y0, perY) + 1;
+            int c = cell(slow, v0, perV);
+            int d = cell(fast, v0, perV) + 1;
+            return sums[b][d] - sums[a][d] - sums[b][c] + sums[a][c] > 0;
+        }
+    }
+
+    private final Map<Integer, Chart> charts = new ConcurrentHashMap<Integer, Chart>();
+
+    boolean level(int tick, double low, double high, double slow, double fast, boolean ground) {
+        if (tick >= ticks.size()) return false;
+        int key = 2 * tick + (ground ? 1 : 0);
+        Chart chart = charts.get(key);
+        if (chart == null) {
+            List<double[]> spans = new ArrayList<double[]>();
+            for (Map.Entry<Speed, List<Mark>> e : ticks.get(tick).entrySet()) {
+                if (e.getKey().ground != ground) continue;
+                double vy = Double.longBitsToDouble(e.getKey().vy);
+                for (Mark m : e.getValue()) spans.add(new double[] {m.low - LOOSE, m.high + LOOSE, vy - SAME, vy + SAME});
+            }
+            for (Mark m : wide.get(tick)) if (m.ground == ground) spans.add(new double[] {m.low - LOOSE, m.high + LOOSE, m.slow - SAME, m.fast + SAME});
+            charts.put(key, chart = new Chart(spans));
+        }
+        return chart.any(low, high, slow, fast);
     }
 
     private final List<Map<Speed, List<Mark>>> ticks = new ArrayList<Map<Speed, List<Mark>>>();
