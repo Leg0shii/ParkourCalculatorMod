@@ -15,8 +15,6 @@ final class PlanClimbs {
 
     static final boolean PLACES = !"false".equals(System.getProperty("pkc.route.ladderPlaces"));
 
-    private static final int MOST_SHARED = 8;
-
     static final class Node {
         final int id;
         final int ladder;
@@ -132,10 +130,10 @@ final class PlanClimbs {
         private final long[][] ticks = new long[nodes.length][PlanTicks.WORDS];
         private final long[][] standing = new long[surfaces][PlanTicks.WORDS];
         private final List<PlanCells[]> layers = new ArrayList<PlanCells[]>();
-        private int links = size;
         private final int[] lucky = new int[nodes.length];
         private final boolean[] leads = new boolean[nodes.length];
         private final boolean[] told = new boolean[nodes.length];
+        private int links = size;
         private int left;
 
         private Ends(Ends whole) {
@@ -175,15 +173,6 @@ final class PlanClimbs {
             }
             layers.add(layer);
             left++;
-        }
-
-        private boolean follows(PlanCells[][] remaining) {
-            for (int i = 0; i < Math.min(left, remaining.length); i++) {
-                if (layers.get(i) != remaining[i]) {
-                    return false;
-                }
-            }
-            return true;
         }
 
         private boolean ends(Node node) {
@@ -268,7 +257,6 @@ final class PlanClimbs {
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
     private final Map<PlanCells[][], Latest> reaches = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], Latest>());
-    private final List<Ends> shared = new ArrayList<Ends>();
     private volatile int size;
 
     PlanClimbs(PlanMap map) {
@@ -398,21 +386,6 @@ final class PlanClimbs {
         }
     }
 
-    private Ends shared(PlanCells[][] remaining, Ends whole) {
-        shared.removeIf(e -> e.size != size);
-        for (Ends e : shared) {
-            if (e.whole == whole && e.follows(remaining)) {
-                return e;
-            }
-        }
-        if (shared.size() == MOST_SHARED) {
-            shared.remove(0);
-        }
-        Ends out = new Ends(whole);
-        shared.add(out);
-        return out;
-    }
-
     private static final class Latest {
         volatile Ends ends;
     }
@@ -423,19 +396,17 @@ final class PlanClimbs {
         Ends ends = ends(remaining);
         for (Node node : ends.nodes) {
             int left = PlanTicks.first(ends.ticks[node.id]);
-            out[node.ladder] = left < 0 || left >= remaining.length ? out[node.ladder] : Math.max(out[node.ladder], target - left);
+            out[node.ladder] = left < 0 ? out[node.ladder] : Math.max(out[node.ladder], target - left);
         }
         return out;
     }
 
     private Ends over(PlanCells[][] remaining, Ends whole) {
-        synchronized (shared) {
-            Ends out = shared(remaining, whole);
-            while (out.left < remaining.length) {
-                out.add(remaining[out.left]);
-            }
-            return out;
+        Ends out = new Ends(whole);
+        for (PlanCells[] layer : remaining) {
+            out.add(layer);
         }
+        return out;
     }
 
     void partOf(PlanCells[][] whole, PlanCells[][] part) {
