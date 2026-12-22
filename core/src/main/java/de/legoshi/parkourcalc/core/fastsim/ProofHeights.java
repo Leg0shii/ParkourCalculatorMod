@@ -33,8 +33,6 @@ final class ProofHeights {
     private final TreeSet<Double> bottoms = new TreeSet<Double>();
     private final TreeSet<Double> hopTops;
     private final TreeSet<Double> hopBottoms;
-    private final TreeSet<Double> stops = new TreeSet<Double>();
-    private final TreeSet<Double> roofs = new TreeSet<Double>();
     private final List<double[]> boxes = new ArrayList<double[]>();
     private final boolean ground;
     private final double slow;
@@ -96,10 +94,6 @@ final class ProofHeights {
                 }
             }
         }
-        for (double[] b : boxes) {
-            stops.add(b[4]);
-            roofs.add(b[1]);
-        }
         ends(boxes, tops, bottoms);
         boolean same = all.size() == boxes.size();
         hopTops = same ? tops : new TreeSet<Double>();
@@ -159,8 +153,8 @@ final class ProofHeights {
 
     boolean fixed(double y, double byV) {
         if (byV != 0.0) return false;
-        if (near(stops, y)) return true;
-        for (double body : bodies) if (near(roofs, y + body)) return true;
+        if (near(tops, y)) return true;
+        for (double body : bodies) if (near(bottoms, y + body)) return true;
         return false;
     }
 
