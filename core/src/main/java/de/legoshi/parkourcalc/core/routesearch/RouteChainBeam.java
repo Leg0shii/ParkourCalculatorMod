@@ -110,11 +110,12 @@ final class RouteChainBeam {
     private static final double WISHED = Double.parseDouble(System.getProperty("pkc.beam.wished", "12"));
     private static final int WISH_SPAN = Integer.getInteger("pkc.beam.wishSpan", 20);
     private static final boolean END_JOINS = !"false".equals(System.getProperty("pkc.beam.endJoins"));
-    private static final int LOOSE_ENDS = Integer.getInteger("pkc.beam.looseEnds", 1);
+    private static final int LOOSE_ENDS = Integer.getInteger("pkc.beam.looseEnds", 2);
     private static final int LOOSE_SPAN = Integer.getInteger("pkc.beam.looseSpan", 95);
+    private static final int LOOSE_LEAST = 20;
     private static final int LOOSE_GROUND = 4;
     private static final double LOOSE_SPEED = 0.12;
-    private static final double LOOSE_QUICK = Double.parseDouble(System.getProperty("pkc.beam.looseQuick", "2.0"));
+    private static final double LOOSE_QUICK = Double.parseDouble(System.getProperty("pkc.beam.looseQuick", "1.0"));
     private static final double DEEP_SIDE = 0.3;
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.beam.deep", "0"));
     private static final int WIDE_ORDERS = Integer.getInteger("pkc.beam.wideOrders", 72);
@@ -319,18 +320,29 @@ final class RouteChainBeam {
     }
 
     private void beginLoose() {
+        List<Integer> ends = new ArrayList<Integer>(hopsBefore.values());
+        ends.addAll(marks);
+        Collections.sort(ends);
         List<Arrival> more = new ArrayList<Arrival>();
         for (Arrival a : open) {
             int left = LOOSE_ENDS;
-            for (int j = marks.size() - 1; j > a.aim(0) && left > 0; j--) {
-                if (a.span(j) <= LOOSE_SPAN && loose(marks.get(j))) {
-                    Arrival far = new Arrival(a.at, a.passed, a.next, a.keys, a.yaws, a.rest, a.end, a.reached, a.root, 0, 0);
-                    far.onto = j;
-                    far.longest = marks.get(j) - a.passed;
-                    far.least = RouteChainSeams.quickest(states[a.passed], states[marks.get(j)]);
-                    more.add(far);
-                    left--;
+            for (int k = ends.size() - 1; k >= 0 && left > 0; k--) {
+                int to = ends.get(k);
+                int span = to - a.passed;
+                if (a.alone || span > LOOSE_SPAN || span < LOOSE_LEAST || to == marks.get(a.aim(0)) && span <= OWN_ORDERS || !loose(to)) {
+                    continue;
                 }
+                int j = a.next;
+                while (marks.get(j) < to) {
+                    j++;
+                }
+                Arrival far = new Arrival(a.at, a.passed, a.next, a.keys, a.yaws, null, a.at, a.next, a.root, 0, 0);
+                far.onto = j;
+                far.until = to;
+                far.longest = span;
+                far.least = RouteChainSeams.quickest(states[a.passed], states[to]);
+                more.add(far);
+                left--;
             }
         }
         open.addAll(more);
@@ -505,7 +517,13 @@ final class RouteChainBeam {
         if (ways.isEmpty() && !goesOn && !stopped.getAsBoolean()) {
             again(a, a.free(j, a.look + 1));
         }
-        if ((a.look > 0 || a.onto >= 0) && ways.isEmpty()) {
+        if (a.onto >= 0) {
+            for (PlanSearch.Given way : ways) {
+                endsAt(a, way, j, a.end(way));
+            }
+            return;
+        }
+        if (a.look > 0 && ways.isEmpty()) {
             return;
         }
         boolean nearby = !ways.isEmpty() || j == reached;
@@ -564,6 +582,7 @@ final class RouteChainBeam {
             return;
         }
         again.onto = a.onto;
+        again.until = a.until;
         again.flown = a.flown;
         again.met = a.met;
         again.alone = a.alone;
@@ -640,8 +659,16 @@ final class RouteChainBeam {
     private void endsAt(Arrival a, PlanSearch.Given way, int j, FastPlayer end) {
         int[] allKeys = together(a.keys, way.keys);
         float[] allYaws = together(a.yaws, way.yaws);
-        int passed = marks.get(j);
-        Arrival there = new Arrival(end, passed, j + 1, allKeys, allYaws, null, end, j + 1, a.root, 0, 0);
+        int passed = a.to(j);
+        if (passed == keys.length) {
+            arrived(new PlanSearch.Given(allKeys, allYaws));
+            return;
+        }
+        if (a.onto >= 0) {
+            offers.hop(allKeys, allYaws);
+        }
+        int next = passed == marks.get(j) ? j + 1 : j;
+        Arrival there = new Arrival(end, passed, next, allKeys, allYaws, null, end, next, a.root, 0, 0);
         there.flown = a.flown + flown(a.at, way, a.keys.length);
         if (!ahead(there)) {
             return;
@@ -952,7 +979,7 @@ final class RouteChainBeam {
 
     private List<PlanSearch.Given> search(Arrival a, PlanSearch.Given rest, int reached, int j, boolean own, double longest) {
         final List<PlanSearch.Given> ways = new ArrayList<PlanSearch.Given>();
-        int to = marks.get(j);
+        int to = a.to(j);
         int begins = a.keys.length;
         PlanSearch.Config c = new PlanSearch.Config();
         c.threads = 1;
@@ -1210,6 +1237,7 @@ final class RouteChainBeam {
         boolean shares;
         boolean deep;
         int onto = -1;
+        int until;
         PlanForward mapped;
         final Look[] paused = new Look[2];
         boolean met;
@@ -1291,7 +1319,7 @@ final class RouteChainBeam {
 
         double rank() {
             boolean own = look == 0 ? old() && free(aim(turn), 0) : look % 2 == 1;
-            double wished = old() && WISHED > 0.0 && wished(passed, marks.get(aim(turn))) ? WISHED : 0.0;
+            double wished = old() && WISHED > 0.0 && wished(passed, to(aim(turn))) ? WISHED : 0.0;
             return order() - wished + (YIELD > 0.0 ? asked.dearer(kind(old(), own, span(aim(turn)), onto >= 0)) : 0.0);
         }
 
@@ -1324,13 +1352,23 @@ final class RouteChainBeam {
             return look >= SLOW_LOOK && (old() || level() > 0);
         }
 
+        FastPlayer end(PlanSearch.Given way) {
+            FastPlayer p = at.copy();
+            play(Movement189.on(worlds.apply(keys.length)), p, keys.length, way.keys, way.yaws, 0, way.keys.length);
+            return p;
+        }
+
         void exhausted(boolean free, boolean own) {
             ledDone |= !own;
             ownDone |= free;
         }
 
+        int to(int j) {
+            return j == onto ? until : marks.get(j);
+        }
+
         int span(int j) {
-            return rest == null || j <= reached ? marks.get(j) - passed : rest.keys.length + marks.get(j) - marks.get(reached);
+            return rest == null || j <= reached ? to(j) - passed : rest.keys.length + marks.get(j) - marks.get(reached);
         }
     }
 
