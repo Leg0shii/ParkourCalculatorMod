@@ -502,12 +502,24 @@ final class WindowRollout {
 
     private double pushX(int tick) {
         closePush(tick);
-        return pushX[tick];
+        return pushX[tick] * wading(tick);
     }
 
     private double pushZ(int tick) {
         closePush(tick);
-        return pushZ[tick];
+        return pushZ[tick] * wading(tick);
+    }
+
+    private double wading(int tick) {
+        return wades(states[tick + 1]) ? PlanPool.PUSH / states[tick].jumpMovementFactor : 1.0;
+    }
+
+    private boolean wades(FastPlayer after) {
+        return whole != null && after.inWater;
+    }
+
+    private double drag(FastPlayer before, FastPlayer after) {
+        return wades(after) ? PlanPool.DRAG : before.onGround ? GROUND_DRAG : AIR_DRAG;
     }
 
     private void closePush(int tick) {
@@ -651,7 +663,7 @@ final class WindowRollout {
             chain.freeZ[i] = stopsZ ? 0.0 : 1.0;
             chain.carryX[i] = stopsX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
             chain.carryZ[i] = stopsZ ? 0.0 : passes(gates, i, false, a.motionZ, keepZ) * dragZ;
-            double drag = a.onGround ? GROUND_DRAG : AIR_DRAG;
+            double drag = drag(a, b);
             dragX = !hitX && Math.abs(dx) > 1.0e-4 ? b.motionX / dx : drag;
             dragZ = !hitZ && Math.abs(dz) > 1.0e-4 ? b.motionZ / dz : drag;
         }
@@ -691,7 +703,7 @@ final class WindowRollout {
             moveZ[i] = stopsZ ? 0.0 : 1.0;
             gainX[i + 1][i] = moveX[i];
             gainZ[i + 1][i] = moveZ[i];
-            double drag = a.onGround ? GROUND_DRAG : AIR_DRAG;
+            double drag = drag(a, b);
             dragX = !hitX && Math.abs(dx) > 1.0e-4 ? b.motionX / dx : drag;
             dragZ = !hitZ && Math.abs(dz) > 1.0e-4 ? b.motionZ / dz : drag;
         }
@@ -770,7 +782,7 @@ final class WindowRollout {
         double moved = snaps(i) ? alongX ? b.posX - snappedX[i] : b.posZ - snappedZ[i] : alongX ? b.posX - a.posX : b.posZ - a.posZ;
         double motion = alongX ? b.motionX : b.motionZ;
         boolean hit = hitsWalls(i) && b.collidedHorizontally && motion == 0.0;
-        return !hit && Math.abs(moved) > 1.0e-4 ? motion / moved : a.onGround ? GROUND_DRAG : AIR_DRAG;
+        return !hit && Math.abs(moved) > 1.0e-4 ? motion / moved : drag(a, b);
     }
 
     private static final List<WindowRows.Gate> NO_GATES = Collections.emptyList();
