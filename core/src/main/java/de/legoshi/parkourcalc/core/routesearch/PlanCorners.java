@@ -20,6 +20,7 @@ final class PlanCorners {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.corners"));
 
+    private static final boolean WALLS_LATER = !"false".equals(System.getProperty("pkc.route.wallsLater"));
     private static final double POSSIBLE = 1.0e-3;
     private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "0.3"));
@@ -138,6 +139,10 @@ final class PlanCorners {
             }
         }
 
+        private boolean waits() {
+            return solver.proven || WALLS_LATER && solver.onlyByWall;
+        }
+
         private boolean refusesStem(PlanCandidate plan, int landings) {
             int leave = plan.path.get(landings).leg.leave;
             List<Object> stem = stem(plan.path, landings);
@@ -146,7 +151,7 @@ final class PlanCorners {
             }
             stemsAsked.incrementAndGet();
             solver.dives = DIVES;
-            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && solver.proven;
+            boolean out = solver.begin(Collections.singletonList(plan)) && solver.relaxTo(leave, POSSIBLE) >= POSSIBLE && waits();
             solver.dives = false;
             if (out) {
                 refusedStems.merge(stem, leave, Math::min);
@@ -204,7 +209,7 @@ final class PlanCorners {
             List<PlanCandidate> way = Collections.singletonList(plan);
             boolean begun = solver.begin(way);
             boolean open = begun && solver.relax(POSSIBLE) < POSSIBLE;
-            answers.put(path, new Answer(plan.ticks, !open && (!begun || solver.proven)));
+            answers.put(path, new Answer(plan.ticks, !open && (!begun || waits())));
             double[] headings = open ? solver.all() : null;
             byte[] eased = open ? solver.eased() : null;
             boolean walked = open && (solver.landAtOnce(LANDINGS) || ground.walk(plan, headings, solver.pathX, solver.pathZ));
@@ -215,7 +220,7 @@ final class PlanCorners {
             if (open && !landed && LATER > 0) {
                 put(plan, root, plan.ticks, Math.min(solver.worst, plan.nearest()));
             }
-            boolean refused = !open && (!begun || solver.proven);
+            boolean refused = !open && (!begun || waits());
             if (begun && refused && SLOWLY > 0 && Math.hypot(root.start.motionX, root.start.motionZ) < STANDING) {
                 putSlowly(plan, root);
             }
