@@ -62,6 +62,7 @@ final class PlanKeysNewton {
     private final double[][] carried;
     private final double[][] steps;
     private int[] spot = new int[0];
+    double after = Double.NaN;
 
     private final class Spots {
         final double[] place = new double[2 * n + 2];
@@ -85,10 +86,10 @@ final class PlanKeysNewton {
         thrustZ = new double[n];
         nextX = new double[n];
         nextZ = new double[n];
-        turn = new double[n];
-        nextTurn = new double[n];
-        root = new double[n];
-        nextRoot = new double[n];
+        turn = new double[n + 1];
+        nextTurn = new double[n + 1];
+        root = new double[n + 1];
+        nextRoot = new double[n + 1];
         boolean any = false;
         for (int t = 0; t < n; t++) {
             any |= model.rung[t] || model.stuck[0][t] || model.stuck[1][t] || model.slows[t] != 1.0;
@@ -209,6 +210,7 @@ final class PlanKeysNewton {
             before = yaw[t];
             fast = model.sprintsAfter(t, set[t], fast);
         }
+        turn[n] = Double.isNaN(after) ? 0.0 : PlanCalm.wrap(after - before);
         rows();
         smooth = turns(turn, root);
         walk(thrustX, thrustZ, at);
@@ -280,6 +282,7 @@ final class PlanKeysNewton {
                 to[t] = PlanCalm.wrap(to[t]);
             }
         }
+        to[size] = Double.isNaN(after) ? 0.0 : PlanCalm.wrap(from[size] - scale * m[size - 1]);
         nextSmooth = turns(to, nextRoot);
         walk(toX, toZ, next);
     }
@@ -309,6 +312,10 @@ final class PlanKeysNewton {
         double sum = 0.0;
         for (int t = 0; t < size; t++) {
             sum += out[t];
+        }
+        if (!Double.isNaN(after)) {
+            r[size] = Math.sqrt(d[size] * d[size] + edge2);
+            sum += r[size] - edge + PlanCalm.steep(d[size]);
         }
         return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.crowd(d, size) : sum;
     }
@@ -492,6 +499,11 @@ final class PlanKeysNewton {
                     w[t] = 2.0 * PlanCalm.PIN;
                 }
             }
+        }
+        if (!Double.isNaN(after)) {
+            double far = Math.abs(d[size]);
+            w[size] = 1.0 / r[size] + (far > PlanCalm.KNEE ? 2.0 * (PlanCalm.STEEP * (far - PlanCalm.KNEE) + PlanCalm.WILD * Math.max(0.0, far - PlanCalm.BAR)) / far : 0.0);
+            pull[size] = w[size] * d[size];
         }
         for (int t = 0; t < size; t++) {
             pull[t] = w[t] * d[t];

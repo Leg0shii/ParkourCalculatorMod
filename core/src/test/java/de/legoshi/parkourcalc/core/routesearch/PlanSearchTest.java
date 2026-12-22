@@ -109,6 +109,11 @@ public class PlanSearchTest {
     }
 
     private PlanKept.Contact firstLanding(PlanSearch.Result r) {
+        return landings(r, 0).get(0);
+    }
+
+    private List<PlanKept.Contact> landings(PlanSearch.Result r, int later) {
+        List<PlanKept.Contact> out = new ArrayList<PlanKept.Contact>();
         FastPlayer p = new FastPlayer();
         p.copyFrom(from);
         Movement189 movement = new Movement189(world);
@@ -116,11 +121,11 @@ public class PlanSearchTest {
             p.yaw = r.yaws[t];
             movement.tick(p, r.keys[t]);
             if (p.onGround && t + 1 - leave > 1) {
-                return new PlanKept.Contact(leave, t + 1, p);
+                out.add(new PlanKept.Contact(leave + later, t + 1 + later, p.copy()));
             }
             leave = p.onGround ? t + 1 : leave;
         }
-        return null;
+        return out;
     }
 
     @Test
@@ -136,6 +141,22 @@ public class PlanSearchTest {
         assertEquals(first.leave + 1, kept.leave);
         assertEquals(first.tick + 1, kept.tick);
         assertTrue(later.ticks > free.ticks);
+    }
+
+    @Test
+    public void takesOneTickOutOfARouteAndKeepsItsContacts() {
+        PlanSearch.Result free = search(on(9, 1, 2.0)).run();
+        PlanKept.Contact first = firstLanding(free);
+        config.byOrder = false;
+        config.shifted = landings(free, 1);
+        config.leastTicks = free.ticks;
+        config.maxTicks = free.ticks;
+        PlanSearch.Result shorter = new PlanSearch(world, null, from, on(9, 1, 2.0), config).run();
+        assertTrue(shorter.found);
+        assertLands(shorter, 9, 1, 2.0);
+        assertEquals(free.ticks, shorter.ticks);
+        PlanKept.Contact kept = firstLanding(shorter);
+        assertTrue(kept.tick == first.tick || kept.tick == first.tick + 1);
     }
 
     @Test
@@ -221,6 +242,30 @@ public class PlanSearchTest {
         bounded.shorterThan(free.ticks);
         assertFalse(bounded.run().found);
         assertTrue(lengths.isEmpty());
+    }
+
+    @Test
+    public void aStopWhileLookingForDetoursLeavesTheLengthOpen() {
+        config.proves = true;
+        FastWorld high = new FastWorld(-20, -10, -20, 30, 80, 20);
+        high.set(0, 64, 0, STONE);
+        high.set(4, 0, 0, STONE);
+        high.set(2, 0, 8, STONE);
+        new Movement189(high).setPosition(from, 0.5, 65.0, 0.5);
+        boolean[] stopped = new boolean[1];
+        config.cancelled = () -> stopped[0];
+        PlanSearch.Result whole = new PlanSearch(high, null, from, on(4, 0, 1.0), config).run();
+        assertTrue(whole.bound.note(whole.ticks), whole.bound.shortest(whole.ticks));
+        config.cancelled = () -> {
+            for (StackTraceElement at : stopped[0] ? new StackTraceElement[0] : new Throwable().getStackTrace()) {
+                stopped[0] |= at.getMethodName().equals("detours");
+            }
+            return stopped[0];
+        };
+        PlanSearch.Result cut = new PlanSearch(high, null, from, on(4, 0, 1.0), config).run();
+        assertTrue(stopped[0]);
+        assertEquals(whole.ticks, cut.ticks);
+        assertFalse(cut.bound.shortest(cut.ticks));
     }
 
     @Test
