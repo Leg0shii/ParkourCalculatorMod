@@ -229,7 +229,7 @@ public final class ExactLane implements Runnable {
         run.watch = new Load();
         ExactLandDecide end = config.door == null ? null : new ExactLandDecide(problem, stop, nanos);
         run.decide = end;
-        if (end != null) run.passes = run.passes.stream().filter(pass -> !pass.paired).collect(Collectors.toList());
+        run.passes = run.passes.stream().filter(pass -> !pass.paired).collect(Collectors.toList());
         long left = nanos - (System.nanoTime() - since);
         ExactReport report = run.run(Math.max(1L, left));
         double seconds = (System.nanoTime() - since) / 1.0e9;
