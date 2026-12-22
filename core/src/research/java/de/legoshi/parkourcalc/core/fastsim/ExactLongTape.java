@@ -96,7 +96,7 @@ final class ExactLongTape {
             while (from > 0 && ops.get(from).kind == CUT) from = ops.get(from).parent;
             double[] most = ExactLongBox.of(made);
             double[] args = new double[1 + most.length];
-            args[0] = keep > 0.0 ? keep : 1.0;
+            args[0] = keep;
             System.arraycopy(most, 0, args, 1, most.length);
             return add(CREEP, from, 0, args);
         }
@@ -199,7 +199,6 @@ final class ExactLongTape {
 
         @Override
         ProofSet advance(double stopX, double stopZ, double keepX, double keepZ) {
-            book.keep = Math.max(book.keep, Math.max(keepX, keepZ));
             return book.add(GO, id, 0, stopX, stopZ, keepX, keepZ);
         }
     }

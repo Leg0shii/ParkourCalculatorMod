@@ -6,6 +6,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,12 +22,16 @@ final class ExactLong {
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
     private static final double ROUNDING = 1.0e-12;
-    private static final double TIE = 5.0e-9;
+    private static final double HEIGHT = 1.8F;
+    private static final double TIE = 2.01e-9;
     private static final double EDGE = 2.0e-9;
-    private static final double FALL = Math.log(0.98);
+    private static final double DRAG = 0.9800000190734863D;
+    private static final double FALL = Math.log(DRAG);
+    private static final double DEEPEST = 0.08D * DRAG / (1.0 - DRAG);
     private static final double CLIMB = (0.2D - 0.08D) * 0.9800000190734863D;
     private static final double HOLD = (0.0D - 0.08D) * 0.9800000190734863D;
     private static final double SLIDE = (-0.15D - 0.08D) * 0.9800000190734863D;
+    private static final double LEAP = 0.42F;
     private static final double SLOWEST = 0.3;
     private static final double FASTER = 1.7;
 
@@ -37,6 +42,7 @@ final class ExactLong {
     static final class Settings {
         double grid = Double.parseDouble(System.getProperty("pkc.long.grid", "2"));
         double wide = Double.parseDouble(System.getProperty("pkc.long.wide", "0.05880000107"));
+        double broad = Double.parseDouble(System.getProperty("pkc.long.broad", "0.23520000428"));
         double slop = Double.parseDouble(System.getProperty("pkc.long.slop", "1e-3"));
         double slip = Double.parseDouble(System.getProperty("pkc.long.slip", "1e-4"));
         int threads = Integer.getInteger("pkc.long.threads", 3);
@@ -44,7 +50,7 @@ final class ExactLong {
 
     static final class Key {
         final long y;
-        final boolean exact;
+        final int scale;
         final long vy;
         final boolean ground;
         final int block;
@@ -52,9 +58,9 @@ final class ExactLong {
         final int tile;
         final int cell;
 
-        Key(long y, boolean exact, double vy, boolean ground, int block, int partition, int tile, int cell) {
+        Key(long y, int scale, double vy, boolean ground, int block, int partition, int tile, int cell) {
             this.y = y;
-            this.exact = exact;
+            this.scale = scale;
             this.vy = Double.doubleToLongBits(vy + 0.0);
             this.ground = ground;
             this.block = block;
@@ -66,13 +72,13 @@ final class ExactLong {
         @Override
         public boolean equals(Object o) {
             Key k = (Key) o;
-            return y == k.y && exact == k.exact && vy == k.vy && tile == k.tile && cell == k.cell && partition == k.partition && block == k.block && ground == k.ground;
+            return y == k.y && scale == k.scale && vy == k.vy && tile == k.tile && cell == k.cell && partition == k.partition && block == k.block && ground == k.ground;
         }
 
         @Override
         public int hashCode() {
             long h = y * 0x9E3779B97F4A7C15L + vy;
-            h = (h ^ h >>> 31) * 0xBF58476D1CE4E5B9L + tile * 40503L + cell * 1000003L + partition * 7919L + block * 31L;
+            h = (h ^ h >>> 31 ^ scale) * 0xBF58476D1CE4E5B9L + tile * 40503L + cell * 1000003L + partition * 7919L + block * 31L;
             h = (h ^ h >>> 27) * 0x94D049BB133111EBL;
             return (int) (h >>> 32) ^ (ground ? 1 : 0);
         }
@@ -135,7 +141,7 @@ final class ExactLong {
         boolean left;
         boolean leftNow;
         boolean ladder;
-        boolean exact;
+        int scale;
         boolean wetNow;
         boolean hit;
 
@@ -161,6 +167,8 @@ final class ExactLong {
     private final double[] world;
     private final Map<Integer, Block> blocks = new HashMap<Integer, Block>();
     final Map<Key, Place> places = new ConcurrentHashMap<Key, Place>();
+    private final TreeSet<Double> levels = new TreeSet<Double>();
+    private final Map<Double, Double> flights = new ConcurrentHashMap<Double, Double>();
     Watch watch;
     Place first;
     int limit = NEVER;
@@ -196,6 +204,19 @@ final class ExactLong {
         top = Math.max(any.maxY(), start.posY) + 4;
         this.world = new double[] {any.minX(), any.minZ(), any.maxX() + 1, any.maxZ() + 1};
         lowest = any.minY();
+        for (FastWorld one : all) {
+            for (int x = one.minX(); x <= one.maxX(); x++) {
+                for (int z = one.minZ(); z <= one.maxZ(); z++) {
+                    for (int y = one.minY(); y <= one.maxY(); y++) {
+                        BlockKind kind = one.at(x, y, z);
+                        for (int q = 0; q < kind.boxCount; q++) {
+                            levels.add(y + kind.boxes[q * 6 + 1]);
+                            levels.add(y + kind.boxes[q * 6 + 4]);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private int[] differing(double[] region) {
@@ -326,8 +347,8 @@ final class ExactLong {
         ProofRules rules = w.rules(b);
         ExactLongTape.Pen pen = book.start(cover);
         w.ladder = false;
-        if (from.key.exact) for (FastWorld one : all) w.ladder |= one.at(floor(middle(tile.x0, tile.x1)), floor(from.low), floor(middle(tile.z0, tile.z1))).has(BlockKind.LADDER);
-        w.exact = from.key.exact && !w.ladder;
+        w.scale = Math.max(1, from.key.scale);
+        for (FastWorld one : all) w.ladder |= one.at(floor(middle(tile.x0, tile.x1)), floor(from.low), floor(middle(tile.z0, tile.z1))).has(BlockKind.LADDER);
         double vy = from.vy;
         for (int t : b.times) {
             if (last[t] < now) continue;
@@ -347,7 +368,7 @@ final class ExactLong {
                       final double low, final double high, final double at, final ProofHeights heights, final boolean keep) {
         rules.unsupported = false;
         rules.leftRegion = false;
-        book.keep = 0.0;
+        book.keep = from.key.ground ? slippery(all[time], from) : 1.0;
         rules.step(new ProofNode(time, at, from.vy, from.key.ground, 0, 0, from.gait, pen, from.tile), new Consumer<ProofNode>() {
             @Override
             public void accept(ProofNode node) {
@@ -383,6 +404,41 @@ final class ExactLong {
         if (z0 > z1) z0 = z1 = Math.max(t.z0 + INNER, Math.min(t.z1 - INNER, (z0 + z1) / 2));
         if (x0 < world[0] - 1 || x1 > world[2] + 1 || z0 < world[1] - 1 || z1 > world[3] + 1) w.leftNow = true;
         if (!keep || x1 < world[0] - 1 || x0 > world[2] + 1 || z1 < world[1] - 1 || z0 > world[3] + 1) return;
+        double y = node.ground || node.vy == HOLD ? snap(node.y) : node.y;
+        boolean climbs = node.vy == CLIMB || node.vy == SLIDE || node.vy == HOLD && w.ladder;
+        boolean hangs = node.ground && Double.isNaN(near(y));
+        if (y0 == y1 && !climbs && !hangs) {
+            Key like = new Key(Double.doubleToLongBits(y + 0.0), 0, node.vy, node.ground, 0, 0, 0, 0);
+            spread(book, y == node.y ? b : null, like, node, y, y, set, x0, x1, z0, z1, until);
+            return;
+        }
+        int scale = hangs ? 2 : climbs ? 1 : w.scale;
+        double wide = scale == 2 ? settings.broad : settings.wide;
+        double flight = flight(node.ground ? LEAP : node.vy);
+        long first = (long) Math.floor((y0 + flight + TIE) / wide);
+        long most = Math.max(first, (long) Math.floor((y1 + flight - TIE) / wide));
+        for (long k = first; k <= most; k++) {
+            Key like = new Key(k, scale, node.vy, node.ground, 0, 0, 0, 0);
+            spread(book, null, like, node, k * wide - flight - EDGE, (k + 1) * wide - flight + EDGE, set, x0, x1, z0, z1, until);
+        }
+    }
+
+    private double flight(double vy) {
+        Double found = flights.get(vy);
+        if (found != null) return found;
+        double sum = 0.0;
+        double v = vy;
+        while (v > -0.005D) {
+            if (Math.abs(v) < 0.005D) v = 0.0D;
+            sum += v;
+            v = (v - 0.08D) * 0.9800000190734863D;
+        }
+        sum += v / (1.0 - DRAG) + DEEPEST * Math.log(v + DEEPEST) / FALL;
+        flights.put(vy, sum);
+        return sum;
+    }
+
+    private void spread(ExactLongTape.Book book, Block b, Key like, ProofNode node, double low, double high, ProofSet set, double x0, double x1, double z0, double z1, int until) {
         double g = settings.grid;
         int a0 = (int) Math.floor(x0 / g);
         int a1 = (int) Math.floor(x1 / g);
@@ -394,22 +450,21 @@ final class ExactLong {
                 double gz0 = c * g;
                 Block own = block(gx0 + g / 2, gz0 + g / 2);
                 if (own == b) {
-                    put(w, book, own, node, set, t, a0 == a1 && c0 == c1, a, c, y0, y1, until);
+                    put(book, own, like, node, node.cellZ, set, node.tile, a0 == a1 && c0 == c1, a, c, low, high, until);
                     continue;
                 }
                 double nx0 = Math.max(x0, gx0);
                 double nx1 = Math.min(x1, gx0 + g);
                 double nz0 = Math.max(z0, gz0);
                 double nz1 = Math.min(z1, gz0 + g);
-                ProofTiles.Partition partition = own.tiles.of(node.y, node.vy, node.ground);
+                ProofTiles.Partition partition = own.tiles.of((low + high) / 2, node.vy, node.ground);
                 List<ProofTiles.Tile> tiles = partition.touching(nx0, nx1, nz0, nz1);
-                ProofNode other = new ProofNode(node.tick, node.y, node.vy, node.ground, 0, partition.id, node.gait, null, null);
-                for (ProofTiles.Tile o : tiles) put(w, book, own, other, set, o, a0 == a1 && c0 == c1 && tiles.size() == 1, a, c, y0, y1, until);
+                for (ProofTiles.Tile o : tiles) put(book, own, like, node, partition.id, set, o, a0 == a1 && c0 == c1 && tiles.size() == 1, a, c, low, high, until);
             }
         }
     }
 
-    private void put(Worker w, ExactLongTape.Book book, Block own, ProofNode node, ProofSet set, ProofTiles.Tile t, boolean whole, int a, int c, double y0, double y1, int until) {
+    private void put(ExactLongTape.Book book, Block own, Key like, ProofNode node, int partition, ProofSet set, ProofTiles.Tile t, boolean whole, int a, int c, double low, double high, int until) {
         double g = settings.grid;
         ProofTiles.Tile tile = new ProofTiles.Tile(t.id, Math.max(t.x0, a * g), Math.min(t.x1, a * g + g), Math.max(t.z0, c * g), Math.min(t.z1, c * g + g));
         if (tile.x0 >= tile.x1 || tile.z0 >= tile.z1) return;
@@ -419,23 +474,29 @@ final class ExactLong {
             if (set == null) return;
         }
         int cell = (a & 0x7FFF) << 16 | c & 0x7FFF;
-        int op = ((ExactLongTape.Pen) set).id;
-        if (settings.wide <= 0.0 || y0 == y1 && (node.ground || w.exact || !fromLadder(node.vy))) {
-            book.edge(place(new Key(Double.doubleToLongBits(node.y + 0.0), true, node.vy, node.ground, own.id, node.cellZ, t.id, cell), tile, node.vy, node.y, node.y), op, node.gait, until);
-            return;
-        }
-        double flight = 50.0 * node.vy + 3.92 * Math.log(node.vy + 3.92) / FALL;
-        double wide = settings.wide;
-        long first = (long) Math.floor((y0 + flight + TIE) / wide);
-        long most = Math.max(first, (long) Math.floor((y1 + flight - TIE) / wide));
-        for (long y = first; y <= most; y++) {
-            Place target = place(new Key(y, false, node.vy, node.ground, own.id, node.cellZ, t.id, cell), tile, node.vy, y * wide - flight - EDGE, (y + 1) * wide - flight + EDGE);
-            book.edge(target, op, node.gait, until);
-        }
+        Key key = new Key(like.y, like.scale, node.vy, node.ground, own.id, partition, t.id, cell);
+        book.edge(place(key, tile, node.vy, low, high), ((ExactLongTape.Pen) set).id, node.gait, until);
     }
 
-    private static boolean fromLadder(double vy) {
-        return vy == CLIMB || vy == HOLD || vy == SLIDE;
+    private double snap(double y) {
+        double low = near(y);
+        if (!Double.isNaN(low)) return low;
+        double head = near(y + HEIGHT);
+        return Double.isNaN(head) ? y : head - HEIGHT;
+    }
+
+    private double near(double y) {
+        Double level = levels.ceiling(y - EDGE);
+        return level != null && level <= y + EDGE ? level : Double.NaN;
+    }
+
+    private static double slippery(FastWorld world, Place from) {
+        double most = 0.6F;
+        int y = floor(from.low) - 1;
+        for (int x = floor(from.tile.x0); x <= floor(from.tile.x1); x++) {
+            for (int z = floor(from.tile.z0); z <= floor(from.tile.z1); z++) most = Math.max(most, world.at(x, y, z).slipperiness);
+        }
+        return most * 0.91F * 1.000001;
     }
 
     private static int floor(double v) {
@@ -458,7 +519,7 @@ final class ExactLong {
         int c = (int) Math.floor(start.posZ / g);
         ProofTiles.Tile t = partition.touching(start.posX, start.posX, start.posZ, start.posZ).get(0);
         ProofTiles.Tile tile = new ProofTiles.Tile(t.id, Math.max(t.x0, a * g), Math.min(t.x1, a * g + g), Math.max(t.z0, c * g), Math.min(t.z1, c * g + g));
-        Key key = new Key(Double.doubleToLongBits(start.posY), true, start.motionY, start.onGround, b.id, partition.id, t.id, (a & 0x7FFF) << 16 | c & 0x7FFF);
+        Key key = new Key(Double.doubleToLongBits(start.posY), 0, start.motionY, start.onGround, b.id, partition.id, t.id, (a & 0x7FFF) << 16 | c & 0x7FFF);
         first = place(key, tile, start.motionY, start.posY, start.posY);
         first.set = ExactLongBox.around(start.posX, start.posX, start.posZ, start.posZ, start.motionX, start.motionX, start.motionZ, start.motionZ);
         first.gait = ProofNode.gait(start);

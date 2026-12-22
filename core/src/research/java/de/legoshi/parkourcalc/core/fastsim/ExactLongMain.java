@@ -98,8 +98,24 @@ public final class ExactLongMain {
             levels.add(k.y + " " + k.vy + " " + k.ground);
             speeds.add(k.vy);
             cells.add(k.block + " " + k.cell);
-            kinds.merge(k.ground ? "ground" : k.exact ? "air exact" : "air range", 1, Integer::sum);
+            kinds.merge(k.ground ? "ground" : "air " + k.scale, 1, Integer::sum);
         }
+        java.util.Map<String, Integer> chains = new java.util.HashMap<String, Integer>();
+        java.util.Map<Double, java.util.Set<Long>> exact = new java.util.TreeMap<Double, java.util.Set<Long>>();
+        for (ExactLong.Place place : run.places.values()) {
+            if (place.set == null) continue;
+            chains.merge(String.format(Locale.ROOT, "%.4f%s%s", place.vy, place.key.scale == 0 ? "" : place.key.scale == 1 ? "r" : "b", place.key.ground ? "g" : ""), 1, Integer::sum);
+            if (place.key.scale != 0) continue;
+            java.util.Set<Long> set = exact.get(place.vy);
+            if (set == null) exact.put(place.vy, set = new java.util.HashSet<Long>());
+            set.add(place.key.y);
+        }
+        List<java.util.Map.Entry<String, Integer>> list = new ArrayList<java.util.Map.Entry<String, Integer>>(chains.entrySet());
+        list.sort((a, b) -> b.getValue() - a.getValue());
+        System.out.println("CHAINS " + list.subList(0, Math.min(40, list.size())));
+        StringBuilder count = new StringBuilder("EXACT heights per speed");
+        for (java.util.Map.Entry<Double, java.util.Set<Long>> e : exact.entrySet()) count.append(String.format(Locale.ROOT, " %.4f:%d", e.getKey(), e.getValue().size()));
+        System.out.println(count);
         say("CENSUS reached %d heights %d speeds %d cells %d kinds %s", reached, levels.size(), speeds.size(), cells.size(), kinds);
     }
 }
