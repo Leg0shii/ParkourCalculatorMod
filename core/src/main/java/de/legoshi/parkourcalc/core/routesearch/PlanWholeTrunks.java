@@ -45,6 +45,7 @@ final class PlanWholeTrunks {
     private PlanWholeTails tails;
     private FastPlayer from;
     private List<PlanCandidate> stem = Collections.emptyList();
+    private PlanWholeTrunks under;
     private boolean grabs;
     private final Deque<Visit> open = new ArrayDeque<Visit>();
     private final Map<List<Object>, List<PlanCells>> barren = new HashMap<List<Object>, List<PlanCells>>();
@@ -70,8 +71,13 @@ final class PlanWholeTrunks {
     }
 
     PlanWholeTrunks after(List<PlanCandidate> stem) {
+        return after(stem, null);
+    }
+
+    PlanWholeTrunks after(List<PlanCandidate> stem, PlanWholeTrunks under) {
         PlanWholeTrunks out = later(null, null);
         out.stem = stem;
+        out.under = under;
         return out;
     }
 
@@ -259,8 +265,15 @@ final class PlanWholeTrunks {
         if (stopped.getAsBoolean()) {
             return false;
         }
+        if (under != null && under.refuses(key, stem, path, until, way)) {
+            refused.put(key, true);
+            return true;
+        }
         PlanCandidate first = way.get();
         boolean out = first == null || !fits(first, path, until);
+        if (out && first != null && stopped.getAsBoolean()) {
+            return false;
+        }
         shut += out ? 1 : 0;
         if (out && (first == null || tails == null && !solver.proven)) {
             doubtful.add(own);

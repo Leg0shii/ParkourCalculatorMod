@@ -73,7 +73,8 @@ final class PlanWholeList {
         return from == start || from.wet >= 0 ? from == start || goesOn(from, ticks, 0) : PlanTicks.has(spread(from, ticks).goals, ticks);
     }
 
-    private PlanWholeSpread spread(PlanWholePlace from, int ticks) {
+    private PlanWholeSpread spread(PlanWholePlace place, int ticks) {
+        PlanWholePlace from = place.shared;
         if (from.spread == null || from.spread.limit < ticks) {
             from.spread = whole.spread(from.map, Math.max(ticks, Math.min(ticks + spare, horizon)));
         }
@@ -105,10 +106,10 @@ final class PlanWholeList {
             return false;
         }
         int key = ticks * TOUCHES + touches;
-        Boolean known = from.goesOn.get(key);
+        Boolean known = from.shared.goesOn.get(key);
         if (known == null) {
             known = from == start || anyGoesOn(from, ticks, touches);
-            from.goesOn.put(key, known);
+            from.shared.goesOn.put(key, known);
         }
         return known;
     }
@@ -209,7 +210,7 @@ final class PlanWholeList {
         PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, atOnce > 0 ? atOnce : mostPlans, work(from));
         cut |= tree.cut;
         more = atOnce > 0 && tree.cut && !tree.grabs.isEmpty();
-        if (more) {
+        if (more || tree.cut && stopped.getAsBoolean()) {
             from.searched.remove(asked);
         }
         for (PlanDraft draft : tree.grabs) {

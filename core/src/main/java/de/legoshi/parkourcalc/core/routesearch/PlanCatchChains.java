@@ -30,6 +30,7 @@ final class PlanCatchChains {
     private static final double NEAR = 5.0e-3;
     private static final int MOST_PLANS = 2000;
     private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
+    private static final boolean BEHIND = !"false".equals(System.getProperty("pkc.route.chainBehind"));
     private static final boolean BY_LENGTH = !"false".equals(System.getProperty("pkc.route.chainByLength"));
     private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
     private static final int SPARE = 8;
@@ -101,7 +102,7 @@ final class PlanCatchChains {
 
     private static final class Chain {
         final List<PlanCandidate> stem;
-        final PlanWholePlace place;
+        PlanWholePlace place;
         final int used;
         final String text;
         double weight;
@@ -199,7 +200,7 @@ final class PlanCatchChains {
                 Chain chain = ways.open.poll();
                 boolean waits = turn(chain);
                 long took = System.nanoTime() - since;
-                chain.cost += took - (listing - listed);
+                chain.cost += BEHIND ? took : took - (listing - listed);
                 ways.cost += took;
                 nanos += took;
                 if (waits) {
@@ -265,7 +266,11 @@ final class PlanCatchChains {
         turns++;
         furthest = Math.max(furthest, chain.target);
         if (chain.steps == null) {
-            chain.steps = steps(chain);
+            List<Step> steps = steps(chain);
+            if (spent.getAsBoolean()) {
+                return true;
+            }
+            chain.steps = steps;
             chain.step = 0;
         }
         if (!chain.steps.isEmpty() && !chain.fits) {
@@ -329,6 +334,10 @@ final class PlanCatchChains {
 
     private List<Step> steps(Chain chain) {
         long began = System.nanoTime();
+        if (BEHIND && chain.trunks == null) {
+            chain.trunks = trunks.after(chain.stem, chain.place.trunks);
+            chain.place = new PlanWholePlace(chain.place, chain.trunks);
+        }
         List<Step> out = new ArrayList<Step>();
         int left = chain.target - chain.used;
         list.upTo(left + SPARE);
