@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.ui.anglesolver;
 
-import de.legoshi.parkourcalc.core.RouteSearchController;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverEngine;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.BudgetText;
@@ -176,11 +175,6 @@ public final class AngleSolverWindow implements RenderInterface {
         this.teleportAtRow = predicate != null ? predicate : t -> false;
     }
 
-    public void setRouteSearch(RouteSearchController routeSearch, Runnable addEnd) {
-        this.routeSearch = routeSearch;
-        this.addRouteEnd = addEnd != null ? addEnd : () -> { };
-    }
-
     public void setRunTicksControls(RunTicksControls controls) {
         this.runTicks = controls != null ? controls : RunTicksControls.NONE;
     }
@@ -189,24 +183,6 @@ public final class AngleSolverWindow implements RenderInterface {
     private double improveTrackValue = Double.NaN;
     private double improveFlashStart = -1e9;
     private double improveFlashDelta;
-
-    private static final String ROUTE = "Route";
-    private static final String ROUTE_RUNNING = "Searching route";
-    private static final String ROUTE_FAILED = "No route";
-    private static final String ROUTE_FOUND = "Route found";
-    private static final String ROUTE_STOPPED = "Stopped";
-    private static final String ROUTE_AGAIN = "Press Route to search again.";
-    private static final String ROUTE_ADD_END_TIP = "Adds an End row after the last tick. Put X or Z constraints on it, then press Route again.";
-    private static final String ROUTE_TIP = "Searches keys and turns on the real simulation from the last tick to standing on ground inside the End row's constraints, then puts the found ticks in front of End.";
-    private static final String ROUTE_NO_GOAL_TIP = "Put X or Z constraints on the End row first.";
-    private static final String ROUTE_STOP_TIP = "Stop the route search and keep the shortest route found so far.";
-    private static final String TRIM_RUNNING = "Shortening";
-    private static final String TRIM_FOUND = "Path shortened";
-    private static final String TRIM_FAILED = "Not shortened";
-    private static final String TRIM_STOP_TIP = "Stop shortening and keep the shortest path found so far.";
-
-    private RouteSearchController routeSearch;
-    private Runnable addRouteEnd = () -> { };
 
     public AngleSolverWindow(AngleSolverState state, Settings settings,
                              IntSupplier rowCountSupplier, AngleSolverEngine engine,
@@ -249,7 +225,6 @@ public final class AngleSolverWindow implements RenderInterface {
         ThemeManager.popHeaderChrome();
         if (visible) renderBody(io, rowCount, scale);
         ImGui.end();
-        if (visible && routeSearch != null) routeSearch.windowShown(engine.isSolving());
     }
 
     private void drawTitleBar(float scale) {
@@ -278,11 +253,6 @@ public final class AngleSolverWindow implements RenderInterface {
         moreExpanded = sectionToggle("More options", "more", moreExpanded, scale);
         if (moreExpanded) renderMoreOptions(scale);
 
-        if (routeSearch != null && routeSearch.phase() != RouteSearchController.Phase.IDLE) {
-            ThemeManager.paddedSeparator();
-            renderRoutePanel(io, scale);
-            return;
-        }
         boolean solving = engine.isSolving();
         SolveResult panel = solving ? engine.liveBestResult() : state.getResult();
         trackObjectiveImprovement(panel);
@@ -1034,27 +1004,21 @@ public final class AngleSolverWindow implements RenderInterface {
     }
 
     private void renderActions() {
-        boolean routing = routeSearch != null && routeSearch.isRunning();
-        boolean busy = engine.isSolving() || runTicks.isRunning() || routing;
+        boolean busy = engine.isSolving() || runTicks.isRunning();
         boolean teleportBlocked = !busy && solveRangeCrossesTeleport();
         if (busy) {
             if (Controls.secondaryButton("Stop")) {
-                if (routing) routeSearch.cancel();
-                else if (runTicks.isRunning()) runTicks.cancel();
+                if (runTicks.isRunning()) runTicks.cancel();
                 else engine.stopAndUseBest();
             }
-            TooltipUtil.onHover(routing ? (routeSearch.mode() == RouteSearchController.Mode.SHORTEN ? TRIM_STOP_TIP : ROUTE_STOP_TIP)
-                    : "Stop the search and keep the best solution found so far.");
+            TooltipUtil.onHover("Stop the search and keep the best solution found so far.");
         } else if (teleportBlocked) {
             Controls.disabledButton("Solve");
         } else if (Controls.primaryButton("Solve")) {
-            if (routeSearch != null) routeSearch.clearStatus();
             runTicks.start();
         }
         ImGui.sameLine();
         smoothButton(busy);
-        ImGui.sameLine();
-        routeButton(busy);
         ImGui.sameLine();
         if (Controls.secondaryButton("Apply state")) {
             applySurfaceState.run();
@@ -1067,111 +1031,6 @@ public final class AngleSolverWindow implements RenderInterface {
             ImGui.textWrapped(TELEPORT_SOLVE_BLOCKED);
             ThemeManager.popTextColor();
         }
-    }
-
-    private void routeButton(boolean busy) {
-        if (routeSearch == null) return;
-        boolean hasEnd = routeSearch.endIndex() >= 0;
-        if (busy) {
-            Controls.disabledButton(ROUTE);
-            return;
-        }
-        if (!hasEnd) {
-            if (Controls.secondaryButton(ROUTE)) addRouteEnd.run();
-            TooltipUtil.onHover(ROUTE_ADD_END_TIP);
-        } else if (routeSearch.canSearch()) {
-            if (Controls.secondaryButton(ROUTE)) routeSearch.search();
-            TooltipUtil.onHover(ROUTE_TIP);
-        } else {
-            Controls.disabledButton(ROUTE);
-            TooltipUtil.onHover(ROUTE_NO_GOAL_TIP);
-        }
-    }
-
-    private void renderRoutePanel(ImGuiIO io, float scale) {
-        float pad = ThemeManager.SM * scale;
-        String clock = String.format(Locale.ROOT, "%.1fs", routeSearch.elapsedSeconds());
-        RouteSearchController.Phase phase = routeSearch.phase();
-        if (routeSearch.mode() == RouteSearchController.Mode.SHORTEN) {
-            renderTrimPanel(io, phase, clock, pad, scale);
-            return;
-        }
-        if (phase == RouteSearchController.Phase.RUNNING) {
-            int live = routeSearch.improvingTicks();
-            String header = routeSearch.calmingAfterStop() ? "Calming turns"
-                    : live > 0 ? String.format(Locale.ROOT, "Route found, %d ticks, still improving", live) : ROUTE_RUNNING;
-            beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
-            drawPanelHeader(header, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
-            ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-            ImGui.text(String.format(Locale.ROOT, "Tick %d · %,d states", routeSearch.depth(), routeSearch.expanded()));
-            ThemeManager.popTextColor();
-            int retry = routeSearch.retryTick();
-            if (live > 0 && retry > 0) {
-                ImGui.text(String.format(Locale.ROOT, "Starts at tick %d, replaces %d of your rows", retry,
-                        routeSearch.replacedRows()));
-            } else if (live <= 0 && retry > 0) {
-                ThemeManager.pushTextColor(ThemeManager.warningColor());
-                ImGui.text(String.format(Locale.ROOT, "Nothing from the End row, trying from tick %d", retry));
-                ThemeManager.popTextColor();
-            } else if (live <= 0 && routeSearch.startsInAir()) {
-                ThemeManager.pushTextColor(ThemeManager.warningColor());
-                ImGui.text(String.format(Locale.ROOT, "Starts in the air at tick %d", routeSearch.startTick()));
-                ThemeManager.popTextColor();
-            }
-        } else if (phase == RouteSearchController.Phase.FOUND) {
-            beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), 3, pad);
-            drawPanelHeader(ROUTE_FOUND, ThemeManager.okColor(), Float.NaN, 0f, false, clock, null, pad, scale);
-            int retry = routeSearch.retryTick();
-            if (retry > 0) {
-                ImGui.textWrapped(String.format(Locale.ROOT, "%d ticks from tick %d on, in place of %d of your rows",
-                        routeSearch.foundTicks(), retry, routeSearch.replacedRows()));
-            } else {
-                ImGui.text(String.format(Locale.ROOT, "%d ticks added in front of the landing row", routeSearch.foundTicks()));
-            }
-        } else {
-            String failure = routeSearch.failure();
-            boolean stopped = failure.startsWith(ROUTE_STOPPED);
-            int colon = failure.indexOf(": ");
-            String body = !stopped ? failure : colon >= 0 ? capitalize(failure.substring(colon + 2)) : ROUTE_AGAIN;
-            beginResultChild(io, ThemeManager.dangerTintColor(0.10f), ThemeManager.dangerTintColor(0.45f), 3, pad);
-            drawPanelHeader(stopped ? ROUTE_STOPPED : ROUTE_FAILED, ThemeManager.dangerColor(), Float.NaN, 0f, false,
-                    clock, null, pad, scale);
-            ImGui.textWrapped(body);
-        }
-        endResultChild();
-    }
-
-    private void renderTrimPanel(ImGuiIO io, RouteSearchController.Phase phase, String clock, float pad, float scale) {
-        String ticks = String.format(Locale.ROOT, "%d → %d ticks", routeSearch.trimFrom(), routeSearch.trimTicks());
-        if (phase == RouteSearchController.Phase.RUNNING) {
-            String header = routeSearch.calmingAfterStop() ? "Calming turns"
-                    : routeSearch.improvingTicks() > 0 ? "Path shortened, still improving" : TRIM_RUNNING;
-            beginResultChild(io, ThemeManager.accentTintColor(0.10f), ThemeManager.accentTintColor(0.45f), 3, pad);
-            drawPanelHeader(header, ThemeManager.textColor(), Float.NaN, 0f, true, clock, null, pad, scale);
-            ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-            ImGui.text(ticks);
-            ThemeManager.popTextColor();
-        } else if (phase == RouteSearchController.Phase.FOUND) {
-            beginResultChild(io, ThemeManager.okTintColor(0.10f), ThemeManager.okTintColor(0.45f), 3, pad);
-            drawPanelHeader(TRIM_FOUND, ThemeManager.okColor(), Float.NaN, 0f, false, clock, null, pad, scale);
-            ImGui.text(String.format(Locale.ROOT, "%d → %d ticks, the rows after it moved up", routeSearch.trimFrom(),
-                    routeSearch.foundTicks()));
-        } else {
-            String failure = routeSearch.failure();
-            boolean stopped = failure.startsWith(ROUTE_STOPPED);
-            int colon = failure.indexOf(": ");
-            String body = stopped && colon >= 0 ? capitalize(failure.substring(colon + 2)) : failure;
-            beginResultChild(io, ThemeManager.dangerTintColor(0.10f), ThemeManager.dangerTintColor(0.45f), 3, pad);
-            drawPanelHeader(stopped ? ROUTE_STOPPED : TRIM_FAILED, ThemeManager.dangerColor(), Float.NaN, 0f, false,
-                    clock, null, pad, scale);
-            ImGui.textWrapped(body);
-        }
-        endResultChild();
-    }
-
-    private static String capitalize(String text) {
-        if (text.isEmpty()) return text;
-        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     private void smoothButton(boolean busy) {
@@ -1277,7 +1136,7 @@ public final class AngleSolverWindow implements RenderInterface {
         return new RunView(stage, fill, clock, chain.length() == 0 ? "starting" : chain.toString());
     }
 
-    private void beginResultChild(ImGuiIO io, int bg, int border, int rows, float pad) {
+    static void beginResultChild(ImGuiIO io, int bg, int border, int rows, float pad) {
         float lineH = ImGui.getTextLineHeightWithSpacing();
         float fullH = rows * lineH + 2f * pad;
         float h = Math.min(fullH, io.getDisplaySizeY() * 0.4f);
@@ -1289,11 +1148,11 @@ public final class AngleSolverWindow implements RenderInterface {
         ImGui.popStyleColor(2);
     }
 
-    private static void endResultChild() {
+    static void endResultChild() {
         ImGui.endChild();
     }
 
-    private void drawPanelHeader(String text, int textColor, float fill, float fillAlpha, boolean spinner,
+    static void drawPanelHeader(String text, int textColor, float fill, float fillAlpha, boolean spinner,
                                  String clock, String tooltip, float pad, float scale) {
         ImDrawList dl = ImGui.getWindowDrawList();
         ImVec2 win = ImGui.getWindowPos();
@@ -1727,7 +1586,7 @@ public final class AngleSolverWindow implements RenderInterface {
     }
 
     /** Right-aligns within the current table cell without the frame-padding offset textRight adds, so it stays baseline-aligned with the plain-text columns. */
-    private static void textRightInCell(String s) {
+    static void textRightInCell(String s) {
         float avail = ImGui.getContentRegionAvail().x;
         float tw = ImGui.calcTextSize(s).x;
         if (avail > tw) ImGui.setCursorPosX(ImGui.getCursorPosX() + avail - tw);

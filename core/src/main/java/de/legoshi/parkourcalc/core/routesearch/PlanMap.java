@@ -7,46 +7,73 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.stream.IntStream;
 
 final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
     static final int NONE = -1;
+    private static final double LADDERS_BELOW = Integer.getInteger("pkc.route.laddersBelow", 3);
     private static final double PERCH_REACH = 0.05;
     private static final int SIDE = 6;
     private static final int BELOW = 4;
     private static final int ABOVE = 4;
     private static final int BORDER = 3;
+    private static final double TALLEST = 3.0;
     private static final double SAME = 1.0e-6;
     private static final double HAIR = 1.0e-9;
     private static final double ROUNDING = 1.0e-12;
     private static final double START_REACH = 0.75;
     private static final double START_SPILL = 1.0;
     private static final double START_AREA = 0.05;
+    private static final double CARRIED = 1.0;
     private static final double KICKED_SPEED = 0.26;
+    private static final int ANY_TICK = -1;
 
     FastPlayer origin;
+    final PlanEffects effects;
     PlanReach.Climb held;
+    PlanTimed timed;
+    private final long[][] grips;
+    final FastWorld ground;
+    private final BitSet[] present;
+    private int since;
+    PlanCells anywhere;
+    private static final boolean OWN_GROUND = !"false".equals(System.getProperty("pkc.route.ownGround"));
     final PlanSurface[] surfaces;
-    final PlanLift[] lifts;
+    private final List<Map<List<double[]>, List<double[]>>> standing = new ArrayList<Map<List<double[]>, List<double[]>>>();
+    PlanLift[] lifts;
     final PlanLadder[] ladders;
     final PlanPool[] pools;
-    final long[][] columns;
-    final long[][] strips;
+    long[][] columns;
+    long[][] strips;
     final long[][] faces;
-    final long[][] support;
+    long[][] support;
+    long[][] inner;
     final long[][] solid;
-    final long[] goalCells;
-    final boolean[] goals;
+    final long[][][] parts;
+    long[] goalCells;
+    boolean[] goals;
     private final double[] ceilings;
-    final double goalX;
-    final double goalZ;
-    final double lowest;
+    final int[] low;
+    final int spring;
+    final int springsFrom;
+    final int[] high;
+    double goalX;
+    double goalZ;
+    double lowest;
+    final double bottom;
     final PlanHop[] hops;
     int start;
     final int rows;
@@ -54,54 +81,91 @@ final class PlanMap implements Cloneable {
     private final int cornerX;
     private final int cornerZ;
     final double[][] blocks;
-    private final boolean slows;
+    private final double[][][] levels;
+    final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
-    private final double[] floors;
-    private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
+    private double[] floors;
+    private boolean[] kept;
+    private final AtomicReferenceArray<AtomicReferenceArray<long[]>> open;
 
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
     private final Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
+    private Map<PlanAcross.Hover, PlanAcross.Hover> hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
 
     PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
+        this(world, null, origin, goal, swims, PlanStop.NEVER);
+    }
+
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, PlanStop stop) {
+        this(first, timed, origin, goal, swims, 0, stop);
+    }
+
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, PlanStop stop) {
+        this(first, timed, origin, goal, swims, wider, wider, false, stop);
+    }
+
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, boolean springs, PlanStop stop) {
+        this.timed = timed;
+        FastWorld world = timed == null ? first : timed.loose;
+        this.ground = world;
         this.origin = origin;
-        double x0 = finite(goal.min.x, origin.posX);
-        double x1 = finite(goal.max.x, origin.posX);
-        double y0 = finite(goal.min.y, origin.posY);
-        double y1 = finite(goal.max.y, origin.posY);
-        double z0 = finite(goal.min.z, origin.posZ);
-        double z1 = finite(goal.max.z, origin.posZ);
+        effects = new PlanEffects(origin);
+        AABB area = PlanArea.closed(goal, origin);
+        double x0 = area.min.x;
+        double x1 = area.max.x;
+        double y0 = area.min.y;
+        double y1 = area.max.y;
+        double z0 = area.min.z;
+        double z1 = area.max.z;
         goalX = (x0 + x1) / 2.0;
         goalZ = (z0 + z1) / 2.0;
-        int[] low = {WindowScene.floor(Math.min(x0, origin.posX)) - SIDE, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW,
-                WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE};
-        int[] high = {WindowScene.floor(Math.max(x1, origin.posX)) + SIDE, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE,
-                WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE};
-        List<PlanSurface> stands = PlanSurface.collect(world, low, high);
+        low = new int[]{WindowScene.floor(Math.min(x0, origin.posX)) - SIDE - wider, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW - deeper,
+                WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE - wider};
+        high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
+                WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
+        int[] near = low.clone();
+        spring = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY));
+        low[1] = springs ? spring : low[1];
+        Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
+        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), world, low, high, times, stop);
+        List<PlanSurface> deep = PlanSprings.below(stands, near[1]);
+        stands.removeIf(s -> s.height <= near[1]);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
         blocks = blocks(world, low, high);
-        slows = slows(world, low, high);
-        stands.addAll(PlanLift.perches(stands, blocks));
-        if (origin.onGround && under(stands, origin) < 0) {
+        levels = Arrays.stream(blocks).collect(Collectors.groupingBy(b -> (int) Math.floor(b[4]), TreeMap::new, Collectors.toList())).values().stream()
+                .map(level -> level.toArray(new double[0][])).toArray(double[][][]::new);
+        slows = slows(world, near, high);
+        stop.check();
+        stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posY, origin.posZ}, new double[]{goalX, goal.min.y, goalZ}, effects.jump));
+        if (origin.onGround && under(stands, origin, world) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
-            stands.add(PlanSurface.perch(origin.posY, NONE, Collections.singletonList(here)));
+            stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));
         }
+        springsFrom = stands.size();
+        stands.addAll(deep);
         surfaces = stands.toArray(new PlanSurface[0]);
-        lifts = PlanLift.collect(surfaces);
+        for (int s = 0; s < surfaces.length; s++) {
+            standing.add(shared(s) ? new HashMap<List<double[]>, List<double[]>>() : null);
+        }
+        present = timed == null ? null : present(surfaces, times);
+        lifts = PlanLift.collect(surfaces, stop);
         floors = Arrays.stream(surfaces).mapToDouble(s -> s.height).sorted().toArray();
         bottoms = heights(4);
         tops = heights(5);
         ceilings = bottoms.clone();
+        open = new AtomicReferenceArray<AtomicReferenceArray<long[]>>(bottoms.length + 1);
         for (int i = 0; i < ceilings.length; i++) {
             ceilings[i] -= WindowScene.BODY;
         }
-        List<PlanLadder> holds = PlanLadder.collect(world, low, high);
-        pools = swims ? PlanPool.collect(world, low, high).toArray(new PlanPool[0]) : new PlanPool[0];
+        List<PlanLadder> holds = PlanLadder.collect(world, near, high);
+        pools = swims ? PlanPool.collect(world, near, high).toArray(new PlanPool[0]) : new PlanPool[0];
         for (int i = 0; i < pools.length; i++) {
+            pools[i].floor(world);
             List<PlanLadder> wet = PlanLadder.wet(pools[i], i, blocks);
             pools[i].walls = new int[wet.size()];
             for (int k = 0; k < wet.size(); k++) {
@@ -126,25 +190,152 @@ final class PlanMap implements Cloneable {
         }
         support = new long[surfaces.length][size()];
         solid = new long[surfaces.length][size()];
+        parts = new long[surfaces.length][][];
         goalCells = new long[size()];
         goals = new boolean[surfaces.length];
         fill(goalCells, new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z}, true);
         double deepest = Double.MAX_VALUE;
         for (int i = 0; i < surfaces.length; i++) {
+            stop.check();
             PlanSurface s = surfaces[i];
             deepest = Math.min(deepest, s.height);
             for (double[] rect : s.rects) {
                 fill(support[i], rect, true);
                 fill(solid[i], rect, false);
             }
-            goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
+            parts[i] = new long[s.parts.size()][size()];
+            for (int k = 0; k < parts[i].length; k++) {
+                for (double[] rect : s.parts.get(k)) {
+                    fill(parts[i][k], rect, true);
+                }
+            }
+            goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && near(s.rects, goal);
         }
-        lowest = deepest;
-        hops = PlanHop.collect(this);
-        int ground = origin.onGround ? under(stands, origin) : NONE;
+        double floor = deepest;
+        for (PlanLadder ladder : ladders) {
+            deepest = Math.min(deepest, ladder.low);
+        }
+        bottom = deepest;
+        lowest = floor - Math.min(LADDERS_BELOW, Math.ceil(floor - bottom));
+        grips = grips(world, low, high);
+        hops = PlanHop.collect(this, stop);
+        int ground = origin.onGround ? under(stands, origin, world) : NONE;
         start = origin.onGround && ground < 0 ? surfaces.length - 1 : ground;
         int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
         held = ladder < 0 ? null : grip(origin, ladder);
+    }
+
+    List<double[]> standsOn(int surface, List<double[]> rects) {
+        Map<List<double[]>, List<double[]>> known = standing.get(surface);
+        if (known == null) {
+            return rects;
+        }
+        synchronized (known) {
+            return known.computeIfAbsent(rects, k -> withoutOthers(surface, k));
+        }
+    }
+
+    private boolean shared(int surface) {
+        boolean shared = false;
+        for (int s = 0; OWN_GROUND && s < surfaces.length && !shared; s++) {
+            shared = level(s, surface);
+        }
+        return shared;
+    }
+
+    private boolean level(int other, int surface) {
+        return other != surface && !surfaces[other].perch && Math.abs(surfaces[other].height - surfaces[surface].height) < SAME;
+    }
+
+    private List<double[]> withoutOthers(int surface, List<double[]> rects) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : rects) {
+            boolean elsewhere = false;
+            for (int s = 0; s < surfaces.length && !elsewhere; s++) {
+                elsewhere = level(s, surface) && holds(surfaces[s], rect);
+            }
+            if (!elsewhere || holds(surfaces[surface], rect)) {
+                out.add(rect);
+            }
+        }
+        return out.isEmpty() || out.size() == rects.size() ? rects : out;
+    }
+
+    private static boolean holds(PlanSurface surface, double[] rect) {
+        for (double[] own : surface.rects) {
+            if (Arrays.equals(own, rect)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static BitSet[] present(PlanSurface[] surfaces, Map<double[], BitSet> times) {
+        BitSet[] out = new BitSet[surfaces.length];
+        for (int s = 0; s < out.length; s++) {
+            for (double[] rect : surfaces[s].rects) {
+                BitSet at = surfaces[s].perch ? null : times.get(rect);
+                if (at != null) {
+                    out[s] = out[s] == null ? new BitSet() : out[s];
+                    out[s].or(at);
+                }
+            }
+        }
+        return out;
+    }
+
+    private long[][] grips(FastWorld world, int[] low, int[] high) {
+        long[][] out = new long[surfaces.length][];
+        Map<Integer, Map<Float, long[]>> levels = new HashMap<Integer, Map<Float, long[]>>();
+        for (int s = 0; timed == null && s < surfaces.length; s++) {
+            Map<Float, long[]> level = levels.computeIfAbsent(PlanGrip.cell(surfaces[s].height), cell -> level(world, cell, low, high));
+            out[s] = surfaces[s].perch ? null : level.get(surfaces[s].slipperiness);
+        }
+        return out;
+    }
+
+    private Map<Float, long[]> level(FastWorld world, int cell, int[] low, int[] high) {
+        Map<Float, long[]> out = new HashMap<Float, long[]>();
+        if (!PlanGrip.mixed(world, cell, low, high, BORDER)) {
+            return out;
+        }
+        for (int x = low[0] - BORDER; x <= high[0] + BORDER; x++) {
+            for (int z = low[2] - BORDER; z <= high[2] + BORDER; z++) {
+                fill(out.computeIfAbsent(world.at(x, cell, z).slipperiness, k -> new long[size()]), new double[]{x, x + 1.0, z, z + 1.0}, true);
+            }
+        }
+        return out;
+    }
+
+    long[] grip(int surface) {
+        return grips[surface];
+    }
+
+    boolean landsAt(int surface, int tick) {
+        return present == null || since == ANY_TICK || present[surface] == null || present[surface].get(timed.version(since + tick - 1));
+    }
+
+    boolean changes(int surface) {
+        return present != null && present[surface] != null && present[surface].cardinality() < timed.versions().size();
+    }
+
+    boolean presentIn(int surface, int version) {
+        return present == null || present[surface] == null || present[surface].get(version);
+    }
+
+    PlanMap atAnyTick() {
+        return since(ANY_TICK);
+    }
+
+    PlanMap at(PlanTimed times) {
+        PlanMap out = from(origin, held, start);
+        out.timed = times;
+        return out.since(0);
+    }
+
+    PlanMap since(int tick) {
+        since = tick;
+        return this;
     }
 
     PlanHangs hangs(double height, double motion) {
@@ -152,15 +343,87 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap holding(FastPlayer player, int ladder) {
+        return from(player, grip(player, ladder), NONE);
+    }
+
+    PlanMap standing(FastPlayer player, int surface) {
+        return from(player, null, surface);
+    }
+
+    private PlanMap from(FastPlayer player, PlanReach.Climb grip, int surface) {
         try {
             PlanMap out = (PlanMap) clone();
             out.origin = player;
-            out.held = grip(player, ladder);
-            out.start = NONE;
+            out.held = grip;
+            out.start = surface;
+            out.since = ANY_TICK;
+            out.anywhere = null;
             return out;
         } catch (CloneNotSupportedException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    PlanMap window(FastPlayer player, AABB goal, boolean[] stands, boolean[] holds) {
+        try {
+            PlanMap out = (PlanMap) clone();
+            long[] none = new long[size()];
+            out.support = support.clone();
+            out.columns = columns.clone();
+            out.strips = strips.clone();
+            out.lowest = player.posY;
+            for (int i = 0; i < surfaces.length; i++) {
+                out.support[i] = stands[i] ? support[i] : none;
+                out.lowest = stands[i] ? Math.min(out.lowest, surfaces[i].height) : out.lowest;
+            }
+            for (int i = 0; i < ladders.length; i++) {
+                out.columns[i] = holds[i] ? columns[i] : none;
+                out.strips[i] = holds[i] ? strips[i] : none;
+                out.lowest = holds[i] ? Math.min(out.lowest, ladders[i].low) : out.lowest;
+            }
+            out.kept = stands.clone();
+            out.hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
+            out.floors = IntStream.range(0, surfaces.length).filter(i -> stands[i]).mapToDouble(i -> surfaces[i].height).sorted().toArray();
+            out.lifts = Arrays.stream(lifts).filter(lift -> stands[lift.floor] && stands[lift.onto]).toArray(PlanLift[]::new);
+            out.goalX = (goal.min.x + goal.max.x) / 2.0;
+            out.goalZ = (goal.min.z + goal.max.z) / 2.0;
+            out.goalCells = area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
+            out.goals = new boolean[surfaces.length];
+            for (int i = 0; i < surfaces.length; i++) {
+                out.goals[i] = stands[i] && surfaces[i].height >= goal.min.y - SAME && surfaces[i].height <= goal.max.y + SAME && near(surfaces[i].rects, goal);
+            }
+            out.origin = player;
+            out.start = player.onGround ? out.surfaceUnder(player) : NONE;
+            int ladder = !player.onGround && WindowScene.holds(player) ? out.ladderUnder(player) : NONE;
+            out.held = ladder < 0 ? null : out.grip(player, ladder);
+            return out;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    PlanMap along(PlanReach.Climb climb, double height) {
+        FastPlayer player = origin.copy();
+        player.onGround = false;
+        player.posY = height;
+        PlanMap out = holding(player, climb.ladder);
+        out.held = new PlanReach.Climb(climb.ladder, 0, 0, 0, climb.height, PlanReach.NEVER);
+        out.anywhere = strip(climb.ladder, height);
+        return out;
+    }
+
+    Map<PlanAcross.Hover, PlanAcross.Hover> hovers() {
+        return hovers;
+    }
+
+    double lowestBeside(int face) {
+        double low = Double.MAX_VALUE;
+        for (PlanLadder ladder : ladders) {
+            if (!ladder.wet() && !ladder.sameColumn(ladders[face]) && PlanAcross.ticks(ladders[face], ladder) > 0) {
+                low = Math.min(low, ladder.low);
+            }
+        }
+        return low;
     }
 
     private PlanReach.Climb grip(FastPlayer player, int ladder) {
@@ -169,15 +432,30 @@ final class PlanMap implements Cloneable {
     }
 
     int surfaceUnder(FastPlayer player) {
-        int out = under(Arrays.asList(surfaces), player);
-        for (int i = 0; i < surfaces.length && out < 0; i++) {
-            if (surfaces[i].perch && Math.abs(surfaces[i].height - player.posY) < PERCH_REACH) {
+        int out = under(Arrays.asList(surfaces), player, ground);
+        double nearest = out < 0 ? PERCH_REACH : 0.0;
+        for (int i = 0; i < surfaces.length; i++) {
+            double off = Math.abs(surfaces[i].height - player.posY);
+            if (surfaces[i].perch && off < nearest) {
                 for (double[] rect : surfaces[i].rects) {
-                    out = WindowScene.distance(rect, player.posX, player.posZ) < START_REACH ? i : out;
+                    if (WindowScene.distance(rect, player.posX, player.posZ) < START_REACH) {
+                        out = i;
+                        nearest = off;
+                    }
                 }
             }
         }
         return out;
+    }
+
+    PlanLadder[] sides(int ladder) {
+        List<PlanLadder> out = new ArrayList<PlanLadder>();
+        for (PlanLadder o : ladders) {
+            if (o.sameColumn(ladders[ladder])) {
+                out.add(o);
+            }
+        }
+        return out.toArray(new PlanLadder[0]);
     }
 
     int ladderUnder(FastPlayer player) {
@@ -187,10 +465,6 @@ final class PlanMap implements Cloneable {
             }
         }
         return NONE;
-    }
-
-    private static double finite(double v, double other) {
-        return Double.isNaN(v) || Double.isInfinite(v) ? other : v;
     }
 
     int size() {
@@ -263,7 +537,8 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
-    private static int under(List<PlanSurface> surfaces, FastPlayer p) {
+    private static int under(List<PlanSurface> surfaces, FastPlayer p, FastWorld world) {
+        float slip = PlanGrip.under(world, WindowScene.floor(p.posX), p.posY, WindowScene.floor(p.posZ));
         int found = NONE;
         double best = START_REACH;
         for (int i = 0; i < surfaces.size(); i++) {
@@ -271,7 +546,7 @@ final class PlanMap implements Cloneable {
                 continue;
             }
             for (double[] rect : surfaces.get(i).rects) {
-                double d = WindowScene.distance(rect, p.posX, p.posZ);
+                double d = WindowScene.distance(rect, p.posX, p.posZ) + (surfaces.get(i).slipperiness == slip ? 0.0 : SAME);
                 if (d < best) {
                     best = d;
                     found = i;
@@ -293,8 +568,8 @@ final class PlanMap implements Cloneable {
         west = Math.max(0, west);
         east = Math.min(words * 64 - 1, east);
         for (int z = Math.max(0, north); z <= Math.min(rows - 1, south); z++) {
-            for (int x = west; x <= east; x++) {
-                cells[z * words + (x >> 6)] |= 1L << x;
+            for (int w = west >> 6; w <= east >> 6; w++) {
+                cells[z * words + w] |= -1L << Math.max(0, west - w * 64) & -1L >>> 63 - Math.min(63, east - w * 64);
             }
         }
     }
@@ -307,13 +582,17 @@ final class PlanMap implements Cloneable {
         return (int) Math.ceil((v - corner) * PER_BLOCK - SAME);
     }
 
-    private static boolean meets(long[] a, long[] b) {
-        for (int i = 0; i < a.length; i++) {
-            if ((a[i] & b[i]) != 0L) {
+    private static boolean near(List<double[]> rects, AABB goal) {
+        for (double[] r : rects) {
+            if (r[0] - CARRIED <= goal.max.x && r[1] + CARRIED >= goal.min.x && r[2] - CARRIED <= goal.max.z && r[3] + CARRIED >= goal.min.z) {
                 return true;
             }
         }
         return false;
+    }
+
+    boolean keeps(int surface) {
+        return kept == null || kept[surface];
     }
 
     int[] landings(double from, double to, boolean leaving) {
@@ -321,7 +600,7 @@ final class PlanMap implements Cloneable {
         int n = 0;
         for (int s = 0; s < surfaces.length; s++) {
             double top = surfaces[s].height;
-            if (!surfaces[s].perch && top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
+            if (keeps(s) && !surfaces[s].perch && top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
                 out[n++] = s;
             }
         }
@@ -339,8 +618,9 @@ final class PlanMap implements Cloneable {
     }
 
     boolean topBetween(double above, double upTo) {
-        for (PlanSurface s : surfaces) {
-            if (!s.perch && s.height > above && s.height <= upTo) {
+        for (int i = 0; i < surfaces.length; i++) {
+            PlanSurface s = surfaces[i];
+            if (keeps(i) && !s.perch && s.height > above && s.height <= upTo) {
                 return true;
             }
         }
@@ -397,23 +677,43 @@ final class PlanMap implements Cloneable {
     }
 
     long[] free(double from, double to) {
-        final double low = from + SAME;
-        final double high = to - SAME;
-        long key = openKey(from, to);
-        return open.computeIfAbsent(key, k -> freeBetween(low, high));
+        int under = rank(bottoms, to - SAME);
+        AtomicReferenceArray<long[]> level = open.get(under);
+        if (level == null) {
+            open.compareAndSet(under, null, new AtomicReferenceArray<long[]>(tops.length + 1));
+            level = open.get(under);
+        }
+        int over = rank(tops, from + SAME + ROUNDING);
+        long[] out = level.get(over);
+        if (out == null) {
+            level.compareAndSet(over, null, freeBetween(from + SAME, to - SAME));
+            out = level.get(over);
+        }
+        return out;
     }
 
     private long[] freeBetween(double low, double high) {
         long[] out = new long[size()];
-        for (double[] b : blocks) {
-            if (b[4] < high && b[5] > low) {
-                fill(out, b, false);
+        for (double[][] level : levels) {
+            double bottom = Math.floor(level[0][4]);
+            for (double[] b : bottom < high && bottom + TALLEST > low ? level : new double[0][]) {
+                if (b[4] < high && b[5] > low) {
+                    fill(out, b, false);
+                }
             }
         }
         for (int i = 0; i < out.length; i++) {
             out[i] = ~out[i];
         }
         return out;
+    }
+
+    double x(double column) {
+        return cornerX + (column + 0.5) / PER_BLOCK;
+    }
+
+    double z(double row) {
+        return cornerZ + (row + 0.5) / PER_BLOCK;
     }
 
     int column(double x, double extra) {
@@ -425,6 +725,9 @@ final class PlanMap implements Cloneable {
     }
 
     PlanCells origin() {
+        if (anywhere != null) {
+            return anywhere.copy();
+        }
         int x = (int) Math.floor((origin.posX - cornerX) * PER_BLOCK);
         int z = (int) Math.floor((origin.posZ - cornerZ) * PER_BLOCK);
         PlanCells out = new PlanCells(z, z, x >> 6, x >> 6);
@@ -442,6 +745,14 @@ final class PlanMap implements Cloneable {
         out.speed = ladders[ladder].wet() ? KICKED_SPEED : PlanReach.SLIDE;
         out.spill = START_SPILL;
         out.height = height;
+        return out;
+    }
+
+    PlanCells only(double x, double z) {
+        int column = (int) Math.round((x - cornerX) * PER_BLOCK - 0.5);
+        int row = (int) Math.round((z - cornerZ) * PER_BLOCK - 0.5);
+        PlanCells out = new PlanCells(row, row, column >> 6, column >> 6);
+        out.bits[0] = 1L << (column & 63);
         return out;
     }
 
@@ -501,5 +812,44 @@ final class PlanMap implements Cloneable {
 
     private long word(PlanCells cells, long[] mask, int z, int w) {
         return cells.bits[cells.row(z) + w] & (mask == null ? -1L : mask[z * words + w]);
+    }
+
+    PlanMap rimmed() {
+        try {
+            PlanMap out = (PlanMap) clone();
+            out.inner = support;
+            out.support = new long[surfaces.length][size()];
+            out.anywhere = null;
+            for (int i = 0; i < surfaces.length; i++) {
+                for (double[] rect : surfaces[i].rects) {
+                    fill(out.support[i], PlanRim.around(rect), true);
+                }
+            }
+            return out;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    boolean outside(PlanMap inner, int surface, PlanCells cells) {
+        double height = surfaces[surface].height;
+        if (height < inner.low[1] || height > inner.high[1] + 1.0) {
+            return cells.count() > 0;
+        }
+        int west = (inner.low[0] - cornerX) * PER_BLOCK;
+        int east = (inner.high[0] + 1 - cornerX) * PER_BLOCK;
+        int north = (inner.low[2] - cornerZ) * PER_BLOCK;
+        int south = (inner.high[2] + 1 - cornerZ) * PER_BLOCK;
+        for (int z = cells.low; z <= cells.high; z++) {
+            for (int w = cells.west; w <= cells.east; w++) {
+                for (long left = cells.bits[cells.row(z) + w]; left != 0L; left &= left - 1L) {
+                    int x = w * Long.SIZE + Long.numberOfTrailingZeros(left);
+                    if (z < north || z >= south || x < west || x >= east) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 }
