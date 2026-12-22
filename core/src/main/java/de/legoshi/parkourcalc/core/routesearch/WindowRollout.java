@@ -47,6 +47,7 @@ final class WindowRollout {
     final int[] standsOn = new int[MAX_TICKS];
     final int[] landsLowOn = new int[MAX_TICKS];
     final int[] stepsTo = new int[MAX_TICKS];
+    final PlanHop[] hops = new PlanHop[MAX_TICKS];
     final int[] bumpsUnder = new int[MAX_TICKS];
     final int[] climbsTo = new int[MAX_TICKS + 1];
     final int[] keys = new int[MAX_TICKS];
@@ -56,6 +57,8 @@ final class WindowRollout {
     final double[] thrustX = new double[MAX_TICKS];
     final double[] thrustZ = new double[MAX_TICKS];
     int length;
+    int[] givenKeys;
+    float[] givenYaws;
     int stopAt = MAX_TICKS;
     boolean realWalls;
     WindowSides.Side stop;
@@ -114,6 +117,11 @@ final class WindowRollout {
 
     Mark mark() {
         Mark out = new Mark();
+        mark(out);
+        return out;
+    }
+
+    void mark(Mark out) {
         out.player.copyFrom(player);
         out.at = at;
         out.ground = ground;
@@ -121,7 +129,6 @@ final class WindowRollout {
         out.t = t;
         out.hanging = hanging;
         out.airborne = airborne;
-        return out;
     }
 
     void resume(Mark mark) {
@@ -178,6 +185,7 @@ final class WindowRollout {
         standsOn[t] = ground && (!leaves || steps) ? at : NONE;
         landsLowOn[t] = NONE;
         stepsTo[t] = NONE;
+        hops[t] = null;
         bumpsUnder[t] = NONE;
         climbsTo[t] = !ground && (contact.ladder != null || contact.climbedTo) ? at : NONE;
         keys[t] = leaves && contact.exit == WindowContact.Exit.JUMP ? LEAP : RUN;
@@ -189,6 +197,9 @@ final class WindowRollout {
             if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
                 keys[t] |= contact.ladder.key;
             }
+        }
+        if (contact.catchesDry() && t >= contact.ladder.since && contact.ladder.sneaksAt(t - contact.ladder.since)) {
+            keys[t] |= contact.ladder.key;
         }
         if (contact.climbedTo && t < contact.jumps.length && contact.jumps[t]) {
             keys[t] |= FastMovement.JUMP;
@@ -202,6 +213,10 @@ final class WindowRollout {
         pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
         double toward = pushed[t] ? press(contact, p, heading) : heading;
         yaws[t] = (float) (toward + turn(keys[t]));
+        if (givenKeys != null) {
+            keys[t] = givenKeys[t];
+            yaws[t] = givenYaws[t];
+        }
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
         double before = p.posY;
@@ -223,7 +238,8 @@ final class WindowRollout {
             } else {
                 if (contact.bumpsAtTakeoff()) {
                     bump(contact, p);
-                    stepsTo[t] = at + 1;
+                    hops[t] = contact.hop;
+                    stepsTo[t] = contact.hop == null ? at + 1 : NONE;
                     bumpsUnder[t] = NONE;
                 }
                 if (p.onGround) {
@@ -361,7 +377,7 @@ final class WindowRollout {
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
             return contact.climbedTo ? support.planeOverReal : realWalls ? support.planeInReal : support.plane;
         }
-        if (contact.ceiling != null && contact.lower == null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
+        if (contact.ceiling != null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
             return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
         }
         return realWalls || contact.climbedTo ? scene.real : scene.empty;

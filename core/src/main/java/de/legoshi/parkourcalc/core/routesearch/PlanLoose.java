@@ -3,7 +3,15 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
@@ -11,18 +19,20 @@ public final class PlanLoose {
 
     public static final class Config {
         public long maxWork = 200_000_000L;
-        public long firstWork = 5_000_000L;
-        public int workGrowth = 3;
+        public long landWork = 500_000L;
+        public long squeezeWork = 1_000_000L;
         public long listWork = 100_000L;
         public int threads = 1;
         public boolean squeeze = true;
-        public double[] rooms = {1.65, 1.4, 1.9, 1.2};
+        public int[] spares = {24, 34, 18, 12};
         public double[] descents = {0.8, 0.55, 0.3};
         public boolean byOrder = false;
         public double dive = 0.1;
+        public boolean ways = true;
         public double spread = 1.0;
         public double tried = 0.15;
         public int repeats = 0;
+        public int alike = 6;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -30,7 +40,7 @@ public final class PlanLoose {
     public static final class Result {
         public volatile int[] keys;
         public volatile float[] yaws;
-        public long work;
+        public volatile long work;
         public long sims;
         public String note = "";
 
@@ -39,7 +49,20 @@ public final class PlanLoose {
         }
     }
 
+    private static final class Turn {
+        final String name;
+        final PlanSearch search;
+        volatile boolean busy;
+        volatile boolean done;
+
+        Turn(String name, PlanSearch search) {
+            this.name = name;
+            this.search = search;
+        }
+    }
+
     private static final int MOST_TICKS = 100;
+    private static final int NEAR_SHARE = 8;
 
     private final FastWorld world;
     private final FastWorld[] timeline;
@@ -50,9 +73,9 @@ public final class PlanLoose {
     private final StringBuilder note = new StringBuilder();
     private volatile int limit = Integer.MAX_VALUE;
     private volatile boolean routed;
-    private volatile PlanSearch running;
+    private final List<PlanSearch> running = new ArrayList<PlanSearch>();
+    private PlanForward mapped;
     private int least;
-    private boolean hungry;
 
     public PlanLoose(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -66,16 +89,23 @@ public final class PlanLoose {
         if (ticks < limit) {
             limit = ticks;
             routed = true;
-            if (running != null) {
-                running.shorterThan(limit);
+            for (PlanSearch search : running) {
+                search.shorterThan(limit);
             }
         }
     }
 
     public Result run() {
-        land();
-        if (routed && config.squeeze) {
-            squeeze();
+        mapped = PlanSearch.mapped(world, timeline, origin, goal, config());
+        if (mapped != null) {
+            least = mapped.firstGoalTick;
+            result.work += mapped.work();
+            land();
+            if (routed && config.squeeze) {
+                squeeze();
+            }
+        } else {
+            note.append("no map");
         }
         result.note = note.toString().trim();
         return result;
@@ -86,99 +116,172 @@ public final class PlanLoose {
     }
 
     private void land() {
-        hungry = true;
-        for (long budget = config.firstWork; hungry && !routed && !spent(); budget *= config.workGrowth) {
-            int before = 0;
-            hungry = false;
-            for (int i = 0; i < config.rooms.length && !routed && !spent(); i++) {
-                int target = Math.min(MOST_TICKS, (int) Math.round(config.rooms[i] * least));
-                if (least > 0 && target == before) {
-                    continue;
-                }
-                before = target;
-                if (!search(least == 0 ? MOST_TICKS : target, config.rooms[i], budget)) {
-                    return;
+        List<Turn> open = new ArrayList<Turn>();
+        for (int spare : config.spares) {
+            open.add(new Turn("spare " + spare, prepared(MOST_TICKS, spare)));
+        }
+        Queue<Turn> turns = new ConcurrentLinkedQueue<Turn>(open);
+        together(Math.min(config.threads, open.size()), () -> {
+            for (Turn turn = turns.poll(); turn != null && !routed && !spent(); turn = turns.poll()) {
+                advance(turn, config.landWork);
+                if (!turn.done) {
+                    turns.add(turn);
                 }
             }
-        }
-    }
-
-    private boolean search(int target, double room, long budget) {
-        PlanSearch.Config c = new PlanSearch.Config();
-        c.maxWork = Math.min(budget, config.maxWork - result.work);
-        c.threads = config.threads;
-        c.maxTicks = target;
-        c.leastTicks = target;
-        c.room = room;
-        c.extraTicks = MOST_TICKS;
-        c.listWork = config.listWork;
-        c.eager = true;
-        c.eagerMiss = config.tried;
-        c.byOrder = config.byOrder;
-        c.dive = config.dive;
-        c.spread = config.spread;
-        c.mostRepeats = config.repeats;
-        final int before = limit;
-        c.cancelled = () -> config.cancelled.getAsBoolean() || limit < before;
-        c.onRoute = this::found;
-        PlanSearch search = new PlanSearch(world, timeline, origin, goal, c);
-        synchronized (this) {
-            running = search;
-            search.shorterThan(Math.min(limit, MOST_TICKS + 1));
-        }
-        PlanSearch.Result hit = search.run();
-        result.work += hit.work;
-        result.sims += hit.sims;
-        hungry |= hit.work >= c.maxWork;
-        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", room > 0.0 ? "room " + room : "to " + target, hit.found ? hit.ticks + " ticks" : "none", hit.work / 1.0e6));
-        least = Math.max(least, hit.firstPossibleTick);
-        if (!hit.covered) {
-            note.append(' ').append(hit.note);
-        }
-        return hit.covered || limit < before;
+        });
     }
 
     private void squeeze() {
-        int swapped = 0;
-        long budget = config.firstWork;
-        hungry = false;
-        for (int i = 0; !spent() && limit > least; ) {
-            int before = limit;
-            if (i == 0 && result.found() && result.keys.length == before && swapped != before) {
-                swap(budget);
-                swapped = limit;
-            } else if (i > 0) {
-                int target = least + (int) Math.round(config.descents[i - 1] * (before - least));
-                if (target < before && !search(target, 0.0, budget)) {
+        Map<Integer, Turn> known = new HashMap<Integer, Turn>();
+        AtomicInteger busy = new AtomicInteger();
+        together(Math.min(config.threads, config.descents.length), () -> {
+            while (!spent()) {
+                Turn turn = next(known, busy);
+                if (turn != null) {
+                    advance(turn, config.squeezeWork);
+                    synchronized (known) {
+                        turn.busy = false;
+                        busy.decrementAndGet();
+                        known.notifyAll();
+                    }
+                } else if (rests(known, busy)) {
                     return;
                 }
             }
-            if (limit < before && i > 0) {
-                i = 0;
-            } else if (++i > config.descents.length) {
-                if (!hungry) {
-                    return;
+        });
+    }
+
+    private Turn next(Map<Integer, Turn> known, AtomicInteger busy) {
+        synchronized (known) {
+            Turn next = null;
+            int shortest = limit;
+            for (double descent : config.descents) {
+                int wanted = least + (int) Math.round(descent * (shortest - least));
+                if (wanted >= shortest) {
+                    continue;
                 }
-                hungry = false;
-                i = 0;
-                swapped = 0;
-                budget *= config.workGrowth;
+                int target = wanted;
+                int near = Math.max(1, (shortest - least) / NEAR_SHARE);
+                for (int k : known.keySet()) {
+                    target = k < shortest && Math.abs(k - wanted) <= near ? k : target;
+                }
+                Turn turn = known.computeIfAbsent(target, k -> new Turn("to " + k, prepared(k, -1)));
+                if (!turn.busy && !turn.done && (next == null || turn.search.work() < next.search.work())) {
+                    next = turn;
+                }
             }
+            for (int target = shortest - 1; target >= least && next == null; target--) {
+                next = known.containsKey(target) ? null : new Turn("to " + target, prepared(target, -1));
+                if (next != null) {
+                    known.put(target, next);
+                }
+            }
+            if (next != null) {
+                next.busy = true;
+                busy.incrementAndGet();
+            }
+            known.keySet().removeIf(target -> target >= shortest && !known.get(target).busy);
+            return next;
         }
     }
 
-    private void swap(long budget) {
-        ContactSwap.Config c = new ContactSwap.Config();
-        c.maxWork = Math.min(budget, config.maxWork - result.work);
-        c.threads = config.threads;
-        final int before = limit;
-        c.cancelled = () -> config.cancelled.getAsBoolean() || limit < before && limit < result.keys.length;
+    private static boolean rests(Map<Integer, Turn> known, AtomicInteger busy) {
+        synchronized (known) {
+            if (busy.get() == 0) {
+                return true;
+            }
+            try {
+                known.wait(100L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return true;
+            }
+            return false;
+        }
+    }
+
+    private static void together(int crew, Runnable worker) {
+        AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
+        List<Thread> helpers = new ArrayList<Thread>();
+        for (int i = 1; i < crew; i++) {
+            Thread t = new Thread(worker, "pkc-route-loose-" + i);
+            t.setDaemon(true);
+            t.setUncaughtExceptionHandler((thread, problem) -> failure.compareAndSet(null, problem));
+            t.start();
+            helpers.add(t);
+        }
+        worker.run();
+        boolean interrupted = false;
+        for (Thread t : helpers) {
+            while (t.isAlive()) {
+                try {
+                    t.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (failure.get() != null) {
+            throw new IllegalStateException("loose plan search failed", failure.get());
+        }
+    }
+
+    private PlanSearch prepared(int target, int spare) {
+        PlanSearch.Config c = config();
+        c.threads = Math.max(1, config.threads / (spare >= 0 ? config.spares.length : config.descents.length));
+        c.maxTicks = target;
+        c.leastTicks = target;
+        c.spare = spare;
+        c.mapped = mapped;
+        c.cancelled = () -> config.cancelled.getAsBoolean() || (spare >= 0 ? routed : target >= limit);
         c.onRoute = this::found;
-        ContactSwap.Result shorter = new ContactSwap(world, timeline, origin, goal, c).improve(result.keys, result.yaws);
-        result.work += shorter.work;
-        result.sims += shorter.sims;
-        hungry |= shorter.work >= c.maxWork;
-        note.append(String.format(Locale.ROOT, " [swap: %d, %.1fM]", result.keys.length, shorter.work / 1.0e6));
+        return new PlanSearch(world, timeline, origin, goal, c);
+    }
+
+    private PlanSearch.Config config() {
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.maxWork = config.maxWork;
+        c.threads = config.threads;
+        c.maxTicks = MOST_TICKS;
+        c.extraTicks = MOST_TICKS;
+        c.listWork = config.listWork;
+        c.eager = true;
+        c.slices = true;
+        c.eagerMiss = config.tried;
+        c.byOrder = config.byOrder;
+        c.dive = config.dive;
+        c.ways = config.ways;
+        c.spread = config.spread;
+        c.mostRepeats = config.repeats;
+        c.coarse = true;
+        c.mostAlike = config.alike;
+        c.cancelled = config.cancelled;
+        return c;
+    }
+
+    private void advance(Turn turn, long budget) {
+        PlanSearch search = turn.search;
+        long work = search.work();
+        long sims = search.sims();
+        synchronized (this) {
+            running.add(search);
+            search.shorterThan(Math.min(limit, MOST_TICKS + 1));
+        }
+        PlanSearch.Result hit = search.slice(Math.min(budget, config.maxWork - result.work));
+        synchronized (this) {
+            running.remove(search);
+            turn.done = search.idle();
+            spend(turn.name, hit.found ? hit.ticks : 0, hit.work - work, hit.sims - sims);
+        }
+    }
+
+    private synchronized void spend(String name, int ticks, long work, long sims) {
+        result.work += work;
+        result.sims += sims;
+        note.append(String.format(Locale.ROOT, " [%s: %s, %.1fM]", name, ticks > 0 ? ticks + " ticks" : "none", work / 1.0e6));
     }
 
     private synchronized void found(int[] keys, float[] yaws) {

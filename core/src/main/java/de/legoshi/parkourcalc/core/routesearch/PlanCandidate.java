@@ -4,6 +4,8 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class PlanCandidate {
@@ -17,6 +19,7 @@ final class PlanCandidate {
     final PlanLadder ladder;
     final int enters;
     final AtomicInteger touches = new AtomicInteger();
+    final Set<PlanSearch.Root> roots = ConcurrentHashMap.newKeySet();
     final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
@@ -79,6 +82,8 @@ final class PlanCandidate {
             c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
+            } else if (draft.floors[i] <= PlanHop.LEG) {
+                map.hops[PlanHop.LEG - draft.floors[i]].apply(out.contact(i - 1));
             }
             if (c.lower != null && c.lower.kind == null) {
                 return null;

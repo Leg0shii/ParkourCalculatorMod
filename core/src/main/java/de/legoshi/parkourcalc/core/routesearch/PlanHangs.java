@@ -22,7 +22,9 @@ final class PlanHangs {
         }
     }
 
-    static final int MOST_TICKS = 12;
+    static final int MOST_TICKS = 24;
+    private static final int MIXED_TICKS = 12;
+    private static final int MOST_SLIDES = 2;
     private static final double SAME = 1.0e3;
     private static final int MOST_WAYS = 2;
 
@@ -57,8 +59,12 @@ final class PlanHangs {
 
     private static List<Way> next(List<Way> before, int tick) {
         Map<List<Long>, List<Way>> out = new LinkedHashMap<List<Long>, List<Way>>();
+        boolean mixed = tick < MIXED_TICKS;
         for (Way way : before) {
-            for (int sneaks = 0; sneaks < (way.motion < 0.0 ? 2 : 1); sneaks++) {
+            if (!mixed && tick - Integer.bitCount(way.presses) > MOST_SLIDES) {
+                continue;
+            }
+            for (int sneaks = mixed ? 0 : 1; sneaks < (way.motion < 0.0 ? 2 : 1); sneaks++) {
                 double move = move(way.motion, sneaks > 0);
                 Way made = new Way(way.presses | sneaks << tick, way.height + move, PlanReach.falling(move));
                 out.computeIfAbsent(Arrays.asList(Math.round(made.height * SAME), Math.round(made.motion * SAME)), k -> new ArrayList<Way>()).add(made);

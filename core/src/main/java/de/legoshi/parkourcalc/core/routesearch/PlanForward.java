@@ -17,8 +17,6 @@ final class PlanForward implements PlanReach.Landings {
     private static final double BOUNCES = 1000.0;
     private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.route.fallsTogether"));
     private static final int FALLS_PER_THREAD = 4;
-    private static final double FASTEST = 0.5;
-    private static final double CLIMBING = 0.12;
 
     final PlanMap map;
     volatile int firstGoalTick = PlanMap.NONE;
@@ -28,6 +26,7 @@ final class PlanForward implements PlanReach.Landings {
     private final PlanCells[][] nodes;
     private final PlanBackward backward;
     private final PlanBackward direct;
+    private final PlanBackward wading;
     final PlanClimbs climbs;
     private final PlanClimbs none;
     private final Map<PlanClimbs.Node, Drops> drops = new HashMap<PlanClimbs.Node, Drops>();
@@ -48,11 +47,12 @@ final class PlanForward implements PlanReach.Landings {
         this.threads = threads;
         this.stopped = stopped;
         this.limit = limit;
-        this.climbs = new PlanClimbs(map.surfaces.length);
+        this.climbs = new PlanClimbs(map);
         this.reach = new PlanReach(map, this, false);
         this.backward = new PlanBackward(map);
         this.direct = new PlanBackward(map);
-        this.none = new PlanClimbs(map.surfaces.length);
+        this.wading = new PlanBackward(map, backward);
+        this.none = new PlanClimbs(map);
         this.nodes = new PlanCells[limit + 1][map.surfaces.length];
         if (map.start >= 0) {
             nodes[0][map.start] = map.origin();
@@ -62,7 +62,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     synchronized long work() {
-        return extraWork + reach.work() + backward.work() + direct.work();
+        return extraWork + reach.work() + backward.work() + direct.work() + wading.work();
     }
 
     int seekGoal() {
@@ -75,6 +75,13 @@ final class PlanForward implements PlanReach.Landings {
     synchronized PlanCells[][] remaining(int target) {
         advance(target + PlanBackward.SPARE_TICKS);
         return backward.upTo(target, speed, nodes, climbs);
+    }
+
+    synchronized PlanCells[][] remainingByWater(int target) {
+        PlanCells[][] whole = remaining(target);
+        PlanCells[][] out = wading.upTo(target, speed, nodes, climbs);
+        climbs.partOf(whole, out);
+        return out;
     }
 
     synchronized PlanCells[][] remainingWithoutLadders(int target) {
@@ -161,19 +168,8 @@ final class PlanForward implements PlanReach.Landings {
         }
     }
 
-    synchronized int leastByLadder(double[] goal, double lowest) {
-        int least = map.ladders.length == 0 ? Integer.MAX_VALUE : next;
-        for (Drops at : open) {
-            int tick = arrived.first(at.node);
-            if (tick >= 0) {
-                double[] from = map.ladders[at.node.ladder].column();
-                double x = Math.max(0.0, Math.max(goal[0] - from[1], from[0] - goal[1]));
-                double z = Math.max(0.0, Math.max(goal[2] - from[3], from[2] - goal[3]));
-                double rise = lowest - PlanPool.level(at.node.height);
-                least = Math.min(least, tick + (int) Math.max(Math.hypot(x, z) / FASTEST, rise / CLIMBING));
-            }
-        }
-        return least;
+    synchronized boolean meets(PlanCells a, PlanCells b) {
+        return reach.within(a, b) != null;
     }
 
     private void together() {
