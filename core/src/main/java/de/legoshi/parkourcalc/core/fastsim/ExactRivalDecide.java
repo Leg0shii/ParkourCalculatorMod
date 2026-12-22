@@ -13,6 +13,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
     private static final double LEVEL = 1.0e-6;
     private static final double OFF = 0.02;
     private static final double SAME = 1.0e-3;
+    private static final int LOOKS = Integer.getInteger("pkc.rival.looks", 600);
 
     final List<ExactLand.Move> found = new ArrayList<ExactLand.Move>();
     Consumer<String> say;
@@ -141,8 +142,47 @@ final class ExactRivalDecide implements ExactRun.Decide {
         return Math.max(0.0, Math.hypot(far[0], far[1]) - step.push);
     }
 
+    private static final class Option {
+        final ProofNode node;
+        final ExactLandStep step;
+        final double wrong;
+        final int mode;
+
+        Option(ProofNode node, ExactLandStep step, double wrong, int mode) {
+            this.node = node;
+            this.step = step;
+            this.wrong = wrong;
+            this.mode = mode;
+        }
+    }
+
+    private List<Option> options(ProofRules rules, ProofNode now, double[] p, double[] q, ExactRivalPlace place, int[] seen, Option[] near) {
+        List<Option> out = new ArrayList<Option>();
+        ProofNode from = ExactLandWay.wrapped(now);
+        for (int mode : rules.modesOf(now)) {
+            rules.mode = mode;
+            rules.step(from, next -> {
+                if (next.set == null || next.set.empty()) return;
+                ProofNode bare = ExactLandWay.unwrapped(next);
+                if (q == null) {
+                    if (!problem.goal.possible(bare, next.y, next.y)) return;
+                } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || ExactRivalPlace.flags(next) != place.flags || !place.meets(rules.tile(next))) return;
+                seen[0]++;
+                ExactLandStep step = ExactLandSet.step(next.set);
+                if (step == null || step.lost()) step = ExactLandWay.step(rules, from, bare);
+                double wrong = off(step, p, q) - 1.0e-7 * step.push;
+                if (q == null) wrong += ends(step, p);
+                if (q != null && !next.set.contains(q[0], q[1], q[2], q[3], SAME)) wrong += SAME;
+                Option made = new Option(bare, step, wrong, mode);
+                if (near[0] == null || wrong < near[0].wrong) near[0] = made;
+                if (wrong <= OFF) out.add(made);
+            });
+        }
+        out.sort((a, b) -> Double.compare(a.wrong, b.wrong));
+        return out;
+    }
+
     private ExactLandWay way(ProofRules rules, List<double[]> states, List<ExactRivalPlace> places) {
-        ExactLandWay way = new ExactLandWay();
         FastPlayer start = problem.start;
         double[][] at = new double[states.size()][];
         for (int t = 0; t < at.length; t++) {
@@ -150,51 +190,49 @@ final class ExactRivalDecide implements ExactRun.Decide {
             at[t][0] += start.posX;
             at[t][1] += start.posZ;
         }
-        ProofNode now = new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start),
+        ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start),
                 ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ), null);
-        way.nodes.add(now);
-        if (rules.modes != null) way.modes = new int[at.length];
-        for (int t = 0; t < at.length; t++) {
-            double[] p = at[t];
-            double[] q = t + 1 < at.length ? at[t + 1] : null;
-            ExactRivalPlace place = q == null ? null : places.get(t + 1);
-            ProofNode[] best = new ProofNode[1];
-            ExactLandStep[] made = new ExactLandStep[1];
-            double[] score = {Double.POSITIVE_INFINITY};
-            int[] seen = new int[1];
-            ProofNode from = ExactLandWay.wrapped(now);
-            int[] used = new int[1];
-            for (int mode : rules.modesOf(now)) {
-                rules.mode = mode;
-                rules.step(from, next -> {
-                    if (next.set == null || next.set.empty()) return;
-                    ProofNode bare = ExactLandWay.unwrapped(next);
-                    if (q == null) {
-                        if (!problem.goal.possible(bare, next.y, next.y)) return;
-                    } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || ExactRivalPlace.flags(next) != place.flags || !place.meets(rules.tile(next))) return;
-                    seen[0]++;
-                    ExactLandStep step = ExactLandSet.step(next.set);
-                    if (step == null || step.lost()) step = ExactLandWay.step(rules, from, bare);
-                    double wrong = off(step, p, q) - 1.0e-7 * step.push;
-                    if (q == null) wrong += ends(step, p);
-                    if (q != null && !next.set.contains(q[0], q[1], q[2], q[3], SAME)) wrong += SAME;
-                    if (wrong >= score[0]) return;
-                    score[0] = wrong;
-                    best[0] = bare;
-                    made[0] = step;
-                    used[0] = mode;
-                });
+        List<List<Option>> open = new ArrayList<List<Option>>();
+        int[] taken = new int[at.length];
+        int looked = 0;
+        int far = -1;
+        String lost = "";
+        int t = 0;
+        while (t < at.length) {
+            if (open.size() == t) {
+                ProofNode now = t == 0 ? first : open.get(t - 1).get(taken[t - 1]).node;
+                double[] q = t + 1 < at.length ? at[t + 1] : null;
+                ExactRivalPlace place = q == null ? null : places.get(t + 1);
+                int[] seen = new int[1];
+                Option[] near = new Option[1];
+                List<Option> own = ++looked > LOOKS || stop.getAsBoolean() ? new ArrayList<Option>() : options(rules, now, at[t], q, place, seen, near);
+                if (own.isEmpty() && t > far) {
+                    far = t;
+                    lost = String.format(Locale.ROOT, "RIVAL way lost at tick %d of %d, places %d, off %.6f, wanted %s", t, at.length, seen[0], near[0] == null ? Double.POSITIVE_INFINITY : near[0].wrong, place);
+                }
+                open.add(own);
+                taken[t] = 0;
             }
-            if (best[0] == null || score[0] > OFF) {
-                tell("RIVAL way lost at tick %d of %d, places %d, off %.6f, wanted %s", t, at.length, seen[0], score[0], place);
-                if (made[0] != null && q != null && Boolean.getBoolean("pkc.rival.show")) tell("LOST at %.5f %.5f v %.5f %.5f to %.5f %.5f v %.5f %.5f from tile %s push %.5f free %s %s stop %s keep %.4f next %s after %s place %s", p[0], p[1], p[2], p[3], q[0], q[1], q[2], q[3], rules.tile(now), made[0].push, made[0].free(0), made[0].free(1), java.util.Arrays.toString(made[0].stop), made[0].keep[0], java.util.Arrays.toString(made[0].next), java.util.Arrays.toString(made[0].after), java.util.Arrays.toString(made[0].place));
+            if (taken[t] < open.get(t).size()) {
+                t++;
+                continue;
+            }
+            open.remove(t);
+            if (--t < 0) {
+                tell("%s, looked %d", lost, looked);
                 return null;
             }
-            if (Boolean.getBoolean("pkc.rival.show")) tell("STEP %d seen %d off %.7f g %s y %.4f vy %.4f flags %d at %.5f %.5f v %.5f %.5f push %.5f free %s %s keep %.4f %.4f next %s after %s place %s", t, seen[0], score[0], now.ground, now.y, now.vy, now.gait, p[0], p[1], p[2], p[3], made[0].push, made[0].free(0), made[0].free(1), made[0].keep[0], made[0].keep[1], java.util.Arrays.toString(made[0].next), java.util.Arrays.toString(made[0].after), java.util.Arrays.toString(made[0].place));
-            if (way.modes != null) way.modes[t] = used[0];
-            way.steps.add(made[0]);
-            now = best[0];
-            way.nodes.add(now);
+            taken[t]++;
+        }
+        ExactLandWay way = new ExactLandWay();
+        way.nodes.add(first);
+        if (rules.modes != null) way.modes = new int[at.length];
+        for (t = 0; t < at.length; t++) {
+            Option own = open.get(t).get(taken[t]);
+            if (Boolean.getBoolean("pkc.rival.show")) tell("STEP %d of %d off %.7f y %.4f vy %.4f ground %s flags %d at %.5f %.5f v %.5f %.5f push %.5f next %s after %s place %s", t, open.get(t).size(), own.wrong, own.node.y, own.node.vy, own.node.ground, own.node.gait, at[t][0], at[t][1], at[t][2], at[t][3], own.step.push, java.util.Arrays.toString(own.step.next), java.util.Arrays.toString(own.step.after), java.util.Arrays.toString(own.step.place));
+            if (way.modes != null) way.modes[t] = own.mode;
+            way.steps.add(own.step);
+            way.nodes.add(own.node);
         }
         way.free();
         return way;

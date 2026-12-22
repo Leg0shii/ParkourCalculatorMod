@@ -222,11 +222,11 @@ final class ExactRivalTree {
         root = new Step(null, null, true);
         int asked = f.openEdges();
         boolean fronted = halving && FRONTS > 0;
-        boolean done = fronted && asked > 0 && fronts(f, threads);
+        boolean done = fronted && asked > 0 && fronts(f, threads, FRONTS / 3);
         if (!done && (probing || PROBE > 0)) f = probe(f, threads);
         if (!done && (probing || PROBE > 0) && CASES) f = cases(f, threads);
-        if (!done) done = fronted && f.openEdges() > 0 && f.openEdges() < 0.95 * asked && fronts(f, threads);
         if (!done && halving && HALVES > 0 && f.openEdges() > 0) f = halves(f, threads);
+        if (!done && !found) done = fronted && f.openEdges() > 0 && f.openEdges() < 0.95 * asked && fronts(f, threads, FRONTS);
         thin = f;
         if (done || f.openEdges() == 0) root.closed = true;
         if (root.closed || found) return;
@@ -237,12 +237,12 @@ final class ExactRivalTree {
         grow(new Leaf(f, root), threads);
     }
 
-    private boolean fronts(ExactRivalField f, int threads) throws InterruptedException {
+    private boolean fronts(ExactRivalField f, int threads, double share) throws InterruptedException {
         int first = f.tick[0];
         int last = 0;
         for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
         int coarse = join.width(f, ExactRivalJoin.LEVELS - 1) > WIDE ? ExactRivalJoin.ROUGH : ExactRivalJoin.LEVELS - 1;
-        long until = System.nanoTime() + (long) (FRONTS * (deadline - System.nanoTime()));
+        long until = System.nanoTime() + (long) (share * (deadline - System.nanoTime()));
         for (int high = first + FRONT; high < last + FRONT && !over(); high += FRONT) {
             double left = 0.6 * (until - System.nanoTime()) / 1.0e9;
             if (left < 0.3) return false;
