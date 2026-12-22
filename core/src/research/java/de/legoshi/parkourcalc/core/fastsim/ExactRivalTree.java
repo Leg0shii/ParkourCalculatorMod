@@ -8,16 +8,14 @@ import java.util.Locale;
 final class ExactRivalTree {
 
     private static final double REFUSED = -1.0e-6;
-    private static final double[] SCALE = {1.0, 1.0, 100.0, 100.0};
     private static final double RARE = 0.002;
-    private static final double MODE = 0.02;
     private static final double SLOW = 0.005;
     private static final int DIG = 60;
     private static final double BOOST = 0.2;
     private static final double WALK = 0.02001;
 
     private static final class Leaf {
-        final ExactRivalField field;
+        ExactRivalField field;
         final int depth;
         final String path;
         ExactRivalCone.Memo memo;
@@ -48,6 +46,7 @@ final class ExactRivalTree {
     private int again;
     private int stuck;
     private int unsure;
+    private int dug;
     private double least = Double.POSITIVE_INFINITY;
     private boolean halt;
     private String chain;
@@ -101,9 +100,14 @@ final class ExactRivalTree {
     }
 
     private List<Leaf> settle(Leaf leaf) {
-        ExactRivalField f = leaf.field;
         List<Leaf> out = new ArrayList<Leaf>();
-        if (f.openEdges() == 0) return out;
+        if (leaf.field.openEdges() == 0) return out;
+        if (leaf.field.openEdges() < 0.6 * leaf.field.edges) {
+            leaf.field = leaf.field.compact();
+            leaf.memo = null;
+            if (leaf.field.openEdges() == 0) return out;
+        }
+        ExactRivalField f = leaf.field;
         ExactRivalCone cone = new ExactRivalCone(f, leaf.memo);
         boolean told;
         synchronized (this) {
@@ -135,7 +139,7 @@ final class ExactRivalTree {
             rounds += cone.rounds;
             if (!shut && cone.cost >= enough) stuck++;
         }
-        if (told || solved % 20 == 0) ExactRival.say("LEAF %d depth %d %s nodes %d edges %d rounds %d cost %.6f bound %.6f value %.6f %s closed %.5f open %d at %.1f s", solved, leaf.depth, leaf.path.length() > 60 ? "" : leaf.path,
+        if (told || solved % 20 == 0) ExactRival.say("LEAF %d depth %d %s nodes %d edges %d rounds %d cost %.6f bound %.6f value %.6f %s closed %.5f open %d at %.1f s", solved, leaf.depth, leaf.path.length() > 60 ? "..." + leaf.path.substring(leaf.path.length() - 60) : leaf.path,
                 f.openNodes(), f.openEdges(), cone.rounds, cone.cost, cone.bound, v, shut ? "REFUSED" : "OPEN", closed, open.size(), seconds());
         if (shut) return out;
         double[] flow = cone.flow();
@@ -333,76 +337,50 @@ final class ExactRivalTree {
         ExactRivalField f = leaf.field;
         int last = 0;
         for (int n = 0; n < f.nodes; n++) last = Math.max(last, f.tick[n]);
-        int first = f.tick[0];
-        double[][] mean = new double[last - first + 1][4];
-        double[][] spread = new double[last - first + 1][4];
-        double[] whole = new double[last - first + 1];
-        double[] share = new double[f.nodes];
-        for (int e = 0; e < f.edges; e++) {
-            double y = flow[5 * e];
-            if (y <= 1.0e-9) continue;
-            int t = f.tick[f.from[e]] - first;
-            whole[t] += y;
-            share[f.from[e]] += y;
-            for (int d = 0; d < 4; d++) mean[t][d] += flow[5 * e + 1 + d];
-        }
-        for (int t = 0; t < whole.length; t++) for (int d = 0; d < 4; d++) mean[t][d] /= Math.max(1.0e-9, whole[t]);
-        for (int e = 0; e < f.edges; e++) {
-            double y = flow[5 * e];
-            if (y <= 1.0e-9) continue;
-            int t = f.tick[f.from[e]] - first;
-            for (int d = 0; d < 4; d++) {
-                double off = flow[5 * e + 1 + d] / y - mean[t][d];
-                spread[t][d] += y * off * off * SCALE[d];
-            }
-        }
-        int tick = -1;
-        int axis = -1;
         double best = 1.0e-7;
-        for (int t = 1; t < whole.length; t++) {
-            for (int d = 0; d < 4; d++) {
-                if (spread[t][d] <= best) continue;
-                best = spread[t][d];
-                tick = t;
-                axis = d;
-            }
-        }
-        int one = -1;
-        for (int n = 1; n < f.nodes; n++) {
-            if (!f.nodeOpen[n] || f.end[n]) continue;
-            double worth = MODE * share[n] * (1 - share[n]);
-            if (worth <= best || worth < MODE * 0.02) continue;
-            best = worth;
-            one = n;
-        }
-        List<Leaf> split = new ArrayList<Leaf>();
-        if (one >= 0) {
-            boolean[] others = new boolean[f.nodes];
-            boolean[] self = new boolean[f.nodes];
-            for (int n = 0; n < f.nodes; n++) others[n] = f.tick[n] == f.tick[one] && n != one;
-            self[one] = true;
-            split.add(new Leaf(f.only(self, null), leaf.depth + 1, leaf.path + " t" + f.tick[one] + "!"));
-            split.add(new Leaf(f.only(others, null), leaf.depth + 1, leaf.path + " t" + f.tick[one] + "="));
-            return split;
-        }
-        if (tick < 0) return null;
-        double at = mean[tick][axis];
-        for (int side = 0; side < 2; side++) {
-            double[] box = f.box.clone();
-            boolean[] shut = new boolean[f.nodes];
-            for (int n = 0; n < f.nodes; n++) {
-                if (f.tick[n] != tick + first) continue;
-                int i = 2 * (n * 4 + axis);
-                if (side == 0) box[i + 1] = Math.min(box[i + 1], at);
-                else box[i] = Math.max(box[i], at);
-                if (box[i] > box[i + 1]) {
-                    shut[n] = true;
-                    box[i] = box[i + 1];
+        int bestTick = -1;
+        int bestKey = 0;
+        double bestCut = 0;
+        double heavy = 0;
+        List<List<Integer>> at = new ArrayList<List<Integer>>();
+        for (int t = 0; t <= last; t++) at.add(new ArrayList<Integer>());
+        for (int e = 0; e < f.edges; e++) if (f.edgeOpen[e] && flow[5 * e] > 1.0e-9) at.get(f.tick[f.from[e]]).add(e);
+        for (int t = 0; t <= last; t++) {
+            List<Integer> own = at.get(t);
+            for (int k = 0; k < 10 && own.size() > 1; k++) {
+                java.util.TreeSet<Double> cuts = new java.util.TreeSet<Double>();
+                for (int e : own) cuts.add(trait(f, e, k));
+                cuts.pollFirst();
+                for (double cut : cuts) {
+                    double[][] side = new double[2][5];
+                    for (int e : own) for (int d = 0; d < 5; d++) side[trait(f, e, k) >= cut ? 1 : 0][d] += flow[5 * e + d];
+                    double all = side[0][0] + side[1][0];
+                    double far = 0.02;
+                    for (int d = 1; d < 5; d++) far += (d < 3 ? 1.0 : 6.0) * Math.abs(side[0][d] / side[0][0] - side[1][d] / side[1][0]);
+                    double worth = side[0][0] * side[1][0] / (all * all) * Math.min(1.0, far);
+                    if (worth <= best) continue;
+                    best = worth;
+                    bestTick = t;
+                    bestKey = k;
+                    bestCut = cut;
+                    heavy = side[1][0] - side[0][0];
                 }
             }
-            split.add(new Leaf(f.only(shut, box), leaf.depth + 1, leaf.path + String.format(Locale.ROOT, " t%d%s%s%.3f", tick + first, new String[] {"x", "z", "vx", "vz"}[axis], side == 0 ? "<" : ">", at)));
+        }
+        if (bestTick < 0) return null;
+        List<Leaf> split = new ArrayList<Leaf>();
+        for (int side = 0; side < 2; side++) {
+            boolean[] kept = new boolean[f.edges];
+            for (int e = 0; e < f.edges; e++) kept[e] = f.edgeOpen[e] && (f.tick[f.from[e]] != bestTick || trait(f, e, bestKey) >= bestCut == (side == 1));
+            split.add(side == 1 && heavy < 0 ? 0 : split.size(), new Leaf(f.along(kept), leaf.depth + 1, leaf.path + String.format(Locale.ROOT, " t%d#%d%s%.3f", bestTick, bestKey, side == 0 ? "<" : ">", bestCut)));
         }
         return split;
+    }
+
+    private static double trait(ExactRivalField f, int e, int k) {
+        if (k == 8) return f.from[e];
+        if (k == 9) return f.to[e];
+        return f.rows[(2 * e + (k & 1)) * ExactRivalField.ROW + ExactRivalField.PLACE_LOW + (k >> 1)];
     }
 
     private static boolean[] chain(ExactRivalField f, double[] flow, double[] in) {
@@ -449,6 +427,7 @@ final class ExactRivalTree {
         int last = 0;
         for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
         ArrayDeque<Leaf> stack = new ArrayDeque<Leaf>();
+        double nearest = Double.POSITIVE_INFINITY;
         stack.add(new Leaf(one, 0, ""));
         for (int count = 0; count < DIG && !stack.isEmpty(); count++) {
             Leaf own = stack.pollLast();
@@ -460,6 +439,7 @@ final class ExactRivalTree {
             synchronized (this) {
                 chains++;
             }
+            nearest = Math.min(nearest, cone.cost);
             if (cone.miss > 1.0e-6 || cone.cost > 1.0e-6) continue;
             double[] way = cone.flow();
             double[] pushes = cone.pushes();
@@ -476,6 +456,7 @@ final class ExactRivalTree {
             }
             return true;
         }
+        if (dug++ % 40 == 0) ExactRival.say("DUG depth %d left %d best %.7f forced %d sorted %s first %s", leaf.depth, stack.size(), nearest, forced.size(), !pure, one.openEdges());
         if (!stack.isEmpty()) synchronized (this) {
             unsure++;
         }

@@ -125,8 +125,8 @@ final class ExactRivalField {
     }
 
     static int slow(double low, double high, double stop) {
-        if (stop == 0.0 || low > stop || high < -stop) return RUNS;
-        return low > -stop && high < stop ? STOPS : BOTH;
+        if (stop == 0.0 || low >= stop || high <= -stop) return RUNS;
+        return low >= -stop && high <= stop ? STOPS : BOTH;
     }
 
     static double runLow(double low, double stop) {
@@ -634,6 +634,49 @@ final class ExactRivalField {
     ExactRivalField only(boolean[] shut, double[] tighter) {
         ExactRivalField out = new ExactRivalField(tighter == null ? box.clone() : tighter, tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, edgeOpen, shut);
         hand(out);
+        return out;
+    }
+
+    ExactRivalField compact() {
+        int[] at = new int[nodes];
+        int n = 0;
+        for (int i = 0; i < nodes; i++) at[i] = nodeOpen[i] ? n++ : -1;
+        int m = 0;
+        for (int e = 0; e < edges; e++) if (edgeOpen[e]) m++;
+        double[] newBox = new double[2 * DIM * n];
+        int[] newTick = new int[n];
+        boolean[] newEnd = new boolean[n];
+        for (int i = 0; i < nodes; i++) {
+            if (at[i] < 0) continue;
+            System.arraycopy(box, 2 * DIM * i, newBox, 2 * DIM * at[i], 2 * DIM);
+            newTick[at[i]] = tick[i];
+            newEnd[at[i]] = end[i];
+        }
+        int[] newFrom = new int[m];
+        int[] newTo = new int[m];
+        double[] newRows = new double[2 * ROW * m];
+        double[] newPush = new double[m];
+        double[] newClamp = new double[m];
+        boolean[] newSoft = new boolean[m];
+        boolean[] newJump = new boolean[m];
+        double[] newArc = arc == null ? null : new double[3 * m];
+        int k = 0;
+        for (int e = 0; e < edges; e++) {
+            if (!edgeOpen[e]) continue;
+            newFrom[k] = at[from[e]];
+            newTo[k] = at[to[e]];
+            System.arraycopy(rows, 2 * ROW * e, newRows, 2 * ROW * k, 2 * ROW);
+            newPush[k] = push[e];
+            newClamp[k] = clamp[e];
+            newSoft[k] = soft[e];
+            newJump[k] = jump != null && jump[e];
+            if (arc != null) System.arraycopy(arc, 3 * e, newArc, 3 * k, 3);
+            k++;
+        }
+        ExactRivalField out = new ExactRivalField(newBox, newTick, newEnd, newFrom, newTo, newRows, newPush, newClamp, newSoft);
+        for (int i = 0; i < nodes; i++) if (at[i] >= 0) out.origin[at[i]] = origin[i];
+        out.jump = newJump;
+        out.arc = newArc;
         return out;
     }
 
