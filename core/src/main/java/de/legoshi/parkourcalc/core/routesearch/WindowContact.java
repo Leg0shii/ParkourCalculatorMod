@@ -116,6 +116,7 @@ final class WindowContact implements Cloneable {
     FastWorld flooded;
     double bumpHeight = Double.NaN;
     double bumpMotion;
+    PlanHop hop;
 
     WindowContact(double x, double height, double z) {
         this.x = x;
@@ -129,6 +130,10 @@ final class WindowContact implements Cloneable {
 
     boolean grabsBare() {
         return ladder != null && ladder.bare != null;
+    }
+
+    boolean catchesDry() {
+        return climbedTo && endsAtGrab && !ladder.wet();
     }
 
     boolean bumpsAtTakeoff() {
