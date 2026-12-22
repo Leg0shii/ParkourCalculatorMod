@@ -6,6 +6,7 @@ final class PlanWholePiece {
     final int ladder;
     final double height;
     boolean chains;
+    boolean alone;
     private boolean dead;
     private PlanDraft draft;
     private PlanMap from;

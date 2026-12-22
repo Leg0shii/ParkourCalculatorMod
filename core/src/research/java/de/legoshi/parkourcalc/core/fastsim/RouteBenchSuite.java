@@ -714,6 +714,8 @@ public class RouteBenchSuite {
         de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config c = new de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config();
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
         c.maxWork = Long.getLong("pkc.plan.work", c.maxWork);
+        c.leastTicks = Integer.getInteger("pkc.plan.least", c.leastTicks);
+        c.maxTicks = Integer.getInteger("pkc.plan.most", c.maxTicks);
         c.listWork = Long.getLong("pkc.plan.listWork", c.listWork);
         c.mostPlans = Integer.getInteger("pkc.plan.plans", c.mostPlans);
         c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);
