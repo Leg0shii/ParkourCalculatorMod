@@ -550,23 +550,23 @@ final class ExactRivalTree {
         int bestAxis = -1;
         double bestCut = 0;
         for (int t = f.tick[0] + 1; t < last; t++) {
-            for (int axis = 0; axis < 4; axis++) {
+            for (int axis = 0; axis < (leaf.base == null ? 4 : 8); axis++) {
                 java.util.TreeSet<Double> cuts = new java.util.TreeSet<Double>();
                 for (int e = 0; e < f.edges; e++) {
                     if (!f.edgeOpen[e] || f.tick[f.from[e]] != t) continue;
-                    key[e] = axis < 3 ? kind(f, f.from[e], axis, leaf.level) : leaf.base == null ? way(f, e) : way(all, f.base[e]);
+                    key[e] = axis > 3 ? centre(all, all.from[f.base[e]], axis - 4) : axis < 3 ? kind(f, f.from[e], axis, leaf.level) : leaf.base == null ? way(f, e) : way(all, f.base[e]);
                     if (flow[5 * e] > 1.0e-6) cuts.add(key[e]);
                 }
                 for (double cut : cuts) {
                     double[][] side = new double[2][5];
                     for (int e = 0; e < f.edges; e++) {
                         if (!f.edgeOpen[e] || f.tick[f.from[e]] != t || flow[5 * e] <= 1.0e-9) continue;
-                        double[] own = side[(axis < 2 ? key[e] >= cut : key[e] == cut) ? 1 : 0];
+                        double[] own = side[(above(axis) ? key[e] >= cut : key[e] == cut) ? 1 : 0];
                         for (int d = 0; d < 5; d++) own[d] += flow[5 * e + d];
                     }
                     double sum = side[0][0] + side[1][0];
                     if (side[0][0] < 1.0e-6 || side[1][0] < 1.0e-6) continue;
-                    double far = axis < 2 ? 0.05 : axis == 2 ? 0.3 : 0.02;
+                    double far = axis < 2 ? 0.05 : axis == 2 ? 0.3 : axis == 3 ? 0.02 : 0.25;
                     for (int d = 1; d < 5; d++) far += (d < 3 ? 1.0 : 6.0) * Math.abs(side[0][d] / side[0][0] - side[1][d] / side[1][0]);
                     double worth = side[0][0] * side[1][0] / (sum * sum) * Math.min(1.0, far);
                     if (worth <= most) continue;
@@ -586,10 +586,10 @@ final class ExactRivalTree {
             boolean[] shut = new boolean[all.edges];
             for (int e = 0; e < all.edges; e++) {
                 if (all.tick[all.from[e]] != bestTick) continue;
-                double own = bestAxis < 3 ? kind(all, all.from[e], bestAxis, leaf.level) : way(all, e);
-                shut[e] = (bestAxis < 2 ? own >= bestCut : own == bestCut) != (side == 1);
+                double own = bestAxis > 3 ? centre(all, all.from[e], bestAxis - 4) : bestAxis < 3 ? kind(all, all.from[e], bestAxis, leaf.level) : way(all, e);
+                shut[e] = (above(bestAxis) ? own >= bestCut : own == bestCut) != (side == 1);
             }
-            split.add(side == 1 && heavy < 0 ? 0 : split.size(), ExactRivalCut.edges(bestTick, shut, String.format(Locale.ROOT, " t%d%s%s", bestTick, new String[] {"x", "z", "y", "e"}[bestAxis], side == 0 ? bestAxis < 2 ? "<" : "!" : bestAxis < 2 ? ">" : "=")
+            split.add(side == 1 && heavy < 0 ? 0 : split.size(), ExactRivalCut.edges(bestTick, shut, String.format(Locale.ROOT, " t%d%s%s", bestTick, new String[] {"x", "z", "y", "e", "px", "pz", "vx", "vz"}[bestAxis], side == 0 ? above(bestAxis) ? "<" : "!" : above(bestAxis) ? ">" : "=")
                     + (bestAxis < 2 ? String.format(Locale.ROOT, "%.1f", bestCut % 100) : "")));
         }
         return split;
@@ -657,6 +657,14 @@ final class ExactRivalTree {
         }
         Collections.reverse(split);
         return split;
+    }
+
+    private static boolean above(int axis) {
+        return axis < 2 || axis > 3;
+    }
+
+    private static double centre(ExactRivalField f, int n, int d) {
+        return 0.5 * (f.box[2 * (ExactRivalField.DIM * n + d)] + f.box[2 * (ExactRivalField.DIM * n + d) + 1]);
     }
 
     private double kind(ExactRivalField f, int n, int axis, int level) {
