@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.Arrays;
 import java.util.Random;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class EvenTurns {
@@ -48,7 +47,7 @@ public final class EvenTurns {
     private long tried;
     private long taken;
 
-    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, long seed) {
+    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long seed) {
         this.worlds = worlds;
         this.keys = keys.clone();
         this.yaws = yaws.clone();
@@ -70,6 +69,7 @@ public final class EvenTurns {
             now[i] = old[i].copy();
         }
         fit = new EvenTurnsFit(worlds, aims);
+        fit.goal = goal != null && goal.reached(old[to]) ? goal : null;
         bestScore = cost(0, to);
         bestKeys = keys.clone();
         bestYaws = yaws.clone();
@@ -80,21 +80,11 @@ public final class EvenTurns {
         for (int i = 0; i < timeline.length; i++) {
             timeline[i] = worlds == null || worlds.length == 0 ? world : worlds[Math.min(i, worlds.length - 1)];
         }
-        Result out = calm(timeline, origin, keys, yaws, nanos, threads, cancelled);
-        if (!out.calmer) {
-            return null;
-        }
-        FastPlayer p = origin.copy();
-        Movement189 movement = new Movement189(timeline[0]);
-        for (int i = 0; i < keys.length; i++) {
-            p.yaw = out.yaws[i];
-            movement.world(timeline[i]);
-            movement.tick(p, out.keys[i]);
-        }
-        return goal == null || goal.reached(p) ? out : null;
+        Result out = calm(timeline, origin, keys, yaws, goal, nanos, threads, cancelled);
+        return out.calmer ? out : null;
     }
 
-    public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, long nanos, int threads, BooleanSupplier stop) {
+    public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop) {
         long until = System.nanoTime() + nanos;
         Result out = new Result();
         out.keys = keys;
@@ -103,35 +93,13 @@ public final class EvenTurns {
             return out;
         }
         EvenTurns[] crew = new EvenTurns[Math.max(1, threads)];
-        Thread[] running = new Thread[crew.length];
-        AtomicInteger failed = new AtomicInteger();
         for (int i = 0; i < crew.length; i++) {
-            EvenTurns one = new EvenTurns(worlds, from, keys, yaws, 7L + i);
-            crew[i] = one;
-            if (i > 0) {
-                running[i] = new Thread(() -> {
-                    try {
-                        one.walk(until, stop);
-                    } catch (RuntimeException e) {
-                        failed.incrementAndGet();
-                    }
-                }, "pkc-route-even");
-                running[i].setDaemon(true);
-                running[i].start();
-            }
+            crew[i] = new EvenTurns(worlds, from, keys, yaws, goal, 7L + i);
         }
         out.before = crew[0].bestScore;
         out.after = out.before;
-        crew[0].walk(until, stop);
-        for (int i = 0; i < crew.length; i++) {
-            if (running[i] != null) {
-                try {
-                    running[i].join();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return out;
-                }
-            }
+        if (!together(crew, until, stop)) {
+            return out;
         }
         for (EvenTurns one : crew) {
             out.tried += one.tried;
@@ -146,6 +114,45 @@ public final class EvenTurns {
         return out;
     }
 
+    private static boolean together(EvenTurns[] crew, long until, BooleanSupplier stop) {
+        Thread[] running = new Thread[crew.length];
+        for (int i = 1; i < crew.length; i++) {
+            EvenTurns one = crew[i];
+            running[i] = new Thread(() -> {
+                try {
+                    one.walk(until, stop);
+                } catch (RuntimeException e) {
+                    one.bestScore = Double.POSITIVE_INFINITY;
+                }
+            }, "pkc-route-even");
+            running[i].setDaemon(true);
+            running[i].start();
+        }
+        crew[0].walk(until, stop);
+        for (int i = 1; i < crew.length; i++) {
+            try {
+                running[i].join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void follow(int from) {
+        for (int i = from; i < to; i++) {
+            now[i + 1].copyFrom(now[i]);
+            now[i + 1].yaw = yaws[i];
+            movement.world(worlds[i]);
+            movement.tick(now[i + 1], keys[i]);
+        }
+        for (int i = 1; i <= to; i++) {
+            boolean even = Math.abs(now[i].posY - old[i].posY) <= SAME && now[i].onGround == old[i].onGround;
+            aims[i] = even && EvenTurnsFit.apart(now[i], old[i]) < NEAR ? old[i] : now[i].copy();
+        }
+    }
+
     private boolean holds() {
         FastPlayer p = old[0].copy();
         for (int i = 0; i < to; i++) {
@@ -153,7 +160,7 @@ public final class EvenTurns {
             movement.world(worlds[i]);
             movement.tick(p, bestKeys[i]);
         }
-        return EvenTurnsFit.like(p, old[to]) && EvenTurnsFit.apart(p, old[to]) <= DRIFT;
+        return fit.goal != null ? fit.goal.reached(p) : EvenTurnsFit.like(p, old[to]) && EvenTurnsFit.apart(p, old[to]) <= DRIFT;
     }
 
     private double before(int a) {
@@ -248,7 +255,7 @@ public final class EvenTurns {
                 return false;
             }
         }
-        if (EvenTurnsFit.apart(spare, old[to]) > DRIFT) {
+        if (fit.goal != null ? !fit.goal.reached(spare) : EvenTurnsFit.apart(spare, old[to]) > DRIFT) {
             return false;
         }
         for (int t = 0; t < m - a; t++) {
@@ -256,16 +263,7 @@ public final class EvenTurns {
             yaws[a + t] = fit.cast[t];
             now[a + t + 1].copyFrom(fit.trace[t + 1]);
         }
-        for (int i = m; i < to; i++) {
-            now[i + 1].copyFrom(now[i]);
-            now[i + 1].yaw = yaws[i];
-            movement.world(worlds[i]);
-            movement.tick(now[i + 1], keys[i]);
-        }
-        for (int i = a + 1; i <= to; i++) {
-            boolean even = Math.abs(now[i].posY - old[i].posY) <= SAME && now[i].onGround == old[i].onGround;
-            aims[i] = even && EvenTurnsFit.apart(now[i], old[i]) < NEAR ? old[i] : now[i].copy();
-        }
+        follow(m);
         double score = cost(0, to);
         if (score < bestScore - 1.0e-6) {
             bestScore = score;
