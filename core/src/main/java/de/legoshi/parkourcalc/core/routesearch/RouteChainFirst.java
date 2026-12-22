@@ -71,10 +71,9 @@ final class RouteChainFirst {
     private static final int CREW = 3;
     private static final int MOST_HEADS = 6;
     private static final double APART = 40.0;
-    private static final double SWAY = 0.3;
-    private static final int WIDE = 900;
+    private static final double SWAY = 0.7;
+    private static final int WIDE = 150;
     private static final int BESIDE_WAY = 12;
-    private static final double BESIDE = 0.2;
     private static final double SPEED = 0.2;
     private static final double RESTING = -0.0784000015258789;
     private static final double HEIGHT = 1.0e-6;
@@ -139,8 +138,8 @@ final class RouteChainFirst {
         double most = 0.0;
         for (RouteChainMap.Node node : way) {
             double off = Math.abs(1.0 - node.left / all - share) / step;
-            double size = Math.min(node.cells == null ? 0 : node.cells.count(), WIDE) * (off < SWAY ? 1.0 : (1.0 - off) * BESIDE);
-            if (off < 1.0 && node.stands() && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
+            double size = Math.min(node.cells == null ? 0 : node.cells.count(), WIDE) * (1.0 - off);
+            if (off < SWAY && node.stands() && node.bounce == 0.0 && node.left > 0.0 && size > most && !used.contains(node)) {
                 best = node;
                 most = size;
             }
