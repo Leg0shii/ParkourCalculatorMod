@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.Arrays;
 import java.util.List;
 
 class ProofSet {
@@ -51,14 +52,39 @@ class ProofSet {
     ProofSet in(ExactSetShape other) {
         if (shape == other && bound != null) return this;
         double[] h = new double[other.angles * other.width];
+        boolean alike = bound != null && Arrays.equals(shape.leads, other.leads);
         for (int p = 0; p < other.angles; p++) {
             int row = p * other.width;
+            if (alike && turned(other, p, h, row)) continue;
             for (int k = 0; k < other.count; k++) h[row + k] = support(other.px[p], other.pz[p], other.leads[k]);
             h[row + other.speed] = supportSpeed(other.px[p], other.pz[p]);
         }
         ProofSet set = new ProofSet(other, h);
         if (pair != null) set.pair = other.pairs().product(h);
         return set;
+    }
+
+    private boolean turned(ExactSetShape other, int p, double[] h, int row) {
+        int width = shape.width;
+        if (shape.angles >= other.angles) {
+            System.arraycopy(bound, p * (shape.angles / other.angles) * width, h, row, width);
+            return true;
+        }
+        int step = other.angles / shape.angles;
+        int from = p / step * width;
+        if (p % step == 0) {
+            System.arraycopy(bound, from, h, row, width);
+            return true;
+        }
+        if (step != 2) return false;
+        int to = (p / step + 1) % shape.angles * width;
+        double share = 0.5 / other.pz[other.angles / 4 - 1];
+        for (int k = 0; k < width; k++) {
+            double a = bound[from + k];
+            double b = bound[to + k];
+            h[row + k] = share * (a + b) + 4 * ROUNDING * (Math.abs(a) + Math.abs(b));
+        }
+        return true;
     }
 
     boolean isPaired() {
@@ -310,6 +336,19 @@ class ProofSet {
         return set;
     }
 
+    private boolean settle(double[] old) {
+        int axes = 0;
+        long columns = 0;
+        for (int p = 0, i = 0; p < shape.angles; p++) {
+            for (int k = 0; k < shape.width; k++, i++) {
+                if (old[i] - bound[i] <= WORTH) continue;
+                axes |= 1 << (p % shape.half);
+                columns |= 1L << k;
+            }
+        }
+        return tighten(axes, columns, 0);
+    }
+
     private boolean apart(double[] theirs, double tolerance) {
         int half = shape.half * shape.width;
         double least = Double.POSITIVE_INFINITY;
@@ -444,12 +483,30 @@ class ProofSet {
         return set;
     }
 
+    ProofSet push(ExactSector sector) {
+        double[] h = bound.clone();
+        for (int p = 0, row = 0; p < shape.angles; p++, row += shape.width) {
+            double ahead = sector.support(shape.px[p], shape.pz[p]);
+            double behind = sector.support(-shape.px[p], -shape.pz[p]);
+            for (int k = 0; k < shape.count; k++) h[row + k] += (shape.leads[k] < 0.0 ? -shape.leads[k] * behind : shape.leads[k] * ahead) + 12 * ROUNDING;
+            h[row + shape.speed] += ahead + ROUNDING;
+        }
+        ProofSet set = new ProofSet(shape, h);
+        if (pair != null) set.pair = shape.pairs().push(pair, sector);
+        return set;
+    }
+
     private static void raise(double[] h, int row, double[] add) {
         for (int k = 0; k < add.length; k++) h[row + k] += add[k];
     }
 
     ProofSet cutPlace(int axis, double low, double high) {
         return cut(axis, shape.zero, low, high);
+    }
+
+    ProofSet cutPlaces(double lowX, double highX, double lowZ, double highZ) {
+        ProofSet part = cutPlace(X, lowX, highX);
+        return part == null ? null : part.cutPlace(Z, lowZ, highZ);
     }
 
     ProofSet cutNext(int axis, double low, double high) {
