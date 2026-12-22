@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
@@ -28,6 +30,9 @@ final class PlanCatchCorners {
     private static final double LEADING = Double.parseDouble(System.getProperty("pkc.route.catchLeads", "0.3"));
     private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
     private static final int DRY = Integer.getInteger("pkc.route.catchDry", 300);
+    private static final int BARE = Integer.getInteger("pkc.route.catchBare", 100);
+    private static final double BARE_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchBareShare", "1"));
+    private static final int MOST_CHAINS = Integer.getInteger("pkc.route.chainLanes", 4);
     private static final int MOST_RESTS = 2000;
     private static final long REST_WORK = 2_000_000L;
     private static final long WORK_PER_ROUND = 45L;
@@ -106,7 +111,7 @@ final class PlanCatchCorners {
             }
             tell(ask, rests.size(), fits, tries, open, landed);
             timed(listed - began, fitted - listed, System.nanoTime() - fitted);
-            chained += chains.run(System.nanoTime() - began, dry(), lander, spent);
+            chained += chain(System.nanoTime() - began, lander, spent);
         }
     }
 
@@ -114,7 +119,9 @@ final class PlanCatchCorners {
         return WORK_PER_ROUND * solver.chain.rounds + WORK_PER_REACH * solver.reaches + solver.sims();
     }
 
-    private final PlanCatchChains chains;
+    private final PlanCatchChains[] chains;
+    private final Map<List<Object>, PlanCatchChains> chainOf = new HashMap<List<Object>, PlanCatchChains>();
+    private final AtomicInteger chainTurn = new AtomicInteger();
     private final WindowScene scene;
     private final WindowRows.Target target;
     private final FastPlayer origin;
@@ -136,7 +143,7 @@ final class PlanCatchCorners {
     private int barren;
     private final long[] nanos = new long[3];
 
-    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes, IntSupplier limit, BooleanSupplier stopped) {
+    PlanCatchCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap whole, boolean changes, int threads, IntSupplier limit, BooleanSupplier stopped) {
         this.scene = scene;
         this.target = target;
         this.origin = origin;
@@ -147,7 +154,31 @@ final class PlanCatchCorners {
             WindowPlan plan = PlanCandidate.plan(draft, from, scene);
             return plan == null ? null : new PlanCandidate(plan, draft, from);
         };
-        chains = new PlanCatchChains(scene, target, origin, whole, changes, limit, stopped);
+        chains = new PlanCatchChains[Math.max(1, Math.min(MOST_CHAINS, threads / 2))];
+        for (int i = 0; i < chains.length; i++) {
+            chains[i] = new PlanCatchChains(scene, target, origin, whole, changes, chains.length, limit, stopped);
+        }
+    }
+
+    private long chain(long single, PlanCorners.Lander lander, BooleanSupplier spent) {
+        int turn = chainTurn.getAndIncrement();
+        for (int i = 0; i < chains.length; i++) {
+            PlanCatchChains next = chains[Math.floorMod(turn + i, chains.length)];
+            long took = next.asked() ? next.run(single, dry(), bare(), lander, spent) : PlanCatchChains.BUSY;
+            if (took != PlanCatchChains.BUSY) {
+                return took;
+            }
+        }
+        return 0L;
+    }
+
+    private boolean chainsLead() {
+        for (PlanCatchChains next : chains) {
+            if (next.leads()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<PlanCandidate> rests(Ask ask, Desk desk) {
@@ -179,8 +210,10 @@ final class PlanCatchCorners {
     synchronized void ask(WindowPlan plan, PlanDraft draft, PlanMap map, int target) {
         if (seen.add(PlanDeadEnds.whole(draft.path))) {
             PlanCandidate way = new PlanCandidate(plan, draft, map);
-            asks.add(new Ask(way, whole.forward.height(way.grab), target, orders++));
-            chains.ask(way, target);
+            double height = whole.forward.height(way.grab);
+            asks.add(new Ask(way, height, target, orders++));
+            PlanCatchChains fresh = chains[chainOf.size() % chains.length];
+            chainOf.computeIfAbsent(Arrays.<Object>asList(whole.face(way.grab.ladder), height), k -> fresh).ask(way, target);
         }
     }
 
@@ -188,12 +221,17 @@ final class PlanCatchCorners {
         while (!asks.isEmpty() && asks.peek().target >= limit) {
             asks.poll();
         }
-        double share = (found ? SHORTENING : SEARCHING) * (chains.leads() ? LEADING : Math.max(1.0, barren / PATIENCE));
+        double share = (found ? SHORTENING : SEARCHING) * (chainsLead() ? LEADING / chains.length : Math.max(1.0, barren / PATIENCE));
+        share = bare() ? Math.max(share, BARE_SHARE) : share;
         return asks.isEmpty() || !idle && (asks.peek().target > reached || spent * share >= others) ? null : asks.poll();
     }
 
     synchronized void took(long cost) {
         spent += cost;
+    }
+
+    private synchronized boolean bare() {
+        return restless == answered && answered >= BARE;
     }
 
     private synchronized boolean dry() {
@@ -225,6 +263,6 @@ final class PlanCatchCorners {
 
     @Override
     public synchronized String toString() {
-        return String.format(Locale.ROOT, "catch corners: %d asked, %d without a rest, %d fit, %d tried, %d open, %d landed, %d waiting, list %.2f fit %.2f solve %.2f s", answered, restless, fitting, tried, opened, landed, asks.size(), 1.0e-9 * nanos[0], 1.0e-9 * nanos[1], 1.0e-9 * nanos[2]) + ", " + chains;
+        return String.format(Locale.ROOT, "catch corners: %d asked, %d without a rest, %d fit, %d tried, %d open, %d landed, %d waiting, list %.2f fit %.2f solve %.2f s", answered, restless, fitting, tried, opened, landed, asks.size(), 1.0e-9 * nanos[0], 1.0e-9 * nanos[1], 1.0e-9 * nanos[2]) + ", " + Arrays.toString(chains);
     }
 }
