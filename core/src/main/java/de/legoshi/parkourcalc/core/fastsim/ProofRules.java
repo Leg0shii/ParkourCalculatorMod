@@ -106,6 +106,10 @@ final class ProofRules {
         return x >= t.x0 - ProofRuleLines.SAME && x <= t.x1 + ProofRuleLines.SAME && z >= t.z0 - ProofRuleLines.SAME && z <= t.z1 + ProofRuleLines.SAME;
     }
 
+    FastWorld[] worldsAt(ProofNode node) {
+        return modes == null ? new FastWorld[] {worldAt(node.tick)} : modes.worlds(node);
+    }
+
     FastWorld worldAt(int tick) {
         return modes == null ? ExactWorlds.at(timeline, world, tick) : modes.at(mode, tick);
     }

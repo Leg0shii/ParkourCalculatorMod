@@ -63,6 +63,17 @@ final class ExactWorldsModes {
         return lines.computeIfAbsent(shape, this::build)[t];
     }
 
+    FastWorld[] worlds(ProofNode node) {
+        List<FastWorld> out = new ArrayList<FastWorld>();
+        for (int mode : from(node)) {
+            FastWorld world = at(mode, node.tick);
+            boolean known = false;
+            for (FastWorld w : out) known |= w == world;
+            if (!known) out.add(world);
+        }
+        return out.toArray(new FastWorld[0]);
+    }
+
     private FastWorld[] build(int shape) {
         Map<FastWorld, FastWorld> made = new IdentityHashMap<FastWorld, FastWorld>();
         FastWorld[] out = new FastWorld[plain.length];
