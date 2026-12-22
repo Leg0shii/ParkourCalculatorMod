@@ -43,7 +43,7 @@ final class PlanAcross {
             for (int n = 1; n <= TICKS_HELD; n++) {
                 double high = hangs.lowest(n) + WindowScene.BODY;
                 free[n] = high - hangs.height > PlanReach.SAME ? map.free(hangs.height, high) : null;
-                for (PlanHangs.Way way : hangs.apart(n, map.lowest)) {
+                for (PlanHangs.Way way : hangs.apart(n, map.zero)) {
                     spanned |= map.ladders[ladder].spans(way.height) ? 1 << n : 0;
                 }
             }
@@ -53,7 +53,7 @@ final class PlanAcross {
             if (known[ticks] == null) {
                 TreeMap<Integer, Long> found = new TreeMap<Integer, Long>();
                 for (int n = 0; n <= TICKS_HELD; n++) {
-                    for (PlanHangs.Way way : (ticks >> n & 1) != 0 ? hangs.apart(n, map.lowest) : Collections.<PlanHangs.Way>emptyList()) {
+                    for (PlanHangs.Way way : (ticks >> n & 1) != 0 ? hangs.apart(n, map.zero) : Collections.<PlanHangs.Way>emptyList()) {
                         if (map.ladders[ladder].spans(way.height)) {
                             found.merge(place(map, ladder, way.height), 1L << n, (a, b) -> a | b);
                         }

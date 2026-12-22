@@ -73,6 +73,7 @@ final class PlanMap implements Cloneable {
     double goalX;
     double goalZ;
     double lowest;
+    double zero;
     double bottom;
     final PlanHop[] hops;
     int start;
@@ -90,6 +91,7 @@ final class PlanMap implements Cloneable {
     private final AtomicReferenceArray<AtomicReferenceArray<long[]>> open;
     private PlanFalls.Ground[] falls = new PlanFalls.Ground[1];
 
+    static final boolean ROUGH = !"false".equals(System.getProperty("pkc.plan.rough"));
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
     private Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
@@ -238,6 +240,7 @@ final class PlanMap implements Cloneable {
         }
         bottom = deepest;
         lowest = floor - Math.min(LADDERS_BELOW, Math.ceil(floor - bottom));
+        zero = lowest;
     }
 
     PlanMap wet() {
@@ -378,6 +381,10 @@ final class PlanMap implements Cloneable {
     PlanMap since(int tick) {
         since = tick;
         return this;
+    }
+
+    boolean rough() {
+        return ROUGH || pools.length > 0;
     }
 
     PlanHangs hangs(double height, double motion) {
