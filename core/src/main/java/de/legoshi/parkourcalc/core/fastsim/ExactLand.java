@@ -368,7 +368,8 @@ final class ExactLand {
         double size = Math.hypot(ux, uz);
         double wanted = Math.toDegrees(Math.atan2(-ux, uz));
         for (int held : HELD) {
-            for (int more = 0; more < (p.onGround ? 4 : 2); more++) {
+            double[] rise = {Double.NaN, Double.NaN};
+            for (int more = 0; more < (p.onGround || rules.water != null ? 4 : 2); more++) {
                 int creep = more & 1;
                 boolean leaps = more > 1;
                 int keys = held | (creep == 1 ? FastMovement.SNEAK : 0) | (leaps ? FastMovement.JUMP : 0);
@@ -378,7 +379,12 @@ final class ExactLand {
                 model.tick(q, keys);
                 double f = q.moveForward * 0.98F;
                 double s = q.moveStrafe * 0.98F;
-                double base = p.onGround ? ground(p, q, t) : p.jumpMovementFactor;
+                if (!leaps) {
+                    rise[creep] = q.motionY;
+                } else if (!p.onGround && q.motionY == rise[creep]) {
+                    continue;
+                }
+                double base = q.inWater ? ExactWater.THRUST : p.onGround ? ground(p, q, t) : p.jumpMovementFactor;
                 double length = f * f + s * s;
                 double ahead = 0.0;
                 double left = 0.0;
@@ -387,7 +393,7 @@ final class ExactLand {
                     ahead = f * scale;
                     left = s * scale;
                 }
-                if (leaps && q.sprinting) ahead += 0.2F;
+                if (leaps && p.onGround && q.sprinting) ahead += 0.2F;
                 double ring = Math.hypot(ahead, left);
                 if (ring < 1.0e-6) {
                     add(out, q, from, keys, t);
