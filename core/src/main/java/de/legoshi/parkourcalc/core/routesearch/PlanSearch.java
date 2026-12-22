@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -51,6 +52,8 @@ public final class PlanSearch {
         public int maxTicks = 110;
         boolean eager = !"false".equals(System.getProperty("pkc.route.eager"));
         boolean slices;
+        boolean pauses;
+        BiPredicate<int[], float[]> accepts;
         public int leastTicks = 1;
         int mapTicks;
         int spare = -1;
@@ -1018,7 +1021,7 @@ public final class PlanSearch {
     }
 
     private boolean abandoned() {
-        return config.slices ? config.cancelled.getAsBoolean() : stopped();
+        return config.slices || config.pauses ? config.cancelled.getAsBoolean() : stopped();
     }
 
     private static PriorityQueue<Task> lane() {
@@ -1165,7 +1168,7 @@ public final class PlanSearch {
                 return null;
             }
             if (failure != null || stopped() || config.slices && result.found) {
-                if (!config.slices) {
+                if (!config.slices && !config.pauses) {
                     lanes.forEach(PriorityQueue::clear);
                 }
                 notifyAll();
@@ -2312,6 +2315,9 @@ public final class PlanSearch {
     private synchronized void found(PlanRoot root, int[] keys, float[] yaws) {
         synchronized (limits) {
             if (keys.length >= limit || config.siblings && keys.length < config.leastTicks) {
+                return;
+            }
+            if (config.accepts != null && !config.accepts.test(keys.clone(), yaws.clone())) {
                 return;
             }
             limit = config.siblings ? keys.length + 1 : keys.length;

@@ -315,6 +315,14 @@ final class PlanMap implements Cloneable {
         return present == null || since == ANY_TICK || present[surface] == null || present[surface].get(timed.version(since + tick - 1));
     }
 
+    boolean changes(int surface) {
+        return present != null && present[surface] != null && present[surface].cardinality() < timed.versions().size();
+    }
+
+    boolean presentIn(int surface, int version) {
+        return present == null || present[surface] == null || present[surface].get(version);
+    }
+
     PlanMap atAnyTick() {
         return since(ANY_TICK);
     }
