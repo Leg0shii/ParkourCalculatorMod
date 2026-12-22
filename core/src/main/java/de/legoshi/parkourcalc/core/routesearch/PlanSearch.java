@@ -1462,7 +1462,7 @@ public final class PlanSearch {
                 synchronized (level) {
                     if (passes) {
                         if (candidate.grab != null) {
-                            result.bound.climbs(level.target, () -> climbed(candidate, level.target));
+                            result.bound.climbs(level.target, slips(level, candidate), () -> climbed(candidate, level.target));
                         }
                         level.passed.add(candidate);
                     }
@@ -1554,6 +1554,21 @@ public final class PlanSearch {
         return ok;
     }
 
+    private static boolean slips(Level level, PlanCandidate candidate) {
+        Level at = level;
+        for (PlanCandidate c = candidate; c != null; c = at.root.by, at = at.root.under) {
+            for (PlanReach.Climb climb : c.draft.climbs) {
+                if (climb != null && climb.slips()) {
+                    return true;
+                }
+            }
+            if (at.root.under == null) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
         boolean tries = open(level, candidate) && !candidate.hopeless(round);
         if (tries) {
@@ -1561,7 +1576,7 @@ public final class PlanSearch {
             boolean ok = attempt(solver, candidate);
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (candidate.grab == null) {
-                result.bound.missed(level.target, candidate.nearest());
+                result.bound.missed(level.target, slips(level, candidate), candidate.nearest());
             }
             if (replay.touch != null) {
                 Touch plain = replay.touch;
