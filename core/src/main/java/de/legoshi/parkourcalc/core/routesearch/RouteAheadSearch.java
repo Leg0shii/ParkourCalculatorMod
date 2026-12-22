@@ -26,6 +26,7 @@ final class RouteAheadSearch {
     private int shortest = Integer.MAX_VALUE;
     private volatile long worked;
     private boolean wanted;
+    private boolean proving;
     private boolean finished;
     private volatile boolean closed;
     private Throwable failure;
@@ -73,9 +74,16 @@ final class RouteAheadSearch {
         notifyAll();
     }
 
+    synchronized void pause(Listener of) {
+        if (listener == of) {
+            pause();
+        }
+    }
+
     synchronized void pause() {
         wanted = false;
         listener = null;
+        search.rest();
         notifyAll();
     }
 
@@ -92,8 +100,12 @@ final class RouteAheadSearch {
         return finished;
     }
 
-    void await(BooleanSupplier stopped, long pollMillis) throws InterruptedException {
-        while (!stopped.getAsBoolean() && busy(pollMillis)) {
+    synchronized boolean failed() {
+        return failure != null;
+    }
+
+    void await(Listener of, BooleanSupplier stopped, long pollMillis) throws InterruptedException {
+        while (!stopped.getAsBoolean() && busy(of, pollMillis)) {
             continue;
         }
         synchronized (this) {
@@ -103,11 +115,11 @@ final class RouteAheadSearch {
         }
     }
 
-    private synchronized boolean busy(long pollMillis) throws InterruptedException {
-        if (driver != null && wanted) {
+    private synchronized boolean busy(Listener of, long pollMillis) throws InterruptedException {
+        if (driver != null && listener == of) {
             wait(pollMillis);
         }
-        return driver != null && wanted;
+        return driver != null && listener == of;
     }
 
     PlanSearch.Result result() {
@@ -135,8 +147,12 @@ final class RouteAheadSearch {
                 last = search.slice(SLICE * config.threads);
                 worked = search.work();
                 if (search.idle() && !closed) {
-                    search.settle(Long.MAX_VALUE / 4);
-                    done(null);
+                    if (proving) {
+                        done(null);
+                    } else {
+                        proving = search.settle(SLICE * config.threads);
+                        worked = search.work();
+                    }
                 }
             }
         } catch (RuntimeException | Error e) {
@@ -152,12 +168,12 @@ final class RouteAheadSearch {
     }
 
     private void found(int[] keys, float[] yaws) {
+        memory.keep(place, new RouteMemory.Route(keys, yaws));
         Listener to;
         synchronized (this) {
             crewUntil = worked + CREW_WORK;
             to = listener;
         }
-        memory.remember(place.request, keys, yaws);
         if (to != null) {
             to.found(keys, yaws);
         }

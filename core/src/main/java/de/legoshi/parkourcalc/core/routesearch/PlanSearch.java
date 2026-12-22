@@ -378,11 +378,19 @@ public final class PlanSearch {
         return known != null && known.pools.length > 0;
     }
 
-    void settle(long budget) {
+    boolean settle(long budget) {
         mostWork = work.get() + budget;
-        if (config.proves && searching && result.bound.triedUnder(limit) && !stopped()) {
+        if (stopped()) {
+            return false;
+        }
+        if (config.proves && searching && result.bound.triedUnder(limit)) {
             prove();
         }
+        return true;
+    }
+
+    void rest() {
+        mostWork = 0L;
     }
 
     long work() {

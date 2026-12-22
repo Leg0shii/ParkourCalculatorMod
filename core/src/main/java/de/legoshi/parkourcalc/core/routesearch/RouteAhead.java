@@ -23,12 +23,14 @@ public final class RouteAhead {
 
     private final class Offer {
         private final RouteMemory.Request request;
+        private final RouteMemory.Place place;
         private final RouteAheadSearch search;
         private final Found onRoute;
         private int least = Integer.MAX_VALUE;
 
-        Offer(RouteMemory.Request request, RouteAheadSearch search, Found onRoute) {
+        Offer(RouteMemory.Request request, RouteMemory.Place place, RouteAheadSearch search, Found onRoute) {
             this.request = request;
+            this.place = place;
             this.search = search;
             this.onRoute = onRoute;
         }
@@ -39,7 +41,7 @@ public final class RouteAhead {
 
         void route(RouteMemory.Route route) {
             if (route != null && offered(route)) {
-                memory.remember(request, route.keys, route.yaws);
+                memory.keep(place, route);
                 search.shorterThan(route.keys.length);
             }
         }
@@ -57,7 +59,7 @@ public final class RouteAhead {
     private final RouteMemory memory;
     private RouteMemory.Place ahead;
     private RouteAheadCalm calm;
-    private boolean pressed;
+    private Object pressing;
 
     public RouteAhead(RouteMemory memory) {
         this.memory = memory;
@@ -68,7 +70,11 @@ public final class RouteAhead {
     }
 
     public synchronized boolean prepare(RouteMemory.Request request) {
-        if (pressed) {
+        return prepare(request, () -> true);
+    }
+
+    public synchronized boolean prepare(RouteMemory.Request request, BooleanSupplier wanted) {
+        if (pressing != null || !wanted.getAsBoolean()) {
             return false;
         }
         RouteMemory.Place place = opened(request, THREADS);
@@ -89,30 +95,50 @@ public final class RouteAhead {
             calm.stop();
             calm = null;
         }
-        if (ahead != null && !pressed && ahead.search != null) {
+        if (ahead != null && pressing == null && ahead.search != null) {
             ahead.search.pause();
         }
-        ahead = pressed ? ahead : null;
+        ahead = pressing != null ? ahead : null;
     }
 
     public PlanSearch.Result press(RouteMemory.Request request, int threads, BooleanSupplier stopped, IntSupplier shown, Found onRoute)
             throws InterruptedException {
+        Object own = new Object();
         RouteMemory.Place place;
+        RouteAheadSearch search;
         synchronized (this) {
             pause();
-            pressed = true;
-            place = opened(request, threads);
-            ahead = place;
+            Object before = pressing;
+            pressing = own;
+            boolean opens = false;
+            try {
+                if (stopped.getAsBoolean()) {
+                    return null;
+                }
+                place = opened(request, threads);
+                search = place.search;
+                ahead = place;
+                opens = true;
+            } finally {
+                pressing = opens ? own : before;
+            }
         }
-        RouteAheadSearch search = place.search;
+        Offer offer = new Offer(request, place, search, onRoute);
+        RouteAheadSearch.Listener listener = (keys, yaws) -> offer.route(new RouteMemory.Route(keys, yaws));
         try {
-            Offer offer = new Offer(request, search, onRoute);
             offer.route(memory.recall(request));
-            search.run(threads, Thread.NORM_PRIORITY, PRESS_WORK, (keys, yaws) -> offer.route(new RouteMemory.Route(keys, yaws)));
+            synchronized (this) {
+                if (pressing == own) {
+                    search.run(threads, Thread.NORM_PRIORITY, PRESS_WORK, listener);
+                }
+            }
+            for (RouteMemory.Route route : memory.routes(place)) {
+                offer.route(route);
+            }
             if (REPAIR && !search.finished() && !offer.any()) {
                 offer.route(memory.repair(request));
             }
-            search.await(() -> {
+            search.await(listener, () -> {
                 int ticks = shown.getAsInt();
                 if (ticks > 0) {
                     search.shorterThan(ticks);
@@ -120,9 +146,9 @@ public final class RouteAhead {
                 return stopped.getAsBoolean();
             }, POLL_MILLIS);
         } finally {
-            search.pause();
+            search.pause(listener);
             synchronized (this) {
-                pressed = false;
+                pressing = pressing == own ? null : pressing;
             }
         }
         return search.result();
@@ -137,13 +163,13 @@ public final class RouteAhead {
     private RouteMemory.Place opened(RouteMemory.Request request, int threads) {
         RouteMemory.Place place = memory.place(request);
         RouteMemory.Route known = memory.recall(request);
-        if (place.search != null && place.search.hides(known == null ? Integer.MAX_VALUE : known.keys.length)) {
+        if (place.search != null && (place.search.failed() || place.search.hides(known == null ? Integer.MAX_VALUE : known.keys.length))) {
             RouteMemory.drop(place);
         }
         if (place.search == null) {
             place.search = new RouteAheadSearch(memory, place, threads);
             if (known != null) {
-                memory.remember(place.request, known.keys, known.yaws);
+                memory.keep(place, known);
                 place.search.shorterThan(known.keys.length);
             }
         }
