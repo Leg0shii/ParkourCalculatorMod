@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ExactLearnRun implements ExactLearn.Judge {
 
@@ -152,22 +153,23 @@ final class ExactLearnRun implements ExactLearn.Judge {
                 size = Math.hypot(size, wish - v);
                 double go = to - from;
                 off = Math.max(off, Math.max(Math.min(0.0, wish) - go, go - Math.max(0.0, wish)));
+                off = Math.max(off, ExactLearn.Move.outside(m.step.past, axis, from + wish));
                 continue;
             }
             off = Math.max(off, Math.abs(to - from) - m.step.clamp);
             if (Math.abs(to - from) < m.step.clamp - 1.0e-9) size = Math.hypot(size, to - from - v);
-            if (after == 0.0 && Math.abs(to - from) > 1.0e-9) off = Math.max(off, 1.0);
+            off = Math.max(off, Math.abs(after - m.step.keep[axis] * (to - from)));
         }
         return (m.loose() ? off : Math.max(off, size - m.step.push)) <= 1.0e-6;
     }
 
     @Override
-    public void way(ExactLearn.Edge[] path, int tick, double[] reason) {
+    public synchronized void way(ExactLearn.Edge[] path, int tick, double[] reason) {
         for (int k = tick; k >= 0 && truth(path[k]) != null; k--) judge(path[k], k, Collections.singletonList(reason), "way of " + (tick + 1));
     }
 
     @Override
-    public void step(ExactLearn.Edge edge, int tick, List<double[]> reasons) {
+    public synchronized void step(ExactLearn.Edge edge, int tick, List<double[]> reasons) {
         judge(edge, tick, reasons, "step");
     }
 
@@ -183,7 +185,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
     }
 
     @Override
-    public void closed(ExactLearn.Edge edge) {
+    public synchronized void closed(ExactLearn.Edge edge) {
         double[] s = truth(edge);
         if (s == null) return;
         broken++;
@@ -240,7 +242,21 @@ final class ExactLearnRun implements ExactLearn.Judge {
             if (real != null) System.out.println("LEARN real way of " + (real.size() - 1) + " ticks followed up to " + judge.follow(real));
             if (Boolean.getBoolean("pkc.learn.all")) learn.lander = way -> false;
             long begin = System.nanoTime();
+            Thread[] others = new Thread[Integer.getInteger("pkc.learn.threads", 1) - 1];
+            AtomicBoolean over = new AtomicBoolean();
+            for (int i = 0; i < others.length; i++) {
+                ExactLearn other = new ExactLearn(learn);
+                other.judge = judge;
+                other.lander = learn.lander;
+                other.order = ExactLandDecide.shuffled(i + 1);
+                other.stop = over::get;
+                others[i] = new Thread(() -> other.run((long) (learnSeconds * 1e9)), "learn " + i);
+                others[i].setDaemon(true);
+                others[i].start();
+            }
             out[0] = learn.run((long) (learnSeconds * 1e9));
+            over.set(true);
+            for (Thread o : others) o.join();
             judge.report(out[0], (System.nanoTime() - begin) / 1e9);
             if (real != null) System.out.println("LEARN broken refusals " + judge.broken + " of " + judge.judged + " that met the real way, inherited steps on it " + judge.given);
             return learn.refused(out[0]) ? ExactRun.Decide.REFUSED : out[0] == ExactLearn.FREE ? ExactRun.Decide.FOUND : ExactRun.Decide.UNKNOWN;
