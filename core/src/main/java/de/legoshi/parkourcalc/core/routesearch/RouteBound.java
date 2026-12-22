@@ -206,7 +206,7 @@ public final class RouteBound {
         if (!settles(under)) {
             return;
         }
-        for (int ticks = first; ticks < under && !stopped.getAsBoolean(); ticks++) {
+        for (int ticks = Math.max(1, first); ticks < under && !stopped.getAsBoolean(); ticks++) {
             int before;
             synchronized (this) {
                 before = length(ticks).climbs.size();
