@@ -362,6 +362,7 @@ final class ProofSearch {
                 if (goal.possible(node, from, to)) {
                     if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
                     parent.hit = true;
+                    parent.alive = true;
                 }
                 if (trail != null) {
                     ProofSet kept = trail.within(node.tick, from, to, node.vy, node.ground, node.set);
@@ -404,7 +405,7 @@ final class ProofSearch {
             boolean before = own.unsupported;
             own.unsupported = false;
             expand(now.get(index), own, made);
-            if (own.unsupported) now.get(index).hit = true;
+            if (own.unsupported) now.get(index).hit = now.get(index).alive = true;
             own.unsupported |= before;
         }, new ExactCrew.Join<Made>() {
             @Override

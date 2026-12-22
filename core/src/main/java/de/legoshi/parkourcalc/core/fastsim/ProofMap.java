@@ -83,8 +83,10 @@ final class ProofMap {
 
     private static final int BITS = 63;
     private static final double BODY = 1.8F;
+    private static final double WET = 0.31;
     private static final Bump[] FREE = new Bump[0];
     private final List<Head> heads = new ArrayList<Head>();
+    private final List<Head> media = new ArrayList<Head>();
     final ExactBlocksEffects effects;
     private final double[] jump;
     private final double[] walked = new double[LONGEST + 1];
@@ -246,6 +248,7 @@ final class ProofMap {
             BlockKind kind = w.at(x, y, z);
             if (!seen.add(kind)) continue;
             if (kind.slipperiness > 0.9F) ice = true;
+            if (kind.has(BlockKind.WEB | BlockKind.WATER | BlockKind.LAVA)) media.add(new Head(x - WET, x + 1 + WET, z - WET, z + 1 + WET, y));
             if (kind.has(BlockKind.LADDER)) {
                 for (double at = y; at < y + 1; at += RUNG) {
                     pads.add(new Pad(x, x + 1, z, z + 1, at, Math.min(y + 1, at + RUNG), true, false));
@@ -542,9 +545,43 @@ final class ProofMap {
         }
         List<Pad> kept = new ArrayList<Pad>();
         for (Pad p : all) if (p.fromStart + p.toGoal <= horizon) kept.add(p);
+        soak(kept, horizon, x0, x1, z0, z1);
         kept.sort((a, b) -> Integer.compare(a.toGoal, b.toGoal));
         useful = kept.toArray(new Pad[0]);
         windows.clear();
+    }
+
+    private void soak(List<Pad> kept, int horizon, double x0, double x1, double z0, double z1) {
+        List<int[]> ways = new ArrayList<int[]>();
+        List<Head> wet = new ArrayList<Head>();
+        for (Head m : media) {
+            int there = distance(gap(m, x0, x1, z0, z1) - overrun);
+            int back = distance(gap(m, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun);
+            if (there + back > horizon) continue;
+            wet.add(m);
+            ways.add(new int[] {there, back});
+        }
+        if (wet.isEmpty()) return;
+        Set<Pad> had = new HashSet<Pad>(kept);
+        for (Pad p : pads) {
+            if (had.contains(p)) continue;
+            int there = distance(gap(p, x0, x1, z0, z1) - overrun);
+            int back = p.goal ? 0 : distance(gap(p, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - overrun);
+            if (there + back > horizon) continue;
+            for (int i = 0; i < wet.size(); i++) {
+                Head m = wet.get(i);
+                int way = distance(gap(p, m.x0, m.x1, m.z0, m.z1) - overrun);
+                if (ways.get(i)[0] + way + back > horizon && there + way + ways.get(i)[1] > horizon) continue;
+                kept.add(p);
+                break;
+            }
+        }
+    }
+
+    private static double gap(Head m, double x0, double x1, double z0, double z1) {
+        double dx = Math.max(0.0, Math.max(m.x0 - x1, x0 - m.x1));
+        double dz = Math.max(0.0, Math.max(m.z0 - z1, z0 - m.z1));
+        return Math.sqrt(dx * dx + dz * dz);
     }
 
     Pad[] useful() {

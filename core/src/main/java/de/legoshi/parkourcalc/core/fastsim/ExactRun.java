@@ -39,6 +39,7 @@ final class ExactRun {
     ProofSearch.Result last;
     ProofTrail trail;
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2")).get(0);
+    static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     ExactRun(ExactCase problem) {
@@ -108,7 +109,25 @@ final class ExactRun {
                 break;
             }
             if (!search.through) break;
-            trail = new ProofTrail(r.layers);
+            if (BACK) {
+                ExactBack back = new ExactBack(rules, problem.goal);
+                long begin = System.nanoTime();
+                boolean any = pulled(back, r.layers, search.unsupported || search.leftRegion);
+                double seconds = (System.nanoTime() - begin) / 1e9;
+                report.seconds += seconds;
+                tell("BACK edges %d open %d seconds %.2f linked %s kept %s", back.edges, back.open, seconds, back.linked, back.kept);
+                if (!any) {
+                    report.open = null;
+                    if (!search.leftRegion && !search.unsupported) report.refused = problem.horizon;
+                    break;
+                }
+            }
+            trail = new ProofTrail(r.layers, BACK);
+            for (int t = 0; watch != null && t < r.layers.size(); t++) {
+                List<ProofSearch.Entry> alive = new ArrayList<ProofSearch.Entry>();
+                for (ProofSearch.Entry e : r.layers.get(t)) if (e.alive) alive.add(e);
+                watch.layer(t, alive);
+            }
             r.layers.clear();
             tell("KEPT %s", trail.kept);
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
@@ -116,9 +135,16 @@ final class ExactRun {
         return report;
     }
 
+    static boolean pulled(ExactBack back, List<List<ProofSearch.Entry>> layers, boolean unsupported) {
+        boolean any = back.tighten(layers, unsupported);
+        for (List<ProofSearch.Entry> layer : layers) for (ProofSearch.Entry e : layer) e.hit &= e.alive;
+        return any;
+    }
+
     private void split(ExactReport report, ProofSearch.Result r, ProofTiles tiles, long deadline) throws InterruptedException {
         long begin = System.nanoTime();
         ExactSplit split = new ExactSplit(problem, cell.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, cell.tile), cell, ahead, stopped, deadline);
+        split.unsupported = report.unsupported;
         boolean refused = split.refuse(r.layers, r.goal, threads);
         report.nodes += split.nodes;
         report.made += split.made;

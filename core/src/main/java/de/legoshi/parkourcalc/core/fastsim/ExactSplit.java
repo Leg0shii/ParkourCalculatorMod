@@ -60,7 +60,7 @@ final class ExactSplit {
     }
 
     boolean refuse(List<List<ProofSearch.Entry>> layers, ProofSearch.Entry goal, int threads) throws InterruptedException {
-        ProofTrail.revive(layers);
+        if (!settle(layers, problem.rules(), unsupported)) return true;
         divide(layers, new double[problem.horizon + 1][], 0, goal);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 0; i < threads; i++) {
@@ -73,6 +73,12 @@ final class ExactSplit {
         for (Thread worker : crew) worker.join();
         if (fault != null) throw new IllegalStateException(fault);
         return !over && stuck == null;
+    }
+
+    private boolean settle(List<List<ProofSearch.Entry>> layers, ProofRules rules, boolean unsupported) {
+        if (ExactRun.BACK) return ExactRun.pulled(new ExactBack(rules, problem.goal), layers, unsupported);
+        ProofTrail.revive(layers);
+        return true;
     }
 
     int left() {
@@ -144,7 +150,12 @@ final class ExactSplit {
                 return;
             }
         }
-        ProofTrail.revive(r.layers);
+        if (!settle(r.layers, rules, search.unsupported || search.leftRegion)) {
+            synchronized (this) {
+                refused++;
+            }
+            return;
+        }
         divide(r.layers, cell.cuts, cell.depth, r.goal);
     }
 
