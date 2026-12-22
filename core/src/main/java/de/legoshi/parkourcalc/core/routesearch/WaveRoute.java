@@ -1124,6 +1124,55 @@ public final class WaveRoute {
     public volatile int swapThreads = Integer.getInteger("pkc.route.swapThreads", 1);
     public volatile BooleanSupplier swapStale = () -> false;
 
+    private volatile ContactSwap swapLane;
+    private volatile List<InputRow> swapSeen;
+
+    public boolean swapResting(List<InputRow> rows) {
+        ContactSwap swap = swapLane;
+        return swap != null && swapSeen == rows && swap.resting();
+    }
+
+    public String swapNote() {
+        ContactSwap swap = swapLane;
+        return swap == null ? "" : String.format(Locale.ROOT, "contact swap %.1fM work, %.1fM sims", swap.worked() / 1.0e6, swap.simmed() / 1.0e6);
+    }
+
+    public void swapLane(java.util.function.Supplier<List<InputRow>> newest, Consumer<List<InputRow>> onBest, int threads) {
+        List<InputRow> first = newest.get();
+        if (cancelled || first == null || first.isEmpty() || !goal.needsGround()) {
+            return;
+        }
+        ContactSwap.Config config = new ContactSwap.Config();
+        config.maxWork = swapWorkCap;
+        config.threads = threads;
+        config.cancelled = () -> cancelled;
+        config.stay = () -> !cancelled;
+        config.lines = Integer.getInteger("pkc.route.swapLines", config.lines);
+        swapSeen = first;
+        config.routes = swap -> {
+            List<InputRow> rows = newest.get();
+            if (rows != swapSeen) {
+                int[] keys = new int[rows.size()];
+                float[] yaws = new float[rows.size()];
+                played(rows, keys, yaws);
+                swap.add(keys, yaws);
+                swapSeen = rows;
+            }
+        };
+        config.onRoute = (k, y) -> {
+            List<InputRow> built = rows(k, y);
+            if (built != null) {
+                onBest.accept(built);
+            }
+        };
+        int[] keys = new int[first.size()];
+        float[] yaws = new float[first.size()];
+        played(first, keys, yaws);
+        ContactSwap swap = new ContactSwap(world, worlds, origin(), goal, config);
+        swapLane = swap;
+        swap.improve(keys, yaws);
+    }
+
     public List<InputRow> swapContacts(List<InputRow> rows, Consumer<List<InputRow>> onBest) {
         if (cancelled || rows == null || rows.isEmpty() || !goal.needsGround()) {
             return null;

@@ -29,6 +29,8 @@ public final class ContactSwap {
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
         public Consumer<ContactSwap> routes;
+        public int lines = 3;
+        public BooleanSupplier stay;
     }
 
     public static final class Result {
@@ -53,6 +55,8 @@ public final class ContactSwap {
     private final AtomicLong sims = new AtomicLong();
     private final List<Line> lines = new ArrayList<Line>();
     private Route best;
+    private long gainedAt;
+    private volatile boolean resting;
     private int busy;
     private Throwable failure;
 
@@ -117,16 +121,55 @@ public final class ContactSwap {
         if (route == null) {
             return false;
         }
-        lines.add(new Line(route));
+        for (Line line : lines) {
+            if (Arrays.equals(line.route.keys, route.keys) && Arrays.equals(line.route.yaws, route.yaws)) {
+                return false;
+            }
+        }
+        Line fresh = new Line(route);
+        for (Line line : new ArrayList<Line>(lines)) {
+            if (line.hunts.isEmpty()) {
+                lines.remove(line);
+            }
+        }
+        lines.add(fresh);
+        gainedAt = work.get();
+        resting = false;
         if (route.ticks() < best.ticks()) {
             best = route;
+        }
+        while (lines.size() > config.lines) {
+            drop();
         }
         notifyAll();
         return true;
     }
 
+    private void drop() {
+        Line longest = null;
+        for (int i = 1; i < lines.size() - 1; i++) {
+            Line line = lines.get(i);
+            if (longest == null || line.route.ticks() >= longest.route.ticks()) {
+                longest = line;
+            }
+        }
+        lines.remove(longest == null ? lines.get(0) : longest);
+    }
+
+    public boolean resting() {
+        return resting;
+    }
+
+    public long worked() {
+        return work.get();
+    }
+
+    public long simmed() {
+        return sims.get();
+    }
+
     private boolean spent() {
-        return work.get() >= config.maxWork || config.cancelled.getAsBoolean();
+        return work.get() - (config.stay == null ? 0L : gainedAt) >= config.maxWork;
     }
 
     private void work() {
@@ -143,12 +186,12 @@ public final class ContactSwap {
     }
 
     private synchronized Hunt take() {
-        while (failure == null && !spent()) {
+        while (failure == null && !config.cancelled.getAsBoolean()) {
             if (config.routes != null) {
                 config.routes.accept(this);
             }
             Hunt next = null;
-            for (Line line : lines) {
+            for (Line line : spent() ? new ArrayList<Line>() : lines) {
                 for (Hunt h : line.hunts.values()) {
                     if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
                         next = h;
@@ -156,15 +199,19 @@ public final class ContactSwap {
                 }
             }
             if (next != null) {
+                resting = false;
                 next.busy = true;
                 busy++;
                 return next;
             }
             if (busy == 0) {
-                return null;
+                resting = true;
+                if (config.stay == null || !config.stay.getAsBoolean()) {
+                    return null;
+                }
             }
             try {
-                wait(100L);
+                wait(20L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return null;
@@ -178,12 +225,13 @@ public final class ContactSwap {
         h.busy = false;
         if (problem != null) {
             failure = problem;
-        } else if (hit != null && hit.found && h.line.hunts.get(h.name) == h) {
+        } else if (hit != null && hit.found && lines.contains(h.line) && h.line.hunts.get(h.name) == h) {
             Route shorter = joined(h, hit);
             if (shorter != null && shorter.ticks() < h.line.route.ticks()) {
                 h.line.route = shorter;
                 note(String.format(Locale.ROOT, "%n -> %d at %.1fM work by %s", shorter.ticks(), work.get() / 1.0e6, h));
                 h.line.plan();
+                gainedAt = work.get();
                 if (shorter.ticks() < best.ticks()) {
                     best = shorter;
                     if (config.onRoute != null) {
@@ -265,6 +313,14 @@ public final class ContactSwap {
             List<Object> name = Arrays.<Object>asList(from, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, a.yaw,
                     b.posX, b.posY, b.posZ, b.motionX, b.motionZ, b.yaw);
             Hunt known = hunts.get(name);
+            for (Line line : known == null ? lines : new ArrayList<Line>()) {
+                Hunt other = line.hunts.get(name);
+                if (known == null && other != null && !other.busy && to <= other.to) {
+                    known = other;
+                    line.hunts.remove(name);
+                    known.line = this;
+                }
+            }
             Hunt hunt = known == null ? new Hunt(this, name, from, to, climbs) : known;
             hunt.shorterThan(to);
             next.put(name, hunt);
@@ -288,7 +344,7 @@ public final class ContactSwap {
     }
 
     private final class Hunt {
-        final Line line;
+        Line line;
         final List<Object> name;
         final int from;
         final boolean climbs;
