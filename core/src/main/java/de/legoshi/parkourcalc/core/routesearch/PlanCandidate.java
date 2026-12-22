@@ -39,6 +39,8 @@ final class PlanCandidate {
     double[][] guided;
     double[] steer;
     PlanDraft draft;
+    List<Object> twin;
+    boolean named;
     private static final int MOST_STARTS = 8;
     private static final double NEAR = 0.03;
     private static final int PATIENCE = 5;

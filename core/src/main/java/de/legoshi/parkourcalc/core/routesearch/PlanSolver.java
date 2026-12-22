@@ -672,6 +672,33 @@ final class PlanSolver {
         return c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.played == null ? c.start : c.played, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
     }
 
+    boolean attempt(PlanCandidate c, int start, PlanTwins twins, PlanMap map) {
+        if (!c.named) {
+            c.twin = PlanTwins.name(c, map);
+            c.named = true;
+        }
+        PlanTwins.Past past = twins.of(c.twin, start);
+        if (past != null && !past.landed) {
+            c.failed();
+            c.closed |= past.closed;
+            c.missed(past.nearest, past.headings, past.eased);
+            return false;
+        }
+        if (past != null) {
+            prepare(c);
+            System.arraycopy(past.eased, 0, rollout.eased, 0, past.eased.length);
+            if (descent.play(c.plan, past.headings) && replay.lands(rollout) && replay.gained()) {
+                c.failed();
+                return true;
+            }
+        }
+        boolean landed = attempt(c, start);
+        if (c.twin != null && past == null) {
+            twins.tell(c.twin, start, new PlanTwins.Past(landed, c.nearest(), played(c.ticks), rollout.eased.clone(), c.closed));
+        }
+        return landed;
+    }
+
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
         if (start == 0 && c.eased != null) {

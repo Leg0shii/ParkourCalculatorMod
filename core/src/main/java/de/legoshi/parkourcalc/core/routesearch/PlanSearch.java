@@ -180,6 +180,7 @@ public final class PlanSearch {
         PlanLeaps leaps = PlanLeaps.SHARE > 0 ? new PlanLeaps() : null;
         Root plain = this;
         boolean leapt;
+        PlanTwins twins = new PlanTwins();
 
         Root(FastPlayer start, int[] keys, float[] yaws, Ways ways, PlanMap map, PlanOrders.Guide guide, List<Integer> order) {
             this.guide = guide;
@@ -202,6 +203,7 @@ public final class PlanSearch {
                 known = new Root(start, keys, yaws, ways, map, new PlanOrders.Guide(contacts, 0), order);
                 known.deadEnds = deadEnds;
                 known.timings = timings;
+                known.twins = twins;
                 known.misses = misses;
                 known.lead = lead;
                 known.kick = kick;
@@ -2058,16 +2060,16 @@ public final class PlanSearch {
         return (level.lane != LEAP || c.miss < PlanLeaps.TRIES) && (c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab));
     }
 
-    private boolean attempt(PlanSolver solver, PlanCandidate candidate) {
+    private boolean attempt(PlanSolver solver, PlanCandidate candidate, Root root) {
         int start = candidate.nextStart();
         long until = solver.work() + NEAR_WORK;
-        boolean ok = solver.attempt(candidate, start);
+        boolean ok = solver.attempt(candidate, start, root.twins, root.map);
         starts.tell(candidate, start, ok);
         boolean close = candidate.miss < NEAR_MISS && candidate.touches.get() == 0;
         if (start == 0 && candidate.grab != null && (candidate.nearest() < NEAR_CATCH || close)) {
             for (int more = 0; more < NEAR_STARTS && !ok && solver.work() < until && (close || starts.pays(candidate, candidate.starts())); more++) {
                 int further = candidate.nextStart();
-                ok = solver.attempt(candidate, further);
+                ok = solver.attempt(candidate, further, root.twins, root.map);
                 starts.tell(candidate, further, ok);
             }
         }
@@ -2110,13 +2112,14 @@ public final class PlanSearch {
                 && (round >= FITS_FIRST || fits(replay, level, candidate));
         if (tries) {
             replay.toward(candidate);
-            boolean ok = attempt(solver, candidate);
+            boolean ok = attempt(solver, candidate, level.root);
             if (ok && candidate.grab == null) {
                 level.root.landed.incrementAndGet();
             }
             if (ok && knowsKin(level.root, candidate.draft)) {
                 shorter(level, candidate.draft, solver.places());
             }
+            boolean ok = attempt(solver, candidate, level.root);
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (!ok && candidate.draft != null && candidate.touches.get() == 0 && candidate.roomless() && level.root.offset == 0 && stretches(level, candidate.draft)
                     && level.root.leaps.refuse(PlanOrders.after(Collections.<Integer>emptyList(), candidate.draft.path), level.target, candidate.draft)) {
