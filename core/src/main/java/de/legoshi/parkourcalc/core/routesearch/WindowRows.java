@@ -77,6 +77,7 @@ final class WindowRows {
     final double[] lead = new double[CAPACITY];
     double[] ahead;
     final WindowSides sides = new WindowSides();
+    PlanWholeSides chosen;
     double reached;
 
     private final WindowScene scene;
@@ -170,6 +171,10 @@ final class WindowRows {
         }
     }
 
+    FastPlayer before(int t) {
+        return rollout.states[t - 1];
+    }
+
     private void getAhead(int t) {
         FastPlayer p = rollout.states[t];
         FastPlayer before = rollout.states[t - 1];
@@ -188,7 +193,7 @@ final class WindowRows {
         lead[count - 1] = 1.0;
     }
 
-    private void add(int t, double nx, double nz, double violation) {
+    void add(int t, double nx, double nz, double violation) {
         if (count >= CAPACITY) {
             return;
         }
@@ -233,6 +238,8 @@ final class WindowRows {
             if (end || flown.climbedTo && !floats) {
                 return;
             }
+            climbing = false;
+        } else if (climbing && rollout.whole != null && rollout.whole.covers(flown) && t > flown.release) {
             climbing = false;
         } else if (climbing && flown.climbedTo) {
             boolean leaves = !end && !stands && climb < 0 && rollout.states[t].onGround;
@@ -282,6 +289,8 @@ final class WindowRows {
                 obstacle(flown.ladder.cell, false);
             }
         }
+        int gatheredCount = obstacleCount;
+        obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
@@ -297,6 +306,7 @@ final class WindowRows {
                 keepAbove();
             }
         }
+        obstacleCount = chosen != null && chosen.open ? gatheredCount : obstacleCount;
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         if (sides.passed != null) {
             own();
@@ -777,6 +787,9 @@ final class WindowRows {
         narrow(box, support, EDGE);
         narrow(box, region, regionEdge);
         for (int i = 0; i < obstacleCount; i++) {
+            if (chosen != null && chosen.takes(this, t, p, obstacles, 4 * i, atFeet[i] && !stepped, box)) {
+                continue;
+            }
             double west = obstacles[i * 4] - nearX;
             double east = nearX - obstacles[i * 4 + 1];
             double north = obstacles[i * 4 + 2] - nearZ;

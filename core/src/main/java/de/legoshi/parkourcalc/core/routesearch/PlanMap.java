@@ -32,6 +32,7 @@ final class PlanMap implements Cloneable {
 
     FastPlayer origin;
     PlanReach.Climb held;
+    PlanCells wide;
     final PlanSurface[] surfaces;
     final PlanLift[] lifts;
     final PlanLadder[] ladders;
@@ -409,6 +410,9 @@ final class PlanMap implements Cloneable {
     }
 
     PlanCells origin() {
+        if (wide != null) {
+            return wide.copy();
+        }
         int x = (int) Math.floor((origin.posX - cornerX) * PER_BLOCK);
         int z = (int) Math.floor((origin.posZ - cornerZ) * PER_BLOCK);
         PlanCells out = new PlanCells(z, z, x >> 6, x >> 6);
