@@ -39,7 +39,7 @@ public final class BlockKind {
 
     private static final Set<String> NO_SIDE = new HashSet<String>(Arrays.asList(
             "leaves", "leaves2", "beacon", "cauldron", "glass", "glowstone", "ice", "frosted_ice", "sea_lantern",
-            "stained_glass", "piston", "sticky_piston", "piston_head", "trapdoor", "iron_trapdoor"));
+            "stained_glass", "piston", "sticky_piston", "piston_head", "trapdoor", "iron_trapdoor", "chorus_flower"));
 
     public final String id;
     public final int meta;

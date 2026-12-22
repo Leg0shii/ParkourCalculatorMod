@@ -29,6 +29,11 @@ public class Movement1122WalksTest {
         replay("pistons", 2);
     }
 
+    @Test
+    public void aChorusFlowerDoesNotPullFallingWaterDown() throws Exception {
+        replay("falls", 3);
+    }
+
     private static void replay(String name, int least) throws IOException {
         JsonObject file = read(name);
         List<BlockKind> kinds = new ArrayList<BlockKind>();
