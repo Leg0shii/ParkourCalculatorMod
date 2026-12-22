@@ -101,15 +101,23 @@ final class PlanReach {
         }
 
         Climb until(int tick, int presses, int kicks) {
-            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, 0, false);
+            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, slips() ? slack : 0, false);
         }
 
         Climb acrossAt(int tick) {
-            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, 0, true);
+            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, slips() ? slack : 0, true);
         }
 
         Climb turning(int beside, int tick) {
             return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, slack, false);
+        }
+
+        Climb slipping(int beside, int tick) {
+            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, tick - 1, false);
+        }
+
+        boolean slips() {
+            return slack > 0 && slack < turn;
         }
 
         Climb slackAt(int tick) {
@@ -198,13 +206,16 @@ final class PlanReach {
     private static final double SWUM = 0.5;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
-    private static final int EARLY_RELEASES = 3;
+    private static final boolean LETS_GO_LATER = !"false".equals(System.getProperty("pkc.plan.letsGoLater"));
+    private static final int EARLY_RELEASES = LETS_GO_LATER ? 6 : 3;
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.plan.turns"));
+    private static final boolean SLIPS = !"false".equals(System.getProperty("pkc.plan.slips"));
     private static final int TURN_STEP = 2;
     private static final boolean CROSSES = !"false".equals(System.getProperty("pkc.plan.crosses"));
     private static final int ACROSS_TICKS = PlanAcross.TICKS_HELD;
     private static final int COARSE = 20;
     static final double CLIMB = falling(0.2);
+    private static final double LATE = LETS_GO_LATER ? 2 * CLIMB : 0.0;
     static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
     private static final double SAME_HEIGHTS = 1000.0;
@@ -1062,14 +1073,15 @@ final class PlanReach {
         PlanCells cells = from;
         double y = height;
         int turns = 0;
+        int slips = 0;
         for (int t = tick; cells != null && t < limit; t++) {
             boolean ends = !map.ladders[face].spans(y + CLIMB);
-            if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB), y + PEAK)) {
+            if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB) - LATE, y + PEAK)) {
                 drop(leg.on(held.until(t)), cells, t, y, limit);
             } else if (across(face, t, y)) {
                 drop(leg.on(held.acrossAt(t)), cells, t, y, limit);
             }
-            if (t + PlanSlack.TICKS < limit) {
+            if (t + PlanSlack.TICKS < limit && !held.slips()) {
                 PlanSlack.leave(this, leg, held, face, cells, t, y, limit);
             }
             PlanCells next = crept(cells, y, y + CLIMB, AIR_PUSH, SLIDE);
@@ -1078,6 +1090,13 @@ final class PlanReach {
                 PlanCells corner = i != face && map.ladders[i].besides(map.ladders[face]) && map.ladders[i].spans(y) ? within(next, map.strips[i]) : null;
                 if (corner != null && map.ladders[i].inReach(map.origin, t + 1) && turns++ % TURN_STEP == 0) {
                     rise(leg, held.turning(i, t + 1), i, corner, t + 1, y, limit);
+                }
+                if (SLIPS && next != null && t + 2 < limit && i != face && map.ladders[i].besides(map.ladders[face]) && map.ladders[i].spans(y + falling(CLIMB)) && map.ladders[i].inReach(map.origin, t + 2)) {
+                    PlanCells later = crept(next, y, y + falling(CLIMB), AIR_PUSH, SLIDE);
+                    PlanCells caught = later == null ? null : within(later, map.strips[i]);
+                    if (caught != null && slips++ % TURN_STEP == 0) {
+                        rise(leg, held.slipping(i, t + 2), i, caught, t + 2, y + falling(CLIMB), limit);
+                    }
                 }
             }
             if (ends) {
