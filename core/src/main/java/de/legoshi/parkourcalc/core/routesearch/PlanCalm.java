@@ -62,6 +62,8 @@ public final class PlanCalm {
     static final double WARM = 12.0;
     private static final int COLD = 1;
     private static final int SWEEPS = 8;
+    private static final int STALE = 6;
+    private static final int JOIN = 3;
     private static final int QUICK_ROUNDS = 100;
     private static final double MIX = 0.3;
     private static final double FLIP = 0.1;
@@ -92,7 +94,8 @@ public final class PlanCalm {
     private int n;
     private Result best = new Result();
     private int landings;
-    private List<Result> landed;
+    private AtomicReference<Island> isles;
+    private Island isle;
     private double lastPrice = LAST_PRICE;
     private long drafts;
     private final StringBuilder misses = new StringBuilder();
@@ -126,11 +129,11 @@ public final class PlanCalm {
         Thread[] threads = new Thread[crew.length];
         AtomicInteger seeds = new AtomicInteger();
         AtomicIntegerArray fate = new AtomicIntegerArray(4);
-        List<Result> landed = new CopyOnWriteArrayList<Result>();
+        AtomicReference<Island> isles = new AtomicReference<Island>(new Island());
         AtomicReference<Result> lead = new AtomicReference<Result>();
         for (int i = 0; i < crew.length; i++) {
             PlanCalm calm = new PlanCalm(world, worlds, origin, goal, goalRect, config);
-            calm.landed = landed;
+            calm.isles = isles;
             calm.fate = fate;
             crew[i] = calm;
             if (i > 0) {
@@ -202,12 +205,16 @@ public final class PlanCalm {
         judge(check);
         note = String.format(Locale.ROOT, "%d rows, model off %.6f miss %.6f, ", model.count, off, check.path.missed);
         for (int seed = seeds.getAndIncrement(); seed < config.runs && !spent(); seed = seeds.getAndIncrement()) {
+            isle = isles.get();
+            if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
+                isle = isles.get();
+            }
             lastPrice = seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE;
             model.forget();
             model.freeze(place);
             tried++;
-            boolean again = seed >= COLD && seed % 2 != 0 && lead.get() != null;
-            Result known = lead.get();
+            Result known = isle.lead.get();
+            boolean again = seed >= COLD && seed % 2 != 0 && known != null;
             if (known != null && seed >= SWEEPS && known.swept.compareAndSet(false, true)) {
                 sweep(known, new Random(31L * (config.seed + seed) + 5L), lead);
                 continue;
@@ -218,7 +225,7 @@ public final class PlanCalm {
             firm = firmness(seed);
             quicks = QUICKS[firm];
             fate.incrementAndGet(firm);
-            anneal(random, again ? lead.get() : null, lead);
+            anneal(random, again ? known : null, lead);
         }
     }
 
@@ -247,6 +254,37 @@ public final class PlanCalm {
             }
         }
         return out;
+    }
+
+    private static final class Island {
+        final List<Result> landed = new CopyOnWriteArrayList<Result>();
+        final AtomicReference<Result> lead = new AtomicReference<Result>();
+        final AtomicInteger stale = new AtomicInteger();
+        final List<Result> leads = new CopyOnWriteArrayList<Result>();
+
+        Island next() {
+            Island out = new Island();
+            out.leads.addAll(leads);
+            out.leads.add(lead.get());
+            if (out.leads.size() >= JOIN) {
+                for (Result old : out.leads) {
+                    out.take(old);
+                }
+                out.leads.clear();
+            }
+            return out;
+        }
+
+        void take(Result result) {
+            landed.add(result);
+            for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
+                if (lead.compareAndSet(known, result)) {
+                    stale.set(0);
+                    return;
+                }
+            }
+            stale.incrementAndGet();
+        }
     }
 
     private final class Draft {
@@ -608,11 +646,11 @@ public final class PlanCalm {
     }
 
     private boolean mix(Draft next, Random random) {
-        int size = landed.size();
+        int size = isle.landed.size();
         if (size < 2) {
             return false;
         }
-        Result other = landed.get(random.nextInt(size));
+        Result other = isle.landed.get(random.nextInt(size));
         int span = 2 + random.nextInt(Math.max(1, n / 2));
         int first = random.nextInt(n);
         boolean differs = false;
@@ -746,7 +784,7 @@ public final class PlanCalm {
         if (!best.found || result.cost < best.cost) {
             best = result;
         }
-        landed.add(result);
+        isle.take(result);
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
             result.before = known;
