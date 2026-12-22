@@ -22,6 +22,7 @@ public final class ExactFree {
     private static final boolean NEAR = !"false".equals(System.getProperty("pkc.free.near"));
     private static final int THREADS = Integer.getInteger("pkc.free.threads", 1);
     private static final int LESS = Integer.getInteger("pkc.free.less", 1);
+    private static final double THIN = Double.parseDouble(System.getProperty("pkc.free.thin", "0"));
     private static final boolean LOUD = Boolean.getBoolean("pkc.free.say");
 
     private ExactFree() {
@@ -78,6 +79,7 @@ public final class ExactFree {
             window.round = round;
             window.tube = ExactWindow.tube(wide);
             window.near = NEAR;
+            window.thin = THIN;
             window.decides = System.getProperty("pkc.proof.decide", ExactDuel.WALK);
             if (LOUD) window.say = System.out::println;
             window.ask(at - from, to - from, less, (long) (seconds * 1e9) - (System.nanoTime() - since));

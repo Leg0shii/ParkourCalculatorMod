@@ -69,6 +69,7 @@ final class ExactLearn {
     private static final double SAME = 1.0e-9;
     private static final double TOUCH = 1.0e-3;
     private static final double LINE = 1.0e-6;
+    private static final double SNEAKS = 0.1 * Math.sqrt(2.0) * 0.3 * 0.98;
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
     private static final double INSIDE = 1.0e-7;
@@ -811,6 +812,7 @@ final class ExactLearn {
     int widest;
     boolean unsure;
     boolean seeks = SEEKS;
+    boolean upright;
     int skip = SKIP;
     private final int width;
     long deadline;
@@ -863,6 +865,7 @@ final class ExactLearn {
         if (chief != null) {
             start = chief.start;
             seeks = chief.seeks;
+            upright = chief.upright;
             skip = chief.skip;
             return;
         }
@@ -966,6 +969,7 @@ final class ExactLearn {
                             if (seeks) return;
                         }
                     }
+                    if (seeks && upright && n.ground && Math.abs(step.push - SNEAKS) < 1.0e-4) return;
                     if (seeks && touches(step, box(plain))) return;
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(n, box, tile, bare, step, goal, speed, seeks ? INNER : INSIDE);

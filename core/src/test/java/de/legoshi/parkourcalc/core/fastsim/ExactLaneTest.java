@@ -218,6 +218,35 @@ public class ExactLaneTest {
         assertEquals(lane.note(), least, best.get().size());
     }
 
+    @Test
+    public void aWaitIsFoundCloseBesideTheWholeRoute() {
+        int least = shortest().size();
+        ExactLane judge = judge(least);
+        AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(waitsOnTheWay(judge));
+        ExactLane.Config config = new ExactLane.Config();
+        config.climbs = false;
+        config.tailNanos = 5_000_000_000L;
+        config.freeNanos = config.tailNanos;
+        config.thinNanos = config.tailNanos;
+        config.thinLeast = 4;
+        config.freeWide = new int[0];
+        config.tailFirst = 3;
+        config.longest = 3;
+        config.tailsOver = 4;
+        config.threads = 2;
+        config.door = (keys, yaws) -> {
+            List<InputRow> rows = rows(keys, yaws);
+            if (!judge.arrives(rows) || rows.size() >= best.get().size()) return false;
+            best.set(rows);
+            return true;
+        };
+        int slow = best.get().size();
+        ExactLane lane = new ExactLane(world, null, start, goal, best::get, config);
+        lane.run();
+        assertTrue(lane.note(), lane.note().contains("beside " + (slow - 1) + " found"));
+        assertTrue(lane.note(), best.get().size() < slow);
+    }
+
     private ExactLane judge(int least) {
         ExactLane judge = lane(goal, walk(least, 0), new ExactLane.Config());
         judge.run();

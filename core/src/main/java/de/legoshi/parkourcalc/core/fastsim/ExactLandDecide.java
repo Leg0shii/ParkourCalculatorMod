@@ -142,13 +142,21 @@ final class ExactLandDecide implements ExactRun.Decide {
         rules.liquids = problem.liquids;
         ExactLand land = new ExactLand(rules, problem.start, problem.goal, way);
         land.stop = over;
+        long since = System.nanoTime();
         double room = land.settled(problem.start, 0);
-        List<ExactLand.Move> out = room < HOPELESS || over.getAsBoolean() ? null : land.land(LEAST);
-        way.reached = land.reached;
+        long settled = System.nanoTime();
+        int solves = land.solves;
+        boolean hopeless = room < HOPELESS || over.getAsBoolean();
+        List<ExactLand.Move> out = hopeless || !QUICK ? null : land.quick(LEAST);
+        int quick = land.reached;
+        if (say != null) tell(String.format(Locale.ROOT, "LANDING room %.6f settled %d solves %.3f s, quick %s reached %d, %d solves %.3f s%s", room, solves, (settled - since) / 1.0e9, out != null, quick, land.solves - solves, (System.nanoTime() - settled) / 1.0e9, land.stuck));
+        if (out == null && !hopeless) out = land.land(LEAST);
+        way.reached = Math.max(quick, land.reached);
         if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.stuck + land.why() : ""));
         return out;
     }
 
+    private static final boolean QUICK = !"false".equals(System.getProperty("pkc.land.quick"));
     private static final boolean SHOW = Boolean.getBoolean("pkc.land.show");
 
     private void show(ExactLearn learn, ExactLandWay way) {
