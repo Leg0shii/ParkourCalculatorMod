@@ -99,14 +99,32 @@ public class ExactLaneTest {
     }
 
     private void hunts(int least, List<InputRow> first) {
-        hunts(least, first, true);
-        hunts(least, first, false);
+        hunts(least, first, true, 0L);
+        hunts(least, first, false, 0L);
     }
 
-    private void hunts(int least, List<InputRow> first, boolean climbs) {
+    @Test
+    public void aLongRouteIsShortenedFromItsEnd() {
+        int least = shortest().size();
+        ExactLane judge = lane(goal, walk(least, 0), new ExactLane.Config());
+        judge.run();
+        List<InputRow> slow = null;
+        for (int n = 1; slow == null; n++) {
+            List<InputRow> rows = walk(3, 0);
+            rows.addAll(walk(n, 2));
+            if (judge.arrives(rows)) slow = rows;
+        }
+        String said = hunts(least, slow, false, 5_000_000_000L);
+        assertTrue(said, said.contains(" in "));
+    }
+
+    private String hunts(int least, List<InputRow> first, boolean climbs, long tailNanos) {
         AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(first);
         ExactLane.Config config = new ExactLane.Config();
         config.climbs = climbs;
+        config.tailNanos = tailNanos;
+        config.tailFirst = 7;
+        config.tailsOver = 4;
         config.nanos = 20_000_000_000L;
         config.firstNanos = config.nanos;
         config.hungerNanos = 0L;
@@ -120,9 +138,10 @@ public class ExactLaneTest {
         };
         ExactLane lane = new ExactLane(world, null, start, goal, best::get, config);
         lane.run();
-        assertTrue(lane.note(), lane.note().contains("found"));
+        assertTrue(lane.note(), lane.note().contains("found") || tailNanos > 0L);
         assertEquals(lane.note(), least, best.get().size());
         assertEquals(lane.note(), ExactVerdict.State.SETTLED, lane.verdict().state);
+        return lane.note();
     }
 
     private static List<InputRow> rows(int[] keys, float[] yaws) {
