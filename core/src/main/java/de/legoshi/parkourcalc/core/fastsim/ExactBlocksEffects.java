@@ -15,6 +15,7 @@ final class ExactBlocksEffects {
     final double slimeSpeed;
     final double iceSpeed;
     final double climb;
+    final double stride;
     final double[] rises;
 
     private ExactBlocksEffects(int speed, int slowness, int jumpBoost) {
@@ -25,6 +26,7 @@ final class ExactBlocksEffects {
         jumpPush = fast ? 0.2 * SINE + run * SINE + 0.0001 : 0.3275;
         topSpeed = fast ? Math.max(0.395, settled(0.5461, jumpPush)) : 0.395;
         slimeSpeed = fast ? Math.max(0.68, settled(0.7281, jumpPush)) : 0.68;
+        stride = fast ? topSpeed : 0.3;
         iceSpeed = settled(0.8918, jumpPush);
         double[] found = new double[LONGEST];
         int n = 1;
