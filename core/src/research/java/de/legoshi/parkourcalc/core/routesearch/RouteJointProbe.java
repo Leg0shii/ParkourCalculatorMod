@@ -29,6 +29,11 @@ public final class RouteJointProbe {
             continue;
         }
         System.out.println(rows.note());
+        for (int t = 0; t < 400; t++) {
+            for (double[] w : rows.wishes(t)) {
+                System.out.println(String.format(Locale.ROOT, "WISH of %d: %.0f to %.0f in %.0f, missing %.5f at %.3f %.3f move %.4f %.4f", t, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]));
+            }
+        }
         RouteJointPool.Row asked = check == null ? null : rows.pool.row(check, checkYaws, true);
         if (asked != null) {
             System.out.println("CHECK " + asked.ticks() + " " + asked + rows.pool.forbids(asked));
@@ -142,9 +147,13 @@ public final class RouteJointProbe {
             boolean landed = land.said.equals("end") && land.landed || land.land(goal);
             System.out.println("OPEN " + ticks + " fixes " + (pool.fixes - fixes) + " broke " + land.broke + " landed " + landed + String.format(Locale.ROOT, " miss %.7f", land.miss) + " ms " + (System.nanoTime() - began) / 1000000 + " " + row + (landed ? "" : " " + land.said + plan.where(4)));
             if (!landed) {
-                RouteJointChain c = plan.chain;
-                RouteJointScript.Step s = plan.steps[0];
-                System.out.println("  first r " + s.radius + " carry " + c.carryX[0] + " u " + c.thrustX[0] + " " + c.thrustZ[0] + " at " + c.placeX[1] + " " + c.placeZ[1] + " x " + c.low[2] + ".." + c.high[2] + " z " + c.low[3] + ".." + c.high[3] + " g " + s.grounded + " stroll " + s.stroll + " key " + land.keys[0] + " " + land.yaws[0]);
+                RouteJointChain c = land.plan().chain;
+                String[] words = land.said.split(" ");
+                int bad = words[0].equals("tick") ? Integer.parseInt(words[1]) : 0;
+                for (int t = Math.max(0, bad - 3); t <= Math.min(bad, land.plan().steps.length - 1); t++) {
+                    RouteJointScript.Step s = land.plan().steps[t];
+                    System.out.println(String.format(Locale.ROOT, "   t%d y %.4f>%.4f g %b j %b l %b c %b n %b stop %b %b r %.4f key %d at %.5f %.5f box %.4f..%.4f %.4f..%.4f", t, s.from, s.to, s.grounded, s.jump, s.ladder, s.climbs, s.sneaks, s.stopX, s.stopZ, s.radius, land.keys[t], c.placeX[t], c.placeZ[t], c.low[2 * t], c.high[2 * t], c.low[2 * t + 1], c.high[2 * t + 1]));
+                }
             }
             if (landed) {
                 best = ticks;
