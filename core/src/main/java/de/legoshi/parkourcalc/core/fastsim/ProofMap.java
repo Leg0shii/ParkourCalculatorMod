@@ -1002,11 +1002,16 @@ final class ProofMap {
         return apex;
     }
 
+    private int fedFor = -1;
+
     void limit(int horizon, ProofNode start) {
         lowStart = start.y;
         double apex = apex(start);
         this.apex = apex;
-        if (FEED) feed(horizon, start);
+        if (FEED && fedFor != horizon) {
+            feed(horizon, start);
+            fedFor = horizon;
+        }
         for (int round = 0; round < 6; round++) {
             for (Pad p : pads) {
                 p.fromStart = NEVER;

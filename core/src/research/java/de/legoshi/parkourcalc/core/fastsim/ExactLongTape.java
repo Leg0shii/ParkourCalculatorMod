@@ -14,6 +14,7 @@ final class ExactLongTape {
     private static final int CUT = 3;
     private static final int GO = 4;
     private static final int CREEP = 5;
+    private static final int JOIN = 6;
 
     static final class Edge {
         final ExactLong.Place target;
@@ -91,6 +92,19 @@ final class ExactLongTape {
             return id < 0 ? null : new Pen(this, id);
         }
 
+        int joined(int a, int b) {
+            Op op = new Op(JOIN, a, 0, new double[] {b});
+            Integer id = known.get(op);
+            if (id != null) return id;
+            double[] made = values.get(a).clone();
+            ExactLongBox.join(made, values.get(b));
+            id = ops.size();
+            ops.add(op);
+            values.add(made);
+            known.put(op, id);
+            return id;
+        }
+
         Pen creep(ProofSet made) {
             int from = crept;
             while (from > 0 && ops.get(from).kind == CUT) from = ops.get(from).parent;
@@ -111,8 +125,8 @@ final class ExactLongTape {
 
     static final class Pen extends ProofSet {
         final Book book;
-        final int id;
-        final double[] value;
+        int id;
+        double[] value;
 
         Pen(Book book, int id) {
             super(null);
@@ -123,7 +137,7 @@ final class ExactLongTape {
 
         @Override
         ProofSet copy() {
-            return this;
+            return new Pen(book, id);
         }
 
         @Override
@@ -159,7 +173,11 @@ final class ExactLongTape {
 
         @Override
         boolean join(ProofSet other) {
-            throw new IllegalStateException();
+            Pen b = (Pen) other;
+            if (b.id == id) return false;
+            id = book.joined(id, b.id);
+            value = book.values.get(id);
+            return true;
         }
 
         @Override
@@ -253,7 +271,12 @@ final class ExactLongTape {
         int n = book.ops.size();
         boolean[] used = new boolean[n];
         used[0] = true;
-        for (Edge e : book.edges) for (int i = e.op; i > 0 && !used[i]; i = book.ops.get(i).parent) used[i] = true;
+        for (Edge e : book.edges) used[e.op] = true;
+        for (int i = n - 1; i > 0; i--) {
+            if (!used[i]) continue;
+            used[book.ops.get(i).parent] = true;
+            if (book.ops.get(i).kind == JOIN) used[(int) book.ops.get(i).args[0]] = true;
+        }
         int[] now = new int[n];
         int count = 0;
         int size = 0;
@@ -277,6 +300,7 @@ final class ExactLongTape {
             parent[k] = (short) (i == 0 ? 0 : now[op.parent]);
             at[k] = m;
             System.arraycopy(op.args, 0, args, m, op.args.length);
+            if (op.kind == JOIN) args[m] = now[(int) op.args[0]];
             m += op.args.length;
         }
         edges = new Edge[book.edges.size()];
@@ -293,6 +317,17 @@ final class ExactLongTape {
         value[0] = set;
         for (int i = 1; i < n; i++) {
             double[] a = value[parent[i]];
+            if (kind[i] == JOIN) {
+                double[] b = value[(int) args[at[i]]];
+                if (a == null || b == null) {
+                    value[i] = a == null ? b : a;
+                    continue;
+                }
+                System.arraycopy(a, 0, desk.own[i], 0, a.length);
+                ExactLongBox.join(desk.own[i], b);
+                value[i] = desk.own[i];
+                continue;
+            }
             if (a == null) {
                 value[i] = null;
                 continue;
