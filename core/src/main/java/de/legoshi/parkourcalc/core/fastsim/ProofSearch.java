@@ -483,11 +483,24 @@ final class ProofSearch {
         take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
     }
 
-    private static boolean slime(ProofRules rules, int horizon) {
+    private static boolean slime(FastWorld world, ProofMap.Pad[] useful) {
+        for (ProofMap.Pad p : useful) {
+            if (p.slime) return true;
+            for (int x = (int) Math.floor(p.x0 - 1.0); x <= p.x1 + 1.0; x++) {
+                for (int z = (int) Math.floor(p.z0 - 1.0); z <= p.z1 + 1.0; z++) {
+                    for (int y = (int) Math.floor(p.low - 1.5); y <= p.high; y++) if (world.at(x, y, z).has(BlockKind.SLIME)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean slime(ProofRules rules, int horizon) {
         FastWorld last = null;
         for (int t = 0; t <= horizon; t++) {
             FastWorld world = rules.worldAt(t);
-            if (world != last && (world.near(world.minX(), world.minY(), world.minZ(), world.maxX(), world.maxY(), world.maxZ()) & BlockKind.SLIME) != 0) return true;
+            if (world != last && (world.near(world.minX(), world.minY(), world.minZ(), world.maxX(), world.maxY(), world.maxZ()) & BlockKind.SLIME) != 0
+                    && (map == null || !prune || slime(world, map.useful()))) return true;
             last = world;
         }
         return false;
