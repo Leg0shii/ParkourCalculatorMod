@@ -59,7 +59,7 @@ final class WindowDescent {
     private static final double SIDE_OPEN = 1.0e-3;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
-    private static final double STRAYS = Double.parseDouble(System.getProperty("pkc.route.strays", "0.3"));
+    private static final double STRAYS = 0.3;
     private static final int STRAY_ROUNDS = Integer.getInteger("pkc.route.strayRounds", 2);
     private static final int LEAN_OUTER = 2;
     private static final double RELAX_AGAIN = 0.01;
@@ -93,7 +93,6 @@ final class WindowDescent {
     boolean intoWalls = !"false".equals(System.getProperty("pkc.route.intoWalls"));
     boolean hurried;
     WindowThrift thrift;
-    private static final boolean EVERYWHERE = Boolean.getBoolean("pkc.route.keepAll");
     boolean keeps;
     private final double[][] meant = new double[WindowRollout.MAX_TICKS + 1][2];
     DoublePredicate repeats = miss -> false;
@@ -778,7 +777,7 @@ final class WindowDescent {
                 return kept;
             }
             boolean follows = trail != null && outer == 0;
-            boolean strays = (keeps || EVERYWHERE) && outer > 0 && strays();
+            boolean strays = keeps && outer > 0 && strays();
             longer += strays && longer < STRAY_ROUNDS ? 1 : 0;
             rollout.ignoreInertia = follows;
             quick.take(rollout);
