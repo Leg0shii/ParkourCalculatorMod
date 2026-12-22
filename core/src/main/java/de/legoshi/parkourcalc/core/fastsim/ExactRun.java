@@ -59,8 +59,8 @@ final class ExactRun {
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
-    private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 3000);
-    private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 3000);
+    private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
+    private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
@@ -126,7 +126,7 @@ final class ExactRun {
         Pass same = null;
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
-            if (pass.paired && trail != null && trail.size() > PAIRED_MOST && decide == null) break;
+            if (pass.paired && trail != null && trail.size() > PAIRED_MOST) break;
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
@@ -207,7 +207,8 @@ final class ExactRun {
                 continue;
             }
             if (EARLY && decide != null && late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST) {
-                if (decided(report, r, (deadline - System.nanoTime()) / 3) != Decide.UNKNOWN) break;
+                long left = deadline - System.nanoTime();
+                if (decided(report, r, trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
             }
             r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
