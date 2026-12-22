@@ -47,6 +47,7 @@ final class ProofMap {
         int toGoal = NEVER;
         int fromStart = NEVER;
         Bump[] bumps;
+        int kind;
 
         Pad(double x0, double x1, double z0, double z1, double low, double high, boolean ladder, boolean slime) {
             this.x0 = x0;
@@ -83,6 +84,7 @@ final class ProofMap {
     private static final class Bump {
         final Head head;
         final int tick;
+        long[] lands;
 
         Bump(Head head, int tick) {
             this.head = head;
@@ -109,6 +111,8 @@ final class ProofMap {
     private final Map<Long, List<Head>> over = new HashMap<Long, List<Head>>();
     private final BooleanSupplier stop;
     private ExactPads grid;
+    private long[][] flights;
+    private final Map<List<Object>, long[]> bumped = new HashMap<List<Object>, long[]>();
     private Pad[] useful = new Pad[0];
     private static final int MOST_WINDOWS = 20000;
     private final Map<Window, Window> windows = new ConcurrentHashMap<Window, Window>();
@@ -319,6 +323,53 @@ final class ProofMap {
             }
             p.high = Math.min(highest, most);
         }
+        Map<List<Object>, Integer> kinds = new HashMap<List<Object>, Integer>();
+        for (Pad p : pads) {
+            List<Object> kind = Arrays.<Object>asList(p.low, p.high, p.ladder, p.slime, Arrays.toString(p.near));
+            Integer known = kinds.get(kind);
+            if (known == null) {
+                known = kinds.size();
+                kinds.put(kind, known);
+            }
+            p.kind = known;
+        }
+        flights = new long[kinds.size()][];
+        bumped.clear();
+    }
+
+    private long flight(Pad from, Pad to) {
+        long[] row = flights[from.kind];
+        if (row == null) row = flights[from.kind] = new long[flights.length];
+        if (row[to.kind] == 0) row[to.kind] = 1L | lands(JUMP, 0, from.low, from.high, to) | lands(DROP, 0, from.low, from.high, to);
+        return row[to.kind] & -2L;
+    }
+
+    private long flight(Bump from, Pad to) {
+        if (from.lands == null) from.lands = bumped.computeIfAbsent(Arrays.<Object>asList(from.head.y, from.tick), any -> new long[flights.length]);
+        if (from.lands[to.kind] == 0) from.lands[to.kind] = 1L | lands(DROP, from.tick, from.head.y, from.head.y, to);
+        return from.lands[to.kind] & -2L;
+    }
+
+    private long window(Pad from, Pad to) {
+        long[] row = flights[from.kind];
+        if (row == null) row = flights[from.kind] = new long[flights.length];
+        if (row[to.kind] != 0) return row[to.kind];
+        int first;
+        int last;
+        if (from.slime) {
+            first = to.low > highest ? NEVER : bounce(from.high, to);
+            if (first < NEVER && to.high < from.low) first = Math.max(first, falls(DROP, from.low, to.high));
+            last = LONGEST;
+        } else {
+            first = earliest(HANG, from.low, from.high, to, 0.0);
+            last = latest(HANG, from.high, to, 0.0);
+            int step = Math.min(steps(HANG, SLIP, from.low, from.high, to), steps(SLIP, SLIP, from.low, from.high, to));
+            if (step < NEVER) {
+                first = Math.min(first, Math.max(step, earliest(HANG, from.low, from.high, to, STEP)));
+                last = Math.max(last, latest(HANG, from.high, to, STEP));
+            }
+        }
+        return row[to.kind] = (long) first << 32 | last;
     }
 
     private static int steps(double[] arc, double[] drop, double low, double high, Pad to) {
@@ -374,17 +425,14 @@ final class ProofMap {
         if (limit <= 1 || !from.slime && to.low - STEP > from.high + 1.2523) return NEVER;
         double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE - (from.ladder ? 0.0 : overrun);
         double[] reach = from.ladder ? hung : walked;
-        double[] arc = from.ladder ? HANG : JUMP;
         if (!from.ladder && !to.ladder && to.low <= from.high + STEP + EDGE && to.high >= from.low - EDGE && gap <= reach[1]) return 1;
-        int first;
-        int last;
         if (!from.ladder && !from.slime) {
             int shift = to.plain() ? 1 : 0;
             int need = shift;
             while (need < LONGEST && walked[need - shift] < gap) need++;
             if (need >= limit) return NEVER;
             long after = later(Math.max(1, need));
-            long way = (lands(JUMP, 0, from.low, from.high, to) | lands(DROP, 0, from.low, from.high, to)) & after;
+            long way = flight(from, to) & after;
             int best = way == 0 ? limit : Math.min(limit, Long.numberOfTrailingZeros(way));
             for (Bump b : bumps(from)) {
                 if (b.tick + 1 >= best || b.head.y < to.low - STEP - EDGE) continue;
@@ -392,26 +440,14 @@ final class ProofMap {
                 int more = 0;
                 while (b.tick + more < best && walked[more] < rest) more++;
                 if (b.tick + more >= best) continue;
-                long bumped = lands(DROP, b.tick, b.head.y, b.head.y, to) & after & later(b.tick + more);
+                long bumped = flight(b, to) & after & later(b.tick + more);
                 if (bumped != 0) best = Math.min(best, Long.numberOfTrailingZeros(bumped));
             }
             return best >= limit ? NEVER : best;
         }
-        if (from.slime) {
-            if (to.low > highest) return NEVER;
-            first = bounce(from.high, to);
-            if (first == NEVER) return NEVER;
-            if (to.high < from.low) first = Math.max(first, falls(DROP, from.low, to.high));
-            last = LONGEST;
-        } else {
-            first = earliest(arc, from.low, from.high, to, 0.0);
-            last = latest(arc, from.high, to, 0.0);
-            int step = from.ladder ? Math.min(steps(arc, SLIP, from.low, from.high, to), steps(SLIP, SLIP, from.low, from.high, to)) : steps(arc, DROP, from.low, from.high, to);
-            if (step < NEVER) {
-                first = Math.min(first, Math.max(step, earliest(arc, from.low, from.high, to, STEP)));
-                last = Math.max(last, latest(arc, from.high, to, STEP));
-            }
-        }
+        long window = window(from, to);
+        int first = (int) (window >>> 32);
+        int last = (int) window;
         for (int n = first; n <= last && n <= LONGEST; n++) if (reach[to.plain() ? n - 1 : n] >= gap) return n;
         return NEVER;
     }

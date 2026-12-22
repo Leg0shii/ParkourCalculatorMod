@@ -12,6 +12,8 @@ import java.util.function.BooleanSupplier;
 final class ExactCase {
 
     static final double GOAL_TOLERANCE = 1.0e-4;
+    private static final double BESIDE = 0.31;
+    private static final double TOP_SPEED = 0.75;
 
     final FastWorld world;
     final FastWorld[] timeline;
@@ -25,6 +27,7 @@ final class ExactCase {
     final double[] region;
     final double[] heights;
     final double margin;
+    final boolean leavesWorld;
     final double length;
     final double mapSeconds;
     final double seconds;
@@ -42,13 +45,16 @@ final class ExactCase {
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
         worlds = distinct(allTimes, world, horizon + 1);
         FastWorld any = worlds.get(0);
-        double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon) - 2.0);
-        double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + 0.6 * horizon + 3.0);
+        double deepest = Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon);
+        double highest = Math.max(start.posY, goal.y) + height(start.motionY, horizon);
+        double low = Math.max(any.minY(), deepest - 2.0);
+        double high = Math.min(any.maxY(), highest + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double gapX = gap(start.posX, goal.minX, goal.maxX);
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
         check(stop);
-        length = new ProofReach(worlds, around(0.3 * horizon, low, high), goal.y, GOAL_TOLERANCE, 0).farthest(horizon, speed);
+        length = farthest(speed, low, high, stop);
+        leavesWorld = deepest - 1.0 < any.minY() || highest > any.maxY() || sidesTouched(any, speed);
         margin = margin(length, gapX, gapZ);
         double[] wide = around(margin, low, high);
         long before = System.nanoTime();
@@ -69,8 +75,87 @@ final class ExactCase {
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 
+    private double farthest(double speed, double low, double high, BooleanSupplier stop) {
+        ProofReach dry = over("stone", 0.6F);
+        double[] out = ways(dry, speed);
+        double most = out[horizon];
+        boolean ice = false;
+        List<int[]> columns = new ArrayList<int[]>();
+        for (FastWorld w : worlds) {
+            for (int x = Math.max(w.minX(), (int) Math.floor(start.posX - most) - 1); x <= Math.min(w.maxX(), start.posX + most + 1.0); x++) {
+                check(stop);
+                for (int z = Math.max(w.minZ(), (int) Math.floor(start.posZ - most) - 1); z <= Math.min(w.maxZ(), start.posZ + most + 1.0); z++) {
+                    boolean slides = false;
+                    for (int y = (int) Math.floor(low) - 2; y <= high + 3; y++) {
+                        BlockKind kind = w.at(x, y, z);
+                        ice |= kind.slipperiness > 0.9F;
+                        slides |= kind.slipperiness > 0.9F || kind.has(BlockKind.SLIME);
+                    }
+                    if (slides) columns.add(new int[] {x, z});
+                }
+            }
+        }
+        if (columns.isEmpty()) return most;
+        ProofReach fast = ice ? over("ice", 0.98F) : over("slime", 0.8F);
+        double[] back = ways(fast, Math.max(speed, TOP_SPEED));
+        for (int[] at : columns) {
+            double there = Math.hypot(beside(at[0], start.posX, start.posX), beside(at[1], start.posZ, start.posZ));
+            double home = Math.hypot(beside(at[0], goal.minX, goal.maxX), beside(at[1], goal.minZ, goal.maxZ));
+            if (inTime(out, there, back, home)) return fast.farthest(horizon, speed);
+        }
+        return most;
+    }
+
+    private boolean sidesTouched(FastWorld w, double speed) {
+        double[] out = ways(over("stone", 0.6F), speed);
+        double[] back = ways(over("ice", 0.98F), Math.max(speed, TOP_SPEED));
+        return inTime(out, start.posX - w.minX() - 1.0, back, goal.minX - w.minX() - 1.0)
+                || inTime(out, start.posZ - w.minZ() - 1.0, back, goal.minZ - w.minZ() - 1.0)
+                || inTime(out, w.maxX() - start.posX, back, w.maxX() - goal.maxX)
+                || inTime(out, w.maxZ() - start.posZ, back, w.maxZ() - goal.maxZ);
+    }
+
+    private double[] ways(ProofReach table, double speed) {
+        double[] out = new double[horizon + 1];
+        for (int n = 1; n <= horizon; n++) out[n] = table.farthest(n, speed);
+        return out;
+    }
+
+    private boolean inTime(double[] out, double there, double[] back, double home) {
+        for (int n = 0; n <= horizon; n++) if (out[n] >= there && back[horizon - n] >= home) return true;
+        return false;
+    }
+
+    private static double beside(int block, double low, double high) {
+        return Math.max(0.0, Math.max(block - BESIDE - high, low - block - 1 - BESIDE));
+    }
+
+    private static ProofReach over(String name, float slipperiness) {
+        FastWorld world = new FastWorld(0, 0, 0, 0, 0, 0);
+        world.set(0, 0, 0, BlockKind.of("minecraft:" + name, 0, slipperiness, new double[] {0, 0, 0, 1, 1, 1}));
+        return new ProofReach(Collections.singletonList(world), new double[6], 0.0, GOAL_TOLERANCE, 0);
+    }
+
     private static void check(BooleanSupplier stop) {
         if (stop != null && stop.getAsBoolean()) throw new CancellationException();
+    }
+
+    static double height(double speed, int ticks) {
+        double up = 0.0;
+        double rise = speed;
+        double highest = 0.0;
+        for (int n = 1; n <= ticks; n++) {
+            up += Math.max(0.6, rise);
+            rise = (rise - 0.08D) * 0.9800000190734863D;
+            double down = 0.0;
+            double v = 0.0;
+            for (int left = ticks - n; left > 0; left--) {
+                v = (v - 0.08D) * 0.9800000190734863D;
+                down -= v;
+            }
+            highest = Math.max(highest, Math.min(up, down));
+        }
+        return highest;
     }
 
     static double depth(double fall, double speed, int ticks) {
