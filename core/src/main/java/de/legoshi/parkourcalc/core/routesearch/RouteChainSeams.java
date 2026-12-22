@@ -88,6 +88,7 @@ public final class RouteChainSeams {
     private static final double SLOWEST = 6.0e-5;
     private static final double BLIND = 4.0;
     private static final double ALIKE_PLACE = 0.25;
+    private static final double ALIKE_GAIN = 0.3;
     private static final double ALIKE_SPEED = 0.04;
     private static final double[] SHARES = {0.7, 0.4, 0.9};
     private static final double[] SOONER = {0.6, 0.3};
@@ -1038,10 +1039,12 @@ public final class RouteChainSeams {
         }
         int better = 0;
         for (Stand other : stands) {
+            if (other.tick <= stand.tick && stand.gain - other.gain < ALIKE_GAIN && alike(other.player, stand.player)) {
+                return false;
+            }
             if (other.mark == stand.mark && other.beside == stand.beside && other.gain >= stand.gain) {
                 better++;
-                if (better >= config.crowd || other.tick <= stand.tick && Math.hypot(other.player.posX - stand.player.posX, other.player.posZ - stand.player.posZ) < ALIKE_PLACE
-                        && Math.hypot(other.player.motionX - stand.player.motionX, other.player.motionZ - stand.player.motionZ) < ALIKE_SPEED) {
+                if (better >= config.crowd) {
                     return false;
                 }
             }
@@ -1059,6 +1062,10 @@ public final class RouteChainSeams {
         return false;
     }
 
+    private static boolean alike(FastPlayer p, FastPlayer q) {
+        return Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
+    }
+
     private int better(Stand stand) {
         int out = 0;
         for (Stand other : stands) {
@@ -1074,7 +1081,7 @@ public final class RouteChainSeams {
         Stride next = null;
         double least = Double.MAX_VALUE;
         for (Stride s : strides) {
-            double rank = s.busy || !any && steep(s.from) ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from));
+            double rank = !s.free() || !any && steep(s.from) ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from)) * (1.0 + s.workers);
             if (rank < least) {
                 least = rank;
                 next = s;
@@ -1106,7 +1113,7 @@ public final class RouteChainSeams {
             strides.add(next);
         }
         if (next != null) {
-            next.busy = true;
+            next.workers++;
             busy++;
         }
         return next;
@@ -1134,11 +1141,10 @@ public final class RouteChainSeams {
         strode.addAndGet(took);
         synchronized (this) {
             s.nanos += took;
-            s.busy = false;
+            s.workers--;
             busy--;
             failure = problem == null ? failure : problem;
-            if (s.done) {
-                strides.remove(s);
+            if (s.done && strides.remove(s)) {
                 note("walked " + s);
             }
             notifyAll();
@@ -1250,9 +1256,9 @@ public final class RouteChainSeams {
         long nanos;
         long used;
         long opening;
-        boolean opened;
-        boolean busy;
-        boolean done;
+        volatile boolean ready;
+        int workers;
+        volatile boolean done;
         volatile boolean lost;
         volatile boolean fresh;
         RouteGoal aim;
@@ -1274,25 +1280,36 @@ public final class RouteChainSeams {
             }
         }
 
+        boolean free() {
+            synchronized (turns) {
+                return !done && (workers == 0 || ready && turns.size() > running.size());
+            }
+        }
+
         void slice() {
-            if (!opened) {
-                opened = true;
+            if (!ready) {
                 open();
+                ready = true;
             }
             PlanSearch search = null;
             synchronized (turns) {
-                search = lost || turns.isEmpty() ? null : turns.get(next++ % turns.size());
-            }
-            if (search == null) {
-                done = true;
-                return;
+                for (int i = 0; i < turns.size() && search == null && !lost; i++) {
+                    PlanSearch turn = turns.get(next++ % turns.size());
+                    search = running.contains(turn) ? null : turn;
+                }
+                if (search == null) {
+                    done = lost || turns.isEmpty();
+                    return;
+                }
+                running.add(search);
             }
             long before = search.work();
             search.slice(config.strideWork);
             long cost = Math.max(1L, search.work() - before);
-            used += cost;
             work.addAndGet(cost);
             synchronized (turns) {
+                running.remove(search);
+                used += cost;
                 if (fresh) {
                     fresh = false;
                     for (double share : SOONER) {
@@ -1309,6 +1326,7 @@ public final class RouteChainSeams {
             }
         }
 
+        private final List<PlanSearch> running = new ArrayList<PlanSearch>();
         private final Set<Integer> targets = new HashSet<Integer>();
 
         private void open() {
