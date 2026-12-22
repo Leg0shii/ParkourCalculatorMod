@@ -67,7 +67,7 @@ final class ExactLandSet extends ProofSet {
                 out.stop[axis] = 0.5 * (low + high);
                 continue;
             }
-            if (Math.abs(fastest - sneak.keep * sneak.pushed.supportSpeed(x, axis)) > SAME || Math.abs(slowest + sneak.keep * sneak.pushed.supportSpeed(-x, -axis)) > SAME) return null;
+            if (fastest > sneak.keep * sneak.pushed.supportSpeed(x, axis) + SAME || slowest < -sneak.keep * sneak.pushed.supportSpeed(-x, -axis) - SAME) return null;
             ExactLandStep.cut(out.after, axis, low, high);
         }
         return out;

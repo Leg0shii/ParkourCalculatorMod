@@ -24,6 +24,17 @@ final class ExactLandWay {
         slides = new int[2][ticks()];
     }
 
+    static ProofRules rules(FastWorld world, FastPlayer a, FastPlayer b) {
+        double[] region = new double[6];
+        double[] from = {a.posX, a.posY, a.posZ};
+        double[] to = {b.posX, b.posY, b.posZ};
+        for (int i = 0; i < 3; i++) {
+            region[i] = Math.min(from[i], to[i]) - 4.0;
+            region[i + 3] = Math.max(from[i], to[i]) + 4.0;
+        }
+        return new ProofRules(null, world, region, a);
+    }
+
     static ProofRules rules(RouteBenchSuite.Problem p, List<FastPlayer> path) {
         double[] region = {1.0e9, 1.0e9, 1.0e9, -1.0e9, -1.0e9, -1.0e9};
         for (FastPlayer q : path) {
@@ -107,8 +118,27 @@ final class ExactLandWay {
         return out;
     }
 
-    static ExactLandStep step(ProofNode from, ProofNode next) {
-        if (from.set instanceof ExactLandSet && !(next.set instanceof ExactLandSet)) {
+    private static boolean plain(ProofRules rules, ProofNode from, ProofNode next) {
+        double[] low = new double[2];
+        double[] high = new double[2];
+        for (int axis = 0; axis < 2; axis++) {
+            low[axis] = -Math.max(from.set.support(axis - 1, -axis, 0.0), next.set.support(axis - 1, -axis, 0.0)) - 0.31;
+            high[axis] = Math.max(from.set.support(1 - axis, axis, 0.0), next.set.support(1 - axis, axis, 0.0)) + 0.31;
+        }
+        FastWorld world = rules.worldAt(from.tick);
+        for (int x = ProofRules.floor(low[0]); x <= ProofRules.floor(high[0]); x++) {
+            for (int z = ProofRules.floor(low[1]); z <= ProofRules.floor(high[1]); z++) {
+                for (int y = ProofRules.floor(Math.min(from.y, next.y)) - 1; y <= ProofRules.floor(Math.max(from.y, next.y) + 1.9); y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.SOUL_SAND) || kind.has(BlockKind.WEB) || kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    static ExactLandStep step(ProofRules rules, ProofNode from, ProofNode next) {
+        if (from.set instanceof ExactLandSet && !(next.set instanceof ExactLandSet) && plain(rules, from, next)) {
             ExactLandStep out = ((ExactLandSet) from.set).sneaked(next.set);
             if (out != null) return out;
         }
