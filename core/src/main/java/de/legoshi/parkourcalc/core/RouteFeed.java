@@ -93,6 +93,7 @@ final class RouteFeed {
     private boolean closing;
     private boolean cut;
     private boolean overdue;
+    private int calming;
     private Thread worker;
     private Candidate pending;
     private List<InputRow> kept;
@@ -422,7 +423,7 @@ final class RouteFeed {
         long end = System.nanoTime() + LONGER_NANOS;
         while (w.isAlive() && System.nanoTime() < end) {
             synchronized (this) {
-                if (stops > 0 || settled() || CalmerLength.calm(shownRate)) return;
+                if (stops > 0 || calming != FULL || settled() || CalmerLength.calm(shownRate)) return;
             }
             w.join(CUT_AGAIN_MILLIS);
         }
@@ -455,6 +456,7 @@ final class RouteFeed {
                 synchronized (this) {
                     if (best != rows || stops != stopped) continue;
                     running = w;
+                    calming = next;
                     cut = false;
                 }
                 calm(w, rows, from, next);

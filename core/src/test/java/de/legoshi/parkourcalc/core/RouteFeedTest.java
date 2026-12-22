@@ -38,7 +38,7 @@ public class RouteFeedTest {
     private static final int CEILING = 100;
     private static final int THREADS = 8;
     private static final long PATIENCE_MILLIS = 4000L;
-    private static final long FINISH_LIMIT_MILLIS = 10_000L;
+    private static final long FINISH_LIMIT_MILLIS = 7500L;
     private static final long LONG_QUIET_NANOS = 60_000_000_000L;
     private static final FastWorld WORLD = floor();
     private static final Checkpoint START = start();
