@@ -112,6 +112,7 @@ final class ExactLandWay {
         if (step != null) return step;
         ExactLandStep loose = new ExactLandStep();
         loose.crept = true;
+        loose.unknown = true;
         ExactLandStep.cut(loose.after, 0, -next.set.support(-1, 0, 0), next.set.support(1, 0, 0));
         ExactLandStep.cut(loose.after, 1, -next.set.support(0, -1, 0), next.set.support(0, 1, 0));
         return loose;

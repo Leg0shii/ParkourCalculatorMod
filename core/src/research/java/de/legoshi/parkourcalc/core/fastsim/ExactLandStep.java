@@ -13,6 +13,7 @@ final class ExactLandStep {
     double push;
     double clamp = FAR;
     boolean crept;
+    boolean unknown;
 
     ExactLandStep copy() {
         ExactLandStep out = new ExactLandStep();
@@ -25,6 +26,7 @@ final class ExactLandStep {
         out.push = push;
         out.clamp = clamp;
         out.crept = crept;
+        out.unknown = unknown;
         return out;
     }
 
@@ -38,7 +40,7 @@ final class ExactLandStep {
     }
 
     boolean sameMove(ExactLandStep o) {
-        return push == o.push && slow == o.slow && clamp == o.clamp && crept == o.crept && same(stop[0], o.stop[0]) && same(stop[1], o.stop[1])
+        return push == o.push && slow == o.slow && clamp == o.clamp && crept == o.crept && unknown == o.unknown && same(stop[0], o.stop[0]) && same(stop[1], o.stop[1])
                 && keep[0] == o.keep[0] && keep[1] == o.keep[1];
     }
 

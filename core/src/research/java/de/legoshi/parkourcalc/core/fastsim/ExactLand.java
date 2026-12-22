@@ -14,6 +14,7 @@ final class ExactLand {
     private static final int LEAPS = 1;
     private static final int WALKS = 2;
     private static final double WALK = 0.1;
+    private static final double WALK_AIR = 0.02F;
     private static final int MOST_CHOICES = 400;
     private static final double CLOSE = 1.0e-6;
     private static final int W = FastMovement.W;
@@ -109,6 +110,7 @@ final class ExactLand {
             ExactLandStep last = g == 0 ? null : way.steps.get(t - 1);
             boolean leaps = now.leaps[t] == LEAPS;
             cone.radius[g] = leaps ? RING_HALF : now.leaps[t] == WALKS ? WALK : g == 0 ? able(p, t) : radius[t];
+            if (g > 0 && now.leaps[t - 1] == WALKS) cone.radius[g] = Math.min(cone.radius[g], WALK_AIR);
             cone.centre[0][g] = leaps ? RING * now.aimX[t] : 0.0;
             cone.centre[1][g] = leaps ? RING * now.aimZ[t] : 0.0;
             for (int axis = 0; axis < 2; axis++) {
