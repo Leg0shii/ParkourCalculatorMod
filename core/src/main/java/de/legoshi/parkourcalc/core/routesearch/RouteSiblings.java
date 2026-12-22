@@ -239,7 +239,7 @@ final class RouteSiblings {
         running[0] = search;
         try {
             search.run();
-            if (base == null) {
+            if (base == null && search.firstPossibleTick() >= 0) {
                 base = search.ways();
                 gained = Math.max(gained, ready.get());
             }
