@@ -15,6 +15,10 @@ final class PlanWebs {
     private static final double WADES = 0.4000000059604645;
 
     static List<double[]> around(FastWorld world, FastPlayer p, boolean dry) {
+        int near = near(world, p, 0.0);
+        if ((near & (BlockKind.WEB | BlockKind.WATER)) == 0) {
+            return Collections.emptyList();
+        }
         List<double[]> out = p.onGround ? Collections.<double[]>emptyList() : around(world, p, BlockKind.WEB, 0.0);
         if (!dry) {
             return out;
@@ -27,12 +31,19 @@ final class PlanWebs {
         return out;
     }
 
+    private static int near(FastWorld world, FastPlayer p, double clear) {
+        int x = WindowScene.floor(p.posX);
+        int z = WindowScene.floor(p.posZ);
+        return world.near(x - REACH, WindowScene.floor(p.posY + clear + INSET), z - REACH,
+                x + REACH, WindowScene.floor(p.posY + WindowScene.BODY - clear - INSET), z + REACH);
+    }
+
     private static List<double[]> around(FastWorld world, FastPlayer p, int medium, double clear) {
         int x = WindowScene.floor(p.posX);
         int z = WindowScene.floor(p.posZ);
         int low = WindowScene.floor(p.posY + clear + INSET);
         int high = WindowScene.floor(p.posY + WindowScene.BODY - clear - INSET);
-        if ((world.near(x - REACH, low, z - REACH, x + REACH, high, z + REACH) & medium) == 0) {
+        if ((near(world, p, clear) & medium) == 0) {
             return Collections.emptyList();
         }
         List<double[]> out = new ArrayList<double[]>();
