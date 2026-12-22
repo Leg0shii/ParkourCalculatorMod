@@ -421,6 +421,12 @@ final class ExactWater {
         return out;
     }
 
+    static double[] rebounds(double speed) {
+        double[] out = new double[4];
+        for (int i = 0; i < out.length; i++) out[i] = -(speed + i / 2 * SWIM) * (i % 2 == 0 ? 0.800000011920929D : 0.5D) - SINK + LIFT;
+        return out;
+    }
+
     static double[] moves(double speed) {
         double[] thrown = {speed, speed + SWIM};
         double[] out = new double[thrown.length * 3 + 2];

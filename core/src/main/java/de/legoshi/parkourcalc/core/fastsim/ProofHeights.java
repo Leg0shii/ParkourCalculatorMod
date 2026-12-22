@@ -237,6 +237,7 @@ final class ProofHeights {
                     double[] swims = ExactWater.moves(vy + pull);
                     if (web) swims = ExactBlocks.withWeb(swims);
                     for (int i = 0; i < swims.length; i++) levels(more, swims[i], part[0], part[1], i % 3 == 0 && i < 6 ? SWIM : HOP);
+                    if (slime) for (double hop : ExactWater.rebounds(vy + pull)) levels(more, hop, part[0], part[1], HOP);
                 }
             }
             found.addAll(more);
