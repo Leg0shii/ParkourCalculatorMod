@@ -25,8 +25,9 @@ final class PlanCatchCorners {
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.catchShare", "0.3"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "1.5"));
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.catchPatience", "100"));
+    private static final double LEADING = Double.parseDouble(System.getProperty("pkc.route.catchLeads", "3"));
     private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
-    private static final int DRY = 100;
+    private static final int DRY = Integer.getInteger("pkc.route.catchDry", 300);
     private static final int MOST_RESTS = 2000;
     private static final long REST_WORK = 2_000_000L;
     private static final long WORK_PER_ROUND = 45L;
@@ -68,6 +69,10 @@ final class PlanCatchCorners {
             tails = changes ? null : new PlanWholeTails(scene, target, origin);
         }
 
+        boolean fits(PlanCandidate way) {
+            return !trunks.refuses(way) && trunks.fits(way);
+        }
+
         long work() {
             return PlanCatchCorners.work(solver) + chained + WORK_PER_LISTED * listed;
         }
@@ -76,7 +81,7 @@ final class PlanCatchCorners {
             long began = System.nanoTime();
             List<PlanCandidate> rests = rests(ask, this);
             long listed = System.nanoTime();
-            boolean fits = rests.isEmpty() || !trunks.refuses(ask.way) && trunks.fits(ask.way);
+            boolean fits = rests.isEmpty() || fits(ask.way);
             long fitted = System.nanoTime();
             int open = 0;
             boolean landed = false;
@@ -183,7 +188,7 @@ final class PlanCatchCorners {
         while (!asks.isEmpty() && asks.peek().target >= limit) {
             asks.poll();
         }
-        double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        double share = (found ? SHORTENING : SEARCHING) * (chains.leads() ? LEADING : Math.max(1.0, barren / PATIENCE));
         return asks.isEmpty() || !idle && (asks.peek().target > reached || spent * share >= others) ? null : asks.poll();
     }
 

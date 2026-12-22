@@ -346,6 +346,7 @@ public final class PlanSearch {
     private static final int SPARE_CLIMB_RANK = 3;
     private static final double NEAR_CATCH = 0.03;
     private static final boolean OFF_LADDER = !"false".equals(System.getProperty("pkc.route.offLadder"));
+    private static final int FITS_FIRST = Integer.getInteger("pkc.route.fitsFirst", 1);
     private static final double OFF_LADDER_MISS = Double.parseDouble(System.getProperty("pkc.route.offLadderMiss", "0.5"));
     private static final double NEAR_MISS = Double.parseDouble(System.getProperty("pkc.plan.nearMiss", "0.01"));
     private static final int NEAR_STARTS = 4;
@@ -1829,8 +1830,16 @@ public final class PlanSearch {
         return false;
     }
 
+    private boolean fits(Replay replay, Level level, PlanCandidate way) {
+        if (way.fits == null) {
+            way.fits = catches == null || !catches(level.root, way.grab) || replay.catches().fits(way);
+        }
+        return way.fits;
+    }
+
     private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
-        boolean tries = open(level, candidate) && !candidate.hopeless(round) && !landedOften(level, candidate);
+        boolean tries = open(level, candidate) && !candidate.hopeless(round) && !landedOften(level, candidate)
+                && (round >= FITS_FIRST || fits(replay, level, candidate));
         if (tries) {
             replay.toward(candidate);
             boolean ok = attempt(solver, candidate);
