@@ -141,7 +141,7 @@ public final class PathOracleCheck {
     private int touch(PlanMap now, int from) {
         for (int t = from + 1; t < ticks; t++) {
             int l = grips(states[t]) ? map.ladderUnder(states[t]) : PlanMap.NONE;
-            if (l >= 0 && (now.held == null || now.held.ladder != l && !(turns && map.ladders[now.held.ladder].sameColumn(map.ladders[l])))) {
+            if (l >= 0 && (now.held == null || !sameFace(map.ladders[now.held.ladder], map.ladders[l]) && !(turns && map.ladders[now.held.ladder].sameColumn(map.ladders[l])))) {
                 return t;
             }
         }
@@ -298,6 +298,10 @@ public final class PathOracleCheck {
         return b.toString();
     }
 
+    private static boolean sameFace(PlanLadder a, PlanLadder b) {
+        return a == b || a.wet() && b.wet() && a.pool == b.pool && a.normalX == b.normalX && a.normalZ == b.normalZ && Math.abs(a.wall - b.wall) < SAME;
+    }
+
     private final class Along extends PlanDeadEnds {
         final PlanMap map;
         final int from;
@@ -330,7 +334,7 @@ public final class PathOracleCheck {
                     }
                 }
                 if (l.leg.grab != null) {
-                    if (ladder < 0 || l.leg.grab.ladder != ladder || from + l.tick != to) {
+                    if (ladder < 0 || !sameFace(map.ladders[l.leg.grab.ladder], map.ladders[ladder]) || from + l.tick != to) {
                         return true;
                     }
                 } else if (!s.onGround || Math.abs(s.posY - map.surfaces[l.surface].height) > SAME) {
