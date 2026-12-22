@@ -17,6 +17,7 @@ final class ExactAttackMaker {
     private final String kinds;
     private final int longest;
     private final int climbs;
+    private int[] must = new int[0];
 
     ExactAttackMaker(Random random, String kinds, int longest, int climbs) {
         this.random = random;
@@ -122,10 +123,21 @@ final class ExactAttackMaker {
             }
             if (from.inWater || from.inWeb || !inside(world, from)) continue;
             w.start = from;
+            must = habit(longest);
             ExactAttackWitness made = aim(w, model);
             if (made != null) return made;
         }
         return null;
+    }
+
+    private int[] habit(int ticks) {
+        int[] out = new int[ticks];
+        int pick = random.nextInt(8);
+        int key = pick < 3 ? FastMovement.SNEAK : pick == 3 ? FastMovement.JUMP : pick == 4 ? FastMovement.SNEAK | FastMovement.JUMP : 0;
+        int from = random.nextInt(ticks);
+        int to = random.nextInt(3) == 0 ? ticks : Math.min(ticks, from + 1 + random.nextInt(6));
+        for (int t = from; t < to; t++) out[t] = key;
+        return out;
     }
 
     private static boolean inside(FastWorld world, FastPlayer p) {
@@ -153,6 +165,7 @@ final class ExactAttackMaker {
                 FastWorld now = w.at(t);
                 keys[t] = driver.keys(now, p);
                 if (p.onGround && random.nextInt(3) == 0) keys[t] |= FastMovement.JUMP;
+                keys[t] |= must[t];
                 yaws[t] = driver.yaw();
                 p.yaw = yaws[t];
                 model.world(now).tick(p, keys[t]);
@@ -194,6 +207,10 @@ final class ExactAttackMaker {
         found.at = path.get(path.size() - 1);
         found.keys = w.keys;
         found.yaws = w.yaws;
+        must = habit(w.keys.length);
+        ExactAttackWitness made = push(w, new Movement189(w.times[0]), found);
+        if (made != null) return made;
+        must = new int[w.keys.length];
         return push(w, new Movement189(w.times[0]), found);
     }
 
@@ -203,6 +220,7 @@ final class ExactAttackMaker {
         double top = found.at.posY;
         int[] keys = found.keys.clone();
         float[] yaws = found.yaws.clone();
+        for (int t = 0; t < keys.length; t++) keys[t] |= must[t];
         FastPlayer p = new FastPlayer();
         double best = value(w, model, keys, yaws, top, way[0], way[1], p);
         if (best == Double.NEGATIVE_INFINITY) return null;
@@ -245,6 +263,7 @@ final class ExactAttackMaker {
                         y[t] = y[from];
                 }
             }
+            for (int t = 0; t < n; t++) k[t] |= must[t];
             double value = value(w, model, k, y, top, way[0], way[1], p);
             if (value < best) continue;
             best = value;

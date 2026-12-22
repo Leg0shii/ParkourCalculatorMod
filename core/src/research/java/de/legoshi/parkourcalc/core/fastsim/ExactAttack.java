@@ -25,6 +25,7 @@ public final class ExactAttack {
     private final int show = Integer.getInteger("pkc.attack.show", 3);
     private final boolean shrink = !"false".equals(System.getProperty("pkc.attack.shrink"));
     private final String looks = System.getProperty("pkc.attack.look", "");
+    private final String back = System.getProperty("pkc.attack.back", "");
     private final String passes = System.getProperty("pkc.attack.passes", "");
     private final Map<String, Long> notes = new TreeMap<String, Long>();
     private final Map<String, Integer> shown = new TreeMap<String, Integer>();
@@ -165,8 +166,41 @@ public final class ExactAttack {
         if (count) count(report.stopped ? "stopped by time" : !report.certain() ? "unsupported" : report.open != null ? "open at " + (report.open.ticks() == last ? "the same length" : "fewer ticks") : "refused");
         if (!report.certain()) return null;
         String where = "tick " + lost[0] + " of " + last + " pass " + lost[1] + " of " + run.passes.size() + why[0];
+        if (!back.isEmpty()) {
+            String cut = pulled(c, path, plan(random), random);
+            if (cut != null) return cut;
+        }
         if (report.refused >= 0) return "REFUSED" + why[0] + ": " + (lost[0] < 0 ? "path never lost" : where);
         return lost[0] >= 0 ? "PATH LOST" + why[0] + ": " + where : null;
+    }
+
+    private String pulled(ExactCase c, List<FastPlayer> path, List<ExactRun.Pass> plan, Random random) throws Exception {
+        ExactRun.Pass pass = plan.get(random.nextInt(plan.size()));
+        if (pass.box) return null;
+        ProofRules rules = c.rules();
+        ProofSearch search = new ProofSearch(c::rules, c.reach, c.goal, c.horizon, 1, pass.sets, pass.near, true, (long) (each * 1e9), null);
+        search.map = c.map;
+        search.liquids = c.liquids;
+        search.wide = ProofReach.WIDEST * pass.coarse;
+        search.tiles = pass.tile == ProofTiles.LIMIT ? rules.tiles : new ProofTiles(rules.tiles, pass.tile);
+        search.through = true;
+        ProofSearch.Result r = search.run(c.first(rules, false, pass.paired));
+        if (r.stopped) return null;
+        for (int t = 0; t < r.layers.size(); t++) if (missing(path.get(t), r.layers.get(t)) != null) return "PATH LOST BEFORE THE PULL: tick " + t;
+        java.lang.reflect.Constructor<?> made = Class.forName("de.legoshi.parkourcalc.core.fastsim." + back).getDeclaredConstructor(ProofRules.class, ProofSearch.Goal.class);
+        made.setAccessible(true);
+        Object puller = made.newInstance(c.rules(), c.goal);
+        java.lang.reflect.Method tighten = puller.getClass().getDeclaredMethod("tighten", List.class, boolean.class);
+        tighten.setAccessible(true);
+        tighten.invoke(puller, r.layers, search.unsupported);
+        for (int t = r.layers.size() - 1; t >= 0; t--) {
+            List<ProofSearch.Entry> alive = new ArrayList<ProofSearch.Entry>();
+            for (ProofSearch.Entry e : r.layers.get(t)) if (e.alive) alive.add(e);
+            String found = missing(path.get(t), alive);
+            if (found != null) return "PULLED AWAY" + found + ": " + (path.size() - 1 - t) + " ticks left, paired " + pass.paired + " sets " + pass.sets + (search.unsupported ? " unsupported" : "");
+        }
+        count("pulled back");
+        return null;
     }
 
     private List<ExactRun.Pass> plan(Random random) {
