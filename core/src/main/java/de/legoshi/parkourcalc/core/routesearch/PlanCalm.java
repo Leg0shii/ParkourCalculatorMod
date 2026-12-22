@@ -45,13 +45,15 @@ public final class PlanCalm {
     private static final double SOFT = 1.0;
     private static final double KNEE = 30.0;
     private static final double STEEP = 0.1;
+    private static final double BAR = 44.0;
+    private static final double WILD = 2.0;
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
     private static final double TIGHT_PRICE = 1.0e6;
     private static final double WATCH = 4.0;
     private static final double CLOSE = 1.0e-3;
     private static final int LAND_TURNS = 6;
-    private static final double WARM = 12.0;
+    static final double WARM = 12.0;
     private static final int COLD = 4;
     private static final int QUICK_ROUNDS = 150;
     private static final double MIX = 0.3;
@@ -252,7 +254,8 @@ public final class PlanCalm {
 
     private static double steep(double d) {
         double over = Math.max(0.0, Math.abs(d) - KNEE);
-        return STEEP * over * over;
+        double wild = Math.max(0.0, Math.abs(d) - BAR);
+        return STEEP * over * over + WILD * wild * wild;
     }
 
     private static double softCost(double d) {
@@ -261,7 +264,8 @@ public final class PlanCalm {
 
     private static double softPull(double d) {
         double over = Math.max(0.0, Math.abs(d) - KNEE);
-        return 1.0 / Math.sqrt(d * d + SOFT * SOFT) + (over > 0.0 ? 2.0 * STEEP * over / Math.abs(d) : 0.0);
+        double wild = Math.max(0.0, Math.abs(d) - BAR);
+        return 1.0 / Math.sqrt(d * d + SOFT * SOFT) + (over > 0.0 ? 2.0 * (STEEP * over + WILD * wild) / Math.abs(d) : 0.0);
     }
 
     private double turns(double[] yaw) {
@@ -607,6 +611,10 @@ public final class PlanCalm {
             Draft next = now.copy();
             drafts++;
             boolean mixed = random.nextDouble() < MIX && mix(next, random);
+            if (!mixed && random.nextDouble() < HOLD) {
+                straighten(next, random);
+                mixed = true;
+            }
             if (!mixed && random.nextDouble() < FLIP) {
                 flip(next, random);
                 mixed = true;
@@ -674,6 +682,37 @@ public final class PlanCalm {
             }
         }
         land(least.copy(), lead);
+    }
+
+    private static final double HOLD = 0.5;
+
+    private static final double SPAN = 1.0;
+
+    private void straighten(Draft next, Random random) {
+        int size = 2 + (int) (random.nextDouble() * random.nextDouble() * n * SPAN);
+        int at = turnAt(next, random);
+        int first = Math.max(0, at - random.nextInt(size));
+        int until = Math.min(n, first + size);
+        double from = first == 0 ? origin.yaw : next.yaw[first - 1];
+        double over = until < n ? wrap(next.yaw[until] - from) / (until - first + 1) : 0.0;
+        for (int t = first; t < until; t++) {
+            if (next.set[t] == PlanCalmModel.STILL) {
+                continue;
+            }
+            double push = next.yaw[t] + PlanCalmModel.SIDE[next.set[t]];
+            double yaw = from + over * (t - first + 1);
+            int best = 0;
+            double least = NONE;
+            for (int set = 0; set < PlanCalmModel.STILL; set++) {
+                double off = Math.abs(wrap(push - PlanCalmModel.SIDE[set] - yaw)) + SET_COST[set];
+                if (off < least) {
+                    least = off;
+                    best = set;
+                }
+            }
+            next.yaw[t] = push - PlanCalmModel.SIDE[best];
+            next.set[t] = best;
+        }
     }
 
     private static final int[] FLIPPED = {0, 2, 1, 4, 3, 5, 7, 6, 8};
