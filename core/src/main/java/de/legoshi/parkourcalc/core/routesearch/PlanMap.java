@@ -32,6 +32,7 @@ final class PlanMap implements Cloneable {
     private static final double START_REACH = 0.75;
     private static final double START_SPILL = 1.0;
     private static final double START_AREA = 0.05;
+    private static final double CARRIED = 1.0;
     private static final double KICKED_SPEED = 0.26;
     private static final int ANY_TICK = -1;
 
@@ -181,7 +182,7 @@ final class PlanMap implements Cloneable {
                     fill(parts[i][k], rect, true);
                 }
             }
-            goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
+            goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && near(s.rects, goal);
         }
         lowest = deepest;
         for (PlanLadder ladder : ladders) {
@@ -303,10 +304,15 @@ final class PlanMap implements Cloneable {
 
     int surfaceUnder(FastPlayer player) {
         int out = under(Arrays.asList(surfaces), player, ground);
-        for (int i = 0; i < surfaces.length && out < 0; i++) {
-            if (surfaces[i].perch && Math.abs(surfaces[i].height - player.posY) < PERCH_REACH) {
+        double nearest = out < 0 ? PERCH_REACH : 0.0;
+        for (int i = 0; i < surfaces.length; i++) {
+            double away = Math.abs(surfaces[i].height - player.posY);
+            if (surfaces[i].perch && away < nearest) {
                 for (double[] rect : surfaces[i].rects) {
-                    out = WindowScene.distance(rect, player.posX, player.posZ) < START_REACH ? i : out;
+                    if (WindowScene.distance(rect, player.posX, player.posZ) < START_REACH) {
+                        out = i;
+                        nearest = away;
+                    }
                 }
             }
         }
@@ -447,9 +453,9 @@ final class PlanMap implements Cloneable {
         return (int) Math.ceil((v - corner) * PER_BLOCK - SAME);
     }
 
-    private static boolean meets(long[] a, long[] b) {
-        for (int i = 0; i < a.length; i++) {
-            if ((a[i] & b[i]) != 0L) {
+    private static boolean near(List<double[]> rects, AABB goal) {
+        for (double[] r : rects) {
+            if (r[0] - CARRIED <= goal.max.x && r[1] + CARRIED >= goal.min.x && r[2] - CARRIED <= goal.max.z && r[3] + CARRIED >= goal.min.z) {
                 return true;
             }
         }
