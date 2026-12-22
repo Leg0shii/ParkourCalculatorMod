@@ -546,7 +546,7 @@ public final class ExactLane implements Runnable {
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
         ExactCase problem;
         try {
-            problem = new ExactCase(timeline, world, start, target(), horizon, true, modes(horizon), stop, () -> config.climbs ? above(stop) : 0);
+            problem = new ExactCase(timeline, world, start, target(), horizon, true, modes(target(), horizon), stop, () -> config.climbs ? above(stop) : 0);
         } catch (CancellationException e) {
             note("%d %s in the setup %.2fs", horizon, full ? "too big" : "cut", (System.nanoTime() - since) / 1.0e9);
             if (!glance || full) unfinished(horizon);
@@ -710,9 +710,9 @@ public final class ExactLane implements Runnable {
         }
     }
 
-    private ExactWorldsModes modes(int horizon) {
+    private ExactWorldsModes modes(ProofSearch.Goal to, int horizon) {
         if (!config.presses) return null;
-        return ExactWorldsPresses.modes(timeline, world, start, target(), horizon, true);
+        return ExactWorldsPresses.modes(timeline, world, start, to, horizon, true);
     }
 
     boolean arrives(List<InputRow> rows) {
@@ -818,7 +818,7 @@ public final class ExactLane implements Runnable {
         boolean known = false;
         boolean taken = false;
         try {
-            ExactCase problem = new ExactCase(timeline, world, start, there, horizon, true, modes(horizon), stop, () -> 0);
+            ExactCase problem = new ExactCase(timeline, world, start, there, horizon, true, modes(there, horizon), stop, () -> 0);
             known = !problem.leavesWorld && covers(problem.region);
             ExactDuel end = config.door == null || problem.modes != null ? null : new ExactDuel(problem, stop, config.nanos, config.decides);
             report = run(problem, stop, end).run(config.nanos);
