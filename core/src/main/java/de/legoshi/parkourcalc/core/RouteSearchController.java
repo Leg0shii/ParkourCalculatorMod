@@ -127,6 +127,11 @@ public final class RouteSearchController {
     private static final int FAST_BEAM = 3000;
     private static final int FAST_WIDER = 3;
     private static final long ARCHIVE_BYTES_PER_ENTRY = 700L;
+    private static final long ARCHIVE_MOST_BYTES = 1_500_000_000L;
+    private static final long HEAP_POLL_NANOS = 500_000_000L;
+    private static final double HEAP_SWAP_SHARE = 0.75;
+    private static final double HEAP_STOP_SHARE = 0.92;
+    private static final String HEAP_FULL = "Stopped: the game is almost out of memory";
     private static final int[] FAST_HOLDS = {4, 8};
     private static final double FAST_GROUP_MARGIN = 15.0;
     private static final long SHORTEN_NANOS = 30_000_000_000L;
@@ -311,6 +316,11 @@ public final class RouteSearchController {
     private volatile int stops;
     private final List<Rival> rivals = new ArrayList<Rival>();
     private boolean runLogPending;
+    private boolean spent;
+    private boolean heapStopped;
+    private boolean searchKept;
+    private long heapReadAt;
+    private java.util.function.DoubleSupplier heapShare = RouteHeap::shareAfterCollection;
     private volatile List<InputRow> wavePlain;
     private volatile long waveStarted;
     private int shortenedFrom;
@@ -508,6 +518,14 @@ public final class RouteSearchController {
 
     long fieldNanos() {
         return fieldNanos;
+    }
+
+    void keepSearch() {
+        searchKept = true;
+    }
+
+    void setHeapShare(java.util.function.DoubleSupplier share) {
+        heapShare = share;
     }
 
     RouteSearch lastSearch() {
@@ -708,6 +726,8 @@ public final class RouteSearchController {
         userStopped = false;
         stops = 0;
         runLogPending = true;
+        spent = true;
+        heapStopped = false;
         firstFoundNanos = 0L;
         synchronized (stages) {
             stages.setLength(0);
@@ -959,6 +979,8 @@ public final class RouteSearchController {
         userStopped = false;
         stops = 0;
         runLogPending = true;
+        spent = true;
+        heapStopped = false;
         ensureSimulated.run();
         int e = endIndex();
         Checkpoint cp = checkpointAt.apply(e);
@@ -2446,6 +2468,7 @@ public final class RouteSearchController {
             if (!quiet) System.out.println(runLine());
         }
         lookEarlier();
+        if (spent && phase != Phase.RUNNING && (worker == null || !worker.isAlive())) letGo();
     }
 
     private void lookEarlier() {
@@ -2482,6 +2505,43 @@ public final class RouteSearchController {
         return earlierPress.note();
     }
 
+    private void letGo() {
+        spent = false;
+        worker = null;
+        if (!searchKept) lastSearch = null;
+        portfolioMember = null;
+        racePartner = null;
+        wave = null;
+        calming = null;
+        unlooping = null;
+        splicing = null;
+        windowing = null;
+        swapping = null;
+        frontLandTraced = null;
+        routeBound = null;
+        shortener = null;
+        compressor = null;
+        synchronized (activeMembers) {
+            activeMembers.clear();
+        }
+        synchronized (laneLock) {
+            rivals.clear();
+        }
+    }
+
+    private void watchHeap() {
+        long now = System.nanoTime();
+        if (now - heapReadAt < HEAP_POLL_NANOS) return;
+        heapReadAt = now;
+        double share = heapShare.getAsDouble();
+        WaveRoute swaps = swapping;
+        if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
+        if (share > HEAP_STOP_SHARE && !userStopped) {
+            cancel();
+            heapStopped = true;
+        }
+    }
+
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
@@ -2491,6 +2551,7 @@ public final class RouteSearchController {
     }
 
     private void pollRun() {
+        if (phase == Phase.RUNNING) watchHeap();
         if (phase == Phase.RUNNING && mode == Mode.SHORTEN) {
             pollTrim();
             return;
@@ -3214,7 +3275,7 @@ public final class RouteSearchController {
             if (beamStage > 0) {
                 config.archive = true;
                 config.archiveMaxEntries = (int) Math.min(Integer.MAX_VALUE,
-                        Runtime.getRuntime().maxMemory() / 3 / ARCHIVE_BYTES_PER_ENTRY);
+                        Math.min(ARCHIVE_MOST_BYTES, Runtime.getRuntime().maxMemory() / 3) / ARCHIVE_BYTES_PER_ENTRY);
             }
         }
         if (tuning != null) tuning.accept(config);
@@ -4407,7 +4468,7 @@ public final class RouteSearchController {
     }
 
     private void fail(String reason) {
-        failure = reason;
+        failure = heapStopped && reason.equals("Stopped") ? HEAP_FULL : reason;
         phase = Phase.FAILED;
     }
 
