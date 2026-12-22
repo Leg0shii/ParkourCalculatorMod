@@ -78,6 +78,7 @@ public final class RouteSearch {
     private final int maxHold;
     private final int lazyHold;
     private final java.util.ArrayDeque<List<Node>> held = new java.util.ArrayDeque<List<Node>>();
+    private boolean lazyProbes;
     private final List<Expander> expanders = new ArrayList<Expander>();
     private ExecutorService pool;
     private final InputRow template;
@@ -146,6 +147,8 @@ public final class RouteSearch {
         if (config.reference != null && !config.reference.isEmpty()) {
             traceReference(start, config.reference);
         }
+        this.lazyProbes = LAZY_STATES && !CHECK_TWINS && config.phaseShare <= 0.0 && referenceProbes.isEmpty()
+                && (int) Math.round(config.beamWidth * config.noveltyShare) <= 0;
         if (goal.reached(probe)) {
             found = root;
             status = Status.FOUND;
@@ -220,7 +223,7 @@ public final class RouteSearch {
         int count = 0;
         double best = Double.POSITIVE_INFINITY;
         for (Node n : lastCandidates) {
-            if (n.probe.medium != medium) continue;
+            if (n.medium != medium) continue;
             count++;
             best = Math.min(best, n.score);
         }
@@ -686,6 +689,7 @@ public final class RouteSearch {
     }
 
     private void finishLayer(List<Node> candidates, List<Node> chosen, long s1) {
+        if (LAZY_STATES) restoreStates(chosen);
         double cutoff = Double.NaN;
         Set<Long> areas = new HashSet<Long>();
         for (Node n : chosen) {
@@ -703,7 +707,6 @@ public final class RouteSearch {
             areaVisits.put(area, seen == null ? 1 : seen + 1);
         }
         Collections.sort(chosen, BY_SCORE);
-        if (LAZY_STATES) restoreStates(chosen);
         layer = chosen;
         layerIndex = 0;
         layerBest = chosen.isEmpty() ? null : chosen.get(0).probe;
@@ -870,6 +873,7 @@ public final class RouteSearch {
             int row = startRow + depth - n.hold;
             for (int t = 0; t < n.hold; t++) e.step(n.action.keys(), t == 0 ? n.yawDelta : 0f, row + t);
             n.checkpoint = e.sim.saveCheckpoint();
+            if (n.probe == null) n.probe = RouteProbe.read(e.sim);
             simTicks += n.hold;
             if (CHECK_TWINS) {
                 RouteProbe q = RouteProbe.read(e.sim);
@@ -1859,6 +1863,7 @@ public final class RouteSearch {
             Proposal kept = new Proposal(action, delta, yaws, turnCost, p, lazy ? null : sim.saveCheckpoint(), hold, climbAfter,
                     false, c, score, spreadKey(p));
             kept.lazy = lazy;
+            kept.slim = lazy && lazyProbes;
             out.add(kept);
         }
     }
@@ -2303,6 +2308,7 @@ public final class RouteSearch {
         final long spread;
         int index;
         boolean lazy;
+        boolean slim;
 
         Proposal(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe probe, Checkpoint checkpoint,
                  int hold, int climbAfter, boolean goal, Cell cell, double score, long spread) {
@@ -2321,7 +2327,8 @@ public final class RouteSearch {
         }
 
         Node node(Node parent, long ordinal) {
-            Node n = new Node(checkpoint, parent, action, delta, turnCost, probe, ordinal * 4096L + index, hold);
+            Node n = new Node(checkpoint, parent, action, delta, turnCost, slim ? null : probe, ordinal * 4096L + index, hold);
+            n.medium = probe.medium;
             n.yaws = yaws;
             n.climbAfter = climbAfter;
             n.cell = cell;
@@ -2345,7 +2352,8 @@ public final class RouteSearch {
         final RouteAction action;
         final float yawDelta;
         final double turnCost;
-        final RouteProbe probe;
+        RouteProbe probe;
+        Medium medium;
         final long seq;
         final int hold;
         int climbAfter;
@@ -2364,6 +2372,7 @@ public final class RouteSearch {
             this.yawDelta = yawDelta;
             this.turnCost = turnCost;
             this.probe = probe;
+            this.medium = probe == null ? null : probe.medium;
             this.seq = seq;
             this.hold = hold;
         }
