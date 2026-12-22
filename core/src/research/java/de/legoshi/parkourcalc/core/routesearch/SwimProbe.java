@@ -88,7 +88,7 @@ public final class SwimProbe {
             replay(worlds, start, goal, file);
         }
         long t0 = System.nanoTime();
-        RouteChainKick search = new RouteChainKick(worlds, start, goal, cap);
+        RouteChainKick search = new RouteChainKick(worlds, start, goal, cap, RouteChainSwim.TURNS);
         double looked = (System.nanoTime() - t0) / 1.0e9;
         long looks = search.work();
         System.out.println("KICK start " + start.describe());

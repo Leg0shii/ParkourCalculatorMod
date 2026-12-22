@@ -186,6 +186,7 @@ public final class RouteChain {
         boolean swims;
         boolean second;
         boolean kicked;
+        long kicking;
         double floor;
         boolean climbed;
 
@@ -258,9 +259,9 @@ public final class RouteChain {
                 RouteGoal there = to.left == 0.0 ? goal : new Landing(map.whole(to));
                 if (!kicked) {
                     kicked = true;
-                    long kicks = RouteChainSwim.kicks(worldAt(from.tick), later(from.tick), from.player, there, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
-                    work += kicks;
-                    if (kicks > 0L) {
+                    kicking = kicks(false);
+                    work += kicking;
+                    if (kicking > 0L) {
                         opened = false;
                         return;
                     }
@@ -319,6 +320,10 @@ public final class RouteChain {
             return new PlanSearch(worldAt(from.tick), later(from.tick), from.player, aim, c);
         }
 
+        private long kicks(boolean again) {
+            return RouteChainSwim.kicks(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), again, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
+        }
+
         void slice() {
             long t0 = System.nanoTime();
             sliced = t0;
@@ -334,7 +339,10 @@ public final class RouteChain {
                 opened = true;
                 open();
             }
-            if (!done && opened) {
+            if (swims && opened && kicking > 0L && landed == Integer.MAX_VALUE && work - kicking > RouteChainSwim.AGAIN) {
+                kicking = 0L;
+                work += kicks(true);
+            } else if (!done && opened) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
                 search.slice(grabs ? work == 0L ? GRAB_FIRST : GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
@@ -581,6 +589,9 @@ public final class RouteChain {
     }
 
     synchronized String notes() {
+        for (Leg leg : legs) {
+            note(leg, "left");
+        }
         return note.toString();
     }
 
@@ -1310,6 +1321,9 @@ public final class RouteChain {
             if (other.tick <= stop.tick && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < GRIP && Math.abs(other.player.posY - p.posY) < GRIP) {
                 return;
             }
+        }
+        if (guesses()) {
+            guess(stop);
         }
         stop.node.stops.add(stop);
         stops.add(stop);
