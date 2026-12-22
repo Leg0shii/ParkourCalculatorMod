@@ -21,7 +21,7 @@ final class RouteJointPool {
     private static final double STRANGE = Double.parseDouble(System.getProperty("pkc.route.jointStrange", "3"));
     private static final int MOST_LOOKS = 200000;
     boolean hops = Boolean.getBoolean("pkc.route.jointHops");
-    boolean catches = Boolean.getBoolean("pkc.route.jointCatches");
+    boolean catches = !"false".equals(System.getProperty("pkc.route.jointCatches"));
     static final double CLEAN = 1.0e-10;
     static final double ENOUGH = 1.0e-13;
     static double hopeless = 0.02;
@@ -186,6 +186,8 @@ final class RouteJointPool {
     int cutCount;
     int freshTried;
     int freshKept;
+    int catchTried;
+    int catchKept;
     private final Set<String> tried = new HashSet<String>();
     long solves;
     long windows;
@@ -304,14 +306,39 @@ final class RouteJointPool {
         return true;
     }
 
+    private static Leg into(List<Leg> all, Node node) {
+        for (Leg leg : all) {
+            if (leg.to == node) {
+                return leg;
+            }
+        }
+        return null;
+    }
+
     boolean vary() {
         int before = known.size();
         List<Leg> found = new ArrayList<Leg>(known.values());
         for (Leg leg : found) {
-            if (catches && leg.like == leg.id && !leg.varied && leg.to != sink && !leg.to.springs) {
+            if (catches && leg.like == leg.id && !leg.varied && !leg.to.springs) {
                 leg.varied = true;
-                for (RouteJointCatch.Way way : RouteJointCatch.others(world, leg.steps, leg.path, leg.thrust)) {
-                    leg(leg.from, leg.to, way.steps, way.path, way.thrust, leg.id);
+                Leg in = leg.from == source ? null : into(found, leg.from);
+                Leg out = leg.to == sink ? null : leg.to.out.get(0);
+                int asks = PATIENT_CLIMBS;
+                List<RouteJointCatch.Way> ways = RouteJointCatch.others(world, leg.steps, leg.path, leg.thrust, leg.from == source && start.motionY < 0.0 && !start.onGround ? start.motionY : Double.NaN, leg.steps.length - 1);
+                for (int i = ways.size() - 1; i >= 0 && !over.getAsBoolean(); i--) {
+                    RouteJointCatch.Way way = ways.get(i);
+                    catchTried++;
+                    Leg now = new Leg(-1, -1, leg.from, leg.to, way.steps, way.path, way.thrust);
+                    Leg[] legs = in == null ? out == null ? new Leg[]{now} : new Leg[]{now, out} : out == null ? new Leg[]{in, now} : new Leg[]{in, now, out};
+                    int[] counts = new int[legs.length - 1];
+                    Arrays.fill(counts, 2);
+                    exact = false;
+                    Row part = new Row(legs, counts);
+                    int a = in == null ? 0 : 1;
+                    if (holds(part, a, a - 1, false) || asks-- > 0 && holds(part, a, a - 1, true)) {
+                        leg(leg.from, leg.to, way.steps, way.path, way.thrust, leg.id);
+                        catchKept++;
+                    }
                 }
             }
         }
@@ -967,6 +994,7 @@ final class RouteJointPool {
     }
 
     private static final int MOST_LESSONS = 6;
+    private static final int PATIENT_CLIMBS = 8;
     private static final int SURE = Integer.getInteger("pkc.route.jointSure", 3);
     private static final int THIN_SURE = Integer.getInteger("pkc.route.jointThinSure", 1);
     private static final int THIN_DOUBTS = Integer.getInteger("pkc.route.jointThinDoubts", 60);

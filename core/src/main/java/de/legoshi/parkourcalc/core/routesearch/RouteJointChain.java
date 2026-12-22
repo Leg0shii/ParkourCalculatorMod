@@ -19,6 +19,8 @@ final class RouteJointChain {
     double moveZ;
     final double[] carryX;
     final double[] carryZ;
+    final double[] driftX;
+    final double[] driftZ;
     final double[] radius;
     final boolean[] stopX;
     final boolean[] stopZ;
@@ -55,6 +57,8 @@ final class RouteJointChain {
     RouteJointChain(int most) {
         carryX = new double[most + 1];
         carryZ = new double[most + 1];
+        driftX = new double[most + 1];
+        driftZ = new double[most + 1];
         radius = new double[most];
         stopX = new boolean[most];
         stopZ = new boolean[most];
@@ -108,8 +112,8 @@ final class RouteJointChain {
         for (int t = from; t < n; t++) {
             double ux = thrustX[t];
             double uz = thrustZ[t];
-            mx = carryX[t] * mx + ux;
-            mz = carryZ[t] * mz + uz;
+            mx = carryX[t] * mx + driftX[t] + ux;
+            mz = carryZ[t] * mz + driftZ[t] + uz;
             if (clamps[t]) {
                 heldX[t] = Math.abs(mx) > CLAMP;
                 heldZ[t] = Math.abs(mz) > CLAMP;
