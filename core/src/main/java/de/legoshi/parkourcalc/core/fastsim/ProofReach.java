@@ -41,7 +41,7 @@ final class ProofReach {
     private final boolean[] iceRows;
     private final boolean[] slimeRows;
     private final boolean[] bounceRows;
-    private static final int MOST_BOUNCES = 64;
+    private static final int MOST_BOUNCES = 12;
     private final Set<Long> bounces = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Key free;
     private final int baseRow;

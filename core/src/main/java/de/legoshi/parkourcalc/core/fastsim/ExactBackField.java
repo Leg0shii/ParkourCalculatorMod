@@ -20,8 +20,10 @@ final class ExactBackField implements ExactLookAhead {
     private static final int LAST_BIT = 63;
     private static final int WALK = 0;
     private static final int JUMP = 1;
-    private static final int GRIP = 2;
-    private static final int FLY = 3;
+    private static final int GRIP = 6;
+    private static final int FLY = 7;
+    private static final int KINDS = 8;
+    private static final double[] KEEPS = {0.5461, 0.7281, 0.8919};
 
     final ProofMap map;
     final ProofMap.Pad[] pads;
@@ -29,13 +31,15 @@ final class ExactBackField implements ExactLookAhead {
     final double seconds;
     long options;
     private final double fastest;
-    private final double[][] flat = new double[4][];
-    private final double[][] steep = new double[4][];
-    private final double[][] pushFlat = new double[4][];
-    private final double[][] pushSteep = new double[4][];
+    private final List<FastWorld> worlds;
+    private final int[] soils;
+    private final double[][] flat = new double[KINDS][];
+    private final double[][] steep = new double[KINDS][];
+    private final double[][] pushFlat = new double[KINDS][];
+    private final double[][] pushSteep = new double[KINDS][];
     private final double[][] rects;
     private final double[][][] needs;
-    private final Pull[][] pulls = new Pull[4][];
+    private final Pull[][] pulls = new Pull[KINDS][];
 
     private static final class Pull {
         final int[] at = new int[COUNT];
@@ -60,21 +64,30 @@ final class ExactBackField implements ExactLookAhead {
     ExactBackField(ExactCase problem) {
         long begin = System.nanoTime();
         map = problem.map;
+        worlds = problem.worlds;
         pads = map.useful();
         horizon = problem.horizon;
         fastest = map.fastest();
         ExactBlocksEffects effects = map.effects;
-        series(WALK, Math.max(0.1301, (effects.jumpPush - 0.2) * 1.03), map.keep());
-        series(JUMP, effects.jumpPush, map.keep());
+        for (int soil = 0; soil < KEEPS.length; soil++) {
+            series(2 * soil + WALK, Math.max(0.1301, (effects.jumpPush - 0.2) * 1.03), KEEPS[soil]);
+            series(2 * soil + JUMP, effects.jumpPush, KEEPS[soil]);
+        }
         series(FLY, AIR, AIR_KEEP);
         series(GRIP, 0.0, AIR_KEEP);
-        for (int kind = 0; kind < 4; kind++) {
+        for (int kind = 0; kind < KINDS; kind++) {
             pulls[kind] = new Pull[horizon + 1];
             for (int n = 1; n <= horizon; n++) pulls[kind][n] = pull(kind, n);
         }
         rects = new double[pads.length][];
         needs = new double[pads.length][horizon + 1][];
-        for (int i = 0; i < pads.length; i++) rects[i] = rect(pads[i]);
+        soils = new int[pads.length];
+        double past = map.past();
+        for (int i = 0; i < pads.length; i++) {
+            ProofMap.Pad p = pads[i];
+            rects[i] = rect(p);
+            if (!p.touch() && !p.goal) soils[i] = soil(p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past, p.low, p.high);
+        }
         fill();
         seconds = (System.nanoTime() - begin) / 1e9;
     }
@@ -125,6 +138,18 @@ final class ExactBackField implements ExactLookAhead {
         return out;
     }
 
+    private int soil(double x0, double x1, double z0, double z1, double low, double high) {
+        float most = 0.0F;
+        for (int x = (int) Math.floor(x0); x <= (int) Math.floor(x1); x++) {
+            for (int z = (int) Math.floor(z0); z <= (int) Math.floor(z1); z++) {
+                for (int y = (int) Math.floor(low - ROOM) - 1; y <= (int) Math.floor(high + ROOM) - 1; y++) {
+                    for (FastWorld world : worlds) most = Math.max(most, world.at(x, y, z).slipperiness);
+                }
+            }
+        }
+        return most > 0.81F ? 2 : most > 0.61F ? 1 : 0;
+    }
+
     private static double[] rect(ProofMap.Pad p) {
         double[] out = new double[SIDES];
         for (int d = 0; d < SIDES; d++) out[d] = Math.min(DX[d] * p.x0, DX[d] * p.x1) + Math.min(DZ[d] * p.z0, DZ[d] * p.z1) - ROOM;
@@ -135,7 +160,7 @@ final class ExactBackField implements ExactLookAhead {
         Way[][] ways = new Way[pads.length][];
         long[] masks = new long[2];
         for (int i = 0; i < pads.length; i++) {
-            if (pads[i].goal) continue;
+            if (pads[i].goal || pads[i].pool) continue;
             List<Way> own = new ArrayList<Way>();
             for (int j = 0; j < pads.length; j++) {
                 map.ways(pads[i], pads[j], masks);
@@ -152,6 +177,10 @@ final class ExactBackField implements ExactLookAhead {
                     needs[i][k] = nothing;
                     continue;
                 }
+                if (pads[i].pool) {
+                    if (k >= pads[i].toGoal) needs[i][k] = nothing;
+                    continue;
+                }
                 if (k == 0 || k < pads[i].toGoal || k > horizon - pads[i].fromStart) {
                     if (k > 0) needs[i][k] = needs[i][k - 1];
                     continue;
@@ -166,7 +195,7 @@ final class ExactBackField implements ExactLookAhead {
                         double[] then = needs[w.to][k - n];
                         if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1]) continue;
                         options++;
-                        if (made(pads[i], pads[i].ladder ? GRIP : walk ? WALK : JUMP, n, w.to, then, made)) join(i, k, made);
+                        if (made(pads[i], pads[i].ladder ? GRIP : 2 * soils[i] + (walk ? WALK : JUMP), n, w.to, then, made)) join(i, k, made);
                     }
                 }
             }
@@ -210,7 +239,7 @@ final class ExactBackField implements ExactLookAhead {
                 for (int g = 0; g < COUNT; g++) out[row + g] = need;
                 continue;
             }
-            most += fastest + AIR + 0.001;
+            most += map.past();
             for (int g = 0; g < COUNT; g++) {
                 int at = row + p.at[g];
                 double next = then[at] + p.share[g] * (then[at + 1] - then[at]);
@@ -246,6 +275,60 @@ final class ExactBackField implements ExactLookAhead {
         }
     }
 
+    String way(ProofNode node, int ticksLeft) {
+        StringBuilder out = new StringBuilder();
+        Look look = new Look(node.set);
+        long[] masks = new long[2];
+        int at = -1;
+        int left = ticksLeft;
+        int soil = node.ground ? soil(-look.place[4], look.place[0], -look.place[6], look.place[2], node.low, node.high) : 0;
+        for (int i = 0; i < pads.length && at < 0; i++) {
+            map.ways(i, node, masks);
+            for (int n = ticksLeft - pads[i].toGoal; n >= 1 && at < 0; n--) {
+                int bit = Math.min(LAST_BIT, n);
+                boolean jump = (masks[1] >>> bit & 1L) != 0;
+                if (!jump && (masks[0] >>> bit & 1L) == 0 || needs[i][ticksLeft - n] == null) continue;
+                if (!lands(look, node.ground ? 2 * soil + (jump ? JUMP : WALK) : FLY, n, i, needs[i][ticksLeft - n])) continue;
+                at = i;
+                left -= n;
+                out.append(name(i, n, jump));
+            }
+        }
+        double[] made = new double[SIDES * COUNT];
+        while (at >= 0 && !pads[at].goal && !pads[at].pool) {
+            int best = -1;
+            int ticks = 0;
+            double most = Double.POSITIVE_INFINITY;
+            boolean leap = false;
+            for (int j = 0; j < pads.length; j++) {
+                map.ways(pads[at], pads[j], masks);
+                for (int n = 1; n <= left - pads[j].toGoal; n++) {
+                    int bit = Math.min(LAST_BIT, n);
+                    boolean jump = (masks[1] >>> bit & 1L) != 0;
+                    if (!jump && (masks[0] >>> bit & 1L) == 0 || needs[j][left - n] == null) continue;
+                    if (!made(pads[at], pads[at].ladder ? GRIP : 2 * soils[at] + (jump ? JUMP : WALK), n, j, needs[j][left - n], made)) continue;
+                    double over = 0.0;
+                    for (int d = 0; d < SIDES; d++) over += Math.max(-100.0, made[d * COUNT + 5]);
+                    if (over >= most) continue;
+                    most = over;
+                    best = j;
+                    ticks = n;
+                    leap = jump;
+                }
+            }
+            if (best < 0) break;
+            at = best;
+            left -= ticks;
+            out.append(name(at, ticks, leap));
+        }
+        return out.toString();
+    }
+
+    private String name(int i, int n, boolean jump) {
+        ProofMap.Pad p = pads[i];
+        return String.format(java.util.Locale.ROOT, " %s%d>%s[%.2f..%.2f %.3f..%.3f %.2f..%.2f]", jump ? "j" : "w", n, p.goal ? "GOAL" : p.ladder ? "ladder" : p.pool ? "pool" : p.slime ? "slime" : "", p.x0, p.x1, p.low, p.high, p.z0, p.z1);
+    }
+
     @Override
     public boolean dead(ProofNode node, int ticksLeft) {
         if (ticksLeft > horizon) return false;
@@ -254,12 +337,13 @@ final class ExactBackField implements ExactLookAhead {
         double x1 = look.place[0];
         double z0 = -look.place[6];
         double z1 = look.place[2];
+        int soil = node.ground ? soil(x0, x1, z0, z1, node.low, node.high) : 0;
         long[] masks = new long[2];
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
             if (p.toGoal > ticksLeft) break;
             if (ProofMap.holds(p, node, x0, x1, z0, z1)) {
-                if (p.goal) return false;
+                if (p.goal || p.pool) return false;
                 if (p.ladder && needs[i][ticksLeft] != null && meets(look, needs[i][ticksLeft])) return false;
             }
             int most = ticksLeft - p.toGoal;
@@ -272,7 +356,7 @@ final class ExactBackField implements ExactLookAhead {
                 if (!jump && (masks[0] >>> bit & 1L) == 0) continue;
                 double[] then = needs[i][ticksLeft - n];
                 if (then == null) continue;
-                if (lands(look, node.ground ? jump ? JUMP : WALK : FLY, n, i, then)) return false;
+                if (lands(look, node.ground ? 2 * soil + (jump ? JUMP : WALK) : FLY, n, i, then)) return false;
             }
         }
         return true;

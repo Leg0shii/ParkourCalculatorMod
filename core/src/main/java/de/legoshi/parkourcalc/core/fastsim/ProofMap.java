@@ -144,6 +144,7 @@ final class ProofMap {
                 }
             }
         }
+        pads = open(worlds, pads);
         if (ExactWater.ON) for (double[] b : ExactWater.pools(worlds, region)) {
             Pad pool = new Pad(b[0], b[3], b[2], b[5], b[1], b[4], false, false);
             pool.pool = true;
@@ -291,6 +292,69 @@ final class ProofMap {
             }
         }
         return ice;
+    }
+
+    private static List<Pad> open(List<FastWorld> worlds, List<Pad> pads) {
+        List<Pad> out = new ArrayList<Pad>();
+        for (Pad p : pads) {
+            Pad cut = open(worlds, p);
+            if (cut != null) out.add(cut);
+        }
+        return out;
+    }
+
+    private static Pad open(List<FastWorld> worlds, Pad p) {
+        double[] at = {p.x0, p.x1, p.z0, p.z1};
+        double half = p.ladder ? 0.0 : ProofRuleLines.HALF;
+        int x0 = floor(p.x0 + half);
+        int x1 = floor(p.x1 - half - EDGE);
+        int z0 = floor(p.z0 + half);
+        int z1 = floor(p.z1 - half - EDGE);
+        int y0 = floor(p.low);
+        boolean cut = false;
+        for (int round = 0; round < 2; round++) {
+            for (int x = x0 - 1; x <= x1 + 1; x++) {
+                for (int z = z0 - 1; z <= z1 + 1; z++) {
+                    for (int y = y0 - 1; y <= y0 + 2; y++) {
+                        BlockKind kind = worlds.get(0).at(x, y, z);
+                        if (kind.boxCount == 0) continue;
+                        boolean always = true;
+                        for (FastWorld w : worlds) always &= w.at(x, y, z) == kind;
+                        if (!always) continue;
+                        for (int i = 0; i < kind.boxCount; i++) {
+                            double[] b = ProofRuleLines.box(kind, i, x, y, z);
+                            if (b[1] >= p.low + BODY - EDGE || (p.ladder ? b[4] < p.high - 1.0e-9 : b[4] <= p.low + EDGE)) continue;
+                            boolean wideX = across(b[0], b[3], at[0], at[1]) || !p.ladder && b[0] <= p.x0 + half + 1.0e-9 && b[3] >= p.x1 - half - 1.0e-9;
+                            boolean wideZ = across(b[2], b[5], at[2], at[3]) || !p.ladder && b[2] <= p.z0 + half + 1.0e-9 && b[5] >= p.z1 - half - 1.0e-9;
+                            if (wideX && wideZ) return null;
+                            if (wideZ) cut |= shorten(at, 0, b[0], b[3]);
+                            if (wideX) cut |= shorten(at, 2, b[2], b[5]);
+                            if (at[0] >= at[1] || at[2] >= at[3]) return null;
+                        }
+                    }
+                }
+            }
+        }
+        return cut ? new Pad(at[0], at[1], at[2], at[3], p.low, p.high, p.ladder, p.slime) : p;
+    }
+
+    private static boolean across(double low, double high, double from, double to) {
+        double half = ProofRuleLines.HALF - 2.0e-6;
+        return low - half <= from && high + half >= to;
+    }
+
+    private static boolean shorten(double[] at, int side, double low, double high) {
+        double half = ProofRuleLines.HALF - 2.0e-6;
+        boolean cut = false;
+        if (low - half <= at[side] && high + half > at[side]) {
+            at[side] = high + half;
+            cut = true;
+        }
+        if (high + half >= at[side + 1] && low - half < at[side + 1]) {
+            at[side + 1] = low - half;
+            cut = true;
+        }
+        return cut;
     }
 
     private static boolean full(BlockKind kind) {
@@ -674,8 +738,8 @@ final class ProofMap {
         return overrun - AIR_PUSH - 0.001;
     }
 
-    double overrun() {
-        return overrun;
+    double past() {
+        return past;
     }
 
     double keep() {
@@ -692,7 +756,10 @@ final class ProofMap {
         int need = shift;
         while (need < LONGEST && reach[need - shift] < gap) need++;
         long after = later(Math.max(1, need));
-        if (!from.ladder && !to.ladder && to.low <= from.high + STEP + EDGE && to.high >= from.low - EDGE && gap <= reach[1]) out[0] |= 2L;
+        if (!from.ladder && !to.touch() && to.low <= from.high + STEP + EDGE && to.high >= from.low - EDGE && gap <= reach[1]) {
+            out[0] |= 2L;
+            out[1] |= 4L;
+        }
         if (from.ladder) {
             int first = earliest(HANG, from.low, from.high, to, 0.0);
             int last = latest(HANG, from.high, to, 0.0);
@@ -714,11 +781,11 @@ final class ProofMap {
         out[0] |= lands(DROP, 0, from.low, from.high, to) & after;
         out[1] |= lands(jump, 0, from.low, from.high, to) & after;
         for (Bump b : bumps(from)) {
-            if (b.head.y < to.low - STEP - EDGE) continue;
+            if (!b.head.sticky && b.head.y < to.low - STEP - EDGE) continue;
             double rest = gap(to, b.head.x0, b.head.x1, b.head.z0, b.head.z1) - overrun - EDGE;
             int more = 0;
-            while (more < LONGEST && walked[more] < rest) more++;
-            out[1] |= lands(DROP, b.tick, b.head.y, b.head.y, to) & after & later(Math.min(BITS, b.tick + more));
+            while (more < LONGEST && walked[Math.max(1, more)] < rest) more++;
+            out[1] |= lands(b, to) & after & later(Math.min(BITS, b.tick + more));
         }
     }
 
@@ -733,10 +800,13 @@ final class ProofMap {
         out[1] = 0;
         if (node.ground) {
             out[0] |= lands(DROP, 0, node.low, node.high, to);
-            if (!to.ladder && to.low <= node.high + STEP + EDGE && to.high >= node.low - EDGE) out[0] |= 2L;
-            out[1] = lands(jump, 0, node.low, node.high, to);
+            if (!to.touch() && to.low <= node.high + STEP + EDGE && to.high >= node.low - EDGE) {
+                out[0] |= 2L;
+                out[1] |= 4L;
+            }
+            out[1] |= lands(jump, 0, node.low, node.high, to);
         }
-        for (Bump b : window.bumps) out[node.ground ? 1 : 0] |= lands(DROP, b.tick, b.head.y, b.head.y, to);
+        for (Bump b : window.bumps) out[node.ground ? 1 : 0] |= lands(b, to);
     }
 
     static boolean holds(Pad p, ProofNode node, double x0, double x1, double z0, double z1) {
