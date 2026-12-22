@@ -34,7 +34,7 @@ public class ExactCaseDepthTest {
                     break;
                 }
             }
-            if (back) assertTrue(ticks + " " + fall + " " + begin + " " + lowest, -lowest <= ExactCase.depth(fall, begin, ticks) + 1.0e-9);
+            if (back) assertTrue(ticks + " " + fall + " " + begin + " " + lowest, -lowest <= ExactCase.depth(fall, begin, ticks, 0.6) + 1.0e-9);
         }
     }
 }
