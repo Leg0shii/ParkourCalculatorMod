@@ -19,7 +19,7 @@ final class ExactDuel implements ExactRun.Decide {
     ExactDuel(ExactCase problem, BooleanSupplier stop, long nanos, String mode) {
         BooleanSupplier over = () -> settled || stop.getAsBoolean();
         walk = TREE.equals(mode) ? null : new ExactLandDecide(problem, over, nanos);
-        boolean plain = problem.modes == null && (problem.map == null || !problem.map.webbed()) && (problem.liquids == null);
+        boolean plain = problem.modes == null && problem.world.rules() == MovementRules.V1_8_9;
         tree = WALK.equals(mode) || !plain ? null : new ExactRivalDecide(problem, over, nanos);
         chain = CHAIN.equals(mode);
     }
