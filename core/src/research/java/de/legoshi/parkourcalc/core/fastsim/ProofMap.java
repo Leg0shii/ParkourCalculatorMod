@@ -58,6 +58,8 @@ final class ProofMap {
     private final double[] walked = new double[LONGEST + 1];
     private final double[] hung = new double[LONGEST + 1];
     private double highest;
+    double apex;
+    double lowStart;
     private final double[] far = new double[LONGEST + 1];
     private final ProofSearch.Goal goal;
     private final double keep;
@@ -242,7 +244,7 @@ final class ProofMap {
     private int earliest(double[] arc, double from, double high, Pad to, double step) {
         double rise = to.low - step - high - EDGE;
         if (rise > 0.0) {
-            for (int n = 1; n < 12 && arc[n] > arc[n - 1]; n++) if (arc[n] >= rise) return to.ladder ? n : n + 1;
+            for (int n = 1; n <= LONGEST && arc[n] > arc[n - 1]; n++) if (arc[n] >= rise) return to.ladder ? n : n + 1;
             return NEVER;
         }
         if (arc[1] > 0.0 && arc != JUMP && arc != HANG) {
@@ -261,7 +263,7 @@ final class ProofMap {
     }
 
     private static int latest(double[] arc, double high, Pad to, double step) {
-        for (int n = 1; n <= LONGEST; n++) if (high + arc[n] < to.low - step - EDGE && (n > 7 || arc[n] <= arc[n - 1])) return n;
+        for (int n = 1; n <= LONGEST; n++) if (high + arc[n] < to.low - step - EDGE && arc[n] <= arc[n - 1]) return n;
         return LONGEST;
     }
 
@@ -332,9 +334,11 @@ final class ProofMap {
     }
 
     void limit(int horizon, ProofNode start) {
+        lowStart = start.y;
         double apex = start.y;
         double[] own = arc(Math.max(start.ground ? 0.42F : 0.0, start.vy));
         for (int n = 1; n < LONGEST; n++) apex = Math.max(apex, start.y + own[n]);
+        this.apex = apex;
         for (int round = 0; round < 6; round++) {
             for (Pad p : pads) {
                 p.fromStart = NEVER;
@@ -478,6 +482,21 @@ final class ProofMap {
         int m = 0;
         for (int i = 0; i < n; i++) if (m == 0 || out[m - 1] != out[i]) out[m++] = out[i];
         return Arrays.copyOf(out, m);
+    }
+
+    double[][] floors() {
+        java.util.TreeMap<Double, Double> found = new java.util.TreeMap<Double, Double>();
+        for (Pad p : useful) {
+            if (p.ladder) continue;
+            for (double floor : p.near) found.merge(floor, p.low, Math::min);
+        }
+        double[][] out = new double[2][found.size()];
+        int n = 0;
+        for (java.util.Map.Entry<Double, Double> e : found.entrySet()) {
+            out[0][n] = e.getKey();
+            out[1][n++] = e.getValue();
+        }
+        return out;
     }
 
     double[] peaks(double[] tops) {

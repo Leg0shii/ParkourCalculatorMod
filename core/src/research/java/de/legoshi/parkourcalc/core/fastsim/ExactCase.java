@@ -42,7 +42,7 @@ final class ExactCase {
         double gapX = gap(start.posX, goal.minX, goal.maxX);
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
         length = new ProofReach(worlds, around(0.3 * horizon, low, high), goal.y, GOAL_TOLERANCE, 0).farthest(horizon, speed);
-        margin = Math.max(0.0, Math.max(detour(length, gapX, gapZ), detour(length, gapZ, gapX))) + 1.0;
+        margin = margin(length, gapX, gapZ);
         double[] wide = around(margin, low, high);
         long before = System.nanoTime();
         map = mapped ? new ProofMap(worlds, wide, goal, start) : null;
@@ -69,15 +69,20 @@ final class ExactCase {
 
     static final int NEVER = ProofMap.NEVER;
 
-    private static double detour(double length, double along, double across) {
-        double rest = length * length - across * across;
-        return rest <= 0.0 ? 0.0 : (Math.sqrt(rest) - along) / 2.0;
+    boolean plain() {
+        return start.speed == 0 && start.slowness == 0 && start.jumpBoost == 0;
     }
 
     private double[] around(double margin, double low, double high) {
         return new double[] {
                 Math.min(start.posX, goal.minX) - margin, low, Math.min(start.posZ, goal.minZ) - margin,
                 Math.max(start.posX, goal.maxX) + margin, high, Math.max(start.posZ, goal.maxZ) + margin};
+    }
+
+    static double margin(double length, double gapX, double gapZ) {
+        double x = Math.sqrt(Math.max(0.0, length * length - gapZ * gapZ)) - gapX;
+        double z = Math.sqrt(Math.max(0.0, length * length - gapX * gapX)) - gapZ;
+        return Math.max(0.0, Math.max(x, z)) / 2.0 + 1.0;
     }
 
     private static double gap(double at, double low, double high) {
@@ -102,6 +107,6 @@ final class ExactCase {
     ProofNode first(ProofRules rules, boolean box) {
         ProofSet at = box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
                 : ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
-        return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), at);
+        return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at, null);
     }
 }

@@ -33,6 +33,8 @@ final class ProofReach {
 
     private final double[] tops;
     private final double[] peaks;
+    private final double[] floors;
+    private final double[] lips;
     private final double[] bottoms;
     private final boolean[] ladderRows;
     private final boolean[] iceRows;
@@ -122,8 +124,8 @@ final class ProofReach {
         double highest = Double.POSITIVE_INFINITY;
         if (map != null) {
             double[] b = map.bounds();
-            lowest = b[1] + HEIGHT - 0.1;
-            if (map.slimes() == 0) highest = b[4] + 1.26 + HEIGHT + 0.42;
+            lowest = Math.min(b[1], map.lowStart) + HEIGHT - 0.1;
+            if (map.slimes() == 0) highest = Math.max(b[4] + 1.26, map.apex) + HEIGHT + 0.42;
         }
         for (FastWorld w : worlds) {
             for (int x = floor(region[0]) - 1; x <= floor(region[3]) + 1; x++) {
@@ -149,6 +151,9 @@ final class ProofReach {
             Arrays.fill(ladderRows, false);
             for (int row : map.ladderRows()) if (row >= y0 && row <= y1) ladderRows[row - y0] = true;
         }
+        double[][] below = map == null ? new double[2][0] : map.floors();
+        floors = below[0];
+        lips = below[1];
         tops = map == null ? array(top) : map.tops();
         bottoms = array(bottom);
         peaks = map == null ? lifted(tops) : map.peaks(tops);
@@ -403,22 +408,28 @@ final class ProofReach {
         double width = loose ? RUNG : 0.0;
         emit(y + speed, (speed - 0.08D) * 0.9800000190734863D, false, loose, held, out);
         boolean step = ground;
+        boolean lip = false;
+        boolean floats = false;
         if (speed > 0.0D) {
             for (int i = from(bottoms, y + HEIGHT - EDGE); i < bottoms.length && bottoms[i] < y + width + HEIGHT + speed; i++) {
                 settle(Math.max(y, bottoms[i] - HEIGHT), speed, false, false, false, out);
             }
         } else if (speed < 0.0D) {
+            for (int i = from(floors, y + speed - EDGE); i < floors.length && floors[i] <= y + width + EDGE; i++) {
+                lip |= lips[i] <= y + width + STEP + EDGE;
+                floats |= lips[i] <= y + width + EDGE;
+            }
             for (int i = from(tops, y + speed - EDGE); i < tops.length && tops[i] <= y + width + EDGE; i++) {
                 step = true;
                 settle(tops[i], speed, true, false, false, out);
             }
         }
-        if (step) {
+        if (step || lip) {
             boolean lands = speed < 0.0D;
             for (int i = from(tops, y + EDGE); i < tops.length && tops[i] <= y + width + STEP + EDGE; i++) {
                 settle(tops[i], speed, lands, false, false, out);
             }
-            settle(y, speed, lands, loose, held || loose || !ground, out);
+            if (step || floats) settle(y, speed, lands, loose, held || loose || !ground, out);
         }
     }
 

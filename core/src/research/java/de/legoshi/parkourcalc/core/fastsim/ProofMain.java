@@ -43,6 +43,26 @@ public final class ProofMain {
         return Math.max(0.0, Math.max(low - at, at - high));
     }
 
+    static boolean goalHolds(AABB box, FastPlayer q) {
+        return Math.abs(q.posY - box.min.y) <= ExactCase.GOAL_TOLERANCE && q.posX >= box.min.x && q.posX <= box.max.x && q.posZ >= box.min.z && q.posZ <= box.max.z;
+    }
+
+    static List<FastPlayer> route(RouteBenchSuite.Problem p, String file) throws Exception {
+        FastPlayer q = ((FastSimulator.State) p.start).player.copy();
+        Movement189 model = new Movement189(p.world);
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        out.add(q.copy());
+        for (String line : Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8)) {
+            if (line.trim().isEmpty()) continue;
+            String[] f = line.trim().split("\\s+");
+            if (p.timeline != null) model.world(p.timeline[Math.min(out.size() - 1, p.timeline.length - 1)]);
+            q.yaw = Float.parseFloat(f[1]);
+            model.tick(q, Integer.parseInt(f[0]));
+            out.add(q.copy());
+        }
+        return out;
+    }
+
     static List<FastPlayer> path(RouteBenchSuite.Problem p, int ticks) {
         FastSimulator sim = p.newSim();
         sim.restoreCheckpoint(p.start);
@@ -71,22 +91,28 @@ public final class ProofMain {
 
     private static final class Follow implements ProofSearch.Watch {
         private final List<FastPlayer> path;
+        private final boolean arrives;
         private final boolean layers;
         private int lost = -1;
+        private int passes;
+        private int seen;
 
-        Follow(List<FastPlayer> path, boolean layers) {
+        Follow(List<FastPlayer> path, boolean arrives, boolean layers) {
             this.path = path;
+            this.arrives = arrives;
             this.layers = layers;
         }
 
         @Override
         public void layer(int tick, Collection<ProofSearch.Entry> entries) {
+            if (tick == 0) passes++;
             if (layers) levels(tick, entries);
-            if (path == null || tick >= path.size() || lost >= 0) return;
+            if (path == null || tick >= path.size() || lost >= 0 || passes > 1 && !arrives) return;
+            seen++;
             FastPlayer q = path.get(tick);
             boolean height = false;
             for (ProofSearch.Entry e : entries) {
-                if (q.posY < e.low || q.posY > e.high || e.node.vy != q.motionY || e.node.ground != q.onGround) continue;
+                if (q.posY < e.low || q.posY > e.high || e.node.vy != q.motionY || e.node.ground != q.onGround || !e.node.carries(q)) continue;
                 height = true;
                 if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-7)) return;
             }
@@ -141,14 +167,18 @@ public final class ProofMain {
                 start.onGround ? "g" : "a", goal.minX, goal.maxX, goal.y, goal.minZ, goal.maxZ, p.target);
         say("REGION margin %.2f length %.2f y %.3f..%.3f vertical states %.0f of %d worlds %d liquids %d setup %.1f s",
                 c.margin, c.length, c.heights[0], c.heights[1], c.heights[2], c.reach.states(), c.worlds.size(), c.liquids == null ? 0 : c.liquids.size(), c.seconds);
-        List<FastPlayer> path = Boolean.getBoolean("pkc.proof.reference") ? path(p, p.target) : null;
-        if (path != null) least(c, path, p.target);
+        List<FastPlayer> path = System.getProperty("pkc.proof.route") != null ? route(p, System.getProperty("pkc.proof.route"))
+                : Boolean.getBoolean("pkc.proof.reference") ? path(p, p.target) : null;
+        FastPlayer end = path == null ? null : path.get(path.size() - 1);
+        boolean arrives = path != null && path.size() - 1 <= horizon && end.onGround && goalHolds(p.goal.region(), end);
+        if (path != null) say("PATH ticks %d reaches the goal in time %s", path.size() - 1, arrives);
+        if (path != null) least(c, path, path.size() - 1);
         if (Boolean.getBoolean("pkc.proof.boundOnly")) return;
         if (Boolean.getBoolean("pkc.proof.tube")) {
             follow(c, null, nanos);
             return;
         }
-        Follow watch = new Follow(path, Boolean.getBoolean("pkc.proof.layers"));
+        Follow watch = new Follow(path, arrives, Boolean.getBoolean("pkc.proof.layers"));
         ExactRun run = new ExactRun(c);
         run.watch = watch;
         run.say = System.out::println;
@@ -167,7 +197,7 @@ public final class ProofMain {
                 : report.stopped ? "OPEN time out in layer " + run.last.reachedLayers : "UNSUPPORTED nothing up to " + horizon;
         say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,
                 report.seconds, c.seconds, report.unsupported, report.leftRegion ? " left region" : "",
-                path == null ? "" : watch.lost < 0 ? " reference kept" : " REFERENCE LOST at " + watch.lost);
+                path == null ? "" : watch.lost < 0 ? " reference kept in " + watch.seen + " layers" : " REFERENCE LOST at " + watch.lost);
     }
 
     private static void follow(ExactCase c, ProofTrail trail, long nanos) {
