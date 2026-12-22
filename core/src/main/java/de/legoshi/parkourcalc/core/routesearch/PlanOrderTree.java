@@ -248,7 +248,7 @@ final class PlanOrderTree implements PlanReach.Landings {
                 continue;
             }
             if (t == target) {
-                if (alive.ways.goals() && map.goals[node.contact] && reach.within(now, map.goalCells) != null) {
+                if (alive.aim.goals() && map.goals[node.contact] && reach.within(now, map.goalCells) != null) {
                     order(node);
                 }
                 break;
@@ -290,7 +290,7 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return alive.ways.ladders() && climbs.arrives(climb, alive.remaining, target);
+        return alive.aim.ladders() && climbs.arrives(climb, alive.remaining, target);
     }
 
     @Override

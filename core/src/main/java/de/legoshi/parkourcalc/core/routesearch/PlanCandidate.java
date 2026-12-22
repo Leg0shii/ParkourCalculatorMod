@@ -17,14 +17,20 @@ final class PlanCandidate {
     final PlanLadder ladder;
     final int enters;
     final AtomicInteger touches = new AtomicInteger();
+    final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
+    double[] played;
     PlanDraft draft;
+    private static final int MOST_STARTS = 8;
+    private static final double NEAR = 0.03;
     private static final int PATIENCE = 5;
     private static final int KICK_PATIENCE = 8;
     private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
     private static final double TOUCHING = 1.0e-6;
+    private static final double NO_ROOM = 1.0e-7;
+    private static final int NO_ROOM_PATIENCE = Integer.getInteger("pkc.plan.noRoomPatience", 5);
     private static final int TOUCH_REPAIRS = 3;
     private static final int TOUCH_PATIENCE = 60;
     private static final int CLOSE_PATIENCE = 30;
@@ -52,6 +58,7 @@ final class PlanCandidate {
         grab = draft.grab;
         held = map.held == null ? null : draft.climbs[0];
         ladder = grab == null && held == null ? null : map.ladders[(held == null ? grab : held).ladder];
+        beside = held == null || held.beside < 0 ? null : map.ladders[held.beside];
         enters = grab == null ? Integer.MAX_VALUE : grab.enter;
         plan.maxTicks = grab == null ? plan.maxTicks : ticks;
     }
@@ -98,6 +105,11 @@ final class PlanCandidate {
             if (c.climbedTo && map.ladders[map.held.ladder].wet() || c.climbedTo && grabs && map.ladders[draft.grab.ladder].wet()) {
                 c.jumps = jumps(draft, map);
             }
+            if (c.climbedTo && !map.ladders[map.held.ladder].wet()) {
+                c.grip = map.ladders[map.held.ladder];
+                c.beside = draft.climbs[0].beside < 0 ? null : map.ladders[draft.climbs[0].beside];
+                c.turn = c.beside == null ? Integer.MAX_VALUE : draft.climbs[0].turn;
+            }
             if (c.climbedTo && map.ladders[map.held.ladder].wet()) {
                 c.kicked = map.ladders[map.held.ladder];
                 c.kicks = presses(draft.climbs[0].kicks, c.release);
@@ -113,7 +125,10 @@ final class PlanCandidate {
     }
 
     synchronized boolean hopeless(int round) {
-        int patience = nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
+        if (starts >= MOST_STARTS && nearest > NEAR) {
+            return true;
+        }
+        int patience = nearest <= NO_ROOM ? NO_ROOM_PATIENCE : nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
         patience = held != null && ladder.wet() ? Math.min(patience, KICK_PATIENCE) : patience;
         return idle >= patience << Math.max(0, round - CALM_ROUNDS);
     }

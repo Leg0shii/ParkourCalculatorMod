@@ -1,8 +1,12 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoublePredicate;
@@ -23,6 +27,10 @@ final class WindowDescent {
     private static final double INERTIA_EDGE = 0.0056;
     private static final double GATE_SPEED = 0.00525;
     private static final int GATE_ROUNDS = 4;
+    private static final boolean RESTS = !"false".equals(System.getProperty("pkc.route.rests"));
+    private static final double REST_BELOW = 0.02;
+    private static final double REST_NEAR = 0.04;
+    private static final int MOST_RESTS = 4;
     private static final double WALL_REACH = 0.4;
     private static final double SIDE_OPEN = 1.0e-3;
     private static final double DISK_WEIGHT = 6.0;
@@ -30,6 +38,10 @@ final class WindowDescent {
     private static final int LEAN_OUTER = 2;
     private static final double RELAX_AGAIN = 0.01;
     private static final double RELAX_LOST = 0.2;
+    private static final int MORE = 3;
+    private static final double RELAX_NEAR = 1.0e-3;
+    private static final double RELAX_CLOSE = 0.1;
+    private static final double RELAX_GAIN = 0.8;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
@@ -97,6 +109,9 @@ final class WindowDescent {
             if (counted(WindowThrift.EVOLVE, before, evolve(plan, headings))) {
                 return true;
             }
+        }
+        if (RESTS && worst < REST_BELOW && !impossible && restAt(plan, headings, rounds)) {
+            return true;
         }
         if (worst < (climbing ? 0.02 : 0.005) && !impossible && pays(WindowThrift.CROSS)) {
             long before = rollout.ticks;
@@ -424,6 +439,48 @@ final class WindowDescent {
         return false;
     }
 
+    private boolean restAt(WindowPlan plan, double[] headings, int rounds) {
+        double reached = worst;
+        boolean ruledOut = impossible;
+        if (!play(plan, headings)) {
+            return false;
+        }
+        for (WindowRows.Gate gate : turningTicks()) {
+            double[] next = headings.clone();
+            push(plan, next, gate);
+            rows.gates.add(gate);
+            boolean landed;
+            try {
+                landed = descend(plan, next, rounds);
+            } finally {
+                rows.gates.clear();
+            }
+            if (landed) {
+                return true;
+            }
+        }
+        worst = reached;
+        impossible = ruledOut;
+        return false;
+    }
+
+    private List<WindowRows.Gate> turningTicks() {
+        Map<WindowRows.Gate, Double> speeds = new IdentityHashMap<WindowRows.Gate, Double>();
+        List<WindowRows.Gate> out = new ArrayList<WindowRows.Gate>();
+        for (int t = 1; t < rollout.length; t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                double v = Math.abs(axis == 0 ? rollout.states[t].motionX : rollout.states[t].motionZ);
+                if (v >= WindowRows.REST_SPEED && v < REST_NEAR) {
+                    WindowRows.Gate gate = new WindowRows.Gate(t, axis == 0, 0);
+                    out.add(gate);
+                    speeds.put(gate, v);
+                }
+            }
+        }
+        out.sort(Comparator.comparingDouble(speeds::get));
+        return out.subList(0, Math.min(MOST_RESTS, out.size()));
+    }
+
     private boolean crossInertia(WindowPlan plan, double[] headings, int rounds) {
         double reached = worst;
         List<WindowRows.Gate> held = new ArrayList<WindowRows.Gate>();
@@ -507,7 +564,7 @@ final class WindowDescent {
             rollout.resume(mark);
             if (rollout.step(plan, heading)) {
                 double v = gate.alongX ? rollout.player().motionX : rollout.player().motionZ;
-                if (v * gate.sign > GATE_SPEED) {
+                if (gate.sign == 0 ? Math.abs(v) < WindowRows.REST_SPEED : v * gate.sign > GATE_SPEED) {
                     headings[turned] = heading;
                     if (play(plan, headings) && gate.tick < rollout.length) {
                         return;
@@ -521,6 +578,23 @@ final class WindowDescent {
     PlanRelax quick;
 
     double[] relaxQuickly(WindowPlan plan, double[] headings, double[][] trail) {
+        double[] best = relaxTwice(plan, headings, trail);
+        double miss = relaxedMiss;
+        for (int more = 0; more < MORE && best != null && miss > RELAX_NEAR && miss < RELAX_CLOSE; more++) {
+            quick.hurry(true);
+            double[] next = relaxOnce(plan, best, null);
+            quick.hurry(false);
+            if (next == null || relaxedMiss > RELAX_GAIN * miss) {
+                break;
+            }
+            miss = relaxedMiss;
+            best = next;
+        }
+        relaxedMiss = miss;
+        return best;
+    }
+
+    private double[] relaxTwice(WindowPlan plan, double[] headings, double[][] trail) {
         double[] first = relaxOnce(plan, headings, trail);
         double miss = relaxedMiss;
         if (first == null || miss <= RELAX_AGAIN || trail == null && miss > RELAX_LOST) {
@@ -553,7 +627,7 @@ final class WindowDescent {
             if (quick.sameChain() && outer > 0) {
                 break;
             }
-            Arrays.fill(quick.weight, 0.0);
+            quick.afresh();
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
             rows.until = Integer.MAX_VALUE;
             relaxedMiss = Math.sqrt(cost);
@@ -576,7 +650,7 @@ final class WindowDescent {
                 return null;
             }
             quick.take(rollout);
-            Arrays.fill(quick.weight, 0.0);
+            quick.afresh();
             quick.lean(plan, rows, rollout, x, z);
             now = quick.headings(headings);
         }
@@ -584,8 +658,11 @@ final class WindowDescent {
     }
 
     private int deadEndQuickly(WindowPlan plan, double[] headings, double most, int before) {
-        int last = Math.min(rollout.length - 1, before - 1);
-        if (relaxedMiss <= most || last < 1 || !play(plan, headings)) {
+        if (relaxedMiss <= most || !play(plan, headings)) {
+            return WindowRollout.NONE;
+        }
+        int last = Math.min(rollout.length, before) - 1;
+        if (last < 1) {
             return WindowRollout.NONE;
         }
         quick.take(rollout);
@@ -593,7 +670,7 @@ final class WindowDescent {
         int dead = last + 1;
         while (dead - open > 1) {
             int t = dead > last ? last : (open + dead) >>> 1;
-            Arrays.fill(quick.weight, 0.0);
+            quick.afresh();
             rollout.places(quick);
             boolean refused = quick.settle(plan, rows, rollout, t, most * most) > most * most;
             if (!refused && t == last) {

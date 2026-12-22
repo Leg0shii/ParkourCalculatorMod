@@ -58,6 +58,10 @@ final class PlanMap implements Cloneable {
     private final double[] tops;
     private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
 
+    private static final double SAME_HANG = 1.0e4;
+    private static final long MOTIONS = 1L << 24;
+    private final Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
+
     PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
         this.origin = origin;
         double x0 = finite(goal.min.x, origin.posX);
@@ -105,6 +109,8 @@ final class PlanMap implements Cloneable {
             pools[i].inner = new long[size()];
             fill(pools[i].outer, pools[i].rect(), true);
             fill(pools[i].inner, pools[i].rect(), false);
+            pools[i].core = new long[size()];
+            fill(pools[i].core, pools[i].coreRect(), false);
         }
         ladders = holds.toArray(new PlanLadder[0]);
         columns = new long[ladders.length][size()];
@@ -135,6 +141,10 @@ final class PlanMap implements Cloneable {
         start = origin.onGround && ground < 0 ? surfaces.length - 1 : ground;
         int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
         held = ladder < 0 ? null : grip(origin, ladder);
+    }
+
+    PlanHangs hangs(double height, double motion) {
+        return hangs.computeIfAbsent(Math.round(height * SAME_HANG) * MOTIONS + Math.round(motion * SAME_HANG), k -> new PlanHangs(height, motion));
     }
 
     PlanMap holding(FastPlayer player, int ladder) {
