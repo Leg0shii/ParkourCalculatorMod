@@ -1696,8 +1696,9 @@ public final class RouteSearch {
             if (Double.isInfinite(land)) {
                 landingDead.increment();
                 if (config.landingDrop) return Double.POSITIVE_INFINITY;
+                land = v + config.landingDeadCost;
             }
-            v = land;
+            if (!Double.isNaN(land)) v = land;
         }
         if (Double.isNaN(v)) return straight + field.maxFinite();
         if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;

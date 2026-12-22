@@ -673,9 +673,9 @@ public final class DistanceField {
             f *= 0.91;
             reach += thrust * drift;
             layer = now;
-            if (left == 0 || now < lowest) break;
+            if (left == 0 || now < lowest) return best;
         }
-        return best;
+        return best < Double.POSITIVE_INFINITY ? best : Double.NaN;
     }
 
     private double landingLayer(double cx, double cz, int wy, double reach, double steerCost) {
