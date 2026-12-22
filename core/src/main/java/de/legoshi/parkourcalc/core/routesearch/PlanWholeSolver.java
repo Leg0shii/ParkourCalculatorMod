@@ -112,6 +112,9 @@ final class PlanWholeSolver {
     private static final boolean AGREES = !"false".equals(System.getProperty("pkc.whole.agrees"));
     private static final int CUT_NODES = 40;
     private static final double SLOW = 0.04;
+    private static final double WIDE = 2.0e-2;
+    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.whole.beside", "0.03"));
+    private static final int STOP_TRIES = Integer.getInteger("pkc.whole.stopTries", 6);
     private static final boolean STEADY = !"false".equals(System.getProperty("pkc.whole.steady"));
     private static final boolean SAME_ROWS = !"false".equals(System.getProperty("pkc.whole.sameRows"));
     private static final boolean CLOSES = !"false".equals(System.getProperty("pkc.whole.close"));
@@ -185,6 +188,8 @@ final class PlanWholeSolver {
     private final int[] cutAxis = new int[MOST_CUTS + MOST_AGREED];
     private final int[] cutTick = new int[MOST_CUTS + MOST_AGREED];
     private int cuts;
+    private double lowest;
+    private final double[][] stopGains = new double[2][WindowRollout.MAX_TICKS];
     long stopped;
     private final PlanWholeStops beside = new PlanWholeStops();
     private final double[] pushedX = new double[WindowRollout.MAX_TICKS];
@@ -732,7 +737,8 @@ final class PlanWholeSolver {
     double relax(double most) {
         apart(true);
         try {
-            return relaxed(most);
+            double out = relaxed(most);
+            return out >= most && most < WIDE && hint == null && !slows && lowest < BESIDE * BESIDE ? relaxed(WIDE) : out;
         } finally {
             apart(false);
         }
@@ -750,6 +756,7 @@ final class PlanWholeSolver {
         proven = false;
         nodes = 0;
         least = FAILED;
+        lowest = FAILED;
         kept.clear();
         aimed.clear();
         if (hint != null) {
@@ -910,12 +917,10 @@ final class PlanWholeSolver {
             double before = least;
             double[] thrustX = Arrays.copyOf(bestX, ticks);
             double[] thrustZ = Arrays.copyOf(bestZ, ticks);
+            double bar = stopBar(x, z);
             for (int t = 1; t < ticks; t++) {
                 for (int axis = 0; axis < 2; axis++) {
-                    double step = Math.abs(axis == 0 ? x[t] : z[t]);
-                    double carry = axis == 0 ? baseX[t] : baseZ[t];
-                    double keep = axis == 0 ? keptX[t] : keptZ[t];
-                    if (carry == 0.0 || keep == 0.0 || step > SLOW || known(axis, t)) {
+                    if (!mayStop(axis, t, axis == 0 ? x[t] : z[t]) || stopGains[axis][t] < bar) {
                         continue;
                     }
                     stopAt(axis, t, thrustX, thrustZ);
@@ -938,6 +943,27 @@ final class PlanWholeSolver {
             System.arraycopy(bestZ, 0, chain.thrustZ, 0, ticks);
             chain.follow();
         }
+    }
+
+    private boolean mayStop(int axis, int t, double step) {
+        double carry = axis == 0 ? baseX[t] : baseZ[t];
+        double keep = axis == 0 ? keptX[t] : keptZ[t];
+        return carry != 0.0 && keep != 0.0 && Math.abs(step) <= SLOW && !known(axis, t);
+    }
+
+    private double stopBar(double[] x, double[] z) {
+        chain.stopGains(stopGains[0], stopGains[1]);
+        double[] top = new double[2 * ticks];
+        int found = 0;
+        for (int t = 1; t < ticks; t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                if (mayStop(axis, t, axis == 0 ? x[t] : z[t])) {
+                    top[found++] = stopGains[axis][t];
+                }
+            }
+        }
+        Arrays.sort(top, 0, found);
+        return found > STOP_TRIES ? top[found - STOP_TRIES] : -Double.MAX_VALUE;
     }
 
     private void stopAt(int axis, int t, double[] thrustX, double[] thrustZ) {
@@ -1891,6 +1917,7 @@ final class PlanWholeSolver {
     private void look(Node node, double cost, PriorityQueue<Node> open) {
         nodes++;
         allNodes++;
+        lowest = Math.min(lowest, cost);
         if (PINCHED && pinched()) {
             return;
         }

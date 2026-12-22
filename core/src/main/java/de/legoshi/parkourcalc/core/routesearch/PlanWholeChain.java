@@ -318,6 +318,34 @@ final class PlanWholeChain {
         return sum + pulled;
     }
 
+    void stopGains(double[] alongX, double[] alongZ) {
+        double c0 = 0.0;
+        double c1 = 0.0;
+        double c2 = 0.0;
+        double c3 = 0.0;
+        for (int t = n; t >= 1; t--) {
+            int k = SIDES * t;
+            int j = t - 1;
+            c0 += pull(k + 1, placeX[t]) - pull(k, -placeX[t]);
+            c2 += pull(k + 3, placeZ[t]) - pull(k + 2, -placeZ[t]);
+            if (caps[j]) {
+                c1 += Math.copySign(2.0 * DISK * Math.max(0.0, Math.abs(stepX[t]) - capX[j]), stepX[t]);
+                c3 += Math.copySign(2.0 * DISK * Math.max(0.0, Math.abs(stepZ[t]) - capZ[j]), stepZ[t]);
+            }
+            c1 = carryX[j] * (c0 + c1);
+            c3 = carryZ[j] * (c2 + c3);
+            alongX[j] = j > 0 ? c1 * stepX[j] : 0.0;
+            alongZ[j] = j > 0 ? c3 * stepZ[j] : 0.0;
+            c0 *= keepX[j];
+            c2 *= keepZ[j];
+        }
+    }
+
+    private double pull(int side, double at) {
+        double over = at - bound[side];
+        return over > 0.0 ? 2.0 * share[side] * over : 0.0;
+    }
+
     private double turn() {
         double fall = 0.0;
         double p00 = 0.0;
