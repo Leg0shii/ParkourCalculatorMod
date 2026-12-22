@@ -45,7 +45,7 @@ public final class PlanSearch {
         public long waterWork = 0L;
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
-        public int maxTicks = 72;
+        public int maxTicks = 110;
         boolean eager = !"false".equals(System.getProperty("pkc.route.eager"));
         boolean slices;
         public int leastTicks = 1;
