@@ -24,6 +24,7 @@ public final class FastWorld {
     private final long[] boxed;
     private final long[] tall;
     private int version;
+    private MovementRules rules = MovementRules.V1_8_9;
 
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
     public static final int NEAR_BOXED = 1 << 6;
@@ -81,6 +82,16 @@ public final class FastWorld {
         this.palette.addAll(o.palette);
         this.index.putAll(o.index);
         this.lookup = o.lookup.clone();
+        this.rules = o.rules;
+    }
+
+    public MovementRules rules() {
+        return rules;
+    }
+
+    public FastWorld play(MovementRules game) {
+        rules = game;
+        return this;
     }
 
     public List<String> dump(int ax, int ay, int az, int bx, int by, int bz) {

@@ -813,7 +813,7 @@ public final class PlanSearch {
     private void resume(Given given) {
         forward.remaining(given.keys.length);
         forward.remainingWithoutLadders(given.keys.length);
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<Integer> order = new ArrayList<Integer>();
         int last = PlanMap.NONE;
@@ -1792,7 +1792,7 @@ public final class PlanSearch {
     }
 
     private final class Replay implements WindowDescent.Replay {
-        final Movement189 movement = new Movement189(world);
+        final Movement189 movement = Movement189.on(world);
         final WaveSearch.Goal reach = WaveRoute.reach(goal);
         Root root;
         Level level;

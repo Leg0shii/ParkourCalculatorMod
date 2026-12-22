@@ -30,6 +30,10 @@ public class Movement189 implements FastMovement {
         this.world = world;
     }
 
+    public static Movement189 on(FastWorld world) {
+        return world.rules().movement(world);
+    }
+
     public MovementRules rules() {
         return MovementRules.V1_8_9;
     }

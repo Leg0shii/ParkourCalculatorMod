@@ -37,7 +37,7 @@ final class PlanOrders {
     }
 
     static List<int[]> contacts(PlanMap map, FastWorld world, IntFunction<FastWorld> worlds, FastPlayer start, int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = start.copy();
         List<int[]> out = new ArrayList<int[]>();
         int last = map.start;

@@ -98,7 +98,7 @@ final class RouteCourseFile {
         for (JsonElement e : json.getAsJsonArray("blocks")) {
             put(e.getAsJsonArray(), kinds);
         }
-        new Movement189(world).setPosition(start, at[0], at[1], at[2]);
+        Movement189.on(world).setPosition(start, at[0], at[1], at[2]);
         double[] motion = numbers(from.get("motion"));
         start.motionX = motion[0];
         start.motionY = motion[1];
@@ -166,7 +166,7 @@ final class RouteCourseFile {
 
     private void step(FastPlayer player, int pressed, float yaw) {
         player.yaw = yaw;
-        new Movement189(world).tick(player, pressed);
+        Movement189.on(world).tick(player, pressed);
     }
 
     private void put(JsonArray row, Map<String, BlockKind> kinds) {
