@@ -181,6 +181,7 @@ final class PlanSolver {
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
                 seconds.tell(before, saved(before, c.miss));
             }
+            guided(c);
             if (c.miss > UNSURE) {
                 overParts(c);
             }
@@ -214,6 +215,7 @@ final class PlanSolver {
         }
         if (!OLD) {
             holding(c);
+            guided(c);
             return c.miss < SCREEN;
         }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);
@@ -250,6 +252,19 @@ final class PlanSolver {
             out[t] = PlanKin.place(rollout.states[t]);
         }
         return out;
+    }
+
+    private void guided(PlanCandidate c) {
+        if (c.guided == null || c.miss <= UNSURE) {
+            return;
+        }
+        climb(c, c.steer);
+        double[] start = c.miss <= UNSURE || !descent.play(c.plan, WindowSearch.CIRCLE) ? null : descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.guided);
+        if (start != null && descent.relaxedMiss < c.miss) {
+            c.start = start;
+            c.miss = descent.relaxedMiss;
+            c.trail = c.guided;
+        }
     }
 
     private void overParts(PlanCandidate c) {

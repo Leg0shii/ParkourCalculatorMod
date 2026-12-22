@@ -32,6 +32,7 @@ final class PlanMap implements Cloneable {
     private static final double START_REACH = 0.75;
     private static final double START_SPILL = 1.0;
     private static final double START_AREA = 0.05;
+    private static final double CARRIED = 1.0;
     private static final double KICKED_SPEED = 0.26;
     private static final int ANY_TICK = -1;
 
@@ -93,6 +94,10 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, PlanStop stop) {
+        this(first, timed, origin, goal, swims, wider, wider, stop);
+    }
+
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, PlanStop stop) {
         this.timed = timed;
         FastWorld world = timed == null ? first : timed.loose;
         this.ground = world;
@@ -107,7 +112,7 @@ final class PlanMap implements Cloneable {
         double z1 = area.max.z;
         goalX = (x0 + x1) / 2.0;
         goalZ = (z0 + z1) / 2.0;
-        low = new int[]{WindowScene.floor(Math.min(x0, origin.posX)) - SIDE - wider, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW - wider,
+        low = new int[]{WindowScene.floor(Math.min(x0, origin.posX)) - SIDE - wider, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW - deeper,
                 WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE - wider};
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
@@ -186,7 +191,7 @@ final class PlanMap implements Cloneable {
                     fill(parts[i][k], rect, true);
                 }
             }
-            goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
+            goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && near(s.rects, goal);
         }
         lowest = deepest;
         for (PlanLadder ladder : ladders) {
@@ -502,9 +507,9 @@ final class PlanMap implements Cloneable {
         return (int) Math.ceil((v - corner) * PER_BLOCK - SAME);
     }
 
-    private static boolean meets(long[] a, long[] b) {
-        for (int i = 0; i < a.length; i++) {
-            if ((a[i] & b[i]) != 0L) {
+    private static boolean near(List<double[]> rects, AABB goal) {
+        for (double[] r : rects) {
+            if (r[0] - CARRIED <= goal.max.x && r[1] + CARRIED >= goal.min.x && r[2] - CARRIED <= goal.max.z && r[3] + CARRIED >= goal.min.z) {
                 return true;
             }
         }
