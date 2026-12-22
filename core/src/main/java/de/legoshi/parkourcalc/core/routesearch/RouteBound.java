@@ -37,6 +37,7 @@ public final class RouteBound {
 
     private final Map<Integer, Length> lengths = new TreeMap<Integer, Length>();
     private String unseen = "";
+    private boolean checked;
     private int first = -1;
     private int tried;
     private int known;
@@ -179,6 +180,7 @@ public final class RouteBound {
 
     synchronized void unseen(String what) {
         unseen = what;
+        checked = true;
     }
 
     synchronized void climbs(int ticks, DoubleSupplier misses) {
@@ -257,7 +259,7 @@ public final class RouteBound {
     }
 
     public synchronized boolean shortest(int ticks) {
-        return known > 0 && known <= ticks && triedUnder(ticks);
+        return checked && known > 0 && known <= ticks && triedUnder(ticks);
     }
 
     public synchronized String note(int ticks) {
@@ -269,7 +271,7 @@ public final class RouteBound {
         }
         String open = open(ticks);
         return String.format(Locale.ROOT, "open under %d%s%s%s", ticks, tried < ticks ? ", search not done, first possible " + first : "",
-                open, known == 0 || known > ticks ? ", route not found by plans" : "");
+                open, known == 0 || known > ticks ? ", route not found by plans" : checked ? "" : ", not checked");
     }
 
     private String open(int ticks) {
