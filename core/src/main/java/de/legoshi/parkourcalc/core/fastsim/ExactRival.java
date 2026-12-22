@@ -41,11 +41,13 @@ final class ExactRival {
     private final double originZ;
     private ProofRules rules;
     boolean unsure;
+    private final boolean wet;
 
     ExactRival(ExactCase problem) {
         this.problem = problem;
         originX = problem.start.posX;
         originZ = problem.start.posZ;
+        wet = problem.liquids != null || problem.map == null || problem.map.webbed();
     }
 
     private static double[] bounds(ProofSet set) {
@@ -90,6 +92,7 @@ final class ExactRival {
             List<Spot> own = new ArrayList<Spot>();
             for (ProofSearch.Entry e : layer) {
                 if (!e.alive) continue;
+                unsure |= e.shape != null;
                 own.add(new Spot(e, node(box(e.node.set), new ExactRivalPlace(e.node, e.low, e.high, rules.tile(e.node), false))));
                 entries.add(e);
             }
@@ -281,6 +284,7 @@ final class ExactRival {
         double[] top = null;
         double[] row = new double[2 * ExactRivalField.ROW];
         ExactLandStep step = ExactLandSet.step(node.set);
+        if (wet && !unsure) unsure = !ExactLandWay.plain(rules, from.entry.node, ExactLandWay.unwrapped(node), Math.min(from.entry.low, node.y - from.entry.high + from.entry.low), Math.max(from.entry.high, node.y + from.entry.high - from.entry.low));
         if (step == null || step.unknown) {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
             unsure |= step != null && sneak.unknown;

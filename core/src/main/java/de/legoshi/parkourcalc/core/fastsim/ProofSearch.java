@@ -156,6 +156,8 @@ final class ProofSearch {
     private static final double[] LEADS = {0.0, 2.0, 6.0};
     private static final int MOST_SPEEDS = 6;
     private static final int RANGED = 1 << 30;
+    private static final boolean LIFTS = !"false".equals(System.getProperty("pkc.heights.lifts"));
+    private static final double SWUM = 0.02;
     private static final boolean AIMED = !"false".equals(System.getProperty("pkc.heights.aimed"));
 
     private final Supplier<ProofRules> rules;
@@ -399,15 +401,18 @@ final class ProofSearch {
     private void expand(Entry from, ProofRules own, Made made) {
         ProofNode n = from.node;
         if (from.shape != null) {
-            ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.slowest(), from.shape.fastest(), n.ground, own.effects);
             ProofTiles.Tile tile = own.tile(n);
             Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
-            for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
-                if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
-                made.doubled++;
-                own.wanted = wanted(n.tick + 1, piece);
-                own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, heights, moved, made));
+            for (ExactHeights.Turn turn : from.shape.turns(own, own.worldAt(n.tick), n, tile, LIFTS && !slime && wide >= SWUM)) {
+                own.heightMode = turn.mode;
+                for (ExactHeights.Piece piece : turn.pieces) {
+                    if (ExactHeights.thin(piece) && turn.heights.grazes(tile, piece.y)) continue;
+                    made.doubled++;
+                    own.wanted = wanted(n.tick + 1, piece);
+                    own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, turn.heights, moved, made));
+                }
             }
+            own.heightMode = 0;
             for (Held held : moved.values()) take(from, held, made);
             return;
         }
