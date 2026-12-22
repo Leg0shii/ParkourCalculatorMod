@@ -101,7 +101,7 @@ public final class PlanLoose {
         c.maxWork = Math.min(budget, config.maxWork - result.work);
         c.threads = config.threads;
         c.maxTicks = target;
-        c.leastTicks = target;
+        c.from = target;
         c.room = room;
         c.extraTicks = WindowRollout.MAX_TICKS;
         c.listWork = config.listWork;
