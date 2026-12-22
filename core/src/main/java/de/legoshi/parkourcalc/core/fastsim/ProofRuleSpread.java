@@ -50,9 +50,15 @@ final class ProofRuleSpread {
         double[] places;
         double[] moves;
         if (stopX) {
+            az = Math.max(az, -place[3 * SIDES / 4]);
+            bz = Math.min(bz, place[SIDES / 4]);
+            if (az > bz) return null;
             places = new double[] {ax, az, ax, bz};
             moves = new double[] {0, slowest[1], 0, fastest[1]};
         } else if (stopZ) {
+            ax = Math.max(ax, -place[SIDES / 2]);
+            bx = Math.min(bx, place[0]);
+            if (ax > bx) return null;
             places = new double[] {ax, az, bx, az};
             moves = new double[] {slowest[0], 0, fastest[0], 0};
         } else {
