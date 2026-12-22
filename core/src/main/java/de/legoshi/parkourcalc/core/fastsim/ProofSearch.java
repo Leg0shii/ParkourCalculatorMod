@@ -238,6 +238,19 @@ final class ProofSearch {
         return Math.min(over, under);
     }
 
+    private static boolean held(Made made, Key key, ProofSet set, double low, double high, Entry parent) {
+        int shard = key.shard();
+        List<Entry> list = made.shards.get(shard).get(key);
+        if (list == null) return false;
+        for (Entry e : list) {
+            if (e.low > low || e.high < high || !e.node.set.holds(set)) continue;
+            made.joinsOf[shard]++;
+            if (e.sources != null && e.sources.get(e.sources.size() - 1) != parent) e.sources.add(parent);
+            return true;
+        }
+        return false;
+    }
+
     private void add(Made made, Key key, Entry entry) {
         int shard = key.shard();
         Map<Key, List<Entry>> map = made.shards.get(shard);
@@ -386,6 +399,8 @@ final class ProofSearch {
                     parent.hit = true;
                     parent.alive = true;
                 }
+                Key key = new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y)));
+                if (held(made, key, node.set, from, to, parent)) return;
                 if (trail != null) {
                     ProofSet kept = trail.within(node.tick, from, to, node.vy, node.ground, node.set);
                     if (kept == null) {
@@ -398,7 +413,7 @@ final class ProofSearch {
                     int left = horizon - node.tick;
                     ProofNode cut = null;
                     if (map == null || map.alive(node.set, from, to, node.vy, node.ground, left)) {
-                        double[] lines = left > EARLY && node.set instanceof ProofBox ? null : reach.ways(left, from, to, node.vy, node.ground);
+                        double[] lines = left > EARLY && (trail != null || node.set instanceof ProofBox) ? null : reach.ways(left, from, to, node.vy, node.ground);
                         cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
                     }
                     if (cut != null && dead(cut, from, to, left)) {
@@ -416,7 +431,7 @@ final class ProofSearch {
                     entry.sources = new ArrayList<Entry>(2);
                     entry.sources.add(parent);
                 }
-                add(made, new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))), entry);
+                add(made, key, entry);
             }
         };
     }
