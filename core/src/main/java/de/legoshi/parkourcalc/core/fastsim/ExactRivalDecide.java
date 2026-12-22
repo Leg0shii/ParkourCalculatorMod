@@ -22,6 +22,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
     double[][] truth;
     ExactRivalField rest;
     List<ExactRivalPlace> places;
+    boolean probing;
     private boolean thinned;
 
     private final ExactCase problem;
@@ -44,6 +45,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         tree.say = say;
         tree.stop = stop;
         tree.lander = this::land;
+        tree.probing = probing;
         tell("RIVAL graph places %d ways %d open %d %d unsure %s seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, (System.nanoTime() - begin) / 1.0e9);
         tree.truth = truth;
         if (truth != null) tell("TRUTH in the graph %s after tick %d", tree.holds(field), tree.deepest);

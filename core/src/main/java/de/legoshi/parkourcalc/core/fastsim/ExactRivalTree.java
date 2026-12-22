@@ -110,6 +110,7 @@ final class ExactRivalTree {
     private long questionRounds;
     private long questionEdges;
     private long questionNanos;
+    boolean probing;
 
     interface Lander {
         boolean land(List<double[]> states, List<ExactRivalPlace> places);
@@ -145,9 +146,13 @@ final class ExactRivalTree {
         }
         for (int e = 0; e < f.edges; e++) if (f.from[e] > 0 && !mixed[f.from[e]] && f.jump[e] == 0) f.jump[e] = ExactRivalCut.LEAPT;
         root = new Step(null, null, true);
-        if (PROBE > 0) f = probe(f, threads);
-        if (PROBE > 0 && CASES) f = cases(f, threads);
+        if (probing || PROBE > 0) f = probe(f, threads);
+        if ((probing || PROBE > 0) && CASES) f = cases(f, threads);
         thin = f;
+        if (probing) {
+            root.closed = f.openEdges() == 0;
+            return;
+        }
         Leaf all = new Leaf(f, root);
         all.part = 1;
         open.add(all);
@@ -161,7 +166,7 @@ final class ExactRivalTree {
     }
 
     private ExactRivalField probe(ExactRivalField f, int threads) throws InterruptedException {
-        long end = begin + (long) (PROBE * (deadline - begin));
+        long end = begin + (long) ((probing ? 1.0 : PROBE) * (CASES ? 0.8 : 1.0) * (deadline - begin));
         boolean pure = holds(f);
         int same = 0;
         for (int level = ExactRivalJoin.LEVELS - 1; level >= 0; level--) {
@@ -249,7 +254,7 @@ final class ExactRivalTree {
     }
 
     private ExactRivalField cases(ExactRivalField f, int threads) throws InterruptedException {
-        long end = begin + (long) (PROBE * (deadline - begin));
+        long end = begin + (long) ((probing ? 1.0 : PROBE) * (deadline - begin));
         boolean pure = holds(f);
         for (int round = 0; round < 4 && f.openEdges() > 0; round++) {
             final ExactRivalField now = f;

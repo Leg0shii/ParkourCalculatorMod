@@ -149,11 +149,13 @@ final class ProofSearch {
     private static final double SPARE = Double.parseDouble(System.getProperty("pkc.proof.spare", "0.25"));
     private static final int SHARDS = 64;
     private static final int CHUNK = 16;
+    private static final int LATE = Integer.getInteger("pkc.proof.late", 1);
     private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
     static final int ANGLES = ProofSet.ANGLES;
     private static final double[] LEADS = {0.0, 2.0, 6.0};
     private static final int MOST_SPEEDS = 6;
     private static final int RANGED = 1 << 30;
+    private static final boolean AIMED = !"false".equals(System.getProperty("pkc.heights.aimed"));
 
     private final Supplier<ProofRules> rules;
     private final ProofReach reach;
@@ -380,16 +382,29 @@ final class ProofSearch {
         };
     }
 
+    private ProofRules.Wanted wanted(final int tick, ExactHeights.Piece piece) {
+        if (trail == null || !AIMED) return null;
+        final double turn = Math.max(0.0, Math.max(piece.shape.fastest() - piece.v, piece.v - piece.shape.slowest())) + ROUNDING;
+        final double below = Math.max(0.0, piece.y - piece.shape.low()) + turn;
+        final double above = Math.max(0.0, piece.shape.high() - piece.y) + turn;
+        return new ProofRules.Wanted() {
+            @Override
+            public boolean level(double y, double vy, boolean ground) {
+                return ground && Math.abs(y - goal.y) <= wide + above + below + 1.0 || trail.level(tick, y - below, y + above, vy - turn, vy + turn, ground);
+            }
+        };
+    }
+
     private void expand(Entry from, ProofRules own, Made made) {
         ProofNode n = from.node;
         if (from.shape != null) {
             ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.slowest(), from.shape.fastest(), n.ground, own.effects);
             ProofTiles.Tile tile = own.tile(n);
-            own.wanted = null;
             Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
             for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
                 if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
                 made.doubled++;
+                own.wanted = wanted(n.tick + 1, piece);
                 own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, heights, moved, made));
             }
             for (Held held : moved.values()) take(from, held, made);
@@ -612,7 +627,7 @@ final class ProofSearch {
                 double[] lines = wet ? null : lines(node, from, to, shape, left);
                 cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
             }
-            if (!wet && cut != null && slow == fast && dead(cut, from, to, left)) {
+            if (!wet && cut != null && slow == fast && !once(cut) && dead(cut, from, to, left)) {
                 cut = null;
                 made.ahead++;
             }
@@ -696,6 +711,33 @@ final class ProofSearch {
         return out;
     }
 
+    private boolean once(ProofNode node) {
+        return node.set instanceof ProofBox || setsPerKey <= LATE;
+    }
+
+    private List<Entry> open(final List<Entry> layer, ExactCrew crew, Result result) {
+        if (!prune || ahead.length == 0 || layer.isEmpty() || !once(layer.get(0).node)) return layer;
+        final boolean[] shut = new boolean[layer.size()];
+        crew.run(layer.size(), CHUNK, 1, () -> shut, (worker, index, into) -> {
+            Entry e = layer.get(index);
+            int left = horizon - e.node.tick;
+            shut[index] = e.shape == null && dead(e.node, e.low, e.high, left)
+                    && (liquids == null || !liquids.possible(e.node, e.low, e.high, e.node.vy, e.node.vy, left));
+        }, new ExactCrew.Join<boolean[]>() {
+            @Override
+            public void shard(boolean[] into, boolean[] from, int shard) {
+            }
+
+            @Override
+            public void rest(boolean[] into, boolean[] from) {
+            }
+        }, this::over);
+        List<Entry> out = new ArrayList<Entry>(layer.size());
+        for (int i = 0; i < shut.length; i++) if (!shut[i]) out.add(layer.get(i));
+        result.ahead += layer.size() - out.size();
+        return out;
+    }
+
     private static List<Entry> ordered(Made made) {
         List<Entry> out = new ArrayList<Entry>();
         for (Map<Key, List<Entry>> shard : made.shards) for (List<Entry> list : shard.values()) out.addAll(list);
@@ -775,7 +817,7 @@ final class ProofSearch {
                     result.goalTick = tick + 1;
                     result.goal = all.hit;
                 }
-                layer = ordered(all);
+                layer = open(ordered(all), crew, result);
                 if (once > 0.0) layer = fresh(layer, result);
                 result.reachedLayers = tick + 1;
             }

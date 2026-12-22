@@ -206,8 +206,11 @@ final class ExactRun {
             }
             tell("KEPT %s", trail.kept);
             if (decide != null && i + 1 == passes.size()) {
-                decided(report, r, deadline - System.nanoTime());
-                break;
+                if (decided(report, r, deadline - System.nanoTime()) != Decide.UNKNOWN || !decide.thinned()) break;
+                before = trail.size();
+                r.layers.clear();
+                i--;
+                continue;
             }
             boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
@@ -224,6 +227,13 @@ final class ExactRun {
             if (EARLY && decide != null && (soon || late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
                 if (decided(report, r, soon ? Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, SOON_SHARE * report.seconds))) : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
+                if (decide.thinned()) {
+                    before = trail.size();
+                    again = AGAIN;
+                    r.layers.clear();
+                    i--;
+                    continue;
+                }
             }
             r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
