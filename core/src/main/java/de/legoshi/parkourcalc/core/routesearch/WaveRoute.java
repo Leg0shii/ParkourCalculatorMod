@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.RetimeSearch;
 import de.legoshi.parkourcalc.core.fastsim.SpliceSearch;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.TurnTrack;
@@ -316,6 +317,15 @@ public final class WaveRoute {
                 return cancelled;
             }
         };
+        if (field != null) {
+            config.rank = new WaveSearch.Rank() {
+                @Override
+                public double remaining(FastPlayer p) {
+                    double v = field.distance(probe(p));
+                    return Double.isNaN(v) ? UNRANKED : v;
+                }
+            };
+        }
         if (tuning != null) {
             tuning.accept(config);
         }
@@ -870,5 +880,163 @@ public final class WaveRoute {
             }
         }
         return delta;
+    }
+
+    public volatile String retimeNote = "";
+    public volatile String retimeBrief = "";
+    public volatile long retimeSims;
+
+    public List<InputRow> retime(List<InputRow> rows, long budgetNanos) {
+        return retime(rows, budgetNanos, null);
+    }
+
+    public List<InputRow> retime(List<InputRow> rows, long budgetNanos, Consumer<RetimeSearch.Config> tuning) {
+        retimeNote = "";
+        if (cancelled || rows == null || rows.size() <= 3 || budgetNanos <= 0L) {
+            return null;
+        }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        RetimeSearch.Config config = new RetimeSearch.Config();
+        config.budgetNanos = budgetNanos;
+        config.cancelled = new BooleanSupplier() {
+            @Override
+            public boolean getAsBoolean() {
+                return cancelled;
+            }
+        };
+        if (tuning != null) {
+            tuning.accept(config);
+        }
+        RetimeSearch.Result found = RetimeSearch.improve(world, worlds, origin(), keys, yaws, reach(),
+                new SpliceSearch.Landing() {
+                    @Override
+                    public LandRepair.Config config(long nanos) {
+                        return landing(nanos);
+                    }
+                }, config);
+        retimeSims = found.sims + found.landTicks;
+        retimeNote = String.format(Locale.ROOT, "retime %d to %d in %.2fs wall, %.2fs cpu, %d sims, %d lander ticks, %d candidates: %s",
+                rows.size(), found.keys.length, found.nanos / 1e9, found.cpuNanos / 1e9, found.sims, found.landTicks,
+                found.candidates, found.trail());
+        retimeBrief = String.format(Locale.ROOT, "%d to %d, %d passes, %.2fs cpu, %.2fM sims", rows.size(), found.keys.length,
+                found.passes.size(), found.cpuNanos / 1e9, (found.sims + found.landTicks) / 1e6);
+        if (!found.improved || found.keys.length >= rows.size()) {
+            return null;
+        }
+        return rows(found.keys, found.yaws);
+    }
+
+    public interface Squeeze {
+        List<InputRow> run(List<InputRow> rows, long budgetNanos) throws Exception;
+    }
+
+    public volatile String improveNote = "";
+    public volatile long improveSims;
+    public volatile int improveTarget;
+
+    public List<InputRow> improve(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
+        return improve(rows, threads, budgetNanos, null, null);
+    }
+
+    public List<InputRow> improve(List<InputRow> rows, int threads, long budgetNanos, Squeeze squeeze,
+                                  Consumer<List<InputRow>> onBest) throws Exception {
+        improveNote = "";
+        improveSims = 0L;
+        if (cancelled || rows == null || rows.size() <= 3 || budgetNanos <= 0L) {
+            return null;
+        }
+        long began = System.nanoTime();
+        long end = began + budgetNanos;
+        StringBuilder note = new StringBuilder("from " + rows.size());
+        List<List<InputRow>> best = new ArrayList<List<InputRow>>();
+        best.add(rows);
+        long laneEnd = squeeze == null ? end : began + budgetNanos / 2L;
+        List<InputRow> direct = lane(rows, threads, laneEnd, began, note, "A", best, onBest);
+        if (squeeze != null && !cancelled && System.nanoTime() < end && best.get(0).size() > improveTarget) {
+            long t = System.nanoTime();
+            List<InputRow> squeezed = squeeze.run(rows, Math.max(1L, (end - t) / 2L));
+            note.append(String.format(Locale.ROOT, " | B squeeze %d to %d at %.1fs", rows.size(),
+                    squeezed == null ? rows.size() : squeezed.size(), (System.nanoTime() - began) / 1e9));
+            if (squeezed != null && squeezed.size() < rows.size() && lands(squeezed)) {
+                offer(squeezed, best, onBest);
+                lane(squeezed, threads, end, began, note, "B", best, onBest);
+            }
+            if (!cancelled && System.nanoTime() < end && direct.size() < rows.size() && best.get(0).size() > improveTarget) {
+                t = System.nanoTime();
+                List<InputRow> again = squeeze.run(direct, Math.max(1L, end - t));
+                note.append(String.format(Locale.ROOT, " | A squeeze %d to %d at %.1fs", direct.size(),
+                        again == null ? direct.size() : again.size(), (System.nanoTime() - began) / 1e9));
+                if (again != null && again.size() < direct.size() && lands(again)) {
+                    offer(again, best, onBest);
+                    lane(again, threads, end, began, note, "A2", best, onBest);
+                }
+            }
+        }
+        improveNote = note.toString();
+        return best.get(0).size() < rows.size() ? best.get(0) : null;
+    }
+
+    private void offer(List<InputRow> rows, List<List<InputRow>> best, Consumer<List<InputRow>> onBest) {
+        if (rows != null && rows.size() < best.get(0).size()) {
+            best.set(0, rows);
+            if (onBest != null) {
+                onBest.accept(rows);
+            }
+        }
+    }
+
+    private List<InputRow> lane(List<InputRow> rows, int threads, long end, long began, StringBuilder note, String name,
+                                List<List<InputRow>> best, Consumer<List<InputRow>> onBest) throws Exception {
+        List<InputRow> lead = rows;
+        for (int round = 0; round < 6 && !cancelled && System.nanoTime() < end && lead.size() > improveTarget; round++) {
+            List<InputRow> timed = retime(lead, Math.max(1L, end - System.nanoTime()), new Consumer<RetimeSearch.Config>() {
+                @Override
+                public void accept(RetimeSearch.Config c) {
+                    c.tryNanos = 2_000_000_000L;
+                }
+            });
+            improveSims += retimeSims;
+            note.append(String.format(Locale.ROOT, " | %s retime %s at %.1fs", name, retimeBrief, (System.nanoTime() - began) / 1e9));
+            boolean gained = timed != null && timed.size() < lead.size();
+            if (gained) {
+                lead = timed;
+                offer(lead, best, onBest);
+            }
+            if (round > 0 && !gained || cancelled || System.nanoTime() >= end) {
+                break;
+            }
+            final int goalTicks = improveTarget;
+            List<InputRow> cut = splice(lead, threads, end - System.nanoTime(), new Consumer<SpliceSearch.Config>() {
+                @Override
+                public void accept(SpliceSearch.Config c) {
+                    c.order = new int[]{3, 1, 0, 1, 2};
+                    c.tryNanos = 3_000_000_000L;
+                    c.tryReplays = 1200L;
+                    c.fieldShare = 0.34;
+                    c.deepStride = 4;
+                    c.chains = 1;
+                    c.target = goalTicks;
+                    c.onBest = new java.util.function.BiConsumer<int[], float[]>() {
+                        @Override
+                        public void accept(int[] k, float[] y) {
+                            List<InputRow> built = rows(k, y);
+                            if (built != null) {
+                                offer(built, best, onBest);
+                            }
+                        }
+                    };
+                }
+            });
+            improveSims += spliceSims;
+            note.append(String.format(Locale.ROOT, " | %s splice %s at %.1fs", name, spliceBrief, (System.nanoTime() - began) / 1e9));
+            if (cut == null || cut.size() >= lead.size()) {
+                break;
+            }
+            lead = cut;
+            offer(lead, best, onBest);
+        }
+        return lead;
     }
 }
