@@ -90,14 +90,14 @@ public final class Movement189 implements FastMovement {
     public void tick(FastPlayer p, int keys) {
         if (SimTrace.ON) SimTrace.tick();
         FastWorld w = world;
-        boolean plain;
+        int near;
         if (seenWorld == w && seenVersion == w.version() && p.minX == seenMinX && p.minY == seenMinY && p.minZ == seenMinZ
                 && p.maxX == seenMaxX && p.maxY == seenMaxY && p.maxZ == seenMaxZ) {
-            plain = seenPlain;
+            near = seenNear;
         } else {
-            plain = w.plain(floor(p.minX), floor(p.minY), floor(p.minZ), floor(p.maxX), floor(p.maxY), floor(p.maxZ));
+            near = w.near(floor(p.minX), floor(p.minY), floor(p.minZ), floor(p.maxX), floor(p.maxY), floor(p.maxZ));
         }
-        if (plain) {
+        if ((near & BlockKind.WATER) == 0) {
             p.inWater = false;
         } else {
             handleWaterMovement(p);
@@ -110,7 +110,7 @@ public final class Movement189 implements FastMovement {
         if ((keys & JUMP) != 0) {
             if (p.inWater) {
                 p.motionY += 0.03999999910593033D;
-            } else if (!plain && isInLava(p)) {
+            } else if ((near & BlockKind.LAVA) != 0 && isInLava(p)) {
                 p.motionY += 0.03999999910593033D;
             } else if (p.onGround && p.jumpTicks == 0) {
                 jump(p);
@@ -121,7 +121,7 @@ public final class Movement189 implements FastMovement {
         }
         float strafe = p.moveStrafe * 0.98F;
         float forward = p.moveForward * 0.98F;
-        moveEntityWithHeading(p, strafe, forward, plain);
+        moveEntityWithHeading(p, strafe, forward, near);
         p.jumpMovementFactor = p.sprinting ? SPRINT_AIR_FACTOR : 0.02F;
     }
 
@@ -197,9 +197,9 @@ public final class Movement189 implements FastMovement {
     public static final int MEDIUM_LADDER = 8;
     public static final int MEDIUM_SOUL_SAND = 16;
 
-    private void moveEntityWithHeading(FastPlayer p, float strafe, float forward, boolean plain) {
-        boolean lava = !plain && isInLava(p);
-        boolean ladder = !plain && onLadder(p);
+    private void moveEntityWithHeading(FastPlayer p, float strafe, float forward, int near) {
+        boolean lava = (near & BlockKind.LAVA) != 0 && isInLava(p);
+        boolean ladder = (near & BlockKind.LADDER) != 0 && onLadder(p);
         int medium = (p.inWeb ? MEDIUM_WEB : 0) | (p.inWater ? MEDIUM_WATER : 0) | (lava ? MEDIUM_LAVA : 0)
                 | (ladder ? MEDIUM_LADDER : 0);
         travel(p, strafe, forward, lava, ladder);
@@ -207,12 +207,12 @@ public final class Movement189 implements FastMovement {
     }
 
     private boolean soulSandContact;
-    private boolean plainAfter;
+    private int nearAfter;
     private FastWorld seenWorld;
     private int seenVersion;
     private double seenMinX, seenMinY, seenMinZ, seenMaxX, seenMaxY, seenMaxZ;
-    private boolean seenPlain;
-    private int gatherMinX, gatherMinY, gatherMinZ, gatherMaxX, gatherMaxY, gatherMaxZ;
+    private int seenNear;
+    private int gatherNear;
 
     private void travel(FastPlayer p, float strafe, float forward, boolean lava, boolean ladder) {
         if (!p.inWater) {
@@ -238,7 +238,7 @@ public final class Movement189 implements FastMovement {
                     }
                 }
                 moveEntity(p, p.motionX, p.motionY, p.motionZ);
-                if (p.collidedHorizontally && !plainAfter && onLadder(p)) {
+                if (p.collidedHorizontally && (nearAfter & BlockKind.LADDER) != 0 && onLadder(p)) {
                     p.motionY = 0.2D;
                 }
                 p.motionY -= 0.08D;
@@ -520,17 +520,16 @@ public final class Movement189 implements FastMovement {
         int l = floor(maxY + 1.0D);
         int i1 = floor(minZ);
         int j1 = floor(maxZ + 1.0D);
-        gatherMinX = i;
-        gatherMinY = k;
-        gatherMinZ = i1;
-        gatherMaxX = j - 1;
-        gatherMaxY = l - 1;
-        gatherMaxZ = j1 - 1;
+        FastWorld w = world;
+        int near = w.near(i, k - 1, i1, j - 1, l - 1, j1 - 1);
+        gatherNear = near;
+        if ((near & FastWorld.NEAR_BOXED) == 0) {
+            return;
+        }
         if (l - k > 62) {
             gatherTall(minX, minY, minZ, maxX, maxY, maxZ, i, j, k, l, i1, j1);
             return;
         }
-        FastWorld w = world;
         for (int x = i; x < j; x++) {
             for (int z = i1; z < j1; z++) {
                 long bits = w.boxedBits(x, z, k - 1, l - 1);
@@ -700,8 +699,7 @@ public final class Movement189 implements FastMovement {
         }
         double oMinX = p.minX, oMinY = p.minY, oMinZ = p.minZ, oMaxX = p.maxX, oMaxY = p.maxY, oMaxZ = p.maxZ;
         gatherExpanded(oMinX, oMinY, oMinZ, oMaxX, oMaxY, oMaxZ, x, y, z);
-        int sweptMinX = gatherMinX, sweptMinY = gatherMinY, sweptMinZ = gatherMinZ;
-        int sweptMaxX = gatherMaxX, sweptMaxY = gatherMaxY, sweptMaxZ = gatherMaxZ;
+        int near = gatherNear;
         boolean stepped = false;
         double minX = oMinX, minY = oMinY, minZ = oMinZ, maxX = oMaxX, maxY = oMaxY, maxZ = oMaxZ;
         y = yOffset(minX, minY, minZ, maxX, maxY, maxZ, y);
@@ -794,9 +792,10 @@ public final class Movement189 implements FastMovement {
             }
         }
         FastWorld w = world;
-        boolean plain = !stepped && w.plain(sweptMinX, sweptMinY, sweptMinZ, sweptMaxX, sweptMaxY, sweptMaxZ)
-                || w.plain(floor(minX), floor(minY), floor(minZ), floor(maxX), floor(maxY), floor(maxZ));
-        plainAfter = plain;
+        if (stepped) {
+            near = w.near(floor(minX), floor(minY), floor(minZ), floor(maxX), floor(maxY), floor(maxZ));
+        }
+        nearAfter = near;
         seenWorld = w;
         seenVersion = w.version();
         seenMinX = minX;
@@ -805,8 +804,8 @@ public final class Movement189 implements FastMovement {
         seenMaxX = maxX;
         seenMaxY = maxY;
         seenMaxZ = maxZ;
-        seenPlain = plain;
-        if (!plain && !p.inWater) {
+        seenNear = near;
+        if ((near & BlockKind.WATER) != 0 && !p.inWater) {
             handleWaterMovement(p);
         }
         if (p.onGround) {
@@ -830,7 +829,7 @@ public final class Movement189 implements FastMovement {
                 p.motionZ *= d;
             }
         }
-        if (plain) {
+        if ((near & (BlockKind.WEB | BlockKind.SOUL_SAND)) == 0) {
             soulSandContact = false;
         } else {
             doBlockCollisions(p);

@@ -17,13 +17,15 @@ public final class FastWorld {
     private final long[] lava;
     private final long[] waterNear;
     private final long[] lavaNear;
-    private final long[] special;
-    private final long[] specialNear;
+    private final byte[] chunkFlags;
+    private final byte[] nearFlags;
+    private final int fx, fy, fz;
     private final int wy;
     private final long[] boxed;
     private int version;
 
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
+    public static final int NEAR_BOXED = 1 << 6;
 
     public FastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         this.x0 = minX;
@@ -40,8 +42,11 @@ public final class FastWorld {
         this.lava = new long[water.length];
         this.waterNear = new long[water.length];
         this.lavaNear = new long[water.length];
-        this.special = new long[water.length];
-        this.specialNear = new long[water.length];
+        this.fx = (sx + 1) >> 1;
+        this.fy = (sy + 3) >> 2;
+        this.fz = (sz + 1) >> 1;
+        this.chunkFlags = new byte[fx * fy * fz];
+        this.nearFlags = new byte[chunkFlags.length];
         this.wy = (sy + 63) >> 6;
         this.boxed = new long[sx * sz * wy];
         intern(BlockKind.EMPTY);
@@ -62,8 +67,11 @@ public final class FastWorld {
         this.lava = o.lava.clone();
         this.waterNear = o.waterNear.clone();
         this.lavaNear = o.lavaNear.clone();
-        this.special = o.special.clone();
-        this.specialNear = o.specialNear.clone();
+        this.chunkFlags = o.chunkFlags.clone();
+        this.nearFlags = o.nearFlags.clone();
+        this.fx = o.fx;
+        this.fy = o.fy;
+        this.fz = o.fz;
         this.wy = o.wy;
         this.boxed = o.boxed.clone();
         this.palette.addAll(o.palette);
@@ -117,10 +125,17 @@ public final class FastWorld {
         } else {
             boxed[word] &= ~(1L << dy);
         }
-        if ((kind.flags & SPECIAL) != 0) {
-            int bit = ((dy >> 2) * cz + (dz >> 2)) * cx + (dx >> 2);
-            special[bit >> 6] |= 1L << bit;
-            near(specialNear, dx >> 2, dy >> 2, dz >> 2);
+        int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0);
+        if (marks != 0) {
+            int qx = dx >> 1, qy = dy >> 2, qz = dz >> 1;
+            chunkFlags[(qy * fz + qz) * fx + qx] |= (byte) marks;
+            for (int ny = Math.max(0, qy - 1); ny <= qy; ny++) {
+                for (int nz = Math.max(0, qz - 1); nz <= qz; nz++) {
+                    for (int nx = Math.max(0, qx - 1); nx <= qx; nx++) {
+                        nearFlags[(ny * fz + nz) * fx + nx] |= (byte) marks;
+                    }
+                }
+            }
         }
         if (kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) {
             int bit = ((dy >> 2) * cz + (dz >> 2)) * cx + (dx >> 2);
@@ -158,7 +173,7 @@ public final class FastWorld {
         return version;
     }
 
-    public boolean plain(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+    public int near(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         int ax = minX - x0, ay = minY - y0, az = minZ - z0;
         int bx = maxX - x0, by = maxY - y0, bz = maxZ - z0;
         if (ax < 0) ax = 0;
@@ -168,30 +183,27 @@ public final class FastWorld {
         if (by >= sy) by = sy - 1;
         if (bz >= sz) bz = sz - 1;
         if (bx < ax || by < ay || bz < az) {
-            return true;
+            return 0;
         }
-        ax >>= 2;
+        ax >>= 1;
         ay >>= 2;
-        az >>= 2;
-        bx >>= 2;
+        az >>= 1;
+        bx >>= 1;
         by >>= 2;
-        bz >>= 2;
+        bz >>= 1;
         if (bx - ax <= 1 && by - ay <= 1 && bz - az <= 1) {
-            int bit = (ay * cz + az) * cx + ax;
-            return (specialNear[bit >> 6] & 1L << bit) == 0L;
+            return nearFlags[(ay * fz + az) * fx + ax];
         }
+        int found = 0;
         for (int y = ay; y <= by; y++) {
             for (int z = az; z <= bz; z++) {
-                int row = (y * cz + z) * cx;
+                int row = (y * fz + z) * fx;
                 for (int x = ax; x <= bx; x++) {
-                    int bit = row + x;
-                    if ((special[bit >> 6] & 1L << bit) != 0L) {
-                        return false;
-                    }
+                    found |= chunkFlags[row + x];
                 }
             }
         }
-        return true;
+        return found;
     }
 
     public long boxedBits(int x, int z, int minY, int maxY) {
