@@ -72,7 +72,7 @@ final class RouteChainBeam {
     private static final int LEAST_HOP = 5;
     private static final int LONGEST = 90;
     private static final int AHEAD = 24;
-    private static final int FAR = 75;
+    private static final int FAR = Integer.getInteger("pkc.beam.far", 60);
     private static final int OWN_ORDERS = 50;
     private static final int WIDE_ORDERS = Integer.getInteger("pkc.beam.wideOrders", 72);
     private static final double WIDE_ROOM = 10.0;
@@ -92,10 +92,11 @@ final class RouteChainBeam {
     private static final double OVERRUN = 2.0;
     private static final double RUN = 0.36;
     private static final double VISIT = Double.parseDouble(System.getProperty("pkc.beam.visit", "1.5"));
-    private static final int MOST_VISITS = Integer.getInteger("pkc.beam.visits", 24);
+    private static final int MOST_VISITS = Integer.getInteger("pkc.beam.visits", 48);
     private static final double TURN = Double.parseDouble(System.getProperty("pkc.beam.turn", "4"));
-    private static final int[] REACH = {0, 45, 60, 75};
+    private static final int[] REACH = reaches();
     private static final double[] PATIENCE = {1.0, 1.0, 1.5, 2.5};
+    private static final double DETOUR = 1.5;
     private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
     private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
     private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
@@ -145,6 +146,7 @@ final class RouteChainBeam {
     private final List<Arrival> open = new ArrayList<Arrival>();
     private final List<Splice> splices = new ArrayList<Splice>();
     private final Set<List<Splice>> unfit = new HashSet<List<Splice>>();
+    private final Map<Integer, Integer> quickest = new HashMap<Integer, Integer>();
     private final int[] saved;
     private final int[] flown;
     private final Asked asked;
@@ -387,6 +389,11 @@ final class RouteChainBeam {
         }
     }
 
+    private static int[] reaches() {
+        int[] all = {0, 45, 60, 75};
+        return Arrays.copyOf(all, Math.min(all.length, Integer.getInteger("pkc.beam.reaches", 3)));
+    }
+
     private static double brief(Arrival a) {
         return a.old() ? QUICK : QUICK_AHEAD;
     }
@@ -413,6 +420,8 @@ final class RouteChainBeam {
         again.ledDone = a.ledDone;
         again.ownDone = a.ownDone;
         again.least = a.least;
+        again.longest = a.longest;
+        again.slower = a.slower;
         System.arraycopy(a.paused, 0, again.paused, 0, a.paused.length);
         open.add(again);
     }
@@ -781,8 +790,8 @@ final class RouteChainBeam {
             work += look.search.work() - before;
         }
         say(String.format(Locale.ROOT, "%d/%d (%d to %d%s%s%s in %.1f s of %.1f)", begins, a.passed, hit.keys == null ? 0 : hit.keys.length, to - begins, own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, before > 0L ? " again" : "", look.last, look.seconds()));
-        if (rest == null && hit.firstPossibleTick > 0) {
-            a.least = Math.max(a.least, hit.firstPossibleTick);
+        if (j == a.aim(a.turn) && hit.firstPossibleTick > 0) {
+            rated(a, to, hit.firstPossibleTick);
         }
         if (hit.keys == null) {
             boolean over = !look.cut && !stopped.getAsBoolean() && (PAUSED <= 0 || look.search.idle());
@@ -828,6 +837,16 @@ final class RouteChainBeam {
             before = now;
         }
         return out;
+    }
+
+    private synchronized void rated(Arrival a, int to, int least) {
+        if (a.old()) {
+            quickest.put(a.passed * (keys.length + 1) + to, least);
+        }
+        a.longest = to - a.passed;
+        a.least = least;
+        Integer from = quickest.get(a.passed * (keys.length + 1) + to);
+        a.slower = from == null || a.old() ? 0.0 : Math.max(0.0, least - from - a.behind);
     }
 
     private synchronized int pausing() {
@@ -935,8 +954,9 @@ final class RouteChainBeam {
         final int look;
         final FastPlayer end;
         final double behind;
-        final int longest;
+        int longest;
         double least;
+        double slower;
         boolean ledDone;
         boolean ownDone;
         boolean shares;
@@ -958,7 +978,8 @@ final class RouteChainBeam {
             this.look = look;
             this.end = end;
             int on = rest == null ? next : reached + 1;
-            this.behind = REAL_LEAD && on < marks.size() ? Math.max(0.0, away(end, marks.get(on)) - away(states[rest == null ? passed : marks.get(reached)], marks.get(on))) : 0.0;
+            FastPlayer there = states[rest == null ? passed : marks.get(reached)];
+            this.behind = REAL_LEAD && on < marks.size() ? Math.max(0.0, Math.max(away(end, marks.get(on)) - away(there, marks.get(on)), detour(end, there))) : 0.0;
             this.lead = rest == null ? passed - keys.length : marks.get(reached) - keys.length - rest.keys.length;
             int to = marks.get(Math.min(next + LOOK, marks.size()) - 1);
             this.longest = to - passed;
@@ -967,6 +988,11 @@ final class RouteChainBeam {
 
         private double away(FastPlayer p, int mark) {
             return Math.hypot(states[mark].posX - p.posX, states[mark].posZ - p.posZ) / RUN;
+        }
+
+        private double detour(FastPlayer p, FastPlayer there) {
+            double more = p == there ? 0.0 : places.left(p) - places.left(there) - DETOUR;
+            return more > 0.0 && more < keys.length + FAR ? more : 0.0;
         }
 
         boolean old() {
@@ -996,7 +1022,7 @@ final class RouteChainBeam {
         }
 
         double whole() {
-            return saved[root] + lead - behind;
+            return saved[root] + lead - behind - slower;
         }
 
         double gain() {
