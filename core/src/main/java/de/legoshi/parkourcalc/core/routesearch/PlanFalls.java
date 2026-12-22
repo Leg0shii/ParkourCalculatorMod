@@ -410,6 +410,7 @@ final class PlanFalls {
     }
 
     private void hold(int ladder, int from, int to, double[] y, PlanCells inside, int ticks, double vy) {
+        PlanAcross.Hover hover = across.hover(ladder, inside);
         for (int at = from; at < to; ) {
             int same = PlanReach.roughly(y[at], map);
             int end = at + 1;
@@ -418,10 +419,9 @@ final class PlanFalls {
             }
             double height = PlanReach.rough(y[at], map);
             if (map.ladders[ladder].spans(height)) {
-                for (PlanAcross.Catch caught : across.catches(falls.get(at).leg, ladder, inside, height, vy, limit - ticks)) {
-                    for (int i = at; i < end; i++) {
-                        falls.get(i).to.catches(caught, falls.get(i).tick + ticks, limit);
-                    }
+                PlanAcross.Catches caught = across.catches(hover, height, vy, limit - ticks);
+                for (int i = at; i < end; i++) {
+                    falls.get(i).to.catches(caught, falls.get(i).tick + ticks, limit);
                 }
             }
             at = end;
