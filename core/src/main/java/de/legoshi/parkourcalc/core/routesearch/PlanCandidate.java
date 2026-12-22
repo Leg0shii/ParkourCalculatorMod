@@ -4,6 +4,8 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class PlanCandidate {
@@ -17,6 +19,7 @@ final class PlanCandidate {
     final PlanLadder ladder;
     final int enters;
     final AtomicInteger touches = new AtomicInteger();
+    final Set<PlanSearch.Root> roots = ConcurrentHashMap.newKeySet();
     final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
