@@ -179,7 +179,8 @@ final class ProofSearch {
     ProofMap map;
     ExactLookAhead[] ahead = {};
     private boolean looking = true;
-    private long lookedMade;
+    private long asked;
+    private long lookedAt;
     private long lookedDead;
     private int blind;
     private static final int LOOKED = 5000;
@@ -350,15 +351,15 @@ final class ProofSearch {
     private void looks(Result result) {
         if (!looking) {
             looking = --blind <= 0;
-            lookedMade = result.made;
+            lookedAt = asked;
             lookedDead = result.ahead;
             return;
         }
-        long made = result.made - lookedMade;
-        if (made < LOOKED) return;
-        looking = (long) RARE * (result.ahead - lookedDead) >= made;
+        long since = asked - lookedAt;
+        if (since < LOOKED) return;
+        looking = (long) RARE * (result.ahead - lookedDead) >= since;
         blind = BLIND;
-        lookedMade = result.made;
+        lookedAt = asked;
         lookedDead = result.ahead;
     }
 
@@ -757,6 +758,7 @@ final class ProofSearch {
 
     private List<Entry> open(final List<Entry> layer, ExactCrew crew, Result result) {
         if (!prune || ahead.length == 0 && map == null || layer.isEmpty() || !once(layer.get(0).node)) return layer;
+        asked += layer.size();
         final boolean[] shut = new boolean[layer.size()];
         crew.run(layer.size(), CHUNK, 1, () -> shut, (worker, index, into) -> {
             Entry e = layer.get(index);
@@ -859,6 +861,7 @@ final class ProofSearch {
                 result.pruned += all.pruned;
                 result.doubled += all.doubled;
                 result.ahead += all.ahead;
+                if (!once(now.get(0).node)) asked += all.made;
                 looks(result);
                 if (all.hit != null && result.goalTick < 0) {
                     result.goalTick = tick + 1;
