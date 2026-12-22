@@ -47,9 +47,49 @@ public final class RouteOrderProbe {
             }
             System.out.println("SLACK " + slack + " nodes " + nodes + " ladder " + ladders + " parts " + parts.size() + " hops " + hops);
         }
+        if (Integer.getInteger("pkc.order.target", 0) > 0) {
+            orders(map, goal, world, timeline, start);
+        }
         for (String file : System.getProperty("pkc.order.routes", "").split(",")) {
             if (!file.isEmpty()) {
                 route(map, world, timeline, start, file);
+            }
+        }
+    }
+
+    private static void orders(RouteChainMap map, RouteGoal goal, FastWorld world, FastWorld[] timeline, FastPlayer start) throws IOException {
+        long t0 = System.nanoTime();
+        RouteOrder.Config config = new RouteOrder.Config();
+        config.target = Integer.getInteger("pkc.order.target");
+        config.runs = Integer.getInteger("pkc.order.runs", config.runs);
+        config.width = Integer.getInteger("pkc.order.width", config.width);
+        config.most = Integer.getInteger("pkc.order.most", config.most);
+        config.hops = Integer.getInteger("pkc.order.hops", config.hops);
+        config.threads = Integer.getInteger("pkc.order.threads", 4);
+        long until = t0 + Integer.getInteger("pkc.order.seconds", 100) * 1_000_000_000L;
+        config.note = text -> System.out.println("  " + text);
+        config.stopped = () -> System.nanoTime() > until;
+        RouteOrder search = new RouteOrder(map, goal.region(), config);
+        search.search();
+        System.out.println(String.format(Locale.ROOT, "ORDERS %d in %.1f s, made %d cut %d landed %d kept %d solves %d, not modelled %s", search.ends.size(), (System.nanoTime() - t0) / 1.0e9,
+                search.made, search.cut, search.landed, search.kept, search.solves(), search.skipped));
+        int walks = Integer.getInteger("pkc.order.walks", 0);
+        Set<String> seen = new HashSet<String>();
+        for (RouteOrderLabel end : search.ends) {
+            if (seen.size() < 20 && seen.add(search.order(end))) {
+                System.out.println(String.format(Locale.ROOT, "ORDER %d miss %.4f%s%n     %s", end.tick, Math.sqrt(Math.max(0.0, end.miss)), search.ticks(end), search.order(end)));
+                if (seen.size() <= walks) {
+                    long t1 = System.nanoTime();
+                    RouteOrderWalk walk = new RouteOrderWalk(t -> timeline == null ? world : timeline[Math.min(t, timeline.length - 1)],
+                            t -> timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(t, timeline.length - 1), timeline.length), goal, search.scene, end, config.threads, 4.0, () -> false);
+                    PlanSearch.Given found = walk.run(start);
+                    System.out.println(String.format(Locale.ROOT, "WALKED %d for %d in %.1f s:%s", found == null ? 0 : found.keys.length, end.tick, (System.nanoTime() - t1) / 1.0e9, walk.note()));
+                }
+                if (seen.size() == 1) {
+                    for (RouteOrderLabel at : end.chain()) {
+                        System.out.println(String.format(Locale.ROOT, "   %4d %s at %.2f %.2f v %.3f %.3f = %.3f", at.tick, map.name(at.node), at.x[at.tick], at.z[at.tick], at.moveX, at.moveZ, at.speed()));
+                    }
+                }
             }
         }
     }
