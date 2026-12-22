@@ -32,6 +32,8 @@ public final class PlanWhole {
         public double possible = 1.0e-3;
         public boolean lands = true;
         public boolean stopsAtFirst = true;
+        public boolean onlyWithLadder = true;
+        public int mostPieces = 400000;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute = (keys, yaws) -> { };
     }
@@ -40,7 +42,16 @@ public final class PlanWhole {
         public int ticks = -1;
         public int[] keys;
         public float[] yaws;
+        public String note = "";
+        public long work;
         public final List<String> notes = new ArrayList<String>();
+    }
+
+    public static final class Misses {
+        public final List<Double> open = new ArrayList<Double>();
+        public final List<String> plans = new ArrayList<String>();
+        public boolean cut;
+        public boolean finished;
     }
 
     private static final class Way {
@@ -51,6 +62,14 @@ public final class PlanWhole {
             this.pieces = pieces;
             this.miss = miss;
         }
+
+        String text() {
+            StringBuilder out = new StringBuilder();
+            for (PlanCandidate piece : pieces) {
+                out.append(" ").append(piece.plan.text());
+            }
+            return out.toString();
+        }
     }
 
     private final FastWorld world;
@@ -60,6 +79,12 @@ public final class PlanWhole {
     private final Config config;
     private final Result result = new Result();
     private final Map<List<PlanCandidate>, Boolean> chained = new HashMap<List<PlanCandidate>, Boolean>();
+    private List<Way> lastOpen = new ArrayList<Way>();
+    private final BooleanSupplier stopped;
+    private boolean prepared;
+    private String uncovered;
+    private int first;
+    private volatile int limit = Integer.MAX_VALUE;
     private PlanMap map;
     private PlanWholeTrunks trunks;
     private PlanWholeList list;
@@ -76,31 +101,43 @@ public final class PlanWhole {
         this.origin = start.copy();
         this.goal = goal;
         this.config = config;
+        this.stopped = () -> config.cancelled.getAsBoolean();
     }
 
-    public Result run() {
+    private String prepare() {
         map = new PlanMap(worldAt(0), origin, goal.region(), false);
         if (origin.onGround && map.start < 0 || !map.hasGoal()) {
-            result.notes.add("not covered");
-            return result;
+            return "not covered";
         }
-        PlanForward forward = new PlanForward(map, config.maxTicks, config.cancelled);
-        int first = forward.seekGoal();
+        if (config.onlyWithLadder && map.ladders.length == 0) {
+            return "no ladder";
+        }
+        PlanForward forward = new PlanForward(map, config.maxTicks, stopped);
+        first = forward.seekGoal();
         if (first < 0) {
-            result.notes.add("no way in the map");
-            return result;
+            return "no way in the map";
         }
-        PlanWholeMap whole = new PlanWholeMap(map, forward, config.cancelled);
-        list = new PlanWholeList(whole, config.mostPlans, config.listWork, config.laterWork, config.cancelled);
+        PlanWholeMap whole = new PlanWholeMap(map, forward, stopped);
+        list = new PlanWholeList(whole, config.mostPlans, config.listWork, config.laterWork, stopped);
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
-        trunks = new PlanWholeTrunks(solver, config.possible, config.cancelled);
+        trunks = new PlanWholeTrunks(solver, config.possible, stopped);
         whole.trunks = trunks;
         whole.whole = draft -> {
             WindowPlan plan = PlanCandidate.plan(draft, map, scene);
             return plan == null ? null : new PlanCandidate(plan, draft, map);
         };
-        ground = new PlanWholeGround(scene, origin, new WindowRows.Target(rect(goal, origin)), this::lands, config.cancelled);
+        ground = new PlanWholeGround(scene, origin, new WindowRows.Target(rect(goal, origin)), this::lands, stopped);
+        return null;
+    }
+
+    public Result run() {
+        String why = prepare();
+        if (why != null) {
+            result.note = why;
+            result.notes.add(why);
+            return result;
+        }
         int least = Math.max(config.leastTicks, first);
         PriorityQueue<int[]> levels = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(l -> l[0] + LATER_TOUCH * (l[1] - 1)).thenComparingInt(l -> l[1]));
         for (int touches = 1; touches <= config.mostTouches; touches++) {
@@ -108,13 +145,43 @@ public final class PlanWhole {
         }
         while (!levels.isEmpty() && !config.cancelled.getAsBoolean()) {
             int[] level = levels.poll();
-            if (level[0] > config.maxTicks || result.ticks > 0 && level[0] >= result.ticks) {
+            if (level[0] > config.maxTicks || level[0] >= limit || list.pieces > config.mostPieces) {
                 continue;
             }
             target(level[0], level[1]);
+            result.note = String.format(Locale.ROOT, "%d ticks with %d touches, %d ways, %d tests", level[0], level[1], list.pieces, solver.reaches);
+            result.work = solver.passes;
             levels.add(new int[]{level[0] + 1, level[1]});
         }
         return result;
+    }
+
+    public void shorterThan(int ticks) {
+        limit = Math.min(limit, ticks);
+    }
+
+    public Misses misses(int ticks, BooleanSupplier until) {
+        config.cancelled = until;
+        config.lands = false;
+        if (!prepared) {
+            uncovered = prepare();
+            prepared = true;
+        }
+        Misses out = new Misses();
+        if (uncovered != null) {
+            out.finished = first < 0 && uncovered.equals("no way in the map");
+            return out;
+        }
+        for (int touches = 1; touches <= config.mostTouches && ticks >= first; touches++) {
+            target(ticks, touches);
+            for (Way way : lastOpen) {
+                out.open.add(way.miss);
+                out.plans.add(way.text());
+            }
+        }
+        out.cut = list.cut;
+        out.finished = !config.cancelled.getAsBoolean();
+        return out;
     }
 
     private void target(int ticks, int touches) {
@@ -132,6 +199,7 @@ public final class PlanWhole {
         int withoutOpen = open.size();
         join(new ArrayList<PlanCandidate>(), list.start, ticks, touches, open, tried);
         open.sort(Comparator.comparingDouble(w -> w.miss));
+        lastOpen = open;
         int landed = 0;
         long landing = System.nanoTime();
         for (Way way : open) {
@@ -152,11 +220,7 @@ public final class PlanWhole {
             if (lands) {
                 landed++;
             }
-            StringBuilder text = new StringBuilder();
-            for (PlanCandidate piece : way.pieces) {
-                text.append(" ").append(piece.plan.text());
-            }
-            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by, text));
+            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by, way.text()));
             if (!shape.isEmpty()) {
                 result.notes.add(shape + "after the exact tries:" + solver.trace() + solver.describe(true));
             }
@@ -264,6 +328,7 @@ public final class PlanWhole {
                     result.ticks = t + 1;
                     result.keys = Arrays.copyOf(keys, t + 1);
                     result.yaws = Arrays.copyOf(yaws, t + 1);
+                    shorterThan(result.ticks);
                     config.onRoute.accept(result.keys, result.yaws);
                 }
                 return true;

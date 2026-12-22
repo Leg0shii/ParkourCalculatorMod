@@ -53,6 +53,7 @@ final class WholeBench {
         config.onRoute = (keys, yaws) -> steps.append(" [").append(keys.length).append(" at ").append((System.nanoTime() - began) / 1000000L).append(" ms]");
         config.leastTicks = Integer.getInteger("pkc.whole.least", 1);
         config.maxTicks = Integer.getInteger("pkc.whole.most", 72);
+        config.onlyWithLadder = false;
         config.lands = !Boolean.getBoolean("pkc.whole.count");
         config.mostTouches = Integer.getInteger("pkc.whole.touches", 3);
         FastWorld world = p.timeline != null ? p.timeline[0] : p.world;
