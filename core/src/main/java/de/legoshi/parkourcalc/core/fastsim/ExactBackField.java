@@ -59,6 +59,13 @@ final class ExactBackField implements ExactLookAhead {
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
     private static final int SPARE_TRIES = 20;
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
+    static final int BOXED = Integer.getInteger("pkc.back.boxed", 20);
+    volatile int tries = CHAIN;
+
+    void brief(boolean few) {
+        tries = few ? Math.min(BOXED, CHAIN) : CHAIN;
+    }
+
     private final double fastest;
     private final boolean swims;
     private final double stream;
@@ -1050,12 +1057,14 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private boolean unlinked(Asked asked) {
+        int few = tries;
+        if (few < CHAIN) return !linked(asked, new Chain(few, null));
         int shallow = Math.max(1, CHAIN / 10);
         boolean deep = spare.get() > 0;
-        int tries = deep ? CHAIN : shallow;
-        Chain chain = new Chain(tries, null);
+        int most = deep ? CHAIN : shallow;
+        Chain chain = new Chain(most, null);
         boolean out = !linked(asked, chain);
-        int used = tries - chain.left;
+        int used = most - chain.left;
         if (chain.left < 0) spare.addAndGet(deep ? -CHAIN : 1);
         else if (out && used > shallow && spare.get() < SPARE_TRIES * CHAIN) spare.addAndGet(4 * used);
         return out;

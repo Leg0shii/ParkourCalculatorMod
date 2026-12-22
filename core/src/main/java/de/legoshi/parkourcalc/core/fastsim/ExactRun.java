@@ -297,6 +297,7 @@ final class ExactRun {
             search.through = i + 1 < turns || cell != null || decide != null;
             search.speeds = number(SPEEDS, i);
             search.rough = pass.rough();
+            for (ExactLookAhead look : ahead) if (look instanceof ExactBackField) ((ExactBackField) look).brief(pass.box);
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
             report.passes++;

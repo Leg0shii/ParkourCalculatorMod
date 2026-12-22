@@ -191,7 +191,7 @@ public final class ProofMain {
         ExactRun run = new ExactRun(c);
         run.watch = watch;
         run.say = System.out::println;
-        ExactDuel decide = "false".equals(System.getProperty("pkc.proof.decide")) ? null : new ExactDuel(c, () -> false, nanos, System.getProperty("pkc.proof.decide", ExactDuel.WALK));
+        ExactDuel decide = "false".equals(System.getProperty("pkc.proof.decide")) ? null : new ExactDuel(c, () -> false, nanos, System.getProperty("pkc.proof.decide", ExactDuel.CHAIN));
         if (decide != null && decide.walk != null) decide.walk.say = System.out::println;
         if (decide != null && decide.tree != null) decide.tree.say = System.out::println;
         if (decide != null && decide.walk != null && path != null) decide.walk.before = learn -> {
