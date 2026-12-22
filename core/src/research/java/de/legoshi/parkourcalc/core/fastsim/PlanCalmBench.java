@@ -82,6 +82,7 @@ final class PlanCalmBench {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+        res.note += " " + hit.note;
         res.found = hit.found;
         res.ticks = hit.ticks;
         res.valid = true;

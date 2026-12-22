@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 final class RouteSiblings {
@@ -35,6 +36,7 @@ final class RouteSiblings {
 
     private static final double APART = Double.parseDouble(System.getProperty("pkc.route.siblingApart", "0.1"));
     private static final long LOOK_NANOS = Long.getLong("pkc.route.siblingLookMs", 100L) * 1_000_000L;
+    private static final long LOOK_SQUARE = 1600L;
     private static final long ROUND_NANOS = Long.getLong("pkc.route.siblingRoundMs", 2000L) * 1_000_000L;
     private static final long OWN_NANOS = Long.getLong("pkc.route.siblingOwnMs", 4000L) * 1_000_000L;
     private static final long DRY_NANOS = Long.getLong("pkc.route.siblingDryMs", 700L) * 1_000_000L;
@@ -75,8 +77,9 @@ final class RouteSiblings {
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
         best = known;
         paths.add(path(keys, yaws));
-        boolean gains = round(new Route(keys, yaws), OWN_NANOS, true);
-        gains |= round(new Route(best == null ? keys : best.keys, best == null ? yaws : best.yaws), ROUND_NANOS, false);
+        Route from = known == null ? new Route(keys, yaws) : new Route(known.keys, known.yaws);
+        round(from, ROUND_NANOS, false);
+        boolean gains = round(new Route(keys, yaws), OWN_NANOS, true) || best != known;
         while (gains && !over()) {
             gains = round(new Route(best.keys, best.yaws), ROUND_NANOS, false);
         }
@@ -93,7 +96,7 @@ final class RouteSiblings {
         }
         double before = best == null ? Double.MAX_VALUE : best.cost;
         long began = System.nanoTime();
-        long until = Math.min(end, began + nanos);
+        AtomicLong ready = new AtomicLong(base == null ? 0L : began);
         Deque<Route> waiting = new ArrayDeque<Route>();
         PlanSearch.Config c = new PlanSearch.Config();
         c.threads = Math.max(1, config.threads / 2);
@@ -104,7 +107,15 @@ final class RouteSiblings {
         c.ownOrders = own;
         c.mapped = base;
         fresh = Long.MAX_VALUE;
-        c.cancelled = () -> over() || System.nanoTime() > until || System.nanoTime() - fresh > DRY_NANOS;
+        PlanSearch[] running = new PlanSearch[1];
+        BooleanSupplier done = () -> {
+            long now = System.nanoTime();
+            if (ready.get() == 0L && running[0] != null && running[0].firstPossibleTick() >= 0) {
+                ready.compareAndSet(0L, now);
+            }
+            return over() || ready.get() != 0L && now - ready.get() > nanos || now - fresh > DRY_NANOS;
+        };
+        c.cancelled = done;
         if (own) {
             c.near = new PlanSearch.Given(from.keys, from.yaws);
         } else {
@@ -112,12 +123,13 @@ final class RouteSiblings {
         }
         c.onRoute = (k, y) -> offer(waiting, new Route(k, y));
         PlanSearch search = new PlanSearch(world, worlds, origin, goal, c);
+        running[0] = search;
         Thread finder = new Thread(search::run, "pkc-route-siblings");
         finder.setDaemon(true);
         finder.start();
         Thread[] crew = new Thread[Math.max(1, config.threads - config.threads / 2)];
         for (int i = 0; i < crew.length; i++) {
-            crew[i] = new Thread(() -> work(finder, waiting, until), "pkc-route-sibling-" + i);
+            crew[i] = new Thread(() -> work(finder, waiting, done), "pkc-route-sibling-" + i);
             crew[i].setDaemon(true);
             crew[i].start();
         }
@@ -165,12 +177,15 @@ final class RouteSiblings {
         }
     }
 
-    private void work(Thread finder, Deque<Route> waiting, long until) {
-        while (!over() && System.nanoTime() < until) {
+    private void work(Thread finder, Deque<Route> waiting, BooleanSupplier done) {
+        while (!over()) {
             boolean more = finder.isAlive();
             Route route;
             synchronized (this) {
                 route = waiting.poll();
+            }
+            if (route != null && done.getAsBoolean() && calmed > 0) {
+                return;
             }
             if (route == null) {
                 if (!more) {
@@ -185,7 +200,7 @@ final class RouteSiblings {
                 continue;
             }
             PlanCalm.Config look = new PlanCalm.Config();
-            look.nanos = LOOK_NANOS;
+            look.nanos = Math.max(LOOK_NANOS, LOOK_NANOS * route.keys.length * route.keys.length / LOOK_SQUARE);
             look.cancelled = config.cancelled;
             PlanCalm.Result calm = solver.calm(route.keys, route.yaws, look);
             synchronized (this) {
