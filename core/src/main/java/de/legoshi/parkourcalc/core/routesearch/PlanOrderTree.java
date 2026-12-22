@@ -105,6 +105,7 @@ final class PlanOrderTree implements PlanReach.Landings {
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final PlanAlive alive;
+    private final PlanWants wants;
     private final int target;
     private final PlanClimbs climbs;
     private final int mostOrders;
@@ -121,6 +122,7 @@ final class PlanOrderTree implements PlanReach.Landings {
         this.map = map;
         this.alive = alive;
         this.remaining = alive.mask();
+        this.wants = alive.wants();
         this.target = target;
         this.climbs = climbs;
         this.mostOrders = mostOrders;
@@ -261,6 +263,16 @@ final class PlanOrderTree implements PlanReach.Landings {
             known.cells.add(cells);
         }
         known.leaves.set(leave);
+    }
+
+    @Override
+    public boolean wants(int contact, int tick) {
+        return wants.contact(contact, tick);
+    }
+
+    @Override
+    public double lowest(int tick) {
+        return wants.lowest(tick);
     }
 
     @Override
