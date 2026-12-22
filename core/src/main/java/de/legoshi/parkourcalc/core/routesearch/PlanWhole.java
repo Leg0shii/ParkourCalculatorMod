@@ -176,6 +176,11 @@ public final class PlanWhole {
         return misses(ticks, true, until);
     }
 
+    boolean lands(int ticks, BooleanSupplier until) {
+        misses(ticks, true, until);
+        return result.ticks > 0 && result.ticks <= ticks;
+    }
+
     private Misses misses(int ticks, boolean lands, BooleanSupplier until) {
         config.cancelled = until;
         config.lands = lands;
