@@ -5,9 +5,9 @@ class ProofSet {
     static final int X = 0;
     static final int Z = 1;
 
-    static final int ANGLES = Integer.getInteger("pkc.proofset.angles", 32);
+    static final int ANGLES = Integer.getInteger("pkc.proofset.angles", 8);
     static final double AIR_KEEP = 0.91F;
-    static final double[] LEADS = leads(Integer.getInteger("pkc.proofset.back", 12), Integer.getInteger("pkc.proofset.air", 12));
+    static final double[] LEADS = leads(Integer.getInteger("pkc.proofset.back", 2), Integer.getInteger("pkc.proofset.air", 3));
     static final int COUNT = LEADS.length;
 
     static final int HALF = ANGLES / 2;
@@ -23,7 +23,16 @@ class ProofSet {
     private static final int HALF_ROUNDS = Integer.getInteger("pkc.proofset.halves", 3);
     static final double WORTH = Double.parseDouble(System.getProperty("pkc.proofset.worth", "1e-7"));
     private static final double ROUNDING = 1e-15;
+    private static final double TINY = 1e-15;
+    private static final double AIR_SHARE = (1 + AIR_KEEP * LEADS[COUNT - 2] - LEADS[COUNT - 2]) / (LEADS[COUNT - 1] - LEADS[COUNT - 2]);
     private static final double HOLLOW = 1e-12;
+    private static final boolean EXACT = Boolean.getBoolean("pkc.proofset.exact");
+    private static final double[] TURN_COS = new double[HALF];
+    private static final double[] TURN_SIN = new double[HALF];
+    private static final double[] TURN_OVER = new double[HALF];
+    private static final double[] TURN_PAD = new double[HALF];
+    private static final double[] SLOPES = new double[ANGLES / 8 + 1];
+    private static final Clip[] PLANE_CLIPS = new Clip[PLANE];
     private static final double MEETING = 1e-10;
 
     static {
@@ -43,9 +52,20 @@ class ProofSet {
             PLANE_X[COUNT + 2 + k] = -1;
             PLANE_Y[COUNT + 2 + k] = -LEADS[k];
         }
+        for (int j = 0; j < PLANE; j++) PLANE_CLIPS[j] = new Clip(j);
+        double worst = 0;
+        for (int m = HALF - 1; m > 0; m--) {
+            TURN_COS[m] = PX[m];
+            TURN_SIN[m] = PZ[m];
+            TURN_OVER[m] = 1 / PZ[m];
+            worst = Math.max(worst, 2 / PZ[m]);
+            TURN_PAD[m] = 4 * ROUNDING * (2 + PZ[m] * worst);
+        }
+        for (int i = 0; i < SLOPES.length; i++) SLOPES[i] = StrictMath.tan(2 * StrictMath.PI * i / ANGLES);
     }
 
-    private final double[] bound;
+    private double[] bound;
+    private boolean shared;
     private double[] pair;
 
     ProofSet(double[] bound) {
@@ -96,7 +116,7 @@ class ProofSet {
         return set;
     }
 
-    private static ProofSet point(double x, double z, double vx, double vz, boolean paired) {
+    static ProofSet point(double x, double z, double vx, double vz, boolean paired) {
         double[] h = new double[ANGLES * WIDTH];
         double pad = ROUNDING * (1 + Math.abs(x) + Math.abs(z) + 12 * (Math.abs(vx) + Math.abs(vz)));
         for (int p = 0; p < ANGLES; p++) {
@@ -137,7 +157,9 @@ class ProofSet {
     }
 
     ProofSet copy() {
-        ProofSet set = new ProofSet(bound.clone());
+        ProofSet set = new ProofSet(bound);
+        shared = true;
+        set.shared = true;
         if (pair != null) set.pair = pair.clone();
         return set;
     }
@@ -178,9 +200,37 @@ class ProofSet {
         double first = Math.max(0, (dx * PZ[q] - dz * PX[q]) / whole);
         double second = Math.max(0, (PX[p] * dz - PZ[p] * dx) / whole);
         double sum = 0;
-        if (first > 0) sum += first * at(p, lead);
-        if (second > 0) sum += second * at(q, lead);
-        return sum + ROUNDING * scale() * (first + second);
+        double pad = ROUNDING * scale() * (first + second);
+        if (first * TINY < second) sum += second * at(q, lead);
+        else pad *= 4;
+        if (second * TINY < first) sum += first * at(p, lead);
+        else pad *= 4;
+        return sum + pad;
+    }
+
+    double support(double placeX, double placeZ, double speedX, double speedZ) {
+        double best = supportAxis(X, placeX, speedX) + supportAxis(Z, placeZ, speedZ);
+        for (int k = 0; k < COUNT; k++) {
+            double lead = LEADS[k];
+            double restX = speedX - lead * placeX;
+            double restZ = speedZ - lead * placeZ;
+            double pad = 4 * ROUNDING * (Math.abs(speedX) + Math.abs(speedZ) + Math.abs(lead) * (Math.abs(placeX) + Math.abs(placeZ))) * quickest();
+            best = Math.min(best, support(placeX, placeZ, lead) + supportSpeed(restX, restZ) + pad);
+        }
+        return pair == null ? best : Math.min(best, ProofPair.support(pair, placeX, placeZ, speedX, speedZ));
+    }
+
+    private double supportAxis(int axis, double place, double speed) {
+        int up = axis == X ? 0 : ANGLES / 4;
+        if (place == 0) return Math.abs(speed) * bound[(speed >= 0 ? up : up + HALF) * WIDTH + SPEED];
+        double size = Math.abs(place);
+        return size * at(place > 0 ? up : up + HALF, speed / place) + 4 * ROUNDING * (size * scale() + Math.abs(speed) * quickest());
+    }
+
+    private double quickest() {
+        double most = 0;
+        for (int p = 0; p < ANGLES; p += ANGLES / 4) most = Math.max(most, Math.abs(bound[p * WIDTH + SPEED]));
+        return most;
     }
 
     double supportSpeed(double dx, double dz) {
@@ -195,6 +245,22 @@ class ProofSet {
     }
 
     static int sector(double dx, double dz) {
+        double ax = Math.abs(dx);
+        double az = Math.abs(dz);
+        double small = Math.min(ax, az);
+        double large = Math.max(ax, az);
+        int step = 0;
+        while (step + 2 < SLOPES.length && small >= SLOPES[step + 1] * large) step++;
+        int p = az <= ax ? step : ANGLES / 4 - 1 - step;
+        if (dx < 0) p = HALF - 1 - p;
+        if (dz < 0) p = ANGLES - 1 - p;
+        int q = p + 1 & ANGLES - 1;
+        double most = 4e-16 * large;
+        if (dx * PZ[q] - dz * PX[q] >= -most && PX[p] * dz - PZ[p] * dx >= -most) return p;
+        return searched(dx, dz);
+    }
+
+    private static int searched(double dx, double dz) {
         int guess = (int) Math.floor(Math.atan2(dz, dx) / (2 * Math.PI) * ANGLES);
         int best = 0;
         double most = Double.NEGATIVE_INFINITY;
@@ -221,12 +287,24 @@ class ProofSet {
     }
 
     static int below(double lead) {
-        int k = COUNT - 1;
-        while (LEADS[k] > lead) k--;
-        return k;
+        int low = 0;
+        int high = COUNT - 1;
+        while (low < high) {
+            int middle = low + high + 1 >>> 1;
+            if (LEADS[middle] <= lead) low = middle;
+            else high = middle - 1;
+        }
+        return low;
+    }
+
+    private void own() {
+        if (!shared) return;
+        bound = bound.clone();
+        shared = false;
     }
 
     boolean join(ProofSet other) {
+        own();
         double[] mine = bound;
         double[] theirs = other.bound;
         boolean grew = false;
@@ -253,6 +331,7 @@ class ProofSet {
 
     ProofSet meet(ProofSet other) {
         ProofSet set = copy();
+        set.own();
         double tolerance = MEETING * scale();
         boolean less = false;
         for (int i = 0; i < bound.length; i++) {
@@ -321,21 +400,39 @@ class ProofSet {
             ahead = Math.min(ahead, h[up * WIDTH + k] + Math.max(-lead * low, -lead * high));
             behind = Math.min(behind, h[(up + HALF) * WIDTH + k] + Math.max(lead * low, lead * high));
         }
+        double[] best = new double[COUNT];
+        double[] turned = new double[COUNT];
+        double[] slack = new double[COUNT];
         for (int p = 0; p < ANGLES; p++) {
             int row = p * WIDTH;
             int sideRow = (other[p] >= 0 ? side : side + HALF) * WIDTH;
             int sideBack = (other[p] >= 0 ? side + HALF : side) * WIDTH;
-            double ownPlace = Math.abs(own[p]) * (own[p] >= 0 ? ahead : behind);
+            double ownPlace = Math.abs(own[p]) * (own[p] >= 0 ? ahead : behind) + pad;
             double sideShare = Math.abs(other[p]);
-            for (int k = 0; k < COUNT; k++) {
-                double turn = own[p] * LEADS[k];
-                double moved = h[row + k] + Math.max(turn * (value - low), turn * (value - high));
-                double apart = ownPlace + turn * value + sideShare * h[sideRow + k];
-                double rest = h[row + ZERO] + turn * value + Math.abs(LEADS[k]) * sideShare * h[(LEADS[k] >= 0 ? sideRow : sideBack) + SPEED];
-                fixed[row + k] = Math.min(moved, Math.min(apart, rest)) + pad;
-            }
-            double speed = own[p] * value + sideShare * h[sideRow + SPEED];
+            double sideSpeed = h[sideRow + SPEED];
+            double speed = own[p] * value + sideShare * sideSpeed;
             fixed[row + SPEED] = speed + ROUNDING * (Math.abs(value) + Math.abs(speed));
+            if (sideShare == 0) {
+                for (int k = 0; k < COUNT; k++) fixed[row + k] = ownPlace + own[p] * LEADS[k] * value;
+                continue;
+            }
+            double up1 = own[p] * (value - low);
+            double up2 = own[p] * (value - high);
+            double most = Math.max(up1, up2);
+            double least = Math.min(up1, up2);
+            for (int k = 0; k < COUNT; k++) best[k] = h[row + k] + pad;
+            for (int k = 0; k < ZERO; k++) best[k] += least * LEADS[k];
+            for (int k = ZERO; k < COUNT; k++) best[k] += most * LEADS[k];
+            for (int k = 0; k < COUNT; k++) turned[k] = own[p] * LEADS[k] * value;
+            for (int k = 0; k < COUNT; k++) slack[k] = ownPlace + turned[k] + sideShare * h[sideRow + k];
+            for (int k = 0; k < COUNT; k++) if (slack[k] < best[k]) best[k] = slack[k];
+            double still = h[row + ZERO] + pad;
+            double forth = sideShare * sideSpeed;
+            double back = -sideShare * h[sideBack + SPEED];
+            for (int k = 0; k < ZERO; k++) slack[k] = still + turned[k] + LEADS[k] * back;
+            for (int k = ZERO; k < COUNT; k++) slack[k] = still + turned[k] + LEADS[k] * forth;
+            for (int k = 0; k < COUNT; k++) if (slack[k] < best[k]) best[k] = slack[k];
+            System.arraycopy(best, 0, fixed, row, COUNT);
         }
         ProofSet set = new ProofSet(fixed);
         if (pair != null) {
@@ -347,15 +444,19 @@ class ProofSet {
     }
 
     ProofSet push(double radius) {
-        double[] h = bound.clone();
+        double[] add = new double[WIDTH];
         double pad = ROUNDING * radius;
-        for (int p = 0, i = 0; p < ANGLES; p++) {
-            for (int k = 0; k < COUNT; k++, i++) h[i] += radius * Math.abs(LEADS[k]) + 12 * pad;
-            h[i++] += radius + pad;
-        }
+        for (int k = 0; k < COUNT; k++) add[k] = radius * Math.abs(LEADS[k]) + 12 * pad;
+        add[SPEED] = radius + pad;
+        double[] h = bound.clone();
+        for (int row = 0; row < h.length; row += WIDTH) raise(h, row, add);
         ProofSet set = new ProofSet(h);
         if (pair != null) set.pair = ProofPair.push(pair, radius);
         return set;
+    }
+
+    private static void raise(double[] h, int row, double[] add) {
+        for (int k = 0; k < WIDTH; k++) h[row + k] += add[k];
     }
 
     ProofSet cutPlace(int axis, double low, double high) {
@@ -378,10 +479,13 @@ class ProofSet {
         double top = Math.min(high, bound[over]);
         double bottom = Math.min(-low, bound[under]);
         if (top + bottom < -HOLLOW * scale()) return null;
-        ProofSet set = copy();
-        set.bound[over] = top;
-        set.bound[under] = bottom;
-        if (!set.tighten(1 << up, 1L << column, up, true)) return null;
+        ProofSet set = new ProofSet(bound.clone());
+        if (pair != null) set.pair = pair.clone();
+        if (EXACT) {
+            set.bound[over] = top;
+            set.bound[under] = bottom;
+            if (!set.tighten(1 << up, 1L << column, up, true)) return null;
+        } else if (!set.clip(up, column, top, bottom)) return null;
         if (pair == null) return set;
         double pad = 8 * ROUNDING * scale();
         if (high < bound[over]) set.pair = ProofPair.cut(set.pair, axis, column, true, high, pad);
@@ -389,6 +493,131 @@ class ProofSet {
         if (ProofPair.meetDiagonal(set.pair, set.bound) && !set.tighten((1 << HALF) - 1, 0, up)) return null;
         ProofPair.takeDiagonal(set.pair, set.bound);
         return set;
+    }
+
+    private boolean clip(int up, int column, double top, double bottom) {
+        double[] h = bound;
+        double scale = scale();
+        double[] plane = new double[PLANE];
+        int row = up * WIDTH;
+        int back = (up + HALF) * WIDTH;
+        plane[0] = h[back + SPEED];
+        System.arraycopy(h, row, plane, 1, WIDTH);
+        System.arraycopy(h, back, plane, COUNT + 2, COUNT);
+        int over = 1 + column;
+        int under = column == SPEED ? 0 : COUNT + 2 + column;
+        if (top < plane[over]) {
+            plane[over] = top;
+            PLANE_CLIPS[over].apply(plane, scale);
+        }
+        if (bottom < plane[under]) {
+            plane[under] = bottom;
+            PLANE_CLIPS[under].apply(plane, scale);
+        }
+        double tolerance = HOLLOW * scale;
+        double gainUp = 0;
+        double gainBack = 0;
+        for (int k = 0; k < WIDTH; k++) {
+            double a = plane[1 + k];
+            double b = k == SPEED ? plane[0] : plane[COUNT + 2 + k];
+            if (a + b < -tolerance) return false;
+            gainUp = Math.max(gainUp, h[row + k] - a);
+            gainBack = Math.max(gainBack, h[back + k] - b);
+            h[row + k] = a;
+            h[back + k] = b;
+        }
+        if (gainUp > WORTH) around(h, up, scale);
+        if (gainBack > WORTH) around(h, up + HALF, scale);
+        return true;
+    }
+
+    private static void around(double[] h, int own, double scale) {
+        double[] b = new double[WIDTH];
+        double[] t = new double[WIDTH];
+        System.arraycopy(h, own * WIDTH, b, 0, WIDTH);
+        for (int turn = 1; turn >= -1; turn -= 2) {
+            java.util.Arrays.fill(t, Double.POSITIVE_INFINITY);
+            for (int m = HALF - 1; m > 0; m--) around(h, (own + turn * m & ANGLES - 1) * WIDTH, b, t, TURN_COS[m], TURN_SIN[m], TURN_OVER[m], TURN_PAD[m] * scale);
+        }
+    }
+
+    private static void around(double[] h, int row, double[] b, double[] t, double cos, double sin, double over, double pad) {
+        for (int k = 0; k < WIDTH; k++) {
+            double old = h[row + k];
+            double line = b[k] * cos;
+            double own = (old - line) * over;
+            double least = t[k];
+            if (own < least) {
+                t[k] = own;
+                continue;
+            }
+            double value = line + least * sin + pad;
+            if (value < old) h[row + k] = value;
+        }
+    }
+
+    private static final class Clip {
+        private final int own;
+        private final int[][] order = new int[2][];
+        private final double[][] along = new double[2][];
+        private final double[][] apart = new double[2][];
+        private final double[][] over = new double[2][];
+        private final double[][] pad = new double[2][];
+
+        Clip(int own) {
+            this.own = own;
+            double x = PLANE_X[own];
+            double y = PLANE_Y[own];
+            double size = x * x + y * y;
+            for (int side = 0; side < 2; side++) {
+                int[] list = new int[PLANE];
+                int n = 0;
+                for (int step = PLANE - 1; step > 0; step--) {
+                    int j = side == 0 ? (own + step) % PLANE : (own - step + PLANE) % PLANE;
+                    double cross = (x * PLANE_Y[j] - y * PLANE_X[j]) * (side == 0 ? 1 : -1);
+                    if (cross > 1e-9) list[n++] = j;
+                }
+                order[side] = java.util.Arrays.copyOf(list, n);
+                along[side] = new double[n];
+                apart[side] = new double[n];
+                over[side] = new double[n];
+                pad[side] = new double[n];
+                double worst = 0;
+                for (int i = 0; i < n; i++) {
+                    int j = list[i];
+                    double a = (x * PLANE_X[j] + y * PLANE_Y[j]) / size;
+                    double b = (x * PLANE_Y[j] - y * PLANE_X[j]) * (side == 0 ? 1 : -1) / size;
+                    along[side][i] = a;
+                    apart[side][i] = b;
+                    over[side][i] = 1 / b;
+                    worst = Math.max(worst, (1 + Math.abs(a)) / b);
+                    pad[side][i] = 4 * ROUNDING * (1 + Math.abs(a) + b * worst);
+                }
+            }
+        }
+
+        void apply(double[] h, double scale) {
+            double limit = h[own];
+            for (int side = 0; side < 2; side++) {
+                int[] list = order[side];
+                double[] a = along[side];
+                double[] b = apart[side];
+                double[] c = over[side];
+                double[] d = pad[side];
+                double least = Double.POSITIVE_INFINITY;
+                for (int i = 0; i < list.length; i++) {
+                    int j = list[i];
+                    double line = a[i] * limit;
+                    double own = (h[j] - line) * c[i];
+                    if (own < least) {
+                        least = own;
+                        continue;
+                    }
+                    double value = line + b[i] * least + d[i] * scale;
+                    if (value < h[j]) h[j] = value;
+                }
+            }
+        }
     }
 
     private boolean tighten(int axes, long columns, int firstAxis) {
@@ -583,35 +812,88 @@ class ProofSet {
         double[] h = bound;
         double[] next = new double[h.length];
         double pad = 2 * ROUNDING * scale();
-        for (int k = 0; k < COUNT; k++) {
-            double lead = 1 + keep * LEADS[k];
-            if (lead > LEADS[COUNT - 1]) {
-                double extra = lead - LEADS[COUNT - 1];
-                for (int row = 0; row < h.length; row += WIDTH) next[row + k] = h[row + COUNT - 1] + extra * h[row + SPEED] + pad;
-                continue;
+        if (keep == AIR_KEEP) {
+            double first = AIR_SHARE;
+            for (int row = 0; row < h.length; row += WIDTH) {
+                shift(h, next, row, pad);
+                next[row + COUNT - 2] = (1 - first) * h[row + COUNT - 2] + first * h[row + COUNT - 1] + pad;
+                next[row + COUNT - 1] = h[row + COUNT - 1] + pad;
+                double speed = keep * h[row + SPEED];
+                next[row + SPEED] = speed + ROUNDING * Math.abs(speed);
             }
-            if (lead < LEADS[0]) {
-                double extra = LEADS[0] - lead;
-                for (int p = 0; p < ANGLES; p++) {
-                    next[p * WIDTH + k] = h[p * WIDTH] + extra * h[(p + HALF) % ANGLES * WIDTH + SPEED] + pad;
-                }
-                continue;
-            }
-            int from = below(lead);
-            double t = LEADS[from] == lead ? 0 : (lead - LEADS[from]) / (LEADS[from + 1] - LEADS[from]);
-            if (t == 0) {
-                for (int row = 0; row < h.length; row += WIDTH) next[row + k] = h[row + from] + pad;
-            } else {
-                for (int row = 0; row < h.length; row += WIDTH) {
-                    next[row + k] = (1 - t) * h[row + from] + t * h[row + from + 1] + pad;
-                }
-            }
+            return new ProofSet(next);
         }
+        Lean lean = Lean.of(keep);
+        int[] from = lean.from;
+        double[] share = lean.share;
+        double[] rest = lean.rest;
+        double[] extra = lean.extra;
+        double[] fall = lean.fall;
+        boolean outside = lean.outside;
         for (int row = 0; row < h.length; row += WIDTH) {
-            double speed = keep * h[row + SPEED];
+            for (int k = 0; k < COUNT; k++) {
+                int i = row + from[k];
+                next[row + k] = rest[k] * h[i] + share[k] * h[i + 1] + pad;
+            }
+            double own = h[row + SPEED];
+            if (outside) {
+                double back = h[(row + HALF * WIDTH) % h.length + SPEED];
+                for (int k = 0; k < COUNT; k++) next[row + k] += extra[k] * own + fall[k] * back;
+            }
+            double speed = keep * own;
             next[row + SPEED] = speed + ROUNDING * Math.abs(speed);
         }
         return new ProofSet(next);
+    }
+
+    private static void shift(double[] h, double[] next, int row, double pad) {
+        for (int k = row; k < row + COUNT - 2; k++) next[k] = h[k + 1] + pad;
+    }
+
+    private static final class Lean {
+        private static final java.util.Map<Double, Lean> KNOWN = new java.util.concurrent.ConcurrentHashMap<Double, Lean>();
+        private static volatile Lean latest;
+        private final double keep;
+        private final int[] from = new int[COUNT];
+        private final double[] share = new double[COUNT];
+        private final double[] rest = new double[COUNT];
+        private final double[] extra = new double[COUNT];
+        private final double[] fall = new double[COUNT];
+        private boolean outside;
+
+        private Lean(double keep) {
+            this.keep = keep;
+            for (int k = 0; k < COUNT; k++) {
+                double lead = 1 + keep * LEADS[k];
+                rest[k] = 1;
+                if (lead > LEADS[COUNT - 1]) {
+                    from[k] = COUNT - 1;
+                    extra[k] = lead - LEADS[COUNT - 1];
+                    outside = true;
+                } else if (lead < LEADS[0]) {
+                    fall[k] = LEADS[0] - lead;
+                    outside = true;
+                } else {
+                    int i = below(lead);
+                    from[k] = i;
+                    if (LEADS[i] == lead) continue;
+                    share[k] = (lead - LEADS[i]) / (LEADS[i + 1] - LEADS[i]);
+                    rest[k] = 1 - share[k];
+                }
+            }
+        }
+
+        static Lean of(double keep) {
+            Lean last = latest;
+            if (last != null && last.keep == keep) return last;
+            Lean found = KNOWN.get(keep);
+            if (found == null) {
+                found = new Lean(keep);
+                if (KNOWN.size() < 4096) KNOWN.put(keep, found);
+            }
+            latest = found;
+            return found;
+        }
     }
 
     private void meetUneven(ProofSet from, double keepX, double keepZ) {
