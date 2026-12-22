@@ -1190,7 +1190,7 @@ public final class RouteSearch {
                 if (config.holdTicks[k] <= config.holdTicks[k - 1]) rising = false;
             }
             this.risingHolds = rising;
-            this.prune = fast != null && PRUNE_TWINS;
+            this.prune = fast != null && fast.model() instanceof Movement189 && PRUNE_TWINS;
             this.singleMasks = masksOf(actions);
             this.singleStill = stillOf(actions, singleMasks);
             this.singleTwin = twinOf(actions, singleMasks);
