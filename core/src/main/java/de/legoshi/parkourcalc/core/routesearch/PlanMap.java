@@ -32,6 +32,7 @@ final class PlanMap implements Cloneable {
     private static final double START_SPILL = 1.0;
     private static final double START_AREA = 0.05;
     private static final double KICKED_SPEED = 0.26;
+    private static final int ANY_TICK = -1;
 
     FastPlayer origin;
     final PlanEffects effects;
@@ -40,6 +41,7 @@ final class PlanMap implements Cloneable {
     private final long[][] grips;
     private final FastWorld ground;
     private final BitSet[] present;
+    private int since;
     PlanCells anywhere;
     final PlanSurface[] surfaces;
     final PlanLift[] lifts;
@@ -211,7 +213,12 @@ final class PlanMap implements Cloneable {
     }
 
     boolean landsAt(int surface, int tick) {
-        return present == null || present[surface] == null || present[surface].get(timed.version(tick - 1));
+        return present == null || since == ANY_TICK || present[surface] == null || present[surface].get(timed.version(since + tick - 1));
+    }
+
+    PlanMap since(int tick) {
+        since = tick;
+        return this;
     }
 
     PlanHangs hangs(double height, double motion) {
@@ -223,6 +230,7 @@ final class PlanMap implements Cloneable {
             PlanMap out = (PlanMap) clone();
             out.origin = player;
             out.held = grip(player, ladder);
+            out.since = ANY_TICK;
             out.start = NONE;
             out.anywhere = null;
             return out;
