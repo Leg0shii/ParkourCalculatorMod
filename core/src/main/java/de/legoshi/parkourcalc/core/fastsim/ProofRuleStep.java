@@ -287,7 +287,7 @@ final class ProofRuleStep {
     private void tick(ProofSet set, boolean web) {
         this.web = web;
         if (!touchesMedium(from[0], from[1], feet, head)) {
-            dry(set);
+            if (rules.heightMode != ExactHeights.LIFTED) dry(set);
             return;
         }
         if (rules.water == null) {
@@ -297,6 +297,7 @@ final class ProofRuleStep {
         double[] cellX = {lines[0].low(cell(0)), lines[0].high(cell(0))};
         double[] cellZ = {lines[1].low(cell(1)), lines[1].high(cell(1))};
         for (ExactWater.Piece piece : rules.water.pieces(world, set, cellX, cellZ, placeLow.clone(), placeHigh.clone(), feet, head - feet)) {
+            if (rules.heightMode == (piece.medium.wet() ? ExactHeights.DRY : ExactHeights.LIFTED)) continue;
             medium = piece.medium;
             range(piece.set);
             if (medium.wet()) swim(piece.set);
@@ -311,6 +312,14 @@ final class ProofRuleStep {
         double vy = node.vy + medium.flow[1];
         vy = game.cut(vy);
         double sneakPush = ExactWater.THRUST * SNEAK_INPUT;
+        if (rules.heightMode == ExactHeights.LIFTED) {
+            own = true;
+            for (Branch part : stopped(carried)) {
+                branch = part.gait;
+                go(part.set, ExactWater.THRUST, sneakPush, node.vy, false);
+            }
+            return;
+        }
         own = vy != 0.0D;
         for (Branch part : stopped(carried)) {
             branch = part.gait;
