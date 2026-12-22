@@ -329,18 +329,47 @@ public class PlanSearchTest {
 
     @Test
     public void landsOnABlockThatAppearsLater() {
+        floor();
+        assertLandsOnceItIsThere(5, 0, 24, 25);
+    }
+
+    @Test
+    public void waitsOnTheWayForABlockThatAppearsLater() {
+        floor();
+        world.set(6, 0, 0, STONE);
+        assertLandsOnceItIsThere(10, 0, 44, 45);
+    }
+
+    @Test
+    public void landsAfterALadderOnABlockThatAppearsLater() {
+        floor();
+        world.set(6, 0, 0, STONE);
+        for (int y = 1; y <= 4; y++) {
+            world.set(6, y, 0, STONE);
+            world.set(5, y, 0, LADDER);
+        }
+        config.cancelled = () -> !lengths.isEmpty();
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        assertLandsOnceItIsThere(9, 4, 50, 0);
+    }
+
+    private void floor() {
         for (int x = 0; x <= 2; x++) {
             world.set(x, 0, 0, STONE);
         }
+    }
+
+    private void assertLandsOnceItIsThere(int x, int y, int since, int ticks) {
         FastWorld later = world.copy();
-        later.set(5, 0, 0, STONE);
+        later.set(x, y, 0, STONE);
         FastWorld[] timeline = new FastWorld[config.maxTicks + 2];
         for (int t = 0; t < timeline.length; t++) {
-            timeline[t] = t < 24 ? world : later;
+            timeline[t] = t < since ? world : later;
         }
-        PlanSearch.Result r = new PlanSearch(world, timeline, from, on(5, 0, 1.0), config).run();
+        PlanSearch.Result r = new PlanSearch(world, timeline, from, on(x, 0, y + 1.0), config).run();
         assertTrue(r.note, r.found);
-        assertEquals(25, r.ticks);
+        assertTrue(r.ticks > since);
+        assertTrue(r.ticks + " ticks", ticks == 0 || r.ticks == ticks);
         FastPlayer p = new FastPlayer();
         p.copyFrom(from);
         for (int i = 0; i < r.ticks; i++) {
@@ -348,7 +377,7 @@ public class PlanSearchTest {
             new Movement189(timeline[i]).tick(p, r.keys[i]);
         }
         assertTrue(p.onGround);
-        assertEquals(1.0, p.posY, 1.0e-9);
+        assertEquals(y + 1.0, p.posY, 1.0e-9);
     }
 
     @Test

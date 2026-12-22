@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,6 +30,7 @@ public final class RouteBound {
 
     private static final class Length {
         final List<DoubleSupplier> climbs = new ArrayList<DoubleSupplier>();
+        int settled;
         boolean cut;
         double nearest = Double.MAX_VALUE;
     }
@@ -190,6 +192,39 @@ public final class RouteBound {
         length.nearest = miss > NO_ROOM ? Math.min(length.nearest, miss) : length.nearest;
     }
 
+    void again(PlanWhole whole, int under, BooleanSupplier stopped) {
+        for (int ticks : climbing(under)) {
+            int before;
+            synchronized (this) {
+                before = length(ticks).climbs.size();
+            }
+            PlanWhole.Misses misses = whole.misses(ticks, stopped);
+            if (!misses.finished || misses.cut || misses.unsettled > 0 || !misses.open.isEmpty()) {
+                return;
+            }
+            synchronized (this) {
+                length(ticks).settled = before;
+            }
+        }
+    }
+
+    private synchronized List<Integer> climbing(int under) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (Map.Entry<Integer, Length> e : lengths.entrySet()) {
+            Length length = e.getValue();
+            if (e.getKey() >= under) {
+                break;
+            }
+            if (length.cut || length.nearest < CLOSE) {
+                return Collections.emptyList();
+            }
+            if (length.climbs.stream().anyMatch(climb -> climb.getAsDouble() < CLOSE)) {
+                out.add(e.getKey());
+            }
+        }
+        return out;
+    }
+
     synchronized void again() {
         tried = 0;
     }
@@ -248,7 +283,7 @@ public final class RouteBound {
             }
             int climbs = 0;
             double climbed = Double.MAX_VALUE;
-            for (DoubleSupplier climb : length.climbs) {
+            for (DoubleSupplier climb : length.climbs.subList(length.settled, length.climbs.size())) {
                 double miss = climb.getAsDouble();
                 climbs += miss < CLOSE ? 1 : 0;
                 climbed = Math.min(climbed, miss);
