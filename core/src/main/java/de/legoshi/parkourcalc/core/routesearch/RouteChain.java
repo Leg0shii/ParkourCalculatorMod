@@ -84,13 +84,11 @@ public final class RouteChain {
     private static final double WORK_PER_NANO = 4.0e-4;
     private static final int MOST_TICKS = 100;
     private static final boolean GRABS = !"false".equals(System.getProperty("pkc.route.chainGrabs"));
-    private static final boolean GRAB_EARLY = !"false".equals(System.getProperty("pkc.route.grabEarly"));
-    private static final double DEPTH = Double.parseDouble(System.getProperty("pkc.route.frontDepth", "2.0"));
-    private static final boolean RECORD = !"false".equals(System.getProperty("pkc.route.record"));
-    private static final double GRAB_LOOSE = Double.parseDouble(System.getProperty("pkc.route.grabLoose", "20.0"));
-    private static final double HIGH_GRAB = Double.parseDouble(System.getProperty("pkc.route.highGrab", "2.0"));
+    private static final double DEPTH = 2.0;
+    private static final double GRAB_LOOSE = 20.0;
+    private static final double HIGH_GRAB = 2.0;
     private static final long GRAB_AFTER = 200_000L;
-    private static final long GRAB_WORK = Long.getLong("pkc.route.grabWork", 250_000L);
+    private static final long GRAB_WORK = 250_000L;
     private static final long GRAB_NANOS = 1_500_000_000L;
     private static final double GRIP = 0.3;
     private static final int MOST_GRABS = 4;
@@ -602,7 +600,7 @@ public final class RouteChain {
         if (newest != null) {
             return newest;
         }
-        Leg record = !RECORD || result.found() ? null : record();
+        Leg record = result.found() ? null : record();
         if (record != null) {
             return record;
         }
@@ -669,7 +667,7 @@ public final class RouteChain {
             stop.ahead = null;
             return new Leg(stop, null, 0, 0);
         }
-        if (GRABS && GRAB_EARLY && !stop.climbed) {
+        if (GRABS && !stop.climbed) {
             stop.climbed = true;
             climb(stop);
         }
