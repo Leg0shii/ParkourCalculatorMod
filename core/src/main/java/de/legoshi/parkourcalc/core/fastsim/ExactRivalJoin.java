@@ -14,6 +14,7 @@ import java.util.Set;
 final class ExactRivalJoin {
 
     static final int LEVELS = 4;
+    static final int ROUGH = LEVELS;
     private static final int PAIR = 2 * ExactRivalField.ROW;
     private static final int LINK = PAIR + ExactRivalField.LIFT;
 
@@ -22,9 +23,9 @@ final class ExactRivalJoin {
 
     ExactRivalJoin(List<ExactRivalPlace> places) {
         int n = places.size();
-        kind = new int[LEVELS][n];
+        kind = new int[ROUGH + 1][n];
         cell = new double[n][];
-        for (int l = 0; l < LEVELS; l++) {
+        for (int l = 0; l <= ROUGH; l++) {
             Map<String, Integer> ids = new HashMap<String, Integer>();
             for (int i = 0; i < n; i++) {
                 ExactRivalPlace p = places.get(i);
@@ -59,7 +60,11 @@ final class ExactRivalJoin {
         return join(f, level, Integer.MIN_VALUE, level, null);
     }
 
-    ExactRivalField join(final ExactRivalField f, int level, int alone, int fine, int[] into) {
+    ExactRivalField join(ExactRivalField f, int level, int alone, int fine, int[] into) {
+        return join(f, level, alone, alone, fine, into);
+    }
+
+    ExactRivalField join(final ExactRivalField f, int level, int low, int high, int fine, int[] into) {
         Map<Long, Integer> seen = new HashMap<Long, Integer>();
         int[] to = new int[f.nodes];
         final List<Integer> first = new ArrayList<Integer>();
@@ -67,7 +72,7 @@ final class ExactRivalJoin {
         for (int n = 0; n < f.nodes; n++) {
             to[n] = -1;
             if (!f.nodeOpen[n]) continue;
-            long key = (long) f.tick[n] << 32 | (f.end[n] ? 0xFFFFFFFFL : kind[f.tick[n] == alone ? fine : level][f.origin[n]]);
+            long key = (long) f.tick[n] << 32 | (f.end[n] ? 0xFFFFFFFFL : kind[f.tick[n] >= low && f.tick[n] <= high ? fine : level][f.origin[n]]);
             Integer at = seen.get(key);
             if (at == null) {
                 at = first.size();
@@ -109,7 +114,9 @@ final class ExactRivalJoin {
         Map<DoubleBuffer, List<double[]>> alike = new java.util.LinkedHashMap<DoubleBuffer, List<double[]>>();
         for (int e = 0; e < f.edges; e++) {
             if (!f.edgeOpen[e]) continue;
-            boolean high = level == 0 && f.lift != null;
+            boolean lifted = level == 0 && f.lift != null;
+            int tickOf = f.tick[f.from[e]];
+            boolean exact = level == 0 || fine == 0 && tickOf >= low && tickOf <= high;
             double[] key = new double[22];
             key[21] = f.whole[e];
             key[0] = place[to[f.from[e]]];
@@ -121,7 +128,7 @@ final class ExactRivalJoin {
             for (int i = 0; i < 3; i++) key[6 + i] = f.arc[3 * e + i];
             for (int a = 0; a < 2; a++) key[19 + a] = f.mode[2 * e + a];
             for (int a = 0; a < 2; a++) for (int k = 0; k < 4; k++) key[9 + 4 * a + k] = f.soft[e] && k == ExactRivalField.GAIN ? 0 : f.rows[(2 * e + a) * ExactRivalField.ROW + k];
-            if (high) {
+            if (lifted) {
                 key[17] = Math.rint(1.0e8 * f.lift[ExactRivalField.LIFT * e + 2]);
                 key[18] = f.lift[ExactRivalField.LIFT * e + 3];
             }
@@ -132,11 +139,11 @@ final class ExactRivalJoin {
             double[] own = Arrays.copyOf(Arrays.copyOfRange(f.rows, PAIR * e, PAIR * (e + 1)), PAIR + ExactRivalField.LIFT + 1);
             own[LINK] = links.size();
             links.add(new int[] {e, -1});
-            if (high) System.arraycopy(f.lift, ExactRivalField.LIFT * e, own, PAIR, ExactRivalField.LIFT);
+            if (lifted) System.arraycopy(f.lift, ExactRivalField.LIFT * e, own, PAIR, ExactRivalField.LIFT);
             for (boolean more = true; more; ) {
                 more = false;
                 for (int i = 0; i < list.size() && !more; i++) {
-                    if (!overlap(list.get(i), own) || level == 0 && !even(list.get(i), own)) continue;
+                    if (!overlap(list.get(i), own) || exact && !even(list.get(i), own)) continue;
                     double[] o = list.remove(i);
                     for (int a = 0; a < PAIR; a += ExactRivalField.ROW) {
                         for (int k = ExactRivalField.PLACE_LOW; k < ExactRivalField.CREEP; k += 2) {
