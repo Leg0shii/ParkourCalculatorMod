@@ -156,17 +156,24 @@ public final class PlanLoose {
             Turn next = null;
             int shortest = limit;
             for (double descent : config.descents) {
-                int target = least + (int) Math.round(descent * (shortest - least));
-                if (target >= shortest) {
+                int wanted = least + (int) Math.round(descent * (shortest - least));
+                if (wanted >= shortest) {
                     continue;
                 }
+                int target = wanted;
                 int near = Math.max(1, (shortest - least) / NEAR_SHARE);
                 for (int k : known.keySet()) {
-                    target = k < shortest && Math.abs(k - target) <= near ? k : target;
+                    target = k < shortest && Math.abs(k - wanted) <= near ? k : target;
                 }
                 Turn turn = known.computeIfAbsent(target, k -> new Turn("to " + k, prepared(k, -1)));
                 if (!turn.busy && !turn.done && (next == null || turn.search.work() < next.search.work())) {
                     next = turn;
+                }
+            }
+            for (int target = shortest - 1; target >= least && next == null; target--) {
+                next = known.containsKey(target) ? null : new Turn("to " + target, prepared(target, -1));
+                if (next != null) {
+                    known.put(target, next);
                 }
             }
             if (next != null) {
