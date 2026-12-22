@@ -81,6 +81,10 @@ public final class RouteSearch {
     private boolean lazyProbes;
     private final boolean phased;
     private final boolean countVisits;
+    private boolean markedEarly;
+    private final double cellScale;
+    private final double horizontalScale;
+    private final double verticalScale;
     private final boolean novelSlotsWanted;
     private final List<Expander> expanders = new ArrayList<Expander>();
     private ExecutorService pool;
@@ -158,6 +162,9 @@ public final class RouteSearch {
         }
         this.phased = config.phaseShare > 0.0;
         this.countVisits = config.revisitCost != 0.0;
+        this.cellScale = exactScale(config.cellSize);
+        this.horizontalScale = exactScale(config.horizontalVelocityCell);
+        this.verticalScale = exactScale(config.verticalVelocityCell);
         this.novelSlotsWanted = (int) Math.round(config.beamWidth * config.noveltyShare) > 0;
         this.lazyProbes = LAZY_STATES && !CHECK_TWINS && (PICK_UNSORTED || !phased) && referenceProbes.isEmpty()
                 && (int) Math.round(config.beamWidth * config.noveltyShare) <= 0;
@@ -291,6 +298,7 @@ public final class RouteSearch {
         if (status != Status.RUNNING) return status;
         long begin = System.nanoTime();
         long end = begin + budgetNanos;
+        for (Expander e : expanders) e.patched = null;
         try {
             while (status == Status.RUNNING) {
                 if (cancelRequested) {
@@ -811,7 +819,7 @@ public final class RouteSearch {
             lastCandidates = null;
             List<Node> chosen = new ArrayList<Node>();
             pickUnsorted(scores, seqs, spreads, mediums, refs, phases, total, rows, chosen, bestAt, ladderCount);
-            release(rows);
+            release(rows, chosen);
             lap(9);
             finishLayer(null, chosen, s0);
             return;
@@ -862,21 +870,10 @@ public final class RouteSearch {
         lap(10);
         double cutoff = Double.NaN;
         Set<Long> areas = new HashSet<Long>();
-        if (chosen.size() >= 512 && expanders.size() > 1) {
-            final List<Node> marked = chosen;
-            eachPart(CellShards.COUNT, new Part() {
-                @Override
-                public void run(int part) {
-                    CellSet set = visited.sets[part];
-                    for (int k = 0, n = marked.size(); k < n; k++) {
-                        Cell c = marked.get(k).cell;
-                        if (c.hash >>> 28 == part) set.add(c);
-                    }
-                }
-            });
-        } else {
+        if (!markedEarly) {
             for (Node n : chosen) visited.add(n.cell);
         }
+        markedEarly = false;
         for (Node n : chosen) {
             n.chosen = true;
             if (countVisits) areas.add(spreadKey(n.probe));
@@ -974,9 +971,28 @@ public final class RouteSearch {
     }
 
     private void release(final List<Cands> rows) {
-        eachPart(rows.size(), new Part() {
+        release(rows, null);
+    }
+
+    private void markVisited(List<Node> marked, int part) {
+        CellSet set = visited.sets[part];
+        for (int k = 0, n = marked.size(); k < n; k++) {
+            Cell c = marked.get(k).cell;
+            if (c.hash >>> 28 == part) set.add(c);
+        }
+    }
+
+    private void release(final List<Cands> rows, final List<Node> marked) {
+        final int clears = rows.size();
+        final boolean mark = marked != null && marked.size() >= 512 && expanders.size() > 1;
+        markedEarly = mark;
+        eachPart(clears + (mark ? CellShards.COUNT : 0), new Part() {
             @Override
             public void run(int row) {
+                if (row >= clears) {
+                    markVisited(marked, row - clears);
+                    return;
+                }
                 Cands b = rows.get(row);
                 int used = b.size;
                 for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
@@ -1249,20 +1265,32 @@ public final class RouteSearch {
         final Node[] made = new Node[count];
         final int making = count;
         final AtomicInteger cursor = new AtomicInteger();
+        final int row0 = startRow + depth;
+        int workers = making < 512 ? 1 : expanders.size();
+        final long[] replayed = new long[workers];
         List<Callable<Void>> makers = new ArrayList<Callable<Void>>();
-        for (int w = 0; w < (making < 512 ? 1 : expanders.size()); w++) {
+        for (int w = 0; w < workers; w++) {
+            final Expander e = expanders.get(w);
+            final int worker = w;
             makers.add(new Callable<Void>() {
                 @Override
                 public Void call() {
-                    for (int k0 = cursor.getAndAdd(64); k0 < making; k0 = cursor.getAndAdd(64)) {
-                        int end = Math.min(making, k0 + 64);
-                        for (int k = k0; k < end; k++) made[k] = nodeOf(rows, refs[picked[k]], picked[k]);
+                    long ticks = 0;
+                    for (int k0 = cursor.getAndAdd(16); k0 < making; k0 = cursor.getAndAdd(16)) {
+                        int end = Math.min(making, k0 + 16);
+                        for (int k = k0; k < end; k++) {
+                            Node n = nodeOf(rows, refs[picked[k]], picked[k]);
+                            made[k] = n;
+                            if (LAZY_STATES) ticks += restoreState(e, n, row0);
+                        }
                     }
+                    replayed[worker] = ticks;
                     return null;
                 }
             });
         }
         runAll(makers);
+        for (long t : replayed) simTicks += t;
         for (int k = 0; k < count; k++) chosen.add(made[k]);
         lap(8);
     }
@@ -1471,8 +1499,13 @@ public final class RouteSearch {
         final int total = chosen.size();
         final long[] replayed = new long[expanders.size()];
         final int row0 = startRow + depth;
+        int waiting = 0;
+        for (int k = 0; k < total; k++) {
+            Node n = chosen.get(k);
+            if (n.lazy && n.checkpoint == null) waiting++;
+        }
         List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
-        for (int k = 0; k < expanders.size(); k++) {
+        for (int k = 0; k < (waiting == 0 ? 0 : waiting < 64 ? 1 : expanders.size()); k++) {
             final Expander e = expanders.get(k);
             final int worker = k;
             tasks.add(new Callable<Void>() {
@@ -1488,7 +1521,7 @@ public final class RouteSearch {
                 }
             });
         }
-        runAll(tasks);
+        if (!tasks.isEmpty()) runAll(tasks);
         for (long t : replayed) simTicks += t;
         held.addLast(chosen);
         while (held.size() > lazyHold) {
@@ -1782,6 +1815,8 @@ public final class RouteSearch {
     private static final boolean PRUNE_TWINS = !Boolean.getBoolean("pkc.route.noPrune");
     private static final boolean LAZY_STATES = !Boolean.getBoolean("pkc.route.eagerStates");
     private static final boolean PICK_UNSORTED = !Boolean.getBoolean("pkc.route.sortedPick");
+    private static final boolean SAME_PATCHES = !Boolean.getBoolean("pkc.route.patchEveryTick");
+    private static final boolean EXACT_SCALE = !Boolean.getBoolean("pkc.route.divideCells");
     private static final boolean CALLER_RUNS = !Boolean.getBoolean("pkc.route.noCallerRuns");
     private static final boolean PART_CURSOR = !Boolean.getBoolean("pkc.route.taskPerPart");
     private static final boolean CHECK_TWINS = Boolean.getBoolean("pkc.route.checkPrune");
@@ -1827,6 +1862,7 @@ public final class RouteSearch {
         private long ordinal;
         final Map<Integer, Cands> pending = new HashMap<Integer, Cands>();
         private Cands[] nearRows = new Cands[maxHold + 2];
+        private List<BlockPatch> patched;
         private int nearDepth = -1;
         private Node faced;
         @SuppressWarnings("unchecked")
@@ -2300,12 +2336,12 @@ public final class RouteSearch {
             if (q.posY < floorY) return;
             int flags = (q.sprinting ? 2 : 0) | (q.sneaking ? 4 : 0) | (fast.getCurrentTickMedium().ordinal() << 3);
             Cell c = new Cell(
-                    (int) Math.floor(q.posX / config.cellSize),
-                    (int) Math.floor(q.posY / config.cellSize),
-                    (int) Math.floor(q.posZ / config.cellSize),
-                    (int) Math.floor(q.motionX / config.horizontalVelocityCell),
-                    (int) Math.floor(q.motionY / config.verticalVelocityCell),
-                    (int) Math.floor(q.motionZ / config.horizontalVelocityCell),
+                    (int) cellIndex(q.posX, config.cellSize, cellScale),
+                    (int) cellIndex(q.posY, config.cellSize, cellScale),
+                    (int) cellIndex(q.posZ, config.cellSize, cellScale),
+                    (int) cellIndex(q.motionX, config.horizontalVelocityCell, horizontalScale),
+                    (int) cellIndex(q.motionY, config.verticalVelocityCell, verticalScale),
+                    (int) cellIndex(q.motionZ, config.horizontalVelocityCell, horizontalScale),
                     flags);
             if (visited.contains(c)) return;
             if (!cheapest(c, 1, turnCost)) {
@@ -2590,7 +2626,11 @@ public final class RouteSearch {
         }
 
         private void step(Set<Key> keys, int keyMask, float yawDelta, int row) {
-            sim.setBlockPatches(patchesAt(row));
+            List<BlockPatch> rowPatches = patchesAt(row);
+            if (rowPatches != patched || !SAME_PATCHES || fast == null) {
+                sim.setBlockPatches(rowPatches);
+                patched = rowPatches;
+            }
             if (fast != null) {
                 fast.applyKeys(keyMask, yawDelta, scratch.getSpeedAmplifier(), scratch.getJumpBoostAmplifier(),
                         scratch.getSlownessAmplifier());
@@ -2903,13 +2943,24 @@ public final class RouteSearch {
         Vec3dCore vel = p.velocity;
         int flags = (p.onGround ? 1 : 0) | (p.sprinting ? 2 : 0) | (p.sneaking ? 4 : 0) | (p.medium.ordinal() << 3);
         return new Cell(
-                (int) Math.floor(pos.x / config.cellSize),
-                (int) Math.floor(pos.y / config.cellSize),
-                (int) Math.floor(pos.z / config.cellSize),
-                (int) Math.floor(vel.x / config.horizontalVelocityCell),
-                (int) Math.floor(vel.y / config.verticalVelocityCell),
-                (int) Math.floor(vel.z / config.horizontalVelocityCell),
+                (int) cellIndex(pos.x, config.cellSize, cellScale),
+                (int) cellIndex(pos.y, config.cellSize, cellScale),
+                (int) cellIndex(pos.z, config.cellSize, cellScale),
+                (int) cellIndex(vel.x, config.horizontalVelocityCell, horizontalScale),
+                (int) cellIndex(vel.y, config.verticalVelocityCell, verticalScale),
+                (int) cellIndex(vel.z, config.horizontalVelocityCell, horizontalScale),
                 flags);
+    }
+
+    private static double cellIndex(double v, double size, double scale) {
+        return scale != 0.0 ? Math.floor(v * scale) : Math.floor(v / size);
+    }
+
+    private static double exactScale(double size) {
+        long bits = Double.doubleToLongBits(size);
+        int exponent = (int) (bits >>> 52);
+        if (!EXACT_SCALE || bits <= 0L || (bits & 0x000FFFFFFFFFFFFFL) != 0L || exponent < 523 || exponent > 1523) return 0.0;
+        return 1.0 / size;
     }
 
     public static final class ReferenceSample {
