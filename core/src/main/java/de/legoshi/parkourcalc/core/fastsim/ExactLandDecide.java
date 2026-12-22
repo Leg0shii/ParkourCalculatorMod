@@ -21,7 +21,9 @@ final class ExactLandDecide implements ExactRun.Decide {
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 ? null : shuffled(worker);
 
+    private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
+    private ExactLearn last;
     private final BooleanSupplier stop;
     private final long most;
 
@@ -37,6 +39,8 @@ final class ExactLandDecide implements ExactRun.Decide {
         final AtomicInteger verdict = new AtomicInteger(ExactLearn.OVER);
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
         final ExactLearn learn = new ExactLearn(problem, trail, open);
+        if (HANDED && threads == 1) learn.older = last;
+        last = learn;
         if (before != null) before.accept(learn);
         List<ExactLearn> walks = new ArrayList<ExactLearn>();
         walks.add(learn);
