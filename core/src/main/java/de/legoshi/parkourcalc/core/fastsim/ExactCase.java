@@ -38,7 +38,7 @@ final class ExactCase {
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
         worlds = ExactWorlds.distinct(allTimes, world, modes == null ? null : modes.others(), horizon + 1);
         FastWorld any = worlds.get(0);
-        ExactBlocksEffects effects = ExactBlocksEffects.of(start);
+        ExactBlocksEffects effects = ExactBlocksEffects.of(start, world);
         double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - Math.max(0.6, -0.5 * start.motionY) * horizon - 2.0);
         double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + effects.climb * horizon + rise(start.motionY) + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);

@@ -22,6 +22,8 @@ final class ProofRules {
     final ProofRuleLines linesZ;
     final double[] region;
     final FastPlayer constants;
+    final ExactBlocksEffects effects;
+    final ExactBlocksGame game;
     private final FastWorld[] timeline;
     private final FastWorld world;
     final ExactWorldsModes modes;
@@ -42,6 +44,9 @@ final class ProofRules {
         this.world = world;
         this.region = region.clone();
         this.constants = start.copy();
+        this.effects = ExactBlocksEffects.of(constants, world);
+        this.game = effects.game;
+        if (!ExactBlocksGame.covers(world)) unsupported = true;
         int[] low = {floor(region[0]) - PAD, floor(region[1]) - PAD_Y, floor(region[2]) - PAD};
         int[] high = {floor(region[3]) + PAD, floor(region[4]) + PAD_Y, floor(region[5]) + PAD};
         List<FastWorld> worlds = ExactWorlds.distinct(timeline, world, modes == null ? null : modes.others(), Integer.MAX_VALUE);
@@ -49,8 +54,8 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
-        this.tiles.leap = ExactBlocksEffects.leap(constants.jumpBoost);
+        this.water = ExactWater.ON && game == ExactBlocksGame.V1_8_9 && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
+        this.tiles.leap = effects.leap;
         if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
     }
 

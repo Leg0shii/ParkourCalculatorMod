@@ -20,7 +20,6 @@ final class ProofTiles {
     private static final double MARGIN = 3.0e-5;
     private static final double GROUND_MARGIN = 0.0502;
     private static final double LAVA_INSET = 0.10000000149011612D;
-    private static final int CENTRE = BlockKind.LADDER | BlockKind.SLIME;
     private static final int BOX = 0;
     private static final int KIND = 1;
     private static final int SLIP = 2;
@@ -148,6 +147,8 @@ final class ProofTiles {
     }
 
     private final double limit;
+    private final ExactBlocksGame game;
+    private final int centre;
     private final List<FastWorld> worlds;
     private final int[] low;
     private final int[] high;
@@ -162,6 +163,8 @@ final class ProofTiles {
         this.limit = limit;
         leap = from.leap;
         worlds = from.worlds;
+        game = from.game;
+        centre = from.centre;
         low = from.low;
         high = from.high;
         items = from.items;
@@ -172,6 +175,8 @@ final class ProofTiles {
     ProofTiles(List<FastWorld> worlds, int[] low, int[] high) {
         limit = LIMIT;
         this.worlds = worlds;
+        game = ExactBlocksGame.of(worlds.get(0));
+        centre = BlockKind.LADDER | BlockKind.SLIME | (game.hatchLadders ? BlockKind.HATCH : 0) | (game.bouncyBeds ? BlockKind.BED : 0);
         this.low = low.clone();
         this.high = high.clone();
         items = new Item[(high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1)][];
@@ -222,7 +227,7 @@ final class ProofTiles {
                 int across = axis == 0 ? z : x;
                 for (BlockKind before : ProofRuleLines.kinds(worlds, axis == 0 ? x - 1 : x, y, axis == 0 ? z : z - 1)) {
                     double[] origin = {n, ProofRuleLines.WHOLE};
-                    if ((before.flags & CENTRE) != (kind.flags & CENTRE)) here.add(new Item(axis, KIND, n, origin, across, across + 1, y, y + 1));
+                    if ((before.flags & centre) != (kind.flags & centre)) here.add(new Item(axis, KIND, n, origin, across, across + 1, y, y + 1));
                     if (before.slipperiness != kind.slipperiness) here.add(new Item(axis, SLIP, n, origin, across, across + 1, y, y + 1));
                 }
                 if (kind.has(BlockKind.WATER | BlockKind.WEB | BlockKind.SOUL_SAND)) touch(here, axis, n, across, y, 0.0D);
@@ -320,6 +325,23 @@ final class ProofTiles {
         return i > 0 && levels[i - 1] >= y - ProofHeights.SAME;
     }
 
+    boolean ceiling(double x0, double x1, double z0, double z1, double y0, double y1) {
+        for (int x = floor(x0 - HALF); x <= floor(x1 + HALF); x++) {
+            for (int z = floor(z0 - HALF); z <= floor(z1 + HALF); z++) {
+                for (int y = floor(y0) - 1; y <= floor(y1); y++) {
+                    for (FastWorld w : worlds) {
+                        BlockKind kind = w.at(x, y, z);
+                        for (int q = 0; q < kind.boxCount; q++) {
+                            double under = y + kind.boxes[q * 6 + 1];
+                            if (under >= y0 && under <= y1) return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     int partitions() {
         return shapes.size();
     }
@@ -343,7 +365,7 @@ final class ProofTiles {
             for (int z = low[2]; z <= high[2]; z++) {
                 int code = 0;
                 for (FastWorld w : worlds) {
-                    if (w.at(x, row, z).has(BlockKind.LADDER)) code |= 1;
+                    if (game.climbs(w, x, row, z)) code |= 1;
                     if (!ground) continue;
                     float slip = w.at(x, row - 1, z).slipperiness;
                     if (slip > 0.9F) code |= 2;

@@ -12,6 +12,10 @@ final class ProofRuleStep {
 
     private static final double HALF = ProofRuleLines.HALF;
     private static final double HEIGHT = 1.8F;
+    private static final double LOW = 1.65F;
+    private static final int TALL = 1;
+    private static final int SHORT = 2;
+    private static final boolean CROUCH_ALWAYS = Boolean.getBoolean("pkc.proof.crouch");
     private static final double STEP = 0.6F;
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
@@ -50,6 +54,10 @@ final class ProofRuleStep {
     private double head;
     private double friction;
     private boolean slime;
+    private final ExactBlocksGame game;
+    private boolean crouched;
+    private boolean crouching;
+    private boolean ceiling;
     private boolean special;
     private boolean slower;
     private boolean web;
@@ -114,6 +122,7 @@ final class ProofRuleStep {
 
     ProofRuleStep(ProofRules rules, ProofNode node, Consumer<ProofNode> out) {
         this.rules = rules;
+        this.game = rules.game;
         this.node = node;
         this.out = out;
         this.world = rules.worldAt(node.tick);
@@ -131,7 +140,8 @@ final class ProofRuleStep {
             return;
         }
         feet = node.y;
-        head = node.y + HEIGHT;
+        crouched = game.lowSneak && node.crouched();
+        head = node.y + (crouched ? LOW : HEIGHT);
         cutLines(set);
         ProofTiles.Tile tile = rules.tile(node);
         int[] first = new int[2];
@@ -184,7 +194,7 @@ final class ProofRuleStep {
         double flow = rules.water == null ? 0.0D : ExactWater.FLOW + ExactWater.SWIM;
         fall -= flow;
         double least = node.ground ? Math.min(feet - 1.0D, feet + fall) : feet + fall;
-        double most = head + Math.max(leap, Math.max(node.vy, 0.0D)) + flow;
+        double most = feet + HEIGHT + Math.max(leap, Math.max(node.vy, 0.0D)) + flow;
         boolean step = node.ground;
         if (!step && fall < 0.0D) {
             for (int x = floor(from[0] - HALF); x <= floor(to[0] + HALF) && !step; x++) {
@@ -199,7 +209,7 @@ final class ProofRuleStep {
                 }
             }
         }
-        if (step) most = Math.max(most, head + STEP);
+        if (step) most = Math.max(most, feet + HEIGHT + STEP);
         lines = rules.tiles.near(from, to, feet, least, most, node.ground);
     }
 
@@ -220,7 +230,7 @@ final class ProofRuleStep {
             tick(set, rules.constants.inWeb);
             return;
         }
-        if (!ExactBlocks.webNear(before, placeLow[0], placeHigh[0], placeLow[1], placeHigh[1], feet, head)) {
+        if (!ExactBlocks.webNear(before, placeLow[0], placeHigh[0], placeLow[1], placeHigh[1], feet, feet + HEIGHT)) {
             tick(set, false);
             return;
         }
@@ -233,9 +243,15 @@ final class ProofRuleStep {
             for (int j = 0; j + 1 < cutsZ.length; j++) {
                 ProofSet part = cutsZ.length > 2 ? row.cutPlace(1, cutsZ[j] - SLACK, cutsZ[j + 1] + SLACK) : row;
                 if (part == null) continue;
-                int side = ExactBlocks.sticks(before, (cutsX[i] + cutsX[i + 1]) / 2, (cutsZ[j] + cutsZ[j + 1]) / 2, feet, head) ? 1 : 0;
-                if (both[side] == null) both[side] = part.copy();
-                else both[side].join(part);
+                double midX = (cutsX[i] + cutsX[i + 1]) / 2;
+                double midZ = (cutsZ[j] + cutsZ[j + 1]) / 2;
+                boolean tall = ExactBlocks.sticks(before, midX, midZ, feet, feet + HEIGHT);
+                boolean small = game.lowSneak ? ExactBlocks.sticks(before, midX, midZ, feet, feet + LOW) : tall;
+                for (int side = 0; side < 2; side++) {
+                    if (tall != (side == 1) && small != (side == 1)) continue;
+                    if (both[side] == null) both[side] = part.copy();
+                    else both[side].join(part);
+                }
             }
         }
         for (int side = 0; side < 2; side++) {
@@ -279,7 +295,7 @@ final class ProofRuleStep {
     }
 
     private void dry(ProofSet set) {
-        boolean ladder = at(from[0], floor(feet), from[1]).has(BlockKind.LADDER);
+        boolean ladder = game.climbs(world, floor(from[0]), floor(feet), floor(from[1]));
         float keep = 0.91F;
         double walk = 0;
         double stroll = 0;
@@ -289,8 +305,8 @@ final class ProofRuleStep {
             walk = node.contact() ? stroll : stroll * (1.0D + 0.30000001192092896D);
         }
         friction = (double) keep;
-        double vy = Math.abs(node.vy) < 0.005D ? 0.0D : node.vy;
-        ProofSet slow = set.stopSlow(0.005D);
+        double vy = game.cut(node.vy);
+        ProofSet slow = set.stopSlow(game.speedCut);
         double push = node.ground ? walk : node.slow() ? WALK_AIR : AIR;
         double sneakPush = (node.ground ? stroll : push) * SNEAK_INPUT;
         own = vy != 0.0D;
@@ -319,9 +335,10 @@ final class ProofRuleStep {
         ranges(moved);
         gather(plain);
         thrown = plain;
+        ceiling = game.lowSneak && ceiling(moved, plain);
         walk(moved, plain, false);
         boolean holds = ladder && plain < 0.0D;
-        boolean full = holds || slime;
+        boolean full = holds || slime || ceiling;
         if (!full && !node.ground) return;
         ProofSet crept = pushed(slow, sneakPush, ladder);
         double held = holds ? 0.0D : plain;
@@ -369,7 +386,7 @@ final class ProofRuleStep {
             for (int y = y0; y <= y1; y++) {
                 for (int z = z0; z <= z1; z++) {
                     BlockKind kind = world.at(x, y, z);
-                    if (kind.has(BlockKind.SLIME)) slime = true;
+                    if (game.bounces(kind)) slime = true;
                     for (int q = 0; q < kind.boxCount; q++) boxes.add(ProofRuleLines.box(kind, q, x, y, z));
                 }
             }
@@ -444,6 +461,7 @@ final class ProofRuleStep {
 
     private void walk(ProofSet moved, double vy, boolean sneaking) {
         slower = sneaking || node.contact();
+        crouching = sneaking;
         double dy = rise(from[0], from[1], feet, head, vy);
         double low = feet + dy;
         double high = head + dy;
@@ -513,10 +531,11 @@ final class ProofRuleStep {
     private void land(ProofSet set, Part x, Part z, double low, double high, double dy, double vy, boolean sneaking) {
         boolean stopped = vy != dy;
         boolean ground = stopped && vy < 0.0D;
-        boolean onSlime = stopped && at(x.rep, floor(low - 0.20000000298023224D), z.rep).has(BlockKind.SLIME);
+        BlockKind below = at(x.rep, floor(low - 0.20000000298023224D), z.rep);
+        boolean onSlime = stopped && below.has(BlockKind.SLIME);
         double after = vy;
-        bounced = onSlime && !sneaking;
-        if (stopped) after = onSlime && !sneaking ? Math.abs(vy) : 0.0D;
+        bounced = !sneaking && game.bounces(below);
+        if (stopped) after = !bounced ? 0.0D : vy > 0.0D ? vy : -vy * game.bounce(below);
         double keep = 1.0D;
         if (ground && onSlime && !sneaking && Math.abs(after) < 0.1D) keep = 0.4D + Math.abs(after) * 0.2D;
         if (web) after = 0.0D;
@@ -600,7 +619,7 @@ final class ProofRuleStep {
             hop = null;
             return;
         }
-        if ((!x.free() || !z.free()) && at(x.rep, floor(low), z.rep).has(BlockKind.LADDER)) {
+        if ((!x.free() || !z.free()) && game.climbs(world, floor(x.rep), floor(low), floor(z.rep))) {
             after = 0.2D;
             keepV = 0.0D;
         }
@@ -663,6 +682,7 @@ final class ProofRuleStep {
         if (next == null) return;
         if (node.set.isPaired() && !next.isPaired()) next = next.paired();
         int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower && !ground ? ProofNode.SLOW : 0);
+        int bodies = game.lowSneak ? bodies(x.rep, z.rep, low) : TALL;
         ProofTiles.Partition partition = rules.tiles.of(low, after, ground);
         double[] spanX = span(0, x, next);
         double[] spanZ = span(1, z, next);
@@ -674,11 +694,39 @@ final class ProofRuleStep {
                 if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
                 if (part == null) continue;
             }
-            ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(gait, node.tick + 1), part, t);
-            made.byV = byV;
-            made.keepV = keepV;
-            out.accept(made);
+            for (int body = TALL; body <= SHORT; body++) {
+                if ((bodies & body) == 0) continue;
+                ProofNode made = new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, rules.gait(body == SHORT ? gait | ProofNode.LOW : gait, node.tick + 1), part, t);
+                made.byV = byV;
+                made.keepV = keepV;
+                out.accept(made);
+            }
         }
+    }
+
+    private int bodies(double x, double z, double low) {
+        if (crouching) return ceiling || crouched ? SHORT : TALL;
+        if (!crouched) return TALL;
+        int out = TALL;
+        for (double[] b : boxes) {
+            if (!over(b, x, z) || b[4] <= low + ProofRuleLines.SAME || b[1] >= low + HEIGHT + ProofRuleLines.SAME) continue;
+            if (b[1] < low + HEIGHT - ProofRuleLines.SAME) return SHORT;
+            out = TALL | SHORT;
+        }
+        return out;
+    }
+
+    private boolean ceiling(ProofSet moved, double vy) {
+        if (CROUCH_ALWAYS) return true;
+        double[] low = new double[2];
+        double[] high = new double[2];
+        for (int axis = 0; axis < 2; axis++) {
+            double wide = Math.max(high(moved, axis) - placeLow[axis], placeHigh[axis] - low(moved, axis)) + rules.effects.jumpPush + SLACK;
+            low[axis] = Math.min(placeLow[axis], low(moved, axis)) - wide;
+            high[axis] = Math.max(placeHigh[axis], high(moved, axis)) + wide;
+        }
+        double up = Math.max(Math.max(vy, STEP), rules.effects.leap);
+        return rules.tiles.ceiling(low[0], high[0], low[1], high[1], feet + Math.min(0.0D, vy) + LOW - SLACK, feet + HEIGHT + 2.0D * up + SLACK);
     }
 
     private double[] span(int axis, Part part, ProofSet next) {
@@ -691,6 +739,7 @@ final class ProofRuleStep {
     private void edge(ProofSet crept, double vy) {
         slower = true;
         bounced = false;
+        crouching = true;
         double[] reachLow = {Math.min(placeLow[0], nextLow[0]), Math.min(placeLow[1], nextLow[1])};
         double[] reachHigh = {Math.max(placeHigh[0], nextHigh[0]), Math.max(placeHigh[1], nextHigh[1])};
         if (!openIn(reachLow[0], reachHigh[0], reachLow[1], reachHigh[1])) return;
@@ -867,8 +916,8 @@ final class ProofRuleStep {
     }
 
     private boolean open(double x, double z) {
-        double low = feet - 1.0D;
-        double high = head - 1.0D;
+        double low = feet - game.sneakProbe;
+        double high = head - game.sneakProbe;
         for (double[] b : boxes) if (b[4] > low && b[1] < high && over(b, x, z)) return false;
         return true;
     }
