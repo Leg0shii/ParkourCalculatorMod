@@ -91,7 +91,7 @@ final class PlanKeysNewton {
         nextRoot = new double[n];
         boolean any = false;
         for (int t = 0; t < n; t++) {
-            any |= model.rung[t] || model.stuck[0][t] || model.stuck[1][t];
+            any |= model.rung[t] || model.stuck[0][t] || model.stuck[1][t] || model.slows[t] != 1.0;
         }
         rungs = any;
         carried = new double[2][n];
@@ -99,7 +99,7 @@ final class PlanKeysNewton {
         steps = new double[2][n];
         for (int i = 0; i < 2; i++) {
             for (int t = 0; t < n; t++) {
-                steps[i][t] = model.stuck[i][t] ? 0.0 : 1.0;
+                steps[i][t] = model.stuck[i][t] ? 0.0 : model.slows[t];
                 opened[i][t + 1] = model.hit[i][t] != 0 ? t + 1 : opened[i][t];
             }
         }
@@ -207,7 +207,7 @@ final class PlanKeysNewton {
             thrustZ[t] = knownZ[t];
             turn[t] = PlanCalm.wrap(yaw[t] - before);
             before = yaw[t];
-            fast = model.sprintsAfter(t, set[t]);
+            fast = model.sprintsAfter(t, set[t], fast);
         }
         rows();
         smooth = turns(turn, root);
@@ -364,7 +364,7 @@ final class PlanKeysNewton {
 
     private double spot(int kind, int i, int t, Spots out) {
         double move = out.goes[i][t];
-        double goes = out.clamped[i][t] ? Math.signum(move) * PlanCalmModel.RUNG_SPEED : move;
+        double goes = model.slows[t] * (out.clamped[i][t] ? Math.signum(move) * PlanCalmModel.RUNG_SPEED : move);
         return kind == PlanCalmModel.RAW ? out.place[i * (n + 1) + t] + goes
                 : kind == PlanCalmModel.REACH ? out.place[i * (n + 1) + t + 1] + model.drag[t] * goes + model.kick[i][t] : move;
     }
@@ -431,6 +431,7 @@ final class PlanKeysNewton {
         double[] moves = out.goes[i];
         double[] push = model.push[i];
         double[] drag = model.drag;
+        double[] slows = model.slows;
         double[] kick = model.kick[i];
         double[] trim = model.trim[i];
         boolean[] stays = model.stuck[i];
@@ -455,6 +456,7 @@ final class PlanKeysNewton {
             if (stuck) {
                 goes = Math.signum(goes) * PlanCalmModel.RUNG_SPEED;
             }
+            goes *= slows[t];
             if (hit[t] != 0) {
                 p = wall[t];
                 speed = 0.0;
@@ -551,7 +553,7 @@ final class PlanKeysNewton {
                 gain[t--] = g;
             }
         } else {
-            g = kind == PlanCalmModel.REACH ? own[tick] + model.drag[tick] : 1.0;
+            g = kind == PlanCalmModel.REACH ? own[tick] + model.drag[tick] : kind == PlanCalmModel.RAW ? model.slows[tick] : 1.0;
             gain[tick] = g;
         }
         if (kind == PlanCalmModel.MOVE && t >= from && at.keeps[i][tick]) {

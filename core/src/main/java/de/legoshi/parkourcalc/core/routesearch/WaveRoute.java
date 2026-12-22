@@ -627,7 +627,7 @@ public final class WaveRoute {
     private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
     private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1500L) * 1_000_000L;
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
-    private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 2);
+    private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 1);
     private static final long SEEDS_APART = 1000L;
     private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "2.0"));
     private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 0L) * 1_000_000L;
@@ -818,7 +818,7 @@ public final class WaveRoute {
                     PlanCalm.Result calmer = calmest(idleKeys, yaws, plan, note);
                     if (calmer != plan) {
                         boolean another = plan == null || calmer.cost < SETTLED * plan.cost;
-                        plan = settled(calmer, planNanos / 2, ROUNDS, 0, note);
+                        plan = another ? settled(calmer, planNanos / 2, ROUNDS, 0, note) : calmer;
                         if (another) {
                             break;
                         }
