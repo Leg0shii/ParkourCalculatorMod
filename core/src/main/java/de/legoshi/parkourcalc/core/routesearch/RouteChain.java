@@ -143,6 +143,7 @@ public final class RouteChain {
         boolean beaten;
         int looks;
         boolean lent;
+        boolean swam;
         volatile List<RouteChainMap.Reached> ahead;
 
         Stop(Stop before, FastPlayer player, int[] keys, float[] yaws, RouteChainMap.Node node) {
@@ -339,7 +340,8 @@ public final class RouteChain {
 
         private void kicks(long t0) {
             long before = kick.work();
-            boolean on = RouteChainSwim.slice(kick, tier - 1, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
+            boolean had = past(to);
+            boolean on = RouteChainSwim.slice(kick, tier - 1, () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws));
             work += Math.max(1L, kick.work() - before);
             kickWork += Math.max(1L, kick.work() - before);
             kickNanos += System.nanoTime() - t0;
@@ -406,6 +408,7 @@ public final class RouteChain {
     private final List<Leg> legs = new ArrayList<Leg>();
     private final List<Stop> stops = new ArrayList<Stop>();
     private int closed;
+    private volatile double passed = Double.POSITIVE_INFINITY;
     private double furthest = Double.POSITIVE_INFINITY;
     private long moved;
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
@@ -864,7 +867,7 @@ public final class RouteChain {
     private Leg longSwim() {
         Leg best = null;
         for (Leg leg : legs) {
-            boolean open = leg.swims && (leg.joint || leg.from.before == null && !config.guessed) && !leg.busy && !leg.done && !leg.hopeless() && leg.work < SWIM_MOST;
+            boolean open = leg.swims && (leg.joint || leg.from.before == null && !config.guessed) && !leg.busy && !leg.done && !leg.hopeless() && !past(leg.to) && leg.work < SWIM_MOST;
             if (open && leg.landed == Integer.MAX_VALUE && (best == null || leg.rank() < best.rank())) {
                 best = leg;
             }
@@ -872,7 +875,22 @@ public final class RouteChain {
         return best;
     }
 
+    private Leg ashore() {
+        Stop best = null;
+        double least = result.found() ? 0.0 : least();
+        for (Stop stop : stops) {
+            if (stop.swam && !result.found() && stop.tries == 0 && left(stop) <= least && usable(stop) && (best == null || rank(stop) < rank(best))) {
+                best = stop;
+            }
+        }
+        return best == null ? null : from(best);
+    }
+
     private Leg next() {
+        Leg ashore = ashore();
+        if (ashore != null) {
+            return ashore;
+        }
         Leg landed = landedSwim();
         if (landed != null) {
             return landed;
@@ -1003,7 +1021,7 @@ public final class RouteChain {
 
     private double behind(Stop from, RouteChainMap.Node to) {
         RouteChainMap.Node swum = from.node.swum;
-        return behind(from) + (swum == to ? 0.0 : swum != null ? RouteChainSwim.ELSEWHERE : later(from, to) ? RouteChainSwim.SECOND : 0.0);
+        return behind(from) + (past(to) ? RouteChainSwim.ELSEWHERE : 0.0) + (swum == to ? 0.0 : swum != null ? RouteChainSwim.ELSEWHERE : later(from, to) ? RouteChainSwim.SECOND : 0.0);
     }
 
     private boolean later(Stop from, RouteChainMap.Node to) {
@@ -1015,6 +1033,10 @@ public final class RouteChain {
             best = swim.getKey().stands() ? Math.min(best, ticks) : best;
         }
         return mine > best && mine < Double.POSITIVE_INFINITY;
+    }
+
+    private boolean past(RouteChainMap.Node to) {
+        return passed < to.left && !result.found();
     }
 
     private double behind(Stop from) {
@@ -1138,9 +1160,11 @@ public final class RouteChain {
                 }
             }
             stop.crowd = config.crowd * stop.node.visits++;
+            stop.swam = leg.swims || leg.from.swam;
             beat(stop, way);
             stop.node.stops.add(stop);
             stops.add(stop);
+            passed = Math.min(passed, left(stop));
             if (result.found()) {
                 seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
             }

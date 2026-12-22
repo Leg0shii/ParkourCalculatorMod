@@ -1067,7 +1067,7 @@ final class RouteChainKick {
                             double[] rect = {bx + b[o] - MovementRules.HALF_WIDTH, bx + b[o + 3] + MovementRules.HALF_WIDTH, top, top,
                                     bz + b[o + 2] - MovementRules.HALF_WIDTH, bz + b[o + 5] + MovementRules.HALF_WIDTH};
                             double miss = off(rect, x, z);
-                            if (off(rect, lastX, lastZ) <= last && clear(world, rect, lastX, lastZ)) {
+                            if (off(rect, lastX, lastZ) <= last && clear(rect, lastX, lastZ)) {
                                 double sx = Math.max(rect[0], Math.min(rect[1], x));
                                 double sz = Math.max(rect[4], Math.min(rect[5], z));
                                 double spare = Math.max(0.0, reach - miss);
@@ -1088,8 +1088,8 @@ final class RouteChainKick {
         return NEVER;
     }
 
-    private static boolean clear(FastWorld world, double[] rect, double x, double z) {
-        return free(world, Math.max(rect[0] + FINE, Math.min(rect[1] - FINE, x)), rect[2], Math.max(rect[4] + FINE, Math.min(rect[5] - FINE, z)));
+    private boolean clear(double[] rect, double x, double z) {
+        return free(Math.max(rect[0] + FINE, Math.min(rect[1] - FINE, x)), rect[2], Math.max(rect[4] + FINE, Math.min(rect[5] - FINE, z)));
     }
 
     private double onward(double x, double y, double z, double spare) {

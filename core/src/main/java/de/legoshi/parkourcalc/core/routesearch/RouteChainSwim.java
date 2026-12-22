@@ -16,9 +16,9 @@ final class RouteChainSwim {
     static final int KEPT = 400;
     static final int FULL = 1;
     static final int WIDE = 2;
-    static final long[] KICK_WORK = {1_500_000L, 3_000_000L, 4_000_000L};
+    static final long[] KICK_WORK = {2_500_000L, 4_000_000L, 5_000_000L};
     static final long[] AFTER = {0L, 200_000L, 2_000_000L};
-    static final long KICK_SLICE = 400_000L;
+    static final long[] KICK_SLICE = {2_500_000L, 1_000_000L, 1_000_000L};
     static final double KICK_SHARE = 2.0;
     static final int TURNS = 24;
     static final double SECOND = 25.0;
@@ -53,7 +53,7 @@ final class RouteChainSwim {
 
     static boolean slice(RouteChainKick kick, int tier, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
         long most = KICK_WORK[tier];
-        long until = Math.min(most, kick.work() + KICK_SLICE);
+        long until = Math.min(most, kick.work() + KICK_SLICE[tier]);
         kick.search(MOST_TICKS, () -> stopped.getAsBoolean() || kick.work() > until, landed);
         return !kick.over() && kick.work() <= most;
     }
