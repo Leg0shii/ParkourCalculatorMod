@@ -1,0 +1,60 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+
+import java.util.function.BooleanSupplier;
+
+final class RouteChainSwim {
+
+    static final int MOST_TICKS = 72;
+    static final long SLICE = 100_000L;
+    static final long JOINS = 100_000L;
+    static final long SHORTENS = 1_500_000L;
+    static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.chainKicks"));
+    static final int KEPT = 400;
+    static final long KICK_WORK = 2_500_000L;
+    static final long WIDE_WORK = 4_000_000L;
+    static final int TURNS = 24;
+    static final long AGAIN = 2_000_000L;
+    static final double SECOND = 25.0;
+    static final double ELSEWHERE = 150.0;
+    static final int RUN_UP = 8;
+    static final int ALONE = 2;
+    static final int PATIENCE = 6;
+    static final double PULL = 60.0;
+
+    private RouteChainSwim() {
+    }
+
+    static PlanSearch search(FastWorld world, FastWorld[] timeline, FastPlayer from, RouteGoal aim, PlanForward mapped, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.maxTicks = MOST_TICKS;
+        c.slices = true;
+        c.mapped = mapped;
+        c.cancelled = stopped;
+        c.onRoute = (keys, yaws) -> landed.at(after(world, timeline, from, keys, yaws), keys.clone(), yaws.clone());
+        return new PlanSearch(world, timeline, from, aim, c);
+    }
+
+    static long kicks(FastWorld world, FastWorld[] timeline, FastPlayer from, RouteGoal aim, boolean again, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
+        FastWorld[] worlds = timeline == null ? new FastWorld[]{world} : timeline;
+        RouteChainKick kick = again ? new RouteChainKick(worlds, from, aim, KEPT + KEPT / 2, 2 * TURNS) : new RouteChainKick(worlds, from, aim, KEPT, TURNS);
+        if (KICKS && kick.possible()) {
+            kick.search(MOST_TICKS, () -> stopped.getAsBoolean() || kick.work() > (again ? WIDE_WORK : KICK_WORK), landed);
+        }
+        return kick.work();
+    }
+
+    private static FastPlayer after(FastWorld world, FastWorld[] timeline, FastPlayer from, int[] keys, float[] yaws) {
+        FastPlayer p = from.copy();
+        Movement189 movement = Movement189.on(world);
+        for (int i = 0; i < keys.length; i++) {
+            p.yaw = yaws[i];
+            movement.world(timeline == null ? world : timeline[Math.min(i, timeline.length - 1)]);
+            movement.tick(p, keys[i]);
+        }
+        return p;
+    }
+}

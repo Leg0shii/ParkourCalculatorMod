@@ -1,0 +1,1151 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
+import java.util.function.DoubleBinaryOperator;
+
+final class RouteChainKick {
+
+    static final double KICK = 0.30000001192092896D;
+    private static final double FEET_IN = 0.4000000059604645D + 0.001D;
+    private static final double HEAD_IN = MovementRules.HEIGHT - FEET_IN;
+    private static final double SIDE_IN = MovementRules.HALF_WIDTH - 0.001D;
+    private static final double SWIM_UP = 0.03999999910593033D;
+    private static final double NEVER = 1.0e6;
+    private static final double AFTER_KICK = 12.0;
+    private static final double FARTHEST = 4.0;
+    private static final double HALF = 0.5;
+    private static final double STEP = 0.6000000238418579D;
+    private static final double BAND = 0.2;
+    private static final double RUN = 0.3;
+    private static final double DRIFT = 0.1;
+    private static final double CARRY = 4.0;
+    private static final double LEAP = 0.327;
+    private static final double GRIP = 0.546;
+    private static final double LATE = 10.0;
+    private static final double HASTE = 40.0;
+    private static final double STAND = 1.0;
+    private static final double EDGE = 1.0e-4;
+    private static final double PIECE = 0.25;
+    private static final double JUMP_HIGH = 1.3;
+    private static final double TAKEOFF = 9.0;
+    private static final double GRID = 0.1;
+    private static final double PUSH = 0.1;
+    private static final double SLIP = 0.08;
+    private static final double MARGIN = 5.0;
+    private static final int AHEAD = 26;
+    private static final int LEVELS = 320;
+    private static final int SPEEDS = 97;
+    private static final double FINE = 0.01;
+    private static final double FASTEST = 0.6;
+    private static final int DOTS = 16;
+    private static final double CROSSING = 0.24;
+    private static final double SWIMMING = 0.12;
+    private static final double JUMP_FAR = 4.5;
+    private static final double SINKING = 0.4;
+    private static final double CELLS = 16.0;
+    private static final int CROWD = 6;
+    private static final double BEHIND = 8.0;
+    private static final int WIDE = 2;
+    private static final int SEEN = 8;
+    private static final int MOST_POOLS = 3;
+    private static final int ALIKE = 8;
+    private static final int MOST_ENDS = 24;
+    private static final int LONGER = 36;
+    private static final int ROOM = 18;
+    private static final int FEW = 8;
+    private static final int SIDES = 4;
+    private static final double[] FAN = {-9.0, -3.0, 3.0, 9.0};
+    private static final int STAGES = 4;
+    private static final int BOTH = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
+    private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
+
+    private static final int[] SLIPS = {0, -1, 1};
+    private static final Spot[] NONE = new Spot[0];
+
+    private final FastWorld[] worlds;
+    private final FastPlayer from;
+    private final RouteGoal goal;
+    private final AABB region;
+    private final int cap;
+    private final int turns;
+    private final double[] place;
+    private final List<double[]> pools = new ArrayList<double[]>();
+    private final List<Spot> kicks = new ArrayList<Spot>();
+    private final List<double[]> posts = new ArrayList<double[]>();
+    private final Map<List<Object>, float[]> tables = new HashMap<List<Object>, float[]>();
+    private final List<Way> ways = new ArrayList<Way>();
+    private final Map<Integer, Spot[]> bands = new HashMap<Integer, Spot[]>();
+    private Spot[][] spots = new Spot[0][];
+    private int lowest;
+    private final List<double[]> ladders = new ArrayList<double[]>();
+    private final Movement189 movement;
+    private final double[] aimed = new double[2];
+    private final Node leaping = new Node();
+    private long work;
+
+    RouteChainKick(FastWorld[] worlds, FastPlayer from, RouteGoal goal, int cap, int turns) {
+        this.worlds = worlds;
+        this.from = from;
+        this.goal = goal;
+        this.region = goal.region();
+        this.cap = cap;
+        this.turns = turns;
+        this.place = new double[]{region.min.x + EDGE, region.max.x - EDGE, region.min.y, region.max.y, region.min.z + EDGE, region.max.z - EDGE};
+        this.movement = Movement189.on(worlds[0]);
+        look();
+    }
+
+    boolean possible() {
+        return !kicks.isEmpty() && !ladders.isEmpty();
+    }
+
+    boolean chained() {
+        return kicks.stream().anyMatch(kick -> kick.chained != null && kick.rise == kick.chained);
+    }
+
+    long work() {
+        return work;
+    }
+
+    String seen() {
+        StringBuilder out = new StringBuilder();
+        for (double[] pool : pools) {
+            out.append("\npool ").append(Arrays.toString(pool));
+        }
+        for (Spot kick : kicks) {
+            out.append("\nkick ").append(Arrays.toString(kick.rect)).append(" lift ").append(kick.lift).append(" after ").append(kick.after).append(" falling ").append(kick.after(kick.rect[2], -GRID));
+        }
+        for (double[] ladder : ladders) {
+            out.append("\nladder ").append(Arrays.toString(ladder));
+        }
+        return out.toString();
+    }
+
+    private void look() {
+        FastWorld world = worlds[0];
+        int west = (int) Math.floor(Math.max(world.minX(), Math.min(from.posX, region.min.x) - MARGIN));
+        int east = (int) Math.floor(Math.min(world.maxX(), Math.max(from.posX, region.max.x) + MARGIN));
+        int low = (int) Math.floor(Math.max(world.minY(), Math.min(from.posY, region.min.y) - MARGIN));
+        int high = (int) Math.floor(Math.min(world.maxY(), Math.max(from.posY, region.max.y) + MARGIN));
+        int north = (int) Math.floor(Math.max(world.minZ(), Math.min(from.posZ, region.min.z) - MARGIN));
+        int south = (int) Math.floor(Math.min(world.maxZ(), Math.max(from.posZ, region.max.z) + MARGIN));
+        Map<Long, TreeSet<Double>> touched = new HashMap<Long, TreeSet<Double>>();
+        for (int x = west; x <= east; x++) {
+            for (int z = north; z <= south; z++) {
+                for (int y = low; y <= high; y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.WATER)) {
+                        pool(x, y, z);
+                        if (open(world, x, y, z)) {
+                            kicks(world, x, y, z, touched);
+                        }
+                    }
+                    if (kind.has(BlockKind.LADDER) && !world.at(x, y - 1, z).has(BlockKind.LADDER)) {
+                        int top = y + 1;
+                        while (world.at(x, top, z).has(BlockKind.LADDER)) {
+                            top++;
+                        }
+                        ladders.add(hold(kind, x, y, top, z));
+                    }
+                }
+            }
+        }
+        beside();
+        for (double[] ladder : ladders) {
+            boolean near = pools.stream().anyMatch(pool -> off(ladder, Math.max(pool[0], Math.min(pool[1], ladder[0])), Math.max(pool[4], Math.min(pool[5], ladder[4]))) < FARTHEST);
+            ways.add(near ? new Way(world, ladder) : null);
+        }
+        for (Map.Entry<Long, TreeSet<Double>> e : touched.entrySet()) {
+            double wall = (e.getKey() >> 16) / 1000.0;
+            boolean alongX = (e.getKey() >> 15 & 1L) == 0L;
+            boolean over = (e.getKey() >> 13 & 1L) == 0L;
+            double height = ((e.getKey() & 0x1FFFL) + HALF) * BAND;
+            double first = NEVER;
+            double last = NEVER;
+            for (double at : e.getValue()) {
+                if (last != NEVER && (!over || (at > last + GRID * 1.5 || at > first + PIECE))) {
+                    kick(alongX, over, wall, height, first, last);
+                    first = NEVER;
+                }
+                first = first == NEVER ? at : first;
+                last = at;
+            }
+            kick(alongX, over, wall, height, first, last);
+        }
+        onwards();
+        Map<List<Double>, double[]> same = new LinkedHashMap<List<Double>, double[]>();
+        for (Spot kick : kicks) {
+            double[] at = kick.rect;
+            double[] post = same.computeIfAbsent(Arrays.asList(at[0], at[1], at[4], at[5]), k -> new double[]{at[0], at[1], at[2], NEVER, at[4], at[5]});
+            post[2] = Math.min(post[2], at[2]);
+            post[3] = Math.min(post[3], kick.after(at[2], -KICK));
+        }
+        posts.addAll(same.values());
+        if (!bands.isEmpty()) {
+            lowest = Collections.min(bands.keySet());
+            spots = new Spot[Collections.max(bands.keySet()) - lowest + 1][];
+            for (int i = 0; i < spots.length; i++) {
+                spots[i] = bands.getOrDefault(lowest + i, NONE);
+            }
+        }
+    }
+
+    private void beside() {
+        double least = FARTHEST;
+        double[] stand = null;
+        for (double[] pool : pools) {
+            double[] rect = {Math.max(region.min.x, pool[0] - WIDE), Math.min(region.max.x, pool[1] + WIDE), region.min.y, region.min.y + JUMP_HIGH,
+                    Math.max(region.min.z, pool[4] - WIDE), Math.min(region.max.z, pool[5] + WIDE), STAND};
+            if (rect[0] <= rect[1] && rect[4] <= rect[5]) {
+                double apart = off(rect, Math.max(pool[0], Math.min(pool[1], rect[0])), Math.max(pool[4], Math.min(pool[5], rect[4])));
+                if (apart < least) {
+                    least = apart;
+                    stand = rect;
+                }
+            }
+        }
+        if (stand != null) {
+            ladders.add(stand);
+        }
+    }
+
+    private void kick(boolean alongX, boolean over, double wall, double y, double first, double last) {
+        double a = over ? first - GRID / 2 : first;
+        double b = over ? last + GRID / 2 : last;
+        double lift = over ? Math.round(y + STEP) - STEP : -NEVER;
+        Spot spot = new Spot(alongX ? new double[]{wall, wall, y, y, a, b} : new double[]{a, b, y, y, wall, wall}, alongX, lift);
+        for (double[] ladder : ladders) {
+            double apart = off(ladder, Math.max(spot.rect[0], Math.min(spot.rect[1], ladder[0])), Math.max(spot.rect[4], Math.min(spot.rect[5], ladder[4])));
+            if (apart < FARTHEST && ladder[3] > y) {
+                spot.after = Math.min(spot.after, AFTER_KICK + apart / DRIFT + Math.max(0.0, ladder[2] - y) / KICK);
+            }
+        }
+        spot.pool = pool(spot);
+        rise(spot);
+        kicks.add(spot);
+    }
+
+    private double[] pool(Spot spot) {
+        for (double[] pool : pools) {
+            if (off(pool, (spot.rect[0] + spot.rect[1]) / 2, (spot.rect[4] + spot.rect[5]) / 2) < GRID && spot.rect[2] > pool[2] - BAND && spot.rect[2] < pool[3] + BAND) {
+                return pool;
+            }
+        }
+        return null;
+    }
+
+    private void onwards() {
+        List<Spot> known = new ArrayList<Spot>();
+        for (Spot kick : kicks) {
+            if (kick.rise != null) {
+                known.add(kick);
+            }
+        }
+        for (int hop = 0; hop < MOST_POOLS; hop++) {
+            List<Spot> found = new ArrayList<Spot>();
+            for (Spot kick : kicks) {
+                if (kick.rise == null && kick.pool != null && onward(kick, known)) {
+                    found.add(kick);
+                }
+            }
+            for (Spot kick : found) {
+                kick.rise = kick.chained;
+            }
+            known.addAll(found);
+        }
+        for (int i = kicks.size() - 1; i >= 0; i--) {
+            Spot kick = kicks.get(i);
+            if (kick.after >= NEVER && kick.rise == null) {
+                kicks.remove(i);
+                continue;
+            }
+            Spot[] same = bands.getOrDefault(band(kick.rect[2]), NONE);
+            same = Arrays.copyOf(same, same.length + 1);
+            same[same.length - 1] = kick;
+            bands.put(band(kick.rect[2]), same);
+        }
+    }
+
+    private boolean onward(Spot kick, List<Spot> known) {
+        Spot to = null;
+        int ticks = AHEAD;
+        int wading = 0;
+        double least = NEVER;
+        double x = (kick.rect[0] + kick.rect[1]) / 2;
+        double z = (kick.rect[4] + kick.rect[5]) / 2;
+        for (Spot other : known) {
+            double apart = off(other.rect, x, z);
+            if (other.pool == kick.pool || apart >= FARTHEST) {
+                continue;
+            }
+            int flight = flown(off(other.pool, x, z), CROSSING);
+            double all = flight + Math.round((apart - off(other.pool, x, z)) / SWIMMING) + other.after((other.pool[2] + other.pool[3]) / 2, 0.0);
+            if (flight < AHEAD && all < least) {
+                least = all;
+                to = other;
+                ticks = flight;
+                wading = (int) Math.round((apart - off(other.pool, x, z)) / SWIMMING);
+            }
+        }
+        if (to == null) {
+            return false;
+        }
+        Spot next = to;
+        int flight = ticks;
+        int later = wading;
+        kick.crossX = Math.max(next.rect[0], Math.min(next.rect[1], x)) - x;
+        kick.crossZ = Math.max(next.rect[4], Math.min(next.rect[5], z)) - z;
+        kick.low = kick.pool[2];
+        outwards(kick);
+        kick.chained = tables.computeIfAbsent(Arrays.<Object>asList(next.rise, flight, later, kick.lift, kick.pool[2], kick.pool[3]),
+                k -> table((y, vy) -> later + flight(y, vy, flight, next), kick.lift, kick.pool[2], kick.pool[3]));
+        return true;
+    }
+
+    private static int flown(double way, double speed) {
+        int ticks = 0;
+        for (double reach = 0.0; reach < way && ticks < AHEAD; ticks++) {
+            speed += MovementRules.SPRINT_AIR_PUSH;
+            reach += speed;
+            speed *= MovementRules.AIR_DRAG;
+        }
+        return ticks;
+    }
+
+    private static void outwards(Spot spot) {
+        if (spot.lift == -NEVER) {
+            double x = (spot.rect[0] + spot.rect[1]) / 2;
+            double z = (spot.rect[4] + spot.rect[5]) / 2;
+            spot.outX = spot.alongX ? 0.0 : Math.signum(x - (spot.pool[0] + spot.pool[1]) / 2);
+            spot.outZ = spot.alongX ? Math.signum(z - (spot.pool[4] + spot.pool[5]) / 2) : 0.0;
+        }
+    }
+
+    private static final class Spot {
+        final double[] rect;
+        final boolean alongX;
+        final double lift;
+        double after = NEVER;
+        double low;
+        double outX;
+        double outZ;
+        float[] rise;
+        float[] chained;
+        double[] pool;
+        double crossX;
+        double crossZ;
+
+        Spot(double[] rect, boolean alongX, double lift) {
+            this.rect = rect;
+            this.alongX = alongX;
+            this.lift = lift;
+        }
+
+        double behind(double x, double z, double reach) {
+            double way = Math.sqrt(crossX * crossX + crossZ * crossZ);
+            double aside = way == 0.0 ? 0.0 : Math.min(reach, Math.max(0.0, Math.abs(crossX * (rect[4] - z) - crossZ * (rect[0] - x)) / way));
+            double off = way == 0.0 ? 0.0 : (crossX * (rect[0] - x) + crossZ * (rect[4] - z)) / way - Math.sqrt(reach * reach - aside * aside);
+            return BEHIND * Math.max(0.0, off) / CROSSING;
+        }
+
+        double slow(double vx, double vz, double gained) {
+            double way = Math.sqrt(crossX * crossX + crossZ * crossZ);
+            return way == 0.0 ? 0.0 : way * Math.max(0.0, CROSSING - gained - (vx * crossX + vz * crossZ) / way) / (CROSSING * CROSSING);
+        }
+
+        double after(double y, double vy) {
+            return rise == null ? after + (lift > -NEVER ? 1 : 0) : read(rise, low, y, vy);
+        }
+    }
+
+    private static int band(double y) {
+        return (int) Math.floor(y / BAND);
+    }
+
+    private static boolean open(FastWorld world, int x, int y, int z) {
+        return !world.at(x, y + 1, z).has(BlockKind.WATER) || !world.at(x + 1, y, z).has(BlockKind.WATER) || !world.at(x - 1, y, z).has(BlockKind.WATER)
+                || !world.at(x, y, z + 1).has(BlockKind.WATER) || !world.at(x, y, z - 1).has(BlockKind.WATER);
+    }
+
+    private void pool(int x, int y, int z) {
+        double[] own = {x - SIDE_IN, x + 1.0 + SIDE_IN, y - HEAD_IN, y + 1.0 - FEET_IN, z - SIDE_IN, z + 1.0 + SIDE_IN};
+        for (int i = pools.size() - 1; i >= 0; i--) {
+            double[] other = pools.get(i);
+            if (own[0] < other[1] - 2 * SIDE_IN + GRID && own[1] > other[0] + 2 * SIDE_IN - GRID && own[2] < other[3] && own[3] > other[2]
+                    && own[4] < other[5] - 2 * SIDE_IN + GRID && own[5] > other[4] + 2 * SIDE_IN - GRID) {
+                for (int k = 0; k < 6; k++) {
+                    own[k] = (k & 1) == 0 ? Math.min(own[k], other[k]) : Math.max(own[k], other[k]);
+                }
+                pools.remove(i);
+            }
+        }
+        pools.add(own);
+    }
+
+    private static double[] hold(BlockKind kind, int x, int y, int top, int z) {
+        double[] out = {x, x + 1.0, y, top, z, z + 1.0, 0.0};
+        double half = MovementRules.HALF_WIDTH;
+        for (int i = 0; i < kind.boxCount; i++) {
+            double[] b = kind.boxes;
+            int o = i * 6;
+            if (b[o + 3] - b[o] < 0.5) {
+                if (b[o] > 0.5) {
+                    out[1] = Math.min(out[1], x + b[o] - half);
+                } else {
+                    out[0] = Math.max(out[0], x + b[o + 3] + half);
+                }
+            }
+            if (b[o + 5] - b[o + 2] < 0.5) {
+                if (b[o + 2] > 0.5) {
+                    out[5] = Math.min(out[5], z + b[o + 2] - half);
+                } else {
+                    out[4] = Math.max(out[4], z + b[o + 5] + half);
+                }
+            }
+        }
+        return out;
+    }
+
+    private void kicks(FastWorld world, int x, int y, int z, Map<Long, TreeSet<Double>> touched) {
+        FastPlayer p = new FastPlayer();
+        movement.world(world);
+        for (double dy = GRID / 2 - HEAD_IN; dy < 1.0 - FEET_IN; dy += 2 * GRID) {
+            for (double dx = GRID / 2 - SIDE_IN; dx < 1.0 + SIDE_IN; dx += GRID) {
+                for (double dz = GRID / 2 - SIDE_IN; dz < 1.0 + SIDE_IN; dz += GRID) {
+                    if (!free(world, x + dx, y + dy, z + dz)) {
+                        continue;
+                    }
+                    for (int side = 0; side < 4; side++) {
+                        boolean alongX = side < 2;
+                        double push = (side & 1) == 0 ? PUSH : -PUSH;
+                        for (int slip : SLIPS) {
+                            movement.setPosition(p, x + dx, y + dy, z + dz);
+                            p.motionX = alongX ? push : slip * SLIP;
+                            p.motionZ = alongX ? slip * SLIP : push;
+                            p.motionY = slip == 0 ? 0.0 : -SINKING;
+                            p.onGround = false;
+                            movement.tick(p, 0);
+                            work++;
+                            if (p.motionY != KICK || (alongX ? p.motionX : p.motionZ) != 0.0) {
+                                continue;
+                            }
+                            boolean over = slip == 0;
+                            double wall = alongX ? p.posX : p.posZ;
+                            double own = alongX ? z : x;
+                            double at = over ? own + (alongX ? dz : dx) : slip < 0 ? own - SIDE_IN : own + 1.0 + SIDE_IN;
+                            touched.computeIfAbsent((Math.round(wall * 1000.0) * 4L + side) << 14 | (over ? 0L : 1L << 13) | band(y + dy), k -> new TreeSet<Double>()).add(at);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean free(FastWorld world, double px, double py, double pz) {
+        double half = MovementRules.HALF_WIDTH;
+        for (int x = (int) Math.floor(px - half); x <= Math.floor(px + half); x++) {
+            for (int y = (int) Math.floor(py) - 1; y <= Math.floor(py + MovementRules.HEIGHT); y++) {
+                for (int z = (int) Math.floor(pz - half); z <= Math.floor(pz + half); z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    for (int i = 0; i < kind.boxCount; i++) {
+                        double[] b = kind.boxes;
+                        int o = i * 6;
+                        if (px + half > x + b[o] && px - half < x + b[o + 3] && py + MovementRules.HEIGHT > y + b[o + 1] && py < y + b[o + 4]
+                                && pz + half > z + b[o + 2] && pz - half < z + b[o + 5]) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private static double off(double[] rect, double x, double z) {
+        double dx = x < rect[0] ? rect[0] - x : x > rect[1] ? x - rect[1] : 0.0;
+        double dz = z < rect[4] ? rect[4] - z : z > rect[5] ? z - rect[5] : 0.0;
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    private void rise(Spot spot) {
+        if (spot.after >= NEVER || spot.pool == null) {
+            return;
+        }
+        double x = (spot.rect[0] + spot.rect[1]) / 2;
+        double z = (spot.rect[4] + spot.rect[5]) / 2;
+        spot.low = spot.pool[2];
+        outwards(spot);
+        for (int l = 0; l < ladders.size(); l++) {
+            int flight = ways.get(l) == null ? AHEAD : flown(ways.get(l).at(x, z), 0.0);
+            if (flight < AHEAD) {
+                double[] ladder = ladders.get(l);
+                float[] table = tables.computeIfAbsent(Arrays.<Object>asList(l, flight, spot.lift, spot.pool[2], spot.pool[3]),
+                        k -> table((y, vy) -> flight(y, vy, flight, ladder), spot.lift, spot.pool[2], spot.pool[3]));
+                spot.rise = spot.rise == null ? table : least(spot.rise, table);
+            }
+        }
+    }
+
+    private static float[] least(float[] a, float[] b) {
+        float[] out = new float[a.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = Math.min(a[i], b[i]);
+        }
+        return out;
+    }
+
+    private float[] table(DoubleBinaryOperator flight, double lift, double low, double high) {
+        float[] out = new float[LEVELS * SPEEDS];
+        for (int i = 0; i < LEVELS; i++) {
+            for (int k = 0; k < SPEEDS; k++) {
+                out[i * SPEEDS + k] = (float) flight.applyAsDouble(low + i * FINE, k * FINE - FASTEST);
+            }
+        }
+        boolean changed = true;
+        for (int sweep = 0; changed && sweep < 3 * AHEAD; sweep++) {
+            changed = false;
+            for (int i = LEVELS - 1; i >= 0; i--) {
+                double y = low + i * FINE;
+                for (int k = 0; k < SPEEDS; k++) {
+                    double vy = k * FINE - FASTEST;
+                    float least = out[i * SPEEDS + k];
+                    if (y < high) {
+                        for (int press = 0; press < 2; press++) {
+                            double up = vy + press * SWIM_UP;
+                            double next = up * MovementRules.WATER_FALL_DRAG - MovementRules.WATER_GRAVITY;
+                            least = Math.min(least, 1.0F + read(out, low, y + up, next));
+                            if (y + next >= lift) {
+                                least = Math.min(least, 1.0F + read(out, low, y + up, KICK));
+                            }
+                        }
+                    } else {
+                        least = Math.min(least, 1.0F + read(out, low, y + vy, (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG));
+                    }
+                    if (least < out[i * SPEEDS + k]) {
+                        out[i * SPEEDS + k] = least;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static float read(float[] table, double low, double y, double vy) {
+        int i = (int) Math.round((y - low) / FINE);
+        int k = (int) Math.round((vy + FASTEST) / FINE);
+        return i < 0 || i >= LEVELS || k >= SPEEDS ? (float) NEVER : table[i * SPEEDS + Math.max(0, k)];
+    }
+
+    private double flight(double y, double vy, int least, double[] ladder) {
+        for (int n = 0; n < AHEAD; n++) {
+            if (n >= least && y >= ladder[2] && y < ladder[3]) {
+                return n + climb(y, vy, ladder);
+            }
+            y += vy;
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        }
+        return NEVER;
+    }
+
+    private static double flight(double y, double vy, int least, Spot next) {
+        for (int n = 0; n < AHEAD && y > next.pool[2]; n++) {
+            if (n >= least && y < next.pool[3]) {
+                return n + next.after(y, vy);
+            }
+            y += vy;
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        }
+        return NEVER;
+    }
+
+    private static final class Way {
+        private static final int SIZE = (2 * WIDE + 1) * DOTS + 1;
+        private final double west;
+        private final double north;
+        private final double[] far = new double[SIZE * SIZE];
+
+        Way(FastWorld world, double[] ladder) {
+            west = Math.floor(ladder[0]) - WIDE;
+            north = Math.floor(ladder[4]) - WIDE;
+            Arrays.fill(far, NEVER);
+            boolean[] free = new boolean[far.length];
+            PriorityQueue<double[]> open = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+            for (int i = 0; i < SIZE; i++) {
+                for (int k = 0; k < SIZE; k++) {
+                    double x = west + (double) i / DOTS;
+                    double z = north + (double) k / DOTS;
+                    free[i * SIZE + k] = free(world, x, ladder[2], z);
+                    if (free[i * SIZE + k] && off(ladder, x, z) == 0.0) {
+                        far[i * SIZE + k] = 0.0;
+                        open.add(new double[]{0.0, i, k});
+                    }
+                }
+            }
+            while (!open.isEmpty()) {
+                double[] top = open.poll();
+                if (top[0] > far[(int) top[1] * SIZE + (int) top[2]]) {
+                    continue;
+                }
+                for (int i = Math.max(0, (int) top[1] - 1); i <= Math.min(SIZE - 1, (int) top[1] + 1); i++) {
+                    for (int k = Math.max(0, (int) top[2] - 1); k <= Math.min(SIZE - 1, (int) top[2] + 1); k++) {
+                        double next = top[0] + Math.hypot(i - top[1], k - top[2]) / DOTS;
+                        if (free[i * SIZE + k] && next < far[i * SIZE + k]) {
+                            far[i * SIZE + k] = next;
+                            open.add(new double[]{next, i, k});
+                        }
+                    }
+                }
+            }
+        }
+
+        double at(double x, double z) {
+            int i = (int) Math.round((x - west) * DOTS);
+            int k = (int) Math.round((z - north) * DOTS);
+            double best = NEVER;
+            for (int a = Math.max(0, i - 1); a <= Math.min(SIZE - 1, i + 1); a++) {
+                for (int b = Math.max(0, k - 1); b <= Math.min(SIZE - 1, k + 1); b++) {
+                    double there = far[a * SIZE + b];
+                    if (there < best) {
+                        double dx = west + (double) a / DOTS - x;
+                        double dz = north + (double) b / DOTS - z;
+                        best = Math.min(best, there + Math.sqrt(dx * dx + dz * dz));
+                    }
+                }
+            }
+            return best;
+        }
+    }
+
+    private boolean wet(double x, double y, double z, double reach) {
+        for (double[] pool : pools) {
+            if (y > pool[2] && y < pool[3] && off(pool, x, z) <= reach && (reach == 0.0 || inside(pool, x, y, z, reach))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean inside(double[] pool, double x, double y, double z, double reach) {
+        double inX = Math.max(pool[0] + EDGE, Math.min(pool[1] - EDGE, x));
+        double inZ = Math.max(pool[4] + EDGE, Math.min(pool[5] - EDGE, z));
+        double sideX = Math.sqrt(Math.max(0.0, reach * reach - (inZ - z) * (inZ - z)));
+        double sideZ = Math.sqrt(Math.max(0.0, reach * reach - (inX - x) * (inX - x)));
+        return free(worlds[0], inX, y, inZ) || fits(pool, x - sideX, y, inZ) || fits(pool, x + sideX, y, inZ) || fits(pool, inX, y, z - sideZ) || fits(pool, inX, y, z + sideZ);
+    }
+
+    private boolean fits(double[] pool, double x, double y, double z) {
+        return free(worlds[0], Math.max(pool[0] + EDGE, Math.min(pool[1] - EDGE, x)), y, Math.max(pool[4] + EDGE, Math.min(pool[5] - EDGE, z)));
+    }
+
+    private double left(FastPlayer p, Node node) {
+        double best = ahead(p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, 0.0, p.onGround, node);
+        return best >= NEVER && !node.held && !node.kicked && !node.bathed ? stands(p) : best;
+    }
+
+    private double takeoff(double x, double y, double z, double vx, double vz, double reach) {
+        double far = onward(x + CARRY * vx, y, z + CARRY * vz, reach);
+        double dx = aimed[0] + CARRY * vx;
+        double dz = aimed[1] + CARRY * vz;
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (far >= NEVER || length == 0.0) {
+            return far;
+        }
+        double mx = vx + dx / length * LEAP;
+        double mz = vz + dz / length * LEAP;
+        double ticks = ahead(x + mx, y + MovementRules.JUMP_SPEED, z + mz, mx * GRIP, (MovementRules.JUMP_SPEED - MovementRules.GRAVITY) * MovementRules.FALL_DRAG, mz * GRIP, reach, false, leaping);
+        return 1.0 + (ticks < NEVER ? ticks : far + LATE);
+    }
+
+    private double ahead(double x, double y, double z, double vx, double vy, double vz, double reach, boolean grounded, Node node) {
+        double fromX = x;
+        double fromZ = z;
+        double speedX = vx;
+        double speedZ = vz;
+        double speed = 0.0;
+        double best = NEVER;
+        double before = y;
+        double lastX = x;
+        double lastZ = z;
+        double last = reach;
+        boolean wet = false;
+        node.near = false;
+        int walks = -1;
+        double walked = 0.0;
+        double pace = 0.0;
+        double way = 0.0;
+        boolean swims = !node.held && !grounded;
+        for (int n = 0; n < AHEAD && n < best; n++) {
+            for (int l = 0; l < ladders.size(); l++) {
+                double[] ladder = ladders.get(l);
+                if (y >= ladder[2] && y < ladder[3] && (node.kicked || node.held)) {
+                    double miss = off(ladder, x, z);
+                    if (miss <= reach && !node.held && walks != l && ways.get(l) != null) {
+                        walks = l;
+                        way = ways.get(l).at(fromX, fromZ);
+                        double length = Math.sqrt(speedX * speedX + speedZ * speedZ);
+                        double later = length == 0.0 ? way : ways.get(l).at(fromX + speedX / length / DOTS, fromZ + speedZ / length / DOTS);
+                        pace = Math.max(0.0, Math.min(1.0, (way - later) * DOTS)) * length;
+                        walked = 0.0;
+                        for (int i = 0; i < n; i++) {
+                            walked += pace;
+                            pace *= MovementRules.AIR_DRAG;
+                        }
+                    }
+                    if (miss <= reach && (node.held || walks != l || way <= walked + reach)) {
+                        miss = node.held || walks != l ? miss : Math.max(miss, way - walked);
+                        double ticks = n - part(reach, miss, speed) + climb(y, vy, ladder);
+                        if (ticks < best) {
+                            best = ticks;
+                            node.near = true;
+                            aim(ladder, x, z);
+                        }
+                    }
+                }
+            }
+            boolean bathes = !node.held && wet(x, y, z, reach);
+            for (Spot kick : swims && wet ? at(before) : NONE) {
+                if (kick.lift == -NEVER) {
+                    double miss = off(kick.rect, kick.alongX ? x : outside(x + vx, kick.rect[0], kick.outX), kick.alongX ? outside(z + vz, kick.rect[4], kick.outZ) : z);
+                    if (miss <= reach + speed) {
+                        double ticks = n - part(reach + speed, miss, speed) + kick.after(y, KICK) + kick.slow(vx, vz, speed) + kick.behind(x, z, reach) - Math.max(0.0, Math.min(1.0, HASTE * (kick.outX * vx + kick.outZ * vz)));
+                        if (ticks < best) {
+                            best = ticks;
+                            node.near = false;
+                            aim(kick.rect, x, z);
+                        }
+                    }
+                }
+            }
+            for (Spot kick : swims && bathes ? at(y) : NONE) {
+                if (kick.lift > -NEVER && y + (vy + SWIM_UP) * MovementRules.WATER_FALL_DRAG - MovementRules.WATER_GRAVITY >= kick.lift) {
+                    double miss = off(kick.rect, x, z);
+                    if (miss <= reach) {
+                        double ticks = n - part(reach, miss, speed) + kick.after(y, vy) + kick.slow(vx, vz, speed);
+                        if (ticks < best) {
+                            best = ticks;
+                            node.near = false;
+                            aim(kick.rect, x, z);
+                        }
+                    }
+                }
+            }
+            wet = bathes;
+            if (before >= region.min.y && y < region.min.y || n == 0 && grounded && y == region.min.y) {
+                double miss = off(place, x, z);
+                if (miss <= reach && off(place, lastX, lastZ) <= last && n < best) {
+                    best = n - part(reach, miss, speed);
+                    node.near = true;
+                }
+            }
+            before = y;
+            lastX = x;
+            lastZ = z;
+            last = reach;
+            speed += bathes ? 0.02 : MovementRules.SPRINT_AIR_PUSH;
+            reach += speed;
+            x += vx;
+            z += vz;
+            double drag = bathes ? MovementRules.WATER_DRAG : MovementRules.AIR_DRAG;
+            speed *= drag;
+            vx *= drag;
+            vz *= drag;
+            walked += pace;
+            pace *= drag;
+            if (bathes) {
+                y += vy + SWIM_UP;
+                vy = (vy + SWIM_UP) * MovementRules.WATER_FALL_DRAG - MovementRules.WATER_GRAVITY;
+            } else {
+                y += vy;
+                vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            }
+            if (swims && n < SEEN && blocked(x, y, z, reach)) {
+                boolean alongX = free(worlds[0], x, y, lastZ);
+                boolean alongZ = !alongX && free(worlds[0], lastX, y, z);
+                if (alongX || alongZ || free(worlds[0], lastX, y, lastZ)) {
+                    vx = alongX ? vx : 0.0;
+                    vz = alongZ ? vz : 0.0;
+                    x = alongX ? x : lastX;
+                    z = alongZ ? z : lastZ;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static double outside(double at, double edge, double side) {
+        return side * (at - edge) > 0.0 ? edge : at;
+    }
+
+    private boolean blocked(double x, double y, double z, double reach) {
+        FastWorld world = worlds[0];
+        return !free(world, x, y, z) && !free(world, x + reach, y, z) && !free(world, x - reach, y, z) && !free(world, x, y, z + reach) && !free(world, x, y, z - reach);
+    }
+
+    private Spot[] at(double y) {
+        int band = band(y) - lowest;
+        return band < 0 || band >= spots.length ? NONE : spots[band];
+    }
+
+    private void aim(double[] rect, double x, double z) {
+        aimed[0] = Math.max(rect[0], Math.min(rect[1], x)) - x;
+        aimed[1] = Math.max(rect[4], Math.min(rect[5], z)) - z;
+    }
+
+    private static double part(double reach, double miss, double speed) {
+        return speed <= 0.0 ? 0.0 : Math.min(1.0, (reach - miss) / (speed + 0.1));
+    }
+
+    private double climb(double y, double vy, double[] ladder) {
+        double floor = region.min.y;
+        int ticks = 0;
+        while (y < ladder[3] && ladder[6] != STAND) {
+            y += Math.max(vy, -MovementRules.LADDER_FALL);
+            vy = (Math.max(vy, MovementRules.LADDER_CLIMB) - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            ticks++;
+        }
+        if (y < floor && y + Math.max(0.0, vy) * CARRY < floor) {
+            return NEVER;
+        }
+        while ((y >= floor || vy > 0.0) && ticks < AHEAD) {
+            y += vy;
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            ticks++;
+        }
+        double dx = Math.max(0.0, Math.max(region.min.x - ladder[1], ladder[0] - region.max.x));
+        double dz = Math.max(0.0, Math.max(region.min.z - ladder[5], ladder[4] - region.max.z));
+        return Math.max(ticks, Math.sqrt(dx * dx + dz * dz) / RUN);
+    }
+
+    private double stands(FastPlayer p) {
+        double x = p.posX;
+        double y = p.posY;
+        double z = p.posZ;
+        double vx = p.motionX;
+        double vy = p.motionY;
+        double vz = p.motionZ;
+        double reach = 0.0;
+        double speed = 0.0;
+        if (p.onGround) {
+            return takeoff(x, y, z, vx, vz, 0.0);
+        }
+        for (int n = 1; n < AHEAD; n++) {
+            double before = y;
+            double lastX = x;
+            double lastZ = z;
+            double last = reach;
+            speed += MovementRules.SPRINT_AIR_PUSH;
+            reach += speed;
+            speed *= MovementRules.AIR_DRAG;
+            x += vx;
+            z += vz;
+            vx *= MovementRules.AIR_DRAG;
+            vz *= MovementRules.AIR_DRAG;
+            y += vy;
+            double down = vy;
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            if (down >= 0.0) {
+                continue;
+            }
+            if (before < lowest * BAND - JUMP_HIGH) {
+                return NEVER;
+            }
+            double least = NEVER;
+            double[] stand = null;
+            double wide = last + MovementRules.HALF_WIDTH;
+            FastWorld world = worlds[0];
+            for (int by = (int) Math.floor(y) - 1; by < before; by++) {
+                for (int bx = (int) Math.floor(lastX - wide); bx <= Math.floor(lastX + wide); bx++) {
+                    for (int bz = (int) Math.floor(lastZ - wide); bz <= Math.floor(lastZ + wide); bz++) {
+                        BlockKind kind = world.at(bx, by, bz);
+                        for (int i = 0; i < kind.boxCount; i++) {
+                            double[] b = kind.boxes;
+                            int o = i * 6;
+                            double top = by + b[o + 4];
+                            if (top > before || top < y) {
+                                continue;
+                            }
+                            double[] rect = {bx + b[o] - MovementRules.HALF_WIDTH, bx + b[o + 3] + MovementRules.HALF_WIDTH, top, top,
+                                    bz + b[o + 2] - MovementRules.HALF_WIDTH, bz + b[o + 5] + MovementRules.HALF_WIDTH};
+                            double miss = off(rect, x, z);
+                            if (off(rect, lastX, lastZ) <= last && clear(world, rect, lastX, lastZ)) {
+                                double sx = Math.max(rect[0], Math.min(rect[1], x));
+                                double sz = Math.max(rect[4], Math.min(rect[5], z));
+                                double spare = Math.max(0.0, reach - miss);
+                                double ticks = onward(sx + CARRY * vx, top, sz + CARRY * vz, spare);
+                                if (ticks < least) {
+                                    least = ticks;
+                                    stand = new double[]{sx, top, sz, spare};
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (stand != null) {
+                return n + takeoff(stand[0], stand[1], stand[2], vx, vz, stand[3]);
+            }
+        }
+        return NEVER;
+    }
+
+    private static boolean clear(FastWorld world, double[] rect, double x, double z) {
+        return free(world, Math.max(rect[0] + FINE, Math.min(rect[1] - FINE, x)), rect[2], Math.max(rect[4] + FINE, Math.min(rect[5] - FINE, z)));
+    }
+
+    private double onward(double x, double y, double z, double spare) {
+        double best = NEVER;
+        double nearest = NEVER;
+        for (double[] kick : posts) {
+            nearest = kick[2] > y + JUMP_HIGH || kick[3] >= NEVER ? nearest : Math.min(nearest, off(kick, x, z));
+        }
+        for (double[] kick : posts) {
+            if (kick[2] > y + JUMP_HIGH || kick[3] >= NEVER || off(kick, x, z) > Math.max(JUMP_FAR, nearest + STAND)) {
+                continue;
+            }
+            double ticks = Math.max(TAKEOFF, Math.max(0.0, off(kick, x, z) - spare) / RUN) + kick[3];
+            if (ticks < best) {
+                best = ticks;
+                aim(kick, x, z);
+            }
+        }
+        return best;
+    }
+
+    private static final class Node {
+        final FastPlayer player = new FastPlayer();
+        Node before;
+        int keys;
+        float yaw;
+        boolean kicked;
+        boolean bathed;
+        boolean held;
+        boolean near;
+        double left;
+        double aimX;
+        double aimZ;
+
+        int stage() {
+            return held ? 3 : kicked ? near ? 2 : 1 : 0;
+        }
+    }
+
+    StringBuilder trace;
+
+    int search(int most, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
+        List<Node> layer = new ArrayList<Node>();
+        Node first = new Node();
+        first.player.copyFrom(from);
+        layer.add(first);
+        Node child = new Node();
+        int until = most;
+        for (int tick = 0; tick < until && !layer.isEmpty() && !stopped.getAsBoolean(); tick++) {
+            movement.world(worlds[Math.min(tick, worlds.length - 1)]);
+            Map<Long, Node> next = new HashMap<Long, Node>();
+            List<Node> ends = new ArrayList<Node>();
+            for (Node node : layer) {
+                FastPlayer p = node.player;
+                boolean wet = wet(p.posX, p.posY, p.posZ, 0.0);
+                boolean jumps = p.onGround && p.jumpTicks <= 1;
+                double turn = tick * 137.508 % (360.0 / turns);
+                for (int i = -3; i < turns + SIDES + FAN.length; i++) {
+                    double heading = i >= turns + SIDES ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) + FAN[i - turns - SIDES] : i >= turns ? (i - turns) * 360.0 / SIDES : i >= 0 ? turn + i * 360.0 / turns
+                            : i == -1 ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) : i == -2 ? Math.toDegrees(StrictMath.atan2(p.motionX, -p.motionZ)) : 0.0;
+                    float yaw = (float) (heading + 45.0);
+                    if (i == -3) {
+                        step(node, child, 0, p.yaw, next, ends);
+                        if (wet) {
+                            step(node, child, FastMovement.JUMP, p.yaw, next, ends);
+                        }
+                        continue;
+                    }
+                    if (wet || jumps) {
+                        step(node, child, BOTH | FastMovement.JUMP, yaw, next, ends);
+                    }
+                    if (jumps) {
+                        step(node, child, FORWARD | FastMovement.JUMP, (float) heading, next, ends);
+                    }
+                    if (!wet || i >= turns || i % (turns / FEW) == 0) {
+                        step(node, child, BOTH, yaw, next, ends);
+                    }
+                }
+            }
+            if (!ends.isEmpty()) {
+                Set<List<Long>> told = new HashSet<List<Long>>();
+                for (Node end : ends) {
+                    FastPlayer p = end.player;
+                    if (told.size() < MOST_ENDS && told.add(Arrays.asList(Math.round(p.posX * 4.0), Math.round(p.posZ * 4.0), Math.round(p.motionX * 10.0), Math.round(p.motionZ * 10.0)))) {
+                        offer(end, tick + 1, landed);
+                    }
+                }
+                return tick + 1;
+            }
+            if (tick == 0) {
+                until = (int) Math.min(most, Math.ceil(next.values().stream().mapToDouble(node -> node.left).min().orElse(0.0)) + LONGER);
+            }
+            double latest = until - tick - 1 + ROOM;
+            next.values().removeIf(node -> node.left > latest);
+            layer = keep(next);
+            if (trace != null) {
+                int[] of = new int[STAGES];
+                double least = NEVER;
+                for (Node node : layer) {
+                    of[node.stage()]++;
+                    least = Math.min(least, node.left);
+                }
+                trace.append(String.format(java.util.Locale.ROOT, "%n%d: %d of %d stages %s least %.2f work %.2fM", tick + 1, layer.size(), next.size(), Arrays.toString(of), tick + 1 + least, work / 1.0e6));
+                boolean[] told = new boolean[STAGES];
+                for (Node node : layer) {
+                    if (!told[node.stage()]) {
+                        told[node.stage()] = true;
+                        FastPlayer p = node.player;
+                        trace.append(String.format(java.util.Locale.ROOT, "%n   %d: %.2f at %.3f %.3f %.3f v %.3f %.3f %.3f", node.stage(), node.left, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ));
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    private void step(Node node, Node child, int keys, float yaw, Map<Long, Node> next, List<Node> ends) {
+        FastPlayer p = child.player;
+        p.copyFrom(node.player);
+        p.yaw = yaw;
+        movement.tick(p, keys);
+        work++;
+        child.kicked = node.kicked || p.motionY == KICK && p.collidedHorizontally;
+        child.bathed = node.bathed || p.inWater;
+        child.held = node.held || holds(p) && child.kicked;
+        boolean done = p.onGround && reached(p);
+        if (p.onGround && (child.bathed || child.held) && !done) {
+            return;
+        }
+        long key = key(p, child);
+        Node known = next.get(key);
+        child.left = done ? 0.0 : left(p, child);
+        if (child.left >= NEVER || !done && known != null && known.left <= child.left) {
+            return;
+        }
+        Node kept = new Node();
+        kept.player.copyFrom(p);
+        kept.before = node;
+        kept.keys = keys;
+        kept.yaw = yaw;
+        kept.kicked = child.kicked;
+        kept.bathed = child.bathed;
+        kept.held = child.held;
+        kept.near = child.near;
+        kept.left = child.left;
+        kept.aimX = aimed[0];
+        kept.aimZ = aimed[1];
+        if (done) {
+            ends.add(kept);
+        } else {
+            next.put(key, kept);
+        }
+    }
+
+    private boolean holds(FastPlayer p) {
+        for (double[] ladder : ladders) {
+            if (ladder[6] != STAND && p.posY >= ladder[2] && p.posY < ladder[3] && off(ladder, p.posX, p.posZ) == 0.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean reached(FastPlayer p) {
+        return p.posX >= region.min.x && p.posX <= region.max.x && p.posZ >= region.min.z && p.posZ <= region.max.z
+                && goal.reached(new RouteProbe(new Vec3dCore(p.posX, p.posY, p.posZ), new Vec3dCore(p.motionX, p.motionY, p.motionZ), p.onGround, p.sprinting, p.sneaking,
+                p.collidedHorizontally, null, p.yaw));
+    }
+
+    private static long key(FastPlayer p, Node node) {
+        long h = Math.round(p.posX * 32.0);
+        h = h * 0x9E3779B97F4A7C15L + Math.round(p.posZ * 32.0);
+        h = h * 0x9E3779B97F4A7C15L + Math.round(p.posY * 16.0);
+        h = h * 0x9E3779B97F4A7C15L + Math.round(p.motionX * 50.0);
+        h = h * 0x9E3779B97F4A7C15L + Math.round(p.motionZ * 50.0);
+        h = h * 0x9E3779B97F4A7C15L + Math.round(p.motionY * 32.0);
+        h ^= h >>> 29;
+        return h * 8L + (p.onGround ? 1 : 0) + (node.kicked ? 2 : 0) + (node.held ? 4 : 0);
+    }
+
+    private List<Node> keep(Map<Long, Node> next) {
+        List<Node> all = new ArrayList<Node>(next.values());
+        all.sort((a, b) -> Double.compare(a.left, b.left));
+        int[] kept = new int[STAGES];
+        int[] phases = new int[STAGES];
+        Map<Integer, int[]> alike = new HashMap<Integer, int[]>();
+        for (Node node : all) {
+            alike.computeIfAbsent(phase(node), k -> {
+                phases[node.stage()]++;
+                return new int[1];
+            });
+        }
+        List<Node> out = new ArrayList<Node>();
+        Map<Long, int[]> crowds = new HashMap<Long, int[]>();
+        for (Node node : all) {
+            int stage = node.stage();
+            int[] same = alike.get(phase(node));
+            int[] near = crowds.computeIfAbsent(place(node), k -> new int[1]);
+            if (kept[stage] >= cap || same[0] >= cap / Math.min(ALIKE, phases[stage]) || near[0] >= CROWD) {
+                continue;
+            }
+            near[0]++;
+            same[0]++;
+            kept[stage]++;
+            out.add(node);
+        }
+        return out;
+    }
+
+    private static long place(Node node) {
+        return ((Math.round(node.player.posX * CELLS) & 0xFFFFFL) << 20 | Math.round(node.player.posZ * CELLS) & 0xFFFFFL) << 20 | phase(node) & 0xFFFFFL;
+    }
+
+    private static int phase(Node node) {
+        return (int) (Math.round(node.player.posY * 8.0) * 256 + Math.round(node.player.motionY * 8.0) * STAGES + node.stage());
+    }
+
+    private void offer(Node end, int ticks, RouteChainGrab.Caught landed) {
+        int[] keys = new int[ticks];
+        float[] yaws = new float[ticks];
+        Node at = end;
+        for (int i = ticks - 1; i >= 0; i--) {
+            keys[i] = at.keys;
+            yaws[i] = at.yaw;
+            at = at.before;
+        }
+        FastPlayer p = from.copy();
+        Movement189 again = Movement189.on(worlds[0]);
+        for (int i = 0; i < ticks; i++) {
+            p.yaw = yaws[i];
+            again.world(worlds[Math.min(i, worlds.length - 1)]);
+            again.tick(p, keys[i]);
+        }
+        if (p.onGround && reached(p)) {
+            landed.at(p, keys, yaws);
+        }
+    }
+}

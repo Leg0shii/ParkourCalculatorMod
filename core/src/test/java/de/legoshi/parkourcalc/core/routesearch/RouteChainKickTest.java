@@ -1,0 +1,120 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class RouteChainKickTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+
+    private static FastWorld world(boolean wet) {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        if (wet) {
+            world.set(4, 2, 0, WATER);
+        }
+        for (int y = 1; y <= 4; y++) {
+            world.set(5, y, 0, STONE);
+        }
+        world.set(4, 3, 0, LADDER);
+        world.set(4, 4, 0, LADDER);
+        return world;
+    }
+
+    private static FastPlayer start(double height) {
+        FastPlayer p = new FastPlayer();
+        new Movement189(new FastWorld(0, 0, 0, 1, 1, 1)).setPosition(p, 0.5, height, 0.5);
+        p.motionY = -0.0784000015258789;
+        p.onGround = true;
+        return p;
+    }
+
+    private static ConstraintGoal top() {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, 4.7, 6.3, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 5.0));
+        return new ConstraintGoal(box, 5.0);
+    }
+
+    private static FastWorld twoWaters() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -3; x <= 2; x++) {
+            world.set(x, 1, 0, STONE);
+        }
+        world.set(4, 2, 0, WATER);
+        for (int y = 1; y <= 3; y++) {
+            world.set(4, y, 1, STONE);
+        }
+        world.set(7, 2, 0, WATER);
+        for (int y = 1; y <= 4; y++) {
+            world.set(8, y, 0, STONE);
+        }
+        world.set(7, 3, 0, LADDER);
+        world.set(7, 4, 0, LADDER);
+        return world;
+    }
+
+    private static ConstraintGoal farTop() {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, 7.7, 9.3, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 5.0));
+        return new ConstraintGoal(box, 5.0);
+    }
+
+    @Test
+    public void aKickOutOfTheWaterReachesTheLadderAndTheStandAboveIt() {
+        lands(world(true), 1.0, top(), false);
+    }
+
+    @Test
+    public void theFirstWaterLeadsToTheSecondOneAndUpFromThere() {
+        lands(twoWaters(), 2.0, farTop(), true);
+    }
+
+    private static void lands(FastWorld world, double height, ConstraintGoal goal, boolean chained) {
+        RouteChainKick kick = new RouteChainKick(new FastWorld[]{world}, start(height), goal, 400, 24);
+        assertTrue(kick.possible());
+        assertEquals(chained, kick.chained());
+        List<FastPlayer> ends = new ArrayList<FastPlayer>();
+        int ticks = kick.search(80, () -> kick.work() > 4_000_000L, (player, keys, yaws) -> {
+            FastPlayer p = start(height);
+            Movement189 movement = new Movement189(world);
+            for (int i = 0; i < keys.length; i++) {
+                p.yaw = yaws[i];
+                movement.tick(p, keys[i]);
+            }
+            assertEquals(p.posX, player.posX, 0.0);
+            assertEquals(p.posY, player.posY, 0.0);
+            assertEquals(p.posZ, player.posZ, 0.0);
+            ends.add(p);
+        });
+        assertTrue(ticks > 0);
+        assertFalse(ends.isEmpty());
+        for (FastPlayer end : ends) {
+            assertTrue(end.onGround);
+            assertEquals(5.0, end.posY, 0.0);
+        }
+    }
+
+    @Test
+    public void withoutWaterThereIsNoKick() {
+        assertFalse(new RouteChainKick(new FastWorld[]{world(false)}, start(1.0), top(), 400, 24).possible());
+    }
+}
