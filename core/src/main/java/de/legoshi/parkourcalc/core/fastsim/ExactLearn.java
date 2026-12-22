@@ -147,6 +147,8 @@ final class ExactLearn {
         final double[] after = {FAR, -FAR, FAR, -FAR};
         final double[] box = {FAR, -FAR, FAR, -FAR, FAR, -FAR, FAR, -FAR};
         final double[] speed;
+        final double[] past = {FAR, -FAR, FAR, -FAR};
+        int backs;
         final double[][] sides = new double[8][6];
         private Bunch low;
         private Bunch high;
@@ -164,6 +166,8 @@ final class ExactLearn {
             for (Move m : moves) {
                 hull(place, m.place);
                 hull(next, m.step.next);
+                hull(past, m.step.past);
+                backs |= m.step.backs;
                 hull(after, m.after);
                 hull(box, m.box);
                 if (speed != null) hull(speed, m.speed);
@@ -620,6 +624,7 @@ final class ExactLearn {
     private int jump;
     private long jumps;
     private long refined;
+    private static final boolean HULL = !"false".equals(System.getProperty("pkc.learn.hull"));
     private static final boolean ORDERED = !"false".equals(System.getProperty("pkc.learn.ordered"));
     private long eases;
     private long skipped;
@@ -973,8 +978,14 @@ final class ExactLearn {
             double most = b.box[4 + high];
             boolean free = step.free(axis);
             int where = ExactChainSolver.WISH;
-            if (b.creeps() && free) {
+            int sides = b.backs >> low & 3;
+            if (b.creeps() && free && sides == 0) {
                 where = ExactChainSolver.LAND;
+            } else if (b.creeps() && free) {
+                where = ExactChainSolver.LAND;
+                solver.between(ExactChainSolver.WISH, t, axis, b.past[low], b.past[high]);
+                if (sides == 1) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
+                if (sides == 2) solver.between(ExactChainSolver.HELD, t, axis, 0.0, FAR);
                 solver.crept[i] = true;
                 double back = Math.min(0.0, (b.slow(axis) ? Math.min(least, 0.0) : least) - step.push - 1.0e-6);
                 double forth = Math.max(0.0, (b.slow(axis) ? Math.max(most, 0.0) : most) + step.push + 1.0e-6);
@@ -982,6 +993,7 @@ final class ExactLearn {
                 int pull = pulls[split];
                 solver.creep(t, axis, pull == STILL ? -CLOSE : sign == RIGHT ? 0.0 : back, pull == STILL ? CLOSE : sign == LEFT ? 0.0 : forth);
                 if (pull != ANY && pull != STILL) solver.between(ExactChainSolver.HELD, t, axis, PULLS * pull - CLOSE, PULLS * pull + CLOSE);
+                if (HULL && sign == OPEN && pull == ANY) solver.mix(t, axis, back, forth);
                 if (sign == RIGHT) solver.between(ExactChainSolver.HELD, t, axis, 0.0, FAR);
                 if (sign == LEFT) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
             }
@@ -998,6 +1010,16 @@ final class ExactLearn {
             } else if (rest == OPEN && !SEEKS && moving[split] == OPEN && b.slow(axis)) {
                 down = -Math.max(0.0, Math.min(SLOW, most));
                 up = -Math.min(0.0, Math.max(-SLOW, least));
+                if (HULL && !(step.clamp < FAR) && up - down > 1.0e-12) {
+                    double lean = SLOW / (SLOW + Math.max(SLOW, Math.max(most, -least)));
+                    double under = tilted(least, most, lean, false);
+                    double over = tilted(least, most, lean, true);
+                    if (over - under < up - down) {
+                        down = under;
+                        up = over;
+                        solver.carry[i] = 1.0 - lean;
+                    }
+                }
             }
             if (step.clamp < FAR) {
                 int slide = slides[split];
@@ -1007,6 +1029,20 @@ final class ExactLearn {
             }
             solver.drift(t, axis, down, up);
         }
+    }
+
+    private static double tilted(double least, double most, double lean, boolean top) {
+        double far = top ? -FAR : FAR;
+        double from = Math.max(least, -SLOW);
+        double to = Math.min(most, SLOW);
+        double[] seen = {-from * (1.0 - lean), -to * (1.0 - lean), least < -SLOW ? least * lean : far, least < -SLOW ? -SLOW * lean : far, most > SLOW ? SLOW * lean : far, most > SLOW ? most * lean : far};
+        for (double d : seen) far = top ? Math.max(far, d) : Math.min(far, d);
+        return far;
+    }
+
+    private double drift(int i) {
+        int k = i - 2 * off;
+        return solver.value[ExactChainSolver.DRIFT][k] + (solver.carry[k] - 1.0) * solver.value[ExactChainSolver.SPEED][k];
     }
 
     private double[] reason(int length) {
@@ -1865,7 +1901,7 @@ final class ExactLearn {
         for (int i = Math.max(2, 2 * base); i < 2 * length; i++) {
             if (rests[i] == RESTS || moving[i] != OPEN || !part[i / 2].slow(i % 2)) continue;
             double speed = solver.value[ExactChainSolver.SPEED][i - 2 * off];
-            double wrong = Math.min(SLOW - Math.abs(speed), Math.abs(speed + solver.value[ExactChainSolver.DRIFT][i - 2 * off]));
+            double wrong = Math.min(SLOW - Math.abs(speed), Math.abs(speed + drift(i)));
             if (wrong <= most) continue;
             most = wrong;
             best = i;
@@ -2080,7 +2116,7 @@ final class ExactLearn {
         most = 1.0e-9;
         for (int i = 2 * base; i < 2 * length; i++) {
             if (rests[i] != OPEN || !part[i / 2].slow(i % 2)) continue;
-            double d = Math.abs(solver.value[ExactChainSolver.DRIFT][i - 2 * off]);
+            double d = Math.abs(drift(i));
             if (d <= 1.0e-9) continue;
             d = worth(REST, i, d);
             if (d <= most) continue;
@@ -2091,7 +2127,7 @@ final class ExactLearn {
         for (int i = 2 * base; i < 2 * length; i++) {
             double limit = part[i / 2].step.clamp;
             if (slides[i] != OPEN || !(limit < FAR) || part[i / 2].speed != null) continue;
-            double drift = solver.value[ExactChainSolver.DRIFT][i - 2 * off];
+            double drift = drift(i);
             double move = solver.value[ExactChainSolver.MOVE][i - 2 * off];
             double off = Math.min(Math.abs(drift), drift < 0.0 ? limit - move : limit + move);
             if (off <= most) continue;
