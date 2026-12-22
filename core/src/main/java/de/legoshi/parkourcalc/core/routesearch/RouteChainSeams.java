@@ -172,6 +172,10 @@ public final class RouteChainSeams {
     }
 
     synchronized String note() {
+        for (Stride s : strides) {
+            note("stride " + s);
+        }
+        note(String.format(Locale.ROOT, "strides %.1f s, windows %.1f s", strode.get() / 1.0e9, hunted.get() / 1.0e9));
         return note.toString();
     }
 
