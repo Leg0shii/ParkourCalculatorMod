@@ -108,10 +108,20 @@ public final class RouteAhead {
         RouteAheadSearch search;
         synchronized (this) {
             pause();
-            place = opened(request, threads);
-            search = place.search;
-            ahead = place;
+            Object before = pressing;
             pressing = own;
+            boolean opens = false;
+            try {
+                if (stopped.getAsBoolean()) {
+                    return null;
+                }
+                place = opened(request, threads);
+                search = place.search;
+                ahead = place;
+                opens = true;
+            } finally {
+                pressing = opens ? own : before;
+            }
         }
         Offer offer = new Offer(request, place, search, onRoute);
         RouteAheadSearch.Listener listener = (keys, yaws) -> offer.route(new RouteMemory.Route(keys, yaws));

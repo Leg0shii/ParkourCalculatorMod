@@ -183,7 +183,8 @@ public class RouteAheadStressTest {
         RouteAhead own = new RouteAhead(new RouteMemory());
         own.memory().remember(near(), keys, yaws);
         AtomicInteger shown = new AtomicInteger();
-        own.press(near(), 1, () -> true, shown::get, (k, y) -> {
+        AtomicInteger polls = new AtomicInteger();
+        own.press(near(), 1, () -> polls.getAndIncrement() > 0, shown::get, (k, y) -> {
             if (k.length == keys.length) {
                 own.memory().remember(near(), best.get().keys, best.get().yaws);
                 own.memory().place(near()).search.shorterThan(ticks);
@@ -227,23 +228,26 @@ public class RouteAheadStressTest {
             RouteAhead own = new RouteAhead(new RouteMemory());
             AtomicReference<Throwable> problem = new AtomicReference<Throwable>();
             RouteMemory.Request r = i % 4 == 3 ? far() : near();
+            AtomicBoolean over = new AtomicBoolean();
             if (i % 2 == 0) {
                 own.prepare(r);
             }
             Thread press = new Thread(() -> {
                 try {
-                    press(own, r, new AtomicInteger());
+                    own.press(r, 2, over::get, () -> 0, (k, y) -> r.landing(k, y, 0) == k.length);
                 } catch (Throwable t) {
                     problem.set(t);
                 }
             });
             press.start();
             Thread.sleep(i % 10);
+            over.set(true);
             own.close();
             own.close();
             press.join(4000L);
             assertFalse("press " + i + " goes on after close", press.isAlive());
             assertNull("press " + i, problem.get());
+            assertTrue("press " + i, own.memory().places().isEmpty());
             untilQuiet(2_000_000_000L);
             assertFalse(alive());
         }
