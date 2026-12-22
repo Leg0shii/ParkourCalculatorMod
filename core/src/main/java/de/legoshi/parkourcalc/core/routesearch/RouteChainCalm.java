@@ -44,14 +44,16 @@ public final class RouteChainCalm {
     }
 
     static final long QUICK_NANOS = Long.getLong("pkc.route.chainCalmQuickMs", 1200L) * 1_000_000L;
-    static final long FULL_NANOS = Long.getLong("pkc.route.chainCalmMs", 8000L) * 1_000_000L;
+    static final long FULL_NANOS = Long.getLong("pkc.route.chainCalmMs", 12000L) * 1_000_000L;
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainCalmTicks", 72);
+    private static final boolean NOTES = Boolean.getBoolean("pkc.route.chainCalmNote");
     private static final double NEAR = 1.0e-3;
     private static final double TIGHT = 4.0e-5;
     private static final String GAP = "not covered";
     private static final int NUDGES = 3;
     private static final int CELLS = 4;
     private static final double CELL = 360.0 / 65536.0;
+    private static final double FLICK = 60.0;
     private static final double WIDE = 1.0e6;
     private static final double PUSHED = 3.0e-5;
     private static final int PUSHES = 8;
@@ -278,7 +280,7 @@ public final class RouteChainCalm {
             if (rate < config.slow * paced) {
                 paced = rate;
                 pacedAt = now;
-            } else if (now - pacedAt > config.quietNanos) {
+            } else if (now - pacedAt > config.quietNanos && flick() <= FLICK) {
                 return null;
             }
             Window w = roughest();
@@ -299,6 +301,16 @@ public final class RouteChainCalm {
             }
         }
         return null;
+    }
+
+    private double flick() {
+        double most = 0.0;
+        float before = origin.yaw;
+        for (float yaw : route.yaws) {
+            most = Math.max(most, Math.abs(PlanCalm.wrap(yaw - before)));
+            before = yaw;
+        }
+        return most;
     }
 
     private Window roughest() {
@@ -467,8 +479,10 @@ public final class RouteChainCalm {
             if (gap >= 0 && w.from + gap < w.to) {
                 closed[w.from + gap] = true;
             }
-            note.append(String.format(Locale.ROOT, "%n %5.2f s %d-%d sturdy %.1f %s%.0f to %.0f: %s", (System.nanoTime() - began) / 1.0e9, w.from, w.to, sturdy[w.to],
-                    landed ? next == null ? "no join " : "" : "none ", before, rate, hit.note));
+            if (NOTES) {
+                note.append(String.format(Locale.ROOT, "%n %5.2f s %d-%d sturdy %.1f %s%.0f to %.0f: %s", (System.nanoTime() - began) / 1.0e9, w.from, w.to, sturdy[w.to],
+                        landed ? next == null ? "no join " : "" : "none ", before, rate, hit.note));
+            }
             notifyAll();
         }
         if (told != null && config.onCalmer != null) {
