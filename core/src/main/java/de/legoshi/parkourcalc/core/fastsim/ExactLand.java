@@ -95,7 +95,7 @@ final class ExactLand {
         this.goal = goal;
         this.way = way;
         this.rules = rules;
-        this.model = new Movement189(rules.worldAt(0));
+        this.model = Movement189.on(rules.worldAt(0));
         radius = new double[way.ticks()];
         now = new Choice(way.rests, new int[radius.length], new double[radius.length], new double[radius.length]);
         for (int t = 0; t < radius.length; t++) {
@@ -356,7 +356,7 @@ final class ExactLand {
                 int keys = held | (creep == 1 ? FastMovement.SNEAK : 0) | (leaps ? FastMovement.JUMP : 0);
                 if (held == 0 && creep == 1 && !p.onGround) continue;
                 FastPlayer q = p.copy();
-                model.world(rules.worldAt(t));
+                model.world(way.world(rules, t));
                 model.tick(q, keys);
                 double f = q.moveForward * 0.98F;
                 double s = q.moveStrafe * 0.98F;
@@ -406,7 +406,7 @@ final class ExactLand {
     }
 
     private static double against(double needed, double r, double along) {
-        return Math.copySign(Math.max(Math.abs(needed) * 1.01 + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
+        return Math.copySign(Math.max(Math.abs(needed) + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
     }
 
     private void side(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {
@@ -415,7 +415,7 @@ final class ExactLand {
     }
 
     private double ground(FastPlayer p, FastPlayer q, int t) {
-        FastWorld world = rules.worldAt(t);
+        FastWorld world = way.world(rules, t);
         double keep = world.at(ProofRules.floor(p.posX), ProofRules.floor(p.minY) - 1, ProofRules.floor(p.posZ)).slipperiness * 0.91F;
         return 0.1 * (q.sprinting ? 1.3 : 1.0) * 0.16277136 / (keep * keep * keep);
     }
