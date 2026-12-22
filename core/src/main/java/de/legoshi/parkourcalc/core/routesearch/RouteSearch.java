@@ -1930,7 +1930,15 @@ public final class RouteSearch {
         private Node faced;
         @SuppressWarnings("unchecked")
         private List<BlockPatch>[] patchRows = new List[256];
-        private Cell[] ownCells = new Cell[1024];
+        private int[] ownKeys = new int[1024 * 7];
+        private int kx;
+        private int ky;
+        private int kz;
+        private int kvx;
+        private int kvy;
+        private int kvz;
+        private int kflags;
+        private int khash;
         private int[] ownHolds = new int[1024];
         private double[] ownCosts = new double[1024];
         private int[] ownSlots = new int[1024];
@@ -2036,48 +2044,73 @@ public final class RouteSearch {
             return known;
         }
 
-        private boolean cheapest(Cell c, int hold, double turnCost) {
-            if (ownCount * 2 >= ownCells.length) growOwn();
-            int mask = ownCells.length - 1;
-            int i = spreadBits(c.hash * 31 + hold) & mask;
+        private void cellAt(double px, double py, double pz, double vx, double vy, double vz, int flags) {
+            kx = (int) cellIndex(px, config.cellSize, cellScale);
+            ky = (int) cellIndex(py, config.cellSize, cellScale);
+            kz = (int) cellIndex(pz, config.cellSize, cellScale);
+            kvx = (int) cellIndex(vx, config.horizontalVelocityCell, horizontalScale);
+            kvy = (int) cellIndex(vy, config.verticalVelocityCell, verticalScale);
+            kvz = (int) cellIndex(vz, config.horizontalVelocityCell, horizontalScale);
+            kflags = flags;
+            khash = Cell.hashOf(kx, ky, kz, kvx, kvy, kvz, flags);
+        }
+
+        private boolean cheapest(int hold, double turnCost) {
+            if (ownCount * 2 >= ownHolds.length) growOwn();
+            int mask = ownHolds.length - 1;
+            int i = spreadBits(khash * 31 + hold) & mask;
+            int[] keys = ownKeys;
             while (true) {
-                Cell k = ownCells[i];
-                if (k == null) {
-                    ownCells[i] = c;
-                    ownHolds[i] = hold;
+                int h = ownHolds[i];
+                if (h == 0) {
+                    int o = i * 7;
+                    keys[o] = kx;
+                    keys[o + 1] = ky;
+                    keys[o + 2] = kz;
+                    keys[o + 3] = kvx;
+                    keys[o + 4] = kvy;
+                    keys[o + 5] = kvz;
+                    keys[o + 6] = kflags;
+                    ownHolds[i] = hold + 1;
                     ownCosts[i] = turnCost;
-                    ownTags[i] = c.hash;
+                    ownTags[i] = khash;
                     ownSlots[ownCount++] = i;
                     return true;
                 }
-                if (ownTags[i] == c.hash && ownHolds[i] == hold && k.equals(c)) {
-                    if (ownCosts[i] <= turnCost) return false;
-                    ownCosts[i] = turnCost;
-                    return true;
+                if (ownTags[i] == khash && h == hold + 1) {
+                    int o = i * 7;
+                    if (keys[o] == kx && keys[o + 1] == ky && keys[o + 2] == kz && keys[o + 3] == kvx && keys[o + 4] == kvy
+                            && keys[o + 5] == kvz && keys[o + 6] == kflags) {
+                        if (ownCosts[i] <= turnCost) return false;
+                        ownCosts[i] = turnCost;
+                        return true;
+                    }
                 }
                 i = i + 1 & mask;
             }
         }
 
         private void growOwn() {
-            Cell[] cells = ownCells;
+            int[] keys = ownKeys;
             int[] holds = ownHolds;
             double[] costs = ownCosts;
             int count = ownCount;
             int[] slots = ownSlots;
-            ownCells = new Cell[cells.length * 2];
-            ownHolds = new int[ownCells.length];
-            ownCosts = new double[ownCells.length];
-            ownSlots = new int[ownCells.length];
-            ownTags = new int[ownCells.length];
+            int[] tags = ownTags;
+            int size = holds.length * 2;
+            ownKeys = new int[size * 7];
+            ownHolds = new int[size];
+            ownCosts = new double[size];
+            ownSlots = new int[size];
+            ownTags = new int[size];
             ownCount = 0;
-            int mask = ownCells.length - 1;
+            int mask = size - 1;
             for (int o = 0; o < count; o++) {
                 int from = slots[o];
-                int i = spreadBits(cells[from].hash * 31 + holds[from]) & mask;
-                while (ownCells[i] != null) i = i + 1 & mask;
-                ownCells[i] = cells[from];
-                ownTags[i] = cells[from].hash;
+                int i = spreadBits(tags[from] * 31 + holds[from] - 1) & mask;
+                while (ownHolds[i] != 0) i = i + 1 & mask;
+                System.arraycopy(keys, from * 7, ownKeys, i * 7, 7);
+                ownTags[i] = tags[from];
                 ownHolds[i] = holds[from];
                 ownCosts[i] = costs[from];
                 ownSlots[ownCount++] = i;
@@ -2085,7 +2118,7 @@ public final class RouteSearch {
         }
 
         private void clearOwn() {
-            for (int o = 0; o < ownCount; o++) ownCells[ownSlots[o]] = null;
+            for (int o = 0; o < ownCount; o++) ownHolds[ownSlots[o]] = 0;
             ownCount = 0;
         }
 
@@ -2398,20 +2431,13 @@ public final class RouteSearch {
             FastPlayer q = fast.player();
             if (q.posY < floorY) return;
             int flags = (q.sprinting ? 2 : 0) | (q.sneaking ? 4 : 0) | (fast.getCurrentTickMedium().ordinal() << 3);
-            Cell c = new Cell(
-                    (int) cellIndex(q.posX, config.cellSize, cellScale),
-                    (int) cellIndex(q.posY, config.cellSize, cellScale),
-                    (int) cellIndex(q.posZ, config.cellSize, cellScale),
-                    (int) cellIndex(q.motionX, config.horizontalVelocityCell, horizontalScale),
-                    (int) cellIndex(q.motionY, config.verticalVelocityCell, verticalScale),
-                    (int) cellIndex(q.motionZ, config.horizontalVelocityCell, horizontalScale),
-                    flags);
-            if (visited.contains(c)) return;
-            if (!cheapest(c, 1, turnCost)) {
+            cellAt(q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, flags);
+            if (visited.contains(kx, ky, kz, kvx, kvy, kvz, kflags, khash)) return;
+            if (!cheapest(1, turnCost)) {
                 out.skip();
                 return;
             }
-            keep(action, delta, null, turnCost, RouteProbe.read(sim), 1, 0, c);
+            keep(action, delta, null, turnCost, RouteProbe.read(sim), 1, 0);
         }
 
         private void holds(Node n, Checkpoint cp) {
@@ -2772,17 +2798,18 @@ public final class RouteSearch {
                 return;
             }
             if (p.position.y < floorY) return;
-            Cell c = cellOf(p);
-            if (visited.contains(c)) return;
-            if (!cheapest(c, hold, turnCost)) {
+            cellAt(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.y, p.velocity.z,
+                    (p.onGround ? 1 : 0) | (p.sprinting ? 2 : 0) | (p.sneaking ? 4 : 0) | (p.medium.ordinal() << 3));
+            if (visited.contains(kx, ky, kz, kvx, kvy, kvz, kflags, khash)) return;
+            if (!cheapest(hold, turnCost)) {
                 out.skip();
                 return;
             }
-            keep(action, delta, yaws, turnCost, p, hold, climbAfter, c);
+            keep(action, delta, yaws, turnCost, p, hold, climbAfter);
         }
 
         private void keep(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p, int hold,
-                          int climbAfter, Cell c) {
+                          int climbAfter) {
             if (config.landingAudit && expanding != null && (p.onGround || p.medium != Medium.NONE)) auditLanding(expanding.probe, p);
             double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
             if (score == Double.POSITIVE_INFINITY) {
@@ -2795,10 +2822,11 @@ public final class RouteSearch {
             Proposal heavy = null;
             if (!(lazy && lazyProbes)) {
                 heavy = new Proposal(action, delta, yaws, turnCost, p, lazy ? null : sim.saveCheckpoint(), hold, climbAfter,
-                        false, c, score, spread);
+                        false, new Cell(kx, ky, kz, kvx, kvy, kvz, kflags), score, spread);
                 heavy.lazy = lazy;
             }
-            blockFor(hold).add(c, turnCost, score, spread, ordinal * 4096L + index, expanding, action, delta, hold,
+            blockFor(hold).add(kx, ky, kz, kvx, kvy, kvz, kflags, khash, turnCost, score, spread, ordinal * 4096L + index,
+                    expanding, action, delta, hold,
                     p.medium.ordinal(), heavy, phased ? (int) phaseKey(p) : 0);
         }
     }
@@ -3147,8 +3175,8 @@ public final class RouteSearch {
         final int[] starts = new int[SHARDS + 1];
         int size;
 
-        void add(Cell c, double cost, double score, long spread, long seq, Node parent, RouteAction action, float delta,
-                 int hold, int medium, Proposal h, int phase) {
+        void add(int x, int y, int z, int vx, int vy, int vz, int flags, int hash, double cost, double score, long spread,
+                 long seq, Node parent, RouteAction action, float delta, int hold, int medium, Proposal h, int phase) {
             int at = size;
             int i = at & CHUNK_MASK;
             if (i == 0) {
@@ -3160,10 +3188,10 @@ public final class RouteSearch {
             Chunk ch = last;
             int o = i << 3;
             long[] d = ch.data;
-            d[o] = ((long) c.x << 32) | (c.y & 0xFFFFFFFFL);
-            d[o + 1] = ((long) c.z << 32) | (c.vx & 0xFFFFFFFFL);
-            d[o + 2] = ((long) c.vy << 32) | (c.vz & 0xFFFFFFFFL);
-            d[o + 3] = ((long) c.hash << 32) | ((long) (c.flags & 0xFFFF) << 16) | ((long) (hold & 0xFFF) << 4) | (medium & 15L);
+            d[o] = ((long) x << 32) | (y & 0xFFFFFFFFL);
+            d[o + 1] = ((long) z << 32) | (vx & 0xFFFFFFFFL);
+            d[o + 2] = ((long) vy << 32) | (vz & 0xFFFFFFFFL);
+            d[o + 3] = ((long) hash << 32) | ((long) (flags & 0xFFFF) << 16) | ((long) (hold & 0xFFF) << 4) | (medium & 15L);
             d[o + 4] = Double.doubleToRawLongBits(cost);
             d[o + 5] = Double.doubleToRawLongBits(score);
             d[o + 6] = spread;
@@ -3211,7 +3239,11 @@ public final class RouteSearch {
         }
 
         boolean contains(Cell c) {
-            return sets[c.hash >>> 28].contains(c);
+            return sets[c.hash >>> 28].contains(c.x, c.y, c.z, c.vx, c.vy, c.vz, c.flags, c.hash);
+        }
+
+        boolean contains(int x, int y, int z, int vx, int vy, int vz, int flags, int hash) {
+            return sets[hash >>> 28].contains(x, y, z, vx, vy, vz, flags, hash);
         }
 
         void add(Cell c) {
@@ -3225,17 +3257,21 @@ public final class RouteSearch {
         private int size;
 
         boolean contains(Cell c) {
+            return contains(c.x, c.y, c.z, c.vx, c.vy, c.vz, c.flags, c.hash);
+        }
+
+        boolean contains(int x, int y, int z, int vx, int vy, int vz, int flags, int hash) {
             long[] bits = seen;
-            int bit = spreadBits(c.hash | 1) & ((bits.length << 6) - 1);
+            int bit = spreadBits(hash | 1) & ((bits.length << 6) - 1);
             if ((bits[bit >>> 6] & (1L << (bit & 63))) == 0L) return false;
             int[] d = data;
             int mask = (d.length >>> 3) - 1;
-            int at = spreadBits(c.hash) & mask;
+            int at = spreadBits(hash) & mask;
             while (true) {
                 int o = at << 3;
                 if (d[o + 7] == 0) return false;
-                if (d[o] == c.x && d[o + 1] == c.y && d[o + 2] == c.z && d[o + 3] == c.vx && d[o + 4] == c.vy
-                        && d[o + 5] == c.vz && d[o + 6] == c.flags) {
+                if (d[o] == x && d[o + 1] == y && d[o + 2] == z && d[o + 3] == vx && d[o + 4] == vy
+                        && d[o + 5] == vz && d[o + 6] == flags) {
                     return true;
                 }
                 at = (at + 1) & mask;
@@ -3393,6 +3429,10 @@ public final class RouteSearch {
             this.vy = vy;
             this.vz = vz;
             this.flags = flags;
+            this.hash = hashOf(x, y, z, vx, vy, vz, flags);
+        }
+
+        static int hashOf(int x, int y, int z, int vx, int vy, int vz, int flags) {
             long h = x;
             h = h * 0x9E3779B97F4A7C15L + y;
             h = h * 0x9E3779B97F4A7C15L + z;
@@ -3403,7 +3443,7 @@ public final class RouteSearch {
             h ^= h >>> 33;
             h *= 0xFF51AFD7ED558CCDL;
             h ^= h >>> 33;
-            this.hash = (int) h;
+            return (int) h;
         }
 
         @Override
