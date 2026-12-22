@@ -757,7 +757,7 @@ final class PlanReach {
             cells = cells == null ? null : open(cells, free(f.y, nextY + WindowScene.BODY));
         } else {
             land(f.leg, cells, t, f.y, nextY, vy, distance, speed, f.first > 0.0);
-            if (f.first == 0.0 && f.leg.floor == PlanMap.NONE) {
+            if (f.first == 0.0 && PlanMovesHopLifts.lifts(f.leg.floor)) {
                 lift(f.leg, cells, t, f.y, nextY, distance, speed);
             }
             cells = cells == null ? null : open(cells, free(nextY, f.y + WindowScene.BODY));
@@ -1395,7 +1395,7 @@ final class PlanReach {
         for (PlanLift lift : lifts(y, nextY)) {
             PlanCells out = landings.wants(lift.onto, t + 1) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
             if (out != null) {
-                landings.land(leg.over(lift.floor), lift.onto, t + 1, out, 0.0);
+                landings.land(leg.over(PlanMovesHopLifts.onto(leg.floor, lift.floor)), lift.onto, t + 1, out, 0.0);
             }
         }
     }
