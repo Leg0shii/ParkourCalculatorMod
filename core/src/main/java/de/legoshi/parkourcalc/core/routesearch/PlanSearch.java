@@ -237,6 +237,7 @@ public final class PlanSearch {
     private static final int MOST_FURTHER = 60;
     private static final int SAME_AGAIN = 1;
     private static final int MOST_AGAIN = 24;
+    private static final int[] SHARE = {1, 4, 2, 1};
     private static final int KICK_SPAN = 3;
     private static final int VARIANT_RANK = 1;
     private static final int MOST_VARIANT_RANK = 8;
@@ -628,7 +629,7 @@ public final class PlanSearch {
             work.addAndGet(cost);
             nanos.addAndGet(task.stage.ordinal(), System.nanoTime() - began);
             sims.addAndGet(solver.sims() + replay.ticks - simsBefore);
-            finished(task, cost + task.listed, problem);
+            finished(task, (cost + task.listed) * SHARE[task.stage.ordinal()], problem);
         }
     }
 
