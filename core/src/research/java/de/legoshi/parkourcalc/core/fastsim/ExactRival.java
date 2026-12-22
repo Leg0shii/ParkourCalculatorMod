@@ -100,7 +100,7 @@ final class ExactRival {
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = true;
-            ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired));
+            ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             unsupported |= search.unsupported | search.leftRegion;
             System.out.println(String.format(Locale.ROOT, "PASS sets %d goal %d stopped %s nodes %d seconds %.2f", pass.sets, r.goalTick, r.stopped, r.nodes, r.seconds));
             if (r.stopped) return null;

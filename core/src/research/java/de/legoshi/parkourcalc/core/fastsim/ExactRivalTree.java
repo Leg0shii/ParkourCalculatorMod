@@ -12,6 +12,7 @@ final class ExactRivalTree {
     private static final double RARE = 0.002;
     private static final double MODE = 0.02;
     private static final double SLOW = 0.005;
+    private static final int DIG = 60;
     private static final double BOOST = 0.2;
     private static final double WALK = 0.02001;
 
@@ -46,6 +47,7 @@ final class ExactRivalTree {
     private int odd;
     private int again;
     private int stuck;
+    private int unsure;
     private double least = Double.POSITIVE_INFINITY;
     private boolean halt;
     private String chain;
@@ -138,7 +140,9 @@ final class ExactRivalTree {
         if (shut) return out;
         double[] flow = cone.flow();
         List<Leaf> split = sort(leaf, flow, cone.pushes());
-        if (follow(f, flow, cone.arrivals(), leaf, split == null)) return null;
+        List<Leaf> forced = new ArrayList<Leaf>();
+        if (follow(f, flow, cone.arrivals(), leaf, split == null, forced)) return null;
+        if (split == null && !forced.isEmpty()) split = forced;
         if (split == null) split = branch(leaf, flow);
         if (split != null) for (Leaf l : split) {
             l.memo = memo;
@@ -433,9 +437,8 @@ final class ExactRivalTree {
         return kept;
     }
 
-    private boolean follow(ExactRivalField f, double[] flow, double[] in, Leaf leaf, boolean pure) {
-        boolean[] kept = chain(f, flow, in);
-        ExactRivalField one = f.along(kept);
+    private boolean follow(ExactRivalField f, double[] flow, double[] in, Leaf leaf, boolean pure, List<Leaf> forced) {
+        ExactRivalField one = f.along(chain(f, flow, in));
         if (one.openEdges() == 0) {
             synchronized (this) {
                 empty++;
@@ -443,26 +446,40 @@ final class ExactRivalTree {
             }
             return false;
         }
-        ExactRivalCone cone = new ExactRivalCone(one, null);
-        while (cone.rounds < 80) {
-            if (!cone.round() || cone.cost < 1.0e-8 && cone.miss < 1.0e-8 || cone.bound > 0 && cone.gap() < 0.3 * cone.bound) break;
-        }
-        synchronized (this) {
-            chains++;
-            if (cone.miss < 1.0e-6 && cone.cost < least) {
-                least = cone.cost;
-                ExactRival.say("CHAIN cost %.7f bound %.7f gap %.1e depth %d at %.1f s", cone.cost, cone.bound, cone.gap(), leaf.depth, seconds());
+        int last = 0;
+        for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
+        ArrayDeque<Leaf> stack = new ArrayDeque<Leaf>();
+        stack.add(new Leaf(one, 0, ""));
+        for (int count = 0; count < DIG && !stack.isEmpty(); count++) {
+            Leaf own = stack.pollLast();
+            if (own.field.openEdges() == 0) continue;
+            ExactRivalCone cone = new ExactRivalCone(own.field, null);
+            while (cone.rounds < 80) {
+                if (!cone.round() || cone.cost < 1.0e-8 && cone.miss < 1.0e-8 || cone.bound > 1.0e-5 && cone.gap() < 0.3 * cone.bound) break;
             }
-            if (cone.miss > 1.0e-6 || cone.cost > 1.0e-6) return false;
+            synchronized (this) {
+                chains++;
+            }
+            if (cone.miss > 1.0e-6 || cone.cost > 1.0e-6) continue;
             double[] way = cone.flow();
             double[] pushes = cone.pushes();
-            for (int e = 0; e < one.edges; e++) {
-                if (one.edgeOpen[e] && way[5 * e] > 0.01 && (lack(one, way, pushes, e) > 0.006 || Math.max(pushes[4 * e + 2], pushes[4 * e + 3]) > 0.0004)) return false;
+            List<Leaf> more = real(own, way, pushes, 0.002, last);
+            if (more != null) {
+                if (count == 0) forced.addAll(real(leaf, way, pushes, 0.002, last));
+                stack.addAll(more);
+                continue;
             }
-            if (chain != null) return true;
-            chain = "OPEN CHAIN depth " + leaf.depth + leaf.path + "\n" + tell(one, cone.flow());
+            synchronized (this) {
+                least = cone.cost;
+                ExactRival.say("CHAIN cost %.7f bound %.7f gap %.1e depth %d dug %d %s at %.1f s", cone.cost, cone.bound, cone.gap(), leaf.depth, count, own.path, seconds());
+                if (chain == null) chain = "OPEN CHAIN depth " + leaf.depth + leaf.path + own.path + "\n" + tell(own.field, way);
+            }
+            return true;
         }
-        return true;
+        if (!stack.isEmpty()) synchronized (this) {
+            unsure++;
+        }
+        return false;
     }
 
     private String tell(ExactRivalField f, double[] flow) {
@@ -533,7 +550,7 @@ final class ExactRivalTree {
             crew[i].start();
         }
         for (Thread t : crew) t.join();
-        ExactRival.say("%s again %d stuck %d chains %d empty %d least %.7f leaves %d refused %d rounds %d closed %.6f open %d unsupported %s seconds %.2f", tree.chain != null ? "OPEN" : tree.halt ? "STOPPED" : "REFUSED", tree.again, tree.stuck, tree.chains, tree.empty, tree.least, tree.solved, tree.refused, tree.rounds, tree.closed,
+        ExactRival.say("%s again %d stuck %d chains %d empty %d unsure %d leaves %d refused %d rounds %d closed %.6f open %d unsupported %s seconds %.2f", tree.chain != null ? "OPEN" : tree.halt ? "STOPPED" : "REFUSED", tree.again, tree.stuck, tree.chains, tree.empty, tree.unsure, tree.solved, tree.refused, tree.rounds, tree.closed,
                 tree.open.size(), unsupported[0], tree.seconds());
         if (tree.chain == null) return;
         System.out.println(tree.chain);
