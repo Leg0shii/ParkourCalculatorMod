@@ -69,8 +69,8 @@ final class RouteJointCatch {
             boolean beaten = false;
             for (int j = 0; j < out.size() && !beaten; j++) {
                 Way b = out.get(j);
-                beaten = j != i && a.steps.length == b.steps.length && b.enters >= a.enters && b.first >= a.first && b.last <= a.last && b.held <= a.held
-                        && (j < i || b.enters > a.enters || b.first > a.first || b.last < a.last || b.held < a.held);
+                beaten = j != i && a.steps.length == b.steps.length && b.enters == a.enters && b.first >= a.first && b.last <= a.last && b.held <= a.held
+                        && (j < i || b.first > a.first || b.last < a.last || b.held < a.held);
             }
             if (!beaten) {
                 best.add(a);
@@ -78,6 +78,34 @@ final class RouteJointCatch {
         }
         best.sort((a, b) -> a.steps.length - b.steps.length);
         return best;
+    }
+
+    static Way bare(RouteJointScript.Step[] like, double[][] path, double[][] thrust) {
+        RouteJointScript.Step[] steps = like.clone();
+        boolean any = false;
+        for (int t = 0; t < like.length; t++) {
+            RouteJointScript.Step s = like[t];
+            if (s.wet || s.ladder || s.climbs || s.slips || s.rises || s.grounded && !s.jump) {
+                return null;
+            }
+            boolean slowed = t > 1 && !s.grounded && (like[t - 2].stopX || like[t - 2].stopZ);
+            if (!s.stopX && !s.stopZ && !slowed) {
+                continue;
+            }
+            any |= s.stopX || s.stopZ;
+            RouteJointScript.Step out = loose(s);
+            out.grounded = s.grounded;
+            out.jump = s.jump;
+            out.stands = s.stands;
+            out.bumps = s.bumps;
+            out.bounces = s.bounces;
+            out.slime = s.slime;
+            if (s.grounded) {
+                out.radius = s.radius;
+            }
+            steps[t] = out;
+        }
+        return any ? new Way(steps, path, thrust) : null;
     }
 
     private boolean reads() {
@@ -119,7 +147,7 @@ final class RouteJointCatch {
             List<RouteJointScript.Step> steps = new ArrayList<RouteJointScript.Step>();
             int same = Math.min(e, entry);
             for (int t = 0; t < same; t++) {
-                steps.add(like[t].grounded || like[t].bumps || like[t].wet ? like[t] : loose(like[t]));
+                steps.add(like[t].grounded || like[t].bumps || like[t].wet || !like[t].stopX && !like[t].stopZ ? like[t] : loose(like[t]));
             }
             double vy = fall(same);
             double y = like[same].from;
@@ -161,9 +189,6 @@ final class RouteJointCatch {
     }
 
     private static RouteJointScript.Step loose(RouteJointScript.Step s) {
-        if (!s.stopX && !s.stopZ) {
-            return s;
-        }
         RouteJointScript.Step out = new RouteJointScript.Step();
         out.tick = s.tick;
         out.from = s.from;

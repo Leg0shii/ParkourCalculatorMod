@@ -5,21 +5,30 @@ import de.legoshi.parkourcalc.core.routesearch.RouteJointRows;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.save.SaveIO;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 
 public final class RouteJointSweep {
 
     private static final boolean ONE = Boolean.getBoolean("pkc.joint.one");
+
+    private static final int ORDER = Integer.getInteger("pkc.joint.order", 0);
+    private static final String ASK = System.getProperty("pkc.joint.ask");
+    private static final int DRIP = Integer.getInteger("pkc.joint.drip", 0);
 
     private RouteJointSweep() {
     }
@@ -60,7 +69,7 @@ public final class RouteJointSweep {
                 try {
                     one(p, c[0], files, most);
                 } catch (Throwable e) {
-                    System.out.println(c[0] + " FAILED " + e + " at " + java.util.Arrays.toString(java.util.Arrays.copyOf(e.getStackTrace(), 12)));
+                    System.out.println(c[0] + " FAILED " + e);
                 }
             });
         }
@@ -78,11 +87,14 @@ public final class RouteJointSweep {
         start.speed = 0;
         start.slowness = 0;
         start.jumpBoost = 0;
-        long began = System.nanoTime();
-        RouteJointRows pool = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> System.nanoTime() - began > most);
+        ThreadMXBean clock = ManagementFactory.getThreadMXBean();
+        long began = clock.getCurrentThreadCpuTime();
+        RouteJointRows pool = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> clock.getCurrentThreadCpuTime() - began > most);
         int[] best = {Integer.MAX_VALUE};
         List<int[]> known = new ArrayList<int[]>();
         List<float[]> turns = new ArrayList<float[]>();
+        List<int[]> parts = new ArrayList<int[]>();
+        List<float[]> partTurns = new ArrayList<float[]>();
         for (Path file : files) {
             List<String> rows = Files.readAllLines(file, StandardCharsets.UTF_8);
             int[] keys = new int[rows.size()];
@@ -93,11 +105,14 @@ public final class RouteJointSweep {
                 keys[t] = !pressed.isEmpty() && Character.isDigit(pressed.charAt(0)) ? Integer.parseInt(pressed) : SwapBench.keys(pressed);
                 yaws[t] = Float.parseFloat(rows.get(t).substring(gap + 1));
             }
-            known.add(keys);
-            turns.add(yaws);
+            boolean part = file.getFileName().toString().matches(".*(head|part).*");
+            (part ? parts : known).add(keys);
+            (part ? partTurns : turns).add(yaws);
         }
         int shortest = Integer.MAX_VALUE;
-        for (int i = 0; i < known.size(); i++) if (!files.get(i).toString().contains("part")) shortest = Math.min(shortest, known.get(i).length);
+        for (int[] keys : known) {
+            shortest = Math.min(shortest, keys.length);
+        }
         int alone = -1;
         for (int i = 0; ONE && i < known.size(); i++) {
             int n = known.get(i).length;
@@ -108,19 +123,32 @@ public final class RouteJointSweep {
         if (ONE && alone < 0) {
             return;
         }
-        for (int i = 0; i < known.size(); i++) {
-            if (!ONE || i == alone) {
-                boolean part = files.get(i).toString().contains("part");
-                pool.add(known.get(i), turns.get(i), !part);
-                if (!part) best[0] = Math.min(best[0], known.get(i).length);
-            }
-        }
-        int before = best[0];
-        while (pool.slice((k, y) -> {
+        BiConsumer<int[], float[]> found = (k, y) -> {
             best[0] = Math.min(best[0], k.length);
             SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/sweep") + "/" + name + "-" + k.length), k, y);
             pool.add(k, y, true);
-        })) {
+        };
+        List<Integer> order = new ArrayList<Integer>();
+        for (int i = 0; i < parts.size() + known.size(); i++) {
+            if (!ONE || i - parts.size() == alone) {
+                order.add(i);
+            }
+        }
+        if (ORDER != 0) {
+            Collections.shuffle(order, new Random(ORDER));
+        }
+        for (int i : order) {
+            boolean part = i < parts.size();
+            int at = part ? i : i - parts.size();
+            pool.add((part ? parts : known).get(at), (part ? partTurns : turns).get(at), !part);
+            best[0] = part ? best[0] : Math.min(best[0], known.get(at).length);
+            long until = System.nanoTime() + 1000000L * DRIP;
+            while (System.nanoTime() < until && pool.slice(found)) {
+                continue;
+            }
+        }
+        int first = ONE ? known.get(alone).length : shortest;
+        while (pool.slice(found)) {
             continue;
         }
         if (ONE && best[0] > shortest) {
@@ -131,6 +159,17 @@ public final class RouteJointSweep {
                 }
             }
         }
-        System.out.println(String.format(Locale.ROOT, "%s %s %d %d of %d %s", best[0] < before ? "SHORTER" : "same", name, before, best[0], shortest, pool.note()));
+        if (ASK != null) {
+            List<String> rows = Files.readAllLines(Paths.get(ASK), StandardCharsets.UTF_8);
+            int[] keys = new int[rows.size()];
+            float[] yaws = new float[keys.length];
+            for (int t = 0; t < keys.length; t++) {
+                String row = rows.get(t);
+                keys[t] = SwapBench.keys(row.substring(0, row.indexOf(' ')));
+                yaws[t] = Float.parseFloat(row.substring(row.indexOf(' ') + 1));
+            }
+            System.out.println(RouteJointProbe.lacks(pool, name + " asked", keys, yaws));
+        }
+        System.out.println(String.format(Locale.ROOT, "%s %s %d %d of %d %s", best[0] < first ? "SHORTER" : "same", name, first, best[0], shortest, pool.note()));
     }
 }

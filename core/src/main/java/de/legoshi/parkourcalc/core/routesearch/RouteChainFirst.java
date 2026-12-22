@@ -114,6 +114,7 @@ final class RouteChainFirst {
     private static final double SLOWER = 1.5;
     private static final int PLACES = 2;
     private static final int OPEN = 2;
+    private static final int OWN_SHARE = 5;
 
     private final WaveSearch.Goal reach;
     private final RouteChain main;
@@ -351,6 +352,10 @@ final class RouteChainFirst {
             if (!head.done && !head.dry && (best == null || head.load(now) < best.load(now))) {
                 best = head;
             }
+        }
+        Head whole = heads.get(0);
+        if (RouteChain.OWN_WALK && !whole.done && !whole.dry && now >= whole.idle && whole.workers < config.threads / OWN_SHARE) {
+            best = whole;
         }
         if (best == null || best.load(now) == Double.POSITIVE_INFINITY) {
             return null;
