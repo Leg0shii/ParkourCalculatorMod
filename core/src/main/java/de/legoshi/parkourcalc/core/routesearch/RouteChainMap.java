@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
@@ -39,6 +40,7 @@ final class RouteChainMap {
         int part;
         double learned;
         volatile double dull = -1.0;
+        Node swum;
         final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
         final Map<List<Object>, Integer> further = new HashMap<List<Object>, Integer>();
 
@@ -64,8 +66,10 @@ final class RouteChainMap {
         int failures;
         double bounce;
         double wasted;
+        final boolean swims;
 
-        private Hop(Node from, Node to, int ticks) {
+        private Hop(Node from, Node to, int ticks, boolean swims) {
+            this.swims = swims;
             this.from = from;
             this.to = to;
             this.ticks = ticks;
@@ -93,6 +97,17 @@ final class RouteChainMap {
     private static final int ROUND = 16;
     private static final double JUMP = 0.42;
     private static final int STEPS = 12;
+    private static final boolean SWIMS = !"false".equals(System.getProperty("pkc.route.chainSwims"));
+    private static final double POOL_NEAR = 6.0;
+    private static final double POOL_ABOVE = 1.3;
+    private static final double POOL_BELOW = 24.0;
+    private static final int SWIM_GAIN = 12;
+    private static final long HIGHEST = 1_000_000L;
+    private static final int KICK_STEP = 3;
+    private static final double KICKED = 0.25;
+    private static final double SAME_KICK = 0.2;
+    private static final int LATER_KICK = 8;
+    private static final double TOGETHER = 3.0;
 
     private final ForkJoinPool crew;
     final PlanMap map;
@@ -106,12 +121,20 @@ final class RouteChainMap {
     private List<Node> aims;
     private long work;
     private int parts;
+    private PlanMap wet;
+    private double shallow;
+    private final FastWorld world;
+    private final Map<List<Integer>, PlanForward.Fallen> around = new ConcurrentHashMap<List<Integer>, PlanForward.Fallen>();
+    private final Map<Long, Swum> kicked = new ConcurrentHashMap<Long, Swum>();
 
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        this.world = world;
         this.goal = places.get(places.size() - 1);
         this.crew = new ForkJoinPool(Math.max(1, threads));
         this.map = crew.submit(() -> new PlanMap(world, origin, around(origin, places), false)).join();
         this.fallen = new PlanForward.Fallen(map, LONGEST);
+        this.wet = SWIMS ? swimming(world, origin, places) : null;
+        this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
         this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
         for (int i = 0; i < map.surfaces.length; i++) {
             stands.add(new ArrayList<Node>());
@@ -124,6 +147,29 @@ final class RouteChainMap {
             open = nearest(ends);
         }
         crew.shutdown();
+        kicked.clear();
+    }
+
+    private PlanMap swimming(FastWorld world, FastPlayer origin, List<AABB> places) {
+        PlanMap out = PlanPool.collect(world, map.low, map.high).isEmpty() ? null : crew.submit(() -> new PlanMap(world, origin, around(origin, places), true)).join();
+        return out == null || out.surfaces.length != map.surfaces.length || !out.kicks() ? null : out;
+    }
+
+    private boolean bathes(Node node) {
+        if (wet == null || !node.stands()) {
+            return false;
+        }
+        for (PlanPool pool : wet.pools) {
+            if (node.height > pool.low - POOL_ABOVE && node.height < pool.high + POOL_BELOW && pool.walls.length > 0) {
+                double x = Math.max(pool.west, Math.min(pool.east + 1.0, node.x));
+                double z = Math.max(pool.north, Math.min(pool.south + 1.0, node.z));
+                double[] at = map.nearest(node.cells, null, x, z);
+                if (Math.hypot(at[0] - Math.max(pool.west, Math.min(pool.east + 1.0, at[0])), at[1] - Math.max(pool.north, Math.min(pool.south + 1.0, at[1]))) < POOL_NEAR) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private List<Node> reachable(AABB at) {
@@ -333,9 +379,13 @@ final class RouteChainMap {
     }
 
     private void hop(Node a, Node b, int ticks) {
+        hop(a, b, ticks, false);
+    }
+
+    private void hop(Node a, Node b, int ticks, boolean swims) {
         Hop known = a.hops.get(b);
-        if (a != b && (known == null || known.ticks > ticks)) {
-            Hop hop = new Hop(a, b, ticks);
+        if (a != b && (known == null || known.ticks > (swims ? ticks + SWIM_GAIN : ticks))) {
+            Hop hop = new Hop(a, b, ticks, swims);
             a.hops.put(b, hop);
             b.back.put(a, hop);
         }
@@ -343,11 +393,19 @@ final class RouteChainMap {
 
     private void grow(List<Node> open, BooleanSupplier stopped) {
         List<Seen> seen = new ArrayList<Seen>();
+        List<Seen> swum = new ArrayList<Seen>();
         for (Node node : open) {
             node.opened = true;
             seen.add(new Seen());
+            swum.add(bathes(node) ? new Seen() : null);
         }
-        crew.submit(() -> IntStream.range(0, open.size()).parallel().filter(i -> !stopped.getAsBoolean()).forEach(i -> look(open.get(i), seen.get(i)))).join();
+        crew.submit(() -> IntStream.range(0, 2 * open.size()).parallel().filter(i -> !stopped.getAsBoolean()).forEach(i -> {
+            if (i < open.size()) {
+                look(open.get(i), seen.get(i));
+            } else if (swum.get(i - open.size()) != null) {
+                swim(open.get(i - open.size()), swum.get(i - open.size()));
+            }
+        })).join();
         for (int i = 0; i < open.size(); i++) {
             work += seen.get(i).work;
             for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
@@ -361,6 +419,12 @@ final class RouteChainMap {
                 if (e.getValue() > e.getKey().bounce + HIGHER) {
                     e.getKey().bounce = e.getValue();
                     e.getKey().opened = false;
+                }
+            }
+            if (swum.get(i) != null) {
+                work += swum.get(i).work;
+                for (Map.Entry<Long, int[]> e : swum.get(i).ticks.entrySet()) {
+                    hop(open.get(i), node(e.getKey()), e.getValue()[0], true);
                 }
             }
         }
@@ -399,6 +463,112 @@ final class RouteChainMap {
             reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map), PlanReach.NEVER), height, LONGEST);
         }
         seen.work += reach.work();
+    }
+
+    private void swim(Node node, Seen seen) {
+        Swum first = new Swum(true);
+        PlanReach reach = new PlanReach(wet, first, false);
+        reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
+        first.work = reach.work();
+        seen.work += first.work;
+        Map<Long, Integer> least = new HashMap<Long, Integer>();
+        PriorityQueue<long[]> open = new PriorityQueue<long[]>((a, b) -> Long.compare(a[0], b[0]));
+        first.kicks.forEach((key, tick) -> open.add(new long[]{tick, key}));
+        while (!open.isEmpty()) {
+            long[] top = open.poll();
+            int tick = (int) top[0];
+            if (tick >= LONGEST || least.getOrDefault(top[1], Integer.MAX_VALUE) <= tick) {
+                continue;
+            }
+            least.put(top[1], tick);
+            Swum fall = kicked.computeIfAbsent(top[1], this::fall);
+            fall.kicks.forEach((key, later) -> open.add(new long[]{tick + later, key}));
+            fall.ticks.forEach((key, later) -> seen.at(key, tick + later));
+        }
+    }
+
+    private Swum fall(long kick) {
+        Swum out = new Swum(false);
+        int height = (int) (kick % HIGHEST);
+        PlanReach reach = new PlanReach(wet, out, false);
+        reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
+        out.work = reach.work();
+        return out;
+    }
+
+    private final class Swum implements PlanReach.Landings {
+        final Map<Long, Integer> ticks = new HashMap<Long, Integer>();
+        final Map<Long, Integer> kicks = new HashMap<Long, Integer>();
+        final Map<Integer, Integer> flown = new HashMap<Integer, Integer>();
+        final boolean dry;
+        long work;
+
+        private Swum(boolean dry) {
+            this.dry = dry;
+        }
+
+        @Override
+        public boolean falls(PlanReach reach, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion) {
+            if (motion < KICKED) {
+                return true;
+            }
+            int at = (int) Math.round(height / SAME_KICK);
+            Integer known = flown.get(at);
+            if (known != null && tick < known + LATER_KICK && tick >= known) {
+                return true;
+            }
+            flown.put(at, tick);
+            return false;
+        }
+
+        @Override
+        public double lowest(int tick) {
+            return dry ? shallow : Double.NEGATIVE_INFINITY;
+        }
+
+        @Override
+        public boolean wants(int contact, int tick) {
+            if (dry) {
+                return false;
+            }
+            if (contact >= 0) {
+                for (Node node : stands.get(contact)) {
+                    if (ticks.getOrDefault((long) node.id, Integer.MAX_VALUE) > tick) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            PlanLadder ladder = wet.ladders[PlanOrders.ladderOf(contact)];
+            for (int rung = (int) (ladder.low * RUNG); rung < (ladder.high + 1) * RUNG; rung++) {
+                if (ticks.getOrDefault(key(PlanOrders.ladderOf(contact), rung), Integer.MAX_VALUE) > tick) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+            if (leg.climb == null && climb.touch == 0) {
+                return true;
+            }
+            if (wet.ladders[climb.ladder].wet()) {
+                kicks.merge(climb.ladder * HIGHEST + (climb.height + KICK_STEP - 1) / KICK_STEP * KICK_STEP, climb.touch, Math::min);
+            } else if (leg.climb != null) {
+                ticks.merge(key(climb.ladder, (long) Math.floor(cells.height * RUNG)), climb.touch, Math::min);
+            }
+            return false;
+        }
+
+        @Override
+        public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            for (Node node : leg.climb == null ? new ArrayList<Node>() : stands.get(surface)) {
+                if (ticks.getOrDefault((long) node.id, Integer.MAX_VALUE) > tick && meets(cells, node.cells)) {
+                    ticks.put((long) node.id, tick);
+                }
+            }
+        }
     }
 
     private static PlanCells overEdge(PlanReach reach, Node node) {
@@ -513,8 +683,10 @@ final class RouteChainMap {
         final int tick;
 
         final double hops;
+        final boolean swims;
 
-        private Reached(Node node, int tick, double hops) {
+        private Reached(Node node, int tick, double hops, boolean swims) {
+            this.swims = swims;
             this.node = node;
             this.tick = tick;
             this.hops = hops;
@@ -566,10 +738,19 @@ final class RouteChainMap {
                         known.add(node);
                         ends &= node.bare != 0.0;
                         enough = node.part != from.part && node.stands() && node.bare < from.bare ? Math.min(enough, tick + FURTHER) : enough;
-                        out.add(new Reached(node, tick, parts(from, node, there)));
+                        out.add(new Reached(node, tick, parts(from, node, there), false));
                     }
                 }
             }
+        }
+        Map<Integer, Hop> swims = new HashMap<Integer, Hop>();
+        for (Hop hop : from.hops.values()) {
+            if (hop.swims && hop.to.stands() && hop.to.left < Double.POSITIVE_INFINITY && !known.contains(hop.to)) {
+                swims.merge(hop.to.surface, hop, (a, b) -> a.ticks + a.to.left <= b.ticks + b.to.left ? a : b);
+            }
+        }
+        for (Hop hop : swims.values()) {
+            out.add(new Reached(hop.to, hop.ticks, 1.0, true));
         }
         return nearer(from, out);
     }
@@ -747,6 +928,29 @@ final class RouteChainMap {
                     out[next.id] = top[0] + hop.ticks;
                     queue.add(new double[]{out[next.id], next.id});
                 }
+            }
+        }
+        return out;
+    }
+
+    PlanForward swimmable(FastPlayer player, Node from, Node to, AABB goal, BooleanSupplier stopped) {
+        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, player, goal, true), RouteChainSwim.MOST_TICKS));
+        boolean[] stands = new boolean[near.map.surfaces.length];
+        boolean[] holds = new boolean[near.map.ladders.length];
+        Arrays.fill(stands, true);
+        Arrays.fill(holds, true);
+        PlanMap window = near.map.window(player, goal, stands, holds);
+        window.lowest = near.map.lowest;
+        return new PlanForward(window, RouteChainSwim.MOST_TICKS, stopped, new PlanCrew(null), near, stands, holds);
+    }
+
+    AABB whole(Node node) {
+        AABB out = place(node);
+        for (Node other : stands.get(node.surface)) {
+            if (Math.hypot(other.x - node.x, other.z - node.z) < TOGETHER) {
+                AABB more = place(other);
+                out = new AABB(new Vec3dCore(Math.min(out.min.x, more.min.x), out.min.y, Math.min(out.min.z, more.min.z)),
+                        new Vec3dCore(Math.max(out.max.x, more.max.x), out.max.y, Math.max(out.max.z, more.max.z)));
             }
         }
         return out;

@@ -163,6 +163,7 @@ public final class RouteChain {
         boolean joint;
         boolean joined;
         boolean grabs;
+        boolean swims;
         double floor;
         boolean climbed;
 
@@ -182,16 +183,20 @@ public final class RouteChain {
         }
 
         double rank() {
-            double ticks = landed < Integer.MAX_VALUE ? landed + config.again : config.greed * least + BLAME * failures(from.node, to) + hard(least, hops);
-            return from.tick + ticks + config.greed * to.left + from.crowd + (landed < Integer.MAX_VALUE ? config.done : 1.0) * config.again * Math.max((double) work / config.windowWork, nanos / 1.0e9 / config.slice);
+            double ticks = landed < Integer.MAX_VALUE ? landed + config.again : config.greed * least + BLAME * failures(from.node, to) + hard(least, hops) + (swims ? behind(from, to) : 0.0);
+            return from.tick + ticks + config.greed * to.left + from.crowd + (landed < Integer.MAX_VALUE ? config.done : 1.0) * config.again * Math.max((double) work / config.windowWork, nanos / 1.0e9 / config.slice) / patience();
         }
 
         double effort() {
-            return RouteChain.this.effort(from, to, landed < Integer.MAX_VALUE ? landed : least, spent());
+            return RouteChain.this.effort(from, to, landed < Integer.MAX_VALUE ? landed : least, spent()) + (swims ? behind(from, to) : 0.0);
+        }
+
+        int patience() {
+            return !swims ? 1 : joint ? RouteChainSwim.PATIENCE : RouteChainSwim.ALONE;
         }
 
         long spent() {
-            return Math.max(work, (long) (WORK_PER_NANO * nanos));
+            return Math.max(work, (long) (WORK_PER_NANO * nanos)) / patience();
         }
 
         void close() {
@@ -206,6 +211,17 @@ public final class RouteChain {
         }
 
         void open() {
+            if (swims) {
+                RouteGoal there = to.left == 0.0 ? goal : new Landing(map.whole(to));
+                mapped = map.swimmable(from.player, from.node, to, there.region(), RouteChain.this::over);
+                int first = mapped.seekGoal();
+                done = first < 0;
+                least = done ? least : first;
+                if (!done) {
+                    turns.add(RouteChainSwim.search(worldAt(from.tick), later(from.tick), from.player, there, mapped, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws)));
+                }
+                return;
+            }
             int wanted = least;
             least = PlanMap.NONE;
             for (int i = 0; i < config.corridors.length && least < 0; i++) {
@@ -277,9 +293,9 @@ public final class RouteChain {
             if (!done) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
-                search.slice(config.sliceWork);
+                search.slice(swims ? RouteChainSwim.SLICE : config.sliceWork);
                 work += Math.max(1L, search.work() - before);
-                if (fresh) {
+                if (fresh && !swims) {
                     fresh = false;
                     for (double descent : config.descents) {
                         int target = least + (int) Math.round(descent * (landed - least));
@@ -620,7 +636,7 @@ public final class RouteChain {
         double least = Double.POSITIVE_INFINITY;
         for (RouteChainMap.Reached at : stop.ahead) {
             if (!stop.tried.contains(at.node) && value(stop, at) < Double.POSITIVE_INFINITY) {
-                least = Math.min(least, effort(stop, at.node, at.tick, 0L));
+                least = Math.min(least, effort(stop, at.node, at.tick, 0L) + (at.swims ? behind(stop, at.node) : 0.0));
             }
         }
         return least;
@@ -671,7 +687,9 @@ public final class RouteChain {
             return null;
         }
         from.tried.add(best.node);
-        return new Leg(from, best.node, best.tick, best.hops);
+        Leg leg = new Leg(from, best.node, best.tick, best.hops);
+        leg.swims = best.swims;
+        return leg;
     }
 
     private double value(Stop from, RouteChainMap.Reached at) {
@@ -682,13 +700,27 @@ public final class RouteChain {
         if (!last && passed(from, at)) {
             return Double.POSITIVE_INFINITY;
         }
-        return config.greed * (at.tick + at.node.left) + BLAME * failures(from.node, at.node) + hard(at.tick, at.hops);
+        return config.greed * (at.tick + at.node.left) + BLAME * failures(from.node, at.node) + hard(at.tick, at.hops) + (at.swims ? behind(from, at.node) : 0.0);
+    }
+
+    private double behind(Stop from, RouteChainMap.Node to) {
+        return behind(from) + (from.node.swum == null || from.node.swum == to ? 0.0 : RouteChainSwim.ELSEWHERE);
+    }
+
+    private double behind(Stop from) {
+        double[] way = map.toward(from.node, from.player);
+        double mine = PlanKicks.reach(way, from.player);
+        double most = mine;
+        for (Stop other : from.node.stops) {
+            most = Math.max(most, PlanKicks.reach(way, other.player));
+        }
+        return RouteChainSwim.PULL * (most - mine);
     }
 
     private int beside(Stop from, RouteChainMap.Node to) {
         int out = 0;
         for (Leg leg : legs) {
-            out += leg.to == to && leg.from != from && leg.from.node.part == from.node.part && leg.landed == Integer.MAX_VALUE ? 1 : 0;
+            out += leg.to == to && leg.from != from && leg.from.node.part == from.node.part && leg.landed == Integer.MAX_VALUE && !(leg.swims && behind(leg.from) > behind(from)) ? 1 : 0;
         }
         return out;
     }
@@ -756,6 +788,13 @@ public final class RouteChain {
             }
         }
         synchronized (this) {
+            if (leg.swims) {
+                for (Leg other : legs) {
+                    if (other.swims && other.to == leg.to) {
+                        other.from.node.swum = leg.to;
+                    }
+                }
+            }
             if (keys.length < leg.landed) {
                 leg.landed = keys.length;
                 leg.fresh = true;
@@ -880,7 +919,7 @@ public final class RouteChain {
             leg.asked = true;
             further(leg);
         }
-        if (JOINT && leg.landed == Integer.MAX_VALUE && !leg.joined && !leg.further && (leg.done || leg.work > config.further) && stuck()) {
+        if (JOINT && leg.landed == Integer.MAX_VALUE && !leg.joined && !leg.further && (leg.done || leg.work > (leg.swims ? RouteChainSwim.JOINS : config.further)) && (leg.swims || stuck())) {
             leg.joined = true;
             joint(leg);
         }
@@ -893,7 +932,7 @@ public final class RouteChain {
         } else if (worked.remove(key(leg.from.node, leg.to)) != null) {
             wasted(leg, 0L);
         }
-        if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 2 * config.windowWork) && !over()) {
+        if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 2 * config.windowWork * leg.patience()) && !over()) {
             leg.blamed = true;
             int blame = leg.done ? CLOSED : 1;
             failed.merge(key(leg.from.node, leg.to), blame, Integer::sum);
@@ -1025,6 +1064,10 @@ public final class RouteChain {
     private void joint(Leg failed) {
         Stop at = failed.from;
         int ticks = failed.hoped;
+        while (failed.swims && at.before != null && at.before.before != null && ticks - failed.hoped + at.keys.length < RouteChainSwim.RUN_UP) {
+            ticks += at.keys.length;
+            at = at.before;
+        }
         while (at.before != null && ticks + at.keys.length <= JOINT_TICKS) {
             ticks += at.keys.length;
             at = at.before;
@@ -1033,8 +1076,12 @@ public final class RouteChain {
                     at.tried.add(failed.to);
                     Leg leg = new Leg(at, failed.to, ticks, 1.0);
                     leg.joint = true;
+                    leg.swims = failed.swims;
                     legs.add(leg);
                 }
+                return;
+            }
+            if (failed.swims) {
                 return;
             }
         }
@@ -1053,7 +1100,7 @@ public final class RouteChain {
     }
 
     private void note(Leg leg, String what) {
-        note(String.format(Locale.ROOT, "%s%s %s at %d to %s (first possible %d): %s in %.1f s, %.1fM", what, leg.further ? " further" : leg.joint ? " joint" : "", map.name(leg.from.node), leg.from.tick, map.name(leg.to),
+        note(String.format(Locale.ROOT, "%s%s %s at %d to %s (first possible %d): %s in %.1f s, %.1fM", what, leg.further ? " further" : (leg.joint ? " joint" : "") + (leg.swims ? " swim" : ""), map.name(leg.from.node), leg.from.tick, map.name(leg.to),
                 leg.least, leg.landed < Integer.MAX_VALUE ? leg.landed + " ticks" : "none", leg.nanos / 1.0e9, leg.work / 1.0e6));
     }
 
