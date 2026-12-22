@@ -634,6 +634,7 @@ public final class RouteSearchController {
 
     public void shorten(int first, int last) {
         if (!canShorten()) return;
+        ahead.pause();
         warmupCancel.set(true);
         mode = Mode.SHORTEN;
         insertedAt = -1;
@@ -3730,19 +3731,23 @@ public final class RouteSearchController {
             return;
         }
         if (!ready || aheadAsked || now - aheadSince < AHEAD_WAIT_NANOS) return;
-        aheadAsked = true;
         final int e = endIndex();
         final Checkpoint cp = checkpointAt.apply(e);
-        if (cp == null) return;
+        if (cp == null) {
+            aheadSince = now;
+            return;
+        }
+        aheadAsked = true;
         ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
         final ConstraintGoal g = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPosition(cp).y));
-        if (!FastRoute.inReach(startPosition(cp), g.region())) return;
+        final FastRoute.Start from = mc.runOnServerThread(() -> FastRoute.Start.read(simulator, cp));
+        if (!FastRoute.inReach(from.position, g.region())) return;
         final RouteSearch.Patches p = frozenPatches();
         final InputRow template = inputData.get(Math.max(0, e - 1)).copy();
-        final FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, g.region(), p, e, MAX_TICKS));
-        if (f == null) return;
         Thread t = new Thread(() -> {
             try {
+                FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, from, g.region(), p, e, MAX_TICKS));
+                if (f == null || aheadSignature != signature) return;
                 FastWorld[] timeline = f.timeline(p, e, MAX_TICKS);
                 RouteMemory.Request request = new RouteMemory.Request(timeline != null ? timeline[0] : f.world, timeline,
                         planStart(f, template), g);
