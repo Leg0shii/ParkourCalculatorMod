@@ -1,0 +1,173 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+final class ExactWindow {
+
+    static final int PASSES = 3;
+    private static final int THIN_PASSES = 4;
+    static final int ROUNDS = 3;
+    private static final boolean UPRIGHT = !"false".equals(System.getProperty("pkc.rail.upright"));
+    private static final boolean SEEKS = !"false".equals(System.getProperty("pkc.rail.seeks"));
+    private static final int LANDING = 12;
+    private static final int AFTER = 12;
+    private static final int WORTH = 25;
+    private static final double BESIDE = 1.5;
+    private static final int WIDE = 36;
+    private static final int EARLY = 2;
+    private static final boolean FIRST = !"false".equals(System.getProperty("pkc.rail.close"));
+    static final String CLOSE = "cut close by";
+    private static final double TUBE = 0.8;
+    private static final double BESIDE_IT = 2.0;
+    private static final double FREELY = 6.0;
+
+    final FastWorld[] timeline;
+    final FastWorld world;
+    final List<FastPlayer> path;
+    final ProofSearch.Goal goal;
+    final BooleanSupplier stop;
+    String decides = ExactDuel.WALK;
+    int round;
+    boolean tube;
+    boolean near = true;
+    double thin;
+    ProofSearch.Watch watch;
+    Consumer<String> say;
+    List<ExactLand.Move> moves = Collections.emptyList();
+    String said = "cut";
+    int reach;
+    private ExactCase known;
+
+    ExactWindow(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, ProofSearch.Goal goal, BooleanSupplier stop) {
+        this.timeline = timeline;
+        this.world = world;
+        this.path = path;
+        this.goal = goal;
+        this.stop = stop;
+    }
+
+    static boolean tube(int wide) {
+        return wide >= WIDE;
+    }
+
+    private boolean close() {
+        return FIRST && round == 0 && !tube && thin == 0.0;
+    }
+
+    static long nanos(long most, int round) {
+        return most >> (ROUNDS - 1 - round);
+    }
+
+    static int end(List<FastPlayer> path, int at, int wide) {
+        int last = path.size() - 1;
+        int end = Math.min(last, at + wide);
+        for (int t = end; t <= Math.min(last, end + LANDING); t++) if (t == last || path.get(t).onGround) return t;
+        return end;
+    }
+
+    void ask(int from, int to, int less, long nanos) throws Exception {
+        long until = System.nanoTime() + nanos;
+        int joint = near && thin == 0.0 ? joint(to, less) : 0;
+        known = null;
+        reach = joint > 0 ? joint : path.size() - 1;
+        List<FastPlayer> guide = null;
+        if (joint > 0) {
+            FastPlayer q = path.get(joint);
+            ProofSearch.Goal there = new ProofSearch.Goal(q.posX - BESIDE, q.posX + BESIDE, q.posZ - BESIDE, q.posZ + BESIDE, q.posY, ExactCase.GOAL_TOLERANCE);
+            int answer = ask(path.subList(0, joint + 1), there, from, to, less, null, nanos);
+            boolean part = answer == ExactRun.Decide.FOUND && moves.size() == joint - less;
+            if (part) guide = along(moves, less);
+            moves = Collections.emptyList();
+            if (!part) {
+                said = said(answer, System.nanoTime() < until && !stop.getAsBoolean(), "cut");
+                return;
+            }
+            until = System.nanoTime() + nanos;
+        }
+        if (guide != null && ask(path, goal, from, to, less, guide, nanos / 2) == ExactRun.Decide.FOUND) {
+            said = "found";
+            return;
+        }
+        int answer = ask(path, goal, from, to, less, null, until - System.nanoTime());
+        if (answer == ExactRun.Decide.FOUND) said = "found";
+        else said = said(answer, System.nanoTime() < until && !stop.getAsBoolean(), guide != null ? "cut behind it" : "cut");
+    }
+
+    private String said(int answer, boolean inTime, String cut) {
+        if (answer != ExactRun.Decide.REFUSED && !inTime) return cut;
+        if (close()) return CLOSE;
+        return answer == ExactRun.Decide.REFUSED ? "no" : "no way";
+    }
+
+    private int joint(int to, int less) {
+        int last = path.size() - 1;
+        for (int t = to + AFTER; t < last - WORTH; t++) {
+            if (path.get(t).onGround && !path.get(t - 1).onGround && !sooner(t, less)) return t;
+        }
+        return 0;
+    }
+
+    private boolean sooner(int t, int less) {
+        FastPlayer q = path.get(t);
+        for (int i = Math.max(0, t - 4 * AFTER); i < t; i++) {
+            FastPlayer p = path.get(i);
+            if (p.onGround && Math.abs(p.posY - q.posY) <= ExactCase.GOAL_TOLERANCE && Math.abs(p.posX - q.posX) <= 2.0 * BESIDE && Math.abs(p.posZ - q.posZ) <= 2.0 * BESIDE) return true;
+        }
+        return false;
+    }
+
+    private List<FastPlayer> along(List<ExactLand.Move> found, int less) {
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        FastPlayer q = path.get(0).copy();
+        Movement189 model = new Movement189(world);
+        out.add(q.copy());
+        for (ExactLand.Move m : found) {
+            if (timeline != null) model.world(timeline[Math.min(out.size() - 1, timeline.length - 1)]);
+            q.yaw = m.yaw;
+            model.tick(q, m.keys);
+            out.add(q.copy());
+        }
+        out.addAll(path.subList(out.size() + less, path.size()));
+        return out;
+    }
+
+    private int ask(List<FastPlayer> way, ProofSearch.Goal target, int from, int to, int less, List<FastPlayer> guide, long nanos) throws Exception {
+        long until = System.nanoTime() + nanos;
+        BooleanSupplier over = new ExactLane.Halt(() -> stop.getAsBoolean() || System.nanoTime() > until);
+        ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, tube || thin > 0.0 || close() ? BESIDE_IT : FREELY, known);
+        known = rail.window;
+        rail.guide = guide;
+        long built = System.nanoTime();
+        ExactCase problem = rail.whole(timeline, world, target);
+        if (say != null) say.accept(String.format(Locale.ROOT, "WINDOW %d to %d ticks %d map %.2f of %.2f whole %.2f", from, to, rail.window.horizon, rail.window.mapSeconds, rail.window.seconds, (System.nanoTime() - built) / 1.0e9));
+        ExactDuel end = new ExactDuel(problem, over, nanos, decides);
+        if (end.walk != null) end.walk.before = walk -> {
+            walk.seeks = SEEKS;
+            walk.upright = thin > 0.0 && UPRIGHT;
+            rail.lead(walk, round % ExactRail.KINDS, over);
+        };
+        if (end.walk != null) end.walk.say = say;
+        ExactRun run = new ExactRun(problem);
+        run.threads = 1;
+        run.stopped = over;
+        run.watch = watch;
+        run.say = say;
+        run.decide = end;
+        double beside = thin > 0.0 ? thin : TUBE;
+        if (tube || thin > 0.0 || close()) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, beside, beside));
+        run.ahead.add(rail);
+        List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
+        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < (thin > 0.0 ? THIN_PASSES : PASSES))) passes.add(pass);
+        run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));
+        ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
+        moves = end.found();
+        if (!moves.isEmpty()) return ExactRun.Decide.FOUND;
+        return report.refused >= problem.horizon ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;
+    }
+}

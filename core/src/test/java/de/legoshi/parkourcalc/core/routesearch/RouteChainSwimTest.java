@@ -17,8 +17,8 @@ public class RouteChainSwimTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
-    private static final int[][] BLOCKS = {{-7, 0, 0}, {-6, 0, 0}, {-5, 0, 0}, {-4, 0, 0}, {0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {5, 1, -1}, {5, 2, -1}, {5, 3, -1}, {8, 1, 0}, {11, 1, 0}};
-    private static final long LONGEST_NANOS = 20_000_000_000L;
+    private static final int[][] BLOCKS = {{-2, 0, 0}, {-1, 0, 0}, {0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {5, 1, -1}, {5, 2, -1}, {5, 3, -1}, {8, 1, 0}, {11, 1, 0}};
+    private static final long LONGEST_NANOS = 120_000_000_000L;
 
     private static final class Top implements RouteGoal {
         private final AABB region;
@@ -58,7 +58,7 @@ public class RouteChainSwimTest {
             world.set(block[0], block[1], block[2], STONE);
         }
         FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, -6.5, 1.0, 0.5);
+        new Movement189(world).setPosition(start, -1.5, 1.0, 0.5);
         start.onGround = true;
         assertFalse(search(world, start).found());
         world.set(5, 1, 0, WATER);

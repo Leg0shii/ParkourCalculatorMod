@@ -241,23 +241,31 @@ final class PlanCorners {
     }
 
     private static List<Object> stem(List<PlanTree.Landing> path, int landings) {
-        List<Object> out = PlanDeadEnds.whole(path.subList(0, landings));
         PlanReach.Leg next = path.get(landings).leg;
-        out.add(next.exit);
-        out.add(next.roof);
+        return stem(path, landings, PlanMovesDucks.roof(PlanMovesHopLifts.hop(next.floor)) ? Double.NaN : next.roof);
+    }
+
+    private static List<Object> stem(List<PlanTree.Landing> path, int landings, double roof) {
+        List<Object> out = PlanDeadEnds.whole(path.subList(0, landings));
+        out.add(path.get(landings).leg.exit);
+        out.add(roof);
         return out;
     }
 
+    private boolean refusedFrom(List<PlanTree.Landing> path, int landings) {
+        PlanReach.Leg next = path.get(landings).leg;
+        Integer under = refusedStems.get(stem(path, landings));
+        Integer open = next.bumped() ? refusedStems.get(stem(path, landings, Double.NaN)) : null;
+        return under != null && next.leave >= under || open != null && next.leave >= open;
+    }
+
     boolean refusesLastStem(List<PlanTree.Landing> path) {
-        int last = path.size() - 1;
-        Integer least = refusedStems.isEmpty() ? null : refusedStems.get(stem(path, last));
-        return least != null && path.get(last).leg.leave >= least;
+        return !refusedStems.isEmpty() && refusedFrom(path, path.size() - 1);
     }
 
     private boolean coveredByStem(List<PlanTree.Landing> path, List<Object> whole, int ticks) {
         for (int i = 1; i < path.size() && !refusedStems.isEmpty(); i++) {
-            Integer least = refusedStems.get(stem(path, i));
-            if (least != null && path.get(i).leg.leave >= least) {
+            if (refusedFrom(path, i)) {
                 answers.put(whole, new Answer(ticks, true));
                 covered.incrementAndGet();
                 return true;
