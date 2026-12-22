@@ -20,7 +20,7 @@ import java.util.function.BooleanSupplier;
 public final class PlanWhole {
 
     private static final double SURE = 1.0e-3;
-    private static final double NEARLY = Double.parseDouble(System.getProperty("pkc.whole.nearly", "8e-3"));
+    private static final double NEARLY = 5.0e-3;
 
     private static final int LATER_TOUCH = 5;
     private static final int ANY_TICK = Integer.MAX_VALUE;
@@ -37,7 +37,6 @@ public final class PlanWhole {
         public double possible = 1.0e-3;
         public boolean lands = true;
         public boolean walls = Boolean.getBoolean("pkc.whole.walls");
-        public boolean stills = Boolean.getBoolean("pkc.whole.stills");
         public boolean twoWalls = Boolean.getBoolean("pkc.whole.twoWalls");
         public boolean stopsAtFirst = true;
         public boolean slows = Boolean.getBoolean("pkc.whole.slows");
@@ -106,8 +105,6 @@ public final class PlanWhole {
     private WindowScene scene;
     private PlanWholeSolver solver;
     private PlanWholeGround ground;
-    private int stills;
-    private long stilling;
     private long listed;
     private long solved;
     private long relaxes;
@@ -138,9 +135,8 @@ public final class PlanWhole {
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         solver.stops = config.walls;
-        solver.looks = config.slows;
         solver.stopsTwice = config.twoWalls;
-        trunks = new PlanWholeTrunks(solver, config.stills ? NEARLY : config.possible, stopped);
+        trunks = new PlanWholeTrunks(solver, config.slows ? NEARLY : config.possible, stopped);
         trunks.over(map, scene);
         whole.trunks = trunks;
         if (map.kicks()) {
@@ -258,22 +254,14 @@ public final class PlanWhole {
         return out;
     }
 
-    private double still(List<PlanCandidate> way) {
-        long began = System.nanoTime();
+    private double nearly(List<PlanCandidate> way) {
         solver.begin(way);
-        double near = solver.relax(NEARLY);
-        if (near >= config.possible && near < NEARLY) {
-            stills++;
-            solver.begin(way);
-            solver.slows = true;
-            try {
-                near = Math.min(near, solver.relax(NEARLY));
-            } finally {
-                solver.slows = false;
-            }
+        solver.slows = true;
+        try {
+            return solver.relax(NEARLY);
+        } finally {
+            solver.slows = false;
         }
-        stilling += System.nanoTime() - began;
-        return near;
     }
 
     private double slowed(Way way) {
@@ -292,8 +280,6 @@ public final class PlanWhole {
     private int target(int ticks, int touches) {
         long began = System.nanoTime();
         listed = 0L;
-        stills = 0;
-        stilling = 0L;
         solved = 0L;
         relaxes = 0L;
         list.upTo(ticks);
@@ -333,7 +319,7 @@ public final class PlanWhole {
                 by += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
                 lands |= also;
             }
-            if (!lands && solver.landLater(way.pieces, config.stills ? NEARLY : config.possible, 40)) {
+            if (!lands && solver.landLater(way.pieces, config.slows ? NEARLY : config.possible, 40)) {
                 lands = true;
                 by = "later";
             }
@@ -347,7 +333,7 @@ public final class PlanWhole {
         }
         result.notes.add(String.format(Locale.ROOT, "%d ticks: %d touches%s | %d ways without a ladder, %d open; %d touches listed; %d ways over a ladder, %d open%s; %d landed | %.2f s: list %.2f, relax %.2f (%d, %.0f us), land %.2f",
                 ticks, touches, list.latest == ANY_TICK ? "" : " by " + list.latest, without, withoutOpen, list.pieces, tried[0] - without, open.size() - withoutOpen, list.cut ? ", list cut" : "", landed, 1.0e-9 * (System.nanoTime() - began),
-                1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | still %d %.2f s", stills, 1.0e-9 * stilling) + String.format(Locale.ROOT, " | unsettled %d stops %d shut %d of %d nodes %d passes %d rounds %d", unsettled, solver.stopped, solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
+                1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | unsettled %d stops %d shut %d of %d nodes %d passes %d rounds %d", unsettled, solver.stopped, solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
         return tried[0];
     }
 
@@ -449,10 +435,10 @@ public final class PlanWhole {
         long began = System.nanoTime();
         relaxes++;
         double miss = solver.begin(way) ? solver.relax(config.possible) : Double.MAX_VALUE;
-        solved += System.nanoTime() - began;
-        if (config.stills && miss >= config.possible && !config.cancelled.getAsBoolean()) {
-            miss = Math.min(miss, still(way));
+        if (config.slows && miss >= config.possible && !config.cancelled.getAsBoolean()) {
+            miss = Math.min(miss, nearly(way));
         }
+        solved += System.nanoTime() - began;
         unsettled += miss >= config.possible && !solver.proven ? 1 : 0;
         if (!config.cancelled.getAsBoolean()) {
             if (miss < config.possible || solver.proven) {
