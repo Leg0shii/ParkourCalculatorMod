@@ -1075,6 +1075,34 @@ public final class Application {
         pushHudMessage("Solver start · T" + (tick + 1));
     }
 
+    public void setRouteStartFromSelection() {
+        markRoute(true);
+    }
+
+    public void setRouteEndFromSelection() {
+        markRoute(false);
+    }
+
+    private void markRoute(boolean start) {
+        if (routeSpan == null) return;
+        int tick = firstSelectedRow();
+        if (tick < 0) {
+            pushHudMessage("No tick selected", HudMessageStyle.COLOR_WARN);
+            return;
+        }
+        if (routeSearch.isRunning()) {
+            pushHudMessage("Route is still searching", HudMessageStyle.COLOR_WARN);
+            return;
+        }
+        if (start) routeSpan.setStart(tick);
+        else routeSpan.setEnd(tick);
+        if (!settings.viewRoute) {
+            settings.viewRoute = true;
+            saveSettings();
+        }
+        pushHudMessage((start ? "Route start" : "Route end") + " · T" + (tick + 1));
+    }
+
     public void setSolverLandingTickFromSelection() {
         if (angleSolverState == null) return;
         int tick = firstSelectedRow();

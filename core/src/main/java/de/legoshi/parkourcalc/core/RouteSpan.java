@@ -17,7 +17,7 @@ import java.util.function.IntFunction;
 
 final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, InputOverlay.RouteSpanMenu {
 
-    static final boolean SHOWN = Boolean.getBoolean("pkc.route.window");
+    static final boolean SHOWN = !"false".equals(System.getProperty("pkc.route.ownWindow"));
     private static final int NONE = -1;
 
     private final InputData inputData;

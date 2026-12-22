@@ -106,6 +106,8 @@ public class ForgeParkourCalculator {
     private KeyBinding clearBlocksKeyBinding;
     private static KeyBinding selectTickKeyBinding;
     private static KeyBinding placeBlockKeyBinding;
+    private KeyBinding routeStartKeyBinding;
+    private KeyBinding routeEndKeyBinding;
     private boolean blockCaptureEnabled;
     private Path configPath;
     private Path saveDir;
@@ -195,6 +197,10 @@ public class ForgeParkourCalculator {
         ClientRegistry.registerKeyBinding(selectTickKeyBinding);
         placeBlockKeyBinding = new KeyBinding("key.parkourcalculator.place_block", Keyboard.KEY_NONE, "key.categories.parkourcalculator");
         ClientRegistry.registerKeyBinding(placeBlockKeyBinding);
+        routeStartKeyBinding = new KeyBinding("key.parkourcalculator.set_route_start", Keyboard.KEY_NONE, "key.categories.parkourcalculator");
+        ClientRegistry.registerKeyBinding(routeStartKeyBinding);
+        routeEndKeyBinding = new KeyBinding("key.parkourcalculator.set_route_end", Keyboard.KEY_NONE, "key.categories.parkourcalculator");
+        ClientRegistry.registerKeyBinding(routeEndKeyBinding);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = new KeyBinding("key.parkourcalculator.capture_momentum_block", Keyboard.KEY_M, "key.categories.parkourcalculator");
             ClientRegistry.registerKeyBinding(captureMomentumBlockKeyBinding);
@@ -498,6 +504,14 @@ public class ForgeParkourCalculator {
         while (solverGoalFromLookKeyBinding.isPressed()) {
             solverGoalFromLookPressed = true;
         }
+        boolean routeStartPressed = false;
+        while (routeStartKeyBinding.isPressed()) {
+            routeStartPressed = true;
+        }
+        boolean routeEndPressed = false;
+        while (routeEndKeyBinding.isPressed()) {
+            routeEndPressed = true;
+        }
         boolean rerunSimulationPressed = false;
         while (rerunSimulationKeyBinding.isPressed()) {
             rerunSimulationPressed = true;
@@ -566,6 +580,12 @@ public class ForgeParkourCalculator {
             if (solverEndPressed && chordFree) {
                 application.setSolverLandingTickFromSelection();
             }
+            if (routeStartPressed && chordFree) {
+                application.setRouteStartFromSelection();
+            }
+            if (routeEndPressed && chordFree) {
+                application.setRouteEndFromSelection();
+            }
             if (solverGoalFromLookPressed && chordFree) {
                 boolean angle = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
                 application.setSolverGoalFromLook(angle);
@@ -620,6 +640,7 @@ public class ForgeParkourCalculator {
     }
 
     private boolean dispatchHotkey(int keyCode) {
+        if (keyCode == Keyboard.KEY_NONE) return false;
         if (isCtrlHeld() && keyCode != landingConstraintsKeyBinding.getKeyCode()) return false;
         if (keyCode == landingConstraintsKeyBinding.getKeyCode()) {
             boolean enter = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
@@ -654,6 +675,14 @@ public class ForgeParkourCalculator {
         if (keyCode == solverGoalFromLookKeyBinding.getKeyCode()) {
             boolean angle = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
             application.setSolverGoalFromLook(angle);
+            return true;
+        }
+        if (keyCode == routeStartKeyBinding.getKeyCode()) {
+            application.setRouteStartFromSelection();
+            return true;
+        }
+        if (keyCode == routeEndKeyBinding.getKeyCode()) {
+            application.setRouteEndFromSelection();
             return true;
         }
         if (keyCode == rerunSimulationKeyBinding.getKeyCode()) {
