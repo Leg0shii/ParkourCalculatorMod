@@ -28,6 +28,7 @@ public final class PlanCalm {
         public double warmth = 25.0;
         public BooleanSupplier cancelled = () -> false;
         double[] motion;
+        double after = Double.NaN;
         int[] draftKeys;
         float[] draftYaws;
     }
@@ -213,6 +214,7 @@ public final class PlanCalm {
             return;
         }
         newton = new PlanKeysNewton(model, origin.yaw);
+        newton.after = config.after;
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
         relax = new PlanKeysRelax(model, newton);
         double[][] place = new double[2][n + 1];
@@ -403,7 +405,7 @@ public final class PlanCalm {
             turned[t] = d;
             before = yaw[t];
         }
-        return out + crowd(turned, n);
+        return out + crowd(turned, n) + (Double.isNaN(config.after) ? 0.0 : softCost(wrap(config.after - before)));
     }
 
     private double watch(double[] yaw) {
@@ -936,7 +938,7 @@ public final class PlanCalm {
         }
         FastPlayer[] played = play(out.keys, out.yaws);
         out.found = played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0;
-        out.cost = out.found ? rate(origin.yaw, out.yaws) : NONE;
+        out.cost = out.found ? rate(origin.yaw, out.yaws) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
         return played;
     }
 
@@ -952,6 +954,10 @@ public final class PlanCalm {
                 break;
             }
         }
+    }
+
+    private static double wholeTurn(double d) {
+        return Math.abs(d) + steep(Math.abs(d));
     }
 
     public static double rate(float from, float[] yaws) {
