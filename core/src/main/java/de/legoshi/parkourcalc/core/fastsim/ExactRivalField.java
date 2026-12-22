@@ -218,7 +218,8 @@ final class ExactRivalField {
     }
 
     double lands(int e, int a) {
-        return soft[e] ? rows[(2 * e + a) * ROW + GAIN] : 1.0;
+        int r = (2 * e + a) * ROW;
+        return soft[e] ? rows[r + GAIN] : part(r);
     }
 
     boolean loose(int e, int a) {
@@ -775,13 +776,18 @@ final class ExactRivalField {
         return most;
     }
 
+    private double part(int r) {
+        double gain = rows[r + GAIN];
+        return gain > 0.0 && gain < 1.0 ? gain : 1.0;
+    }
+
     private boolean fits(int e) {
         for (int a = 0; a < 2; a++) {
             int r = (2 * e + a) * ROW;
             int n = 2 * (from[e] * DIM + a);
             int t = 2 * (to[e] * DIM + a);
             boolean free = !loose(e, a) && rows[r + GAIN] == 1.0 && rows[r + HOLD] == 1.0;
-            if (free) {
+            if (free || part(r) < 1.0) {
                 rows[r + NEXT_LOW] = Math.max(rows[r + NEXT_LOW], box[t] - rows[r + SHIFT] - ROUND);
                 rows[r + NEXT_HIGH] = Math.min(rows[r + NEXT_HIGH], box[t + 1] - rows[r + SHIFT] + ROUND);
             }
@@ -813,10 +819,11 @@ final class ExactRivalField {
                 pLow = Math.max(pLow, rows[r + NEXT_LOW]);
                 pHigh = Math.min(pHigh, rows[r + NEXT_HIGH]);
             } else {
-                pLow = Math.max(pLow, rows[r + NEXT_LOW] - wHigh);
-                pHigh = Math.min(pHigh, rows[r + NEXT_HIGH] - wLow);
-                wLow = Math.max(wLow, rows[r + NEXT_LOW] - pHigh);
-                wHigh = Math.min(wHigh, rows[r + NEXT_HIGH] - pLow);
+                double gain = part(r);
+                pLow = Math.max(pLow, rows[r + NEXT_LOW] - gain * wHigh);
+                pHigh = Math.min(pHigh, rows[r + NEXT_HIGH] - gain * wLow);
+                wLow = Math.max(wLow, (rows[r + NEXT_LOW] - pHigh) / gain);
+                wHigh = Math.min(wHigh, (rows[r + NEXT_HIGH] - pLow) / gain);
             }
             if (pLow > pHigh + 1.0e-9 || wLow > wHigh + 1.0e-9) {
                 why = "edge " + from[e] + ">" + to[e] + " tick " + tick[from[e]] + " axis " + a + " place " + pLow + " " + pHigh + " move " + wLow + " " + wHigh + " from " + box[n] + " " + box[n + 1] + " speed " + box[n + 4] + " " + box[n + 5]
@@ -837,8 +844,8 @@ final class ExactRivalField {
                 span[s + 2] = rows[r + SHIFT] + Math.max(rows[r + NEXT_LOW], pLow + wLow);
                 span[s + 3] = rows[r + SHIFT] + Math.min(rows[r + NEXT_HIGH], pHigh + wHigh);
             } else {
-                span[s + 2] = rows[r + SHIFT] + most(-rows[r + HOLD], pLow, pHigh) * -1.0 + (rows[r + GAIN] > 0 ? wLow : 0.0);
-                span[s + 3] = rows[r + SHIFT] + most(rows[r + HOLD], pLow, pHigh) + (rows[r + GAIN] > 0 ? wHigh : 0.0);
+                span[s + 2] = rows[r + SHIFT] + most(-rows[r + HOLD], pLow, pHigh) * -1.0 + rows[r + GAIN] * wLow;
+                span[s + 3] = rows[r + SHIFT] + most(rows[r + HOLD], pLow, pHigh) + rows[r + GAIN] * wHigh;
             }
             s += 8;
             span[s] = loose ? slowest(e, a) : Math.max(box[n + 4], wLow - up);

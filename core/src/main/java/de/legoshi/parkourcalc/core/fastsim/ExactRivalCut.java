@@ -102,7 +102,7 @@ final class ExactRivalCut {
         }
         more.fixed[i] = (byte) kind;
         int r = i * ExactRivalField.ROW;
-        rows[r + ExactRivalField.GAIN] = kind == STANDS ? 0 : 1;
+        if (kind == STANDS) rows[r + ExactRivalField.GAIN] = 0;
         if (kind == MOVES || kind == STANDS) return;
         double by = STEP * (kind > 0 ? kind - STANDS : kind);
         rows[r + ExactRivalField.SHIFT] -= by;

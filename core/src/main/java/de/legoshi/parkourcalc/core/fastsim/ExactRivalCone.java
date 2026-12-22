@@ -301,7 +301,7 @@ final class ExactRivalCone {
             boolean loose = p.kept[a] > 0;
             double gain = loose ? 0 : field.rows[r + ExactRivalField.GAIN];
             double[] raw = w.clone();
-            if (field.soft[e]) for (int i = 0; i < size; i++) raw[i] *= gain;
+            if (field.soft[e] || gain > 0.0 && gain < 1.0) for (int i = 0; i < size; i++) raw[i] *= gain;
             if (loose) {
                 double[] lines = field.kept(e, a);
                 for (int side = 0; side < 4; side += 2) {

@@ -125,6 +125,10 @@ final class ExactRivalTree {
     boolean halving = true;
     private long until;
     private static final double PAYS = Double.parseDouble(System.getProperty("pkc.rival.pays", "0.004"));
+    private int[] front;
+    private static final double FRONTS = Double.parseDouble(System.getProperty("pkc.rival.fronts", "0.4"));
+    private static final int FRONT = Integer.getInteger("pkc.rival.front", 8);
+    private static final double LATE = Double.parseDouble(System.getProperty("pkc.rival.late", "0.01"));
     private static final int BROAD = Integer.getInteger("pkc.rival.broad", 900);
     private static final double DUG = Double.parseDouble(System.getProperty("pkc.rival.dug", "1"));
     private static final int KINDS = 17;
@@ -155,6 +159,12 @@ final class ExactRivalTree {
             left[tick][kind] = 0;
         }
         return out.toString();
+    }
+
+    private double[][] ranked() {
+        double[][] out = lively();
+        if (front != null) for (int t = 0; t < out.length; t++) for (int k = 0; k < out[t].length && (t < front[0] || t > front[1]); k++) out[t][k] *= LATE;
+        return out;
     }
 
     private synchronized double[][] lively() {
@@ -211,17 +221,49 @@ final class ExactRivalTree {
         for (int e = 0; e < f.edges; e++) if (f.jump[e] != ExactRivalCut.JUMP) mixed[f.to[e]] = true;
         for (int e = 0; e < f.edges; e++) if (f.from[e] > 0 && !mixed[f.from[e]] && f.jump[e] == 0) f.jump[e] = ExactRivalCut.LEAPT;
         root = new Step(null, null, true);
-        if (probing || PROBE > 0) f = probe(f, threads);
-        if ((probing || PROBE > 0) && CASES) f = cases(f, threads);
-        if (halving && HALVES > 0 && f.openEdges() > 0) f = halves(f, threads);
+        int asked = f.openEdges();
+        boolean fronted = halving && FRONTS > 0;
+        boolean done = fronted && asked > 0 && fronts(f, threads);
+        if (!done && (probing || PROBE > 0)) f = probe(f, threads);
+        if (!done && (probing || PROBE > 0) && CASES) f = cases(f, threads);
+        if (!done) done = fronted && f.openEdges() > 0 && f.openEdges() < 0.95 * asked && fronts(f, threads);
+        if (!done && halving && HALVES > 0 && f.openEdges() > 0) f = halves(f, threads);
         thin = f;
-        if (f.openEdges() == 0) root.closed = true;
+        if (done || f.openEdges() == 0) root.closed = true;
         if (root.closed || found) return;
         if (probing) {
             root.closed = f.openEdges() == 0;
             return;
         }
-        Leaf all = new Leaf(f, root);
+        grow(new Leaf(f, root), threads);
+    }
+
+    private boolean fronts(ExactRivalField f, int threads) throws InterruptedException {
+        int first = f.tick[0];
+        int last = 0;
+        for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
+        int coarse = join.width(f, ExactRivalJoin.LEVELS - 1) > WIDE ? ExactRivalJoin.ROUGH : ExactRivalJoin.LEVELS - 1;
+        long until = System.nanoTime() + (long) (FRONTS * (deadline - System.nanoTime()));
+        for (int high = first + FRONT; high < last + FRONT && !over(); high += FRONT) {
+            double left = 0.6 * (until - System.nanoTime()) / 1.0e9;
+            if (left < 0.3) return false;
+            ExactRivalTree own = new ExactRivalTree(places, left);
+            own.front = new int[] {first, Math.min(high, last)};
+            own.stop = stop;
+            own.truth = truth;
+            own.root = new Step(null, null, true);
+            Leaf leaf = new Leaf(join.join(f, coarse, first, own.front[1], 0, null), own.root);
+            leaf.level = 0;
+            own.grow(leaf, threads);
+            faults += own.faults;
+            tell("FRONT to tick %d places %d ways %d %s busy%s", own.front[1], leaf.field.openNodes(), leaf.field.openEdges(), own.state(), own.busiest());
+            if (own.refused()) return true;
+            if (own.seconds() > left) return false;
+        }
+        return false;
+    }
+
+    private void grow(Leaf all, int threads) throws InterruptedException {
         all.part = 1;
         open.add(all);
         Thread[] crew = new Thread[threads];
@@ -321,7 +363,7 @@ final class ExactRivalTree {
     }
 
     private ExactRivalField probe(ExactRivalField f, int threads) throws InterruptedException {
-        long end = until > 0 ? until : begin + (long) ((probing ? 1.0 : PROBE) * (CASES ? 0.8 : 1.0) * (deadline - begin));
+        long end = until > 0 ? until : begin + (long) ((probing ? 1.0 : PROBE) * 0.5 * (deadline - begin));
         boolean pure = holds(f);
         int same = 0;
         for (int level = ExactRivalJoin.LEVELS - 1; level > 0; level -= 2) {
@@ -343,7 +385,7 @@ final class ExactRivalTree {
                     seen[t] = true;
                     java.util.TreeSet<Integer> kinds = kinds(f, level, t);
                     if (System.nanoTime() > end || halt || stop.getAsBoolean()) {
-                        if (until == 0) tell("PROBE level %d round %d stopped at tick %d tries %d gone %d open %d of %d at %.1f s", level, round, t, tries, gone, f.openEdges(), before, seconds());
+                        if (until == 0) tell("PROBE level %d round %d stopped at tick %d tries %d gone %d open %d of %d at %.1f s %s", level, round, t, tries, gone, f.openEdges(), before, seconds(), asked());
                         return f;
                     }
                     int wide = ExactRivalJoin.LEVELS - 1;
@@ -417,7 +459,7 @@ final class ExactRivalTree {
     }
 
     private ExactRivalField cases(ExactRivalField f, int threads) throws InterruptedException {
-        long end = until > 0 ? until : begin + (long) ((probing ? 1.0 : PROBE) * (deadline - begin));
+        long end = until > 0 ? until : begin + (long) ((probing ? 0.8 : PROBE) * (deadline - begin));
         boolean pure = holds(f);
         if (joined(f).openEdges() > BROAD) return f;
         for (int round = 0; round < 4 && f.openEdges() > 0; round++) {
@@ -746,13 +788,15 @@ final class ExactRivalTree {
             double raw = o[a] - f.rows[r + ExactRivalField.SHIFT];
             if (raw < f.rows[r + ExactRivalField.NEXT_LOW] - NEAR || raw > f.rows[r + ExactRivalField.NEXT_HIGH] + NEAR) return false;
             double v = Math.abs(s[2 + a]) < f.rows[r + ExactRivalField.CREEP] ? 0 : s[2 + a];
+            double way = (raw - s[a]) / f.rows[r + ExactRivalField.GAIN];
             int mode = f.mode[2 * e + a];
-            if (mode == ExactRivalCut.TOP && raw - s[a] < f.clamp[e] - NEAR || mode == ExactRivalCut.BOTTOM && raw - s[a] > NEAR - f.clamp[e]) return false;
-            if (raw - s[a] >= f.clamp[e] - NEAR || raw - s[a] <= -f.clamp[e] + NEAR) {
+            if (mode == ExactRivalCut.TOP && way < f.clamp[e] - NEAR || mode == ExactRivalCut.BOTTOM && way > NEAR - f.clamp[e]) return false;
+            if (way >= f.clamp[e] - NEAR || way <= -f.clamp[e] + NEAR) {
                 free = false;
                 continue;
             }
-            u[a] = raw - s[a] - v;
+            if (!f.end[t] && Math.abs(o[2 + a] - f.rows[r + ExactRivalField.KEEP] * way) > NEAR) return false;
+            u[a] = way - v;
             if (Math.abs(u[a]) > f.push[e] + NEAR) return false;
         }
         if (!free) return true;
@@ -979,7 +1023,7 @@ final class ExactRivalTree {
             last = Math.max(last, f.tick[n]);
         }
         double most = 0.004;
-        double[][] lively = lively();
+        double[][] lively = ranked();
         double heavy = 1;
         int bestTick = -1;
         int bestAxis = -1;
@@ -1088,7 +1132,7 @@ final class ExactRivalTree {
         }
         int tick = -1;
         int kind = 0;
-        double[][] lively = lively();
+        double[][] lively = ranked();
         for (int t = 0; t < ring.length; t++) {
             for (int k = 0; k < 9; k++) {
                 double worth = k > 6 ? clip[k - 7][t] : k == 6 ? odd[t] : k == 5 ? gap[t] : k == 0 ? ring[t] : k < 3 ? stop[k - 1][t] : limit[k - 3][t];
