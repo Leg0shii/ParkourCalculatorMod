@@ -748,22 +748,31 @@ final class PlanWholeSolver {
         reach.onwards = false;
         int untilX = reach.passed(0);
         int untilZ = reach.passed(1);
-        if (untilX < ticks && untilZ < ticks) {
-            return FAILED;
-        }
         reach.back(chain, 0, SLACK);
         reach.back(chain, 1, SLACK);
-        List<PlanWholeSides.Choice> walls = new ArrayList<PlanWholeSides.Choice>();
+        List<Node> tries = new ArrayList<Node>();
+        List<PlanWholeSides.Choice> near = new ArrayList<PlanWholeSides.Choice>();
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
             for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
-                walls(piece, t, untilZ < ticks ? -1 : untilX, untilX < ticks ? -1 : untilZ, walls);
+                near.clear();
+                walls(piece, t, untilX, untilZ, near);
+                for (PlanWholeSides.Choice wall : near) {
+                    Node alone = new Node(new Node(null, null), wall);
+                    if ((wall.side < PlanWholeSides.NORTH ? untilZ : untilX) == ticks) {
+                        tries.add(alone);
+                    }
+                    for (int k = 0; wall.side < PlanWholeSides.NORTH && k < near.size(); k++) {
+                        if (near.get(k).side >= PlanWholeSides.NORTH) {
+                            tries.add(new Node(alone, near.get(k)));
+                        }
+                    }
+                }
             }
         }
         boolean settled = true;
-        for (PlanWholeSides.Choice wall : walls) {
+        for (Node node : tries) {
             stopped++;
-            Node node = new Node(new Node(null, null), wall);
             choose(node);
             if (!forces(node)) {
                 continue;
@@ -809,6 +818,11 @@ final class PlanWholeSolver {
             if (known) {
                 reach.forward(chain, axis, at, now);
             }
+        }
+        if (at <= untilX + 1) {
+            boolean stands = reach.least[0][at] <= reach.high[0][at] && reach.most[0][at] >= reach.low[0][at];
+            now[0] = stands ? Math.max(reach.least[0][at], reach.low[0][at]) : reach.least[0][at];
+            now[1] = stands ? Math.min(reach.most[0][at], reach.high[0][at]) : reach.most[0][at];
         }
         int first = out.size();
         for (int k = 0; k < found; k++) {

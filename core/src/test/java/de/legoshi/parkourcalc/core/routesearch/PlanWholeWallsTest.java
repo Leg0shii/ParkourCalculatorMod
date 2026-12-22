@@ -334,7 +334,7 @@ public class PlanWholeWallsTest {
             double aside = 0.1 * (random.nextDouble() - 0.5);
             FastPlayer from = moving(scene, 0.2 + 0.6 * random.nextDouble(), 1.0, 0.2 + 0.6 * random.nextDouble(), x * speed + z * aside, RESTING, z * speed + x * aside, true);
             Played played = new Played(scene, from, LONGEST, 1, 1, Math.atan2(x, z) + 0.2 * random.nextGaussian());
-            if (scene.hits(from) || !lands(played, random) || !played.climbs(random, rounds) || !played.couldStayClear()) {
+            if (scene.hits(from) || !lands(played, random) || !played.climbs(random, rounds)) {
                 continue;
             }
             if (!possible(notes(scene, from, played.goal(), played.ticks, 1, false))) {
@@ -438,7 +438,6 @@ public class PlanWholeWallsTest {
         isPossible("reduced " + scene.blocks, scene, from, goal, headings.length, 1);
     }
 
-    @Ignore("PlanWholeSolver only stops at a wall the player could also have stayed clear of")
     @Test
     public void allowsAWallThatCannotBeAvoided() {
         Scene scene = new Scene("S0,0,0", "S0,2,1");
@@ -470,7 +469,6 @@ public class PlanWholeWallsTest {
         reduced(scene, from, 0.7032, 0.0714, 1, -1, "R", -152.91);
     }
 
-    @Ignore("PlanMap counts the goal only when the player stands on the goal block itself")
     @Test
     public void allowsAGoalReachedBeforeLeavingTheOldBlock() {
         Scene scene = new Scene("S0,0,0", "P-1,0,0");
@@ -495,7 +493,6 @@ public class PlanWholeWallsTest {
         reduced(scene, from, 1.9297, 1.8026, 1, 1, "JR", -38.41369633586371, -38.394770678755286);
     }
 
-    @Ignore("PlanWholeSolver stops one axis per plan, a corner stops both in one tick")
     @Test
     public void allowsAStopInACorner() {
         Scene scene = new Scene("S0,0,0", "S0,2,1", "S-1,1,0");
