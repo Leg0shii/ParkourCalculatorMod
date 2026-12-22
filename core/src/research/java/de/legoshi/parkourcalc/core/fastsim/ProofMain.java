@@ -1,0 +1,206 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import de.legoshi.parkourcalc.core.save.SaveFile;
+import de.legoshi.parkourcalc.core.save.SaveIO;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public final class ProofMain {
+
+    private static final double GOAL_TOLERANCE = 1.0e-4;
+
+    private ProofMain() {
+    }
+
+    static RouteBenchSuite.Problem load() throws Exception {
+        SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(System.getProperty("pkc.probe.tas"))), StandardCharsets.UTF_8));
+        FastWorld base = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
+        List<FastParityRun.OverrideRow> overrides = FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides"));
+        for (String line : Files.readAllLines(Paths.get(System.getProperty("pkc.suite.segments")), StandardCharsets.UTF_8)) {
+            if (line.trim().isEmpty()) continue;
+            return RouteBenchSuite.problem(tas, base, overrides, line.trim().split("\\s+"), 1);
+        }
+        throw new IllegalArgumentException("no segment");
+    }
+
+    static List<FastWorld> worlds(RouteBenchSuite.Problem p, int ticks) {
+        Set<FastWorld> seen = Collections.newSetFromMap(new IdentityHashMap<FastWorld, Boolean>());
+        List<FastWorld> out = new ArrayList<FastWorld>();
+        if (p.timeline == null) {
+            out.add(p.world);
+            return out;
+        }
+        for (int i = 0; i <= ticks && i < p.timeline.length; i++) {
+            if (seen.add(p.timeline[i])) out.add(p.timeline[i]);
+        }
+        return out;
+    }
+
+    static double[] region(FastPlayer start, AABB goal, double margin, double low, double high) {
+        return new double[] {
+                Math.min(start.posX, goal.min.x) - margin, low, Math.min(start.posZ, goal.min.z) - margin,
+                Math.max(start.posX, goal.max.x) + margin, high, Math.max(start.posZ, goal.max.z) + margin};
+    }
+
+    static double gap(double at, double low, double high) {
+        return Math.max(0.0, Math.max(low - at, at - high));
+    }
+
+    static List<FastPlayer> path(RouteBenchSuite.Problem p, int ticks) {
+        FastSimulator sim = p.newSim();
+        sim.restoreCheckpoint(p.start);
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        out.add(sim.player().copy());
+        for (int i = 0; i < ticks && i < p.reference.size(); i++) {
+            InputRow row = p.reference.get(i);
+            if (p.patches != null) sim.setBlockPatches(p.patches.at(p.startRow + i));
+            sim.applyInput(row);
+            sim.tick();
+            out.add(sim.player().copy());
+        }
+        return out;
+    }
+
+    public static void main(String[] args) throws Exception {
+        final int target = Integer.parseInt(args[0]);
+        long loaded = System.nanoTime();
+        final RouteBenchSuite.Problem p = load();
+        final FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        AABB box = p.goal.region();
+        int horizon = Integer.getInteger("pkc.proof.horizon", target - 1);
+        List<FastWorld> worlds = worlds(p, horizon + 1);
+        FastWorld any = worlds.get(0);
+        double speed = Math.hypot(start.motionX, start.motionZ);
+        double gapX = gap(start.posX, box.min.x, box.max.x);
+        double gapZ = gap(start.posZ, box.min.z, box.max.z);
+        double low = Math.max(any.minY(), Math.min(start.posY, box.min.y) - 0.6 * horizon - 2.0);
+        double high = Math.min(any.maxY(), Math.max(start.posY, box.max.y) + 0.6 * horizon + 3.0);
+        double[] wide = region(start, box, 0.3 * horizon, low, high);
+        double length = new ProofReach(worlds, wide, box.min.y, GOAL_TOLERANCE, 0).farthest(horizon, speed);
+        double margin = Math.max(0.0, (length - Math.hypot(gapX, gapZ)) / 2.0) + 1.0;
+        wide = region(start, box, margin, low, high);
+        ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, GOAL_TOLERANCE);
+        ProofMap map = null;
+        double mapped = 0.0;
+        if (!"false".equals(System.getProperty("pkc.proof.map"))) {
+            long before = System.nanoTime();
+            map = new ProofMap(worlds, wide, goal, start);
+            map.limit(horizon, new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0,
+                    ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ)));
+            int least = map.useful().length == 0 ? -1 : horizon;
+            for (ProofMap.Pad pad : map.useful()) least = Math.min(least, pad.fromStart + pad.toGoal);
+            double[] b = map.bounds();
+            mapped = (System.nanoTime() - before) / 1e9;
+            System.out.println(String.format(Locale.ROOT, "MAP pads %d useful %d slime %d least %d x %.1f..%.1f y %.2f..%.2f z %.1f..%.1f seconds %.1f",
+                    map.size(), map.useful().length, map.slimes(), least, b[0], b[3], b[1], b[4], b[2], b[5], mapped));
+        }
+        if (map != null && Boolean.getBoolean("pkc.proof.pads")) System.out.print(map.describe());
+        ProofReach reach = new ProofReach(worlds, wide, box.min.y, GOAL_TOLERANCE, target + 1, map);
+        long built = System.nanoTime();
+        if (Boolean.getBoolean("pkc.proof.reachOnly")) {
+            for (int t = 5; t <= horizon; t += 5) {
+                reach.ways(t, start.posY, start.motionY, start.onGround);
+                System.out.println("WAYS " + t + " " + reach.kinds() + " " + (System.nanoTime() - built) / 1000000 + " ms");
+            }
+        }
+        double[] heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
+        final double[] region = region(start, box, margin, Math.floor(heights[0]) - 2.0, Math.ceil(heights[1]) + 3.0);
+        System.out.println(String.format(Locale.ROOT, "CASE %s T %d horizon %d start %.4f %.4f %.4f v %.4f %.4f %.4f %s goal x %.4f..%.4f y %.4f z %.4f..%.4f reference %d",
+                p.label, target, horizon, start.posX, start.posY, start.posZ, start.motionX, start.motionY, start.motionZ,
+                start.onGround ? "g" : "a", box.min.x, box.max.x, box.min.y, box.min.z, box.max.z, p.target));
+        System.out.println(String.format(Locale.ROOT, "REGION margin %.2f length %.2f distance %.2f y %.3f..%.3f vertical states %.0f of %d worlds %d load %.1f s reach %.1f s",
+                margin, length, Math.hypot(gapX, gapZ), heights[0], heights[1], heights[2], reach.states(), worlds.size(), (built - loaded) / 1e9, (System.nanoTime() - built) / 1e9));
+        final List<FastPlayer> path = Boolean.getBoolean("pkc.proof.reference") ? path(p, p.target) : null;
+        final boolean layers = Boolean.getBoolean("pkc.proof.layers");
+        final int[] lost = {-1};
+        ProofSearch.Watch watch = new ProofSearch.Watch() {
+            @Override
+            public void layer(int tick, Collection<ProofSearch.Entry> entries) {
+                if (layers) {
+                    Set<String> vertical = new java.util.TreeSet<String>();
+                    java.util.Map<String, Integer> count = new java.util.TreeMap<String, Integer>();
+                    for (ProofSearch.Entry e : entries) count.merge(String.format(Locale.ROOT, "%.0f%s", Math.floor(e.low), e.node.ground ? "g" : ""), 1, Integer::sum);
+                    System.out.println("LEVELS " + tick + " " + count);
+                    for (ProofSearch.Entry e : entries) vertical.add(String.format(Locale.ROOT, "%.3f..%.3f/%+.3f%s", e.low, e.high, e.node.vy, e.node.ground ? "g" : ""));
+                    String text = vertical.toString();
+                    System.out.println("LAYER " + tick + " nodes " + entries.size() + " vertical " + vertical.size() + " "
+                            + text.substring(0, Math.min(text.length(), 300)));
+                }
+                if (path == null || tick >= path.size() || lost[0] >= 0) return;
+                FastPlayer q = path.get(tick);
+                boolean height = false;
+                for (ProofSearch.Entry e : entries) {
+                    if (q.posY < e.low || q.posY > e.high || e.node.vy != q.motionY || e.node.ground != q.onGround) continue;
+                    height = true;
+                    if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-7)) return;
+                }
+                lost[0] = tick;
+                System.out.println("REFERENCE LOST at " + tick + (height ? " (height present) " : " (height missing) ") + q.describe());
+            }
+        };
+        final RouteBenchSuite.Problem problem = p;
+        final FastWorld[] timeline = p.timeline == null ? null : java.util.Arrays.copyOf(p.timeline, Math.min(p.timeline.length, horizon + 1));
+        ProofSearch search = new ProofSearch(() -> new ProofRules(timeline, problem.world, region, start), reach, goal, horizon,
+                Integer.getInteger("pkc.proof.threads", 2), Integer.getInteger("pkc.proof.sets", 1),
+                Double.parseDouble(System.getProperty("pkc.proof.near", "0.02")),
+                !"false".equals(System.getProperty("pkc.proof.prune")),
+                (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9), watch);
+        search.map = map;
+        ProofLiquids liquids = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0);
+        if (liquids.size() > 0) {
+            search.liquids = liquids;
+            System.out.println("LIQUIDS " + liquids.size());
+        }
+        if (path != null) {
+            StringBuilder line = new StringBuilder("LEAST TICKS along the reference (remaining/bound):");
+            for (int i = 0; i < path.size(); i++) {
+                FastPlayer q = path.get(i);
+                ProofNode at = new ProofNode(i, q.posY, q.motionY, q.onGround, 0, 0, ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ));
+                int need = 0;
+                while (need <= target && !search.alive(at, reach.ways(need, q.posY, q.motionY, q.onGround))) need++;
+                line.append(' ').append(p.target - i).append('/').append(need);
+                if (map == null) continue;
+                need = 0;
+                while (need <= horizon && !map.alive(at.set, q.posY, q.posY, q.motionY, q.onGround, need)) need++;
+                line.append('/').append(need);
+            }
+            System.out.println(line);
+        }
+        if (Boolean.getBoolean("pkc.proof.boundOnly")) return;
+        if (Boolean.getBoolean("pkc.proof.tube")) {
+            List<ProofTube.Step> chain = new ProofTube(any, reach, map, goal, horizon).run(start, Long.getLong("pkc.tube.seed", 1L),
+                    (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9));
+            if (chain == null) return;
+            for (ProofTube.Step s : chain) System.out.println("KEYS " + s.keys + " yaw " + s.at.yaw + " " + s.at.describe());
+            return;
+        }
+        ProofRules rules = new ProofRules(timeline, p.world, region, start);
+        ProofSet point = ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
+        if (layers) System.out.println("LINES x " + java.util.Arrays.toString(rules.linesX.at) + "\nLINES z " + java.util.Arrays.toString(rules.linesZ.at));
+        ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), point);
+        ProofSearch.Result r = search.run(first);
+        if (r.goal != null) {
+            List<String> chain = new ArrayList<String>();
+            for (ProofSearch.Entry e = r.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
+            for (String line : chain) System.out.println(line);
+        }
+        System.out.println("NODES " + r.perLayer);
+        boolean unsupported = search.unsupported || search.leftRegion;
+        String verdict = r.stopped ? "OPEN time out in layer " + r.reachedLayers : r.goalTick >= 0 && r.goalTick < target ? "OPEN goal possible at " + r.goalTick
+                : horizon < target - 1 ? "nothing up to " + horizon : unsupported ? "UNSUPPORTED nothing up to " + (target - 1) : "PROVED";
+        System.out.println(String.format(Locale.ROOT, "RESULT %s T %d first %s %s nodes %d made %d joins %d pruned %d parts %d seconds %.2f unsupported %s%s%s",
+                p.label, target, r.goalTick < 0 ? ">" + (r.stopped ? r.reachedLayers : horizon) : String.valueOf(r.goalTick), verdict, r.nodes, r.made, r.joins, r.pruned, r.doubled,
+                r.seconds, unsupported, search.leftRegion ? " left region" : "", path == null ? "" : lost[0] < 0 ? " reference kept" : " REFERENCE LOST at " + lost[0]));
+    }
+}

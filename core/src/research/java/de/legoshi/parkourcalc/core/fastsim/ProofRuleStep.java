@@ -1,0 +1,648 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.function.Consumer;
+
+final class ProofRuleStep {
+
+    private static final double HALF = ProofRuleLines.HALF;
+    private static final double HEIGHT = 1.8F;
+    private static final double STEP = 0.6F;
+    private static final double SLACK = 1.0e-7;
+    private static final double SINE = 1.00006;
+    private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
+    private static final double BOOST = 0.2F;
+    private static final double AIR = (float) ((double) 0.02F + (double) 0.02F * 0.3D);
+    private static final double SNEAK_BACK = 0.0501;
+    private static final double[] FREE = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
+
+    private final ProofRules rules;
+    private final ProofNode node;
+    private final Consumer<ProofNode> out;
+    private final FastWorld world;
+    private final ProofRuleLines[] lines;
+    private final List<double[]> boxes = new ArrayList<double[]>();
+    private final double[] placeLow = new double[2];
+    private final double[] placeHigh = new double[2];
+    private final double[] nextLow = new double[2];
+    private final double[] nextHigh = new double[2];
+    private final double[] from = new double[2];
+    private final List<Held> held = new ArrayList<Held>();
+    private final Map<String, ProofRuleSpread> spreads = new HashMap<String, ProofRuleSpread>();
+    private double[] reachLow;
+    private double[] reachHigh;
+    private double[] baseX;
+    private double baseLow;
+    private double baseHigh;
+    private ProofSet crept;
+    private ProofRuleSpread whole;
+    private boolean floating;
+    private double feet;
+    private double head;
+    private double friction;
+    private boolean slime;
+    private boolean special;
+
+    private static final class Part {
+        final ProofSet set;
+        final int cell;
+        final double rep;
+        final double stop;
+        final int side;
+
+        Part(ProofSet set, int cell, double rep, double stop, int side) {
+            this.set = set;
+            this.cell = cell;
+            this.rep = rep;
+            this.stop = stop;
+            this.side = side;
+        }
+
+        boolean free() {
+            return side == 0;
+        }
+
+        boolean noFurther(double wall) {
+            return side > 0 ? stop <= wall : side < 0 && stop >= wall;
+        }
+    }
+
+    private static final class Held {
+        final double[][] both;
+        final Part x;
+        final Part z;
+        final double low;
+        final double high;
+        final double after;
+        final boolean ground;
+
+        Held(double[][] both, Part x, Part z, double low, double high, double after, boolean ground) {
+            this.both = both;
+            this.x = x;
+            this.z = z;
+            this.low = low;
+            this.high = high;
+            this.after = after;
+            this.ground = ground;
+        }
+
+        boolean same(Part ox, Part oz, double otherLow, double otherAfter, boolean otherGround) {
+            return x.cell == ox.cell && z.cell == oz.cell && x.side == ox.side && z.side == oz.side
+                    && low == otherLow && after == otherAfter && ground == otherGround;
+        }
+    }
+
+    ProofRuleStep(ProofRules rules, ProofNode node, Consumer<ProofNode> out) {
+        this.rules = rules;
+        this.node = node;
+        this.out = out;
+        this.world = rules.worldAt(node.tick);
+        this.lines = new ProofRuleLines[] {rules.linesX, rules.linesZ};
+    }
+
+    void run() {
+        ProofSet set = node.set;
+        for (int axis = 0; axis < 2; axis++) {
+            placeLow[axis] = -set.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 0);
+            placeHigh[axis] = set.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 0);
+            from[axis] = lines[axis].inside(cell(axis), placeLow[axis], placeHigh[axis]);
+        }
+        double[] region = rules.region;
+        double room = ProofRules.PAD - 2;
+        if (placeLow[0] < region[0] - room || placeLow[1] < region[2] - room || placeHigh[0] > region[3] + room || placeHigh[1] > region[5] + room
+                || node.y < region[1] - room || node.y > region[4] + room) {
+            rules.leftRegion = true;
+            rules.unsupported = true;
+            return;
+        }
+        feet = node.y;
+        head = node.y + HEIGHT;
+        if (touchesMedium(from[0], from[1], feet, head)) {
+            rules.unsupported = true;
+            return;
+        }
+        boolean ladder = at(from[0], floor(feet), from[1]).has(BlockKind.LADDER);
+        float keep = 0.91F;
+        double walk = 0;
+        if (node.ground) {
+            keep = at(from[0], floor(feet) - 1, from[1]).slipperiness * 0.91F;
+            walk = sprintSpeed() * (0.16277136F / (keep * keep * keep));
+        }
+        friction = (double) keep;
+        double vy = Math.abs(node.vy) < 0.005D ? 0.0D : node.vy;
+        ProofSet slow = set.stopSlow(0.005D);
+        double push = node.ground ? walk : AIR;
+        go(slow, push, push * SNEAK_INPUT, vy, ladder);
+        if (node.ground) {
+            double leap = (double) 0.42F;
+            if (rules.constants.jumpBoost > 0) leap += (double) ((float) rules.constants.jumpBoost * 0.1F);
+            double straight = BOOST + 0.98 * push;
+            double side = Math.sqrt(BOOST * BOOST + push * push + 2 * BOOST * push * Math.sqrt(0.5));
+            go(slow, Math.max(push, Math.max(straight, side)), push * SNEAK_INPUT, leap, ladder);
+        }
+    }
+
+    private int cell(int axis) {
+        return axis == 0 ? node.cellX : node.cellZ;
+    }
+
+    private double sprintSpeed() {
+        int speed = Math.max(0, Math.min(rules.constants.speed, 15));
+        int slow = Math.max(0, Math.min(rules.constants.slowness, 15));
+        double value = 0.10000000149011612D * (1.0D + 0.30000001192092896D) * (1.0D + 0.20000000298023224D * speed)
+                * (1.0D - 0.15000000596046448D * slow);
+        return Math.max(0.0D, value);
+    }
+
+    private void go(ProofSet slow, double push, double sneakPush, double vy, boolean ladder) {
+        ProofSet moved = pushed(slow, push, ladder);
+        double plain = ladder && vy < -0.15D ? -0.15D : vy;
+        ranges(moved);
+        gather(plain);
+        walk(moved, plain, false);
+        boolean holds = ladder && plain < 0.0D;
+        boolean full = holds || slime;
+        if (!full && !node.ground) return;
+        ProofSet crept = pushed(slow, sneakPush, ladder);
+        double held = holds ? 0.0D : plain;
+        ranges(crept);
+        if (full) walk(crept, held, true);
+        if (node.ground) edge(crept, held);
+    }
+
+    private static ProofSet pushed(ProofSet slow, double radius, boolean ladder) {
+        ProofSet moved = slow.push(radius * SINE + 1.0e-9);
+        return ladder ? moved.clampSpeed((double) 0.15F) : moved;
+    }
+
+    private void ranges(ProofSet moved) {
+        for (int axis = 0; axis < 2; axis++) {
+            nextLow[axis] = low(moved, axis);
+            nextHigh[axis] = high(moved, axis);
+        }
+    }
+
+    private static double low(ProofSet set, int axis) {
+        return -set.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 1);
+    }
+
+    private static double high(ProofSet set, int axis) {
+        return set.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 1);
+    }
+
+    private void gather(double vy) {
+        boxes.clear();
+        slime = false;
+        int x0 = floor(Math.min(placeLow[0], nextLow[0]) - HALF - 0.2);
+        int x1 = floor(Math.max(placeHigh[0], nextHigh[0]) + HALF + 0.2);
+        int z0 = floor(Math.min(placeLow[1], nextLow[1]) - HALF - 0.2);
+        int z1 = floor(Math.max(placeHigh[1], nextHigh[1]) + HALF + 0.2);
+        int y0 = floor(feet + Math.min(vy, 0) - 1.0) - 1;
+        int y1 = floor(head + Math.max(vy, STEP) + 0.01);
+        int near = world.near(x0, y0, z0, x1, y1, z1);
+        special = (near & (BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND)) != 0;
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.SLIME)) slime = true;
+                    for (int q = 0; q < kind.boxCount; q++) boxes.add(ProofRuleLines.box(kind, q, x, y, z));
+                }
+            }
+        }
+    }
+
+    private static boolean over(double[] box, double x, double z) {
+        return x + HALF > box[0] && x - HALF < box[3] && z + HALF > box[2] && z - HALF < box[5];
+    }
+
+    private double rise(double x, double z, double low, double high, double dy) {
+        for (double[] b : boxes) {
+            if (!over(b, x, z)) continue;
+            if (dy > 0.0D && (high <= b[1] || high - b[1] < ProofRuleLines.SAME)) {
+                double d = Math.max(0.0D, b[1] - high);
+                if (d < dy) dy = d;
+            } else if (dy < 0.0D && low >= b[4]) {
+                double d = b[4] - low;
+                if (d > dy) dy = d;
+            }
+        }
+        return dy;
+    }
+
+    private double[] walls(int axis, double own, double cross, double low, double high) {
+        double[] stops = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
+        int a = axis == 0 ? 0 : 2;
+        int c = 2 - a;
+        for (double[] b : boxes) {
+            if (!(high > b[1] + ProofRuleLines.SAME && low < b[4] && cross + HALF > b[c] && cross - HALF < b[c + 3])) continue;
+            double up = b[a] - HALF;
+            double down = b[a + 3] + HALF;
+            if (own <= up) stops[1] = Math.min(stops[1], up);
+            else if (own >= down) stops[0] = Math.max(stops[0], down);
+        }
+        return stops;
+    }
+
+    private List<Part> split(ProofSet set, int axis, double[] stops) {
+        List<Part> parts = new ArrayList<Part>(4);
+        ProofRuleLines own = lines[axis];
+        double low = low(set, axis);
+        double high = high(set, axis);
+        int first = 0;
+        int last = own.cells() - 1;
+        if (stops[1] < Double.POSITIVE_INFINITY) {
+            last = own.cell(stops[1] - 3 * ProofRuleLines.SAME);
+            if (high >= stops[1] - SLACK) {
+                ProofSet part = set.cutNext(axis, stops[1] - SLACK, Double.POSITIVE_INFINITY);
+                if (part != null) parts.add(new Part(part, last, own.inside(last, stops[1], stops[1]), stops[1], 1));
+            }
+        }
+        if (stops[0] > Double.NEGATIVE_INFINITY) {
+            first = own.cell(stops[0] + 3 * ProofRuleLines.SAME);
+            if (low <= stops[0] + SLACK) {
+                ProofSet part = set.cutNext(axis, Double.NEGATIVE_INFINITY, stops[0] + SLACK);
+                if (part != null) parts.add(new Part(part, first, own.inside(first, stops[0], stops[0]), stops[0], -1));
+            }
+        }
+        double bottom = Math.max(low, stops[0] - SLACK);
+        double top = Math.min(high, stops[1] + SLACK);
+        for (int cell = Math.max(first, own.cell(bottom - 2 * SLACK)); cell <= last; cell++) {
+            double a = Math.max(own.low(cell), stops[0]) - SLACK;
+            double b = Math.min(own.high(cell), stops[1]) + SLACK;
+            if (a > top) break;
+            if (b < bottom) continue;
+            ProofSet part = low >= a && high <= b ? set : set.cutNext(axis, a, b);
+            if (part != null) parts.add(new Part(part, cell, own.inside(cell, Math.max(a, bottom), Math.min(b, top)), Double.NaN, 0));
+        }
+        return parts;
+    }
+
+    private void walk(ProofSet moved, double vy, boolean sneaking) {
+        double dy = rise(from[0], from[1], feet, head, vy);
+        double low = feet + dy;
+        double high = head + dy;
+        boolean canStep = node.ground || vy != dy && vy < 0.0D;
+        double[] wallsX = walls(0, from[0], from[1], low, high);
+        for (Part x : split(moved, 0, wallsX)) {
+            double[] wallsZ = walls(1, from[1], x.rep, low, high);
+            for (Part z : split(x.set, 1, wallsZ)) {
+                land(z.set, x, z, low, high, dy, vy, sneaking);
+                if (canStep && x.free() && !z.free()) {
+                    climb(z.set, null, z.side > 0 ? new double[] {Double.NEGATIVE_INFINITY, z.stop} : new double[] {z.stop, Double.POSITIVE_INFINITY}, vy, sneaking);
+                }
+            }
+            if (canStep && !x.free()) climb(x.set, x, wallsZ, vy, sneaking);
+        }
+    }
+
+    private TreeSet<Double> lifts() {
+        TreeSet<Double> lifts = new TreeSet<Double>();
+        double own = rise(from[0], from[1], feet, head, STEP);
+        lifts.add(own);
+        double x0 = Math.min(placeLow[0], nextLow[0]) - HALF - SLACK;
+        double x1 = Math.max(placeHigh[0], nextHigh[0]) + HALF + SLACK;
+        double z0 = Math.min(placeLow[1], nextLow[1]) - HALF - SLACK;
+        double z1 = Math.max(placeHigh[1], nextHigh[1]) + HALF + SLACK;
+        for (double[] b : boxes) {
+            if (b[3] <= x0 || b[0] >= x1 || b[5] <= z0 || b[2] >= z1 || head > b[1] + ProofRuleLines.SAME) continue;
+            double d = Math.max(0.0D, b[1] - head);
+            if (d < own) lifts.add(d);
+        }
+        return lifts;
+    }
+
+    private void climb(ProofSet piece, Part blockedX, double[] firstZ, double vy, boolean sneaking) {
+        for (double lift : lifts()) {
+            double low = feet + lift;
+            double high = head + lift;
+            for (Part x : split(piece, 0, walls(0, from[0], from[1], low, high))) {
+                boolean shortX = blockedX == null || x.side == blockedX.side && x.noFurther(blockedX.stop);
+                double[] wallsZ = walls(1, from[1], x.rep, low, high);
+                if (!shortX) {
+                    for (Part z : split(x.set, 1, wallsZ)) settle(z.set, x, z, low, high, lift, vy, sneaking);
+                    continue;
+                }
+                for (int side = 0; side < 2; side++) {
+                    double wall = firstZ[side];
+                    if (Double.isInfinite(wall)) continue;
+                    ProofSet beyond = side == 0 ? x.set.cutNext(1, Double.NEGATIVE_INFINITY, wall + SLACK) : x.set.cutNext(1, wall - SLACK, Double.POSITIVE_INFINITY);
+                    if (beyond == null) continue;
+                    for (Part z : split(beyond, 1, wallsZ)) {
+                        if (z.side == (side == 0 ? -1 : 1) && z.noFurther(wall)) continue;
+                        if (z.free() && (side == 0 ? lines[1].low(z.cell) >= wall - SLACK / 2 : lines[1].high(z.cell) <= wall + SLACK / 2)) continue;
+                        settle(z.set, x, z, low, high, lift, vy, sneaking);
+                    }
+                }
+            }
+        }
+    }
+
+    private void settle(ProofSet set, Part x, Part z, double low, double high, double lift, double vy, boolean sneaking) {
+        double down = rise(x.rep, z.rep, low, high, -lift);
+        land(set, x, z, low + down, high + down, down, vy, sneaking);
+    }
+
+    private void land(ProofSet set, Part x, Part z, double low, double high, double dy, double vy, boolean sneaking) {
+        boolean stopped = vy != dy;
+        boolean ground = stopped && vy < 0.0D;
+        boolean onSlime = stopped && at(x.rep, floor(low - 0.20000000298023224D), z.rep).has(BlockKind.SLIME);
+        double after = vy;
+        if (stopped) after = onSlime && !sneaking ? Math.abs(vy) : 0.0D;
+        double keep = 1.0D;
+        if (ground && onSlime && !sneaking && Math.abs(after) < 0.1D) keep = 0.4D + Math.abs(after) * 0.2D;
+        emit(set, null, x, z, low, high, after, ground, keep);
+    }
+
+    private void emit(ProofSet set, double[][] spread, Part x, Part z, double low, double high, double after, boolean ground, double keep) {
+        boolean soul = false;
+        if (special) {
+            if (touchesMedium(x.rep, z.rep, low, high)) {
+                rules.unsupported |= rules.liquids == null || !rules.liquids.late(x.rep, z.rep, low, high, after, rules.horizon - node.tick - 1);
+                return;
+            }
+            soul = count(BlockKind.SOUL_SAND, x.rep, z.rep, HALF, floor(low + 0.001D), floor(high - 0.001D)) > 0;
+        }
+        if ((!x.free() || !z.free()) && at(x.rep, floor(low), z.rep).has(BlockKind.LADDER)) after = 0.2D;
+        after -= 0.08D;
+        after *= 0.9800000190734863D;
+        keep *= friction;
+        if (!soul) {
+            finish(set, spread, x, z, low, after, ground, keep);
+            return;
+        }
+        double[] cutsX = shallow(0, x);
+        double[] cutsZ = shallow(1, z);
+        for (int i = 0; i + 1 < cutsX.length; i++) {
+            for (int j = 0; j + 1 < cutsZ.length; j++) {
+                ProofSet part = set;
+                if (set != null) {
+                    if (cutsX.length > 2) part = part.cutNext(0, cutsX[i] - SLACK, cutsX[i + 1] + SLACK);
+                    if (part != null && cutsZ.length > 2) part = part.cutNext(1, cutsZ[j] - SLACK, cutsZ[j + 1] + SLACK);
+                    if (part == null) continue;
+                }
+                double atX = x.free() ? middle(cutsX[i], cutsX[i + 1], x.rep) : x.stop;
+                double atZ = z.free() ? middle(cutsZ[j], cutsZ[j + 1], z.rep) : z.stop;
+                finish(part, spread, x, z, low, after, ground, keep * soul(atX, atZ, low, high));
+            }
+        }
+    }
+
+    private static double middle(double low, double high, double inside) {
+        if (Double.isInfinite(low) || Double.isInfinite(high)) return inside < low || inside > high ? Double.isInfinite(low) ? high - 1.0e-5 : low + 1.0e-5 : inside;
+        return (low + high) / 2;
+    }
+
+    private double[] shallow(int axis, Part part) {
+        double[] out = {lines[axis].low(part.cell), lines[axis].high(part.cell)};
+        if (!part.free()) return out;
+        double low = out[0];
+        double high = out[1];
+        double fromLow = Math.floor(low + HALF + 0.5) - HALF;
+        double fromHigh = Math.floor(high - HALF + 0.5) + HALF;
+        boolean cutLow = Math.abs(fromLow - low) < SLACK && low + ProofRuleLines.INSET < high;
+        boolean cutHigh = Math.abs(fromHigh - high) < SLACK && high - ProofRuleLines.INSET > low;
+        if (cutLow && cutHigh && low + ProofRuleLines.INSET < high - ProofRuleLines.INSET) {
+            return new double[] {low, low + ProofRuleLines.INSET, high - ProofRuleLines.INSET, high};
+        }
+        if (cutLow) return new double[] {low, low + ProofRuleLines.INSET, high};
+        if (cutHigh) return new double[] {low, high - ProofRuleLines.INSET, high};
+        return out;
+    }
+
+    private void finish(ProofSet set, double[][] spread, Part x, Part z, double low, double after, boolean ground, double keep) {
+        ProofSet next = spread == null ? set.advance(x.stop, z.stop, keep, keep) : ProofRuleSpread.product(spread[0], spread[1], keep);
+        if (next == null) return;
+        out.accept(new ProofNode(node.tick + 1, low, after, ground, x.cell, z.cell, next));
+    }
+
+    private void edge(ProofSet crept, double vy) {
+        double[] reachLow = {Math.min(placeLow[0], nextLow[0]), Math.min(placeLow[1], nextLow[1])};
+        double[] reachHigh = {Math.max(placeHigh[0], nextHigh[0]), Math.max(placeHigh[1], nextHigh[1])};
+        if (!openIn(reachLow[0], reachHigh[0], reachLow[1], reachHigh[1])) return;
+        spreads.clear();
+        this.reachLow = reachLow;
+        this.reachHigh = reachHigh;
+        this.crept = crept;
+        whole = new ProofRuleSpread(crept, -1);
+        floating = open(from[0], from[1]);
+        double dy = rise(from[0], from[1], feet, head, vy);
+        boolean wall = edgeAt(feet + dy, head + dy, dy, vy, false);
+        if (wall) for (double lift : lifts()) edgeAt(feet + lift, head + lift, lift, vy, true);
+        for (Held h : held) emit(null, h.both, h.x, h.z, h.low, h.high, h.after, h.ground, 1.0D);
+        held.clear();
+    }
+
+    private boolean edgeAt(double low, double high, double dy, double vy, boolean lifted) {
+        boolean wall = false;
+        double[] wallsX = walls(0, from[0], from[1], low, high);
+        if (!lifted) baseX = wallsX;
+        for (Part x : drift(0, reachLow[0], reachHigh[0], wallsX)) {
+            double[] wallsZ = walls(1, from[1], x.rep, low, high);
+            double[] baseZ = lifted ? walls(1, from[1], x.rep, baseLow, baseHigh) : wallsZ;
+            for (Part z : drift(1, reachLow[1], reachHigh[1], wallsZ)) {
+                if (!x.free() || !z.free()) wall = true;
+                if (!x.free() && !z.free()) continue;
+                if (lifted && unlifted(0, x, baseX) && unlifted(1, z, baseZ)) continue;
+                double moved = lifted ? rise(x.rep, z.rep, low, high, -dy) : dy;
+                double bottom = lifted ? low + moved : low;
+                double top = lifted ? high + moved : high;
+                boolean stopped = vy != moved;
+                double after = stopped ? 0.0D : vy;
+                boolean ground = stopped && vy < 0.0D;
+                double[] box = {x.free() ? Math.max(Math.max(lines[0].low(x.cell), wallsX[0]), reachLow[0]) - SLACK : x.stop,
+                        x.free() ? Math.min(Math.min(lines[0].high(x.cell), wallsX[1]), reachHigh[0]) + SLACK : x.stop,
+                        z.free() ? Math.max(Math.max(lines[1].low(z.cell), wallsZ[0]), reachLow[1]) - SLACK : z.stop,
+                        z.free() ? Math.min(Math.min(lines[1].high(z.cell), wallsZ[1]), reachHigh[1]) + SLACK : z.stop};
+                if (box[0] > box[1] || box[2] > box[3]) continue;
+                edgeCell(x, z, box, bottom, top, after, ground);
+            }
+        }
+        if (!lifted) {
+            baseLow = low;
+            baseHigh = high;
+        }
+        return wall;
+    }
+
+    private boolean unlifted(int axis, Part part, double[] base) {
+        if (part.free()) return lines[axis].high(part.cell) <= base[1] + SLACK / 2 && lines[axis].low(part.cell) >= base[0] - SLACK / 2;
+        return part.stop == base[part.side > 0 ? 1 : 0];
+    }
+
+    private void edgeCell(Part x, Part z, double[] box, double low, double high, double after, boolean ground) {
+        boolean free = x.free() && z.free();
+        if (floating || free && open(x.rep, z.rep)) {
+            if (floating || z.cell == node.cellZ && bridged(0, x.cell, reachLow[0], reachHigh[0])
+                    || x.cell == node.cellX && bridged(1, z.cell, reachLow[1], reachHigh[1])) {
+                edgeOut(whole, x, z, box, low, high, after, ground);
+            }
+            return;
+        }
+        if (!free) {
+            Part blocked = x.free() ? z : x;
+            int axis = x.free() ? 1 : 0;
+            double a = blocked.side > 0 ? blocked.stop + 1.0e-5 : reachLow[axis];
+            double b = blocked.side > 0 ? reachHigh[axis] : blocked.stop - 1.0e-5;
+            if (a > b || (axis == 0 ? openIn(a, b, reachLow[1], reachHigh[1]) : openIn(reachLow[0], reachHigh[0], a, b))) {
+                edgeOut(whole, x, z, box, low, high, after, ground);
+                return;
+            }
+        }
+        for (int axis = 0; axis < 2; axis++) {
+            Part own = axis == 0 ? x : z;
+            Part other = axis == 0 ? z : x;
+            if (!own.free()) continue;
+            int cross = 1 - axis;
+            double c0 = (other.free() ? Math.min(box[2 * cross], placeLow[cross]) : reachLow[cross]) - SNEAK_BACK;
+            double c1 = (other.free() ? Math.max(box[2 * cross + 1], placeHigh[cross]) : reachHigh[cross]) + SNEAK_BACK;
+            for (int side = -1; side <= 1; side += 2) {
+                double line = side < 0 ? lines[axis].low(own.cell) : lines[axis].high(own.cell);
+                if (Double.isInfinite(line)) continue;
+                double a = side < 0 ? line - SNEAK_BACK : line;
+                double b = side < 0 ? line : line + SNEAK_BACK;
+                if (!(axis == 0 ? openIn(a, b, c0, c1) : openIn(c0, c1, a, b))) continue;
+                ProofRuleSpread spread = beyond(axis, side, line);
+                if (spread == null) continue;
+                double[] strip = box.clone();
+                if (side < 0) strip[2 * axis + 1] = Math.min(strip[2 * axis + 1], line + SNEAK_BACK);
+                else strip[2 * axis] = Math.max(strip[2 * axis], line - SNEAK_BACK);
+                edgeOut(spread, x, z, strip, low, high, after, ground);
+            }
+        }
+    }
+
+    private ProofRuleSpread beyond(int axis, int side, double line) {
+        String key = axis + " " + side + " " + line;
+        if (spreads.containsKey(key)) return spreads.get(key);
+        ProofSet part = side < 0 ? crept.cutNext(axis, Double.NEGATIVE_INFINITY, line + SLACK) : crept.cutNext(axis, line - SLACK, Double.POSITIVE_INFINITY);
+        ProofRuleSpread spread = part == null ? null : new ProofRuleSpread(part, crossIsWhole(part, axis, side, line) ? 1 - axis : -1);
+        spreads.put(key, spread);
+        return spread;
+    }
+
+    private boolean crossIsWhole(ProofSet part, int axis, int side, double line) {
+        int cross = 1 - axis;
+        ProofRuleLines own = lines[axis];
+        for (int cell = own.cell(line + side * 1.0e-6); cell >= 0 && cell < own.cells() && own.low(cell) <= reachHigh[axis] && own.high(cell) >= reachLow[axis]; cell += side) {
+            double rep = own.inside(cell, reachLow[axis], reachHigh[axis]);
+            if (axis == 0 ? !open(rep, from[1]) : !open(from[0], rep)) return false;
+        }
+        double c0 = Math.min(low(part, cross), -part.support(cross == 0 ? -1 : 0, cross == 0 ? 0 : -1, 0));
+        double c1 = Math.max(high(part, cross), part.support(cross == 0 ? 1 : 0, cross == 0 ? 0 : 1, 0));
+        double a = side < 0 ? line + 1.0e-5 : placeLow[axis];
+        double b = side < 0 ? placeHigh[axis] : line - 1.0e-5;
+        return a <= b && !(axis == 0 ? openIn(a, b, c0, c1) : openIn(c0, c1, a, b));
+    }
+
+    private boolean bridged(int axis, int cell, double low, double high) {
+        int source = cell(axis);
+        int side = Integer.compare(cell, source);
+        if (side == 0) return true;
+        ProofRuleLines own = lines[axis];
+        for (int i = cell + side; i >= 0 && i < own.cells() && own.low(i) <= high && own.high(i) >= low; i += side) {
+            double rep = own.inside(i, low, high);
+            if (axis == 0 ? !open(rep, from[1]) : !open(from[0], rep)) return true;
+        }
+        return false;
+    }
+
+    private void edgeOut(ProofRuleSpread spread, Part x, Part z, double[] box, double low, double high, double after, boolean ground) {
+        if (box[0] > box[1] || box[2] > box[3]) return;
+        double[][] both = spread.polygons(box[0], box[1], box[2], box[3], !x.free(), !z.free());
+        if (both == null) return;
+        for (Held other : held) {
+            if (!other.same(x, z, low, after, ground)) continue;
+            if (!Arrays.equals(other.both[1], both[1])) continue;
+            double[] all = Arrays.copyOf(other.both[0], other.both[0].length + both[0].length);
+            System.arraycopy(both[0], 0, all, other.both[0].length, both[0].length);
+            other.both[0] = all;
+            return;
+        }
+        held.add(new Held(both, x, z, low, high, after, ground));
+    }
+
+    private List<Part> drift(int axis, double low, double high, double[] stops) {
+        List<Part> parts = new ArrayList<Part>(4);
+        ProofRuleLines own = lines[axis];
+        int first = 0;
+        int last = own.cells() - 1;
+        if (stops[1] < Double.POSITIVE_INFINITY) {
+            last = own.cell(stops[1] - 3 * ProofRuleLines.SAME);
+            if (high >= stops[1] - SLACK) parts.add(new Part(null, last, own.inside(last, stops[1], stops[1]), stops[1], 1));
+        }
+        if (stops[0] > Double.NEGATIVE_INFINITY) {
+            first = own.cell(stops[0] + 3 * ProofRuleLines.SAME);
+            if (low <= stops[0] + SLACK) parts.add(new Part(null, first, own.inside(first, stops[0], stops[0]), stops[0], -1));
+        }
+        for (int cell = Math.max(first, own.cell(low - 2 * SLACK)); cell <= last && own.low(cell) - SLACK <= high; cell++) {
+            if (own.high(cell) + SLACK < low) continue;
+            parts.add(new Part(null, cell, own.inside(cell, low, high), Double.NaN, 0));
+        }
+        return parts;
+    }
+
+    private boolean openIn(double x0, double x1, double z0, double z1) {
+        if (Double.isInfinite(x0) || Double.isInfinite(x1) || Double.isInfinite(z0) || Double.isInfinite(z1)) return false;
+        for (int i = lines[0].cell(x0 - SLACK); i < lines[0].cells() && lines[0].low(i) <= x1; i++) {
+            for (int j = lines[1].cell(z0 - SLACK); j < lines[1].cells() && lines[1].low(j) <= z1; j++) {
+                if (open(lines[0].inside(i, x0, x1), lines[1].inside(j, z0, z1))) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean open(double x, double z) {
+        double low = feet - 1.0D;
+        double high = head - 1.0D;
+        for (double[] b : boxes) if (b[4] > low && b[1] < high && over(b, x, z)) return false;
+        return true;
+    }
+
+    private boolean touchesMedium(double x, double z, double low, double high) {
+        int bx0 = floor(x - HALF);
+        int bx1 = floor(x + HALF);
+        int bz0 = floor(z - HALF);
+        int bz1 = floor(z + HALF);
+        int near = world.near(bx0, floor(low), bz0, bx1, floor(high), bz1);
+        if ((near & (BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB)) == 0) return false;
+        double lowWet = low + 0.4000000059604645D;
+        double highWet = high - 0.4000000059604645D;
+        return meets(BlockKind.WATER, x, z, HALF, floor(lowWet + 0.001D), floor(highWet - 0.001D + 1.0D) - 1)
+                || meets(BlockKind.LAVA, x, z, HALF - 0.10000000149011612D, floor(lowWet), floor(highWet + 1.0D) - 1)
+                || meets(BlockKind.WEB, x, z, HALF, floor(low + 0.001D), floor(high - 0.001D));
+    }
+
+    private boolean meets(int flag, double x, double z, double half, int y0, int y1) {
+        return count(flag, x, z, half, y0, y1) > 0;
+    }
+
+    private int count(int flag, double x, double z, double half, int y0, int y1) {
+        int n = 0;
+        for (int bx = floor(x - half); bx <= floor(x + half); bx++) {
+            for (int bz = floor(z - half); bz <= floor(z + half); bz++) {
+                for (int y = y0; y <= y1; y++) if (world.at(bx, y, bz).has(flag)) n++;
+            }
+        }
+        return n;
+    }
+
+    private double soul(double x, double z, double low, double high) {
+        double keep = 1.0D;
+        for (int n = count(BlockKind.SOUL_SAND, x, z, HALF - 0.001D, floor(low + 0.001D), floor(high - 0.001D)); n > 0; n--) keep *= 0.4D;
+        return keep;
+    }
+
+    private BlockKind at(double x, int y, double z) {
+        return world.at(floor(x), y, floor(z));
+    }
+
+    private static int floor(double v) {
+        return ProofRules.floor(v);
+    }
+}
