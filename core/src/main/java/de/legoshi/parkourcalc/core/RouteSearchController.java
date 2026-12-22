@@ -685,7 +685,7 @@ public final class RouteSearchController {
         };
         c.stopped = () -> feed != own || !EXACT_AFTER && !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
-        c.quiet = () -> own.best() != null && own.quietNanos() > EXACT_CALM_NANOS;
+        c.quiet = () -> calming == null && !own.calming() && own.best() != null && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
