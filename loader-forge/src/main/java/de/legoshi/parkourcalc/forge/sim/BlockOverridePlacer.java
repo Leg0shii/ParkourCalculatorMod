@@ -27,7 +27,7 @@ public final class BlockOverridePlacer {
     private static final Map<String, String> DEFAULT_STATES = new HashMap<String, String>();
     private static final Map<IBlockState, String> DESCRIBED = Collections.synchronizedMap(new IdentityHashMap<IBlockState, String>());
     private static List<String> sortedIds;
-    static final ReentrantLock PLACING = new ReentrantLock();
+    public static final ReentrantLock PLACING = new ReentrantLock(true);
 
     private BlockOverridePlacer() {
     }
