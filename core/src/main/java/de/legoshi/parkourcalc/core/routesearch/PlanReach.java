@@ -1128,7 +1128,7 @@ final class PlanReach {
     PlanCells landing(PlanCells cells, int surface, double y, double distance, double speed) {
         double top = map.surfaces[surface].height;
         PlanCells on = within(standing(cells, surface), map.free(top, y + WindowScene.BODY));
-        PlanCells out = on == null ? null : travelled(anywhere(on), distance, speed, top, top, top + WindowScene.BODY);
+        PlanCells out = on == null ? null : travelled(on, distance, speed, top, top, top + WindowScene.BODY);
         return map.surfaces[surface].bouncy ? slowed(out, 0.0) : out;
     }
 
