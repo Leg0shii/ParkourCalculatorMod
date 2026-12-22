@@ -203,6 +203,13 @@ final class PlanCalmBench {
                 List<InputRow> rows = wave.rows(own, smooth);
                 System.out.println("NOTE " + wave.calmNote + " replays " + (rows != null && p.replays(rows)));
                 trended("after", start, own, smooth);
+                if (Integer.getInteger("pkc.calm.windows", 0) > 0) {
+                    float[] calmer = wave.evenTurns(own, smooth, Integer.getInteger("pkc.calm.windows") * 1_000_000L);
+                    smooth = calmer == null ? smooth : calmer;
+                    List<InputRow> shown = wave.rows(own, smooth);
+                    System.out.println("WINDOWS " + wave.evenNote + " replays " + (shown != null && p.replays(shown)));
+                    trended("windows", start, own, smooth);
+                }
                 save(Paths.get(path + ".trend"), own, smooth);
             }
             return;
