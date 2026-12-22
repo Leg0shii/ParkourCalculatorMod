@@ -81,11 +81,6 @@ public final class RouteJointRows {
         return out[0];
     }
 
-    RouteJointRows strange(double price) {
-        pool.strange = price;
-        return this;
-    }
-
     public RouteJointRows inventing(int most) {
         pool.hops = true;
         pool.catches = true;

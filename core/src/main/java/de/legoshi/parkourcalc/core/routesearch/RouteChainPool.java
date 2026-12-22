@@ -11,7 +11,6 @@ final class RouteChainPool {
     private static final int RENEWALS = Integer.getInteger("pkc.route.poolRenewals", 3);
     private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 16);
     private static final int FEW = Integer.getInteger("pkc.route.poolFew", 4);
-    private static final double[] PRICES = prices(System.getProperty("pkc.route.poolPrices", "9,3,5"));
     private static final int MOST_ROWS = 2000;
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "8"));
 
@@ -49,15 +48,6 @@ final class RouteChainPool {
     RouteChainPool(Supplier<RouteJointRows> maker) {
         this.maker = maker;
         this.grown = maker.get();
-    }
-
-    private static double[] prices(String text) {
-        String[] parts = text.split(",");
-        double[] out = new double[parts.length];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = Double.parseDouble(parts[i]);
-        }
-        return out;
     }
 
     void add(int[] keys, float[] yaws, boolean arrives) {
@@ -137,12 +127,12 @@ final class RouteChainPool {
         round = fresh() ? 0 : round;
         asked = flights;
         List<Given> order = new ArrayList<Given>(all);
-        if (round >= PRICES.length) {
+        if (round > 0) {
             Collections.shuffle(order, new Random(round));
         }
         renewals++;
         spent = 0L;
-        renewed = maker.get().strange(PRICES[round % PRICES.length]);
+        renewed = maker.get();
         for (Given g : order) {
             renewed.add(g.keys, g.yaws, g.arrives);
         }
