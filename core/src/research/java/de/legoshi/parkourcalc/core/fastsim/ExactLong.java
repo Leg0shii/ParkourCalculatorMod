@@ -152,6 +152,7 @@ final class ExactLong {
         int witness = -1;
         int after;
         int soil;
+        int barred = -1;
         volatile ExactLongTape tape;
 
         Place(Key key, ProofTiles.Tile tile, double vy, double low, double high) {
@@ -237,10 +238,12 @@ final class ExactLong {
     private boolean asks;
     int limit = NEVER;
     int front;
+    long bars;
     ExactLongNeed left;
     ExactCase known;
     ExactLongAhead field;
     ExactLongLines lines;
+    final List<double[]> facts = new ArrayList<double[]>();
     int hops = Integer.getInteger("pkc.long.hops", 0);
     final List<Place> pending = new ArrayList<Place>();
     final java.util.concurrent.atomic.AtomicLongArray checks = new java.util.concurrent.atomic.AtomicLongArray(6);
@@ -872,6 +875,7 @@ final class ExactLong {
                 }
                 for (Future<?> f : jobs) f.get();
                 if (field != null) layer.removeIf(s -> s.late);
+                if (!facts.isEmpty()) bar(layer, then);
                 if (hops > 0) land(workers, pool, layer, then);
                 if (watch != null) watch.layer(then, layer);
                 if (say != null && (tick % 10 == 9 || goalTick == then)) say.accept(line(workers, layer, then, begin));
@@ -923,18 +927,39 @@ final class ExactLong {
         }
         for (Future<?> f : jobs) f.get();
         checks.addAndGet(5, System.nanoTime() - begin);
-        for (Place s : refused) {
-            s.fresh = s.set;
-            s.freshLines = s.lines;
-            s.freshGait = s.gait;
-            s.freshIcy = s.icy;
-            s.set = null;
-            s.lines = null;
-            s.early = null;
-            s.since = NEVER;
-            pending.add(s);
-        }
+        for (Place s : refused) postpone(s);
         layer.removeIf(refused::contains);
+    }
+
+    private void postpone(Place s) {
+        s.fresh = s.set;
+        s.freshLines = s.lines;
+        s.freshGait = s.gait;
+        s.freshIcy = s.icy;
+        s.set = null;
+        s.lines = null;
+        s.early = null;
+        s.since = NEVER;
+        pending.add(s);
+    }
+
+    private void bar(List<Place> layer, int now) {
+        List<Place> kept = new ArrayList<Place>(layer.size());
+        for (Place s : layer) {
+            if (s.since == now && barred(s) > now) {
+                postpone(s);
+                bars++;
+            } else kept.add(s);
+        }
+        layer.clear();
+        layer.addAll(kept);
+    }
+
+    private int barred(Place s) {
+        if (s.barred >= 0) return s.barred;
+        int out = 0;
+        if (s.key.ground) for (double[] f : facts) if (s.tile.x0 >= f[0] && s.tile.x1 <= f[1] && s.tile.z0 >= f[2] && s.tile.z1 <= f[3] && s.low >= f[4] - ExactCase.GOAL_TOLERANCE / 2 && s.high <= f[4] + ExactCase.GOAL_TOLERANCE / 2) out = Math.max(out, (int) f[5]);
+        return s.barred = out;
     }
 
     String landed() {

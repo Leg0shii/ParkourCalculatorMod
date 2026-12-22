@@ -44,6 +44,7 @@ public final class ExactLongMain {
             one.known = known;
             one.field = new ExactLongAhead(known, field);
             one.limit = limit;
+            for (String fact : System.getProperty("pkc.long.facts", "").split(",")) if (!fact.trim().isEmpty()) one.facts.add(java.util.Arrays.stream(fact.trim().split(":")).mapToDouble(Double::parseDouble).toArray());
             one.through = true;
             one.say = Boolean.getBoolean("pkc.long.told") ? System.out::println : null;
             Follow beside = new Follow(follow.path);
