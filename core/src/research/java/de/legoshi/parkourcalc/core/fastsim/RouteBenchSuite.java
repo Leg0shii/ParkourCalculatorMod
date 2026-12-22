@@ -193,6 +193,7 @@ public class RouteBenchSuite {
                         RouteProbe q = RouteProbe.read(p.sim);
                         double v = p.field.distance(q);
                         sb.append(String.format(Locale.ROOT, " %.1f", v));
+                        if (Boolean.getBoolean("pkc.suite.diagLand")) sb.append(String.format(Locale.ROOT, "/L%.1f", p.field.landing(q.position.x, q.position.y, q.position.z, q.velocity.x, q.velocity.y, q.velocity.z, 0.026, 40, 1.0, 1.0, 2, null)));
                         if (Boolean.getBoolean("pkc.suite.diagPos")) sb.append(String.format(Locale.ROOT, "@%d(%.3f,%.3f,%.3f,%s)", i, q.position.x, q.position.y, q.position.z, q.onGround ? "g" : "a"));
                         p.sim.applyInput(p.reference.get(i));
                         p.sim.tick();
@@ -390,6 +391,10 @@ public class RouteBenchSuite {
         }
         p.costs = costs;
         p.field = DistanceField.build(p.grid, sim.getCurrentPosition(), p.goal.region(), 16, 24, costs);
+        if (Boolean.getBoolean("pkc.suite.exactTops")) {
+            DistanceField tops = p.field.exactTops();
+            if (tops != null) p.field = tops;
+        }
         String probeCells = System.getProperty("pkc.suite.fieldCells", "");
         if (!probeCells.isEmpty()) {
             Vec3dCore at = sim.getCurrentPosition();
@@ -1766,6 +1771,17 @@ public class RouteBenchSuite {
     static Result staged(final Problem p, long budget) throws Exception {
         Result r = new Result();
         long t0 = System.nanoTime();
+        if (System.getProperty("pkc.suite.cells") != null) {
+            String[] w = System.getProperty("pkc.suite.cells").split(",");
+            int[] v = new int[6];
+            for (int k = 0; k < 6; k++) v[k] = Integer.parseInt(w[k]);
+            for (int y = v[2]; y <= v[3]; y++) for (int x = v[0]; x <= v[1]; x++) for (int z = v[4]; z <= v[5]; z++) {
+                StringBuilder sb = new StringBuilder("CELL " + x + " " + y + " " + z + " " + p.grid.kind(x, y, z));
+                for (int b = 0; b < 5; b++) sb.append(String.format(Locale.ROOT, " %.1f", p.field.cellDistance(x, y, z, b)));
+                for (de.legoshi.parkourcalc.core.sim.AABB b : p.grid.boxes(x, y, z)) sb.append(String.format(Locale.ROOT, " [%.3f %.3f %.3f %.3f %.3f %.3f]", b.min.x - x, b.min.y - y, b.min.z - z, b.max.x - x, b.max.y - y, b.max.z - z));
+                System.out.println(sb);
+            }
+        }
         if (Boolean.getBoolean("pkc.suite.chain")) {
             FastSimulator at = p.newSim();
             at.restoreCheckpoint(p.start);
