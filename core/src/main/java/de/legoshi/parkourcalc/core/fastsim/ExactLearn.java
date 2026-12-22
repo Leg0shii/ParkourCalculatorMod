@@ -870,15 +870,15 @@ final class ExactLearn {
         for (Edge e : out) {
             double cost = e.to == null ? Double.NEGATIVE_INFINITY : order.cost(s, e);
             costs.put(e, cost);
-            if (e.to != null) least = Math.min(least, cost);
+            if (e.to != null && !e.closed) least = Math.min(least, cost);
         }
         out = out.clone();
         Arrays.sort(out, (a, b) -> Double.compare(costs.get(a), costs.get(b)));
         boolean first = true;
         for (Edge e : out) {
             double cost = costs.get(e);
-            costs.put(e, e.to == null || first ? 0.0 : Math.min(1.0, 0.1 + cost - least));
-            if (e.to != null) first = false;
+            costs.put(e, e.to == null || first ? 0.0 : Math.max(0.0, Math.min(1.0, 0.1 + cost - least)));
+            if (e.to != null && !e.closed) first = false;
         }
         return out;
     }
