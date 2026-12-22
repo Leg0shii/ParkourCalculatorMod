@@ -126,7 +126,7 @@ final class ExactWater {
     private static void add(List<Piece> out, ProofSet set, Medium medium) {
         for (int i = 0; i < out.size(); i++) {
             Piece p = out.get(i);
-            if (!p.medium.same(medium)) continue;
+            if (!p.medium.same(medium) || set instanceof ExactLandSet) continue;
             ProofSet all = p.set.copy();
             all.join(set);
             out.set(i, new Piece(all, medium));
@@ -254,7 +254,7 @@ final class ExactWater {
                 for (int y = y0; y <= y1; y++) {
                     if (!world.at(x, y, z).has(BlockKind.WATER)) continue;
                     double[] own = model(world).flowVector(x, y, z, BlockKind.WATER);
-                    if (own[0] != 0.0D || own[2] != 0.0D) return true;
+                    if (own[0] != 0.0D || own[1] != 0.0D || own[2] != 0.0D) return true;
                 }
             }
         }
