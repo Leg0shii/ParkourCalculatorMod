@@ -566,6 +566,17 @@ final class ExactBackField implements ExactLookAhead {
             Arrays.fill(rows, NONE);
         }
 
+        Most rising() {
+            Most out = new Most();
+            for (int d = 0; d < SIDES; d++) {
+                double least = ExactBackReason.LOT;
+                for (int r = (d + 1) * COUNT - 1; r >= d * COUNT; r--) out.rows[r] = least = Math.min(least, rows[r]);
+            }
+            System.arraycopy(speeds, 0, out.speeds, 0, SIDES);
+            System.arraycopy(runs, 0, out.runs, 0, runs.length);
+            return out;
+        }
+
         boolean covers(Most o) {
             for (int r = 0; r < rows.length; r++) if (rows[r] < o.rows[r] && rows[r] < ExactBackReason.LOT) return false;
             for (int d = 0; d < SIDES; d++) if (speeds[d] < o.speeds[d] && speeds[d] < ExactBackReason.LOT) return false;
@@ -765,11 +776,19 @@ final class ExactBackField implements ExactLookAhead {
             ExactBackReason slides = new ExactBackReason(ExactBackField.this, slide);
             ExactBackReason climbs = ladder ? new ExactBackReason(ExactBackField.this, climb) : slides;
             for (Way w : ways[i]) {
+                double[] shortWalk = null;
+                double[] shortJump = null;
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
                     double[] need = needs[w.to][ticks - n];
                     if (!w.takes(n) || need == null) continue;
                     boolean walks = w.walks(n);
+                    if (need == (walks ? shortWalk : shortJump)) continue;
                     int kind = ladder ? GRIP : 2 * soils[i] + (walks ? WALK : JUMP);
+                    if ((walks ? slides : climbs).skips(kind, n, w.to, need)) {
+                        if (walks) shortWalk = need;
+                        else shortJump = need;
+                        continue;
+                    }
                     Most then = after(walks ? slide : climb, kind, n, w.to, need);
                     Most refused = null;
                     if (then != null && meets(then, need)) {
@@ -804,8 +823,9 @@ final class ExactBackField implements ExactLookAhead {
 
         private void check(Most from, int i, int ticks) {
             if (!reason.covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
-            Most slide = pads[i].ladder ? held(reason, null) : reason;
-            Most climb = pads[i].ladder ? held(reason, grips[i]) : reason;
+            Most start = reason.rising();
+            Most slide = pads[i].ladder ? held(start, null) : start;
+            Most climb = pads[i].ladder ? held(start, grips[i]) : start;
             for (Way w : ways[i]) {
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
                     double[] need = needs[w.to][ticks - n];
@@ -949,11 +969,19 @@ final class ExactBackField implements ExactLookAhead {
             if (most < 1) continue;
             long[] masks = masks(a, i);
             if ((masks[0] | masks[1]) == 0) continue;
+            double[] shortWalk = null;
+            double[] shortJump = null;
             for (int n = most; n >= 1; n--) {
                 int bit = Math.min(LAST_BIT, n);
                 boolean jump = (masks[1] >>> bit & 1L) != 0;
                 double[] need = needs[i][ticksLeft - n];
                 if (!jump && (masks[0] >>> bit & 1L) == 0 || need == null) continue;
+                if (need == (jump ? shortJump : shortWalk)) continue;
+                if (reasons.skips(a.kind(jump), n, i, need)) {
+                    if (jump) shortJump = need;
+                    else shortWalk = need;
+                    continue;
+                }
                 Most then = after(first, a.kind(jump), n, i, need);
                 Most refused = null;
                 if (then != null && meets(then, need)) {
