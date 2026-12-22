@@ -130,6 +130,12 @@ public class ExactLaneTest {
         FastPlayer other = way.get(2).copy();
         other.motionX += 1.0e-9;
         assertEquals(0, config.memory.refused(world, null, other, goal));
+        FastPlayer beside = start.copy();
+        beside.collidedHorizontally = !beside.collidedHorizontally;
+        assertEquals(0, config.memory.refused(world, null, beside, goal));
+        FastPlayer slow = start.copy();
+        slow.jumpMovementFactor = slow.jumpMovementFactor == 0.02F ? 0.026F : 0.02F;
+        assertEquals(0, config.memory.refused(world, null, slow, goal));
     }
 
     @Test

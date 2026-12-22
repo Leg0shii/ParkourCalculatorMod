@@ -107,7 +107,7 @@ public final class ExactMemory {
 
     private static String state(FastPlayer p) {
         return p.posX + " " + p.posY + " " + p.posZ + " " + p.motionX + " " + p.motionY + " " + p.motionZ + " " + p.onGround + " " + p.inWater + " " + p.inWeb
-                + " " + p.speed + " " + p.slowness + " " + p.jumpBoost;
+                + " " + ProofNode.gait(p) + " " + p.speed + " " + p.slowness + " " + p.jumpBoost;
     }
 
     private static int floor(double v) {
