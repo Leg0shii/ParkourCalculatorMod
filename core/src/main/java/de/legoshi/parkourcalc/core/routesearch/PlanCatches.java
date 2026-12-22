@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
 final class PlanCatches {
@@ -13,9 +14,9 @@ final class PlanCatches {
     private static final long MOST_WORK = Long.getLong("pkc.route.catchesWork", 8_000L);
     private static final int AHEAD = Integer.getInteger("pkc.route.catchesAhead", 4);
 
-    private static final class Known {
-        int never = -1;
-        int ever = Integer.MAX_VALUE;
+    private static final class Known extends ReentrantLock {
+        volatile int never = -1;
+        volatile int ever = Integer.MAX_VALUE;
     }
 
     private final PlanForward forward;
@@ -34,17 +35,25 @@ final class PlanCatches {
             return true;
         }
         Known at = known.computeIfAbsent(PlanClimbs.key(climb), k -> new Known());
-        synchronized (at) {
-            for (int more = AHEAD; more >= 0 && left > at.never && left < at.ever; more -= AHEAD) {
-                int ticks = Math.min(left + more, forward.last());
-                boolean out = grown(climb, ticks);
-                if (stopped.getAsBoolean()) {
-                    return true;
-                }
-                at.never = out ? at.never : ticks;
-                at.ever = out ? ticks : at.ever;
+        if (left > at.never && left < at.ever && at.tryLock()) {
+            try {
+                settle(at, climb, left);
+            } finally {
+                at.unlock();
             }
-            return left > at.never;
+        }
+        return left > at.never;
+    }
+
+    private void settle(Known at, PlanReach.Climb climb, int left) {
+        for (int more = AHEAD; more >= 0 && left > at.never && left < at.ever; more -= AHEAD) {
+            int ticks = Math.min(left + more, forward.last());
+            boolean out = grown(climb, ticks);
+            if (stopped.getAsBoolean()) {
+                return;
+            }
+            at.never = out ? at.never : ticks;
+            at.ever = out ? ticks : at.ever;
         }
     }
 
