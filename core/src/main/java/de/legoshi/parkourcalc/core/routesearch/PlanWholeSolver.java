@@ -933,6 +933,10 @@ final class PlanWholeSolver {
             for (int t = 1; t < piece.plan.ticks && piece.from + t <= ticks; t++) {
                 hull(piece, piece.from + t, piece.rollout.standsOn[t]);
                 hull(piece, piece.from + t, piece.rollout.stepsTo[t - 1]);
+                int under = piece.rollout.bumpsUnder[t];
+                if (under >= 0 && piece.plan.plan.contact(under).ceiling != null) {
+                    hull(piece.from + t, piece.plan.plan.contact(under).ceiling.rects);
+                }
             }
         }
     }
@@ -941,7 +945,10 @@ final class PlanWholeSolver {
         if (contact < 0) {
             return;
         }
-        List<double[]> rects = piece.plan.plan.contact(contact).rects;
+        hull(t, piece.plan.plan.contact(contact).rects);
+    }
+
+    private void hull(int t, List<double[]> rects) {
         for (int k = 0; rects.size() > 1 && k < rects.size(); k++) {
             double[] r = rects.get(k);
             for (int side = 0; side < 4; side++) {
