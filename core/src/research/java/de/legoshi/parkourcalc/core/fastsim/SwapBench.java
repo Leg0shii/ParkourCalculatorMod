@@ -127,7 +127,7 @@ final class SwapBench {
         System.out.println(out);
     }
 
-    private static void save(Path path, int[] keys, float[] yaws) throws java.io.IOException {
+    static void save(Path path, int[] keys, float[] yaws) {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < keys.length; i++) {
             text.append(name(keys[i], FastMovement.W, "W")).append(name(keys[i], FastMovement.A, "A")).append(name(keys[i], FastMovement.S, "S"))
@@ -135,14 +135,18 @@ final class SwapBench {
                     .append(name(keys[i], FastMovement.SNEAK, "SNEAK")).append(name(keys[i], FastMovement.JUMP, "JUMP"))
                     .append(' ').append(yaws[i]).append('\n');
         }
-        Files.write(path, text.toString().getBytes(StandardCharsets.UTF_8));
+        try {
+            Files.write(path, text.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     private static String name(int keys, int key, String name) {
         return (keys & key) != 0 ? name + "+" : "";
     }
 
-    private static int keys(String names) {
+    static int keys(String names) {
         int out = 0;
         for (String name : names.split("\\+")) {
             out |= name.equals("W") ? FastMovement.W : name.equals("A") ? FastMovement.A : name.equals("S") ? FastMovement.S

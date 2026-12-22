@@ -70,7 +70,7 @@ public class TurnSmoothTest {
         return worst;
     }
 
-    private static WaveSearch.Goal near(final FastPlayer end, final double tolerance) {
+    static WaveSearch.Goal near(final FastPlayer end, final double tolerance) {
         return new WaveSearch.Goal() {
             @Override
             public boolean reached(FastPlayer p) {
@@ -79,7 +79,7 @@ public class TurnSmoothTest {
         };
     }
 
-    private static FastPlayer end(FastWorld world, FastPlayer start, int[] keys, float[] yaws) {
+    static FastPlayer end(FastWorld world, FastPlayer start, int[] keys, float[] yaws) {
         FastPlayer p = start.copy();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
@@ -89,13 +89,13 @@ public class TurnSmoothTest {
         return p;
     }
 
-    private static FastPlayer start(FastWorld world) {
+    static FastPlayer start(FastWorld world) {
         FastPlayer p = new FastPlayer();
         new Movement189(world).reset(p, 0.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0f);
         return p;
     }
 
-    private static FastWorld floor() {
+    static FastWorld floor() {
         FastWorld world = new FastWorld(-24, 0, -24, 24, 6, 24);
         BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
         for (int x = -24; x <= 24; x++) {

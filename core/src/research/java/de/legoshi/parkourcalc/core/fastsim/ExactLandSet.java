@@ -35,6 +35,16 @@ final class ExactLandSet extends ProofSet {
     }
 
     @Override
+    boolean isPaired() {
+        return own.isPaired();
+    }
+
+    @Override
+    ProofSet paired() {
+        return with(own.paired(), step.copy());
+    }
+
+    @Override
     boolean empty() {
         return own.empty();
     }
@@ -67,6 +77,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet stopSlow(double limit) {
         ExactLandStep next = step.copy();
+        if (moved) next.unknown = true;
         next.slow = limit;
         return with(own.stopSlow(limit), next);
     }
@@ -74,6 +85,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet clampSpeed(double limit) {
         ExactLandStep next = step.copy();
+        if (moved) next.unknown = true;
         next.clamp = limit;
         return with(own.clampSpeed(limit), next);
     }
@@ -81,7 +93,8 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet push(double radius) {
         ExactLandStep next = step.copy();
-        next.push = radius;
+        if (moved || step.push > 0.0) next.unknown = true;
+        next.push = Math.max(step.push, radius);
         return with(own.push(radius), next);
     }
 
@@ -107,6 +120,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet advance(double stopX, double stopZ, double keepX, double keepZ) {
         ExactLandStep next = step.copy();
+        if (moved) next.unknown = true;
         next.stop[0] = stopX;
         next.stop[1] = stopZ;
         next.keep[0] = keepX;

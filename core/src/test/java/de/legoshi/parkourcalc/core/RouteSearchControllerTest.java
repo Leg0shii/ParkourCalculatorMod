@@ -26,6 +26,15 @@ public class RouteSearchControllerTest {
     private static final int POLL_LIMIT = 100_000;
 
     @Test
+    public void aFailedSearchNamesWhatItTried() {
+        assertEquals("No route found. Planned routes of 33 to 57 ticks were tried. The free search got 214 ticks far.",
+                RouteSearchController.searchedNote(33, 57, 214));
+        assertEquals("No route found. Planned routes of 33 ticks were tried.", RouteSearchController.searchedNote(33, 33, 0));
+        assertEquals("No route found. The free search got 214 ticks far.", RouteSearchController.searchedNote(-1, 0, 214));
+        assertEquals("No route found.", RouteSearchController.searchedNote(-1, 0, 0));
+    }
+
+    @Test
     public void addEndAppendsOneEndRowAfterTheLastTick() {
         Rig rig = new Rig(4);
         rig.state.tickConstraints(2).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 1.0));
@@ -59,6 +68,224 @@ public class RouteSearchControllerTest {
         Vec3dCore p = rig.positionAtStartOf(landing);
         assertEquals(1.0, p.y, 1e-9);
         assertTrue(p.x >= 5.001 && p.x <= 6.999);
+    }
+
+    @Test
+    public void theNextRouteStartsAtTheLandingTickOfTheLastOne() {
+        Rig rig = new Rig(1, new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10));
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 2.0, 3.0, -0.5, 0.5);
+        rig.controller.search();
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int size = rig.inputs.size();
+        int joint = size - 1;
+        int end = rig.controller.addEnd();
+        assertEquals(size, end);
+        assertEquals(2, rig.rangeCount(joint));
+        rig.state.setFootprint(end, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.search();
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(size + rig.controller.foundTicks(), rig.inputs.size());
+        assertEquals(2, rig.rangeCount(joint));
+        assertEquals(2, rig.rangeCount(rig.inputs.size() - 1));
+        double[] first = rig.state.footprintOrNull(joint);
+        assertEquals(2.0, first[0], 0.0);
+        assertTrue(rig.positionAtStartOf(joint).x >= 2.0 && rig.positionAtStartOf(joint).x <= 3.0);
+        double x = rig.positionAtStartOf(rig.inputs.size() - 1).x;
+        assertTrue(x >= 6.0 && x <= 7.0);
+        assertTrue(rig.inputs.get(joint).isKeyActive(InputRow.Key.W) || rig.inputs.get(joint).isKeyActive(InputRow.Key.S)
+                || rig.inputs.get(joint).isKeyActive(InputRow.Key.A) || rig.inputs.get(joint).isKeyActive(InputRow.Key.D));
+    }
+
+    @Test
+    public void aSearchThatFailsLeavesTheLandingRowInPlace() {
+        Rig rig = new Rig(3);
+        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
+        assertEquals(3, rig.controller.addEnd());
+        rig.state.setFootprint(3, 1.0, 2.0, -0.5, 0.5);
+        rig.controller.search();
+        assertEquals(3, rig.controller.startTick());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals(5, rig.inputs.size());
+        assertEquals(2, rig.rangeCount(2));
+        assertEquals(2, rig.rangeCount(3));
+    }
+
+    @Test
+    public void aRowBeforeTheEndThatPressesAKeyStays() {
+        Rig rig = new Rig(3);
+        rig.state.setFootprint(2, 1.0, 2.0, -0.5, 0.5);
+        rig.inputs.get(2).setKeyActive(InputRow.Key.W, true);
+        rig.controller.addEnd();
+        rig.state.setFootprint(3, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.search();
+        assertEquals(4, rig.controller.startTick());
+        rig.inputs.getRows().add(0, new InputRow());
+        rig.finish();
+    }
+
+    private static Rig routeWithIdleRows(int idle) {
+        Rig rig = new Rig(2);
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 5.001, 6.999, -0.999, 0.999);
+        rig.controller.search();
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        for (int i = 0; i < idle; i++) rig.inputs.getRows().add(2, new InputRow());
+        rig.state.onRowsInserted(2, idle, rig.inputs.size());
+        return rig;
+    }
+
+    @Test
+    public void recalculateReplacesTheRowsBetweenStartAndEnd() {
+        Rig rig = routeWithIdleRows(6);
+        int landing = rig.inputs.size() - 1;
+        int old = landing - 2;
+        for (int i = 0; i < 3; i++) rig.inputs.getRows().add(new InputRow());
+        rig.state.onRowsInserted(landing + 1, 3, rig.inputs.size());
+        rig.inputs.get(landing + 1).setYaw(12f);
+        rig.inputs.get(0).setYaw(3f);
+        rig.inputs.get(1).setYaw(-3f);
+        rig.state.tickConstraints(2).getConstraints().add(Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true));
+        rig.state.tickConstraints(5).getConstraints().add(Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true));
+        rig.checkpointAt(landing + 2);
+        float facing = rig.sim.getCurrentYaw();
+        rig.controller.recalculate(2, landing - 1);
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int found = rig.controller.foundTicks();
+        assertTrue(found + " of " + old, found > 0 && found <= old);
+        assertEquals(2 + found + 1 + 3, rig.inputs.size());
+        assertEquals(3f, rig.inputs.get(0).getYaw(), 0f);
+        assertEquals(-3f, rig.inputs.get(1).getYaw(), 0f);
+        assertEquals(1, rig.rangeCount(2));
+        for (int i = 3; i < 2 + found; i++) assertEquals("tick " + i, 0, rig.rangeCount(i));
+        assertEquals(2, rig.rangeCount(2 + found));
+        Vec3dCore at = rig.positionAtStartOf(2 + found);
+        assertTrue(at.x >= 5.001 && at.x <= 6.999);
+        rig.checkpointAt(2 + found + 2);
+        assertEquals(0.0, Math.IEEEremainder(facing - rig.sim.getCurrentYaw(), 360.0), 1.0e-3);
+    }
+
+    @Test
+    public void recalculateKeepsTheOldRowsWhenNothingShorterExists() {
+        Rig rig = routeWithIdleRows(0);
+        int landing = rig.inputs.size() - 1;
+        List<InputRow> before = new ArrayList<InputRow>(rig.inputs.getRows());
+        rig.controller.recalculate(landing - 2, landing - 1);
+        rig.finish();
+        assertTrue(rig.inputs.size() <= before.size());
+        for (int i = 0; i < landing - 2; i++) assertEquals("tick " + i, before.get(i), rig.inputs.get(i));
+        assertEquals(2, rig.rangeCount(rig.inputs.size() - 1));
+        Vec3dCore at = rig.positionAtStartOf(rig.inputs.size() - 1);
+        assertTrue(at.x >= 5.001 && at.x <= 6.999);
+    }
+
+    @Test
+    public void recalculateWithNothingBetweenStartAndEndIsARoute() {
+        Rig rig = new Rig(5);
+        rig.state.setFootprint(2, 5.001, 6.999, -0.999, 0.999);
+        rig.controller.recalculate(2, 1);
+        rig.finish();
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int found = rig.controller.foundTicks();
+        assertEquals(5 + found, rig.inputs.size());
+        assertEquals(0, rig.rangeCount(2));
+        assertEquals(2, rig.rangeCount(2 + found));
+        Vec3dCore at = rig.positionAtStartOf(2 + found);
+        assertTrue(at.x >= 5.001 && at.x <= 6.999);
+    }
+
+    @Test
+    public void recalculateReplacesRowsThatMissTheEndByARouteOfAnyLength() {
+        Rig rig = new Rig(5);
+        rig.state.setFootprint(3, 5.001, 6.999, -0.999, 0.999);
+        rig.controller.recalculate(2, 2);
+        rig.finish();
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int found = rig.controller.foundTicks();
+        assertTrue(found > 1);
+        assertEquals(4 + found, rig.inputs.size());
+        assertEquals(2, rig.rangeCount(2 + found));
+    }
+
+    @Test
+    public void recalculateKeepsTheSolverStartAndTheEffectsOfTheOldRows() {
+        Rig rig = routeWithIdleRows(6);
+        int landing = rig.inputs.size() - 1;
+        for (int i = 2; i < landing; i++) rig.inputs.get(i).setHotbarSlot(4);
+        rig.state.setStartTick(2);
+        rig.controller.recalculate(2, landing - 1);
+        rig.finish();
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(2, rig.state.getStartTick());
+        int found = rig.controller.foundTicks();
+        for (int i = 2; i < 2 + found; i++) assertEquals("tick " + i, 4, rig.inputs.get(i).getHotbarSlot());
+        assertEquals(2 + found + 1, rig.inputs.size());
+    }
+
+    @Test
+    public void recalculateKeepsWhatChangesOnTheStartRowDuringTheRun() {
+        Rig rig = routeWithIdleRows(6);
+        int landing = rig.inputs.size() - 1;
+        rig.controller.recalculate(2, landing - 1);
+        rig.state.tickConstraints(2).getConstraints().add(Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true));
+        rig.finish();
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(1, rig.rangeCount(2));
+    }
+
+    @Test
+    public void aBlockBehindTheOldRowsStaysOutOfALongerRoute() {
+        List<BlockOverride> rows = new ArrayList<BlockOverride>();
+        rows.add(new BlockOverride(4, 20, 0, 0, 0, "minecraft:stone", "minecraft:air"));
+        rows.add(new BlockOverride(1, 2, 1, 0, 0, "minecraft:stone", "minecraft:air"));
+        List<BlockOverride> out = RouteSearchController.shifted(rows, 2, 2, 1000);
+        assertEquals(1003, out.get(0).startTick);
+        assertEquals(1019, out.get(0).endTick);
+        assertEquals(1, out.get(1).startTick);
+        assertEquals(2, out.get(1).endTick);
+        out = RouteSearchController.shifted(rows, 3, 2, 1000);
+        assertEquals(1004, out.get(0).startTick);
+    }
+
+    @Test
+    public void recalculateOnTheEndRowLeavesNoIdleRowBehindTheLastRoute() {
+        Rig rig = new Rig(1, new World().add(Cell.SOLID, -10, -1, -10, 20, 0, 10));
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 2.0, 3.0, -0.5, 0.5);
+        rig.controller.recalculate(1, 0);
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int size = rig.inputs.size();
+        int end = rig.controller.addEnd();
+        rig.state.setFootprint(end, 6.0, 7.0, -0.5, 0.5);
+        rig.controller.recalculate(end, end - 1);
+        rig.finish();
+        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(size + rig.controller.foundTicks(), rig.inputs.size());
+        assertEquals(size - 1, rig.controller.insertedAt());
+        assertEquals(2, rig.rangeCount(size - 1));
+    }
+
+    @Test
+    public void recalculateNamesWhatIsMissing() {
+        Rig rig = new Rig(5);
+        rig.controller.recalculate(2, 1);
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals("End needs X or Z constraints, or rows before it that land there", rig.controller.failure());
+        rig.controller.recalculate(2, 4);
+        assertEquals("End has to be a tick after Start", rig.controller.failure());
+        rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        rig.controller.recalculate(2, 3);
+        assertEquals("Tick 4 has a click in it. Set Start after it or End before it", rig.controller.failure());
+        assertEquals(5, rig.inputs.size());
+        assertEquals(5, rig.controller.addEnd());
+        assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
     }
 
     @Test
@@ -132,14 +359,11 @@ public class RouteSearchControllerTest {
     }
 
     @Test
-    public void onlyARouteThatIsCalmerInNothingWorseReplacesTheLiveOne() {
-        RouteSearchController.Calmed live = calmed(4.5, 32.0, 7.0);
-        assertTrue(calmed(1.5, 17.0, 3.4).calmerThan(live));
-        assertFalse(live.calmerThan(calmed(1.5, 17.0, 3.4)));
+    public void onlyARouteThatIsBetterToWatchReplacesTheLiveOne() {
+        RouteSearchController.Calmed live = calmed(4.5);
+        assertTrue(calmed(1.5).calmerThan(live));
+        assertFalse(live.calmerThan(calmed(1.5)));
         assertFalse(live.calmerThan(live));
-        assertFalse(calmed(1.75, 59.0, 7.0).calmerThan(live));
-        assertFalse(calmed(4.0, 30.0, 12.0).calmerThan(live));
-        assertTrue(calmed(4.5, 20.0, 7.2).calmerThan(live));
         assertTrue(live.calmerThan(null));
     }
 
@@ -158,8 +382,8 @@ public class RouteSearchControllerTest {
         assertEquals(1, controller.rivalCount());
     }
 
-    private static RouteSearchController.Calmed calmed(double watch, double sum, double largest) {
-        return new RouteSearchController.Calmed(new ArrayList<List<InputRow>>(), new double[]{watch, sum, largest}, "");
+    private static RouteSearchController.Calmed calmed(double worth) {
+        return new RouteSearchController.Calmed(new ArrayList<List<InputRow>>(), new double[]{0.0, 0.0, 0.0, worth}, "");
     }
 
     @Test
@@ -168,15 +392,96 @@ public class RouteSearchControllerTest {
         List<InputRow> calm = rowsOf(3);
         List<InputRow> tidy = rowsOf(3);
         List<InputRow> raw = rowsOf(3);
-        RouteSearchController.Candidate c = new RouteSearchController.Candidate(Arrays.asList(calm, tidy), raw, false);
+        RouteFeed.Candidate c = new RouteFeed.Candidate(Arrays.asList(calm, tidy), raw, false);
         assertSame(calm, rig.controller.firstPassing(c, r -> null));
         assertSame(tidy, rig.controller.firstPassing(c, r -> r == calm ? "off" : null));
         assertSame(raw, rig.controller.firstPassing(c, r -> r == raw ? null : "off"));
         assertNull(rig.controller.firstPassing(c, r -> "off"));
-        RouteSearchController.Candidate recalm = new RouteSearchController.Candidate(Arrays.asList(calm), raw, true);
+        RouteFeed.Candidate recalm = new RouteFeed.Candidate(Arrays.asList(calm), raw, true);
         assertNull(rig.controller.firstPassing(recalm, r -> r == raw ? null : "off"));
-        RouteSearchController.Candidate none = new RouteSearchController.Candidate(new ArrayList<List<InputRow>>(), raw, false);
+        RouteFeed.Candidate none = new RouteFeed.Candidate(new ArrayList<List<InputRow>>(), raw, false);
         assertSame(raw, rig.controller.firstPassing(none, r -> null));
+    }
+
+    private static String described(Rig rig) {
+        StringBuilder out = new StringBuilder();
+        for (InputRow r : rig.inputs.getRows()) {
+            for (InputRow.Key k : InputRow.Key.values()) out.append(r.isKeyActive(k) ? k.name() : "");
+            out.append(r.getYaw()).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static void offerATickMore(Rig rig, int first) {
+        int ticks = rig.controller.foundTicks();
+        List<InputRow> shortest = new ArrayList<InputRow>();
+        for (InputRow r : rig.inputs.getRows().subList(first, first + ticks)) shortest.add(r.copy());
+        List<InputRow> longer = new ArrayList<InputRow>();
+        longer.add(new InputRow());
+        for (InputRow r : shortest) longer.add(r.copy());
+        rig.controller.offerPath(first, shortest, new double[]{4.0, 140.0, 39.0, 5.8}, longer, new double[]{3.0, 117.0, 25.0, 4.9}, null);
+    }
+
+    @Test
+    public void theCalmerPathCanBeShownAndTakenBack() {
+        Rig rig = new Rig(2);
+        rig.controller.addEnd();
+        rig.state.setFootprint(rig.controller.endIndex(), 5.001, 6.999, -0.999, 0.999);
+        int first = rig.controller.endIndex();
+        rig.controller.search();
+        rig.finish();
+        int ticks = rig.controller.foundTicks();
+        int rows = rig.inputs.size();
+        String before = described(rig);
+        offerATickMore(rig, first);
+        RouteSearchController.PathChoice choice = rig.controller.pathChoice();
+        assertEquals(0, choice.shown());
+        assertEquals(ticks, choice.ticks(0));
+        assertEquals(ticks + 1, choice.ticks(1));
+        assertEquals(25.0, choice.largest(1), 0.0);
+
+        rig.controller.showPath(1);
+        assertEquals(1, rig.controller.pathChoice().shown());
+        assertEquals(ticks + 1, rig.controller.foundTicks());
+        assertEquals(rows + 1, rig.inputs.size());
+        assertEquals(2, rig.rangeCount(first + ticks + 1));
+        assertEquals(0, rig.rangeCount(first + ticks));
+        Vec3dCore at = rig.positionAtStartOf(first + ticks + 1);
+        assertTrue(at.x >= 5.001 && at.x <= 6.999);
+
+        rig.controller.showPath(0);
+        assertEquals(0, rig.controller.pathChoice().shown());
+        assertEquals(before, described(rig));
+        assertEquals(2, rig.rangeCount(first + ticks));
+
+        rig.inputs.get(0).setYaw(5f);
+        assertNull(rig.controller.pathChoice());
+        rig.controller.showPath(1);
+        assertEquals(rows, rig.inputs.size());
+    }
+
+    @Test
+    public void theRowsBehindKeepTheirFacingWhenTheCalmerPathIsShown() {
+        Rig rig = routeWithIdleRows(6);
+        int landing = rig.inputs.size() - 1;
+        for (int i = 0; i < 3; i++) rig.inputs.getRows().add(new InputRow());
+        rig.state.onRowsInserted(landing + 1, 3, rig.inputs.size());
+        rig.inputs.get(landing + 1).setYaw(12f);
+        rig.checkpointAt(landing + 2);
+        float facing = rig.sim.getCurrentYaw();
+        rig.controller.recalculate(2, landing - 1);
+        rig.finish();
+        int ticks = rig.controller.foundTicks();
+        int rows = rig.inputs.size();
+        offerATickMore(rig, 2);
+        for (int path = 1; path >= 0; path--) {
+            rig.controller.showPath(path);
+            assertEquals(path, rig.controller.pathChoice().shown());
+            assertEquals(rows + path, rig.inputs.size());
+            assertEquals(2, rig.rangeCount(2 + ticks + path));
+            rig.checkpointAt(2 + ticks + path + 2);
+            assertEquals(0.0, Math.IEEEremainder(facing - rig.sim.getCurrentYaw(), 360.0), 1.0e-3);
+        }
     }
 
     private static List<InputRow> rowsOf(int n) {
@@ -213,7 +518,7 @@ public class RouteSearchControllerTest {
         rig.controller.shorten(1, 4);
         assertEquals(RouteSearchController.Mode.SHORTEN, rig.controller.mode());
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("Tick 4 clicks; select the ticks before or after it", rig.controller.failure());
+        assertEquals("Tick 4 has a click in it. Set Start after it or End before it", rig.controller.failure());
         assertEquals(6, rig.inputs.size());
     }
 
@@ -223,7 +528,7 @@ public class RouteSearchControllerTest {
         rig.inputs.get(2).setKeyActive(InputRow.Key.JUMP, true);
         rig.controller.shorten(1, 3);
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("The selection has to end on the ground, or the row after it needs X or Z constraints",
+        assertEquals("Your path is in the air at End. Pick a tick on the ground or put X or Z constraints on it",
                 rig.controller.failure());
         rig.controller.clearStatus();
         assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
