@@ -116,7 +116,7 @@ class ProofSet {
         return set;
     }
 
-    private static ProofSet point(double x, double z, double vx, double vz, boolean paired) {
+    static ProofSet point(double x, double z, double vx, double vz, boolean paired) {
         double[] h = new double[ANGLES * WIDTH];
         double pad = ROUNDING * (1 + Math.abs(x) + Math.abs(z) + 12 * (Math.abs(vx) + Math.abs(vz)));
         for (int p = 0; p < ANGLES; p++) {
@@ -206,6 +206,31 @@ class ProofSet {
         if (second * TINY < first) sum += first * at(p, lead);
         else pad *= 4;
         return sum + pad;
+    }
+
+    double support(double placeX, double placeZ, double speedX, double speedZ) {
+        double best = supportAxis(X, placeX, speedX) + supportAxis(Z, placeZ, speedZ);
+        for (int k = 0; k < COUNT; k++) {
+            double lead = LEADS[k];
+            double restX = speedX - lead * placeX;
+            double restZ = speedZ - lead * placeZ;
+            double pad = 4 * ROUNDING * (Math.abs(speedX) + Math.abs(speedZ) + Math.abs(lead) * (Math.abs(placeX) + Math.abs(placeZ))) * quickest();
+            best = Math.min(best, support(placeX, placeZ, lead) + supportSpeed(restX, restZ) + pad);
+        }
+        return pair == null ? best : Math.min(best, ProofPair.support(pair, placeX, placeZ, speedX, speedZ));
+    }
+
+    private double supportAxis(int axis, double place, double speed) {
+        int up = axis == X ? 0 : ANGLES / 4;
+        if (place == 0) return Math.abs(speed) * bound[(speed >= 0 ? up : up + HALF) * WIDTH + SPEED];
+        double size = Math.abs(place);
+        return size * at(place > 0 ? up : up + HALF, speed / place) + 4 * ROUNDING * (size * scale() + Math.abs(speed) * quickest());
+    }
+
+    private double quickest() {
+        double most = 0;
+        for (int p = 0; p < ANGLES; p += ANGLES / 4) most = Math.max(most, Math.abs(bound[p * WIDTH + SPEED]));
+        return most;
     }
 
     double supportSpeed(double dx, double dz) {
