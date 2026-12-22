@@ -107,6 +107,14 @@ final class ExactLandWay {
         return out;
     }
 
+    static ExactLandStep step(ProofNode from, ProofNode next) {
+        if (from.set instanceof ExactLandSet && !(next.set instanceof ExactLandSet)) {
+            ExactLandStep out = ((ExactLandSet) from.set).sneaked(next.set);
+            if (out != null) return out;
+        }
+        return step(next);
+    }
+
     static ExactLandStep step(ProofNode next) {
         ExactLandStep step = ExactLandSet.step(next.set);
         if (step != null) return step;

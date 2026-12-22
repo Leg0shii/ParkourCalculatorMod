@@ -14,6 +14,7 @@ final class ExactLandStep {
     double clamp = FAR;
     boolean crept;
     boolean unknown;
+    final boolean[] held = {true, true};
 
     ExactLandStep copy() {
         ExactLandStep out = new ExactLandStep();
@@ -27,6 +28,7 @@ final class ExactLandStep {
         out.clamp = clamp;
         out.crept = crept;
         out.unknown = unknown;
+        System.arraycopy(held, 0, out.held, 0, 2);
         return out;
     }
 

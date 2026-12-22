@@ -5,16 +5,25 @@ final class ExactLandSet extends ProofSet {
     final ProofSet own;
     final ExactLandStep step;
     final boolean moved;
+    private final Sneak sneak;
 
-    private ExactLandSet(ProofSet own, ExactLandStep step, boolean moved) {
+    private static final class Sneak {
+        double push = Double.POSITIVE_INFINITY;
+        double keep = Double.NaN;
+        ProofSet pushed;
+        ExactLandStep step;
+    }
+
+    private ExactLandSet(ProofSet own, ExactLandStep step, boolean moved, Sneak sneak) {
         super(null);
         this.own = own;
         this.step = step;
         this.moved = moved;
+        this.sneak = sneak;
     }
 
     static ExactLandSet of(ProofSet own) {
-        return new ExactLandSet(own, new ExactLandStep(), false);
+        return new ExactLandSet(own, new ExactLandStep(), false, new Sneak());
     }
 
     static ProofSet inner(ProofSet set) {
@@ -41,8 +50,34 @@ final class ExactLandSet extends ProofSet {
         return step;
     }
 
+    ExactLandStep sneaked(ProofSet after) {
+        if (sneak.pushed == null || Double.isNaN(sneak.keep) || sneak.step.unknown) return null;
+        ExactLandStep out = new ExactLandStep();
+        out.crept = true;
+        out.push = sneak.push;
+        out.slow = sneak.step.slow;
+        for (int axis = 0; axis < 2; axis++) {
+            double x = 1 - axis;
+            double low = -after.support(-x, -axis, 0.0);
+            double high = after.support(x, axis, 0.0);
+            double slowest = -after.supportSpeed(-x, -axis);
+            double fastest = after.supportSpeed(x, axis);
+            out.keep[axis] = sneak.keep;
+            if (high - low < TIGHT && Math.max(Math.abs(slowest), Math.abs(fastest)) < TIGHT) {
+                out.stop[axis] = 0.5 * (low + high);
+                continue;
+            }
+            if (Math.abs(fastest - sneak.keep * sneak.pushed.supportSpeed(x, axis)) > SAME || Math.abs(slowest + sneak.keep * sneak.pushed.supportSpeed(-x, -axis)) > SAME) return null;
+            ExactLandStep.cut(out.after, axis, low, high);
+        }
+        return out;
+    }
+
+    private static final double TIGHT = 1.0e-6;
+    private static final double SAME = 1.0e-5;
+
     private ExactLandSet with(ProofSet set, ExactLandStep next) {
-        return set == null ? null : new ExactLandSet(set, next, moved);
+        return set == null ? null : new ExactLandSet(set, next, moved, sneak);
     }
 
     @Override
@@ -111,7 +146,13 @@ final class ExactLandSet extends ProofSet {
         ExactLandStep next = step.copy();
         if (moved || step.push > 0.0) next.unknown = true;
         next.push = Math.max(step.push, radius);
-        return with(own.push(radius), next);
+        ProofSet after = own.push(radius);
+        if (radius < sneak.push && after != null) {
+            sneak.push = radius;
+            sneak.pushed = after;
+            sneak.step = next;
+        }
+        return with(after, next);
     }
 
     @Override
@@ -142,6 +183,7 @@ final class ExactLandSet extends ProofSet {
         next.keep[0] = keepX;
         next.keep[1] = keepZ;
         ProofSet after = own.advance(stopX, stopZ, keepX, keepZ);
-        return after == null ? null : new ExactLandSet(after, next, true);
+        if (Double.isNaN(sneak.keep)) sneak.keep = Double.isNaN(stopX) ? keepX : Double.isNaN(stopZ) ? keepZ : Double.NaN;
+        return after == null ? null : new ExactLandSet(after, next, true, sneak);
     }
 }
