@@ -159,6 +159,7 @@ public final class PlanSearch {
         volatile int lag;
         volatile boolean waited;
         PlanLeads.Lead lead = PlanLeads.NONE;
+        volatile int barrenLag;
         final AtomicLong listed = new AtomicLong();
         final AtomicInteger landed = new AtomicInteger();
         PlanKicks.Kick kick;
@@ -1350,6 +1351,41 @@ public final class PlanSearch {
         };
     }
 
+    private static final int BARREN_FROM = Integer.getInteger("pkc.route.barrenFrom", 4000);
+    private static final long LEADS_ON = Long.MIN_VALUE / 2;
+    private final Map<List<Integer>, AtomicLong> barren = new ConcurrentHashMap<List<Integer>, AtomicLong>();
+
+    private AtomicLong barren(Root root) {
+        if (BARREN_FROM <= 0 || root.touch == null || map.ladders[root.touch.ladder].wet()) {
+            return null;
+        }
+        PlanLadder ladder = map.ladders[root.touch.ladder];
+        return barren.computeIfAbsent(Arrays.asList(ladder.x, ladder.z), k -> new AtomicLong());
+    }
+
+    private boolean waitsForBetter(Root root) {
+        AtomicLong spent = barren(root);
+        int lag = 0;
+        for (long most = BARREN_FROM; spent != null && spent.get() > most; most *= WAIT_GROWTH) {
+            lag++;
+        }
+        if (lag <= root.barrenLag) {
+            return false;
+        }
+        root.lag += lag - root.barrenLag;
+        root.barrenLag = lag;
+        return true;
+    }
+
+    private void passed(Root root) {
+        AtomicLong spent = barren(root);
+        if (spent != null) {
+            spent.set(LEADS_ON);
+            root.lag -= root.barrenLag;
+            root.barrenLag = 0;
+        }
+    }
+
     private boolean overtaken(Root root) {
         if (!LEADS || EARLIER == 0 || root.touch == null || root.waited || map.ladders[root.touch.ladder].wet() || !earlier.holds(map.ladders[root.touch.ladder], root.offset, root.start.posY)) {
             return false;
@@ -1364,7 +1400,7 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 Root root = level.root;
-                if (overtaken(root)) {
+                if (overtaken(root) || waitsForBetter(root)) {
                     add(listing(level, round));
                     return;
                 }
@@ -1558,6 +1594,10 @@ public final class PlanSearch {
             }
         }
         root.listed.addAndGet(tree.work());
+        AtomicLong spent = barren(root);
+        if (spent != null && tree.plans.isEmpty() && tree.grabs.isEmpty()) {
+            spent.addAndGet(tree.work());
+        }
         work.addAndGet(tree.work());
         return tree;
     }
@@ -1749,6 +1789,9 @@ public final class PlanSearch {
                     if (level.root.lead.nearer(draft, candidate.miss)) {
                         raise(level.root.lead, draft);
                     }
+                }
+                if (passes) {
+                    passed(level.root);
                 }
                 int tick = passes || candidate == null ? -1 : solver.deadEnd(candidate);
                 if (tick > 0) {
