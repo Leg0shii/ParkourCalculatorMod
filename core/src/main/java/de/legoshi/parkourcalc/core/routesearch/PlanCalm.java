@@ -56,8 +56,8 @@ public final class PlanCalm {
     private static final double CLOSE = 1.0e-3;
     private static final int LAND_TURNS = 6;
     static final double WARM = 12.0;
-    private static final int COLD = 4;
-    private static final int QUICK_ROUNDS = 150;
+    static final int COLD = Integer.getInteger("k.cold", 4);
+    static final int QUICK_ROUNDS = Integer.getInteger("k.first", 150);
     private static final double MIX = 0.3;
     private static final double FLIP = 0.1;
     private static final double RUN = 0.15;
