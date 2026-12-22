@@ -618,6 +618,7 @@ public class RouteBenchSuite {
         if (name.equals("diffrows")) return (p, budget) -> diffRows(p, budget);
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
+        if (name.equals("looseprobe")) return (p, budget) -> looseProbe(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
@@ -630,6 +631,22 @@ public class RouteBenchSuite {
         p.sim.restoreCheckpoint(p.start);
         r.note = de.legoshi.parkourcalc.core.routesearch.FieldBench.run(p.grid, p.sim.getCurrentPosition(), p.goal.region(), 16, 24, p.costs);
         return r;
+    }
+
+    static Result looseProbe(final Problem p, long budget) {
+        Result res = new Result();
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
+        String[] names = System.getProperty("pkc.loose.targets").split(",");
+        int[] targets = new int[names.length];
+        for (int i = 0; i < names.length; i++) {
+            targets[i] = Integer.parseInt(names[i]);
+        }
+        res.note = de.legoshi.parkourcalc.core.routesearch.LooseProbe.run(w0, p.timeline, start, p.goal, targets, budget / targets.length);
+        return res;
     }
 
     static Result plan(final Problem p, final long budget) {
