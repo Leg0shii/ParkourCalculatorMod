@@ -58,6 +58,7 @@ public final class RouteChain {
         public float[] yaws;
         public long work;
         public int windows;
+        public double left = Double.NaN;
         public String note = "";
 
         public boolean found() {
@@ -145,7 +146,7 @@ public final class RouteChain {
         }
 
         boolean hopeless() {
-            return from.tick + least + to.bare >= limit || late(from);
+            return from.tick + least + to.bare >= Math.min(limit, outside) || late(from);
         }
 
         void open() {
@@ -199,14 +200,11 @@ public final class RouteChain {
                 from.looks++;
                 done = true;
                 nanos += System.nanoTime() - t0;
-                spent[0].addAndGet(nanos);
                 return;
             }
             if (!opened) {
                 opened = true;
                 open();
-                spent[1].addAndGet(System.nanoTime() - t0);
-                t0 = System.nanoTime();
             }
             if (!done) {
                 PlanSearch search = turns.get(next++ % turns.size());
@@ -227,7 +225,6 @@ public final class RouteChain {
                 done = turns.isEmpty();
             }
             nanos += System.nanoTime() - t0;
-            spent[2].addAndGet(System.nanoTime() - t0);
         }
     }
 
@@ -248,6 +245,7 @@ public final class RouteChain {
     private final long began = System.nanoTime();
     private RouteChainMap map;
     private volatile int limit = Integer.MAX_VALUE;
+    private volatile int outside = Integer.MAX_VALUE;
     private final RouteChainSeams seams;
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
@@ -289,11 +287,15 @@ public final class RouteChain {
         }
     }
 
+    public void shorterThan(int ticks) {
+        outside = ticks;
+    }
+
     public Result run() {
         map = new RouteChainMap(world, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
         map.aim(goal.region());
+        result.left = map.start.left;
         note(String.format(Locale.ROOT, "map %s left %.0f", map, map.start.left));
-        note(map.way());
         stops.add(new Stop(null, origin.copy(), new int[0], new float[0], map.start));
         PlanLoose.together(config.threads, () -> {
             for (Leg leg = take(); leg != null; leg = take()) {
@@ -310,7 +312,6 @@ public final class RouteChain {
         for (Leg leg : legs) {
             note(leg, "left");
         }
-        note("look, open, search " + spent[0].get() / 1000000 + " " + spent[1].get() / 1000000 + " " + spent[2].get() / 1000000);
         result.work += map.work();
         result.note = note.toString();
         return result;
@@ -457,7 +458,7 @@ public final class RouteChain {
     }
 
     private boolean usable(Stop stop) {
-        return (!stop.looking || stop.ahead != null) && stop.tries < MOST_TRIES && !late(stop) && stop.tick + stop.node.bare < limit;
+        return (!stop.looking || stop.ahead != null) && stop.tries < MOST_TRIES && !late(stop) && stop.tick + stop.node.bare < Math.min(limit, outside);
     }
 
     private Stop best() {
@@ -546,17 +547,6 @@ public final class RouteChain {
             least = from.tried.contains(at.node) ? least : Math.min(least, value(from, at) + config.beside * beside(from, at.node));
         }
         return least;
-    }
-
-    private final java.util.concurrent.atomic.AtomicLong[] spent = {new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong()};
-    private String dbg(Stop stop) {
-        List<RouteChainMap.Reached> all = new ArrayList<RouteChainMap.Reached>(stop.ahead);
-        all.sort((a, b) -> Double.compare(value(stop, a), value(stop, b)));
-        StringBuilder out = new StringBuilder(String.format(" left %.0f [%.2f %.2f v %.3f %.3f %.3f]:", stop.node.left, stop.player.posX, stop.player.posZ, stop.player.motionX, stop.player.motionY, stop.player.motionZ));
-        for (int i = 0; i < Math.min(5, all.size()); i++) {
-            out.append(String.format(" %.1f*%s+%d+%.0f", all.get(i).hops, map.name(all.get(i).node), all.get(i).tick, all.get(i).node.left));
-        }
-        return out.toString();
     }
 
     private void learn(Stop stop) {
@@ -659,7 +649,7 @@ public final class RouteChain {
             leg.from.ahead = new ArrayList<RouteChainMap.Reached>();
         }
         if (leg.looks) {
-            note(String.format(Locale.ROOT, "%s at %d sees %d in %.1f s%s", map.name(leg.from.node), leg.from.tick, leg.from.ahead.size(), leg.nanos / 1.0e9, dbg(leg.from)));
+            note(String.format(Locale.ROOT, "%s at %d sees %d in %.1f s", map.name(leg.from.node), leg.from.tick, leg.from.ahead.size(), leg.nanos / 1.0e9));
             learn(leg.from);
             notifyAll();
             return;

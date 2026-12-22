@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
@@ -656,26 +657,11 @@ final class RouteChainMap {
         return hop.ticks + 10.0 * hop.failures;
     }
 
-    String way() {
-        StringBuilder out = new StringBuilder("WAY");
-        for (Node at = start; at.left > 0.0 && out.length() < 4000; ) {
-            Hop best = null;
-            for (Hop hop : at.hops.values()) {
-                if (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left) {
-                    best = hop;
-                }
-            }
-            out.append(" +" + best.ticks + " " + name(best.to) + (best.to.bounce > 0 ? "b" + best.to.bounce : ""));
-            at = best.to;
-        }
-        return out.toString();
-    }
-
     String name(Node node) {
         if (node.stands()) {
-            return String.format(java.util.Locale.ROOT, "(%.1f %.2f %.1f)", node.x, node.height, node.z);
+            return String.format(Locale.ROOT, "(%.1f %.2f %.1f)", node.x, node.height, node.z);
         }
-        return node.ladder < 0 ? "start" : String.format(java.util.Locale.ROOT, "ladder(%d %.1f %d)", map.ladders[node.ladder].x, node.height, map.ladders[node.ladder].z);
+        return node.ladder < 0 ? "start" : String.format(Locale.ROOT, "ladder(%d %.1f %d)", map.ladders[node.ladder].x, node.height, map.ladders[node.ladder].z);
     }
 
     @Override

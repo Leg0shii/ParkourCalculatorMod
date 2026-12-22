@@ -114,6 +114,7 @@ public final class RouteSearchController {
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final String PLAN_TASK = "plan";
     private static final String LOOSE_TASK = "loose";
+    private static final String CHAIN_TASK = "chain";
     private static final int LOOSE_THREADS = Integer.getInteger("pkc.route.looseThreads", 1);
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
@@ -223,6 +224,7 @@ public final class RouteSearchController {
     private volatile List<InputRow> tailLater;
     private volatile String tailSource = "front tails";
     private final java.util.concurrent.atomic.AtomicInteger tailLanes = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger chainLanes = new java.util.concurrent.atomic.AtomicInteger();
     private volatile HopSearch retryHop;
     private volatile int frontCheapLeft;
     private volatile boolean hopKept;
@@ -1450,6 +1452,11 @@ public final class RouteSearchController {
                 queues.add(new java.util.concurrent.ConcurrentLinkedQueue<String>(java.util.Collections.singleton(LOOSE_TASK)));
                 tailLanes.incrementAndGet();
             }
+            if (RouteChainLane.ON) {
+                queues.add(new java.util.concurrent.ConcurrentLinkedQueue<String>(java.util.Collections.singleton(CHAIN_TASK)));
+                tailLanes.incrementAndGet();
+                chainLanes.incrementAndGet();
+            }
         }
         if (retryFront && fastModel && retryRow < 0 && !retryRange().isEmpty()) {
             java.util.Queue<String> own = new java.util.concurrent.ConcurrentLinkedQueue<String>();
@@ -1466,9 +1473,10 @@ public final class RouteSearchController {
         frontLandTraced = ownLander;
         for (int i = 0; i < queues.size(); i++) {
             final java.util.Queue<String> queue = queues.get(i);
-            final boolean tailing = queue == tailQueue || PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek());
+            final boolean chaining = CHAIN_TASK.equals(queue.peek());
+            final boolean tailing = queue == tailQueue || PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek()) || chaining;
             final boolean waits = queue == tailQueue && i > 0 && queues.get(i - 1) == queue;
-            boolean leads = PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek());
+            boolean leads = PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek()) || chaining;
             Thread t = crew.thread(leads ? RouteCrew.Rank.LEAD : RouteCrew.Rank.REST, "pkc-route-front-" + i, () -> {
                 try {
                     if (waits) awaitTails(run);
@@ -1476,6 +1484,7 @@ public final class RouteSearchController {
                     while ((task = nextFront(run, queue)) != null) {
                         List<InputRow> rows = PLAN_TASK.equals(task) ? frontPlan(run, f, template, g, note)
                                 : LOOSE_TASK.equals(task) ? frontLoose(run, f, template, g, note)
+                                : CHAIN_TASK.equals(task) ? frontChain(run, f, template, g, note)
                                 : task.startsWith("tails:") ? frontTails(run, f, task, index, template, g, patches, note)
                                 : "hop".equals(task) ? frontHop(run, f, template, g, note)
                                 : "retry".equals(task) ? frontRetry(run, g, patches, note)
@@ -1494,6 +1503,7 @@ public final class RouteSearchController {
                 } finally {
                     SimTrace.enter(null);
                     if (tailing) tailLanes.decrementAndGet();
+                    if (chaining) chainLanes.decrementAndGet();
                     if (alive.decrementAndGet() == 0) {
                         if (ownLander != null) {
                             try {
@@ -1561,7 +1571,7 @@ public final class RouteSearchController {
     }
 
     private static boolean outlastsFirst(String task) {
-        return PLAN_TASK.equals(task) || LOOSE_TASK.equals(task) || task.startsWith("tails:");
+        return PLAN_TASK.equals(task) || LOOSE_TASK.equals(task) || CHAIN_TASK.equals(task) || task.startsWith("tails:");
     }
 
     private void awaitTails(Object run) throws InterruptedException {
@@ -1774,6 +1784,22 @@ public final class RouteSearchController {
         PlanLoose.Result r = search[0].run();
         note.append(String.format(Locale.ROOT, " loose[%s,%s %.1fM work, %.1fs]", r.note, gains, r.work / 1e6, (System.nanoTime() - t0) / 1e9));
         return null;
+    }
+
+    private List<InputRow> frontChain(final Object run, FastRoute f, InputRow template, ConstraintGoal g, StringBuffer note) {
+        SimTrace.enter("front chain");
+        FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        FastWorld base = timeline != null ? timeline[0] : f.world;
+        WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
+        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(),
+                () -> tailsWanted(run), rows -> tailRoute(run, rows, "chain")).run());
+        return null;
+    }
+
+    private void awaitChain() throws InterruptedException {
+        while (chainLanes.get() > 0 && !portfolioStopped && landed() == null && !switchReady() && untilDeadline() > 0) {
+            Thread.sleep(LANE_POLL_MILLIS);
+        }
     }
 
     private TailSearch tailSearch(FastRoute f, int width, int index, InputRow template, ConstraintGoal g, RouteSearch.Patches patches,
@@ -3838,6 +3864,7 @@ public final class RouteSearchController {
                         runSliced(s, untilDeadline());
                     }
                     markFound(s);
+                    if (s.status() != RouteSearch.Status.FOUND) awaitChain();
                     expireAttempt(s);
                 }
             } else {
