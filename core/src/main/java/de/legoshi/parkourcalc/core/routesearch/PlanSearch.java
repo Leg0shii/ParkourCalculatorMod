@@ -409,7 +409,7 @@ public final class PlanSearch {
 
     private void prove() {
         int ticks = limit;
-        String unseen = RouteBound.unseen(forward, worldAt(0), timeline, origin, goal.region(), ticks);
+        String unseen = RouteBound.unseen(forward, worldAt(0), timeline, origin, goal.region(), ticks, config.cancelled);
         result.bound.unseen(unseen);
         if (unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
             synchronized (this) {

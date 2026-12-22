@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 
 public final class RouteBound {
 
@@ -29,7 +30,7 @@ public final class RouteBound {
     private int tried;
     private int known;
 
-    static String unseen(PlanForward forward, FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, int ticks) {
+    static String unseen(PlanForward forward, FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, int ticks, BooleanSupplier stopped) {
         int[] low = {edge(origin.posX, goal.min.x, -1), edge(origin.posY, goal.min.y, -1), edge(origin.posZ, goal.min.z, -1)};
         int[] high = {edge(origin.posX, goal.max.x, 1), edge(origin.posY, goal.max.y, 1), edge(origin.posZ, goal.max.z, 1)};
         StringBuilder out = new StringBuilder();
@@ -37,9 +38,12 @@ public final class RouteBound {
         if (least - SPARE < ticks) {
             out.append(", by a ladder perhaps ").append(least);
         }
-        int swims = leastByWater(world, low, high, origin, goal);
-        if (swims - SPARE < ticks) {
-            out.append(", by water perhaps ").append(swims);
+        if (leastByWater(world, low, high, origin, goal) - SPARE < ticks) {
+            PlanMap wet = new PlanMap(world, origin, goal, true);
+            int swims = wet.kicks() ? new PlanForward(wet, ticks - 1, stopped).seekGoal() : -1;
+            if (swims >= 0 || stopped.getAsBoolean()) {
+                out.append(", by water perhaps ").append(swims);
+            }
         }
         FastWorld seen = world;
         boolean changes = false;
