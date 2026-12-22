@@ -69,6 +69,7 @@ public final class WaveRoute {
     private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
+    private static final long TRACK_QUICK_NANOS = Long.getLong("pkc.route.trackQuickMs", 1500L) * 1_000_000L;
     private static final long QUICK_NANOS = 2_000_000_000L;
     private static final int QUICK_CAP = 4000;
     private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
@@ -992,7 +993,7 @@ public final class WaveRoute {
             TurnTrack.Config config = new TurnTrack.Config();
             config.threads = Math.max(1, threads);
             config.worlds = worlds;
-            config.nanos = quick ? quickNanos : tracks ? TRACK_BESIDE_NANOS : TRACK_NANOS;
+            config.nanos = quick ? Math.min(quickNanos, TRACK_QUICK_NANOS) : tracks ? TRACK_BESIDE_NANOS : TRACK_NANOS;
             if (quick) {
                 config.passes = 1;
                 config.cap = quickCap;
