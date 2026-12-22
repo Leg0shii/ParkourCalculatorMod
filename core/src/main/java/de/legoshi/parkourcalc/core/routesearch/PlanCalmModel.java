@@ -754,11 +754,28 @@ final class PlanCalmModel {
         return before < -SAME && after > before;
     }
 
+    private boolean walled(double[] r, int t, double[][] place) {
+        if (t == 0) {
+            return false;
+        }
+        double[] at = new double[2];
+        for (int i = 0; i < 2; i++) {
+            double inset = Math.min(ALIKE, 0.5 * (r[2 * i + 1] - r[2 * i]));
+            at[i] = Math.max(r[2 * i] + inset, Math.min(r[2 * i + 1] - inset, place[i][t]));
+        }
+        for (double[] box : bodies.get(t - 1)) {
+            if (within(box, at[0], at[1])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void stay(List<double[]> rects, int t, double[][] place) {
         double[] best = null;
         double most = -FAR;
         for (double[] r : rects) {
-            double room = room(r, place[0][t], place[1][t]);
+            double room = room(r, place[0][t], place[1][t]) - (walled(r, t, place) ? NEAR : 0.0);
             if (room > most) {
                 most = room;
                 best = r;
@@ -946,6 +963,12 @@ final class PlanCalmModel {
         rest = from.rest.clone();
     }
 
+    void shift(double[] by, double way) {
+        for (int k = 0; k < count; k++) {
+            limit[k] += way * by[k];
+        }
+    }
+
     void firm() {
         for (int k = 0; k < count; k++) {
             if (kind[k] == RAW) {
@@ -991,6 +1014,14 @@ final class PlanCalmModel {
         held = new boolean[][]{keeps[0].clone(), keeps[1].clone()};
         guarded = new boolean[2][n];
         guard(path);
+    }
+
+    boolean guards(Path path) {
+        int before = count;
+        if (held != null) {
+            guard(path);
+        }
+        return count > before;
     }
 
     private void guard(Path path) {
@@ -1115,6 +1146,7 @@ final class PlanCalmModel {
         if (held != null) {
             guard(path);
         }
+        boolean[] strays = new boolean[2];
         for (int t = 0; t < n; t++) {
             FastPlayer b = played[t + 1];
             if (b == null || b.onGround != trace[t + 1].onGround || Math.abs(b.posY - trace[t + 1].posY) > SAME) {
@@ -1122,10 +1154,14 @@ final class PlanCalmModel {
             }
             for (int i = 0; i < 2; i++) {
                 off = Math.max(off, Math.abs(x(b, i) - path.place[i][t + 1]));
+                strays[i] = strays[i] || Math.abs(motion(played[t], i)) >= inertia != path.keeps[i][t] && push[i][t] == 0.0;
+                if (hit[i][t] != 0) {
+                    strays[i] = false;
+                }
                 if (hit[i][t] == 0 && !stuck[i][t] && !(b.collidedHorizontally && motion(b, i) == 0.0)) {
                     double goes = goes(path, i, t);
                     double extra = x(b, i) - x(played[t], i) - goes - trim[i][t];
-                    if (Math.abs(extra) < ALIKE) {
+                    if (!strays[i] && Math.abs(extra) < ALIKE) {
                         bias[i][t] = extra;
                     }
                 }
