@@ -81,7 +81,6 @@ public final class ExactLane implements Runnable {
     private static final int OTHER_STEP = 10;
     private static final int FREE_BEFORE = 15;
     private static final double EQUAL = 1.0e-4;
-    private static final double CLIMB = 0.42;
     private static final int FREE_LEAST = 5;
     private static final int FREE_BOLD = 4;
     private static final int FREE_ROOM = 6;
@@ -897,7 +896,7 @@ public final class ExactLane implements Runnable {
             low += fall;
             fall = (fall - 0.08) * 0.98;
         }
-        double high = start.posY + 1.0 + horizon * Math.max(CLIMB, start.motionY);
+        double high = start.posY + 1.0 + horizon * Math.max(ExactBlocksEffects.of(start, world).climb, Math.abs(start.motionY));
         TreeSet<Double> tops = new TreeSet<Double>();
         for (FastWorld w : worlds()) {
             if (low - 1.0 < ExactWorlds.known(w) || high + 1.0 > w.maxY()) throw new IllegalStateException("another height of the goal may lie beyond the known blocks");
