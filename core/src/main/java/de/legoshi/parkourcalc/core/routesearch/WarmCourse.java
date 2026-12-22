@@ -19,12 +19,13 @@ final class WarmCourse {
     private static final BlockKind FENCE = BlockKind.of("minecraft:oak_fence", 0, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 0.625});
     private static final BlockKind EAST_LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind SOUTH_LADDER = BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1});
+    private static final BlockKind AIR = BlockKind.EMPTY;
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final long ORDERS_FROM = 2_000L;
     private static final double REST_FALL = -0.0784000015258789;
     private static final double[] SHIFTS = {0.0, -0.2, 0.25, -0.35, 0.1};
 
-    enum Kind { CORNERS, LADDERS, POOL, STAIRS }
+    enum Kind { CORNERS, LADDERS, TOWN, POOL, STAIRS }
 
     private final Kind kind;
     private final FastWorld world = new FastWorld(-10, -4, -12, 26, 24, 14);
@@ -55,6 +56,19 @@ final class WarmCourse {
                 fill(4, 1, 3, 4, 2, 3, STONE);
                 fill(7, 3, 1, 8, 3, 1, STONE);
                 goal = top(7, 1, 4.0);
+                break;
+            case TOWN:
+                for (int x = -6; x <= 14; x += 4) {
+                    for (int z = -8; z <= 10; z += 3) {
+                        int y = ((x * 5 + z * 3) % 7 + 7) % 3;
+                        fill(x, 0, z, x + (z & 1), y, z, (x + z) % 5 == 0 ? SLAB : STONE);
+                        fill(x + 2, y + 1, z + 1, x + 2, y + 4, z + 1, z % 2 == 0 ? STONE : FENCE);
+                    }
+                }
+                fill(10, 1, 0, 10, 1, 0, STONE);
+                fill(9, 1, 0, 9, 1, 0, EAST_LADDER);
+                fill(10, 2, 0, 10, 4, 1, AIR);
+                goal = top(10, 0, 2.0);
                 break;
             case POOL:
                 fill(5, 1, 0, 5, 1, 0, WATER);

@@ -623,7 +623,7 @@ final class PlanReach {
 
     private PlanCells grab(Leg leg, PlanCells cells, int t, double y, double vy, int limit) {
         PlanCells left = cells;
-        for (int i = 0; i < map.ladders.length && leg.climb == null; i++) {
+        for (int i = 0; i < map.ladders.length && (leg.climb == null || map.ladders[leg.climb.ladder].wet()); i++) {
             if (map.ladders[i].wet() || !map.ladders[i].spans(y)) {
                 continue;
             }

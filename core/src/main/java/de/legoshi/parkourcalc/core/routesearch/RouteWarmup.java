@@ -16,8 +16,9 @@ public final class RouteWarmup {
     private static final long COURSE_NANOS = 800_000_000L;
     private static final long SOLVED_COURSE_NANOS = 1_500_000_000L;
     private static final long IMPROVE_NANOS = 2_500_000_000L;
+    private static final boolean PLANS = !"false".equals(System.getProperty("pkc.route.warmPlans"));
     private static final long PLAN_WORK = 1_000_000L;
-    private static final long PLAN_CALM_NANOS = 200_000_000L;
+    private static final long PLAN_CALM_NANOS = 120_000_000L;
     private static final int PLAN_PRIORITY = 3;
     private static final int NARROW_BEAM = 100;
     private static final boolean LOG = Boolean.getBoolean("pkc.route.warmupLog");
@@ -76,7 +77,7 @@ public final class RouteWarmup {
 
     private static int courses(ThreadGroup group, long budgetNanos, int threads, AtomicBoolean cancel) {
         long end = System.nanoTime() + budgetNanos;
-        int planners = threads < 4 ? 1 : threads / 4;
+        int planners = !PLANS ? 0 : threads < 4 ? 1 : threads / 4;
         for (int i = 0; i < planners; i++) {
             plans(new ThreadGroup(group.getParent(), "pkc-route-warmup-plans"), i, end, cancel);
         }
