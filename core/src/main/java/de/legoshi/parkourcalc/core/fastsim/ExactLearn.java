@@ -735,7 +735,10 @@ final class ExactLearn {
     Order order;
     private long parted;
     private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.learn.together"));
+    private static final int PATIENCE = Integer.getInteger("pkc.learn.patience", 300);
     private boolean together;
+    private boolean stills;
+    private long restarts;
     private static final boolean KNOWN = !"false".equals(System.getProperty("pkc.learn.known"));
     private static final boolean ACTIVE = "true".equals(System.getProperty("pkc.learn.active"));
     private static final int MOST_KNOWN = 60000;
@@ -1575,8 +1578,9 @@ final class ExactLearn {
 
     private int finish(int length, Reason own) {
         landings = 0;
+        stills = TOGETHER && PATIENCE <= 0;
         int end = replay(length);
-        left = Integer.MAX_VALUE;
+        left = TOGETHER && !stills ? PATIENCE : Integer.MAX_VALUE;
         if (end == FREE || end == OVER) return end;
         if (leapTo < 0) {
             clear();
@@ -1584,7 +1588,20 @@ final class ExactLearn {
                 own.parts.add(leaf(length));
                 return DEAD;
             }
+            int had = own.parts.size();
             end = open(length, own);
+            if (end == LATER && leapTo < 0 && TOGETHER && !stills) {
+                restarts++;
+                clear();
+                own.parts.subList(had, own.parts.size()).clear();
+                stills = true;
+                left = Integer.MAX_VALUE;
+                if (solve(length)) {
+                    own.parts.add(leaf(length));
+                    return DEAD;
+                }
+                end = open(length, own);
+            }
         }
         if (end == LATER) clear();
         return end;
@@ -2381,7 +2398,7 @@ final class ExactLearn {
             most = d;
             best = i;
         }
-        if (best >= 0) return TOGETHER ? still(length) : new Split(REST, best, null);
+        if (best >= 0) return stills ? still(length) : new Split(REST, best, null);
         for (int i = 2 * base; i < 2 * length; i++) {
             double limit = part[i / 2].step.clamp;
             if (slides[i] != OPEN || !(limit < FAR) || part[i / 2].speed != null) continue;
@@ -2460,7 +2477,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts);
     }
 }
