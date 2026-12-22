@@ -589,7 +589,7 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
-    private void played(List<InputRow> rows, int[] keys, float[] yaws) {
+    void played(List<InputRow> rows, int[] keys, float[] yaws) {
         Movement189 movement = new Movement189(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(start);

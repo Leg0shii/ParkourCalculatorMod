@@ -273,6 +273,19 @@ public final class RouteSearch {
         return layerBest;
     }
 
+    int layerStates() {
+        return layer.size();
+    }
+
+    FastPlayer layerPlayer(int index) {
+        Checkpoint c = layer.get(index).checkpoint;
+        return c == null ? null : ((FastSimulator.State) c).player;
+    }
+
+    List<InputRow> layerRows(int index) {
+        return rowsTo(layer.get(index));
+    }
+
     public double layerBestScore() {
         return layerBestScore;
     }
