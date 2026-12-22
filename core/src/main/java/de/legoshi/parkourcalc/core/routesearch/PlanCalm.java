@@ -105,6 +105,8 @@ public final class PlanCalm {
     private long drafts;
     private final StringBuilder misses = new StringBuilder();
     private int tried;
+    private int corners;
+    private int crossed;
     private boolean quick;
     private double[] quicks = QUICKS[0];
     private AtomicIntegerArray fate;
@@ -147,19 +149,10 @@ public final class PlanCalm {
                 threads[i].start();
             }
         }
-        crew[0].run(keys, yaws, seeds, lead);
-        boolean interrupted = false;
-        for (int i = 1; i < crew.length; i++) {
-            while (threads[i].isAlive()) {
-                try {
-                    threads[i].join();
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                }
-            }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
+        try {
+            crew[0].run(keys, yaws, seeds, lead);
+        } finally {
+            await(threads);
         }
         Result best = lead.get() == null ? crew[0].best : lead.get();
         int landings = 0;
@@ -171,9 +164,25 @@ public final class PlanCalm {
             tried += calm.tried;
         }
         best.drafts = drafts;
-        best.note = crew[0].note + String.format(Locale.ROOT, "%d of %d seeds land%s", landings, tried,
+        best.note = crew[0].note + String.format(Locale.ROOT, "%d of %d seeds land, %d of %d corners%s", landings, tried, crew[0].crossed, crew[0].corners,
                 crew[0].misses.length() == 0 ? "" : ", breaks" + crew[0].misses);
         return best;
+    }
+
+    private static void await(Thread[] threads) {
+        boolean interrupted = false;
+        for (Thread thread : threads) {
+            while (thread != null && thread.isAlive()) {
+                try {
+                    thread.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private boolean spent() {
@@ -408,7 +417,7 @@ public final class PlanCalm {
     }
 
     private boolean refine(Draft at, double[] stiffs, int steps, double bar) {
-        if (!newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)) {
+        if (config.cancelled.getAsBoolean() || !newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)) {
             return false;
         }
         judge(at);
@@ -443,6 +452,7 @@ public final class PlanCalm {
 
     private void sweep(Result from, Random random, AtomicReference<Result> lead) {
         Draft now = draft(from.keys, from.yaws);
+        settle(now);
         refine(now, STIFFS, 20, NONE);
         double begin = now.worth(lastPrice);
         int sets = PlanCalmModel.SETS.length;
@@ -484,8 +494,37 @@ public final class PlanCalm {
         }
     }
 
+    private void settle(Draft at) {
+        judge(at);
+        model.freeze(at.path.place);
+    }
+
+    private Draft across(Draft now, double bar, double price, Random random) {
+        double[][] place = PlanCalmCorner.across(model, now.path.place, random);
+        if (place == null) {
+            return null;
+        }
+        PlanCalmModel.Rows rows = model.rows();
+        model.freeze(place);
+        if (model.same(rows)) {
+            model.rows(rows);
+            return null;
+        }
+        corners++;
+        Draft next = now.copy();
+        drafts++;
+        if (refine(next, quicks, PlanCalmCorner.STEPS, bar - held(next)) && next.worth(price) < bar) {
+            return next;
+        }
+        model.rows(rows);
+        return null;
+    }
+
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
         Draft now = from == null ? first() : draft(from.keys, from.yaws);
+        if (from != null) {
+            settle(now);
+        }
         double warmth = from == null ? config.warmth : Math.min(config.warmth, WARM);
         int rounds = quick ? Math.min(QUICK_ROUNDS, config.rounds) : (int) (config.rounds * patience * (from == null ? 1.0 : 2.0 / 3.0));
         Draft kept = now.copy();
@@ -515,6 +554,16 @@ public final class PlanCalm {
             double done = (double) round / rounds;
             double heat = warmth * Math.pow(0.02, done);
             double price = PRICE * Math.pow(lastPrice / PRICE, done);
+            if (random.nextDouble() < PlanCalmCorner.SHARE) {
+                Draft over = across(now, now.worth(price) - heat * Math.log(1.0 - random.nextDouble()), price, random);
+                if (over != null) {
+                    crossed++;
+                    now = over;
+                    least = now.worth(lastPrice) < least.worth(lastPrice) ? now : least;
+                    safe = now.path.missed < CLOSE && (safe == null || now.total < safe.total) ? now : safe;
+                    continue;
+                }
+            }
             Draft next = now.copy();
             drafts++;
             boolean mixed = random.nextDouble() < MIX && mix(next, random);

@@ -51,11 +51,12 @@ public final class MovementRules {
     public final boolean airTap;
     public final boolean lateSneak;
     public final boolean carriedPosition;
-    public final boolean refusesFluids;
     public final double sneakHeight;
+    public final boolean longAxisFirst;
 
     private MovementRules(String version, double speedCut, double sneakProbe, boolean lowSneak, boolean foldedYaw,
                           boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge, boolean facedFlow) {
+        longAxisFirst = false;
         this.version = version;
         this.speedCut = speedCut;
         this.sneakProbe = sneakProbe;
@@ -70,11 +71,11 @@ public final class MovementRules {
         this.airTap = false;
         this.lateSneak = false;
         this.carriedPosition = false;
-        this.refusesFluids = false;
         this.sneakHeight = lowSneak ? LOW_HEIGHT : HEIGHT;
     }
 
     private MovementRules() {
+        longAxisFirst = true;
         this.version = "26.3";
         this.speedCut = SPEED_CUT_1_12;
         this.sneakProbe = STEP_HEIGHT;
@@ -89,7 +90,6 @@ public final class MovementRules {
         this.airTap = true;
         this.lateSneak = true;
         this.carriedPosition = true;
-        this.refusesFluids = true;
         this.sneakHeight = CROUCH_HEIGHT;
     }
 
@@ -98,6 +98,11 @@ public final class MovementRules {
         if (V1_12_2.version.equals(mcVersion)) return V1_12_2;
         if (McVersion.isYearVersioned(mcVersion)) return V26_3;
         return null;
+    }
+
+    public double slimeSpeed(double vy, double share) {
+        double up = longAxisFirst ? (share * GRAVITY - vy) * (1.0D + share * (FALL_DRAG - 1.0D)) : -vy;
+        return (up - GRAVITY) * FALL_DRAG;
     }
 
     public Movement189 movement(FastWorld world) {

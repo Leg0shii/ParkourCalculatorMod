@@ -22,6 +22,7 @@ final class PlanAlive {
 
     final Aim aim;
     Predicate<PlanReach.Climb> refused = climb -> false;
+    int until = Integer.MAX_VALUE;
     private final PlanMap map;
     final PlanCells[][] remaining;
     final PlanEarlier.Late late;
@@ -32,6 +33,7 @@ final class PlanAlive {
     private BitSet leaves;
     private PlanCells[][] mask;
     private PlanWants wants;
+    private volatile PlanClimbs.Ends ends;
     private long work;
 
     PlanAlive(Aim aim, PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, PlanEarlier.Late late, boolean fine, BooleanSupplier stopped) {
@@ -62,7 +64,7 @@ final class PlanAlive {
     }
 
     private PlanWants wanted() {
-        return new PlanWants(map, remaining, mask, target, aim.ladders() ? climbs : null);
+        return new PlanWants(map, remaining, mask, target, aim.ladders() ? climbs : null, until);
     }
 
     private PlanSift sifted(PlanSift before, int ages) {
@@ -92,7 +94,13 @@ final class PlanAlive {
         return leaves == null || leaves.get(at * map.surfaces.length + surface);
     }
 
+    PlanClimbs.Ends ends() {
+        PlanClimbs.Ends now = climbs.fresh(ends, remaining, until);
+        ends = now;
+        return now;
+    }
+
     boolean expects(PlanReach.Climb climb) {
-        return aim.ladders() && climbs.arrives(climb, remaining, target) && !refused.test(climb) && (late == null || !late.test(climb));
+        return aim.ladders() && climbs.arrives(ends(), climb, target) && !refused.test(climb) && (late == null || !late.test(climb));
     }
 }

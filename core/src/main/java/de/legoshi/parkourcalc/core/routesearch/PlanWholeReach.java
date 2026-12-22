@@ -5,6 +5,7 @@ import java.util.Arrays;
 final class PlanWholeReach {
 
     private static final int CORNERS = 1024;
+    private static final double WIDE = 1000.0;
     private static final int FEW = 200;
     private static final double FAR = 1.0e4;
     private static final double ROOM = 1.0e-7;
@@ -18,6 +19,8 @@ final class PlanWholeReach {
     final double[][] fastest;
     private final double[][][] ahead;
     private final int[][] sizes;
+    private final double[][][] behind;
+    private final int[][] left;
     private final double[][] above;
     private final double[][] below;
     private final double[] far = new double[2];
@@ -36,6 +39,8 @@ final class PlanWholeReach {
         fastest = new double[2][ticks + 1];
         ahead = new double[2][ticks + 1][128];
         sizes = new int[2][ticks + 1];
+        behind = new double[2][ticks + 1][128];
+        left = new int[2][ticks + 1];
         above = new double[2][ticks + 1];
         below = new double[2][ticks + 1];
     }
@@ -47,6 +52,68 @@ final class PlanWholeReach {
             }
         }
         return false;
+    }
+
+    void back(PlanWholeChain chain, int axis, double slack) {
+        int n = chain.n;
+        double[] carry = axis == 0 ? chain.carryX : chain.carryZ;
+        double[] push = axis == 0 ? chain.pushX : chain.pushZ;
+        double[] keep = axis == 0 ? chain.keepX : chain.keepZ;
+        double[] free = axis == 0 ? chain.freeX : chain.freeZ;
+        anywhere();
+        for (int t = n; t > 0; t--) {
+            int j = t - 1;
+            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
+            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
+            if (behind[axis][t].length < 2 * size) {
+                behind[axis][t] = new double[4 * size];
+            }
+            System.arraycopy(from, 0, behind[axis][t], 0, 2 * size);
+            left[axis][t] = size;
+            if (carry[j] == 0.0 || keep[j] == 0.0) {
+                anywhere();
+                continue;
+            }
+            if (chain.slides[j]) {
+                double step = free[t] - free[j];
+                above[axis][t] = 2.0;
+                below[axis][t] = 2.0;
+                hurry(axis, t, -PlanWholeChain.SLIDE - step, PlanWholeChain.SLIDE - step);
+            }
+            thrust(chain, axis, j, slack);
+            shift(-push[j] * 0.5 * (far[0] + far[1]));
+            spread(push[j] * 0.5 * (far[1] - far[0]));
+            for (int i = 0; i < size; i++) {
+                double v = from[2 * i + 1];
+                from[2 * i] -= v;
+                from[2 * i + 1] = v / carry[j];
+            }
+            clip(0.0, 1.0, 2.0);
+            clip(0.0, -1.0, 2.0);
+        }
+    }
+
+    private void anywhere() {
+        double[] box = {-WIDE, -2.0, WIDE, -2.0, WIDE, 2.0, -WIDE, 2.0};
+        System.arraycopy(box, 0, from, 0, 8);
+        size = 4;
+    }
+
+    boolean continues(PlanWholeChain chain, int axis, int t, double at, double slack) {
+        double[] free = axis == 0 ? chain.freeX : chain.freeZ;
+        double x = at - free[t];
+        double v = free[t - 1] - free[t];
+        double[] shape = behind[axis][t];
+        int corners = left[axis][t];
+        for (int i = 0; i < corners; i++) {
+            int k = i + 1 == corners ? 0 : i + 1;
+            double dx = shape[2 * k] - shape[2 * i];
+            double dv = shape[2 * k + 1] - shape[2 * i + 1];
+            if (dv * (x - shape[2 * i]) - dx * (v - shape[2 * i + 1]) > slack * Math.hypot(dx, dv)) {
+                return false;
+            }
+        }
+        return corners > 0;
     }
 
     int passed(int axis) {

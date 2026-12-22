@@ -49,7 +49,7 @@ final class RouteSiblings {
     private static final long LOOK_SQUARE = 1600L;
     private static final long ROUND_NANOS = Long.getLong("pkc.route.siblingRoundMs", 2000L) * 1_000_000L;
     private static final long OWN_NANOS = Long.getLong("pkc.route.siblingOwnMs", 4000L) * 1_000_000L;
-    private static final long DRY_NANOS = Long.getLong("pkc.route.siblingDryMs", 700L) * 1_000_000L;
+    private static final long DRY_NANOS = Long.getLong("pkc.route.siblingDryMs", 1000L) * 1_000_000L;
     private static final long NOTHING_NANOS = Long.getLong("pkc.route.siblingNothingMs", 1000L) * 1_000_000L;
     private static final long QUIET_NANOS = Long.getLong("pkc.route.siblingQuietMs", 2500L) * 1_000_000L;
     private static final long LAST_NANOS = 800_000_000L;
