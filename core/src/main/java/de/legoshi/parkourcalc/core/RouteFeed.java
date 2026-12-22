@@ -360,7 +360,7 @@ final class RouteFeed {
                 }
                 calm(w, rows, from, next);
             }
-        } catch (InterruptedException ignored) {
+        } catch (InterruptedException | java.util.concurrent.CancellationException ignored) {
         } finally {
             synchronized (this) {
                 if (worker == Thread.currentThread()) worker = null;
