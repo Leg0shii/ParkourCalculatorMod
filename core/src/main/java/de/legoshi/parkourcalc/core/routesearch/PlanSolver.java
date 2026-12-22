@@ -56,6 +56,7 @@ final class PlanSolver {
     private final WindowThrift catches = new WindowThrift();
     private final WindowThrift landings = new WindowThrift();
     private final PlanOdds pressed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds chasing = new PlanOdds(0.2);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
@@ -171,12 +172,15 @@ final class PlanSolver {
     }
 
     private void again(PlanCandidate c) {
-        boolean passed = c.miss < SCREEN;
-        if (!passed) {
-            better(c, steeredFreely(c));
-        }
-        if (passed || c.miss >= SCREEN) {
+        if (c.miss < SCREEN) {
             better(c, chased(c));
+            return;
+        }
+        better(c, steeredFreely(c));
+        if (c.miss >= SCREEN && chasing.worth(c.miss)) {
+            double before = c.miss;
+            better(c, chased(c));
+            chasing.tell(before, saved(before, c.miss));
         }
     }
 
