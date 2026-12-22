@@ -450,6 +450,9 @@ public class PlanSearchTest {
         from.motionY = -0.5169479491049732;
         from.motionZ = 0.20896294088225353;
         from.onGround = false;
+        from.sprinting = true;
+        from.moveForward = 0.98F;
+        from.jumpMovementFactor = 0.026F;
         PlanSearch.Result r = new PlanSearch(world, null, from, on(1, 1, 1.0), config).run();
         assertTrue(r.note, r.found);
         assertEquals(2, r.ticks);
