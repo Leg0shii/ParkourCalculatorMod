@@ -150,6 +150,8 @@ public final class ExactAttack {
             for (ExactLookAhead a : ahead) if (!wet && fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
         }
         if (fault != null) return fault;
+        fault = walled(c, path);
+        if (fault != null) return fault;
         if (edges) {
             long[] seen = new long[2];
             fault = ExactAttackEdges.wrong(c, path, random, seen);
@@ -208,6 +210,26 @@ public final class ExactAttack {
         }
         if (report.refused >= 0) return "REFUSED" + why[0] + ": " + (lost[0] < 0 ? "path never lost" : where);
         return lost[0] >= 0 ? "PATH LOST" + why[0] + ": " + where : null;
+    }
+
+    private String walled(ExactCase c, List<FastPlayer> path) {
+        double low = Double.POSITIVE_INFINITY;
+        double high = Double.NEGATIVE_INFINITY;
+        for (FastPlayer p : path) {
+            low = Math.min(low, p.posY);
+            high = Math.max(high, p.posY);
+        }
+        double way = 0.0;
+        for (int t = 1; t < path.size(); t++) {
+            FastPlayer p = path.get(t);
+            way += Math.hypot(p.posX - path.get(t - 1).posX, p.posZ - path.get(t - 1).posZ);
+            if (t % 4 != 0 && t + 1 < path.size()) continue;
+            double least = ExactWorldsEdge.between(c.worlds, path.get(0), p, way + 2.0, low - 2.0, high + 2.0, ExactWorldsEdge.CELLS[t / 4 % 2]);
+            if (least > way + 1.0e-4) return "WALLED IN at tick " + t + " way " + way + " least " + least;
+        }
+        count("ways through walls checked");
+        if (c.unseen().isEmpty()) count("edge of the world out of reach");
+        return null;
     }
 
     private String tree(ExactCase c, List<List<ProofSearch.Entry>> open, List<FastPlayer> path, long nanos) throws Exception {
