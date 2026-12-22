@@ -102,6 +102,12 @@ final class PlanWholeSolver {
     private static final double SLOW = 0.04;
     private static final boolean STEADY = !"false".equals(System.getProperty("pkc.whole.steady"));
     private static final boolean SAME_ROWS = !"false".equals(System.getProperty("pkc.whole.sameRows"));
+    private static final boolean CLOSES = !"false".equals(System.getProperty("pkc.whole.close"));
+    private static final boolean EDGES = !"false".equals(System.getProperty("pkc.whole.edges"));
+    private static final int EDGE_AFTER = Integer.getInteger("pkc.whole.edgeAfter", 0);
+    private static final double CLOSE = 2.0e-3;
+    private static final double CLOSED = 3.0e-6;
+    private static final int CLOSE_PASSES = 3;
 
     final PlanWholeChain chain = new PlanWholeChain(WindowRollout.MAX_TICKS);
     double worst;
@@ -137,6 +143,7 @@ final class PlanWholeSolver {
     private final Movement189 movement;
     private final List<Piece> pool = new ArrayList<Piece>();
     private final Judge judge;
+    private PlanEdgeTry edges;
     private final double[] link = new double[6];
     private final double[] bestX = new double[WindowRollout.MAX_TICKS];
     private final double[] baseX = new double[WindowRollout.MAX_TICKS];
@@ -184,7 +191,7 @@ final class PlanWholeSolver {
     }
 
     long sims() {
-        long sum = 0L;
+        long sum = edges == null ? 0L : edges.work();
         for (Piece piece : pool) {
             sum += piece.rollout.ticks;
         }
@@ -1506,7 +1513,36 @@ final class PlanWholeSolver {
                 break;
             }
         }
-        return cost;
+        return CLOSES && !refused && done <= DONE && cost > DONE * DONE && cost < CLOSE * CLOSE ? close(cost) : cost;
+    }
+
+    private double close(double cost) {
+        double now = cost;
+        double[] thrustX = Arrays.copyOf(chain.thrustX, ticks);
+        double[] thrustZ = Arrays.copyOf(chain.thrustZ, ticks);
+        for (int pass = 0; pass < CLOSE_PASSES; pass++) {
+            limits();
+            if (pass > 0 && chain.unchanged()) {
+                break;
+            }
+            chain.remember();
+            passes++;
+            chain.close(CLOSED * CLOSED);
+            place();
+            now = collect();
+            for (int j = 0; j < ticks; j++) {
+                now += chain.over(j);
+            }
+        }
+        if (now > cost) {
+            System.arraycopy(thrustX, 0, chain.thrustX, 0, ticks);
+            System.arraycopy(thrustZ, 0, chain.thrustZ, 0, ticks);
+            chain.follow();
+            place();
+            collect();
+            return cost;
+        }
+        return now;
     }
 
     private void pin() {
@@ -1772,8 +1808,39 @@ final class PlanWholeSolver {
                 return true;
             }
             nearest = Math.min(nearest, worst);
+            if (EDGES && i == EDGE_AFTER && fromEdge(most)) {
+                return true;
+            }
         }
         worst = nearest;
+        return false;
+    }
+
+    private boolean fromEdge(int most) {
+        Piece piece = pool.get(0);
+        if (count != 1 || piece.plan.held != null || piece.plan.grab != null) {
+            return false;
+        }
+        List<PlanWholeSides.Choice> made = new ArrayList<PlanWholeSides.Choice>(piece.sides.made);
+        piece.sides.made.clear();
+        steer(0);
+        double[] headings = piece.headings.clone();
+        Arrays.fill(headings, ticks, headings.length, headings[ticks - 1]);
+        if (edges == null) {
+            edges = new PlanEdgeTry(scene, origin, target);
+            edges.startAt(origin, 0);
+        }
+        byte[] eased = piece.rollout.eased.clone();
+        boolean open = edges.ask(piece.plan, headings, pathX, pathZ) == PlanEdgeTry.Verdict.OPEN;
+        for (int turn = 0; open && turn < PlanEdgeTry.TURNS; turn++) {
+            double[] next = edges.headings(turn, piece.rollout.eased);
+            System.arraycopy(next, 0, piece.headings, 0, ticks);
+            if (descend(most)) {
+                return true;
+            }
+        }
+        System.arraycopy(eased, 0, piece.rollout.eased, 0, eased.length);
+        piece.sides.made.addAll(made);
         return false;
     }
 

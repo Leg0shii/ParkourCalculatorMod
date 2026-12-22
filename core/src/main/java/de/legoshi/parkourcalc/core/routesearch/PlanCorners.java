@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,9 +34,20 @@ final class PlanCorners {
     private static final boolean DIVES = !"false".equals(System.getProperty("pkc.route.cornerDives"));
     private static final int SHORTEST_STEM = 2;
     private static final double LATER = Double.parseDouble(System.getProperty("pkc.route.cornerAgain", "0.5"));
+    private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
     interface Lander {
         boolean lands(int[] keys, float[] yaws);
+    }
+
+    private static final class Answer {
+        final int ticks;
+        final boolean refused;
+
+        Answer(int ticks, boolean refused) {
+            this.ticks = ticks;
+            this.refused = refused;
+        }
     }
 
     static final class Ask {
@@ -115,7 +126,7 @@ final class PlanCorners {
                 return;
             }
             List<Object> path = PlanDeadEnds.whole(ask.path);
-            if (!answers.containsKey(path)) {
+            if (known(path, ask.plan.ticks) == null) {
                 answer(ask.plan, path, ask.root);
             }
         }
@@ -158,13 +169,13 @@ final class PlanCorners {
         }
 
         private boolean answer(PlanCandidate plan, List<Object> path, PlanSearch.Root root) {
-            if (coveredByStem(plan.path, path)) {
+            if (coveredByStem(plan.path, path, plan.ticks)) {
                 return true;
             }
             long began = System.nanoTime();
             long workBefore = work();
             if (refusedByStem(plan)) {
-                answers.put(path, true);
+                answers.put(path, new Answer(plan.ticks, true));
                 nanos.addAndGet(System.nanoTime() - began);
                 works.addAndGet(work() - workBefore);
                 tell(false, false);
@@ -173,7 +184,7 @@ final class PlanCorners {
             List<PlanCandidate> way = Collections.singletonList(plan);
             boolean begun = solver.begin(way);
             boolean open = begun && solver.relax(POSSIBLE) < POSSIBLE;
-            answers.put(path, !open && (!begun || solver.proven));
+            answers.put(path, new Answer(plan.ticks, !open && (!begun || solver.proven)));
             double[] headings = open ? solver.all() : null;
             byte[] eased = open ? solver.eased() : null;
             boolean landed = open && (solver.land(LANDINGS) || ground.land(plan, headings, eased));
@@ -195,11 +206,11 @@ final class PlanCorners {
         return out;
     }
 
-    private boolean coveredByStem(List<PlanTree.Landing> path, List<Object> whole) {
+    private boolean coveredByStem(List<PlanTree.Landing> path, List<Object> whole, int ticks) {
         for (int i = 1; i < path.size() && !refusedStems.isEmpty(); i++) {
             Integer least = refusedStems.get(stem(path, i));
             if (least != null && path.get(i).leg.leave >= least) {
-                answers.put(whole, true);
+                answers.put(whole, new Answer(ticks, true));
                 covered.incrementAndGet();
                 return true;
             }
@@ -218,8 +229,8 @@ final class PlanCorners {
     private final boolean timed;
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> later = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.near).thenComparingLong(a -> a.order));
-    private final Map<List<Object>, Boolean> answers = new ConcurrentHashMap<List<Object>, Boolean>();
-    private final Set<List<Object>> seen = new HashSet<List<Object>>();
+    private final Map<List<Object>, Answer> answers = new ConcurrentHashMap<List<Object>, Answer>();
+    private final Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
     private long orders;
     private long spent;
     private int answered;
@@ -242,21 +253,35 @@ final class PlanCorners {
         this.origin = origin;
     }
 
+    private Boolean known(List<Object> path, int ticks) {
+        Answer last = answers.get(path);
+        return last == null || SHORTER && last.ticks > ticks ? null : last.refused;
+    }
+
+    private boolean fresh(List<Object> path, int ticks) {
+        Integer last = seen.get(path);
+        if (last != null && (!SHORTER || last <= ticks)) {
+            return false;
+        }
+        seen.put(path, ticks);
+        return true;
+    }
+
     synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanSearch.Root root) {
-        if (seen.add(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)))) {
+        if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
             asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, root.offset + draft.ticks, orders++, false));
         }
     }
 
     synchronized void ask(WindowPlan plan, PlanDraft draft, PlanSearch.Root root) {
         List<Object> path = PlanDeadEnds.whole(draft.path);
-        if (!answers.containsKey(path) && seen.add(path)) {
+        if (known(path, draft.ticks) == null && fresh(path, draft.ticks)) {
             asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, draft.ticks, orders++, false));
         }
     }
 
     synchronized Ask next(long others, boolean idle, int limit, boolean found) {
-        while (!asks.isEmpty() && (asks.peek().target >= limit || asks.peek().plan.held == null && coveredByStem(asks.peek().path, PlanDeadEnds.whole(asks.peek().path)))) {
+        while (!asks.isEmpty() && (asks.peek().target >= limit || asks.peek().plan.held == null && coveredByStem(asks.peek().path, PlanDeadEnds.whole(asks.peek().path), asks.peek().target))) {
             asks.poll();
         }
         while (!later.isEmpty() && later.peek().target >= limit) {
@@ -271,11 +296,11 @@ final class PlanCorners {
 
     boolean first(Desk desk, WindowPlan plan, PlanDraft draft, PlanSearch.Root root, long others) {
         List<Object> path = PlanDeadEnds.whole(draft.path);
-        Boolean known = answers.get(path);
+        Boolean known = known(path, draft.ticks);
         if (known != null) {
             return known;
         }
-        if (coveredByStem(draft.path, path)) {
+        if (coveredByStem(draft.path, path, draft.ticks)) {
             return true;
         }
         if (!affords(others)) {
