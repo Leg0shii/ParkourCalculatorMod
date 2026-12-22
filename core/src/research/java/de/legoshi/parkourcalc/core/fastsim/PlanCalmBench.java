@@ -163,6 +163,22 @@ final class PlanCalmBench {
         if (Boolean.getBoolean("pkc.calm.dump")) {
             dump(p, start, world, keys, yaws);
         }
+        if (System.getProperty("pkc.calm.stops") != null) {
+            for (String after : System.getProperty("pkc.calm.stops").split(",")) {
+                WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)
+                        .threads(Integer.getInteger("pkc.calm.threads", 4));
+                List<InputRow> rows = wave.rows(keys, yaws);
+                Thread calm = new Thread(() -> wave.calm(rows, false));
+                calm.start();
+                Thread.sleep(Long.parseLong(after));
+                long asked = System.nanoTime();
+                boolean running = calm.isAlive();
+                wave.cancel();
+                calm.join();
+                System.out.printf(Locale.ROOT, "STOP %s after %s ms: running %b, ends in %.0f ms%n", p.label, after, running, (System.nanoTime() - asked) / 1e6);
+            }
+            return;
+        }
         if (Boolean.getBoolean("pkc.calm.whole")) {
             for (int round = 0; round < 2; round++) {
                 boolean quick = round == 0;

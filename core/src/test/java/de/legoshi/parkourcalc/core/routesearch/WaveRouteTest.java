@@ -360,19 +360,6 @@ public class WaveRouteTest {
         return goal.reached(RouteProbe.read(sim));
     }
 
-    static List<InputRow> found() throws Exception {
-        if (found == null) {
-            FastWorld world = step();
-            found = route(world, start(world, 0f), onStep()).run(WaveRoute.NO_BOUND, 2, BUDGET);
-            assertNotNull(found);
-        }
-        List<InputRow> rows = new ArrayList<InputRow>();
-        for (InputRow row : found) {
-            rows.add(row.copy());
-        }
-        return rows;
-    }
-
     private static void assertTurnsStayRelative(List<InputRow> rows) {
         for (InputRow row : rows) {
             assertFalse(row.isYawLocked());
@@ -395,6 +382,36 @@ public class WaveRouteTest {
             rows.add(row);
         }
         return rows;
+    }
+
+    static List<InputRow> found() throws Exception {
+        if (found == null) {
+            FastWorld world = step();
+            found = route(world, start(world, 0f), onStep()).run(WaveRoute.NO_BOUND, 2, BUDGET);
+            assertNotNull(found);
+        }
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (InputRow row : found) {
+            rows.add(row.copy());
+        }
+        return rows;
+    }
+
+    private static double landedX(FastWorld world, Checkpoint start, int[] keys, float[] yaws) {
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.restoreCheckpoint(start);
+        for (InputRow row : locked(keys, yaws)) {
+            sim.applyInput(row);
+            sim.tick();
+        }
+        return sim.player().posX;
+    }
+
+    private static ConstraintGoal onStepFrom(double x) {
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.range(Constraint.Field.X, x, 5, false, false));
+        rows.add(Constraint.range(Constraint.Field.Z, 0, 1, false, false));
+        return new ConstraintGoal(rows, 2.0);
     }
 
     static int takeoff(List<InputRow> rows) {
@@ -427,23 +444,6 @@ public class WaveRouteTest {
         for (int i = takeoff + 1; i <= takeoff + HELD_TICKS; i++) {
             assertFalse(calm.get(i).isKeyActive(InputRow.Key.JUMP));
         }
-    }
-
-    private static double landedX(FastWorld world, Checkpoint start, int[] keys, float[] yaws) {
-        FastSimulator sim = new FastSimulator(new Movement189(world));
-        sim.restoreCheckpoint(start);
-        for (InputRow row : locked(keys, yaws)) {
-            sim.applyInput(row);
-            sim.tick();
-        }
-        return sim.player().posX;
-    }
-
-    private static ConstraintGoal onStepFrom(double x) {
-        List<Constraint> rows = new ArrayList<Constraint>();
-        rows.add(Constraint.range(Constraint.Field.X, x, 5, false, false));
-        rows.add(Constraint.range(Constraint.Field.Z, 0, 1, false, false));
-        return new ConstraintGoal(rows, 2.0);
     }
 
     static WaveRoute route(FastWorld world, Checkpoint start, ConstraintGoal goal) {

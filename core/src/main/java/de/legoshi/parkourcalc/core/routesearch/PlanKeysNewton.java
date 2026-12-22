@@ -397,8 +397,8 @@ final class PlanKeysNewton {
         for (int t = 0; t < size; t++) {
             speedX += pushX[t];
             speedZ += pushZ[t];
-            boolean keepX = Math.abs(speedX) >= PlanCalmModel.INERTIA;
-            boolean keepZ = Math.abs(speedZ) >= PlanCalmModel.INERTIA;
+            boolean keepX = Math.abs(speedX) >= model.inertia;
+            boolean keepZ = Math.abs(speedZ) >= model.inertia;
             keepsX[t] = keepX;
             keepsZ[t] = keepZ;
             double moveX = keepX ? speedX + thrustsX[t] : thrustsX[t];
@@ -447,7 +447,7 @@ final class PlanKeysNewton {
         place[line] = p;
         for (int t = 0; t < n; t++) {
             speed += push[t];
-            boolean keeps = held != null ? held[t] : Math.abs(speed) >= PlanCalmModel.INERTIA;
+            boolean keeps = held != null ? held[t] : Math.abs(speed) >= model.inertia;
             double goes = keeps ? speed + thrust[t] : thrust[t];
             keep[t] = keeps;
             moves[t] = goes;

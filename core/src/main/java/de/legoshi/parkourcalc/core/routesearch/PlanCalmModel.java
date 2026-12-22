@@ -37,7 +37,6 @@ final class PlanCalmModel {
     private static final double SNEAK = 0.3;
     static final double BOOST = 0.2;
     static final double FAST = 1.3;
-    static final double INERTIA = 0.005;
     private static final double AIR = 0.91F;
     private static final double GRIP = 0.16277136F;
     static final double RUNG_SPEED = 0.15F;
@@ -86,6 +85,7 @@ final class PlanCalmModel {
     private final float[] yaws;
     private final double[] goal;
     private final FastWorld world;
+    final double inertia;
     private final FastWorld[] worlds;
 
     final int n;
@@ -151,6 +151,7 @@ final class PlanCalmModel {
         this.world = world;
         this.worlds = worlds;
         this.trace = trace;
+        inertia = world.rules().speedCut;
         this.keys = keys;
         this.yaws = yaws;
         this.goal = goal;
@@ -234,7 +235,7 @@ final class PlanCalmModel {
             thrust(t, table(turn), table(turn + 16384.0F), setOf(keys[t]), t == 0 ? sprintsAtStart : trace[t].jumpMovementFactor > 0.021F, v);
             for (int i = 0; i < 2; i++) {
                 double from = motion(a, i);
-                double move = (Math.abs(from) < INERTIA ? 0.0 : from) + v[i];
+                double move = (Math.abs(from) < inertia ? 0.0 : from) + v[i];
                 if (rung[t] && Math.abs(move) > RUNG_SPEED) {
                     move = Math.signum(move) * RUNG_SPEED;
                 }
@@ -543,8 +544,8 @@ final class PlanCalmModel {
         count = 0;
         for (int t = 0; t < n; t++) {
             if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
-                boolean rises = ground[t] && !jumps[t] && (trace[t + 1].posY > trace[t].posY + SAME || stepsBack(floors.get(t), t));
-                boolean steps = rises || !over(floors.get(t), trace[t]) && over(floors.get(t), trace[t + 1]);
+                boolean steps = ground[t] && !jumps[t] && (trace[t + 1].posY > trace[t].posY + SAME || stepsBack(floors.get(t), t))
+                        || !over(floors.get(t), trace[t]) && over(floors.get(t), trace[t + 1]);
                 stay(floors.get(t), steps ? t + 1 : t, place);
                 if (sneaks[t] && ground[t] && trace[t + 1].onGround) {
                     stay(floors.get(t), t + 1, place);
@@ -863,6 +864,54 @@ final class PlanCalmModel {
         count++;
     }
 
+    static final class Rows {
+        int count;
+        int[] kind;
+        int[] tick;
+        int[] axis;
+        double[] sign;
+        double[] limit;
+        double[] give;
+        double[] rest;
+    }
+
+    Rows rows() {
+        Rows out = new Rows();
+        out.count = count;
+        out.kind = kind.clone();
+        out.tick = tick.clone();
+        out.axis = axis.clone();
+        out.sign = sign.clone();
+        out.limit = limit.clone();
+        out.give = give.clone();
+        out.rest = rest.clone();
+        return out;
+    }
+
+    boolean same(Rows other) {
+        if (other.count != count) {
+            return false;
+        }
+        for (int k = 0; k < count; k++) {
+            if (kind[k] != other.kind[k] || tick[k] != other.tick[k] || axis[k] != other.axis[k] || sign[k] != other.sign[k]
+                    || Math.abs(limit[k] - other.limit[k]) > ALIKE) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void rows(Rows from) {
+        count = from.count;
+        kind = from.kind.clone();
+        tick = from.tick.clone();
+        axis = from.axis.clone();
+        sign = from.sign.clone();
+        limit = from.limit.clone();
+        give = from.give.clone();
+        rest = from.rest.clone();
+    }
+
     void firm() {
         for (int k = 0; k < count; k++) {
             if (kind[k] == RAW) {
@@ -879,7 +928,7 @@ final class PlanCalmModel {
                 continue;
             }
             if (kind[k] == MOVE && held != null) {
-                limit[k] += Math.abs(motion(at, axis[k])) >= INERTIA != held[axis[k]][end(k)] ? step : 0.0;
+                limit[k] += Math.abs(motion(at, axis[k])) >= inertia != held[axis[k]][end(k)] ? step : 0.0;
             }
             if (kind[k] != PLACE) {
                 continue;
@@ -909,18 +958,18 @@ final class PlanCalmModel {
         for (int i = 0; i < 2; i++) {
             for (int t = 1; t < n; t++) {
                 double speed = drag[t - 1] * path.move[i][t - 1] + kick[i][t - 1] + push[i][t];
-                boolean flips = Math.abs(speed) >= INERTIA != held[i][t];
-                if (guarded[i][t] || drag[t - 1] == 0.0 || hit[i][t - 1] != 0 || path.clamped[i][t - 1] || !flips && Math.abs(Math.abs(speed) - INERTIA) > DOUBT) {
+                boolean flips = Math.abs(speed) >= inertia != held[i][t];
+                if (guarded[i][t] || drag[t - 1] == 0.0 || hit[i][t - 1] != 0 || path.clamped[i][t - 1] || !flips && Math.abs(Math.abs(speed) - inertia) > DOUBT) {
                     continue;
                 }
                 guarded[i][t] = true;
                 double rest = kick[i][t - 1] + push[i][t];
                 if (held[i][t]) {
                     double way = Math.signum(speed);
-                    row(MOVE, t - 1, i, -way, (INERTIA + CLEAR - way * rest) / drag[t - 1]);
+                    row(MOVE, t - 1, i, -way, (inertia + CLEAR - way * rest) / drag[t - 1]);
                 } else {
-                    row(MOVE, t - 1, i, 1, (rest - INERTIA + CLEAR) / drag[t - 1]);
-                    row(MOVE, t - 1, i, -1, (-rest - INERTIA + CLEAR) / drag[t - 1]);
+                    row(MOVE, t - 1, i, 1, (rest - inertia + CLEAR) / drag[t - 1]);
+                    row(MOVE, t - 1, i, -1, (-rest - inertia + CLEAR) / drag[t - 1]);
                 }
             }
         }
@@ -942,7 +991,7 @@ final class PlanCalmModel {
             place[0] = p;
             for (int t = 0; t < n; t++) {
                 speed += push[i][t];
-                boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= INERTIA;
+                boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= inertia;
                 double move = (keeps ? speed : 0.0) + out.thrust[i][t];
                 out.keeps[i][t] = keeps;
                 out.move[i][t] = move;
