@@ -56,6 +56,7 @@ final class PlanCalmModel {
     private static final double KICKED = 0.30000001192092896;
     private static final double DOUBT = 0.003;
     private static final double CLEAR = 2.0e-5;
+    private static final double THIN = 1.0e-4;
     private static final double NOTCH = 0.05;
     private static final int MOST_CUTS = 20;
     private static final double STEP = 0.6F;
@@ -171,7 +172,7 @@ final class PlanCalmModel {
         return (int) Math.floor(v);
     }
 
-    private static double x(FastPlayer p, int axis) {
+    static double x(FastPlayer p, int axis) {
         return axis == 0 ? p.posX : p.posZ;
     }
 
@@ -282,6 +283,15 @@ final class PlanCalmModel {
 
     boolean sprintsAfter(int t, int set) {
         return (SETS[set] & W) != 0 && !sneaks[t] && !blocked[t];
+    }
+
+    boolean leans(int t) {
+        for (int i = 0; i < 2 && t > 0; i++) {
+            if (hit[i][t] != 0 && Math.abs(x(trace[t], i) - wall[i][t]) < SAME && push[i][t] == 0.0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
@@ -693,6 +703,13 @@ final class PlanCalmModel {
             if (known || still) {
                 return;
             }
+            boolean shut = below ? low[i][after] > box[2 * i] - THIN : high[i][after] < box[2 * i + 1] + THIN;
+            if (i == 1 && before != after) {
+                shut |= below ? low[i][before] > box[2 * i] - THIN : high[i][before] < box[2 * i + 1] + THIN;
+            }
+            if (shut) {
+                room[side] = -FAR;
+            }
             if (room[side] >= -SAME) {
                 ways++;
             }
@@ -700,7 +717,7 @@ final class PlanCalmModel {
                 best = side;
             }
         }
-        if (onlyForced && ways != 1 || room[best] > NEAR) {
+        if (onlyForced && ways != 1 || room[best] > NEAR || room[best] == -FAR) {
             return;
         }
         int i = best / 2;
@@ -740,13 +757,23 @@ final class PlanCalmModel {
         count++;
     }
 
-    void tighten(FastPlayer[] played) {
+    void firm() {
+        for (int k = 0; k < count; k++) {
+            if (kind[k] == RAW) {
+                limit[k] += PUSH - press[axis[k]][tick[k]];
+            }
+        }
+    }
+
+    void tighten(FastPlayer[] played, Path path) {
         for (int k = 0; k < count; k++) {
             if (kind[k] != PLACE || played[tick[k]] == null) {
                 continue;
             }
-            double over = limit[k] + sign[k] * x(played[tick[k]], axis[k]);
-            if (over > 0.0 && over < TIGHT) {
+            double at = x(played[tick[k]], axis[k]);
+            double over = limit[k] + sign[k] * at;
+            boolean rests = Math.abs(at - rest[k]) < SAME && path.move[axis[k]][tick[k] - 1] == 0.0;
+            if (over > 0.0 && over < TIGHT && !rests) {
                 double more = Math.min(give[k], Math.min(over, MORE));
                 limit[k] += more;
                 give[k] -= more;

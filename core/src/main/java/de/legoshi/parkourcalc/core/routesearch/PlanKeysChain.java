@@ -165,7 +165,9 @@ final class PlanKeysChain {
         double wantX = -sin * full - sine(sin, cos, now) * kick;
         double wantZ = cos * full + cosine(sin, cos, now) * kick;
         double unit = worth / (wantX * wantX + wantZ * wantZ);
+        boolean leans = model.leans(t);
         for (int set = 0; set < SETS; set++) {
+            double none = leans && set == PlanCalmModel.STILL ? PlanCalm.NONE : 0.0;
             double size = size(t, set, sprints);
             double boost = boost(t, set);
             for (int j = 0; j < LEANS; j++) {
@@ -177,7 +179,7 @@ final class PlanKeysChain {
                     x -= sine(s, c, set) * boost;
                     z += cosine(s, c, set) * boost;
                 }
-                nextCost[set * LEANS + j] += taste[set] + unit * (x * x + z * z);
+                nextCost[set * LEANS + j] += none + taste[set] + unit * (x * x + z * z);
             }
         }
     }
