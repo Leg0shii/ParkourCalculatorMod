@@ -16,6 +16,8 @@ final class PlanRelax {
     private static final int SPREAD = 7;
     private static final int SET_ROUNDS = 12;
     private static final double EFFORT = 3.0;
+    private static final double AHEAD = WindowRows.AHEAD * 0.91;
+    private static final double[] LEANS = {0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-4};
     private static final double PART = 0.01;
     private static final int PASSES = 16;
     private static final double[] STAGES = {3.0, 0.5, 0.1, 0.02, 0.003};
@@ -54,6 +56,8 @@ final class PlanRelax {
     long passes;
     double lower;
     double upper;
+    private double wishX;
+    private double wishZ;
     long rounds;
     long values;
 
@@ -339,10 +343,10 @@ final class PlanRelax {
                 double primal = follow(until);
                 double cost = primal - pulled;
                 upper = Math.min(upper, cost);
-                if (lower > refuseAbove || upper - lower <= Math.max(gap, PART * lower)) {
+                if (!wishes() && (lower > refuseAbove || upper - lower <= Math.max(gap, PART * lower))) {
                     return lower;
                 }
-                if (primal - now <= Math.max(Math.max(gap, PART * lower), stageGap * primal)) {
+                if (primal - now <= Math.max(Math.max(gap, PART * lower), stageGap * (cost + pulled))) {
                     break;
                 }
                 double next = advance(now, until, rows);
@@ -403,8 +407,8 @@ final class PlanRelax {
         double flat = 0.0;
         double round = 0.0;
         double bend = 0.0;
-        double forceX = 0.0;
-        double forceZ = 0.0;
+        double forceX = -wishX;
+        double forceZ = -wishZ;
         double momentX = 0.0;
         double momentZ = 0.0;
         for (int t = until; t >= 1; t--) {
@@ -432,8 +436,8 @@ final class PlanRelax {
             forceX += east - west;
             forceZ += south - north;
             int j = t - 1;
-            momentX = forceX + (t < until ? carryX[t] * momentX : 0.0);
-            momentZ = forceZ + (t < until ? carryZ[t] * momentZ : 0.0);
+            momentX = forceX + (t < until ? carryX[t] * momentX : -AHEAD * wishX);
+            momentZ = forceZ + (t < until ? carryZ[t] * momentZ : -AHEAD * wishZ);
             double px = pushX[j] * momentX;
             double pz = pushZ[j] * momentZ;
             pullX[j] = px;
@@ -469,10 +473,39 @@ final class PlanRelax {
             sum += px * thrustX[j] + pz * thrustZ[j] + hold * (dx * dx + dz * dz);
         }
         double most = lean - flat;
-        if (most > 0.0) {
+        if (most > 0.0 && !wishes()) {
             lower = Math.max(lower, most * most / (4.0 * (bend + round / (4.0 * DISK_WEIGHT))));
         }
-        return sum + lean - bend;
+        return sum + lean - bend - wished(freeX, freeZ, until);
+    }
+
+    private double wished(double[] x, double[] z, int until) {
+        return wishX * (x[until] + AHEAD * (x[until] - x[until - 1])) + wishZ * (z[until] + AHEAD * (z[until] - z[until - 1]));
+    }
+
+    private boolean wishes() {
+        return wishX != 0.0 || wishZ != 0.0;
+    }
+
+    void lean(WindowPlan plan, WindowRows rows, WindowRollout rollout, double x, double z) {
+        wishX = x;
+        wishZ = z;
+        rows.collect(plan);
+        for (double stage : LEANS) {
+            take(rows, rollout);
+            holdFirst = stage;
+            holdLast = stage;
+            solve(Double.MAX_VALUE, GAP, n);
+            for (int t = 1; t <= n; t++) {
+                rollout.states[t].posX = placeX[t];
+                rollout.states[t].posZ = placeZ[t];
+            }
+            rows.collect(plan);
+        }
+        System.arraycopy(thrustX, 0, bestX, 0, n);
+        System.arraycopy(thrustZ, 0, bestZ, 0, n);
+        wishX = 0.0;
+        wishZ = 0.0;
     }
 
     private double pulled;
@@ -508,7 +541,7 @@ final class PlanRelax {
             double dz = uz - nearZ[j];
             pulled += hold * (dx * dx + dz * dz);
         }
-        return sum + pulled;
+        return sum + pulled - wished(placeX, placeZ, until);
     }
 
     private double side(int k, double at) {

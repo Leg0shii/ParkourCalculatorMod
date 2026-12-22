@@ -23,6 +23,7 @@ final class WindowDescent {
     private static final double WALL_REACH = 0.4;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
+    private static final int LEAN_OUTER = 2;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
@@ -487,6 +488,20 @@ final class WindowDescent {
             }
         }
         return kept;
+    }
+
+    double[] lean(WindowPlan plan, double[] headings, double x, double z) {
+        double[] now = headings;
+        for (int outer = 0; outer < LEAN_OUTER; outer++) {
+            if (!play(plan, now)) {
+                return null;
+            }
+            quick.take(rollout);
+            Arrays.fill(quick.weight, 0.0);
+            quick.lean(plan, rows, rollout, x, z);
+            now = quick.headings(headings);
+        }
+        return now;
     }
 
     private int deadEndQuickly(WindowPlan plan, double[] headings, double most, int before) {

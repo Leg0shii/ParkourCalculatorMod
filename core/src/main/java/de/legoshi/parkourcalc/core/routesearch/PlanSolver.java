@@ -35,8 +35,11 @@ final class PlanSolver {
     private static final double LEAST_PUSH = 3.0e-4;
     private static final double[] BACKS = {2.0, 6.0, 20.0};
     private static final int MOST_PUSHES = 40;
+    private static final double LEAN = 1.0e-3;
     private static final double FAILED = Double.MAX_VALUE;
 
+    private final double goalX;
+    private final double goalZ;
     private final WindowRollout rollout;
     private final WindowRows rows;
     private final WindowDescent descent;
@@ -48,6 +51,9 @@ final class PlanSolver {
         this.rows.margin = MARGIN;
         this.rows.stepsFromEdge = true;
         this.replay = replay;
+        double[] goal = target.rects.get(0);
+        this.goalX = 0.5 * (goal[0] + goal[1]);
+        this.goalZ = 0.5 * (goal[2] + goal[3]);
         this.descent = new WindowDescent(rollout, rows, replay, spent);
         this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
     }
@@ -246,6 +252,12 @@ final class PlanSolver {
     private double[] headings(PlanCandidate c, int start) {
         if (start == 0) {
             return c.start.clone();
+        }
+        if (!OLD && c.grab != null && c.held == null && start <= 2) {
+            boolean alongX = c.ladder.normalX == 0;
+            double toGoal = alongX ? goalX - c.trail[c.ticks][0] : goalZ - c.trail[c.ticks][1];
+            double wish = LEAN * (start == 1 ? 1.0 : -1.0) * (toGoal < 0.0 ? -1.0 : 1.0);
+            return descent.lean(c.plan, c.start, alongX ? wish : 0.0, alongX ? 0.0 : wish);
         }
         double[] near = start >= PLAIN_STARTS && start % 2 != 0 ? c.nearestHeadings() : null;
         if (near != null) {
