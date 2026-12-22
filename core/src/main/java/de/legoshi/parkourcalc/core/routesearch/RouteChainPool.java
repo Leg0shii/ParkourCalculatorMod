@@ -9,9 +9,9 @@ import java.util.function.Supplier;
 
 final class RouteChainPool {
     private static final int RENEWALS = Integer.getInteger("pkc.route.poolRenewals", 3);
-    private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 1);
+    private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 8);
     private static final int MOST_ROWS = 2000;
-    private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "4"));
+    private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "2.5"));
 
     private static final class Given {
         final int[] keys;
@@ -98,7 +98,7 @@ final class RouteChainPool {
     }
 
     private boolean due() {
-        return RENEWALS > 0 && arrived && (flights >= asked + ENOUGH_NEW || round < RENEWALS && flights > 0);
+        return RENEWALS > 0 && arrived && (flights >= asked + ENOUGH_NEW || asked > 0 && round < RENEWALS);
     }
 
     private boolean working() {
@@ -115,9 +115,9 @@ final class RouteChainPool {
         round = flights >= asked + ENOUGH_NEW ? 0 : round;
         asked = flights;
         List<Given> order = new ArrayList<Given>(all);
-        if (round == 0) {
+        if (round == 1) {
             Collections.reverse(order);
-        } else {
+        } else if (round > 1) {
             Collections.shuffle(order, new Random(round));
         }
         round++;
