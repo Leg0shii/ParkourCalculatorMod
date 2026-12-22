@@ -670,11 +670,29 @@ final class ProofMap {
         for (int i = 0; i < least.length; i++) pads.get(i).toGoal = least[i];
     }
 
-    void limit(int horizon, ProofNode start) {
-        lowStart = start.y;
+    int over(double level, int most, ProofNode start) {
+        if (!media.isEmpty()) return 0;
+        int first = apex(start) >= level ? 0 : NEVER;
+        for (Pad p : pads) {
+            p.fromStart = NEVER;
+            p.toGoal = 0;
+        }
+        grid.bound();
+        forward(most, start);
+        for (Pad p : pads) if (p.high + effects.apex + EDGE >= level) first = Math.min(first, p.fromStart);
+        return first >= NEVER ? NEVER : first + falls(DROP, level, goal.y + goal.tolerance);
+    }
+
+    private double apex(ProofNode start) {
         double apex = start.y + fallen(start.vy);
         double[] own = arc(Math.max(start.ground ? effects.leap : 0.0, start.vy));
         for (int n = 1; n < LONGEST; n++) apex = Math.max(apex, start.y + own[n]);
+        return apex;
+    }
+
+    void limit(int horizon, ProofNode start) {
+        lowStart = start.y;
+        double apex = apex(start);
         this.apex = apex;
         for (int round = 0; round < 6; round++) {
             for (Pad p : pads) {
