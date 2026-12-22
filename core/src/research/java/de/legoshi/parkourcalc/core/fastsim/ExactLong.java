@@ -946,8 +946,9 @@ final class ExactLong {
     private void bar(List<Place> layer, int now) {
         List<Place> kept = new ArrayList<Place>(layer.size());
         for (Place s : layer) {
-            if (s.since == now && barred(s) > now) {
-                postpone(s);
+            int until = barred(s);
+            if (until > now) {
+                if (until < NEVER) postpone(s);
                 bars++;
             } else kept.add(s);
         }

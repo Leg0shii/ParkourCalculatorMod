@@ -38,6 +38,8 @@ final class ProofMap {
     private static final boolean FEED = Boolean.getBoolean("pkc.proof.feed");
     private static final int ROUNDS = 80;
 
+    static final List<double[]> FACTS = facts(System.getProperty("pkc.long.facts", ""));
+
     static final class Pad {
         final double x0;
         final double x1;
@@ -304,6 +306,7 @@ final class ProofMap {
             if (g != null) held.add(g);
         }
         pads.addAll(held);
+        for (double[] f : FACTS) if (f[5] >= NEVER) pads.removeIf(p -> !p.touch() && !p.goal && told(p, f));
         if (FEED) pads = bySpeed(pads);
         grid = new ExactPads(pads, stop);
         for (Head h : heads) spread(h);
@@ -320,6 +323,22 @@ final class ProofMap {
             carry *= kept;
             speed *= kept;
         }
+    }
+
+    static List<double[]> facts(String text) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (String part : text.split(",")) {
+            if (part.trim().isEmpty()) continue;
+            String[] numbers = part.trim().split(":");
+            double[] fact = new double[6];
+            for (int i = 0; i < fact.length; i++) fact[i] = i == 5 && numbers[i].equals("never") ? NEVER : Double.parseDouble(numbers[i]);
+            out.add(fact);
+        }
+        return out;
+    }
+
+    private static boolean told(Pad p, double[] f) {
+        return p.x0 >= f[0] && p.x1 <= f[1] && p.z0 >= f[2] && p.z1 <= f[3] && p.low >= f[4] - EDGE && p.high <= f[4] + EDGE;
     }
 
     private static List<Pad> bySpeed(List<Pad> all) {
@@ -1260,6 +1279,7 @@ final class ProofMap {
             }
         });
         for (int i = 0; i < least.length; i++) pads.get(i).fromStart = least[i];
+        for (double[] f : FACTS) for (Pad p : pads) if (!p.touch() && !p.goal && told(p, f)) p.fromStart = Math.max(p.fromStart, (int) f[5]);
         soaked();
         List<Pad> kept = new ArrayList<Pad>();
         for (Pad p : pads) if (p.fromStart + p.toGoal <= horizon) kept.add(p);
