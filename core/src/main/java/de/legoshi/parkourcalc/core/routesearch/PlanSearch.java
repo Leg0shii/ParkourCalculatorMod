@@ -349,7 +349,7 @@ public final class PlanSearch {
     private static final boolean OFF_LADDER = !"false".equals(System.getProperty("pkc.route.offLadder"));
     private static final double OFF_LADDER_MISS = Double.parseDouble(System.getProperty("pkc.route.offLadderMiss", "0.5"));
     private static final double NEAR_MISS = Double.parseDouble(System.getProperty("pkc.plan.nearMiss", "0.01"));
-    private static final int NEAR_STARTS = 4;
+    private static final int NEAR_STARTS = Integer.getInteger("pkc.plan.nearStarts", 2);
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
     private static final double LEAST_SPREAD = Double.parseDouble(System.getProperty("pkc.plan.leastSpread", "0.02"));
@@ -759,21 +759,20 @@ public final class PlanSearch {
 
     private void prove() {
         String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), limit, config.cancelled);
-        result.bound.unseen(unseen);
+        result.bound.unseen(unseen.isEmpty() ? RouteBound.DETOURS : unseen);
         if (unseen.isEmpty()) {
             PlanForward wide = RouteBound.detours(worldAt(0), origin, goal.region(), limit - 1, map, config.cancelled);
             if (wide != null) {
-                result.bound.unseen(RouteBound.DETOURS);
                 around(wide);
                 if (stopped() || !result.bound.wasTried(limit)) {
                     return;
                 }
                 result.bound.again(second(), limit, this::stopped);
-                result.bound.unseen("");
             }
-            if (!onRims()) {
+            if (stopped() || !onRims()) {
                 return;
             }
+            result.bound.unseen("");
         }
         int ticks = limit;
         if (ticks <= forward.limit() && unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
