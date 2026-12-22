@@ -1185,8 +1185,8 @@ final class PlanReach {
         return map.surfaces[surface].bouncy ? slowed(out, 0.0) : out;
     }
 
-    static double bounce(double vy) {
-        return vy < -BOUNCE ? (-vy - GRAVITY) * VERTICAL_DRAG : 0.0;
+    double bounce(int surface, double y, double vy) {
+        return map.surfaces[surface].bouncy && vy < -BOUNCE ? map.ground.rules().slimeSpeed(vy, (map.surfaces[surface].height - y) / vy) : 0.0;
     }
 
     private void bump(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {
@@ -1236,7 +1236,7 @@ final class PlanReach {
         for (int s : map.landings(y, nextY, leaving)) {
             PlanCells out = landings.wants(s, t + 1) ? landing(cells, s, y, distance, speed) : null;
             if (out != null) {
-                landings.land(leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, map.surfaces[s].bouncy ? bounce(vy) : 0.0);
+                landings.land(leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, bounce(s, y, vy));
             }
         }
     }

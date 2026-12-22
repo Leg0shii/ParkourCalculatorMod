@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class PlanMap implements Cloneable {
 
@@ -39,7 +40,7 @@ final class PlanMap implements Cloneable {
     PlanReach.Climb held;
     final PlanTimed timed;
     private final long[][] grips;
-    private final FastWorld ground;
+    final FastWorld ground;
     private final BitSet[] present;
     private int since;
     PlanCells anywhere;
@@ -73,7 +74,7 @@ final class PlanMap implements Cloneable {
     private final double[] bottoms;
     private final double[] tops;
     private final double[] floors;
-    private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
+    private final AtomicReferenceArray<AtomicReferenceArray<long[]>> open;
 
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
@@ -128,6 +129,7 @@ final class PlanMap implements Cloneable {
         bottoms = heights(4);
         tops = heights(5);
         ceilings = bottoms.clone();
+        open = new AtomicReferenceArray<AtomicReferenceArray<long[]>>(bottoms.length + 1);
         for (int i = 0; i < ceilings.length; i++) {
             ceilings[i] -= WindowScene.BODY;
         }
@@ -529,10 +531,19 @@ final class PlanMap implements Cloneable {
     }
 
     long[] free(double from, double to) {
-        final double low = from + SAME;
-        final double high = to - SAME;
-        long key = openKey(from, to);
-        return open.computeIfAbsent(key, k -> freeBetween(low, high));
+        int under = rank(bottoms, to - SAME);
+        AtomicReferenceArray<long[]> level = open.get(under);
+        if (level == null) {
+            open.compareAndSet(under, null, new AtomicReferenceArray<long[]>(tops.length + 1));
+            level = open.get(under);
+        }
+        int over = rank(tops, from + SAME + ROUNDING);
+        long[] out = level.get(over);
+        if (out == null) {
+            level.compareAndSet(over, null, freeBetween(from + SAME, to - SAME));
+            out = level.get(over);
+        }
+        return out;
     }
 
     private long[] freeBetween(double low, double high) {
