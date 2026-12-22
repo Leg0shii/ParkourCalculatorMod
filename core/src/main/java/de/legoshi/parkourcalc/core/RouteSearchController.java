@@ -131,6 +131,10 @@ public final class RouteSearchController {
     private static final double NEAR_MISS_RADIUS = 0.5;
     private static final int UNLOOP_MIN_TICKS = 8;
     private static final long SLICE_NANOS = 40_000_000L;
+    private static final boolean PLAN_FIRST = !"false".equals(System.getProperty("pkc.route.planFirst"));
+    private static final int GIVE_WAY = Integer.getInteger("pkc.route.giveWay", 3);
+    private static final int GIVE_WAY_BELOW = 12;
+    private static final long GIVE_WAY_AFTER_NANOS = Long.getLong("pkc.route.giveWayAfterMs", 4000L) * 1_000_000L;
     private static final int[] BEAMS = {300, 1500};
     private static final int FAST_BEAM = 3000;
     private static final int FAST_WIDER = 3;
@@ -1771,6 +1775,7 @@ public final class RouteSearchController {
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxWork = PLAN_WORK;
         c.crewWork = PLAN_CREW_WORK;
+        c.crewStays = () -> PLAN_FIRST && feed.ticks() == 0;
         c.waterWork = PLAN_WATER_WORK;
         int most = PLAN_THREADS > 0 ? Math.min(PLAN_THREADS, workerCount()) : workerCount();
         c.threads = carriedRun != null && carriedRun != run ? Math.max(1, most / RETRY_PLAN_SHARE) : most;
@@ -1989,7 +1994,9 @@ public final class RouteSearchController {
         try {
             while (frontRun == run && !portfolioStopped && frontRows == null && m.status() == RouteSearch.Status.RUNNING
                     && m.simTicks() < cap) {
+                long began = System.nanoTime();
                 m.run(feed.ticks() == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS);
+                giveWay(System.nanoTime() - began);
                 RouteLander fl = frontLand;
                 if (fl != null && frontRun == run) {
                     fl.offer(m.nearMisses(), width);
@@ -2743,6 +2750,21 @@ public final class RouteSearchController {
         l.close();
     }
 
+    private long giveWay(long worked) {
+        long since = System.nanoTime();
+        if (!PLAN_FIRST || workerCount() >= GIVE_WAY_BELOW || since - searchStartedNanos < GIVE_WAY_AFTER_NANOS) return 0L;
+        long until = since + worked * GIVE_WAY;
+        while (System.nanoTime() < until && planRun != null && feed.ticks() == 0 && frontRows == null && stagedRows == null && !portfolioStopped && !laneStop) {
+            try {
+                Thread.sleep(LANE_POLL_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return System.nanoTime() - since;
+    }
+
     private void runSliced(RouteSearch m, long nanos) {
         runSliced(m, nanos, null);
     }
@@ -2757,7 +2779,9 @@ public final class RouteSearchController {
             long left = end - System.nanoTime();
             if (left <= 0L) break;
             if (m.depth() >= bandEnd) break;
+            long began = System.nanoTime();
             m.run(Math.min(feed.ticks() == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS, left));
+            end += giveWay(System.nanoTime() - began);
             RouteLander l = lander;
             if (l != null) l.offer(shorterMisses(m.nearMisses()));
             if (SimTrace.ON && feed.ticks() == 0) traceSlice("p", m, l);
