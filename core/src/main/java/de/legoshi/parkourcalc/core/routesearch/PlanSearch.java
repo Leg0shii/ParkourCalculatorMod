@@ -672,6 +672,7 @@ public final class PlanSearch {
                 if (stopped() || !result.bound.wasTried(limit)) {
                     return;
                 }
+                result.bound.again(second(), limit, this::stopped);
                 result.bound.unseen("");
             }
         }
