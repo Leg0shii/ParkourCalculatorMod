@@ -100,6 +100,7 @@ public final class ControllerBench {
 
     private static void press(Rig rig, String name, String how, double seconds, int threads) throws Exception {
         boolean untilFirst = "first".equals(System.getProperty("pkc.ctl.until"));
+        int untilTicks = Integer.getInteger("pkc.ctl.untilTicks", 0);
         double realCap = Double.parseDouble(System.getProperty("pkc.ctl.realCap", "90"));
         long frame = Long.getLong("pkc.ctl.frameMs", 16L);
         RouteSearchController c = rig.controller;
@@ -145,7 +146,7 @@ public final class ControllerBench {
                 }
                 if (out != null) RouteBenchSuite.saveRows(out + "." + live, rig.inputs.getRows().subList(c.insertedAt(), c.insertedAt() + live));
                 finalAt = at;
-                if (untilFirst) {
+                if (untilFirst || live <= untilTicks) {
                     c.cancel();
                     stopped = true;
                 }
