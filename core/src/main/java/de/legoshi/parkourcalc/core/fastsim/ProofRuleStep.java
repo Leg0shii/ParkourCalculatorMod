@@ -337,6 +337,8 @@ final class ProofRuleStep {
         }
     }
 
+    private static final boolean APART = !"false".equals(System.getProperty("pkc.proof.apart"));
+
     private List<Branch> stopped(ProofSet set) {
         if (!rules.branches || set instanceof ProofBox) return Collections.singletonList(new Branch(set.stopSlow(game.speedCut), 0));
         List<Branch> parts = Collections.singletonList(new Branch(set, 0));
@@ -350,7 +352,7 @@ final class ProofRuleStep {
                     double most = side < 0 ? -game.speedCut : side > 0 ? Double.POSITIVE_INFINITY : game.speedCut;
                     if (high < least || low > most) continue;
                     ProofSet own = part.set.cutSpeed(axis, least, most);
-                    if (own != null) next.add(new Branch(own, part.gait + ProofNode.BRANCH * (side + 1) * (axis == 0 ? 1 : 3)));
+                    if (own != null) next.add(new Branch(own, part.gait + (APART ? ProofNode.BRANCH * (side + 1) * (axis == 0 ? 1 : 3) : 0)));
                 }
             }
             parts = next;
