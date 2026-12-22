@@ -1010,6 +1010,24 @@ public final class WaveRoute {
                 }
             }
         }
+        if (improveSubGoal && !cancelled && best.get(0).size() > improveTarget) {
+            List<InputRow> lead = best.get(0);
+            List<InputRow> timed = retime(lead, Math.max(end - System.nanoTime(), subGoalNanos), new Consumer<RetimeSearch.Config>() {
+                @Override
+                public void accept(RetimeSearch.Config c) {
+                    c.tryNanos = 600_000_000_000L;
+                    c.aim = false;
+                    c.swap = false;
+                    c.climb = false;
+                    c.subGoal = true;
+                }
+            });
+            improveSims += retimeSims;
+            note.append(String.format(Locale.ROOT, " | sub goal %s at %.1fs", retimeBrief, (System.nanoTime() - began) / 1e9));
+            if (timed != null && timed.size() < lead.size() && lands(timed)) {
+                offer(timed, best, onBest);
+            }
+        }
         improveNote = note.toString();
         return best.get(0).size() < rows.size() ? best.get(0) : null;
     }
@@ -1063,6 +1081,8 @@ public final class WaveRoute {
     private static final int[] ROUTE_ORDER = {3, 1, 4};
     public volatile boolean improveRouteRank;
     public volatile boolean improveMoves = true;
+    public volatile boolean improveSubGoal = !"false".equals(System.getProperty("pkc.route.subGoal"));
+    public volatile long subGoalNanos = 1_500_000_000L;
     private volatile boolean retimeMoves;
     private static final int[] TAIL_ORDER = {2, 0};
     public volatile boolean improveTail = true;

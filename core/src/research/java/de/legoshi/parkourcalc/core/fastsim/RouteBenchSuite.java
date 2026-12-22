@@ -1078,6 +1078,10 @@ public class RouteBenchSuite {
             c.aim = !"false".equals(System.getProperty("pkc.retime.aim"));
             c.swap = !"false".equals(System.getProperty("pkc.retime.swap"));
             c.climb = !"false".equals(System.getProperty("pkc.retime.climb"));
+            c.subGoal = Boolean.getBoolean("pkc.retime.subGoal");
+            c.subSpan = Integer.getInteger("pkc.retime.subSpan", c.subSpan);
+            c.subSweeps = Integer.getInteger("pkc.retime.subSweeps", c.subSweeps);
+            c.subSims = Long.getLong("pkc.retime.subSims", c.subSims);
             c.aimJumpStep = Float.parseFloat(System.getProperty("pkc.retime.aimJump", String.valueOf(c.aimJumpStep)));
             c.aimAirStep = Float.parseFloat(System.getProperty("pkc.retime.aimAir", String.valueOf(c.aimAirStep)));
             c.aimSpan = Float.parseFloat(System.getProperty("pkc.retime.aimSpan", String.valueOf(c.aimSpan)));
