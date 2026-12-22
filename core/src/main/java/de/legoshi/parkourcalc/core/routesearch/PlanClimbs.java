@@ -22,6 +22,7 @@ final class PlanClimbs {
         final boolean wet;
         double exact = Double.NaN;
         private final Map<Node, long[]> next = new HashMap<Node, long[]>();
+        private final List<Node> before = new ArrayList<Node>();
         private Node[] links = new Node[4];
         private long[][] delays = new long[4][];
         private int count;
@@ -48,6 +49,7 @@ final class PlanClimbs {
                 links[count] = node;
                 delays[count++] = ticks;
                 next.put(node, ticks);
+                node.before.add(this);
             }
             return ticks;
         }
@@ -128,13 +130,31 @@ final class PlanClimbs {
         private final long[][] ticks = new long[nodes.length][PlanTicks.WORDS];
         private final long[][] standing = new long[surfaces][PlanTicks.WORDS];
         private final List<PlanCells[]> layers = new ArrayList<PlanCells[]>();
+        private final int[] lucky = new int[nodes.length];
+        private final boolean[] leads = new boolean[nodes.length];
+        private final boolean[] told = new boolean[nodes.length];
+        private int links = size;
         private int left;
 
         private Ends(Ends whole) {
             this.whole = whole;
         }
 
+        private void tell(Node ended) {
+            for (Node node : ended.before) {
+                if (node.id < leads.length) {
+                    leads[node.id] = true;
+                }
+            }
+        }
+
         private void add(PlanCells[] layer) {
+            for (int i = 0; i < told.length && links != PlanClimbs.this.size; i++) {
+                if (told[i]) {
+                    tell(nodes[i]);
+                }
+            }
+            links = PlanClimbs.this.size;
             for (Node node : nodes) {
                 if (ends(node)) {
                     PlanTicks.set(ticks[node.id], left);
@@ -144,7 +164,12 @@ final class PlanClimbs {
                 PlanTicks.age(standing[s], layer[s] != null);
             }
             for (int i = 0; i < before.length; i++) {
-                PlanTicks.age(before[i], PlanTicks.has(ticks[i], left));
+                boolean now = PlanTicks.has(ticks[i], left);
+                PlanTicks.age(before[i], now);
+                if (now && !told[i]) {
+                    told[i] = true;
+                    tell(nodes[i]);
+                }
             }
             layers.add(layer);
             left++;
@@ -159,8 +184,13 @@ final class PlanClimbs {
                     return true;
                 }
             }
-            for (int i = 0; i < node.count; i++) {
+            return leads[node.id] && (links(node, lucky[node.id], Math.min(lucky[node.id] + 1, node.count)) || links(node, 0, node.count));
+        }
+
+        private boolean links(Node node, int from, int to) {
+            for (int i = from; i < to; i++) {
                 if (node.links[i].id < before.length && PlanTicks.meet(node.delays[i], before[node.links[i].id])) {
+                    lucky[node.id] = i;
                     return true;
                 }
             }
@@ -222,6 +252,7 @@ final class PlanClimbs {
     private final PlanLadder[] ladders;
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final Map<PlanCells[][], PlanCells[][]> wholes = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], PlanCells[][]>());
+    private final Map<PlanCells[][], PlanCells[][]> longer = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], PlanCells[][]>());
     private final Map<Long, Node> nodes = new ConcurrentHashMap<Long, Node>();
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
@@ -325,7 +356,14 @@ final class PlanClimbs {
         return node.id < ticks.length ? ticks[node.id] : null;
     }
 
-    private Ends ends(PlanCells[][] remaining) {
+    PlanCells[][] shorter(PlanCells[][] all, PlanCells[][] first) {
+        longer.put(first, all);
+        return first;
+    }
+
+    private Ends ends(PlanCells[][] table) {
+        PlanCells[][] all = longer.get(table);
+        PlanCells[][] remaining = all == null ? table : all;
         Latest latest = reaches.computeIfAbsent(remaining, k -> new Latest());
         Ends ends = latest.ends;
         if (ends != null && ends.size == size) {

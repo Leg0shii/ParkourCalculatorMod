@@ -19,6 +19,8 @@ final class PlanSurface {
 
     private static final double SAME = 1.0e-6;
     private static final double TOUCH = 1.0e-7;
+    private static final boolean MERGES = !"false".equals(System.getProperty("pkc.route.mergeFlats"));
+    private static final double LEAST_OVERLAP = 1.0e-3;
     private static final int COARSE_PROBES = 5;
     private static final double FINE_PROBE = 0.08;
     private static final int LIQUID_OR_WEB = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
@@ -29,6 +31,7 @@ final class PlanSurface {
     final boolean perch;
     final BitSet floors;
     final List<double[]> rects = new ArrayList<double[]>();
+    final List<List<double[]>> parts = new ArrayList<List<double[]>>();
 
     private PlanSurface(double height, float slipperiness, boolean bouncy) {
         this(height, slipperiness, bouncy, false, new BitSet());
@@ -56,7 +59,46 @@ final class PlanSurface {
         }
         List<PlanSurface> out = new ArrayList<PlanSurface>();
         for (Map.Entry<List<Comparable<?>>, List<double[]>> e : byKind.entrySet()) {
+            int from = out.size();
             split(e.getKey(), e.getValue(), out);
+            join(out.subList(from, out.size()), times);
+        }
+        return out;
+    }
+
+    private static void join(List<PlanSurface> level, Map<double[], BitSet> times) {
+        for (int i = 0; MERGES && i < level.size(); i++) {
+            PlanSurface into = level.get(i);
+            for (int k = i + 1; k < level.size(); k++) {
+                PlanSurface other = level.get(k);
+                if (into.meets(other) && into.times(times).equals(other.times(times))) {
+                    if (into.parts.isEmpty()) {
+                        into.parts.add(new ArrayList<double[]>(into.rects));
+                    }
+                    into.parts.add(other.rects);
+                    into.rects.addAll(other.rects);
+                    level.remove(k);
+                    k = i;
+                }
+            }
+        }
+    }
+
+    private boolean meets(PlanSurface other) {
+        for (double[] a : rects) {
+            for (double[] b : other.rects) {
+                if (Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > LEAST_OVERLAP && Math.min(a[3], b[3]) - Math.max(a[2], b[2]) > LEAST_OVERLAP) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private BitSet times(Map<double[], BitSet> times) {
+        BitSet out = new BitSet();
+        for (double[] rect : rects) {
+            out.or(times.getOrDefault(rect, out));
         }
         return out;
     }

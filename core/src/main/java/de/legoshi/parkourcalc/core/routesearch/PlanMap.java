@@ -50,6 +50,7 @@ final class PlanMap implements Cloneable {
     final long[][] faces;
     final long[][] support;
     final long[][] solid;
+    final long[][][] parts;
     final long[] goalCells;
     final boolean[] goals;
     private final double[] ceilings;
@@ -152,6 +153,7 @@ final class PlanMap implements Cloneable {
         }
         support = new long[surfaces.length][size()];
         solid = new long[surfaces.length][size()];
+        parts = new long[surfaces.length][][];
         goalCells = new long[size()];
         goals = new boolean[surfaces.length];
         fill(goalCells, new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z}, true);
@@ -163,6 +165,12 @@ final class PlanMap implements Cloneable {
             for (double[] rect : s.rects) {
                 fill(support[i], rect, true);
                 fill(solid[i], rect, false);
+            }
+            parts[i] = new long[s.parts.size()][size()];
+            for (int k = 0; k < parts[i].length; k++) {
+                for (double[] rect : s.parts.get(k)) {
+                    fill(parts[i][k], rect, true);
+                }
             }
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
         }
@@ -225,11 +233,19 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap holding(FastPlayer player, int ladder) {
+        return from(player, grip(player, ladder), NONE);
+    }
+
+    PlanMap standing(FastPlayer player, int surface) {
+        return from(player, null, surface);
+    }
+
+    private PlanMap from(FastPlayer player, PlanReach.Climb grip, int surface) {
         try {
             PlanMap out = (PlanMap) clone();
             out.origin = player;
-            out.held = grip(player, ladder);
-            out.start = NONE;
+            out.held = grip;
+            out.start = surface;
             out.anywhere = null;
             return out;
         } catch (CloneNotSupportedException e) {

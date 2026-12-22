@@ -35,6 +35,7 @@ public final class PlanWhole {
         public boolean stopsAtFirst = true;
         public boolean onlyWithLadder = true;
         public int mostPieces = 400000;
+        PlanForward mapped;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute = (keys, yaws) -> { };
     }
@@ -108,14 +109,14 @@ public final class PlanWhole {
     }
 
     private String prepare() {
-        map = new PlanMap(worldAt(0), origin, goal.region(), false);
+        map = config.mapped == null ? new PlanMap(worldAt(0), origin, goal.region(), false) : config.mapped.map;
         if (origin.onGround && map.start < 0 || !map.hasGoal()) {
             return "not covered";
         }
         if (config.onlyWithLadder && map.ladders.length == 0) {
             return "no ladder";
         }
-        PlanForward forward = new PlanForward(map, config.maxTicks, stopped);
+        PlanForward forward = config.mapped == null ? new PlanForward(map, config.maxTicks, stopped) : config.mapped;
         first = forward.seekGoal();
         if (first < 0) {
             return "no way in the map";
