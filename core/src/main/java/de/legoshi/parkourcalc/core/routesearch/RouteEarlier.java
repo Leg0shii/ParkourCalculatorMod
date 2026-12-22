@@ -16,7 +16,6 @@ public final class RouteEarlier {
 
     public static final class Config {
         public int threads = 2;
-        public long maxWork = Long.MAX_VALUE;
         public long firstWork = 100_000L;
         public int[] near = {4, 8};
         public int mostContacts = 3;
@@ -67,8 +66,20 @@ public final class RouteEarlier {
             return Math.max(used, config.firstWork) * size * size;
         }
 
+        int most() {
+            return rowsBack + routeTicks - gained() - 1;
+        }
+
+        boolean fits() {
+            return most() + SPARE <= config.mostTicks;
+        }
+
         PlanSearch.Result slice() {
-            int most = rowsBack + routeTicks - gained() - 1;
+            int most = most();
+            if (most < 1) {
+                done = true;
+                return null;
+            }
             if (search == null || target != most) {
                 target = most;
                 open();
@@ -87,19 +98,19 @@ public final class RouteEarlier {
 
         private void open() {
             PlanSearch.Config c = new PlanSearch.Config();
-            c.maxWork = config.maxWork;
+            c.maxWork = Long.MAX_VALUE;
             c.slices = true;
-            c.maxTicks = Math.min(config.mostTicks, target + SPARE);
+            c.maxTicks = target + SPARE;
             c.extraTicks = config.mostTicks;
             c.leastTicks = target;
-            c.cancelled = config.cancelled;
+            c.cancelled = RouteEarlier.this::stopped;
             FastWorld[] later = Arrays.copyOfRange(worlds, Math.min(olderRows - rowsBack, worlds.length - 1), worlds.length);
             search = new PlanSearch(later[0], later, start, goal, c);
         }
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%d back %.1fM%s", rowsBack, used / 1.0e6, end);
+            return String.format(Locale.ROOT, "%d back %.1fM%s", rowsBack, used / 1.0e6, done || fits() ? end : " too long");
         }
     }
 
@@ -120,7 +131,8 @@ public final class RouteEarlier {
     private String swapNote = "";
     private String failed = "";
     private int busy;
-    private Throwable failure;
+    private volatile Throwable failure;
+    private volatile boolean swapping;
 
     public RouteEarlier(FastWorld[] worlds, FastPlayer past, int[] keys, float[] yaws, int olderRows, RouteGoal goal, Config config) {
         this.worlds = worlds;
@@ -146,11 +158,19 @@ public final class RouteEarlier {
             }
         }
         int swapThreads = config.swaps ? config.plans ? Math.max(1, config.threads / 2) : config.threads : 0;
+        int planThreads = config.plans ? Math.max(1, config.threads - swapThreads) : 0;
+        swapping = config.swaps;
         List<Thread> crew = new ArrayList<Thread>();
         if (config.swaps) {
-            crew.add(started(() -> swap(swapThreads)));
+            crew.add(started(() -> {
+                try {
+                    swap(swapThreads);
+                } finally {
+                    swapping = false;
+                }
+            }));
         }
-        for (int i = swapThreads; i < config.threads && config.plans; i++) {
+        for (int i = 0; i < planThreads; i++) {
             crew.add(started(this::hunt));
         }
         for (Thread t : crew) {
@@ -160,6 +180,10 @@ public final class RouteEarlier {
             throw new IllegalStateException("earlier start search failed", failure);
         }
         return best;
+    }
+
+    public synchronized boolean covers() {
+        return failed.isEmpty();
     }
 
     public synchronized String brief() {
@@ -214,11 +238,7 @@ public final class RouteEarlier {
     }
 
     private boolean stopped() {
-        return config.cancelled.getAsBoolean() || failure();
-    }
-
-    private synchronized boolean failure() {
-        return failure != null;
+        return failure != null || config.cancelled.getAsBoolean();
     }
 
     private synchronized int gained() {
@@ -262,16 +282,20 @@ public final class RouteEarlier {
                 }
             }
         }
+        if (contacts < config.mostContacts && olderRows > 0 && !out.contains(olderRows)) {
+            out.add(olderRows);
+        }
         return out;
     }
 
     private void swap(int threads) {
         ContactSwap.Config c = new ContactSwap.Config();
         c.threads = threads;
-        c.maxWork = config.maxWork;
+        c.maxWork = Long.MAX_VALUE;
         c.cancelled = this::stopped;
         c.fromBefore = olderRows;
         c.onRoute = this::swapped;
+        c.stay = () -> !stopped() && active();
         c.routes = to -> {
             Offer fresh = unshared();
             if (fresh != null) {
@@ -293,28 +317,34 @@ public final class RouteEarlier {
     }
 
     private void swapped(int[] shorterKeys, float[] shorterYaws) {
-        int same = 0;
-        while (same < olderRows && shorterKeys[same] == keys[same] && shorterYaws[same] == yaws[same]) {
-            same++;
-        }
-        Offer made = new Offer(olderRows - same, keys.length - shorterKeys.length,
-                Arrays.copyOfRange(shorterKeys, same, shorterKeys.length), Arrays.copyOfRange(shorterYaws, same, shorterYaws.length));
-        if (offer(made)) {
-            synchronized (this) {
+        Offer made = trimmed(shorterKeys, shorterYaws);
+        synchronized (this) {
+            if (made.sooner > gained()) {
                 shared = made;
             }
         }
+        offer(made);
     }
 
-    private synchronized boolean offer(Offer made) {
-        if (made.sooner <= gained() || !lands(made)) {
-            return false;
+    private Offer trimmed(int[] shorterKeys, float[] shorterYaws) {
+        int same = 0;
+        while (same < olderRows && same < shorterKeys.length && shorterKeys[same] == keys[same] && shorterYaws[same] == yaws[same]) {
+            same++;
         }
-        best = made;
+        return new Offer(olderRows - same, keys.length - shorterKeys.length,
+                Arrays.copyOfRange(shorterKeys, same, shorterKeys.length), Arrays.copyOfRange(shorterYaws, same, shorterYaws.length));
+    }
+
+    private void offer(Offer made) {
+        synchronized (this) {
+            if (made.sooner <= gained() || !lands(made)) {
+                return;
+            }
+            best = made;
+        }
         if (config.onOffer != null) {
             config.onOffer.accept(made);
         }
-        return true;
     }
 
     private boolean lands(Offer made) {
@@ -339,11 +369,28 @@ public final class RouteEarlier {
         }
     }
 
+    private synchronized boolean active() {
+        boolean fits = false;
+        for (Hunt h : hunts) {
+            fits |= !h.done && h.fits();
+        }
+        return busy > 0 || fits;
+    }
+
+    private boolean waiting() {
+        for (Hunt h : hunts) {
+            if (!h.done) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private synchronized Hunt take() {
         while (!stopped()) {
             Hunt next = null;
             for (Hunt h : hunts) {
-                if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
+                if (!h.busy && !h.done && h.fits() && (next == null || h.rank() < next.rank())) {
                     next = h;
                 }
             }
@@ -352,7 +399,7 @@ public final class RouteEarlier {
                 busy++;
                 return next;
             }
-            if (busy == 0) {
+            if (busy == 0 && (!swapping || !waiting())) {
                 return null;
             }
             try {
@@ -365,12 +412,18 @@ public final class RouteEarlier {
         return null;
     }
 
-    private synchronized void finished(Hunt h, PlanSearch.Result hit) {
-        busy--;
-        h.busy = false;
-        if (hit != null && hit.found && hit.keys != null) {
-            offer(new Offer(h.rowsBack, h.rowsBack + routeTicks - hit.keys.length, hit.keys.clone(), hit.yaws.clone()));
+    private void finished(Hunt h, PlanSearch.Result hit) {
+        try {
+            if (hit != null && hit.found && hit.keys != null) {
+                Offer made = new Offer(h.rowsBack, h.rowsBack + routeTicks - hit.keys.length, hit.keys, hit.yaws);
+                offer(trimmed(keys(made), yaws(made)));
+            }
+        } finally {
+            synchronized (this) {
+                busy--;
+                h.busy = false;
+                notifyAll();
+            }
         }
-        notifyAll();
     }
 }
