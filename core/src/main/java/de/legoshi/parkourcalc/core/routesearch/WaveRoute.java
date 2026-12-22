@@ -44,11 +44,12 @@ public final class WaveRoute {
     private static final int LOCKED = 2;
     private static final long TURN_SEED = 7L;
     private static final int TURN_TRIES = 12000;
-    private static final int TURN_RESTART = 3000;
+    private static final int TURN_RESTART = 500;
     private static final int TURN_MOVES = 3;
-    private static final int[] TURN_STEPS = {1, 1, 2, 3, 5, 8};
-    private static final int TURN_CELLS = 40;
-    private static final double TURN_DRIFT = 2.0e-3;
+    private static final int TURN_PAIR = 3;
+    private static final int[] TURN_STEPS = {1, 1, 2, 3, 5, 8, 20, 60, 150};
+    private static final int TURN_CELLS = 300;
+    private static final double TURN_DRIFT = 1.0e-3;
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
@@ -961,17 +962,10 @@ public final class WaveRoute {
         Random random = new Random(TURN_SEED);
         int[] cells = new int[yaws.length];
         int depth = 0;
+        double drift = 0.0;
         for (int i = 0; i < TURN_TRIES && !cancelled; i++) {
-            if (i % TURN_RESTART == 0) {
-                cells = new int[yaws.length];
-                depth = 0;
-            }
-            int[] tried = cells.clone();
-            for (int k = random.nextInt(TURN_MOVES) + 1; k > 0 && i % TURN_RESTART != 0; k--) {
-                int at = random.nextInt(Math.min(depth + 1, tried.length));
-                int step = TURN_STEPS[random.nextInt(TURN_STEPS.length)];
-                tried[at] = Math.max(-TURN_CELLS, Math.min(TURN_CELLS, tried[at] + (random.nextBoolean() ? step : -step)));
-            }
+            boolean fresh = i % TURN_RESTART == 0;
+            int[] tried = fresh ? new int[yaws.length] : nudged(cells, depth, random);
             float[] moved = yaws.clone();
             for (int k = 0; k < moved.length; k++) {
                 moved[k] = tried[k] == 0 ? yaws[k] : (float) (yaws[k] + tried[k] * FacingTurn.CELL);
@@ -980,13 +974,37 @@ public final class WaveRoute {
             if (lands(rows)) {
                 return rows;
             }
-            int reached = follows(path(rows), wanted);
-            if (reached >= depth) {
+            double[] path = path(rows);
+            int reached = follows(path, wanted);
+            double off = 0.0;
+            for (int k = 0; k < 3 * reached; k++) {
+                off = Math.max(off, Math.abs(path[k] - wanted[k]));
+            }
+            if (fresh || reached > depth || reached == depth && off <= drift) {
                 depth = reached;
+                drift = off;
                 cells = tried;
             }
         }
         return null;
+    }
+
+    private static int[] nudged(int[] cells, int depth, Random random) {
+        int[] out = cells.clone();
+        int range = Math.min(depth + 1, out.length);
+        for (int k = random.nextInt(TURN_MOVES) + 1; k > 0; k--) {
+            int at = random.nextInt(range);
+            int step = TURN_STEPS[random.nextInt(TURN_STEPS.length)] * (random.nextBoolean() ? 1 : -1);
+            nudge(out, at, step);
+            if (random.nextBoolean()) {
+                nudge(out, Math.max(0, at - 1 - random.nextInt(TURN_PAIR)), -step);
+            }
+        }
+        return out;
+    }
+
+    private static void nudge(int[] cells, int at, int step) {
+        cells[at] = Math.max(-TURN_CELLS, Math.min(TURN_CELLS, cells[at] + step));
     }
 
     private static int follows(double[] path, double[] wanted) {
