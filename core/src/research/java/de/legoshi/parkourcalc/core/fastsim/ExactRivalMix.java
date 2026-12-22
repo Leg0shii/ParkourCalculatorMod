@@ -164,6 +164,32 @@ final class ExactRivalMix {
         for (int i = 0; i < field.weight.length; i++) field.weight[i] *= scale;
     }
 
+    ExactRivalMix onto(ExactRivalField later) {
+        ExactRivalMix out = new ExactRivalMix(later, carry);
+        double whole = 0.0;
+        for (Way w : ways) {
+            int[] path = new int[w.edges.length];
+            int copy = 0;
+            boolean whole2 = true;
+            for (int i = 0; i < path.length && whole2; i++) {
+                int[] at = later.became[2 * w.edges[i] + copy];
+                if (at == null) whole2 = false;
+                else {
+                    path[i] = at[0];
+                    copy = at[1];
+                }
+            }
+            if (!whole2) continue;
+            Way moved = new Way(path, w.gap, w.leave, w.arrive);
+            if (!later.holds(moved)) continue;
+            out.add(moved);
+            moved.share = w.share;
+            whole += w.share;
+        }
+        for (Way w : out.ways) w.share = whole > 0 ? w.share / whole : 1.0 / out.ways.size();
+        return out;
+    }
+
     void clean(int idle) {
         List<Way> kept = new ArrayList<Way>();
         double whole = 0.0;

@@ -42,6 +42,8 @@ final class ExactRivalField {
     private int[] live;
     private int liveCount;
     long passes;
+    int[][] became;
+    private int[] prior;
     final int[] origin;
     private final double[] use;
     private final double[] came;
@@ -66,6 +68,7 @@ final class ExactRivalField {
         back = new double[nodes];
         front = new double[nodes];
         next = new int[nodes];
+        prior = new int[nodes];
         cost = new double[edges];
         live = new int[edges];
         use = new double[edges];
@@ -93,6 +96,11 @@ final class ExactRivalField {
         return c > 0 ? high : c < 0 ? low : 0.5 * (low + high);
     }
 
+    private static double speed(double cw, double lv, double low, double high, double stop) {
+        double run = most(cw - lv, low, high);
+        return stop == 0.0 ? run : Math.max(run, most(-lv, Math.max(low, -stop), Math.min(high, stop)));
+    }
+
     private double axis(int e, int a, double m, double[] out) {
         int r = (2 * e + a) * ROW;
         int n = from[e] * DIM;
@@ -112,7 +120,7 @@ final class ExactRivalField {
             value += clamp[e] * Math.abs(cw) + most(-lv, low, high);
             out[0] = 0.0;
         } else {
-            value += most(cw - lv, low, high) + rows[r + CREEP] * Math.abs(cw);
+            value += speed(cw, lv, low, high, rows[r + CREEP]);
             out[0] = cw;
         }
         return value;
@@ -210,8 +218,10 @@ final class ExactRivalField {
                 v = pick(-weight[n + 2 + a], low, high);
                 w = Math.signum(cw) * clamp[e];
             } else {
-                v = pick(cw - weight[n + 2 + a], low, high);
-                w = v + Math.signum(cw) * rows[r + CREEP] + (size > 0 ? push[e] * (a == 0 ? cx : cz) / size : 0.0);
+                double stop = rows[r + CREEP];
+                boolean still = stop > 0 && most(cw - weight[n + 2 + a], low, high) < most(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop));
+                v = still ? pick(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop)) : pick(cw - weight[n + 2 + a], low, high);
+                w = (still ? 0.0 : v) + (size > 0 ? push[e] * (a == 0 ? cx : cz) / size : 0.0);
             }
             leave[a] = p;
             leave[2 + a] = v;
@@ -253,8 +263,38 @@ final class ExactRivalField {
         return next[n];
     }
 
+    void forward() {
+        Arrays.fill(front, Double.NEGATIVE_INFINITY);
+        Arrays.fill(prior, -1);
+        front[0] = head();
+        for (int i = 0; i < liveCount; i++) {
+            int e = live[i];
+            double sum = front[from[e]] + cost[e];
+            if (sum <= front[to[e]]) continue;
+            front[to[e]] = sum;
+            prior[to[e]] = e;
+        }
+    }
+
+    double through(int n) {
+        return nodeOpen[n] ? front[n] + back[n] : Double.NEGATIVE_INFINITY;
+    }
+
+    ExactRivalMix.Way way(int n) {
+        int[] before = new int[nodes];
+        int count = 0;
+        for (int m = n; prior[m] >= 0; m = from[prior[m]]) before[count++] = prior[m];
+        int[] path = new int[nodes];
+        for (int i = 0; i < count; i++) path[i] = before[count - 1 - i];
+        for (int m = n; next[m] >= 0; m = to[next[m]]) path[count++] = next[m];
+        return way(Arrays.copyOf(path, count));
+    }
+
     ExactRivalMix.Way way() {
-        int[] path = worst();
+        return way(worst());
+    }
+
+    private ExactRivalMix.Way way(int[] path) {
         double[] gap = new double[(path.length + 1) * DIM];
         double[] out = new double[path.length * DIM];
         double[] in = new double[path.length * DIM];
@@ -288,18 +328,13 @@ final class ExactRivalField {
     }
 
     int shrink() {
-        Arrays.fill(front, Double.NEGATIVE_INFINITY);
-        front[0] = head();
+        forward();
         int killed = 0;
         for (int i = 0; i < liveCount; i++) {
             int e = live[i];
-            double sum = front[from[e]] + cost[e];
-            if (sum + back[to[e]] < -DEAD) {
-                edgeOpen[e] = false;
-                killed++;
-                continue;
-            }
-            if (sum > front[to[e]]) front[to[e]] = sum;
+            if (front[from[e]] + cost[e] + back[to[e]] >= -DEAD) continue;
+            edgeOpen[e] = false;
+            killed++;
         }
         for (int n = 0; n < nodes; n++) {
             if (!nodeOpen[n]) continue;
@@ -517,6 +552,11 @@ final class ExactRivalField {
         System.arraycopy(newOrigin, 0, out.origin, 0, count);
         for (int i = 0; i < m; i++) System.arraycopy(came, list.get(i)[2] * DIM, out.came, i * DIM, DIM);
         out.passes = passes;
+        out.became = new int[2 * edges][];
+        for (int i = 0; i < m; i++) {
+            int e = list.get(i)[2];
+            out.became[2 * e + (list.get(i)[0] == first[from[e]] ? 0 : 1)] = new int[] {i, twice[to[e]] && newTo[i] == second[to[e]] ? 1 : 0};
+        }
         return out;
     }
 
