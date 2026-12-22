@@ -2,12 +2,15 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 final class ExactWorldsModes {
 
@@ -24,6 +27,15 @@ final class ExactWorldsModes {
     static final int SHIFT = 7;
     static final int GAIT = (1 << SHIFT) - 1;
     private static final int LARGEST = 1 << 30 - SHIFT;
+    private static final int LARGEST_BESIDE_HANDS = 1 << 20;
+    private static final int MOST_HANDS = 5;
+    private static final int MOST_SETS = 1900;
+    private static final int ROOM = 12;
+    private static final double FAST_FALL = 4.0;
+    private static final double PUSH = 1.0;
+    private static final double RISE = 1.6;
+    private static final double BELOW = 2.0;
+    private static final double ABOVE = 2.5;
     private static final double ARM = 5.1;
     private static final double EYE_LOW = 1.5;
     private static final double EYE_HIGH = 1.63;
@@ -35,6 +47,10 @@ final class ExactWorldsModes {
 
     private final FastWorld[] plain;
     private final Press[] presses;
+    private final int[][] hands;
+    private final Map<List<Integer>, Integer> known = new HashMap<List<Integer>, Integer>();
+    private final List<List<Integer>> sets = new CopyOnWriteArrayList<List<Integer>>();
+    private final Map<Long, FastWorld[]> turned = new ConcurrentHashMap<Long, FastWorld[]>();
     private final boolean[] stays;
     private final int[] units;
     private final int[] offsets;
@@ -50,7 +66,13 @@ final class ExactWorldsModes {
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
 
     ExactWorldsModes(FastWorld[] timeline, FastWorld world, List<Press> presses, int horizon) {
+        this(timeline, world, presses, Collections.<int[]>emptyList(), horizon);
+    }
+
+    ExactWorldsModes(FastWorld[] timeline, FastWorld world, List<Press> presses, List<int[]> hands, int horizon) {
         this.presses = presses.toArray(new Press[0]);
+        this.hands = hands.toArray(new int[0][]);
+        int largest = hands.isEmpty() ? LARGEST : LARGEST_BESIDE_HANDS;
         plain = new FastWorld[horizon + 2];
         for (int t = 0; t < plain.length; t++) plain[t] = ExactWorlds.at(timeline, world, t);
         never = horizon + 1;
@@ -58,12 +80,18 @@ final class ExactWorldsModes {
         offsets = new int[this.presses.length];
         for (int i = 0; i < offsets.length; i++) offsets[i] = Math.min(never, this.presses[i].ticks());
         rough = new boolean[this.presses.length];
-        for (int i = rough.length - 1; i >= 0 && size(rough.length) > LARGEST; i--) rough[i] = true;
-        if (size(rough.length) > LARGEST) throw new IllegalArgumentException("too many buttons: " + this.presses.length);
+        for (int i = rough.length - 1; i >= 0 && size(rough.length) > largest; i--) rough[i] = true;
+        if (size(rough.length) > largest) throw new IllegalArgumentException("too many buttons: " + this.presses.length);
         units = new int[this.presses.length + 1];
         for (int i = 0; i < units.length; i++) units[i] = (int) size(i);
         stays = new boolean[this.presses.length];
         for (int i = 0; i < stays.length; i++) for (FastWorld w : ExactWorlds.distinct(plain, world, null, horizon + 1)) stays[i] |= this.presses[i].used(w) != w;
+    }
+
+    String hands() {
+        StringBuilder out = new StringBuilder().append(hands.length);
+        for (int[] at : hands) out.append(" ").append(at[0]).append(",").append(at[1]).append(",").append(at[2]);
+        return out.toString();
     }
 
     private double size(int many) {
@@ -81,10 +109,54 @@ final class ExactWorldsModes {
     }
 
     FastWorld at(int mode, int tick) {
-        int t = Math.min(tick, plain.length - 1);
+        int presses = units[units.length - 1];
+        return mode < presses ? pressed(mode, tick) : turned(mode % presses, mode / presses - 1, Math.min(tick, plain.length - 1));
+    }
+
+    private FastWorld turned(int mode, int set, int tick) {
+        return turned.computeIfAbsent((long) set << 32 | shape(mode), k -> {
+            Map<FastWorld, FastWorld> made = new IdentityHashMap<FastWorld, FastWorld>();
+            FastWorld[] out = new FastWorld[plain.length];
+            for (int t = 0; t < out.length; t++) out[t] = made.computeIfAbsent(pressed(mode, t), w -> around(w, sets.get(set)));
+            return out;
+        })[tick];
+    }
+
+    private FastWorld around(FastWorld world, List<Integer> which) {
+        int[] box = box(which);
+        FastWorld out = new FastWorld(box[0], box[1], box[2], box[3], box[4], box[5]).play(world.rules());
+        for (int x = box[0]; x <= box[3]; x++) {
+            for (int y = box[1]; y <= box[4]; y++) {
+                for (int z = box[2]; z <= box[5]; z++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind != BlockKind.EMPTY) out.set(x, y, z, kind);
+                }
+            }
+        }
+        for (int i : which) out = PressedBlocks.turned(out, hands[i]);
+        return out;
+    }
+
+    private int[] box(List<Integer> which) {
+        int[] out = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (int i : which) {
+            for (int axis = 0; axis < 3; axis++) {
+                out[axis] = Math.min(out[axis], hands[i][axis] - ROOM);
+                out[axis + 3] = Math.max(out[axis + 3], hands[i][axis] + ROOM);
+            }
+        }
+        return out;
+    }
+
+    private int shape(int mode) {
         int shape = 0;
         for (int i = presses.length - 1; i >= 0; i--) shape = shape * 3 + Math.min(digit(mode, i), OPEN);
-        return lines.computeIfAbsent(shape, this::build)[t];
+        return shape;
+    }
+
+    private FastWorld pressed(int mode, int tick) {
+        int t = Math.min(tick, plain.length - 1);
+        return lines.computeIfAbsent(shape(mode), this::build)[t];
     }
 
     FastWorld[] worlds(ProofNode node) {
@@ -135,11 +207,23 @@ final class ExactWorldsModes {
     }
 
     FastWorld[][] others() {
-        FastWorld[][] out = new FastWorld[2 * presses.length][];
+        FastWorld[][] out = new FastWorld[2 * presses.length + (hands.length > 0 ? 1 : 0)][];
         for (int i = 0; i < presses.length; i++) {
             out[2 * i] = line(OPEN * units[i]);
             out[2 * i + 1] = line(USED * units[i]);
         }
+        if (hands.length > 0) {
+            Map<FastWorld, FastWorld> made = new IdentityHashMap<FastWorld, FastWorld>();
+            FastWorld[] all = new FastWorld[plain.length];
+            for (int t = 0; t < all.length; t++) all[t] = made.computeIfAbsent(plain[t], this::allTurned);
+            out[2 * presses.length] = all;
+        }
+        return out;
+    }
+
+    private FastWorld allTurned(FastWorld world) {
+        FastWorld out = world;
+        for (int[] at : hands) out = PressedBlocks.turned(out, at);
         return out;
     }
 
@@ -170,8 +254,8 @@ final class ExactWorldsModes {
     }
 
     int closed(int mode, int tick) {
-        if (mode == 0) return 0;
-        int out = mode;
+        int out = mode % units[units.length - 1];
+        if (out == 0) return 0;
         for (int i = 0; i < presses.length; i++) {
             int digit = digit(out, i);
             if (digit >= OPEN && latest(i, digit) <= tick) out = with(out, i, stays[i] ? USED : UNTOUCHED);
@@ -275,19 +359,72 @@ final class ExactWorldsModes {
             int digit = open(i, node.tick + presses[i].ticks());
             for (int k = out.size() - 1; k >= 0; k--) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
         }
-        if (zones == null) return all(out);
+        if (zones == null) return all(node, out);
         int[] first = new int[presses.length];
         for (int i = 0; i < first.length; i++) first[i] = first(node, zones[i]);
         Set<Integer> kept = new LinkedHashSet<Integer>();
         for (int mode : out) kept.add(settled(mode, first));
-        return all(kept);
+        return all(node, kept);
     }
 
-    private static int[] all(Collection<Integer> modes) {
-        int[] out = new int[modes.size()];
+    private int[] all(ProofNode node, Collection<Integer> modes) {
+        List<Integer> near = near(node);
+        int many = near.size() > MOST_HANDS ? 1 : 1 << near.size();
+        int[] out = new int[modes.size() * many];
         int n = 0;
-        for (int mode : modes) out[n++] = mode;
+        for (int some = 0; some < many; some++) {
+            List<Integer> which = new ArrayList<Integer>();
+            for (int i = 0; i < near.size(); i++) if ((some >> i & 1) != 0) which.add(near.get(i));
+            int set = which.isEmpty() ? 0 : units[units.length - 1] * (1 + number(which));
+            for (int mode : modes) out[n++] = set + mode;
+        }
         return out;
+    }
+
+    private int number(List<Integer> which) {
+        synchronized (known) {
+            Integer found = known.get(which);
+            if (found != null) return found;
+            sets.add(which);
+            known.put(which, sets.size() - 1);
+            return sets.size() - 1;
+        }
+    }
+
+    boolean crowded(ProofNode node) {
+        if (hands.length == 0) return false;
+        List<Integer> near = near(node);
+        if (near.size() > MOST_HANDS || sets.size() > MOST_SETS) return true;
+        double[] own = around(node);
+        for (int i : near) {
+            for (int axis = 0; axis < 3; axis++) if (own[axis] < hands[i][axis] - ROOM + 1 || own[axis + 3] > hands[i][axis] + ROOM) return true;
+        }
+        return false;
+    }
+
+    private List<Integer> near(ProofNode node) {
+        if (hands.length == 0) return Collections.emptyList();
+        double[] own = around(node);
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < hands.length; i++) {
+            int[] at = hands[i];
+            if (at[0] <= own[3] && at[0] + 1 >= own[0] && at[1] <= own[4] && at[1] + 2 >= own[1] && at[2] <= own[5] && at[2] + 1 >= own[2]) out.add(i);
+        }
+        return out;
+    }
+
+    private double[] around(ProofNode node) {
+        ProofSet set = node.set;
+        double fall = node.low < node.high ? FAST_FALL : Math.max(0.0, -node.vy);
+        double rise = node.low < node.high ? FAST_FALL : Math.max(RISE, node.vy);
+        return new double[] {
+                -set.support(-1, 0, 0) - way(set, -1, 0), node.low - fall - BELOW, -set.support(0, -1, 0) - way(set, 0, -1),
+                set.support(1, 0, 0) + way(set, 1, 0), node.high + rise + ABOVE, set.support(0, 1, 0) + way(set, 0, 1)};
+    }
+
+    private double way(ProofSet set, int x, int z) {
+        double speed = Math.max(0.0, set.supportSpeed(x, z));
+        return RIM - 1.0 + (reach == null ? speed + PUSH : reach.farthest(1, speed));
     }
 
     private static boolean reaches(ProofNode node, int[] button) {

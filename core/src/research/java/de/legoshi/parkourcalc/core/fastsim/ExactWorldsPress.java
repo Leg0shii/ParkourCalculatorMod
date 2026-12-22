@@ -29,14 +29,20 @@ public final class ExactWorldsPress {
         for (PressedBlocks press : near) {
             say("BUTTON %d %d %d hatches %d ticks %d soonest click %d", press.button[0], press.button[1], press.button[2], press.hatches.size(), press.ticks, soonest(press, reach, start, horizon));
         }
-        if (near.isEmpty()) return;
-        tell("PRESSED", new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon)), seconds, null);
+        say("HANDS %s", hands(ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon, true)));
+        if (near.isEmpty() && !Boolean.getBoolean("pkc.press.hands")) return;
+        if (!near.isEmpty()) tell("PRESSED", new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon)), seconds, null);
+        if (Boolean.getBoolean("pkc.press.hands")) tell("BY HAND TOO", new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon, true)), seconds, null);
         if (!Boolean.getBoolean("pkc.press.each")) return;
         for (PressedBlocks press : near) {
             for (int click = soonest(press, reach, start, horizon); click < horizon; click++) {
                 tell("CLICK " + click, new ExactCase(press.timeline(plain, click), plain[0], start, goal, horizon, true), seconds, null);
             }
         }
+    }
+
+    private static String hands(ExactWorldsModes modes) {
+        return modes == null ? "none" : modes.hands();
     }
 
     private static int soonest(PressedBlocks press, ProofReach reach, FastPlayer start, int horizon) {

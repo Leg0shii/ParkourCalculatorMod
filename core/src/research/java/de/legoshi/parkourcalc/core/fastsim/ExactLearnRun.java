@@ -29,7 +29,10 @@ final class ExactLearnRun implements ExactLearn.Judge {
     int follow(List<FastPlayer> real) {
         Set<ExactLearn.Spot> here = new LinkedHashSet<ExactLearn.Spot>();
         here.add(learn.start);
+        List<Map<ExactLearn.Edge, ExactLearn.Spot>> taken = new ArrayList<Map<ExactLearn.Edge, ExactLearn.Spot>>();
         for (int t = 0; t + 1 < real.size(); t++) {
+            Map<ExactLearn.Edge, ExactLearn.Spot> now = new IdentityHashMap<ExactLearn.Edge, ExactLearn.Spot>();
+            taken.add(now);
             FastPlayer a = real.get(t);
             FastPlayer b = real.get(t + 1);
             double[] s = {a.posX, a.posZ, a.motionX, a.motionZ};
@@ -44,13 +47,27 @@ final class ExactLearnRun implements ExactLearn.Judge {
                     if (!any) continue;
                     fits = true;
                     truth.put(e, s);
+                    now.put(e, p);
                     if (e.to != null) then.add(e.to);
                 }
             }
             if (!fits) return t;
             here = then;
         }
+        forget(taken);
         return real.size() - 1;
+    }
+
+    private void forget(List<Map<ExactLearn.Edge, ExactLearn.Spot>> taken) {
+        Set<ExactLearn.Spot> goes = null;
+        for (int t = taken.size() - 1; t >= 0; t--) {
+            Set<ExactLearn.Spot> from = new LinkedHashSet<ExactLearn.Spot>();
+            for (Map.Entry<ExactLearn.Edge, ExactLearn.Spot> e : taken.get(t).entrySet()) {
+                if (goes == null || goes.contains(e.getKey().to)) from.add(e.getValue());
+                else truth.remove(e.getKey());
+            }
+            goes = from;
+        }
     }
 
     private static boolean real(ExactLearn.Move m, double[] s, FastPlayer b) {

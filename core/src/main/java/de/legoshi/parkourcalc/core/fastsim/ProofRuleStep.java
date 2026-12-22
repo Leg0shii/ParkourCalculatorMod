@@ -782,7 +782,9 @@ final class ProofRuleStep {
             high[axis] = Math.max(placeHigh[axis], high(moved, axis)) + wide;
         }
         double up = Math.max(Math.max(vy, STEP), rules.effects.leap);
-        return rules.tiles.ceiling(low[0], high[0], low[1], high[1], feet + 2.0D * Math.min(0.0D, vy) - FALL + LOW, feet + HEIGHT + 2.0D * up + SLACK);
+        double fall = 2.0D * Math.min(0.0D, vy) - FALL;
+        if (rules.water != null && rules.water.near(low, high, feet + fall, feet + HEIGHT + 2.0D * up)) return true;
+        return rules.tiles.ceiling(low[0], high[0], low[1], high[1], feet + fall + LOW, feet + HEIGHT + 2.0D * up + SLACK);
     }
 
     private double[] span(int axis, Part part, ProofSet next) {

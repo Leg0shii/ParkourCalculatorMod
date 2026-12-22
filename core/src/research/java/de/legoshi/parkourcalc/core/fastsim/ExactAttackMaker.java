@@ -187,11 +187,13 @@ final class ExactAttackMaker {
         boolean pressed = kind.equals("presses");
         if (kind.equals("slips")) return ExactAttackSlip.next(random);
         boolean changing = kind.startsWith("changing");
-        String base = changing || pressed ? list[random.nextInt(list.length)].replace("changing", "arena").replace("presses", "gaps") : kind;
+        String base = changing || pressed ? list[random.nextInt(list.length)].replace("changing", "arena").replace("presses", "gaps") : kind.equals("hands") ? "arena" : kind;
         int[] offset = OFFSETS[random.nextInt(OFFSETS.length)];
         FastWorld world = world(base, offset[0], offset[1]);
         FastWorld[] times = changing ? ProofWalks.changing(world, random, longest + 8) : new FastWorld[] {world};
         ExactAttackWitness w = new ExactAttackWitness();
+        ExactAttackHands hands = kind.equals("hands") ? new ExactAttackHands(random, world) : null;
+        if (hands != null) times = hands.times(random, longest + 8);
         ExactAttackPress press = pressed ? new ExactAttackPress(random, world) : null;
         if (pressed) times = press.times(longest + 8);
         w.times = times;
@@ -213,6 +215,7 @@ final class ExactAttackMaker {
             w.start = from;
             must = habit(longest);
             ExactAttackWitness made = aim(w, model);
+            if (made != null && hands != null) return hands.taken(made);
             if (made != null) return press == null || press.near(made) ? made : null;
         }
         return null;

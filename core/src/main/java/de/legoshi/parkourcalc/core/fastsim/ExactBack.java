@@ -186,6 +186,10 @@ final class ExactBack {
     private ProofSet back(Worker worker, ProofSearch.Entry e, boolean ends, double[] own, List<Target> targets) {
         double[] sum = ExactBackPull.nothing();
         boolean any = false;
+        if (rules.modes != null && rules.modes.crowded(e.node)) {
+            worker.open++;
+            return e.node.set;
+        }
         for (FastWorld world : rules.worldsAt(e.node)) {
             Boolean found = gather(worker, sum, e, world, ends, own, targets);
             if (found == null) return e.node.set;

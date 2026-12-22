@@ -273,6 +273,11 @@ public final class PressedBlocks {
         return moved(world, hatches, opens);
     }
 
+    static FastWorld turned(FastWorld world, int[] at) {
+        BlockKind k = kind(world, at);
+        return k == null ? world : moved(world, Collections.singletonList(at), !isOpen(k));
+    }
+
     private static FastWorld moved(FastWorld world, List<int[]> which, boolean open) {
         FastWorld out = world.copy();
         for (int[] at : which) {

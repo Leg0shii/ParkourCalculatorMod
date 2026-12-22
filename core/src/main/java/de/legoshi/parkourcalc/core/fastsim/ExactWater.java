@@ -91,6 +91,19 @@ final class ExactWater {
 
     private final Map<FastWorld, Movement189> flows = new IdentityHashMap<FastWorld, Movement189>();
 
+    private final List<FastWorld> worlds;
+
+    ExactWater(List<FastWorld> worlds) {
+        this.worlds = worlds;
+    }
+
+    boolean near(double[] low, double[] high, double bottom, double top) {
+        for (FastWorld world : worlds) {
+            if ((world.near(floor(low[0] - HALF), floor(bottom) - 1, floor(low[1] - HALF), floor(high[0] + HALF), floor(top) + 1, floor(high[1] + HALF)) & (BlockKind.WATER | BlockKind.LAVA)) != 0) return true;
+        }
+        return false;
+    }
+
     static boolean holdsLiquid(List<FastWorld> worlds, double[] region) {
         for (FastWorld world : worlds) {
             for (int x = floor(region[0]); x <= region[3]; x++) {

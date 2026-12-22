@@ -102,7 +102,8 @@ public final class ExactAttack {
     }
 
     private static String kind(String fault) {
-        return fault.substring(0, fault.indexOf(':'));
+        int end = fault.indexOf(':');
+        return end < 0 ? fault.replaceAll("[0-9]+", "n") : fault.substring(0, end);
     }
 
     private String tried(ExactAttackWitness w, long choice, boolean count) {

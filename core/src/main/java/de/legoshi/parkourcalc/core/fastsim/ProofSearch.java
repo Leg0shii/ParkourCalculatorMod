@@ -600,7 +600,7 @@ final class ProofSearch {
             if (own.modes == null) {
                 expand(now.get(index), own, made);
             } else {
-                for (int mode : own.modes.from(now.get(index).node)) {
+                for (int mode : own.modesOf(now.get(index).node)) {
                     own.mode = mode;
                     expand(now.get(index), own, made);
                 }
