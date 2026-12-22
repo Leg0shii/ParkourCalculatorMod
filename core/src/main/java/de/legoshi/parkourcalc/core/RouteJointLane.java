@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 final class RouteJointLane {
 
-    static final boolean ON = !"false".equals(System.getProperty("pkc.route.mix"));
+    static final boolean ON = Boolean.getBoolean("pkc.route.mix");
     private static final int MOST_WAITING = 200;
     private static final long POLL_MILLIS = 10L;
 

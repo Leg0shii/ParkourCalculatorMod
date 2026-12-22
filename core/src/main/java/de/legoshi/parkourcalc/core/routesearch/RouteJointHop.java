@@ -33,7 +33,42 @@ final class RouteJointHop {
                 return out;
             }
         }
-        double from = like[0].from;
+        ways(out, world, run, like[n - 1].to, path, n);
+        return out;
+    }
+
+    static void ways(List<RouteJointCatch.Way> out, FastWorld world, RouteJointScript.Step run, double height, double[][] path, int not) {
+        double from = run.from;
+        int n = path.length - 1;
+        TreeSet<Double> roofs = roofs(world, from, path);
+        for (double roof : roofs) {
+            RouteJointCatch.Way way = way(run, height, true, roof - MovementRules.HEIGHT, path[0], path[n]);
+            if (way != null && way.steps.length != not) {
+                out.add(way);
+            }
+        }
+        if (not != 2 && !roofs.isEmpty() && roofs.first() < from + MovementRules.HEIGHT + JUMP && Math.abs(height - from) < LEAST) {
+            RouteJointCatch.Way way = way(run, from, true, from, path[0], path[n]);
+            if (way != null) {
+                way.steps[0].bumps = false;
+                way.steps[0].slips = true;
+                out.add(way);
+            }
+        }
+    }
+
+    static double[][] line(double[] a, double[] b) {
+        double[][] out = new double[RISES + 1][];
+        for (int t = 0; t <= RISES; t++) {
+            double part = Math.min(1.0, t * FASTEST / Math.max(1.0e-9, Math.hypot(b[0] - a[0], b[1] - a[1])));
+            out[t] = new double[]{a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1])};
+        }
+        out[RISES] = b.clone();
+        return out;
+    }
+
+    static TreeSet<Double> roofs(FastWorld world, double from, double[][] path) {
+        int n = path.length - 1;
         double head = from + MovementRules.HEIGHT;
         TreeSet<Double> roofs = new TreeSet<Double>();
         for (int t = 0; t <= Math.min(n, RISES); t++) {
@@ -43,21 +78,7 @@ final class RouteJointHop {
                 }
             }
         }
-        for (double roof : roofs) {
-            RouteJointCatch.Way way = way(run, like[n - 1].to, true, roof - MovementRules.HEIGHT, path[0], path[n]);
-            if (way != null && way.steps.length != n) {
-                out.add(way);
-            }
-        }
-        if (n > 2 && !roofs.isEmpty() && roofs.first() < head + JUMP && Math.abs(like[n - 1].to - from) < LEAST) {
-            RouteJointCatch.Way way = way(run, from, true, from, path[0], path[n]);
-            if (way != null) {
-                way.steps[0].bumps = false;
-                way.steps[0].slips = true;
-                out.add(way);
-            }
-        }
-        return out;
+        return roofs;
     }
 
     static RouteJointCatch.Way way(RouteJointScript.Step run, double height, boolean jumps, double[] a, double[] b) {

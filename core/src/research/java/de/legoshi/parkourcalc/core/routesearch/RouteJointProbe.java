@@ -74,6 +74,9 @@ public final class RouteJointProbe {
             return out.toString();
         }
         out.append(" nothing, row ").append(row).append(pool.forbids(row));
+        pool.thin(false);
+        RouteJointPool.Row next = pool.next(9999);
+        out.append(" next ").append(next == null ? "none" : next.ticks() + " " + next);
         pool.over = () -> false;
         for (int kind = 0; kind < 2; kind++) {
             pool.exact = kind == 1;
@@ -198,7 +201,7 @@ public final class RouteJointProbe {
                     continue;
                 }
                 System.out.println("FRESH none tried " + pool.freshTried);
-                if (pool.vary()) {
+                if (pool.vary(1 << 20, true)) {
                     System.out.println("VARY legs " + pool.legs());
                     continue;
                 }

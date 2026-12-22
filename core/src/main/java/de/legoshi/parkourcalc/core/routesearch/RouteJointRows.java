@@ -14,6 +14,7 @@ public final class RouteJointRows {
 
     private static final long SLICE_NANOS = 150_000_000L;
     private static final int MOST_WAITING = 400;
+    private static final int VARY_EACH = Integer.getInteger("pkc.route.jointVaryEach", 6);
     private static final boolean WISHES = !"false".equals(System.getProperty("pkc.route.jointWishes"));
 
     private static final class Given {
@@ -43,10 +44,12 @@ public final class RouteJointRows {
     private int wishTicks = -1;
     private boolean busy;
     private boolean done = true;
+    private int rounds;
     private int routes;
     private int refused;
     private int landings;
     private long nanos;
+    private long sliced;
     private long landNanos;
 
     public RouteJointRows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, BooleanSupplier stopped) {
@@ -122,6 +125,7 @@ public final class RouteJointRows {
             return false;
         }
         long began = System.nanoTime();
+        sliced = began;
         RouteJointLand landed = null;
         try {
             if (!fresh.isEmpty()) {
@@ -158,12 +162,15 @@ public final class RouteJointRows {
 
     private RouteJointLand round() {
         int below = best();
+        if (below != Integer.MAX_VALUE && ++rounds % VARY_EACH == 0) {
+            pool.vary(below, false);
+        }
         RouteJointPool.Row row = below == Integer.MAX_VALUE ? null : pool.next(below);
         if (row == null) {
             if (below != Integer.MAX_VALUE && shortest != null && wishing(shortest)) {
                 return null;
             }
-            done = below == Integer.MAX_VALUE || !pool.outdated() && !pool.vary() && !pool.thin(true) && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
+            done = below == Integer.MAX_VALUE || !pool.outdated() && !pool.vary(below, true) && !pool.thin(true) && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
             return null;
         }
         RouteJointPlan plan = pool.solve(row);
