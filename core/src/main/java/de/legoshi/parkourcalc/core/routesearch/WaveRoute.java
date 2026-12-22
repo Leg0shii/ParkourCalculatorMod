@@ -626,6 +626,7 @@ public final class WaveRoute {
     public volatile long quickNanos = QUICK_NANOS;
     private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
     private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1500L) * 1_000_000L;
+    private static final long FLICK_NANOS = Long.getLong("pkc.route.planFlickMs", 8000L) * 1_000_000L;
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 1);
     private static final long SEEDS_APART = 1000L;
@@ -644,7 +645,12 @@ public final class WaveRoute {
     }
 
     private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, int workers, StringBuilder note) {
+        return plannedCalm(keys, yaws, nanos, warm, start, workers, note, false);
+    }
+
+    private PlanCalm.Result plannedCalm(int[] keys, float[] yaws, long nanos, boolean warm, int start, int workers, StringBuilder note, boolean flick) {
         PlanCalm.Config config = new PlanCalm.Config();
+        config.flickOnly = flick;
         config.threads = Math.max(1, workers);
         config.nanos = nanos;
         config.seed = SEEDS_APART * start;
@@ -809,6 +815,10 @@ public final class WaveRoute {
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
                 PlanCalm.Result next = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, threads, note);
+                if (!quick && FLICK_NANOS > 0L && !cancelled && PlanCalm.largest(origin.yaw, next == null ? yaws : next.yaws) > PlanCalm.FLICK) {
+                    PlanCalm.Result calmer = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, FLICK_NANOS, false, from + 1, threads, note, true);
+                    next = calmer != null && (next == null || calmer.cost < next.cost) ? calmer : next;
+                }
                 if (quick || from > 0) {
                     next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
                 }

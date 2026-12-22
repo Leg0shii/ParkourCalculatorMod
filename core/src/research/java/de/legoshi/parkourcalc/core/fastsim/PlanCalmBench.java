@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
+import de.legoshi.parkourcalc.core.routesearch.PlanFlipProbe;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -162,6 +163,19 @@ final class PlanCalmBench {
         unround(p, start, world, keys, yaws);
         if (Boolean.getBoolean("pkc.calm.dump")) {
             dump(p, start, world, keys, yaws);
+        }
+        if (Double.parseDouble(System.getProperty("pkc.calm.flip", "0")) > 0.0) {
+            double[] rect = {p.goal.region().min.x, p.goal.region().max.x, p.goal.region().min.z, p.goal.region().max.z};
+            PlanFlipProbe.run(world, p.timeline, start, keys, yaws, rect, Double.parseDouble(System.getProperty("pkc.calm.flip")),
+                    Double.parseDouble(System.getProperty("pkc.calm.flipSlack", "5")), Double.parseDouble(System.getProperty("pkc.calm.flipBar", "0.01")), Double.parseDouble(System.getProperty("pkc.calm.flipSecs", "15")),
+                    new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)::planCalm);
+            PlanCalm.Result r = PlanFlipProbe.last;
+            if (r != null && r.found) {
+                System.out.println("replays " + p.replays(new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(r.keys, r.yaws)));
+                dump(p, start, world, r.keys, r.yaws);
+                save(Paths.get(path + ".flip"), r.keys, r.yaws);
+            }
+            return;
         }
         if (System.getProperty("pkc.calm.stops") != null) {
             for (String after : System.getProperty("pkc.calm.stops").split(",")) {

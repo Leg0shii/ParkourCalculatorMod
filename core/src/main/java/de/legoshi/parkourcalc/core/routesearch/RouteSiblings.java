@@ -54,7 +54,7 @@ final class RouteSiblings {
     private static final long QUIET_NANOS = Long.getLong("pkc.route.siblingQuietMs", 2500L) * 1_000_000L;
     private static final long LAST_NANOS = 800_000_000L;
     private static final int LONG = Integer.getInteger("pkc.route.stretchFrom", 45);
-    private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 5000L) * 1_000_000L;
+    private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 0L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
     private static final double GAIN = 0.97;
     private static final long WORK = 1_000_000_000L;
