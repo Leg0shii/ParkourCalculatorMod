@@ -413,6 +413,7 @@ public final class PlanSearch {
     private final PlanKin related = new PlanKin();
     private static final double KIN_DIVE = 1000.0;
     private static final double KIN_MISS = 0.01;
+    private static final int KIN_TRIES = 3;
 
     private abstract static class Task {
         final Stage stage;
@@ -1783,10 +1784,10 @@ public final class PlanSearch {
                 if (candidate != null) {
                     candidate.draft = draft;
                 }
-                boolean asks = plan != null && knowsKin(level.root, draft);
-                PlanKin.Way way = asks ? related.joins(level.root, draft) : null;
+                if (plan != null && knowsKin(level.root, draft)) {
+                    related.joins(level.root, draft);
+                }
                 boolean passes = candidate != null && solver.screen(candidate);
-                passes |= candidate != null && way != null && candidate.miss > KIN_MISS && solver.screenAlong(candidate, way.at(draft));
                 if (candidate != null) {
                     timings.screened(candidate.miss);
                 }
@@ -2021,6 +2022,7 @@ public final class PlanSearch {
         return new Task(Stage.SOLVE, level, 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
+                List<PlanCandidate> near = new ArrayList<PlanCandidate>();
                 for (PlanDraft draft : drafts) {
                     PlanKin.Way way = related.way(level.root, draft);
                     WindowPlan plan = level.target < limit ? PlanCandidate.plan(draft, level.root.map, scene) : null;
@@ -2029,9 +2031,13 @@ public final class PlanSearch {
                     }
                     PlanCandidate candidate = new PlanCandidate(plan, draft, level.root.map);
                     candidate.draft = draft;
-                    if (solver.screenAlong(candidate, way.at(draft))) {
-                        tackle(solver, replay, level, candidate, 0);
+                    if (solver.screenAlong(candidate, way.at(draft)) && candidate.miss < KIN_MISS) {
+                        near.add(candidate);
                     }
+                }
+                near.sort(Comparator.comparingDouble(c -> c.miss));
+                for (PlanCandidate candidate : near.subList(0, Math.min(KIN_TRIES, near.size()))) {
+                    tackle(solver, replay, level, candidate, 0);
                 }
             }
         };

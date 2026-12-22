@@ -56,12 +56,11 @@ final class PlanKin {
         return new double[]{p.posX, p.posZ, p.posY};
     }
 
-    synchronized Way joins(PlanSearch.Root root, PlanDraft draft) {
+    synchronized void joins(PlanSearch.Root root, PlanDraft draft) {
         Family family = families.computeIfAbsent(name(root, draft), k -> new Family());
         if (family.drafts.size() < MOST && family.known.add(Arrays.<Object>asList(draft.ticks, PlanDeadEnds.whole(draft.path)))) {
             family.drafts.add(draft);
         }
-        return family.way;
     }
 
     synchronized Map<Integer, List<PlanDraft>> shorter(PlanSearch.Root root, PlanDraft landed, double[][] places) {
