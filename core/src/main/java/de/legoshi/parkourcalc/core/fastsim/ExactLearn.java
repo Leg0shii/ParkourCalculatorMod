@@ -96,7 +96,10 @@ final class ExactLearn {
     private static final boolean PLACES = Boolean.getBoolean("pkc.learn.places");
     private static final boolean SLOPES = !"false".equals(System.getProperty("pkc.learn.slopes"));
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
+    private static final boolean NARROW = !"false".equals(System.getProperty("pkc.learn.narrow"));
+    private static final double[] SHARES = {0.25, 1.0, 4.0};
     private static final int MOST_SOURCES = 12;
+    private static final int MOST_SHARP = Integer.getInteger("pkc.learn.mostSharp", 12);
     private static final int MOST_ARRIVING = 12;
     private static final int MOST_PLACED = 300;
     private static final double REST_PUSH = 1.0e-6;
@@ -704,22 +707,98 @@ final class ExactLearn {
             return false;
         }
 
-        double least(double[] row) {
+        private double boxed(double[] row) {
             double sum = row[4];
             for (int i = 0; i < 4; i++) sum += Math.min(row[i] * all.box[2 * i], row[i] * all.box[2 * i + 1]);
+            return sum;
+        }
+
+        double least(double[] row) {
+            double sum = boxed(row);
             return SHARP && sum <= 0.0 && all.moves.length > 0 && all.sources().length <= MOST_SOURCES ? Math.max(sum, all.least(row)) : sum;
+        }
+
+        private double[][] limits() {
+            List<double[]> out = new ArrayList<double[]>(cuts);
+            ExactLandStep step = all.step;
+            if (step != null && all.speed == null && !step.unknown && !step.web && !all.creeps() && !(step.clamp < FAR)) for (int axis = 0; axis < 2; axis++) {
+                if (!step.free(axis) || step.keep[axis] != 1.0) continue;
+                double room = step.push + (all.slow(axis) ? SLOW : 0.0) + 1.0e-6;
+                double low = Math.max(all.next[2 * axis], all.after[2 * axis]) - room;
+                double high = Math.min(all.next[2 * axis + 1], all.after[2 * axis + 1]) + room;
+                if (high < FAR) out.add(slab(axis, 1.0, high));
+                if (low > -FAR) out.add(slab(axis, -1.0, -low));
+            }
+            return out.toArray(new double[0][]);
+        }
+
+        private static double[] slab(int axis, double sign, double most) {
+            double[] row = new double[5];
+            row[axis] = sign;
+            row[2 + axis] = sign;
+            row[4] = -most;
+            return row;
+        }
+
+        List<double[]> sharpest(List<double[]> all) {
+            List<double[]> rows = new ArrayList<double[]>();
+            double[][] limits = NARROW ? limits() : new double[0][];
+            for (double[] row : all) if (!misses(row, limits)) rows.add(row);
+            for (int i = rows.size() - 1; i >= 0 && NARROW; i--) {
+                boolean held = false;
+                for (int k = 0; k < rows.size() && !held; k++) held = k != i && reaches(rows.get(i), rows.get(k), -1.0);
+                if (held) rows.remove(i);
+            }
+            return rows;
+        }
+
+        boolean misses(double[] row, double[][] limits) {
+            if (least(row) > 0.0) return true;
+            if (!NARROW) return false;
+            for (double[] limit : limits) if (reaches(row, limit, 1.0)) return true;
+            return false;
+        }
+
+        private boolean reaches(double[] row, double[] other, double sign) {
+            double at = 0.0;
+            double most = -FAR;
+            for (double share : SHARES) {
+                double value = least(plus(row, other, sign * share));
+                if (value > 0.0) return true;
+                if (value <= most) continue;
+                most = value;
+                at = share;
+            }
+            for (double wide = 2.0; wide > 1.1; wide = Math.sqrt(wide)) {
+                double here = at;
+                for (int side = 0; side < 2; side++) {
+                    double share = side == 0 ? here / wide : here * wide;
+                    double value = least(plus(row, other, sign * share));
+                    if (value > 0.0) return true;
+                    if (value <= most) continue;
+                    most = value;
+                    at = share;
+                }
+            }
+            return false;
+        }
+
+        private static double[] plus(double[] a, double[] b, double share) {
+            double[] out = new double[5];
+            for (int i = 0; i < 5; i++) out[i] = a[i] + share * b[i];
+            return out;
         }
 
         double share(double[] row) {
             double wide = 0.0;
             for (int i = 0; i < 4; i++) wide += Math.abs(row[i]) * (all.box[2 * i + 1] - all.box[2 * i]);
-            return (least(row) + wide) / Math.max(1.0e-12, wide);
+            return (boxed(row) + wide) / Math.max(1.0e-12, wide);
         }
 
         boolean implies(double[] a, double[] b) {
             double[] rest = new double[5];
             for (int i = 0; i < 5; i++) rest[i] = b[i] - a[i];
-            return least(rest) >= 0.0;
+            return boxed(rest) >= 0.0;
         }
 
         double speed(int side) {
@@ -2114,12 +2193,12 @@ final class ExactLearn {
             double[] row = Arrays.copyOfRange(r, 5 * t, 5 * t + 5);
             double size = Math.max(Math.max(Math.abs(row[0]), Math.abs(row[1])), Math.max(Math.abs(row[2]), Math.abs(row[3])) / 10.0);
             if (size > 1.0e-12) for (int i = 0; i < 5; i++) row[i] /= size;
-            if (e.least(row) > 0.0) continue;
+            if (e.boxed(row) > 0.0) continue;
             for (double[] o : rows) if (e.implies(o, row)) continue next;
             for (int i = rows.size() - 1; i >= 0; i--) if (e.implies(row, rows.get(i))) rows.remove(i);
             rows.add(row);
         }
-        return rows;
+        return !SHARP || rows.size() > MOST_SHARP ? rows : e.sharpest(rows);
     }
 
     private double[] joined(Edge e, int t, List<double[]> rows) {
