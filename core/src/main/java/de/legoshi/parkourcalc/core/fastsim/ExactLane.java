@@ -37,7 +37,7 @@ public final class ExactLane implements Runnable {
         public boolean climbs = true;
         public int tailFirst = 20;
         public int tailsOver = QUICK_TICKS;
-        public long tailNanos = Long.getLong("pkc.route.exactTailMs", 0L) * 1_000_000L;
+        public long tailNanos;
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
@@ -100,6 +100,7 @@ public final class ExactLane implements Runnable {
     private int askedFrom;
     private boolean tailsOver;
     private boolean wholeAgain;
+    private int tooWide = NONE;
 
     public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
         this.world = world;
@@ -266,6 +267,10 @@ public final class ExactLane implements Runnable {
 
     private void longer(int best) {
         reached = left;
+        if (left >= tooWide) {
+            tooWide = NONE;
+            wall = NONE;
+        }
         int most = Math.min(best, config.longest);
         if (wall < NONE) {
             halfway();
@@ -277,6 +282,7 @@ public final class ExactLane implements Runnable {
 
     private void shorter() {
         wall = left;
+        tooWide = left;
         halfway();
     }
 
@@ -292,7 +298,7 @@ public final class ExactLane implements Runnable {
         left = same ? way.ticks() - from : Math.min(config.tailFirst, way.ticks());
         leap = same ? TAIL_STEP : TAIL_LEAP;
         reached = 0;
-        wall = NONE;
+        wall = tooWide;
         askedFrom = 0;
         tailsOver = way.clicks;
         wholeAgain = false;
