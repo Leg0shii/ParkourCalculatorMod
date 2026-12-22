@@ -66,6 +66,11 @@ public final class WaveRoute {
     private static final int EVEN_STEPS = 5;
     private static final double EVEN_WORTH = 0.98;
     private static final double EVEN_ENOUGH = 6.0;
+    private static final long AGAIN_NANOS = Long.getLong("pkc.route.calmAgainMs", 4500L) * 1_000_000L;
+    private static final boolean AGAIN_WARM = Boolean.parseBoolean(System.getProperty("pkc.route.calmAgainWarm", "true"));
+    private static final int AGAIN_FROM = 10;
+    private static final int AGAIN_STILL = 2;
+    private static final int SHELF = Integer.getInteger("pkc.route.shelf", 4);
     private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
@@ -709,6 +714,24 @@ public final class WaveRoute {
         return best;
     }
 
+    private PlanCalm.Result again(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
+        PlanCalm.Result best = known;
+        long end = System.nanoTime() + AGAIN_NANOS;
+        int still = 0;
+        for (int run = AGAIN_FROM; shelf != null && still < AGAIN_STILL && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
+            double before = shelf.least();
+            List<RouteShelf.Route> kept = shelf.best();
+            boolean on = AGAIN_WARM && (run - AGAIN_FROM) % 2 == 0 && !kept.isEmpty();
+            int[] fromKeys = on ? kept.get(0).keys : keys;
+            float[] fromYaws = on ? kept.get(0).yaws : yaws;
+            PlanCalm.Result next = plannedCalm(fromKeys, fromYaws, Math.min(PLAN_CALM_NANOS, end - System.nanoTime()), on, run, threads, note);
+            note.append(String.format(Locale.ROOT, "again score %.2f to %.2f", before, shelf.least()));
+            best = next != null && next.cost < best.cost ? next : best;
+            still = shelf.least() < SETTLED * before ? 0 : still + 1;
+        }
+        return best;
+    }
+
     private PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result plan, StringBuilder note) {
         RouteSiblings.Config config = new RouteSiblings.Config();
         config.threads = Math.max(1, threads);
@@ -764,7 +787,10 @@ public final class WaveRoute {
         return even == null || plain != null && worth(plain) <= worth(even) ? plain : even;
     }
 
+    private RouteShelf shelf;
+
     public PlanCalm.Result planCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
+        config.shelf = shelf;
         return PlanCalm.solve(world, worlds, origin(), keys, yaws, reach(), calmRect(), config);
     }
 
@@ -931,6 +957,7 @@ public final class WaveRoute {
         calmChoices = new ArrayList<List<InputRow>>();
         calmerLength = null;
         lately = null;
+        shelf = SHELF > 0 ? new RouteShelf(SHELF) : null;
         if (cancelled || rows == null || rows.isEmpty()) {
             calmNote = cancelled ? "cancelled" : "no rows";
             return null;
@@ -969,7 +996,7 @@ public final class WaveRoute {
             yawSteps.add(nowYaws);
         }
         PlanCalm.Result plan = null;
-        double swapped = PlanCalm.rate(origin.yaw, nowYaws);
+        double swapped = PlanCalm.rate(world, worlds, origin, nowKeys, nowYaws);
         note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
         boolean tracks = false;
         boolean windows = PLAN_CALM && RouteChainCalm.covers(keys.length);
@@ -1036,10 +1063,13 @@ public final class WaveRoute {
         if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
             plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, threads, note), planNanos / 2, ROUNDS, 0, note);
         }
+        if (!quick && !windows && plan != null) {
+            plan = again(idleKeys, yaws, plan, note);
+        }
         if (!quick && !windows && SECTION_NANOS > 0L && plan != null && keys.length >= RouteSections.WORTH_TICKS && !cancelled) {
             plan = sectioned(plan, note);
         }
-        if (plan != null && plan.cost < PlanCalm.rate(origin.yaw, nowYaws)) {
+        if (plan != null && plan.cost < PlanCalm.rate(world, worlds, origin, nowKeys, nowYaws)) {
             nowKeys = plan.keys;
             nowYaws = plan.yaws;
             nowWatch = TurnSmooth.watch(origin.yaw, nowYaws);
@@ -1050,7 +1080,7 @@ public final class WaveRoute {
             TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, nowKeys, nowYaws, reach, SETTLE_NANOS, () -> cancelled);
             note.append(String.format(Locale.ROOT, " | solve watch=%.2f to %.2f steps=%d", settled.watchBefore,
                     settled.watchAfter, settled.steps));
-            if (settled.watchAfter < settled.watchBefore && PlanCalm.rate(origin.yaw, settled.yaws) < PlanCalm.rate(origin.yaw, nowYaws)) {
+            if (settled.watchAfter < settled.watchBefore && PlanCalm.rate(world, worlds, origin, settled.keys, settled.yaws) < PlanCalm.rate(world, worlds, origin, nowKeys, nowYaws)) {
                 nowKeys = settled.keys;
                 nowYaws = settled.yaws;
                 keySteps.add(nowKeys);
@@ -1060,6 +1090,12 @@ public final class WaveRoute {
         if (TREND_NANOS > 0L && !cancelled) {
             RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled);
             trend.start(nowKeys, nowYaws);
+            if (shelf != null) {
+                for (RouteShelf.Route route : shelf.best()) {
+                    trend.start(route.keys, route.yaws);
+                }
+            }
+            shelf = null;
             trend.start(idleKeys, yaws);
             RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : TREND_NANOS, Math.max(1, threads));
             note.append(" | trend ").append(trend.note());

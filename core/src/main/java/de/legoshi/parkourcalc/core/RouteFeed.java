@@ -87,6 +87,7 @@ final class RouteFeed {
     private List<InputRow> calmest;
     private String source = "";
     private double shownRate;
+    private volatile boolean past;
     private int level = FULL;
     private long gainedAt;
     private int stops;
@@ -397,7 +398,7 @@ final class RouteFeed {
         long end = System.nanoTime() + LONGER_NANOS;
         while (w.isAlive() && System.nanoTime() < end) {
             synchronized (this) {
-                if (stops > 0 || settled() || CalmerLength.calm(shownRate)) return;
+                if (stops > 0 || !past || settled() || CalmerLength.calm(shownRate)) return;
             }
             w.join(CUT_AGAIN_MILLIS);
         }
@@ -492,7 +493,11 @@ final class RouteFeed {
         try {
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
             if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
-            w.onCalmed = () -> early[0] |= offered(w, rows, from);
+            past = false;
+            w.onCalmed = () -> {
+                early[0] |= offered(w, rows, from);
+                past = next == FULL;
+            };
             w.calm(rows, next < FULL);
             choices.addAll(sized(w, rows));
             if (choices.isEmpty() && next > FIRST) {
