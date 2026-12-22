@@ -33,6 +33,8 @@ final class ExactRun {
         }
     }
 
+    private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "0").split(",");
+    static final boolean ROUNDED = joined();
     interface Decide {
         int UNKNOWN = 0;
         int REFUSED = 1;
@@ -55,6 +57,7 @@ final class ExactRun {
     ProofSearch.Result last;
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
+    private static final double WORTH_LATE = 0.9;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 3000);
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
@@ -94,6 +97,11 @@ final class ExactRun {
         return ExactSetShape.of(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
     }
 
+    private static boolean joined() {
+        for (String speed : SPEEDS) if (Double.parseDouble(speed) > 0.0) return true;
+        return false;
+    }
+
     private static double number(String[] list, int i) {
         return Double.parseDouble(list[Math.min(i, list.length - 1)]);
     }
@@ -113,6 +121,7 @@ final class ExactRun {
         int turns = passes.size() + (refine == null ? 0 : rounds);
         int before = Integer.MAX_VALUE;
         int again = AGAIN;
+        Pass same = null;
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
             if (pass.paired && trail != null && trail.size() > PAIRED_MOST && decide == null) break;
@@ -123,12 +132,14 @@ final class ExactRun {
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
             search.stop = stopped;
+            search.branches = pass.sets > 1;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;
             search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
             search.through = i + 1 < turns || cell != null || decide != null;
+            search.speeds = number(SPEEDS, i);
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
             report.passes++;
@@ -188,9 +199,12 @@ final class ExactRun {
                 break;
             }
             r.layers.clear();
-            boolean shrunk = trail.size() < WORTH_AGAIN * before && i > 0;
+            boolean late = pass.sets > 1;
+            boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
+            if (late && same != pass) again = AGAIN;
             before = trail.size();
-            if (again > 0 && shrunk && i < passes.size()) {
+            same = pass;
+            if (again > 0 && shrunk && i > 0 && i < passes.size()) {
                 again--;
                 i--;
                 continue;
