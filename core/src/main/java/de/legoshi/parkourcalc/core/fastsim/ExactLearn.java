@@ -35,6 +35,7 @@ final class ExactLearn {
     private static final double CLOSE = 1.0e-7;
     private static final double STRONG = 0.01;
     private static final double WEAK = 2.0e-4;
+    private static final double STRIDE = 0.2;
     private static final double ABOUT = 2.0e-4;
     private static final double WALK_AIR = 0.02 * 1.00006;
     private static final double RUN_AIR = 0.026;
@@ -1165,6 +1166,7 @@ final class ExactLearn {
     }
 
     private Split weak(int length, double most) {
+        if (rules.effects.run >= STRIDE) return null;
         int best = -1;
         double under = 0.0;
         double over = 0.0;
