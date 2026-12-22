@@ -91,7 +91,7 @@ public final class ProofContainment {
         int[][] offsets = {{4800, 8450}, {0, 0}, {-5, -5}, {-700, 123}, {4095, -4}};
         int[] offset = offsets[random.nextInt(offsets.length)];
         String kind = System.getProperty("pkc.contain.arena", "mixed");
-        scene.world = kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
+        scene.world = kind.equals("pools") || kind.equals("streams") ? ExactWaterArena.build(random, offset[0], offset[1], kind.equals("streams")) : kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
                 : kind.equals("thin") || kind.equals("mixed") && random.nextInt(3) == 0
                 ? ProofWalks.thinArena(random, offset[0], offset[1]) : ProofWalks.arena(random, offset[0], offset[1]);
         if (kind.equals("changing") || kind.equals("mixed") && random.nextInt(4) == 0) scene.timeline = ProofWalks.changing(scene.world, random, 60);
