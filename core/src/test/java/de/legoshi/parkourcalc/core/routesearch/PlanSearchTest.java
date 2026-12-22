@@ -520,6 +520,26 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void fallsAlongABeamBeforeItWalksUnderneath() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int z = -1; z <= 1; z++) {
+            world.set(1, 3, z, STONE);
+        }
+        new Movement189(world).setPosition(from, 0.65, 1.97, 0.5);
+        from.onGround = false;
+        from.motionX = 0.2;
+        from.motionY = 0.0;
+        config.maxWork = 20_000L;
+        config.cancelled = () -> !lengths.isEmpty();
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(2, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 2, 0, 1.0);
+    }
+
+    @Test
     public void saysWhatItDoesNotCover() {
         PlanSearch.Result r = search(on(20, 0, 25.0)).run();
         assertFalse(r.covered);
