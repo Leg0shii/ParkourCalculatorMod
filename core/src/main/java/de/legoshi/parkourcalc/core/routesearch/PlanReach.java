@@ -941,6 +941,10 @@ final class PlanReach {
         return (int) Math.round((height - lowest + DEPTH) * SAME_HEIGHTS);
     }
 
+    static double height(int rounded, double lowest) {
+        return rounded / SAME_HEIGHTS + lowest - DEPTH;
+    }
+
     private boolean known(int ladder, int phase, int tick, double height, PlanCells cells) {
         if (linked) {
             return false;

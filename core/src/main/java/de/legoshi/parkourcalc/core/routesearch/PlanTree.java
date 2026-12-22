@@ -70,6 +70,7 @@ final class PlanTree implements PlanReach.Landings {
     private int refused;
     private int touched;
     private PlanWants wants;
+    PlanEarlier.Late late;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this.known = known;
@@ -225,7 +226,8 @@ final class PlanTree implements PlanReach.Landings {
     @Override
     public boolean expects(PlanReach.Climb climb) {
         return (alive == null || alive.aim.ladders()) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
-                && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb);
+                && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb)
+                && (late == null || !late.test(climb));
     }
 
     @Override
