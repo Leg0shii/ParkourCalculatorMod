@@ -112,6 +112,17 @@ final class ProofTiles {
         return low;
     }
 
+    private static int lower(double[] sorted, double v) {
+        int low = 0;
+        int high = sorted.length;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (sorted[mid] < v) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
     private static final class State {
         final long y;
         final long vy;
@@ -291,8 +302,7 @@ final class ProofTiles {
         if (found != null) return found;
         double least = ground ? y - 1.0 : y + Math.min(vy, 0.0);
         double most = y + HEIGHT + (ground ? LEAP : Math.max(vy, 0.0));
-        String shape = ground + " " + upper(levels, least) + " " + upper(levels, y + EDGE) + " " + upper(levels, y - EDGE) + " " + upper(levels, y + HEIGHT - EDGE) + " " + upper(levels, y + HEIGHT + EDGE)
-                + " " + upper(levels, most) + " " + floor(y);
+        String shape = ground + " " + floor(y) + " " + upper(levels, least) + " " + upper(levels, y + EDGE) + " " + lower(levels, y + HEIGHT - EDGE) + " " + lower(levels, most);
         synchronized (this) {
             found = shapes.get(shape);
             if (found == null) {
