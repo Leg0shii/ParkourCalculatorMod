@@ -43,6 +43,7 @@ final class PlanKeysNewton {
     private final double[] factor;
     private final double[] base;
     private final double[] gains;
+    private final double[] crowds;
     private final double[] move;
     private final double[] two = new double[2];
 
@@ -114,6 +115,7 @@ final class PlanKeysNewton {
         factor = new double[n];
         base = new double[n];
         gains = new double[n];
+        crowds = new double[n + PlanCalm.CROWD_TICKS];
         move = new double[n];
     }
 
@@ -308,29 +310,26 @@ final class PlanKeysNewton {
         for (int t = 0; t < size; t++) {
             sum += out[t];
         }
-        return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.CROWD * (crowd(d, 1) + PlanCalm.SPACED * crowd(d, 2)) : sum;
+        return PlanCalm.CROWD > 0.0 ? sum + PlanCalm.crowd(d, size) : sum;
     }
 
-    private double crowd(double[] d, int apart) {
+    private void crowd(double[] d, double[] r, double[] w) {
+        int size = n;
+        int wide = PlanCalm.CROWD_TICKS;
         double sum = 0.0;
-        int size = n;
-        for (int t = apart; t < size; t++) {
-            double over = Math.min(Math.abs(d[t]), Math.abs(d[t - apart])) - PlanCalm.EASE;
-            over = 0.5 * (over + Math.abs(over));
-            sum += over * over;
+        double price = 0.0;
+        for (int t = 0; t < size + wide - 1; t++) {
+            sum += t < size ? Math.abs(d[t]) : 0.0;
+            sum -= t >= wide ? Math.abs(d[t - wide]) : 0.0;
+            crowds[t] = 2.0 * PlanCalm.CROWD * Math.max(0.0, sum - PlanCalm.CROWD_EASE);
         }
-        return sum;
-    }
-
-    private void crowd(double[] d, double[] w, int apart, double price) {
-        int size = n;
-        for (int t = apart; t < size; t++) {
-            double now = Math.abs(d[t]);
-            double last = Math.abs(d[t - apart]);
-            double less = Math.min(now, last);
-            if (less > PlanCalm.EASE) {
-                w[now < last ? t : t - apart] += 2.0 * price * (less - PlanCalm.EASE) / less;
-            }
+        for (int t = 0; t < wide - 1; t++) {
+            price += crowds[t];
+        }
+        for (int t = 0; t < size; t++) {
+            price += crowds[t + wide - 1];
+            w[t] += Math.max(0.0, price) / r[t];
+            price -= crowds[t];
         }
     }
 
@@ -483,8 +482,7 @@ final class PlanKeysNewton {
             }
         }
         if (PlanCalm.CROWD > 0.0) {
-            crowd(d, w, 1, PlanCalm.CROWD);
-            crowd(d, w, 2, PlanCalm.CROWD * PlanCalm.SPACED);
+            crowd(d, r, w);
         }
         if (still != null) {
             for (int t = 0; t < size; t++) {

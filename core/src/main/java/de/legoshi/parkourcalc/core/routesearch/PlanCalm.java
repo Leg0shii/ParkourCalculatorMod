@@ -49,9 +49,9 @@ public final class PlanCalm {
     static final double KNEE = 45.0;
     static final double STEEP = 0.1;
     static final double BAR = 58.0;
-    static final double EASE = Double.parseDouble(System.getProperty("pkc.route.crowdEase", "12"));
-    static final double CROWD = Double.parseDouble(System.getProperty("pkc.route.crowd", "0"));
-    static final double SPACED = Double.parseDouble(System.getProperty("pkc.route.crowdSpaced", "0"));
+    static final double CROWD = Double.parseDouble(System.getProperty("pkc.route.crowd", "0.005"));
+    static final int CROWD_TICKS = Integer.getInteger("pkc.route.crowdTicks", 5);
+    static final double CROWD_EASE = Double.parseDouble(System.getProperty("pkc.route.crowdEase", "60"));
     static final double WILD = 2.0;
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
@@ -65,6 +65,9 @@ public final class PlanCalm {
     static final double WARM = 12.0;
     private static final int COLD = 1;
     private static final int SWEEPS = 8;
+    private static final int LOST = 8;
+    private static final double HARD_PRICE = 1.0e7;
+    private static final double[] HARD_QUICKS = {1.0e7, 1.0e9};
     private static final int STALE = 6;
     private static final int JOIN = 3;
     private static final int QUICK_ROUNDS = 100;
@@ -212,7 +215,8 @@ public final class PlanCalm {
             if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
                 isle = isles.get();
             }
-            lastPrice = seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE;
+            boolean hard = seed >= LOST && lead.get() == null;
+            lastPrice = hard ? HARD_PRICE : seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE;
             model.forget();
             model.freeze(place);
             tried++;
@@ -228,7 +232,16 @@ public final class PlanCalm {
             firm = firmness(seed);
             quicks = QUICKS[firm];
             fate.incrementAndGet(firm);
-            anneal(random, again ? known : null, lead);
+            if (hard) {
+                quicks = HARD_QUICKS;
+            }
+            Result route = null;
+            if (hard && seed % 2 != 0) {
+                route = new Result();
+                route.keys = routeKeys;
+                route.yaws = routeYaws;
+            }
+            anneal(random, again ? known : route, lead);
         }
     }
 
@@ -331,9 +344,16 @@ public final class PlanCalm {
         return STEEP * over * over + WILD * wild * wild;
     }
 
-    static double run(double a, double b) {
-        double over = Math.max(0.0, Math.min(Math.abs(a), Math.abs(b)) - EASE);
-        return CROWD * over * over;
+    static double crowd(double[] turns, int n) {
+        double sum = 0.0;
+        double out = 0.0;
+        for (int t = 0; t < n + CROWD_TICKS - 1; t++) {
+            sum += t < n ? Math.abs(turns[t]) : 0.0;
+            sum -= t >= CROWD_TICKS ? Math.abs(turns[t - CROWD_TICKS]) : 0.0;
+            double over = Math.max(0.0, sum - CROWD_EASE);
+            out += over * over;
+        }
+        return CROWD * out;
     }
 
     private double softCost(double d) {
@@ -342,17 +362,15 @@ public final class PlanCalm {
 
     private double turns(double[] yaw) {
         double before = origin.yaw;
-        double last = 0.0;
-        double older = 0.0;
+        double[] turned = new double[n];
         double out = 0.0;
         for (int t = 0; t < n; t++) {
             double d = wrap(yaw[t] - before);
-            out += (still != null && still[t] ? PIN * d * d : softCost(d)) + run(last, d) + SPACED * run(older, d);
-            older = last;
-            last = d;
+            out += still != null && still[t] ? PIN * d * d : softCost(d);
+            turned[t] = d;
             before = yaw[t];
         }
-        return out;
+        return out + crowd(turned, n);
     }
 
     private double watch(double[] yaw) {
@@ -808,16 +826,15 @@ public final class PlanCalm {
 
     public static double rate(float from, float[] yaws) {
         double before = from;
-        double last = 0.0;
-        double older = 0.0;
+        double[] turned = new double[yaws.length];
+        int at = 0;
         double out = WATCH * TurnSmooth.watch(from, yaws);
         for (float yaw : yaws) {
             double d = Math.abs(wrap(yaw - before));
-            out += d + steep(d) + run(last, d) + SPACED * run(older, d);
-            older = last;
-            last = d;
+            out += d + steep(d);
+            turned[at++] = d;
             before = yaw;
         }
-        return out;
+        return out + crowd(turned, at);
     }
 }
