@@ -141,6 +141,7 @@ public final class ControllerBench {
                     firstTicks = live;
                     firstAt = at;
                     first = meter.snapshot(t0);
+                    System.out.println("  first turns: " + turns(rig.inputs.getRows(), c.insertedAt(), live));
                 }
                 trail.append(String.format(Locale.ROOT, "%s%.1fs %d (%s)", last == 0 ? "" : " > ", at, live, c.liveSource()));
                 last = live;
