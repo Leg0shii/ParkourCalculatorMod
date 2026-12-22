@@ -20,7 +20,7 @@ import java.util.function.IntFunction;
 final class RouteChainBeam {
 
     interface Joins {
-        PlanSearch.Given back(FastPlayer at, int[] keys, float[] yaws, int onto);
+        PlanSearch.Given back(FastPlayer at, int[] keys, float[] yaws, int onto, int spare);
     }
 
     interface Offers {
@@ -62,6 +62,7 @@ final class RouteChainBeam {
     private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
     private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
     private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
+    private static final int LOOSE = Integer.getInteger("pkc.beam.loose", 6);
     private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
     private static final int MOST_LATE = MEETS ? 1 : Integer.MIN_VALUE;
     private static final double BEHIND = 4.0;
@@ -93,6 +94,7 @@ final class RouteChainBeam {
     private final List<Splice> splices = new ArrayList<Splice>();
     private final Set<List<Splice>> unfit = new HashSet<List<Splice>>();
     private final int[] saved;
+    private final int[] flown;
     private final Set<List<Object>> known;
     private int busy;
     private int told;
@@ -117,6 +119,10 @@ final class RouteChainBeam {
         this.told = keys.length;
         this.known = known;
         this.saved = new int[keys.length + 1];
+        this.flown = new int[keys.length + 1];
+        for (int t = 1; t <= keys.length; t++) {
+            flown[t] = flown[t - 1] + flown(states[t - 1], states[t]);
+        }
         for (int t = LEAST_HOP; t < keys.length; t++) {
             FastPlayer p = states[t];
             if (p.onGround && !states[t - 1].onGround && p.motionY < PlanReach.BOUNCE && !p.inWater && (p.medium & ~Movement189.MEDIUM_LADDER) == 0) {
@@ -139,7 +145,12 @@ final class RouteChainBeam {
         }
         for (Arrival a : open) {
             seen.get(a.next).add(new Passed(a));
+            a.flown = flown[a.passed];
         }
+    }
+
+    private static int flown(FastPlayer before, FastPlayer p) {
+        return p.onGround && before.onGround ? 0 : 1;
     }
 
     boolean slice() {
@@ -205,19 +216,37 @@ final class RouteChainBeam {
             if (walkedKeys.length - mark + saved[mark] <= MOST_LATE && places.same(p, states[mark])) {
                 Arrival met = new Arrival(p.copy(), mark, i + 1, walkedKeys, walkedYaws, null, p, i + 1, 0, 0, 0);
                 met.met = true;
+                met.flown = walked(walkedKeys, walkedYaws);
                 return keep(met);
             }
         }
         return false;
     }
 
+    private int walked(int[] walkedKeys, float[] walkedYaws) {
+        FastPlayer p = states[0].copy();
+        Movement189 movement = Movement189.on(worlds.apply(0));
+        int air = 0;
+        for (int t = 0; t < walkedKeys.length; t++) {
+            boolean grounded = p.onGround;
+            movement.world(worlds.apply(t));
+            p.yaw = walkedYaws[t];
+            movement.tick(p, walkedKeys[t]);
+            air += p.onGround && grounded ? 0 : 1;
+        }
+        return air;
+    }
+
     private void extend(Arrival a) {
         if (a.met && a.turn == 0 && a.look == 0 && ahead(a)) {
-            PlanSearch.Given joined = joins.back(a.at.copy(), a.keys, a.yaws, a.passed);
+            PlanSearch.Given joined = joins.back(a.at.copy(), a.keys, a.yaws, a.passed, 0);
             say(String.format(Locale.ROOT, "%d/%d met lead %d%s", a.keys.length, a.passed, a.lead, joined == null ? "" : " joins " + joined.keys.length));
             if (joined != null) {
                 arrived(joined);
             }
+        }
+        if (a.met && a.turn == 0 && a.look == 0 && LOOSE > 0 && a.flown < flown[a.passed]) {
+            loose(a.at, a.keys, a.yaws, a.passed, flown[a.passed] - a.flown);
         }
         int i = a.next;
         int j = a.aim(a.turn);
@@ -260,7 +289,9 @@ final class RouteChainBeam {
     }
 
     private synchronized void later(Arrival a) {
-        open.add(new Arrival(a.at, a.passed, a.next, a.keys, a.yaws, a.rest, a.end, a.reached, a.root, a.turn, a.look + 1));
+        Arrival again = new Arrival(a.at, a.passed, a.next, a.keys, a.yaws, a.rest, a.end, a.reached, a.root, a.turn, a.look + 1);
+        again.flown = a.flown;
+        open.add(again);
     }
 
     private void child(Arrival a, PlanSearch.Given way, int j) {
@@ -269,12 +300,14 @@ final class RouteChainBeam {
         FastPlayer p = a.at.copy();
         Movement189 movement = Movement189.on(worlds.apply(begins));
         int used = 0;
+        int air = a.flown;
         boolean there = false;
         while (used < way.keys.length && !there) {
             boolean grounded = p.onGround;
             movement.world(worlds.apply(begins + used));
             p.yaw = way.yaws[used];
             movement.tick(p, way.keys[used]);
+            air += p.onGround && grounded ? 0 : 1;
             used++;
             there = j > i && p.onGround && !grounded && p.motionY < PlanReach.BOUNCE && places.same(p, states[marks.get(i)]);
         }
@@ -300,13 +333,25 @@ final class RouteChainBeam {
         FastPlayer end = p.copy();
         play(movement, end, begins + used, way.keys, way.yaws, used, way.keys.length);
         Arrival child = new Arrival(p, passed, next, walkedKeys, walkedYaws, rest, end, whole ? next : j, a.root, 0, 0);
+        child.flown = air;
         if (!keep(child)) {
             return;
         }
-        PlanSearch.Given joined = ahead(child) ? joins.back(p, walkedKeys, walkedYaws, passed) : null;
+        PlanSearch.Given joined = ahead(child) ? joins.back(p, walkedKeys, walkedYaws, passed, 0) : null;
+        if (joined == null && LOOSE > 0 && air < flown[passed]) {
+            loose(p, walkedKeys, walkedYaws, passed, flown[passed] - air);
+        }
         say(String.format(Locale.ROOT, "%d/%d lead %d%s%s", walkedKeys.length, passed, child.lead, child.behind == 0.0 ? "" : String.format(Locale.ROOT, " less %.1f", child.behind), joined == null ? "" : " joins " + joined.keys.length));
         if (joined != null) {
             arrived(joined);
+        }
+    }
+
+    private void loose(FastPlayer p, int[] walkedKeys, float[] walkedYaws, int passed, int quicker) {
+        PlanSearch.Given joined = joins.back(p.copy(), walkedKeys, walkedYaws, passed, LOOSE);
+        say(String.format(Locale.ROOT, "%d/%d flies %d less%s", walkedKeys.length, passed, quicker, joined == null ? "" : " joins loosely " + joined.keys.length));
+        if (joined != null) {
+            offers.beside(joined.keys, joined.yaws);
         }
     }
 
@@ -669,6 +714,7 @@ final class RouteChainBeam {
         final double slack;
         boolean cut;
         boolean met;
+        int flown;
 
         Arrival(FastPlayer at, int passed, int next, int[] keys, float[] yaws, PlanSearch.Given rest, FastPlayer end, int reached, int root, int turn, int look) {
             this.at = at;
@@ -711,7 +757,9 @@ final class RouteChainBeam {
         Arrival further() {
             for (int t = turn + 1; t < REACH.length; t++) {
                 if (aim(t) != aim(turn)) {
-                    return new Arrival(at, passed, next, keys, yaws, rest, end, reached, root, t, 0);
+                    Arrival further = new Arrival(at, passed, next, keys, yaws, rest, end, reached, root, t, 0);
+                    further.flown = flown;
+                    return further;
                 }
             }
             return null;
