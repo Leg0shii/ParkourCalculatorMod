@@ -349,7 +349,7 @@ public final class ExactLane implements Runnable {
 
     private boolean covers(double[] region) {
         for (FastWorld w : worlds()) {
-            if (!(region[0] - 1.0 >= w.minX() && region[1] - 1.0 >= w.minY() && region[2] - 1.0 >= w.minZ()
+            if (!(region[0] - 1.0 >= w.minX() && region[1] - 1.0 >= ExactWorlds.known(w) && region[2] - 1.0 >= w.minZ()
                     && region[3] + 1.0 <= w.maxX() && region[4] + 1.0 <= w.maxY() && region[5] + 1.0 <= w.maxZ())) return false;
         }
         return true;
