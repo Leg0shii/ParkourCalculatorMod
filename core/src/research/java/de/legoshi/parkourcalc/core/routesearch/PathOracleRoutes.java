@@ -64,6 +64,10 @@ public final class PathOracleRoutes {
         return out;
     }
 
+    public static long work(PlanSearch search) {
+        return search.work();
+    }
+
     private FastWorld at(int tick) {
         return timeline[Math.min(tick, timeline.length - 1)];
     }
@@ -106,6 +110,15 @@ public final class PathOracleRoutes {
         }
         near.append(String.format(Locale.ROOT, "%d rows end at %.3f %.3f %.3f %s", keys.length, p.posX, p.posY, p.posZ, p.onGround ? "ground" : "air"));
         return null;
+    }
+
+    public void trial(String name, List<InputRow> rows) {
+        StringBuilder near = new StringBuilder();
+        PathOracleMaker.Path path = replay(rows, near);
+        System.out.println("TRIAL\t" + label + "\t" + name + "\t" + (path == null ? "NO_REPLAY " + near : path.keys.length + " ticks"));
+        if (path != null) {
+            new PathOracleTrial(label + "/" + name, path, this::at).run();
+        }
     }
 
     public void check(String name, List<InputRow> rows) {

@@ -59,7 +59,7 @@ class PlanDeadEnds {
     }
 
     private static List<Object> opening(Collection<PlanTree.Landing> path, int tick) {
-        Object[] out = new Object[9 * path.size()];
+        Object[] out = new Object[10 * path.size()];
         int n = 0;
         for (PlanTree.Landing landing : path) {
             if (landing.leg.leave > tick) {
@@ -71,6 +71,7 @@ class PlanDeadEnds {
             out[n++] = landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.release;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.turn;
+            out[n++] = landing.leg.brushed;
             if (landing.tick > tick + 1) {
                 break;
             }

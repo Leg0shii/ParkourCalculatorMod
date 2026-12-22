@@ -25,7 +25,8 @@ final class PlanLift {
     private static final int PROBES = 4;
     private static final int ROUNDS = 2;
     private static final int CORNERS = 4;
-    private static final int MOST_PERCHES = 80;
+    private static final double CLIMB = 2.0;
+    private static final int MOST_PERCHES = 120;
 
     final int floor;
     final int onto;
@@ -259,7 +260,7 @@ final class PlanLift {
         for (Sides sides : found.values()) {
             out.addAll(sides.perches());
         }
-        out.sort(Comparator.comparingDouble(s -> detour(s.rects, start, goal)));
+        out.sort(Comparator.comparingDouble(s -> detour(s, start, goal)));
         return out.subList(0, Math.min(out.size(), Math.max(MOST_PERCHES, 2 * surfaces.size())));
     }
 
@@ -306,12 +307,12 @@ final class PlanLift {
         }
     }
 
-    private static double detour(List<double[]> rects, double[] start, double[] goal) {
+    private static double detour(PlanSurface perch, double[] start, double[] goal) {
         double best = Double.MAX_VALUE;
-        for (double[] r : rects) {
-            best = Math.min(best, WindowScene.distance(r, start[0], start[1]) + WindowScene.distance(r, goal[0], goal[1]));
+        for (double[] r : perch.rects) {
+            best = Math.min(best, WindowScene.distance(r, start[0], start[2]) + WindowScene.distance(r, goal[0], goal[2]));
         }
-        return best;
+        return best + CLIMB * (Math.max(0.0, perch.height - start[1]) + Math.max(0.0, goal[1] - perch.height));
     }
 
     private static void rest(List<PlanSurface> surfaces, Tops tops, Map<Long, List<double[]>> columns, List<Corner> corners, List<double[]> from, double reach, double y, double nextY, Map<Long, Sides> found) {
