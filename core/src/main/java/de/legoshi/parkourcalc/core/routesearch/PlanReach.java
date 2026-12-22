@@ -158,6 +158,10 @@ final class PlanReach {
     }
 
     interface Landings {
+        default boolean sharesTouch() {
+            return false;
+        }
+
         default boolean bindsTouchToLeave() {
             return false;
         }
@@ -237,6 +241,7 @@ final class PlanReach {
     private static final double LATE = LETS_GO_LATER ? 2 * CLIMB : 0.0;
     static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
+    private static final double EDGE = 0.499;
     private static final double SAME_HEIGHTS = 1000.0;
     private static final int WORDS_PER_TICK = 2000;
     private static final int SLOT_BITS = 9;
@@ -699,6 +704,7 @@ final class PlanReach {
         double y;
         double vy;
         double first;
+        Object launch;
 
         private Flight(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
             this.leg = leg;
@@ -924,7 +930,7 @@ final class PlanReach {
             if (linked && landings.had(leg, climb)) {
                 continue;
             }
-            PlanCells caught = linked ? within(swung(swings, ladder, way.presses, ticks).after, map.strips[ladder]) : i == ways.size() - 1 ? touching : touching.copy();
+            PlanCells caught = linked ? within(swung(swings, ladder, way.presses, ticks).after, map.strips[ladder]) : i == ways.size() - 1 || landings.sharesTouch() ? touching : touching.copy();
             if (caught != null) {
                 caught.height = way.height;
                 ends &= !climb(leg, climb, caught, tick + ticks, way.height, limit);
@@ -939,7 +945,7 @@ final class PlanReach {
         List<List<PlanHangs.Way>> wanted = new ArrayList<List<PlanHangs.Way>>();
         for (int n = 1; n <= most; n++) {
             List<PlanHangs.Way> ways = new ArrayList<PlanHangs.Way>();
-            for (PlanHangs.Way way : crosses && !linked ? hangs.apart(n, map.lowest) : Collections.<PlanHangs.Way>emptyList()) {
+            for (PlanHangs.Way way : crosses && !linked ? hangs.apart(n, map.zero) : Collections.<PlanHangs.Way>emptyList()) {
                 if (map.ladders[ladder].spans(way.height)) {
                     ways.add(way);
                 }
@@ -974,7 +980,7 @@ final class PlanReach {
         while (known.size() <= ticks) {
             List<Hold> out = new ArrayList<Hold>();
             Set<Integer> heights = new HashSet<Integer>();
-            for (PlanHangs.Way way : hangs.ways(known.size())) {
+            for (PlanHangs.Way way : linked || !map.rough() ? hangs.ways(known.size()) : hangs.rough(known.size(), map)) {
                 if (!linked && !heights.add(rounded(way.height, crosses))) {
                     continue;
                 }
@@ -1279,11 +1285,11 @@ final class PlanReach {
     }
 
     static int roughly(double height, PlanMap map) {
-        return map.pools.length > 0 ? rounded(height, map) : Math.round(rounded(height, map) / (float) COARSE) * COARSE;
+        return map.rough() ? rounded(height, map) : Math.round(rounded(height, map) / (float) COARSE) * COARSE;
     }
 
     static int grain(PlanMap map) {
-        return map.pools.length > 0 ? 1 : COARSE;
+        return map.rough() ? 1 : COARSE;
     }
 
     static int coarse(double height, double lowest) {
@@ -1291,15 +1297,20 @@ final class PlanReach {
     }
 
     static double rough(double height, PlanMap map) {
-        return Math.round((height - map.lowest) * HEIGHTS) / HEIGHTS + map.lowest;
+        return Math.round((height - map.zero) * HEIGHTS) / HEIGHTS + map.zero;
     }
 
     static int rounded(double height, PlanMap map) {
-        return (int) Math.round((height - map.lowest + DEPTH) * (map.pools.length > 0 ? HEIGHTS : SAME_HEIGHTS));
+        return (int) Math.round((height - map.zero + DEPTH) * (map.rough() ? HEIGHTS : SAME_HEIGHTS));
+    }
+
+    static double[] edges(int rounded, PlanMap map) {
+        double height = height(rounded, map);
+        return new double[]{height + EDGE / HEIGHTS, height - EDGE / HEIGHTS};
     }
 
     static double height(int rounded, PlanMap map) {
-        return rounded / (map.pools.length > 0 ? HEIGHTS : SAME_HEIGHTS) + map.lowest - DEPTH;
+        return rounded / (map.rough() ? HEIGHTS : SAME_HEIGHTS) + map.zero - DEPTH;
     }
 
     private boolean known(int ladder, int phase, int tick, double height, PlanCells cells) {
