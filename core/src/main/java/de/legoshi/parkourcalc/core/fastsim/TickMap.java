@@ -167,7 +167,7 @@ public final class TickMap implements RouteCost {
         for (int w = 0; w < config.threads; w++) {
             final int worker = w;
             tasks.add(() -> {
-                Movement189 model = new Movement189(world);
+                Movement189 model = Movement189.on(world);
                 FastPlayer p = new FastPlayer();
                 for (int i = cursor.getAndIncrement(); i < to; i = cursor.getAndIncrement()) {
                     List<FastPlayer> arr = new ArrayList<FastPlayer>();
@@ -251,7 +251,7 @@ public final class TickMap implements RouteCost {
     }
 
     private void enumerateStances() {
-        Movement189 model = new Movement189(world);
+        Movement189 model = Movement189.on(world);
         FastPlayer p = new FastPlayer();
         int x0 = (int) Math.floor(bx0), x1 = (int) Math.floor(bx1);
         int y0 = (int) Math.floor(by0), y1 = (int) Math.floor(by1);
@@ -392,7 +392,7 @@ public final class TickMap implements RouteCost {
             final LongIntMap local = new LongIntMap();
             locals.add(local);
             tasks.add(() -> {
-                Movement189 model = new Movement189(world);
+                Movement189 model = Movement189.on(world);
                 FastPlayer p = new FastPlayer();
                 long[] keys = new long[config.maxEdgeTicks + 1];
                 int[] at = new int[config.maxEdgeTicks + 1];
@@ -492,7 +492,7 @@ public final class TickMap implements RouteCost {
         if (cached != null) return cached < 0 ? Double.NaN : cached;
         Movement189 model = rolloutModel.get();
         if (model == null) {
-            model = new Movement189(world);
+            model = Movement189.on(world);
             rolloutModel.set(model);
         }
         FastPlayer base = new FastPlayer();

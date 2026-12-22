@@ -11,6 +11,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.server.integrated.IntegratedServer;
 //? if >=1.12 {
+import net.minecraft.block.BlockStairs;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.state.BlockFaceShape;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 //?} else {
@@ -79,13 +83,53 @@ final class FastWorldSnapshot {
             rel[i * 6 + 5] = bb.maxZ - z;
         }
         BlockKind known = seen.get(state);
+        //? if >=1.12 {
+        boolean ladder = block.isLadder(state, world, pos, null);
+        if (known != null && known.has(BlockKind.LADDER) != ladder) known = null;
+        //?}
         if (known != null && Arrays.equals(known.boxes, rel)) return known;
         int meta = block instanceof BlockLiquid ? (Integer) state.getValue(BlockLiquid.LEVEL) : block.getMetaFromState(state);
         BlockKind built = BlockKind.of(name, meta, block.slipperiness, rel);
+        //? if >=1.12 {
+        built = new BlockKind(built.id, built.meta, flags(built.flags, world, pos, state, ladder), built.slipperiness, built.boxes);
+        //?}
         seen.put(state, built);
         return built;
     }
 
+    //? if >=1.12 {
+    private static final EnumFacing[] SIDES = {EnumFacing.NORTH, EnumFacing.EAST, EnumFacing.SOUTH, EnumFacing.WEST};
+
+    private static int flags(int named, World world, BlockPos pos, IBlockState state, boolean ladder) {
+        Material material = state.getMaterial();
+        int flags = named & ~(BlockKind.LADDER | BlockKind.ICE | BlockKind.SOLID | BlockKind.BLOCKS_MOVEMENT);
+        if (ladder) flags |= BlockKind.LADDER;
+        if (material == Material.ICE) flags |= BlockKind.ICE;
+        if (material.blocksMovement()) flags |= BlockKind.BLOCKS_MOVEMENT;
+        if (pullsWaterDown(world, pos, state)) flags |= BlockKind.SOLID;
+        return flags;
+    }
+
+    private static boolean pullsWaterDown(World world, BlockPos pos, IBlockState state) {
+        Block block = state.getBlock();
+        if (block instanceof BlockStairs || AttachRule.refuses(block)) return false;
+        for (EnumFacing side : SIDES) {
+            if (state.getBlockFaceShape(world, pos, side) != BlockFaceShape.SOLID) return false;
+        }
+        return true;
+    }
+
+    private static final class AttachRule extends Block {
+        private AttachRule() {
+            super(Material.AIR);
+        }
+
+        static boolean refuses(Block block) {
+            return Block.isExceptBlockForAttachWithPiston(block);
+        }
+    }
+
+    //?}
     private static World simWorld() {
         WorldClient clientWorld = McClient.world();
         if (clientWorld == null) return null;
