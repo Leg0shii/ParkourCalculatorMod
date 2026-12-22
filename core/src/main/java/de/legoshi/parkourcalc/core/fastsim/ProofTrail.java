@@ -74,9 +74,9 @@ final class ProofTrail {
     }
 
     private final List<Map<Speed, List<Mark>>> ticks = new ArrayList<Map<Speed, List<Mark>>>();
+    private final List<List<Mark>> wide = new ArrayList<List<Mark>>();
     boolean loose;
     private int horizon;
-    private final List<List<Mark>> wide = new ArrayList<List<Mark>>();
     final List<Integer> kept = new ArrayList<Integer>();
 
     static void revive(List<List<ProofSearch.Entry>> layers) {
@@ -135,9 +135,13 @@ final class ProofTrail {
                 list.addAll(m.getValue());
             }
         }
+        List<Mark> ranged = new ArrayList<Mark>();
+        for (List<Mark> marks : out.wide) ranged.addAll(marks);
+        out.ticks.clear();
+        out.wide.clear();
         for (int t = 0; t <= horizon; t++) {
-            if (t < out.ticks.size()) out.ticks.set(t, all);
-            else out.ticks.add(all);
+            out.ticks.add(all);
+            out.wide.add(ranged);
         }
         return out;
     }
@@ -155,6 +159,7 @@ final class ProofTrail {
                     mark.slow = e.shape.slowest();
                     mark.fast = e.shape.fastest();
                     mark.ground = e.node.ground;
+                    timed(mark, e);
                     ranged.add(mark);
                     continue;
                 }
@@ -165,16 +170,19 @@ final class ProofTrail {
                     marks.put(key, list);
                 }
                 Mark mark = new Mark(e.low, e.high, bounds(e.node.set), e.node.set);
-                if (horizon > 0) {
-                    mark.from = e.node.tick;
-                    mark.until = horizon - e.toGoal;
-                }
+                timed(mark, e);
                 list.add(mark);
             }
             kept.add(n);
             ticks.add(marks);
             wide.add(ranged);
         }
+    }
+
+    private void timed(Mark mark, ProofSearch.Entry e) {
+        if (horizon == 0) return;
+        mark.from = e.node.tick;
+        mark.until = horizon - e.toGoal;
     }
 
     private static double[] bounds(ProofSet set) {
@@ -196,12 +204,15 @@ final class ProofTrail {
         return n;
     }
 
+    private boolean timely(Mark m, int tick) {
+        return m.until >= tick && (loose || m.from <= tick);
+    }
+
     boolean level(int tick, double low, double high, double vy, boolean ground) {
         if (tick >= ticks.size()) return false;
         List<Mark> list = ticks.get(tick).get(new Speed(vy, ground));
-        if (list != null) for (Mark m : list) if (m.until >= tick && (loose || m.from <= tick) && m.low <= high + LOOSE && m.high >= low - LOOSE) return true;
-        if (tick >= wide.size()) return false;
-        for (Mark m : wide.get(tick)) if (m.ground == ground && m.low <= high + LOOSE && m.high >= low - LOOSE && m.slow <= vy + SAME && m.fast >= vy - SAME) return true;
+        if (list != null) for (Mark m : list) if (timely(m, tick) && m.low <= high + LOOSE && m.high >= low - LOOSE) return true;
+        for (Mark m : wide.get(tick)) if (timely(m, tick) && m.ground == ground && m.low <= high + LOOSE && m.high >= low - LOOSE && m.slow <= vy + SAME && m.fast >= vy - SAME) return true;
         return false;
     }
 
@@ -235,21 +246,21 @@ final class ProofTrail {
         double[] own = null;
         if (slow == fast && !ExactRun.ROUNDED) {
             List<Mark> list = ticks.get(tick).get(new Speed(slow, ground));
-            if (list != null) own = near(tick, out, list, false, low, high, slow, fast, set, own, one);
+            if (list != null) own = near(out, list, false, tick, low, high, slow, fast, set, own, one);
         } else {
             for (Map.Entry<Speed, List<Mark>> e : ticks.get(tick).entrySet()) {
                 double vy = Double.longBitsToDouble(e.getKey().vy);
-                if (e.getKey().ground == ground && vy >= slow - SAME && vy <= fast + SAME) own = near(tick, out, e.getValue(), false, low, high, slow, fast, set, own, one);
+                if (e.getKey().ground == ground && vy >= slow - SAME && vy <= fast + SAME) own = near(out, e.getValue(), false, tick, low, high, slow, fast, set, own, one);
             }
         }
-        if (tick < wide.size()) near(tick, out, wide.get(tick), ground, low, high, slow, fast, set, own, one);
+        near(out, wide.get(tick), ground, tick, low, high, slow, fast, set, own, one);
         return out;
     }
 
-    private double[] near(int tick, List<Mark> out, List<Mark> list, boolean ground, double low, double high, double slow, double fast, ProofSet set, double[] own, boolean one) {
+    private double[] near(List<Mark> out, List<Mark> list, boolean ground, int tick, double low, double high, double slow, double fast, ProofSet set, double[] own, boolean one) {
         for (Mark m : list) {
             if (one && !out.isEmpty()) return own;
-            if (m.until < tick || !loose && m.from > tick || m.low > high + LOOSE || m.high < low - LOOSE || m.slow > fast + SAME || m.fast < slow - SAME || m.ground != ground) continue;
+            if (!timely(m, tick) || m.low > high + LOOSE || m.high < low - LOOSE || m.slow > fast + SAME || m.fast < slow - SAME || m.ground != ground) continue;
             if (own == null) own = bounds(set);
             if (touch(own, m.bound)) out.add(m);
         }

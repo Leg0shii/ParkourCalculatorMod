@@ -140,6 +140,15 @@ final class ExactHeights {
         return true;
     }
 
+    boolean holds(ExactHeights other) {
+        if (speeds != null) {
+            if (other.speeds == null) return false;
+            for (double speed : other.speeds) if (Arrays.binarySearch(speeds, speed) < 0) return false;
+        }
+        for (int i = 0; i < other.y.length; i++) if (!holds(other.y[i], other.v[i], 0.0)) return false;
+        return true;
+    }
+
     ExactHeights join(ExactHeights other) {
         int n = y.length;
         double[] ys = Arrays.copyOf(y, n + other.y.length);

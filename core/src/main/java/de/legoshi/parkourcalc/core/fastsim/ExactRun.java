@@ -33,6 +33,8 @@ final class ExactRun {
         }
     }
 
+    private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "0").split(",");
+    static final boolean ROUNDED = joined();
     interface Decide {
         int UNKNOWN = 0;
         int REFUSED = 1;
@@ -40,8 +42,6 @@ final class ExactRun {
 
         int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception;
     }
-    private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "0").split(",");
-    static final boolean ROUNDED = joined();
 
     final ExactCase problem;
     final List<ExactLookAhead> ahead = new ArrayList<ExactLookAhead>();

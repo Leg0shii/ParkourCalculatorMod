@@ -258,12 +258,21 @@ final class ProofSearch {
         return Math.min(over, under);
     }
 
-    private static boolean held(Made made, Key key, ProofSet set, double low, double high, Entry parent) {
+    private Key key(ProofNode node, double low, ExactHeights shape) {
+        return shape == null ? new Key(node, low, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))) : new Key(node, shape, wide, speeds);
+    }
+
+    private static boolean covers(Entry e, ProofSet set, double low, double high, ExactHeights shape) {
+        if (e.low > low || e.high < high) return false;
+        return (shape == null ? e.shape == null : e.shape != null && e.shape.holds(shape)) && e.node.set.holds(set);
+    }
+
+    private static boolean held(Made made, Key key, ProofSet set, double low, double high, ExactHeights shape, Entry parent) {
         int shard = key.shard();
         List<Entry> list = made.shards.get(shard).get(key);
         if (list == null) return false;
         for (Entry e : list) {
-            if (e.low > low || e.high < high || !e.node.set.holds(set)) continue;
+            if (!covers(e, set, low, high, shape)) continue;
             made.joinsOf[shard]++;
             if (e.sources != null && e.sources.get(e.sources.size() - 1) != parent) e.sources.add(parent);
             return true;
@@ -470,8 +479,8 @@ final class ProofSearch {
             parent.hit = true;
             parent.alive = true;
         }
-        Key key = shape == null ? new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))) : new Key(node, shape, wide, speeds);
-        if (shape == null && held(made, key, node.set, from, to, parent)) return;
+        Key key = key(node, from, shape);
+        if (held(made, key, node.set, from, to, shape, parent)) return;
         double slow = shape == null ? node.vy : shape.slowest();
         double fast = shape == null ? node.vy : shape.fastest();
         if (trail != null) {
@@ -551,7 +560,7 @@ final class ProofSearch {
         List<Entry> out = new ArrayList<Entry>(layer.size());
         for (Entry e : layer) {
             e.node.set = e.node.set.loosened(once);
-            Key key = new Key(e.node, e.low, wide, e.node.ground && (wide == ProofReach.WIDEST || tiles.level(e.node.y)));
+            Key key = key(e.node, e.low, e.shape);
             List<Entry> list = seen.get(key);
             if (list == null) {
                 list = new ArrayList<Entry>(2);
@@ -559,7 +568,7 @@ final class ProofSearch {
             }
             Entry holder = null;
             for (Entry s : list) {
-                if (s.low > e.low || s.high < e.high || !s.node.set.holds(e.node.set)) continue;
+                if (!covers(s, e.node.set, e.low, e.high, e.shape)) continue;
                 holder = s;
                 break;
             }
