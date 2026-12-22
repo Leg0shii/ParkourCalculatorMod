@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 
 public final class ExactHeightsTest {
 
+    private static final boolean LIFTS = !"false".equals(System.getProperty("pkc.heights.lifts"));
     private static final double TIGHT = 1.0e-11;
     private static final double TOLERANCE = 1.0e-7;
     private static final double SAME = Double.parseDouble(System.getProperty("pkc.heights.same", "1.0e-9"));
@@ -166,19 +167,23 @@ public final class ExactHeightsTest {
             if (rules.unsupported) count("unsupported");
             return rules.unsupported ? null : out;
         }
-        for (final ExactHeights.Piece piece : shape.pieces(heights, ExactHeights.pulls(rules.water, world, n.set, rules.tile(n)))) {
+        List<ExactHeights.Turn> turns = shape.turns(rules, world, n, rules.tile(n), LIFTS && !shape.exact() && random.nextInt(4) > 0);
+        if (turns.size() > 1) count("lifted steps");
+        for (final ExactHeights.Turn turn : turns) for (final ExactHeights.Piece piece : turn.pieces) {
             count("pieces");
-            if (ExactHeights.thin(piece) && heights.grazes(rules.tile(n), piece.y)) continue;
+            if (ExactHeights.thin(piece) && turn.heights.grazes(rules.tile(n), piece.y)) continue;
+            rules.heightMode = turn.mode;
             rules.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), new Consumer<ProofNode>() {
                 @Override
                 public void accept(ProofNode o) {
                     if (o.set == null || o.set.empty()) return;
-                    ExactHeights after = ExactHeights.after(piece, o.y, o.vy, heights.fixed(o.y, o.byV), o.ground, o.byV, o.keepV, true);
+                    ExactHeights after = ExactHeights.after(piece, o.y, o.vy, turn.heights.fixed(o.y, o.byV), o.ground, o.byV, o.keepV, true);
                     if (after == null) lost[0] = true;
                     else out.add(new Spot(o, after));
                 }
             });
         }
+        rules.heightMode = 0;
         if (lost[0]) count("not ranged");
         if (rules.unsupported) count("unsupported");
         return lost[0] || rules.unsupported ? null : out;
