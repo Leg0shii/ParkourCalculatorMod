@@ -178,6 +178,9 @@ final class ProofSearch {
     private final double[] dirZ = new double[ANGLES];
     ProofMap map;
     ExactLookAhead[] ahead = {};
+    private boolean looking = true;
+    private static final int LOOKED = 5000;
+    private static final int RARE = 50;
     ProofTrail trail;
     double[][] cuts;
     ProofTiles tiles;
@@ -343,7 +346,7 @@ final class ProofSearch {
     private boolean dead(ProofNode node, double low, double high, int left) {
         node.low = low;
         node.high = high;
-        for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
+        if (looking) for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
         return false;
     }
 
@@ -837,6 +840,7 @@ final class ProofSearch {
                 result.pruned += all.pruned;
                 result.doubled += all.doubled;
                 result.ahead += all.ahead;
+                looking &= result.made < LOOKED || (long) RARE * result.ahead >= result.made;
                 if (all.hit != null && result.goalTick < 0) {
                     result.goalTick = tick + 1;
                     result.goal = all.hit;
