@@ -936,6 +936,57 @@ public final class WaveRoute {
         return delta;
     }
 
+    public volatile String windowNote = "";
+    public volatile long windowSims;
+    public volatile long windowWork;
+    public volatile long windowWorkCap = Long.getLong("pkc.route.windowWork", 12_000_000L);
+
+    public List<InputRow> window(List<InputRow> rows) {
+        return window(rows, null);
+    }
+
+    public List<InputRow> window(List<InputRow> rows, final Consumer<List<InputRow>> onBest) {
+        windowNote = "";
+        windowSims = 0L;
+        windowWork = 0L;
+        if (cancelled || rows == null || rows.isEmpty() || !goal.needsGround()) {
+            return null;
+        }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        FastPlayer origin = origin();
+        AABB r = goal.region();
+        double[] rect = {finite(r.min.x, origin.posX - UNRANKED), finite(r.max.x, origin.posX + UNRANKED),
+                finite(r.min.z, origin.posZ - UNRANKED), finite(r.max.z, origin.posZ + UNRANKED)};
+        WindowSolver.Config config = new WindowSolver.Config();
+        config.maxWork = windowWorkCap;
+        final List<List<InputRow>> best = new ArrayList<List<InputRow>>();
+        config.gained = new java.util.function.BiConsumer<int[], float[]>() {
+            @Override
+            public void accept(int[] k, float[] y) {
+                List<InputRow> built = rows(k, y);
+                if (built != null) {
+                    best.add(built);
+                    if (onBest != null) {
+                        onBest.accept(built);
+                    }
+                }
+            }
+        };
+        config.cancelled = new BooleanSupplier() {
+            @Override
+            public boolean getAsBoolean() {
+                return cancelled;
+            }
+        };
+        WindowSolver.Result result = new WindowSolver(world, worlds, origin, rect, r.min.y, reach(), config).solve(keys, yaws);
+        windowNote = result.note;
+        windowSims = result.sims;
+        windowWork = result.work;
+        return best.isEmpty() ? null : best.get(best.size() - 1);
+    }
+
     public volatile String retimeNote = "";
     public volatile String retimeBrief = "";
     public volatile long retimeSims;

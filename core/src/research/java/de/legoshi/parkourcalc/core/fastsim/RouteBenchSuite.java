@@ -611,6 +611,7 @@ public class RouteBenchSuite {
         if (name.equals("diffrows")) return (p, budget) -> diffRows(p, budget);
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
+        if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
         if (name.equals("graftrows")) return (p, budget) -> graftRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
@@ -1099,6 +1100,34 @@ public class RouteBenchSuite {
         res.ticks = res.rows.size();
         res.valid = p.replays(res.rows) && w.lands(res.rows);
         res.note = "from " + rows.size() + " valid=" + res.valid + " " + w.retimeNote;
+        return res;
+    }
+
+    static Result windowRows(final Problem p) throws Exception {
+        Result res = new Result();
+        String path = System.getProperty("pkc.suite.rows");
+        if (!"human".equals(path) && !Files.exists(Paths.get(rowsPath(p)))) {
+            res.note = "no rows file";
+            return res;
+        }
+        List<InputRow> rows = "human".equals(path) ? new ArrayList<InputRow>(p.reference.subList(0, Math.max(0, p.target)))
+                : loadRows(rowsPath(p));
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        boolean valid = w.lands(rows);
+        long c0 = cpuNanos();
+        long t0 = System.nanoTime();
+        List<InputRow> cut = w.window(rows);
+        List<InputRow> best = cut == null ? rows : cut;
+        res.first = (System.nanoTime() - t0) / 1e9;
+        res.best = res.first;
+        res.total = res.first;
+        res.found = p.replays(best);
+        res.rows = best;
+        res.ticks = best.size();
+        res.valid = res.found;
+        res.note = String.format(Locale.ROOT, "from %d (lands %b) to %d lands %b | sims %dk work %dk cpu %.2fs | %s", rows.size(), valid,
+                best.size(), w.lands(best), w.windowSims / 1000, w.windowWork / 1000, (cpuNanos() - c0) / 1e9, w.windowNote);
         return res;
     }
 

@@ -1,0 +1,112 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+
+import java.util.ArrayList;
+import java.util.List;
+
+final class WindowContact implements Cloneable {
+
+    enum Exit { JUMP, WALK, STEP, END }
+
+    static final class Ceiling {
+        final double feet;
+        final List<double[]> rects;
+        final FastWorld phantom;
+        final FastWorld real;
+
+        Ceiling(double feet, List<double[]> rects, FastWorld phantom, FastWorld real) {
+            this.feet = feet;
+            this.rects = rects;
+            this.phantom = phantom;
+            this.real = real;
+        }
+    }
+
+    static final class Ladder {
+        final int normalX;
+        final int normalZ;
+        final double wall;
+        final double[] cell;
+        final FastWorld approach;
+        final FastWorld threshold;
+        final FastWorld rising;
+        final FastWorld falling;
+        final int entry;
+        final boolean[] sneaks;
+        Ladder freeEntry;
+
+        Ladder(int normalX, int normalZ, double wall, double[] cell, FastWorld approach, FastWorld threshold,
+               FastWorld rising, FastWorld falling, int entry, boolean[] sneaks) {
+            this.normalX = normalX;
+            this.normalZ = normalZ;
+            this.wall = wall;
+            this.cell = cell;
+            this.approach = approach;
+            this.threshold = threshold;
+            this.rising = rising;
+            this.falling = falling;
+            this.entry = entry;
+            this.sneaks = sneaks;
+        }
+
+        Ladder sneaking(boolean[] pattern) {
+            Ladder out = new Ladder(normalX, normalZ, wall, cell, approach, threshold, rising, falling, entry, pattern);
+            out.freeEntry = freeEntry;
+            return out;
+        }
+
+        boolean entersFreely() {
+            return freeEntry == null;
+        }
+
+        boolean sneaksAt(int tick) {
+            return sneaks.length > 0 && sneaks[Math.min(tick, sneaks.length - 1)];
+        }
+    }
+
+    final double height;
+    final double x;
+    final double z;
+    final List<double[]> rects = new ArrayList<double[]>();
+    BlockKind kind;
+    int cell;
+    int ground;
+    Exit exit = Exit.END;
+    FastWorld plane;
+    FastWorld planeInReal;
+    FastWorld open;
+    Ceiling ceiling;
+    Ladder ladder;
+    WindowContact lower;
+    boolean endsAtGrab;
+    double bumpHeight = Double.NaN;
+    double bumpMotion;
+
+    WindowContact(double x, double height, double z) {
+        this.x = x;
+        this.height = height;
+        this.z = z;
+    }
+
+    boolean supported() {
+        return kind != null || endsAtGrab;
+    }
+
+    boolean bumpsAtTakeoff() {
+        return !Double.isNaN(bumpHeight);
+    }
+
+    boolean slippery() {
+        return kind.slipperiness != 0.6F;
+    }
+
+    WindowContact copy() {
+        try {
+            return (WindowContact) clone();
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

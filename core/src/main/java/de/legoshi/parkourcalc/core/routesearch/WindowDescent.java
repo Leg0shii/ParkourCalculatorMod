@@ -1,0 +1,583 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.function.BooleanSupplier;
+
+final class WindowDescent {
+
+    private static final double SOLVED = 2.0e-9;
+    private static final double RADIANS = Math.PI / 180.0;
+    private static final double SINE_CELL = 360.0 / 65536.0;
+    private static final double POLISH_BELOW = 3.0e-4;
+    private static final int POLISH_ROUNDS = 250;
+    private static final int POLISH_STALL = 60;
+    private static final int EVOLVE_ROUNDS = 4000;
+    private static final double[] EVOLVE_STEPS = {40, 10, 3, 1, 0.3, 0.05};
+    private static final int REFUSED_REPLAYS = 3;
+    private static final double INERTIA_EDGE = 0.0056;
+    private static final double GATE_SPEED = 0.00525;
+    private static final int GATE_ROUNDS = 4;
+    private static final double WALL_REACH = 0.4;
+    private static final double DISK_WEIGHT = 6.0;
+    private static final int RELAX_OUTER = 3;
+    private static final double RELAX_FAR = 1.0e-2;
+    private static final double RELAX_DONE = 1.0e-13;
+
+    interface Replay {
+        boolean lands(WindowRollout rollout);
+
+        boolean gained();
+    }
+
+    final WindowRollout rollout;
+    final WindowRows rows;
+    final WindowMath math = new WindowMath();
+    boolean climbing;
+    int longest = WindowRollout.MAX_TICKS;
+    double worst;
+    boolean impossible;
+    double relaxedMiss;
+
+    private final Replay replay;
+    private final BooleanSupplier spent;
+
+    WindowDescent(WindowRollout rollout, WindowRows rows, Replay replay, BooleanSupplier spent) {
+        this.rollout = rollout;
+        this.rows = rows;
+        this.replay = replay;
+        this.spent = spent;
+    }
+
+    boolean play(WindowPlan plan, double[] headings) {
+        return !spent.getAsBoolean() && rollout.play(plan, headings);
+    }
+
+    private boolean measure(WindowPlan plan, double[] headings) {
+        if (!play(plan, headings)) {
+            return false;
+        }
+        rows.collect(plan);
+        return true;
+    }
+
+    boolean solve(WindowPlan plan, double[] headings, int rounds) {
+        if (descend(plan, headings, rounds)) {
+            return true;
+        }
+        if (worst < (climbing ? 0.01 : 0.001) && !impossible && evolve(plan, headings)) {
+            return true;
+        }
+        if (worst < (climbing ? 0.02 : 0.005) && !impossible && crossInertia(plan, headings, rounds)) {
+            return true;
+        }
+        return !climbing && worst < WALL_REACH && descendAlongWalls(plan, headings, rounds);
+    }
+
+    private boolean descendAlongWalls(WindowPlan plan, double[] headings, int rounds) {
+        double before = worst;
+        boolean ruledOut = impossible;
+        rollout.realWalls = true;
+        try {
+            if (descend(plan, headings.clone(), rounds)) {
+                return true;
+            }
+        } finally {
+            rollout.realWalls = false;
+        }
+        worst = Math.min(before, worst);
+        impossible = ruledOut;
+        return false;
+    }
+
+    private boolean descend(WindowPlan plan, double[] headings, int rounds) {
+        impossible = false;
+        worst = Double.MAX_VALUE;
+        if (!measure(plan, headings)) {
+            return false;
+        }
+        double cost = rows.cost();
+        double damping = 1.0e-4;
+        double[] best = headings.clone();
+        int stalls = 0;
+        boolean retried = false;
+        rollout.ignoreInertia = false;
+        for (int round = 0; round < rounds; round++) {
+            int n = rollout.length;
+            if (rows.worst() <= SOLVED) {
+                if (replay.lands(rollout)) {
+                    worst = 0.0;
+                    return true;
+                }
+                if (cost == 0.0) {
+                    worst = 0.0;
+                    return false;
+                }
+            }
+            rollout.linearise(rows.gates);
+            int count = rows.count;
+            double[] values = Arrays.copyOf(rows.value, count);
+            double[][] turn = turnRows(count, n);
+            if (!rollout.realWalls && !climbing && ruledOut()) {
+                impossible = true;
+                break;
+            }
+            boolean gained = false;
+            for (int attempt = 0; attempt < 8 && !gained; attempt++) {
+                double[] next = turned(best, math.hingeStep(turn, values, count, n, damping), n, climbing ? 0.3 : 0.7);
+                if (play(plan, next) && (rollout.length == n || climbing && rollout.length <= longest)) {
+                    rows.collect(plan);
+                    double now = rows.cost();
+                    if (now < cost * (1.0 - 1.0e-6)) {
+                        gained = true;
+                        retried = false;
+                        if (now > cost * 0.98) {
+                            stalls++;
+                            rollout.ignoreInertia = climbing && !rollout.ignoreInertia;
+                        } else {
+                            stalls = 0;
+                        }
+                        cost = now;
+                        best = next;
+                        damping = Math.max(1.0e-9, damping * 0.2);
+                        break;
+                    }
+                }
+                damping *= 6.0;
+            }
+            if (climbing && !gained && !retried && cost < 1.0e-2) {
+                retried = true;
+                rollout.ignoreInertia = !rollout.ignoreInertia;
+                damping = 1.0e-4;
+                if (!measure(plan, best)) {
+                    return false;
+                }
+                continue;
+            }
+            if (!gained || stalls > (climbing ? 40 : 4)) {
+                if (!measure(plan, best)) {
+                    return false;
+                }
+                break;
+            }
+        }
+        System.arraycopy(best, 0, headings, 0, headings.length);
+        worst = rows.worst();
+        if (impossible) {
+            return false;
+        }
+        if (worst <= SOLVED && replay.lands(rollout)) {
+            return true;
+        }
+        return worst < POLISH_BELOW && polish(plan, headings);
+    }
+
+    private double[][] turnRows(int count, int n) {
+        double[][] out = new double[count][n];
+        for (int k = 0; k < count; k++) {
+            for (int j = 0; j < rows.tick[k]; j++) {
+                out[k][j] = rows.turnGain(k, j);
+            }
+        }
+        return out;
+    }
+
+    private static double[] turned(double[] headings, double[] step, int n, double cap) {
+        double most = 0.0;
+        for (double v : step) {
+            most = Math.max(most, Math.abs(v));
+        }
+        double scale = most > cap ? cap / most : 1.0;
+        double[] out = headings.clone();
+        for (int j = 0; j < n; j++) {
+            out[j] += scale * step[j] / RADIANS;
+        }
+        return out;
+    }
+
+    private boolean ruledOut() {
+        int n = rollout.length;
+        double total = 0.0;
+        double[] pullX = new double[n];
+        double[] pullZ = new double[n];
+        for (int k = 0; k < rows.count; k++) {
+            double v = rows.value[k];
+            if (v <= 0.0) {
+                continue;
+            }
+            total += v * (v - rows.margin);
+            for (int j = 0; j < rows.tick[k]; j++) {
+                pullX[j] += v * rows.gainX(k, j);
+                pullZ[j] += v * rows.gainZ(k, j);
+            }
+        }
+        for (int j = 0; j < n; j++) {
+            double tx = rollout.thrustX[j];
+            double tz = rollout.thrustZ[j];
+            total -= pullX[j] * tx + pullZ[j] * tz + Math.hypot(pullX[j], pullZ[j]) * Math.hypot(tx, tz);
+        }
+        return total > 0.0;
+    }
+
+    private boolean polish(WindowPlan plan, double[] headings) {
+        double margin = rows.margin;
+        rows.margin = 0.0;
+        try {
+            double[] best = headings.clone();
+            if (!measure(plan, best)) {
+                return false;
+            }
+            double cost = rows.cost();
+            int n = rollout.length;
+            Random random = new Random(7L);
+            int since = 0;
+            int refused = 0;
+            for (int round = 0; round < POLISH_ROUNDS; round++) {
+                if (rows.worst() <= SOLVED) {
+                    if (++refused > REFUSED_REPLAYS) {
+                        return false;
+                    }
+                    if (replay.lands(rollout)) {
+                        System.arraycopy(best, 0, headings, 0, headings.length);
+                        worst = 0.0;
+                        return true;
+                    }
+                }
+                double[] next = round % 3 != 2 && rows.count > 0 ? newton(best, n, random) : jitter(best, n, random);
+                if (play(plan, next) && rollout.length == n) {
+                    rows.collect(plan);
+                    double now = rows.cost();
+                    if (now < cost || now == cost && now > 0.0) {
+                        if (now < cost) {
+                            since = 0;
+                        }
+                        cost = now;
+                        best = next;
+                        worst = Math.min(worst, rows.worst());
+                        continue;
+                    }
+                }
+                since++;
+                if (since > POLISH_STALL || !measure(plan, best)) {
+                    return false;
+                }
+            }
+            return false;
+        } finally {
+            rows.margin = margin;
+        }
+    }
+
+    private static double[] jitter(double[] headings, int n, Random random) {
+        double[] out = headings.clone();
+        int moves = 1 + random.nextInt(3);
+        for (int i = 0; i < moves; i++) {
+            out[random.nextInt(n)] += (random.nextInt(9) - 4) * SINE_CELL * (random.nextInt(3) == 0 ? 20.0 : 1.0);
+        }
+        return out;
+    }
+
+    private double[] newton(double[] headings, int n, Random random) {
+        rollout.linearise(rows.gates);
+        double miss = rows.worst();
+        double[] leverage = new double[n];
+        double[][] hessian = new double[n][n];
+        double[] right = new double[n];
+        double keep = random.nextDouble() * 3.0;
+        double[] row = new double[n];
+        for (int k = 0; k < rows.count; k++) {
+            if (rows.value[k] <= 0.0) {
+                continue;
+            }
+            int t = rows.tick[k];
+            double v = rows.value[k] + 1.0e-7;
+            for (int j = 0; j < t; j++) {
+                row[j] = rows.turnGain(k, j);
+                leverage[j] = Math.max(leverage[j], Math.abs(row[j]));
+            }
+            for (int j = 0; j < t; j++) {
+                right[j] -= row[j] * v;
+                for (int m = 0; m <= j; m++) {
+                    hessian[j][m] += row[j] * row[m];
+                }
+            }
+        }
+        for (int j = 0; j < n; j++) {
+            if (leverage[j] * 9.6e-5 > miss * keep + 1.0e-9 || random.nextInt(4) == 0) {
+                right[j] = 0.0;
+                for (int m = 0; m < n; m++) {
+                    if (m <= j) {
+                        hessian[j][m] = 0.0;
+                    } else {
+                        hessian[m][j] = 0.0;
+                    }
+                }
+            }
+        }
+        double[] step = math.cholesky(hessian, right, 1.0e-7);
+        double[] out = headings.clone();
+        for (int j = 0; j < n; j++) {
+            out[j] += Math.max(-3.0, Math.min(3.0, step[j] / RADIANS));
+        }
+        return out;
+    }
+
+    private boolean evolve(WindowPlan plan, double[] headings) {
+        if (!measure(plan, headings)) {
+            return false;
+        }
+        Random random = new Random(7L);
+        int n = rollout.length;
+        double first = rows.cost();
+        double cost = first;
+        double[] best = headings.clone();
+        int refused = 0;
+        for (int round = 0; round < EVOLVE_ROUNDS && !spent.getAsBoolean(); round++) {
+            double[] next = best.clone();
+            double size = EVOLVE_STEPS[random.nextInt(EVOLVE_STEPS.length)];
+            int moves = 1 + random.nextInt(3);
+            int at = random.nextInt(n);
+            for (int j = 0; j < moves; j++) {
+                int t = j == 0 ? at : random.nextInt(3) > 0 ? Math.max(0, Math.min(n - 1, at + random.nextInt(7) - 3))
+                        : random.nextInt(n);
+                next[t] += random.nextGaussian() * size;
+            }
+            if (!play(plan, next) || rollout.length != n) {
+                continue;
+            }
+            rows.collect(plan);
+            double now = rows.cost();
+            if (now > cost) {
+                continue;
+            }
+            cost = now;
+            best = next;
+            if (rows.worst() <= SOLVED) {
+                if (replay.lands(rollout)) {
+                    System.arraycopy(best, 0, headings, 0, headings.length);
+                    worst = 0.0;
+                    return true;
+                }
+                if (++refused >= REFUSED_REPLAYS) {
+                    break;
+                }
+            }
+        }
+        if (cost < first && measure(plan, best)) {
+            System.arraycopy(best, 0, headings, 0, headings.length);
+            worst = rows.worst();
+        }
+        return false;
+    }
+
+    private boolean crossInertia(WindowPlan plan, double[] headings, int rounds) {
+        double reached = worst;
+        List<WindowRows.Gate> held = new ArrayList<WindowRows.Gate>();
+        for (int round = 0; round < GATE_ROUNDS; round++) {
+            if (!play(plan, headings)) {
+                break;
+            }
+            double best = round == 0 ? Double.MAX_VALUE : reached * 0.97;
+            double[] bestHeadings = null;
+            WindowRows.Gate bestGate = null;
+            for (WindowRows.Gate gate : slowTicks(held)) {
+                double[] next = headings.clone();
+                double miss;
+                rows.gates.addAll(held);
+                rows.gates.add(gate);
+                push(plan, next, gate);
+                boolean landed;
+                try {
+                    landed = descend(plan, next, rounds);
+                    miss = worst;
+                } finally {
+                    rows.gates.clear();
+                }
+                if (!landed && miss < 0.003) {
+                    double[] freed = next.clone();
+                    landed = descend(plan, freed, rounds);
+                }
+                if (landed) {
+                    worst = 0.0;
+                    return true;
+                }
+                if (miss < best) {
+                    best = miss;
+                    bestHeadings = next;
+                    bestGate = gate;
+                }
+            }
+            if (bestHeadings == null) {
+                break;
+            }
+            held.add(bestGate);
+            System.arraycopy(bestHeadings, 0, headings, 0, headings.length);
+            reached = Math.min(reached, best);
+        }
+        worst = reached;
+        impossible = false;
+        return false;
+    }
+
+    private List<WindowRows.Gate> slowTicks(List<WindowRows.Gate> held) {
+        List<WindowRows.Gate> out = new ArrayList<WindowRows.Gate>();
+        for (int t = rollout.length - 1; t >= 1; t--) {
+            for (int axis = 0; axis < 2; axis++) {
+                double v = axis == 0 ? rollout.states[t].motionX : rollout.states[t].motionZ;
+                WindowRows.Gate along = new WindowRows.Gate(t, axis == 0, v > 0.0 ? 1 : -1);
+                boolean known = v == 0.0 || Math.abs(v) >= INERTIA_EDGE;
+                for (WindowRows.Gate g : held) {
+                    known |= g.sameAxis(along);
+                }
+                if (!known) {
+                    out.add(along);
+                    out.add(new WindowRows.Gate(t, axis == 0, -along.sign));
+                }
+            }
+        }
+        return out;
+    }
+
+    private void push(WindowPlan plan, double[] headings, WindowRows.Gate gate) {
+        double before = headings[gate.tick - 1];
+        for (int i = 0; i <= 60; i++) {
+            headings[gate.tick - 1] = before + (i + 1) / 2 * 2 * (i % 2 == 0 ? 1.0 : -1.0);
+            if (play(plan, headings) && gate.tick < rollout.length) {
+                double v = gate.alongX ? rollout.states[gate.tick].motionX : rollout.states[gate.tick].motionZ;
+                if (v * gate.sign > GATE_SPEED) {
+                    return;
+                }
+            }
+        }
+        headings[gate.tick - 1] = before;
+    }
+
+    double[] relax(WindowPlan plan, double[] headings, int rounds) {
+        double[] kept = null;
+        double[] now = headings.clone();
+        for (int outer = 0; outer < RELAX_OUTER; outer++) {
+            if (!play(plan, now)) {
+                return kept;
+            }
+            rollout.linearise(rows.gates);
+            Relaxation relaxation = new Relaxation(plan);
+            relaxation.run(rounds);
+            relaxedMiss = Math.sqrt(relaxation.cost);
+            now = relaxation.headings(now);
+            kept = now;
+            if (relaxation.cost > RELAX_FAR || relaxation.cost < RELAX_DONE) {
+                break;
+            }
+        }
+        return kept;
+    }
+
+    private final class Relaxation {
+        final WindowPlan plan;
+        final int n = rollout.length;
+        final double[] radius = new double[n];
+        final double[] fromX = Arrays.copyOf(rollout.thrustX, n);
+        final double[] fromZ = Arrays.copyOf(rollout.thrustZ, n);
+        final double[] placeX = new double[n + 1];
+        final double[] placeZ = new double[n + 1];
+        double[] thrustX = fromX.clone();
+        double[] thrustZ = fromZ.clone();
+        double cost;
+
+        Relaxation(WindowPlan plan) {
+            this.plan = plan;
+            for (int t = 0; t <= n; t++) {
+                placeX[t] = rollout.states[t].posX;
+                placeZ[t] = rollout.states[t].posZ;
+            }
+            for (int j = 0; j < n; j++) {
+                radius[j] = Math.hypot(fromX[j], fromZ[j]);
+            }
+        }
+
+        void run(int rounds) {
+            cost = evaluate(thrustX, thrustZ);
+            double damping = 1.0e-3;
+            for (int round = 0; round < rounds && cost > RELAX_DONE && !spent.getAsBoolean(); round++) {
+                int size = rows.count + n;
+                double[] values = Arrays.copyOf(rows.value, size);
+                double[][] matrix = new double[size][2 * n];
+                for (int k = 0; k < rows.count; k++) {
+                    for (int j = 0; j < rows.tick[k]; j++) {
+                        matrix[k][2 * j] = rows.gainX(k, j);
+                        matrix[k][2 * j + 1] = rows.gainZ(k, j);
+                    }
+                }
+                for (int j = 0; j < n; j++) {
+                    double length = Math.max(1.0e-9, Math.hypot(thrustX[j], thrustZ[j]));
+                    double[] row = matrix[rows.count + j];
+                    row[2 * j] = thrustX[j] / length * DISK_WEIGHT;
+                    row[2 * j + 1] = thrustZ[j] / length * DISK_WEIGHT;
+                    values[rows.count + j] = (length - radius[j]) * DISK_WEIGHT;
+                }
+                boolean gained = false;
+                for (int attempt = 0; attempt < 6 && !gained; attempt++) {
+                    double[] step = math.hingeStep(matrix, values, size, 2 * n, damping);
+                    double[] nextX = thrustX.clone();
+                    double[] nextZ = thrustZ.clone();
+                    for (int j = 0; j < n; j++) {
+                        nextX[j] += step[2 * j];
+                        nextZ[j] += step[2 * j + 1];
+                    }
+                    double now = evaluate(nextX, nextZ);
+                    if (now < cost * (1.0 - 1.0e-4)) {
+                        cost = now;
+                        thrustX = nextX;
+                        thrustZ = nextZ;
+                        damping = Math.max(1.0e-8, damping * 0.2);
+                        gained = true;
+                    } else {
+                        damping *= 8.0;
+                    }
+                }
+                if (!gained) {
+                    break;
+                }
+            }
+        }
+
+        double evaluate(double[] x, double[] z) {
+            for (int t = 1; t <= n; t++) {
+                double px = placeX[t];
+                double pz = placeZ[t];
+                for (int j = 0; j < t; j++) {
+                    px += rollout.gainX[t][j] * (x[j] - fromX[j]);
+                    pz += rollout.gainZ[t][j] * (z[j] - fromZ[j]);
+                }
+                rollout.states[t].posX = px;
+                rollout.states[t].posZ = pz;
+            }
+            rows.collect(plan);
+            double sum = rows.cost();
+            for (int j = 0; j < n; j++) {
+                double over = (Math.hypot(x[j], z[j]) - radius[j]) * DISK_WEIGHT;
+                if (over > 0.0) {
+                    sum += over * over;
+                }
+            }
+            return sum;
+        }
+
+        double[] headings(double[] base) {
+            double[] out = base.clone();
+            int side = 1;
+            for (int j = 0; j < n; j++) {
+                double share = Math.min(1.0, Math.hypot(thrustX[j], thrustZ[j]) / radius[j]);
+                double heading = Math.toDegrees(Math.atan2(-thrustX[j], thrustZ[j]));
+                if (share < 0.995) {
+                    heading += side * Math.toDegrees(Math.acos(share));
+                    side = -side;
+                }
+                out[j] = heading;
+            }
+            return out;
+        }
+    }
+}
