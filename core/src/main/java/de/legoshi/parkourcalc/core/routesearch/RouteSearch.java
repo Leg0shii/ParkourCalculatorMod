@@ -2115,6 +2115,8 @@ public final class RouteSearch {
                 landingDead.increment();
                 if (config.landingDrop) return Double.POSITIVE_INFINITY;
                 land = v + config.landingDeadCost;
+            } else if (config.landingLiveCap > 0.0 && land > v + config.landingLiveCap) {
+                land = v + config.landingLiveCap;
             }
             if (!Double.isNaN(land)) v = land;
         }

@@ -83,6 +83,7 @@ public final class RouteSearchConfig {
     public boolean goalFunnel = false;
     public int funnelTicks = 30;
     public boolean landingGoalArea = false;
+    public double landingLiveCap = 0.0;
     public boolean takeoffValue = false;
     public int takeoffTicks = 8;
     public double takeoffTie = 0.02;
