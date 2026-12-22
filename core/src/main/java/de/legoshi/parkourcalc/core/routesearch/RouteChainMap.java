@@ -116,7 +116,7 @@ final class RouteChainMap {
     private static final int STEPS = 12;
     private static final boolean SWIMS = !"false".equals(System.getProperty("pkc.route.chainSwims"));
     private static final double POOL_NEAR = 6.0;
-    private static final double POOL_ABOVE = 1.3;
+    private static final double POOL_ABOVE = 2.65;
     private static final double POOL_BELOW = 24.0;
     private static final int SWIM_GAIN = 12;
     private static final long HIGHEST = 1_000_000L;

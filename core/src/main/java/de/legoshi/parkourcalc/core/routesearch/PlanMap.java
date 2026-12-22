@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -337,9 +338,10 @@ final class PlanMap implements Cloneable {
     private long[][] grips(FastWorld world, int[] low, int[] high) {
         long[][] out = new long[surfaces.length][];
         Map<Integer, Map<Float, long[]>> levels = new HashMap<Integer, Map<Float, long[]>>();
+        Set<Integer> changing = IntStream.range(0, surfaces.length).filter(this::changes).mapToObj(s -> PlanGrip.cell(surfaces[s].height)).collect(Collectors.toSet());
         for (int s = 0; s < surfaces.length; s++) {
             Map<Float, long[]> level = levels.computeIfAbsent(PlanGrip.cell(surfaces[s].height), cell -> level(world, cell, low, high));
-            out[s] = surfaces[s].perch || changes(s) ? null : level.get(surfaces[s].slipperiness);
+            out[s] = surfaces[s].perch || changing.contains(PlanGrip.cell(surfaces[s].height)) ? null : level.get(surfaces[s].slipperiness);
         }
         return out;
     }
