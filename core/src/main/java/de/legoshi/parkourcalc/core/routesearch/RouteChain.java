@@ -90,6 +90,7 @@ public final class RouteChain {
     private static final long HARD_AFTER = 40_000_000_000L;
     private static final int MOST_GRABS = 4;
     private static final int MOST_TRIES = 24;
+    private static final int MOST_ARRIVALS = 40;
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
     private static final int[] NEAR_LOOKS = {60};
@@ -206,6 +207,10 @@ public final class RouteChain {
 
         long spent() {
             return Math.max(work, (long) (WORK_PER_NANO * nanos)) / patience();
+        }
+
+        int kept() {
+            return swims && work > RouteChainSwim.JOINS ? 1 : 0;
         }
 
         void close() {
@@ -340,6 +345,7 @@ public final class RouteChain {
     private final long began = System.nanoTime();
     private RouteChainMap map;
     private volatile int limit = Integer.MAX_VALUE;
+    private int arrivals;
     private volatile int outside = Integer.MAX_VALUE;
     private final RouteChainSeams seams;
     private final AtomicLong seaming = new AtomicLong();
@@ -356,6 +362,7 @@ public final class RouteChain {
         this.goal = goal;
         this.reach = WaveRoute.reach(goal);
         this.config = config;
+        this.arrivals = config.behind;
         RouteChainSeams.Config sewing = new RouteChainSeams.Config();
         sewing.cancelled = this::over;
         sewing.full = () -> config.crowded.getAsBoolean();
@@ -517,7 +524,7 @@ public final class RouteChain {
         for (Stop other : stop.node.stops) {
             before += other != stop && sooner(other) < mine ? 1 : 0;
         }
-        return before >= config.behind;
+        return before >= arrivals;
     }
 
     private double rank(Stop stop) {
@@ -531,6 +538,10 @@ public final class RouteChain {
                 busy++;
                 leg.busy = true;
                 return leg;
+            }
+            if (busy == 0 && !result.found() && arrivals < MOST_ARRIVALS) {
+                arrivals += config.behind;
+                continue;
             }
             if (busy == 0 || result.found()) {
                 return null;
@@ -844,7 +855,7 @@ public final class RouteChain {
                     continue;
                 }
                 nearer += other.rest <= stop.rest ? 1 : 0;
-                if (nearer >= config.behind && leg.to.left > 0.0) {
+                if (nearer >= arrivals && leg.to.left > 0.0) {
                     return null;
                 }
                 if (other.tick <= stop.tick && PlanKicks.reach(way, other.player) > PlanKicks.reach(way, p) - NEARER && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
@@ -997,15 +1008,12 @@ public final class RouteChain {
             }
         }
         boolean crowded = config.crowded.getAsBoolean();
-        if (crowded) {
-            map.forget();
-        }
         int spare = crowded ? 0 : result.found() ? config.openWhenFound : config.open;
         int most = spare + config.threads;
         while (open.size() > most) {
             Leg worst = open.get(0);
             for (Leg leg : open) {
-                worst = leg.rank() > worst.rank() ? leg : worst;
+                worst = leg.kept() < worst.kept() || leg.kept() == worst.kept() && leg.rank() > worst.rank() ? leg : worst;
             }
             worst.close();
             closed++;
