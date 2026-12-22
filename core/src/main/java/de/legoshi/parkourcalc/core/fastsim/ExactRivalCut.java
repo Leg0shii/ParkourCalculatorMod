@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.List;
+
 final class ExactRivalCut {
 
     static final int LOOSE = 0;
@@ -8,18 +10,29 @@ final class ExactRivalCut {
     static final int BOTTOM = 3;
     static final int JUMP = 1;
     static final int LEAPT = 2;
+    static final int SMALL = 4;
+    static final double LESS = 0.42;
+    static final double MORE = 0.752;
+    static final double PLAIN = 0.7705;
+    static final double RUNS = 0.978;
+    static final int EASY = 8;
+    static final int FAST = 16;
 
     private static final int EDGES = 0;
     private static final int SPEED = 1;
     private static final int LIMIT = 2;
     private static final int RUN = 3;
     private static final int WALK = 4;
+    private static final int CREEP = 5;
+    private static final int FULL = 6;
+    private static final int EVEN = 7;
     private static final double BOOST = 0.2;
     private static final double SLOW_AIR = 0.02001;
 
     final String name;
     private final int kind;
     final int tick;
+    int what;
     private boolean[] shut;
     private int axis;
     private double low;
@@ -63,8 +76,46 @@ final class ExactRivalCut {
         return new ExactRivalCut(WALK, tick, name);
     }
 
+    static ExactRivalCut creep(int tick, String name) {
+        return new ExactRivalCut(CREEP, tick, name);
+    }
+
+    static ExactRivalCut full(int tick, double middle, double half, String name) {
+        ExactRivalCut out = new ExactRivalCut(FULL, tick, name);
+        out.low = middle;
+        out.high = half;
+        return out;
+    }
+
+    static ExactRivalCut even(int tick, int fast, String name) {
+        ExactRivalCut out = new ExactRivalCut(EVEN, tick, name);
+        out.low = fast;
+        return out;
+    }
+
+    private static double least(int jump) {
+        return (jump & FAST) != 0 ? RUNS : (jump & EASY) != 0 ? MORE / PLAIN : MORE;
+    }
+
+    static boolean banded(ExactRivalField f, int e) {
+        return (f.jump[e] & (EASY | FAST)) != 0;
+    }
+
+    static boolean gapped(ExactRivalField f, int e) {
+        return !f.soft[e] && f.jump != null && (f.jump[e] & SMALL) == 0 && !leaps(f, e);
+    }
+
+    static List<ExactRivalCut> marked(List<ExactRivalCut> cuts, int what) {
+        for (ExactRivalCut cut : cuts) cut.what = what;
+        return cuts;
+    }
+
     boolean aims() {
-        return kind == RUN;
+        return kind == RUN || kind == FULL;
+    }
+
+    boolean aimed() {
+        return aims() || kind == EVEN;
     }
 
     static double speed(double push) {
@@ -96,7 +147,10 @@ final class ExactRivalCut {
         for (int e = 0; e < f.edges; e++) {
             if (!openEdges[e]) continue;
             int t = f.tick[f.from[e]];
-            if (kind == WALK && t == tick + 1 && more.jump[e] == LEAPT) push[e] = Math.min(push[e], SLOW_AIR);
+            if (kind == WALK && t == tick + 1 && more.jump[e] == LEAPT && push[e] > SLOW_AIR) {
+                more.arc[3 * e + 2] *= SLOW_AIR / push[e];
+                push[e] = SLOW_AIR;
+            }
             if (t != tick) continue;
             if (kind == EDGES) openEdges[e] = !shut[more.base == null ? e : more.base[e]];
             else if (kind == LIMIT) {
@@ -105,6 +159,32 @@ final class ExactRivalCut {
                 if (f.clamp[e] == Double.POSITIVE_INFINITY) openEdges[e] = mode == INSIDE;
                 else if (more.mode[i] != LOOSE && more.mode[i] != mode) openEdges[e] = false;
                 else more.mode[i] = (byte) mode;
+            } else if (kind == EVEN) {
+                if (more.jump[e] == JUMP && push[e] > BOOST || f.soft[e] || (more.jump[e] & SMALL) != 0) openEdges[e] = false;
+                else if ((more.jump[e] & (EASY | FAST)) == 0) {
+                    more.jump[e] |= low > 0 ? FAST : EASY;
+                    if (low <= 0) push[e] *= PLAIN;
+                    if (more.arc[3 * e + 1] > 0) more.arc[3 * e + 2] = least(more.jump[e]) * push[e];
+                }
+            } else if (kind == CREEP || kind == FULL) {
+                if (more.jump[e] == JUMP && push[e] > BOOST || f.soft[e]) {
+                    if (kind == FULL) openEdges[e] = false;
+                    continue;
+                }
+                boolean small = (more.jump[e] & SMALL) != 0;
+                if (kind == FULL) {
+                    if (small) {
+                        openEdges[e] = false;
+                        continue;
+                    }
+                    more.arc[3 * e] = low;
+                    more.arc[3 * e + 1] = high;
+                    more.arc[3 * e + 2] = least(more.jump[e]) * push[e];
+                } else if (more.arc[3 * e + 1] > 0) openEdges[e] = false;
+                else if (!small) {
+                    push[e] *= LESS;
+                    more.jump[e] |= SMALL;
+                }
             } else {
                 boolean leaps = more.jump[e] == JUMP && push[e] > BOOST;
                 if (kind == WALK) {

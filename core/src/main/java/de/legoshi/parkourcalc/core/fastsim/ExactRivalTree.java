@@ -111,6 +111,36 @@ final class ExactRivalTree {
     private long questionEdges;
     private long questionNanos;
     boolean probing;
+    private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
+    private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
+    private static final int KINDS = 16;
+    private static final int TICKS = 512;
+    private final double[][] act = new double[TICKS][KINDS + 1];
+    private double actStep = 1;
+
+    private synchronized double[][] lively() {
+        double[] most = new double[2];
+        for (double[] own : act) {
+            most[0] = Math.max(most[0], own[KINDS]);
+            for (int k = 0; k < KINDS; k++) most[1] = Math.max(most[1], own[k]);
+        }
+        double[][] out = new double[TICKS][KINDS];
+        for (int t = 0; t < TICKS; t++) for (int k = 0; k < KINDS; k++) out[t][k] = most[0] > 0 ? 1 + LIVELY * act[t][KINDS] / most[0] + SHARP * act[t][k] / most[1] : 1;
+        return out;
+    }
+
+    private void bump(Leaf leaf, BitSet why) {
+        actStep *= 1.03;
+        double by = actStep / Math.max(1, why.cardinality());
+        for (Step s = leaf.step; s.parent != null; s = s.parent) {
+            if (!why.get(s.depth) || s.cut == null || s.cut.tick < 0 || s.cut.tick >= TICKS) continue;
+            act[s.cut.tick][KINDS] += by;
+            act[s.cut.tick][s.cut.what] += by;
+        }
+        if (actStep < 1.0e100) return;
+        for (double[] own : act) for (int k = 0; k <= KINDS; k++) own[k] /= actStep;
+        actStep = 1;
+    }
 
     interface Lander {
         boolean land(List<double[]> states, List<ExactRivalPlace> places);
@@ -552,6 +582,7 @@ final class ExactRivalTree {
     private synchronized List<Leaf> refuse(Leaf leaf, BitSet why) {
         refused++;
         kept += why.cardinality();
+        if (LIVELY + SHARP > 0) bump(leaf, why);
         asked += leaf.step.depth;
         BitSet reason = why;
         Step s = leaf.step;
@@ -715,7 +746,7 @@ final class ExactRivalTree {
             out.add(l);
         }
         leaf.step.left = cuts.size();
-        for (Step s = leaf.step; s != null; s = s.parent) if (cuts.get(0).aims() && s.cut != null && s.cut.aims() && s.cut.tick == cuts.get(0).tick) {
+        for (Step s = leaf.step; s != null; s = s.parent) if (cuts.get(0).aimed() && s.cut != null && s.cut.aims() && s.cut.tick == cuts.get(0).tick) {
             leaf.step.reason.set(s.depth);
             break;
         }
@@ -744,6 +775,7 @@ final class ExactRivalTree {
             last = Math.max(last, f.tick[n]);
         }
         double most = 0.004;
+        double[][] lively = lively();
         double heavy = 1;
         int bestTick = -1;
         int bestAxis = -1;
@@ -767,7 +799,7 @@ final class ExactRivalTree {
                     if (side[0][0] < 1.0e-6 || side[1][0] < 1.0e-6) continue;
                     double far = axis < 2 ? 0.05 : axis == 2 ? 0.3 : axis == 3 ? 0.02 : 0.0;
                     for (int d = 1; d < 5; d++) far += (d < 3 ? 1.0 : 6.0) * Math.abs(side[0][d] / side[0][0] - side[1][d] / side[1][0]);
-                    double worth = side[0][0] * side[1][0] / (sum * sum) * Math.min(1.0, far);
+                    double worth = side[0][0] * side[1][0] / (sum * sum) * Math.min(1.0, far) * lively[t][axis];
                     if (worth <= most) continue;
                     most = worth;
                     bestTick = t;
@@ -791,13 +823,36 @@ final class ExactRivalTree {
             split.add(side == 1 && heavy < 0 ? 0 : split.size(), ExactRivalCut.edges(bestTick, shut, String.format(Locale.ROOT, " t%d%s%s", bestTick, new String[] {"x", "z", "y", "e", "px", "pz", "vx", "vz"}[bestAxis], side == 0 ? above(bestAxis) ? "<" : "!" : above(bestAxis) ? ">" : "=")
                     + (bestAxis < 2 ? String.format(Locale.ROOT, "%.1f", bestCut % 100) : "")));
         }
-        return split;
+        return ExactRivalCut.marked(split, bestAxis);
     }
 
     private static double lack(ExactRivalField f, double[] flow, double[] pushes, int e) {
         double y = flow[5 * e];
         if (!ExactRivalCut.leaps(f, e) || y < 1.0e-9) return 0;
         return Math.max(0.0, ExactRivalCut.inner(f.push[e]) - Math.hypot(pushes[4 * e], pushes[4 * e + 1]) / y);
+    }
+
+    private static double hole(ExactRivalField f, double[] flow, double[] pushes, int e) {
+        double y = flow[5 * e];
+        if (!ExactRivalCut.gapped(f, e) || f.ringed(e) || y < 1.0e-9) return 0;
+        for (int a = 0; a < 2; a++) if (f.clamped(e, a) || f.rows[(2 * e + a) * ExactRivalField.ROW + ExactRivalField.GAIN] == 0) return 0;
+        double size = Math.hypot(pushes[4 * e], pushes[4 * e + 1]) / y;
+        return Math.max(0.0, Math.min(size - ExactRivalCut.LESS * f.push[e], ExactRivalCut.MORE * f.push[e] - size));
+    }
+
+    private static double thin(ExactRivalField f, double[] flow, double[] pushes, int e) {
+        double y = flow[5 * e];
+        if (!ExactRivalCut.gapped(f, e) || !f.ringed(e) || y < 1.0e-9) return 0;
+        for (int a = 0; a < 2; a++) if (f.clamped(e, a) || f.rows[(2 * e + a) * ExactRivalField.ROW + ExactRivalField.GAIN] == 0) return 0;
+        return Math.max(0.0, f.arc[3 * e + 2] - Math.hypot(pushes[4 * e], pushes[4 * e + 1]) / y);
+    }
+
+    private static double odd(ExactRivalField f, double[] flow, double[] pushes, int e) {
+        double y = flow[5 * e];
+        if (!ExactRivalCut.gapped(f, e) || !f.ringed(e) || ExactRivalCut.banded(f, e) || y < 1.0e-9) return 0;
+        for (int a = 0; a < 2; a++) if (f.clamped(e, a) || f.rows[(2 * e + a) * ExactRivalField.ROW + ExactRivalField.GAIN] == 0) return 0;
+        double size = Math.hypot(pushes[4 * e], pushes[4 * e + 1]) / y;
+        return Math.max(0.0, Math.min(size - ExactRivalCut.PLAIN * f.push[e], ExactRivalCut.RUNS * f.push[e] - size));
     }
 
     private List<ExactRivalCut> real(ExactRivalField f, double[] flow, ExactRivalCone cone, double most, int last) {
@@ -808,20 +863,29 @@ final class ExactRivalTree {
         double[] ring = new double[last - first + 1];
         double[][] stop = new double[2][last - first + 1];
         double[][] aim = new double[last - first + 1][2];
+        double[] gap = new double[last - first + 1];
+        double[] odd = new double[last - first + 1];
+        double[][] wish = new double[last - first + 1][2];
         for (int e = 0; e < f.edges; e++) {
             if (!f.edgeOpen[e] || flow[5 * e] < 1.0e-9) continue;
             int t = f.tick[f.from[e]] - first;
             double lack = lack(f, flow, pushes, e);
             ring[t] += 3 * flow[5 * e] * lack;
+            double hole = hole(f, flow, pushes, e) + thin(f, flow, pushes, e);
+            gap[t] += flow[5 * e] * hole;
+            odd[t] += flow[5 * e] * odd(f, flow, pushes, e);
+            if (hole > 0) for (int a = 0; a < 2; a++) wish[t][a] += pushes[4 * e + a];
             if (lack > 0) for (int a = 0; a < 2; a++) aim[t][a] += pushes[4 * e + a];
             for (int a = 0; a < 2; a++) stop[a][t] += 12 * pushes[4 * e + 2 + a];
             for (int a = 0; a < 2; a++) limit[a][t] += 12 * limits[2 * e + a];
         }
         int tick = -1;
         int kind = 0;
+        double[][] lively = lively();
         for (int t = 0; t < ring.length; t++) {
-            for (int k = 0; k < 5; k++) {
-                double worth = k == 0 ? ring[t] : k < 3 ? stop[k - 1][t] : limit[k - 3][t];
+            for (int k = 0; k < 7; k++) {
+                double worth = k == 6 ? odd[t] : k == 5 ? gap[t] : k == 0 ? ring[t] : k < 3 ? stop[k - 1][t] : limit[k - 3][t];
+                worth *= lively[first + t][8 + k];
                 if (worth <= most) continue;
                 most = worth;
                 tick = first + t;
@@ -830,32 +894,39 @@ final class ExactRivalTree {
         }
         if (tick < 0) return null;
         List<ExactRivalCut> split = new ArrayList<ExactRivalCut>();
+        final int own = 8 + kind;
+        if (kind == 6) {
+            List<ExactRivalCut> bands = new ArrayList<ExactRivalCut>();
+            for (int fast = 0; fast < 2; fast++) bands.add(ExactRivalCut.even(tick, fast, " t" + tick + (fast == 0 ? "plain" : "sprint")));
+            return ExactRivalCut.marked(bands, own);
+        }
+        if (kind == 5) return ExactRivalCut.marked(fuller(f, tick, Math.atan2(wish[tick - first][1], wish[tick - first][0])), own);
         if (kind > 2) {
             for (int mode = ExactRivalCut.INSIDE; mode <= ExactRivalCut.BOTTOM; mode++) split.add(ExactRivalCut.limit(tick, kind - 3, mode, " t" + tick + (kind == 3 ? "lx" : "lz") + "0+-".charAt(mode - 1)));
-            return split;
+            return ExactRivalCut.marked(split, own);
         }
         if (kind > 0) {
             double[][] cut = {{Double.NEGATIVE_INFINITY, -SLOW}, {-SLOW, SLOW}, {SLOW, Double.POSITIVE_INFINITY}};
             for (int side = 0; side < 3; side++) split.add(ExactRivalCut.speed(tick, kind - 1, cut[side][0], cut[side][1], " t" + tick + (kind == 1 ? "vx" : "vz") + "-0+".charAt(side)));
-            return split;
+            return ExactRivalCut.marked(split, own);
         }
         double angle = Math.atan2(aim[tick - first][1], aim[tick - first][0]);
         double middle = 0;
         double half = 0;
         for (int e = 0; e < f.edges; e++) {
-            if (!f.edgeOpen[e] || f.tick[f.from[e]] != tick || !f.ringed(e)) continue;
+            if (!f.edgeOpen[e] || f.tick[f.from[e]] != tick || !f.ringed(e) || !ExactRivalCut.leaps(f, e)) continue;
             middle = f.arc[3 * e];
             half = f.arc[3 * e + 1];
         }
         int many = half > 0 ? 2 : 5;
         double off = half > 0 ? Math.max(-0.6 * half, Math.min(0.6 * half, Math.IEEEremainder(angle - middle, 2 * Math.PI))) : 0;
         for (int i = 0; i < many; i++) {
-            double own = half > 0 ? 0.5 * (half + (i == 0 ? off : -off)) : 0.25 * Math.PI;
-            double at = half > 0 ? middle + (i == 0 ? -half + own : half - own) : angle + (i + 0.5) * 0.5 * Math.PI;
-            split.add(i == 4 ? ExactRivalCut.walk(tick, " t" + tick + "walk") : ExactRivalCut.run(tick, at, own + 1.0e-6, String.format(Locale.ROOT, " t%djump%.0f+%.0f", tick, Math.toDegrees(at), Math.toDegrees(own))));
+            double wide = half > 0 ? 0.5 * (half + (i == 0 ? off : -off)) : 0.25 * Math.PI;
+            double at = half > 0 ? middle + (i == 0 ? -half + wide : half - wide) : angle + (i + 0.5) * 0.5 * Math.PI;
+            split.add(i == 4 ? ExactRivalCut.walk(tick, " t" + tick + "walk") : ExactRivalCut.run(tick, at, wide + 1.0e-6, String.format(Locale.ROOT, " t%djump%.0f+%.0f", tick, Math.toDegrees(at), Math.toDegrees(wide))));
         }
         Collections.reverse(split);
-        return split;
+        return ExactRivalCut.marked(split, own);
     }
 
     private static boolean above(int axis) {
@@ -864,6 +935,27 @@ final class ExactRivalTree {
 
     private static double centre(ExactRivalField f, int n, int d) {
         return 0.5 * (f.box[2 * (ExactRivalField.DIM * n + d)] + f.box[2 * (ExactRivalField.DIM * n + d) + 1]);
+    }
+
+    private static List<ExactRivalCut> fuller(ExactRivalField f, int tick, double angle) {
+        double middle = 0;
+        double half = 0;
+        for (int e = 0; e < f.edges; e++) {
+            if (!f.edgeOpen[e] || f.tick[f.from[e]] != tick || !f.ringed(e) || !ExactRivalCut.gapped(f, e)) continue;
+            middle = f.arc[3 * e];
+            half = f.arc[3 * e + 1];
+        }
+        List<ExactRivalCut> split = new ArrayList<ExactRivalCut>();
+        int many = half > 0 ? 2 : 4;
+        double off = half > 0 ? Math.max(-0.6 * half, Math.min(0.6 * half, Math.IEEEremainder(angle - middle, 2 * Math.PI))) : 0;
+        for (int i = 0; i < many; i++) {
+            double own = half > 0 ? 0.5 * (half + (i == 0 ? off : -off)) : 0.25 * Math.PI;
+            double at = half > 0 ? middle + (i == 0 ? -half + own : half - own) : angle + (i + 0.5) * 0.5 * Math.PI;
+            split.add(ExactRivalCut.full(tick, at, own + 1.0e-6, String.format(Locale.ROOT, " t%dfull%.0f+%.0f", tick, Math.toDegrees(at), Math.toDegrees(own))));
+        }
+        if (half == 0) split.add(ExactRivalCut.creep(tick, " t" + tick + "creep"));
+        Collections.reverse(split);
+        return split;
     }
 
     private double kind(ExactRivalField f, int n, int axis, int level) {

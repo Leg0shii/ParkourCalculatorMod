@@ -225,6 +225,7 @@ final class ExactRivalField {
         More more = more();
         more.arc = arc.clone();
         more.mode = mode.clone();
+        more.jump = jump.clone();
         for (ExactRivalCut cut : cuts) cut.on(this, newBox, shut, own, more, newPush);
         ExactRivalField out = new ExactRivalField(newBox, tick, end, from, to, rows.clone(), newPush, clamp, soft, nodeOpen, own, shut, lift, more);
         System.arraycopy(origin, 0, out.origin, 0, nodes);
