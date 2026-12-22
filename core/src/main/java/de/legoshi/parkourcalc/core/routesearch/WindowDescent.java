@@ -30,6 +30,7 @@ final class WindowDescent {
     private static final int GATE_ROUNDS = 4;
     private static final boolean RESTS = !"false".equals(System.getProperty("pkc.route.rests"));
     private static final double REST_BELOW = 0.02;
+    private static final double REST_RULED = Double.parseDouble(System.getProperty("pkc.route.restRuled", "0.02"));
     private static final double REST_NEAR = 0.04;
     private static final int MOST_RESTS = 4;
     private static final double WALL_REACH = 0.4;
@@ -118,7 +119,7 @@ final class WindowDescent {
                 return true;
             }
         }
-        if (RESTS && worst < REST_BELOW && !impossible && restAt(plan, headings, rounds)) {
+        if (RESTS && worst < (impossible ? REST_RULED : REST_BELOW) && restAt(plan, headings, rounds)) {
             return true;
         }
         if (worst < (climbing ? 0.02 : 0.005) && !impossible && pays(WindowThrift.CROSS)) {
