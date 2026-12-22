@@ -394,6 +394,12 @@ public final class PathOracleCheck {
             }
             out.cause = (only.deepest == 0 ? "first " : "after ") + around(next + 1, from + only.reached, to);
             out.stuck = next + 1;
+            FastPlayer first = states[from];
+            for (PlanLadder l : map.ladders) {
+                if (Math.abs(l.x + 0.5 - first.posX) < 2.0 && Math.abs(l.z + 0.5 - first.posZ) < 2.0) {
+                    out.say("ladder %d %d..%d %d side %d %d wall %.4f spans %s", l.x, l.low, l.high, l.z, l.normalX, l.normalZ, l.wall, l.spans(first.posY));
+                }
+            }
             out.plan = only.text;
             out.say("deepest%s, stuck before %d", only.text, next + 1);
             return false;

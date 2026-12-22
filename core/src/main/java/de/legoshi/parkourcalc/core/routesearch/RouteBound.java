@@ -16,7 +16,7 @@ import java.util.function.DoubleSupplier;
 
 public final class RouteBound {
 
-    private static final double CLOSE = 0.02;
+    static final double CLOSE = 0.02;
     private static final double NO_ROOM = 1.0e-7;
     private static final int SIDE = 7;
     private static final int SPARE = 2;
@@ -39,6 +39,7 @@ public final class RouteBound {
 
     private final Map<Integer, Length> lengths = new TreeMap<Integer, Length>();
     private String unseen = "";
+    private String doubt = "";
     private boolean checked;
     private int first = -1;
     private int tried;
@@ -138,6 +139,13 @@ public final class RouteBound {
         return (int) least;
     }
 
+    static double least(FastPlayer from, AABB goal) {
+        double x = Math.max(0.0, Math.max(goal.min.x - from.posX, from.posX - goal.max.x));
+        double z = Math.max(0.0, Math.max(goal.min.z - from.posZ, from.posZ - goal.max.z));
+        double height = goal.min.y - from.posY;
+        return Math.max(Math.hypot(x, z) / new PlanEffects(from).fastest(RUNNING), height > 0.0 ? height / RISING : falling(-height));
+    }
+
     static boolean outOfReach(FastPlayer origin, AABB goal, int ticks) {
         double x = Math.max(0.0, Math.max(goal.min.x - origin.posX, origin.posX - goal.max.x));
         double z = Math.max(0.0, Math.max(goal.min.z - origin.posZ, origin.posZ - goal.max.z));
@@ -183,6 +191,10 @@ public final class RouteBound {
     synchronized void unseen(String what) {
         unseen = what;
         checked = true;
+    }
+
+    synchronized void doubt(String what) {
+        doubt = what;
     }
 
     synchronized void climbs(int ticks, boolean slips, DoubleSupplier misses) {
@@ -255,7 +267,7 @@ public final class RouteBound {
     }
 
     public synchronized boolean ranDry(int ticks) {
-        return known > 0 && known <= ticks && tried >= ticks && unseen.isEmpty() && uncut(ticks);
+        return known > 0 && known <= ticks && tried >= ticks && unseen.isEmpty() && doubt.isEmpty() && uncut(ticks);
     }
 
     private boolean uncut(int ticks) {
@@ -284,7 +296,7 @@ public final class RouteBound {
     }
 
     private String open(int ticks) {
-        StringBuilder out = new StringBuilder(unseen);
+        StringBuilder out = new StringBuilder(unseen).append(doubt);
         for (Map.Entry<Integer, Length> e : lengths.entrySet()) {
             Length length = e.getValue();
             if (e.getKey() >= ticks) {

@@ -115,6 +115,7 @@ final class PlanSolver {
     private final PlanOdds heldPressed;
     private final PlanOdds pressed;
     private final PlanOdds seconds;
+    private final PlanOdds passed = new PlanOdds();
     private final PlanPress press;
     private final PlanOdds bumped;
 
@@ -233,6 +234,7 @@ final class PlanSolver {
         if (!OLD) {
             holding(c);
             guided(c);
+            passing(c);
             return c.miss < SCREEN;
         }
         double[] headings = c.held == null ? chase(c, along(c)) : follow(c, pressing(c), FOLLOW_WIDTH, FOLLOW_TURNS);
@@ -349,6 +351,7 @@ final class PlanSolver {
         }
     }
 
+
     private void alongWalls(PlanCandidate c) {
         double before = c.miss;
         rollout.realWalls = true;
@@ -414,6 +417,19 @@ final class PlanSolver {
             }
         }
         return false;
+    }
+
+    private void passing(PlanCandidate c) {
+        WindowContact first = c.plan.contact(0);
+        if (c.miss < FAILED || first.endsAtGrab || !passed.worth(c.miss)) {
+            return;
+        }
+        first.passes = true;
+        rollout.forget();
+        holding(c);
+        first.passes = c.miss < FAILED;
+        rollout.forget();
+        passed.tell(FAILED, c.miss < SCREEN);
     }
 
     private void holding(PlanCandidate c) {
@@ -646,6 +662,33 @@ final class PlanSolver {
         return c.start == null || c.held != null && !HELD_ENDS ? WindowRollout.NONE : descent.deadEnd(c.plan, c.played == null ? c.start : c.played, 2 * RELAX_ROUNDS, DEAD_END, c.enters);
     }
 
+    boolean attempt(PlanCandidate c, int start, PlanTwins twins, PlanMap map) {
+        if (!c.named) {
+            c.twin = PlanTwins.name(c, map);
+            c.named = true;
+        }
+        PlanTwins.Past past = twins.of(c.twin, start);
+        if (past != null && !past.landed) {
+            c.failed();
+            c.closed |= past.closed;
+            c.missed(past.nearest, past.headings, past.eased);
+            return false;
+        }
+        if (past != null) {
+            prepare(c);
+            System.arraycopy(past.eased, 0, rollout.eased, 0, past.eased.length);
+            if (descent.play(c.plan, past.headings) && replay.lands(rollout) && replay.gained()) {
+                c.failed();
+                return true;
+            }
+        }
+        boolean landed = attempt(c, start);
+        if (c.twin != null && past == null) {
+            twins.tell(c.twin, start, new PlanTwins.Past(landed, c.nearest(), played(c.ticks), rollout.eased.clone(), c.closed));
+        }
+        return landed;
+    }
+
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
         if (start == 0 && c.eased != null) {
@@ -661,7 +704,7 @@ final class PlanSolver {
         if (start == (c.miss < TOO_FAST && !c.finer ? 4 : 1) && intoWalls(c)) {
             return true;
         }
-        boolean edge = EDGES && start == 0 && !c.walls && c.side == null && c.miss < PlanEdgeTry.NEAR;
+        boolean edge = !c.brushes() && EDGES && start == 0 && !c.walls && c.side == null && c.miss < PlanEdgeTry.NEAR;
         boolean edgeFirst = edge && c.miss >= EDGE_FIRST && c.start != null;
         if (edgeFirst) {
             if (atTheEdge(c)) {
