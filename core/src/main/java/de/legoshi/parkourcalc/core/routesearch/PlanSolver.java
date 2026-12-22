@@ -151,7 +151,7 @@ final class PlanSolver {
         double[] relaxed = descent.relax(c.plan, headings, RELAX_ROUNDS);
         if (relaxed != null && descent.relaxedMiss < c.miss) {
             c.miss = descent.relaxedMiss;
-            c.pull = descent.quick == null ? null : descent.quick.pull();
+            c.pull = descent.quick == null ? null : descent.quick.leaning;
             c.played = headings;
             c.start = descent.play(c.plan, relaxed) && rollout.length == c.ticks ? relaxed : headings;
         }
@@ -249,7 +249,7 @@ final class PlanSolver {
             double[] relaxed = headings == null ? null : descent.relaxRoughly(c.plan, headings);
             if (relaxed != null && descent.relaxedMiss < before) {
                 c.miss = descent.relaxedMiss;
-                c.pull = descent.quick.pull();
+                c.pull = descent.quick.leaning;
                 c.played = headings;
                 c.start = relaxed;
             }
