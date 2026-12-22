@@ -8,7 +8,7 @@ import java.util.List;
 
 final class PlanMovesCorners {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.corners"));
+    private static final boolean ON = "true".equals(System.getProperty("pkc.plan.corners"));
     private static final int BODY_CELLS = 2;
     private static final double INSET = 1.0e-6;
     private static final double NARROWEST = 0.01;
