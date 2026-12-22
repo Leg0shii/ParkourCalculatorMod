@@ -50,7 +50,21 @@ final class SeamsBench {
         }
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (k, y) -> steps.append(String.format(Locale.ROOT, " %d at %.1f s", k.length, (System.nanoTime() - t0) / 1e9));
-        RouteChainSeams.Result hit = new RouteChainSeams(w0, p.timeline, start, p.goal, c).improve(keys, yaws);
+        RouteChainSeams seams = new RouteChainSeams(w0, p.timeline, start, p.goal, c);
+        for (String more : System.getProperty("pkc.seams.more", "").split(",")) {
+            if (!more.isEmpty()) {
+                List<String> text = Files.readAllLines(Paths.get(more), StandardCharsets.UTF_8);
+                int[] k = new int[text.size()];
+                float[] y = new float[text.size()];
+                for (int i = 0; i < k.length; i++) {
+                    int gap = text.get(i).indexOf(' ');
+                    k[i] = SwapBench.keys(text.get(i).substring(0, gap));
+                    y[i] = Float.parseFloat(text.get(i).substring(gap + 1));
+                }
+                seams.add(k, y);
+            }
+        }
+        RouteChainSeams.Result hit = seams.improve(keys, yaws);
         res.total = (System.nanoTime() - t0) / 1e9;
         res.rows = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(hit.keys, hit.yaws);
         res.found = res.rows != null;

@@ -36,6 +36,7 @@ public final class RouteChainSeams {
         public double shared = 0.1;
         public double[] descents = {};
         public int leastSlack = 5;
+        public int others = 4;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -55,6 +56,10 @@ public final class RouteChainSeams {
     private static final double WIDE = 1.0e6;
     private static final long REPAIR_REPLAYS = 400L;
     private static final long REPAIR_NANOS = 500_000_000L;
+    private static final double SAME_HEIGHT = 1.0e-3;
+    private static final double SAME_PLACE = 0.8;
+    private static final double GUIDED = 0.2;
+    private static final int GUIDED_SPARE = 2;
     private static final double PRIOR = 0.3;
     private static final double MILLION = 1.0e6;
 
@@ -69,7 +74,9 @@ public final class RouteChainSeams {
     private final AtomicLong searches = new AtomicLong();
     private final StringBuilder note = new StringBuilder();
     private final long began = System.nanoTime();
+    private final List<Route> others = new ArrayList<Route>();
     private List<Hunt> hunts = new ArrayList<Hunt>();
+    private final Set<List<Integer>> tried = new HashSet<List<Integer>>();
     private Route best;
     private int busy;
     private Throwable failure;
@@ -125,13 +132,37 @@ public final class RouteChainSeams {
 
     public synchronized boolean add(int[] keys, float[] yaws) {
         Route route = play(keys, yaws);
-        if (route == null || best != null && route.ticks() >= best.ticks()) {
+        if (route == null) {
             return false;
         }
-        best = route;
-        hunts = plan(new ArrayList<Hunt>());
+        Route other = best;
+        boolean shorter = best == null || route.ticks() < best.ticks();
+        if (shorter) {
+            best = route;
+            for (Hunt h : hunts) {
+                h.lost = true;
+            }
+        } else {
+            other = route;
+        }
+        if (other != null && !knows(other)) {
+            others.add(0, other);
+            if (others.size() > config.others) {
+                others.remove(others.size() - 1);
+            }
+        }
+        hunts = plan(hunts);
         notifyAll();
-        return true;
+        return shorter;
+    }
+
+    private boolean knows(Route route) {
+        for (Route other : others) {
+            if (Arrays.equals(other.keys, route.keys) && Arrays.equals(other.yaws, route.yaws)) {
+                return true;
+            }
+        }
+        return best != route && Arrays.equals(best.keys, route.keys) && Arrays.equals(best.yaws, route.yaws);
     }
 
     public synchronized int ticks() {
@@ -240,9 +271,17 @@ public final class RouteChainSeams {
         List<Hunt> next = new ArrayList<Hunt>();
         Set<List<Integer>> have = new HashSet<List<Integer>>();
         for (Hunt h : known) {
-            if (!h.lost && h.to > h.from && h.to <= best.ticks() && (h.done || h.opened) && have.add(Arrays.asList(h.from, h.to))) {
+            if (!h.lost && h.guide == null && h.to > h.from && h.to <= best.ticks() && (h.done || h.opened) && have.add(Arrays.asList(h.from, h.to))) {
                 next.add(h);
             }
+        }
+        for (Hunt h : known) {
+            if (!h.lost && h.guide != null && h.opened && !h.done && h.to - h.from > h.guide.keys.length) {
+                next.add(h);
+            }
+        }
+        for (Route other : others) {
+            guided(other, next);
         }
         List<Integer> joints = joints();
         for (int i = 0; i < joints.size(); i++) {
@@ -256,6 +295,50 @@ public final class RouteChainSeams {
             }
         }
         return next;
+    }
+
+    private void guided(Route other, List<Hunt> next) {
+        List<Integer> mine = contacts(best);
+        List<Integer> theirs = contacts(other);
+        List<int[]> same = new ArrayList<int[]>();
+        same.add(new int[]{0, 0});
+        int at = 0;
+        for (int a : mine) {
+            for (int i = at; i < theirs.size(); i++) {
+                FastPlayer p = best.states[a];
+                FastPlayer q = other.states[theirs.get(i)];
+                if (Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < SAME_PLACE) {
+                    same.add(new int[]{a, theirs.get(i)});
+                    at = i + 1;
+                    break;
+                }
+            }
+        }
+        same.add(new int[]{best.ticks(), other.ticks()});
+        for (int i = 0; i + 1 < same.size(); i++) {
+            for (int wide = 0; wide <= 1; wide++) {
+                int[] a = same.get(Math.max(0, i - wide));
+                int[] b = same.get(Math.min(same.size() - 1, i + 1 + wide));
+                int[] c = same.get(i);
+                int[] d = same.get(i + 1);
+                if (d[0] - c[0] > d[1] - c[1] && b[0] - a[0] > b[1] - a[1] && b[0] - a[0] <= WindowRollout.MAX_TICKS && tried.add(Arrays.asList(a[0], b[0], b[1] - a[1], best.ticks(), other.ticks()))) {
+                    Hunt h = new Hunt(a[0], b[0]);
+                    h.guide = new PlanSearch.Given(Arrays.copyOfRange(other.keys, a[1], b[1]), Arrays.copyOfRange(other.yaws, a[1], b[1]));
+                    next.add(h);
+                }
+            }
+        }
+    }
+
+    private static List<Integer> contacts(Route route) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int t = FIRST_JOINT + 1; t < route.ticks(); t++) {
+            FastPlayer b = route.states[t];
+            if (b.onGround && !route.states[t - 1].onGround && !b.inWater && (b.medium & ~Movement189.MEDIUM_LADDER) == 0) {
+                out.add(t);
+            }
+        }
+        return out;
     }
 
     private List<Integer> joints() {
@@ -389,6 +472,8 @@ public final class RouteChainSeams {
         PlanForward mapped;
         Into into;
         String name = "";
+        PlanSearch.Given guide;
+        boolean grafted;
         List<Turn> turns = new ArrayList<Turn>();
 
         Hunt(int from, int to) {
@@ -415,7 +500,7 @@ public final class RouteChainSeams {
                 }
             }
             double lost = Math.pow(Math.max(config.floor, (to - from - least) / (to - from)), config.trust);
-            return (Math.max(nanos - sunk, sunk > 0L ? config.firstNanos : opens / weight) + config.shared * beside) / lost;
+            return (Math.max(nanos - sunk, sunk > 0L ? config.firstNanos : opens / weight) + config.shared * beside) * (guide == null ? 1.0 : GUIDED) / lost;
         }
 
         void shorterThan(int ticks) {
@@ -426,6 +511,15 @@ public final class RouteChainSeams {
 
         PlanSearch.Result slice() {
             long t0 = System.nanoTime();
+            if (guide != null && !grafted) {
+                grafted = true;
+                name = "graft";
+                PlanSearch.Result hit = new PlanSearch.Result();
+                hit.found = true;
+                hit.keys = guide.keys;
+                hit.yaws = guide.yaws;
+                return hit;
+            }
             if (!opened) {
                 Route route;
                 synchronized (RouteChainSeams.this) {
@@ -498,6 +592,14 @@ public final class RouteChainSeams {
                 PlanSearch.Config c = wide(ticks, (int) Math.round(possible + config.descents[i] * slack));
                 turns.add(turn(route, c, aim, target, i == 0 ? first : null));
             }
+            if (guide != null) {
+                plain.given.add(guide);
+                plain.ownOrders = false;
+                plain.maxTicks = Math.min(ticks - 1, guide.keys.length + GUIDED_SPARE);
+                if (possible > plain.maxTicks) {
+                    return;
+                }
+            }
             turns.add(turn(route, plain, aim, target, turns.isEmpty() ? first : null));
         }
 
@@ -506,7 +608,7 @@ public final class RouteChainSeams {
             c.mapped = mapped;
             Into into = target == null ? null : new Into(own, target, from, route.ticks());
             c.end = into;
-            return new Turn(new PlanSearch(worldAt(from), later(from), route.states[from], aim, c), own, into, c.coarse ? "to " + c.leastTicks : "all");
+            return new Turn(new PlanSearch(worldAt(from), later(from), route.states[from], aim, c), own, into, guide != null ? "guided" : c.coarse ? "to " + c.leastTicks : "all");
         }
 
         private WindowTail tail(Route route) {
