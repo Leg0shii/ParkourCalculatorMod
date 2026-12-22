@@ -297,6 +297,10 @@ public final class PlanWhole {
             double[] headings = solver.all();
             byte[] eased = solver.eased();
             boolean lands = solver.land(40);
+            if (!lands && !map.kicks() && slowed(way) < config.possible) {
+                headings = solver.all();
+                lands = solver.land(40);
+            }
             String by = lands ? "whole" : "";
             if (PlanWholeGround.covers(way.pieces) && !lands) {
                 boolean also = ground.land(way.pieces.get(0), headings, eased);
