@@ -39,6 +39,7 @@ final class RouteJointScript {
         double drag;
         double carry;
         double radius;
+        double stroll;
         boolean cutX;
         boolean cutZ;
         boolean walks;
@@ -154,6 +155,7 @@ final class RouteJointScript {
         s.drag = like.drag;
         s.carry = like.drag;
         s.radius = groundPush(like.drag, false);
+        s.stroll = W_PART * groundPush(like.drag, true);
         s.tick = tick;
         return s;
     }
@@ -195,6 +197,7 @@ final class RouteJointScript {
             s.radius = b.collidedHorizontally ? W_PART * groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
         } else if (b.onGround) {
             s.radius = groundPush(slip, b.collidedHorizontally);
+            s.stroll = W_PART * groundPush(slip, true);
         } else {
             s.radius = slowAir ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
         }

@@ -3,20 +3,25 @@ package de.legoshi.parkourcalc.core.routesearch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 final class RouteJointSearch {
 
     static final double CLEAN = 1.0e-10;
-    private static final double ENOUGH = 1.0e-13;
+    static final int SPREADS = 25;
+    static final double ENOUGH = 1.0e-13;
     private static final int MORE = 4;
     static final int LEANS = 3;
+    private static final int CORNERS = 4;
 
     static final class Cut {
         final int from;
+        final int[] least;
         final int[] most;
 
-        Cut(int from, int[] most) {
+        Cut(int from, int[] least, int[] most) {
             this.from = from;
+            this.least = least;
             this.most = most;
         }
 
@@ -26,7 +31,7 @@ final class RouteJointSearch {
 
         boolean forbids(int[] counts) {
             for (int i = 0; i < most.length; i++) {
-                if (counts[from + i] > most[i]) {
+                if (counts[from + i] > most[i] || counts[from + i] < least[i]) {
                     return false;
                 }
             }
@@ -46,6 +51,8 @@ final class RouteJointSearch {
     private int[] found;
     private int foundSum;
     private final int[] trial;
+    BooleanSupplier over = () -> false;
+    boolean thorough;
     boolean exact;
     long solves;
     long windows;
@@ -181,24 +188,61 @@ final class RouteJointSearch {
         for (int width = 1; width <= stays; width++) {
             for (int a = Math.max(0, spot[0] - width + 1); a <= Math.min(stays - width, spot[1]); a++) {
                 int b = a + width - 1;
+                if (over.getAsBoolean()) {
+                    return false;
+                }
                 if (!open(counts, a, b, likes)) {
-                    int[] raised = counts.clone();
-                    for (int k = a; k <= b; k++) {
-                        while (raised[k] < highest[k]) {
-                            raised[k]++;
-                            if (open(raised, a, b, likes)) {
-                                raised[k]--;
-                                break;
-                            }
+                    int[] low = counts.clone();
+                    int[] high = counts.clone();
+                    if (!thorough) {
+                        int[] ones = counts.clone();
+                        Arrays.fill(ones, a, b + 1, 1);
+                        if (!open(ones, a, b, likes)) {
+                            low = ones;
                         }
                     }
-                    cuts.add(new Cut(a, Arrays.copyOfRange(raised, a, b + 1)));
+                    for (int k = a; k <= b; k++) {
+                        while (low[k] > 1 && shut(low, high, k, low[k] - 1, a, b, likes)) {
+                            low[k]--;
+                        }
+                        while (high[k] < highest[k] && shut(low, high, k, high[k] + 1, a, b, likes)) {
+                            high[k]++;
+                        }
+                    }
+                    cuts.add(new Cut(a, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1)));
                     return true;
                 }
             }
         }
-        cuts.add(new Cut(0, counts.clone()));
+        cuts.add(new Cut(0, counts.clone(), counts.clone()));
         return false;
+    }
+
+    private boolean shut(int[] low, int[] high, int moved, int to, int a, int b, RouteJointPlan[] likes) {
+        int width = b - a + 1;
+        if (!thorough) {
+            int[] far = to > high[moved] ? high.clone() : low.clone();
+            far[moved] = to;
+            return !open(far, a, b, likes);
+        }
+        int[] trial = low.clone();
+        for (int corner = 0; corner < 1 << Math.min(width, CORNERS); corner++) {
+            boolean twice = false;
+            for (int i = 0; i < width; i++) {
+                int k = a + i;
+                boolean up = i < CORNERS ? (corner >> i & 1) != 0 : (corner & 1) != 0;
+                twice |= up && i < CORNERS && (k == moved || low[k] == high[k]);
+                trial[k] = k == moved ? to : up ? high[k] : low[k];
+            }
+            if (!twice && open(trial, a, b, likes)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void closed(int[] counts) {
+        cuts.add(new Cut(0, counts.clone(), counts.clone()));
     }
 
     int ticks(int[] counts) {

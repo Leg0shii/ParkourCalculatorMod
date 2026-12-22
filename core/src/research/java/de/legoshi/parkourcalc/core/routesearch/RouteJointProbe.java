@@ -126,6 +126,7 @@ public final class RouteJointProbe {
         RouteJointScript script = new RouteJointScript(world, worlds, start, keys, yaws);
         double[] region = {goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z};
         RouteJointSearch search = new RouteJointSearch(script, region);
+        search.thorough = Boolean.getBoolean("pkc.joint.thorough");
         RouteJointPlan base = search.plan();
         base.begin(RouteJointPlan.ownCounts(script), null);
         System.out.println("OWN " + base.settle(1.0e-13) + " flown " + search.flown() + " eras " + script.eraCount());
@@ -151,13 +152,13 @@ public final class RouteJointProbe {
                     System.out.println("LANDED ms " + (System.nanoTime() - began) / 1000000);
                     return;
                 }
-                search.cuts.add(new RouteJointSearch.Cut(0, counts));
+                search.cuts.add(new RouteJointSearch.Cut(0, counts, counts));
                 continue;
             }
             boolean local = search.learn(counts, plan, likes);
             if (round < 40 || !local) {
                 RouteJointSearch.Cut cut = search.cuts.get(search.cuts.size() - 1);
-                System.out.println((search.exact ? "RIM" : "CUT") + " " + ticks + " miss " + Math.sqrt(cost) + " stays " + cut.from + ".." + cut.to() + " most " + java.util.Arrays.toString(cut.most) + (local ? "" : " only as a whole"));
+                System.out.println((search.exact ? "RIM" : "CUT") + " " + ticks + " miss " + Math.sqrt(cost) + " stays " + cut.from + ".." + cut.to() + " least " + java.util.Arrays.toString(cut.least) + " most " + java.util.Arrays.toString(cut.most) + (local ? "" : " only as a whole"));
             }
         }
     }
