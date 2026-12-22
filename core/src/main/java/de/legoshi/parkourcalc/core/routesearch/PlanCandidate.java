@@ -52,6 +52,7 @@ final class PlanCandidate {
     private int idle;
     private int repairs;
     private int starts;
+    volatile boolean closed;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
     private double[] nearestHeadings;
@@ -145,7 +146,7 @@ final class PlanCandidate {
     }
 
     synchronized boolean hopeless(int round) {
-        if (starts >= MOST_STARTS << round && nearest > NEAR) {
+        if (closed || starts >= MOST_STARTS << round && nearest > NEAR) {
             return true;
         }
         int patience = nearest <= NO_ROOM ? NO_ROOM_PATIENCE : nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
