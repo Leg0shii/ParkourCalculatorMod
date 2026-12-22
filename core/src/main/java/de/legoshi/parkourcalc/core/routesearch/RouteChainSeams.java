@@ -183,7 +183,7 @@ public final class RouteChainSeams {
         this.reach = WaveRoute.reach(goal);
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
-        this.whole = new RouteChainPool(() -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
+        this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
     private static final class Route {
