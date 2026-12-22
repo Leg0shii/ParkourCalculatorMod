@@ -19,6 +19,9 @@ public final class RouteWarmup {
     private static final boolean PLANS = !"false".equals(System.getProperty("pkc.route.warmPlans"));
     private static final long PLAN_WORK = 1_000_000L;
     private static final long PLAN_CALM_NANOS = 120_000_000L;
+    private static final long MIX_WORK = Long.getLong("pkc.route.warmMixWork", 300_000L);
+    private static final int MIX_EVERY = Integer.getInteger("pkc.route.warmMixEvery", 4);
+    private static final int MIX_APART = 100;
     private static final int PLAN_PRIORITY = 3;
     private static final int NARROW_BEAM = 100;
     private static final boolean LOG = Boolean.getBoolean("pkc.route.warmupLog");
@@ -100,10 +103,14 @@ public final class RouteWarmup {
             @Override
             public void run() {
                 BooleanSupplier over = () -> cancel.get() || System.nanoTime() >= end;
-                WarmCourse.Kind[] kinds = WarmCourse.Kind.values();
-                for (int round = first; !over.getAsBoolean(); round++) {
-                    WarmCourse course = new WarmCourse(kinds[round % kinds.length], round / kinds.length);
-                    course.run(PLAN_WORK, PLAN_CALM_NANOS, over);
+                WarmCourse.Kind[] fixed = WarmCourse.Kind.values();
+                int known = fixed.length - 1;
+                for (int round = 0; !over.getAsBoolean(); round++) {
+                    boolean mixed = round >= known && round % MIX_EVERY != 0;
+                    int turn = first + round;
+                    WarmCourse course = mixed ? new WarmCourse(WarmCourse.Kind.MIX, first * MIX_APART + round)
+                            : new WarmCourse(fixed[turn % known], turn / known);
+                    course.run(mixed ? MIX_WORK : PLAN_WORK, PLAN_CALM_NANOS, over);
                     if (LOG) System.out.println("WARM " + course.describe());
                 }
             }
