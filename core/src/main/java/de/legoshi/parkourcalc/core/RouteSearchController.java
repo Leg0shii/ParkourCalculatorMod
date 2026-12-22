@@ -96,7 +96,7 @@ public final class RouteSearchController {
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 0);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
-    private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 8_000_000L);
+    private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final String PLAN_TASK = "plan";
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
@@ -1569,7 +1569,10 @@ public final class RouteSearchController {
             List<InputRow> rows = build.rows(keys, yaws);
             boolean lands = rows != null && build.lands(rows);
             gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
-            if (lands) tailRoute(run, rows, "plan");
+            if (lands) {
+                search[0].keepCrew();
+                tailRoute(run, rows, "plan");
+            }
         };
         search[0] = new PlanSearch(base, timeline, start, g, c);
         PlanSearch.Result r = search[0].run();

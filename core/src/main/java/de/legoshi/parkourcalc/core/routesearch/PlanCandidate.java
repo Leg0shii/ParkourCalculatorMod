@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -18,6 +19,24 @@ final class PlanCandidate {
     final AtomicInteger touches = new AtomicInteger();
     double miss = Double.MAX_VALUE;
     double[] start;
+    private static final int PATIENCE = 5;
+    private static final int CALM_ROUNDS = 2;
+    private static final double CLOSE = 3.0e-3;
+    private static final double TOUCHING = 1.0e-6;
+    private static final int TOUCH_REPAIRS = 3;
+    private static final int TOUCH_PATIENCE = 60;
+    private static final int CLOSE_PATIENCE = 30;
+    private static final double POSSIBLE = 1.0e-3;
+    private static final int POSSIBLE_PATIENCE = 20;
+    private static final double CLOSER = 0.9;
+
+    private static final double REPAIRED = 0.02;
+    private static final double SAME_MISS = 0.02;
+
+    private final List<Double> misses = new ArrayList<Double>();
+    private int idle;
+    private int repairs;
+    private int starts;
     private double nearest = Double.MAX_VALUE;
     private double[] nearestHeadings;
 
@@ -39,11 +58,19 @@ final class PlanCandidate {
             double[] at = draft.anchors[i];
             boolean grabs = draft.surfaces[i] < 0;
             double height = grabs ? draft.trail[draft.ticks][2] : map.surfaces[draft.surfaces[i]].height;
-            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : scene.contactAt(at[0], height, at[1]);
+            PlanSurface stood = grabs ? null : map.surfaces[draft.surfaces[i]];
+            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1]);
             if (c.kind == null && !grabs) {
                 return null;
             }
             c.ground = draft.ground[i];
+            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1]);
+            if (draft.floors[i] == PlanVault.LEG) {
+                PlanVault.apply(out.contact(i - 1), height);
+            }
+            if (c.lower != null && c.lower.kind == null) {
+                return null;
+            }
             c.exit = draft.exits[i];
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
@@ -64,6 +91,39 @@ final class PlanCandidate {
             out.contacts.add(c);
         }
         return out;
+    }
+
+    synchronized boolean hopeless(int round) {
+        int patience = nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
+        return idle >= patience << Math.max(0, round - CALM_ROUNDS);
+    }
+
+    synchronized boolean repeats(double miss) {
+        if (miss <= TOUCHING) {
+            return ++repairs > TOUCH_REPAIRS;
+        }
+        if (miss > REPAIRED) {
+            return false;
+        }
+        for (double known : misses) {
+            if (Math.abs(known - miss) < SAME_MISS * known) {
+                return true;
+            }
+        }
+        misses.add(miss);
+        return false;
+    }
+
+    synchronized int starts() {
+        return starts;
+    }
+
+    synchronized int nextStart() {
+        return starts++;
+    }
+
+    synchronized void failed() {
+        idle++;
     }
 
     private static WindowContact.Ladder catching(PlanDraft draft, PlanMap map, WindowScene scene, int entry) {
@@ -105,6 +165,9 @@ final class PlanCandidate {
     }
 
     synchronized void missed(double worst, double[] headings) {
+        if (worst < nearest * CLOSER) {
+            idle = 0;
+        }
         if (worst < nearest) {
             nearest = worst;
             nearestHeadings = headings.clone();

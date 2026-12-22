@@ -9,7 +9,6 @@ import java.util.List;
 
 final class PlanLadder {
 
-    static final double LIFT = PlanReach.falling(0.2);
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final double SAME = 1.0e-9;
     private static final double STRIP = 0.12;

@@ -18,18 +18,20 @@ final class PlanReach {
         final double roof;
         final Climb climb;
         final Climb grab;
+        final int floor;
 
         Leg(int from, int leave, WindowContact.Exit exit) {
-            this(from, leave, exit, Double.NaN, null, null);
+            this(from, leave, exit, Double.NaN, null, null, PlanMap.NONE);
         }
 
-        private Leg(int from, int leave, WindowContact.Exit exit, double roof, Climb climb, Climb grab) {
+        private Leg(int from, int leave, WindowContact.Exit exit, double roof, Climb climb, Climb grab, int floor) {
             this.from = from;
             this.leave = leave;
             this.exit = exit;
             this.roof = roof;
             this.climb = climb;
             this.grab = grab;
+            this.floor = floor;
         }
 
         boolean bumped() {
@@ -37,19 +39,23 @@ final class PlanReach {
         }
 
         Leg under(double feet) {
-            return new Leg(from, leave, exit, feet, climb, grab);
+            return new Leg(from, leave, exit, feet, climb, grab, floor);
         }
 
         Leg on(Climb climb) {
-            return new Leg(from, leave, exit, roof, climb, grab);
+            return new Leg(from, leave, exit, roof, climb, grab, floor);
+        }
+
+        Leg over(int floor) {
+            return new Leg(from, leave, exit, roof, climb, grab, floor);
         }
 
         Leg into(Climb grab) {
-            return new Leg(from, leave, exit, roof, climb, grab);
+            return new Leg(from, leave, exit, roof, climb, grab, floor);
         }
 
         boolean same(Leg o) {
-            return from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0
+            return from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0 && floor == o.floor
                     && (climb == null ? o.climb == null : o.climb != null && climb.same(o.climb));
         }
     }
@@ -134,7 +140,8 @@ final class PlanReach {
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
     private static final int EARLY_RELEASES = 3;
-    private static final double PEAK = PlanLadder.LIFT + falling(PlanLadder.LIFT) + SAME;
+    static final double CLIMB = falling(0.2);
+    private static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
     private static final int WORDS_PER_TICK = 2000;
 
@@ -324,17 +331,24 @@ final class PlanReach {
         double height = map.surfaces[surface].height;
         double push = push(map.surfaces[surface].slipperiness);
         fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, JUMP, push + SPRINT_JUMP, limit);
-        PlanCells edge = without(cells, map.solid[surface]);
+        PlanCells edge = map.surfaces[surface].perch ? cells : without(cells, map.solid[surface]);
         if (edge != null) {
             fly(new Leg(surface, tick, WindowContact.Exit.WALK), edge, tick, height, RESTING, push, limit);
+        }
+        if (map.surfaces[surface].perch) {
+            return;
         }
         PlanCells on = within(cells, map.support[surface]);
         PlanCells off = without(edge, map.support[surface]);
         Leg step = new Leg(surface, tick, WindowContact.Exit.STEP);
         for (int other = 0; other < map.surfaces.length; other++) {
             double up = map.surfaces[other].height - height;
-            if (other == surface || up < -SAME || up > STEP) {
+            if (other == surface || map.surfaces[other].perch || up < -SAME || up > STEP) {
                 continue;
+            }
+            PlanCells vaulted = tick + PlanVault.TICKS <= limit && PlanVault.fits(map, surface, other) ? PlanVault.forward(this, surface, other, cells) : null;
+            if (vaulted != null) {
+                landings.land(new Leg(surface, tick, WindowContact.Exit.JUMP).over(PlanVault.LEG), other, tick + PlanVault.TICKS, vaulted, 0.0);
             }
             if (on != null && up > SAME) {
                 step(step, on, other, push, tick);
@@ -356,6 +370,9 @@ final class PlanReach {
     }
 
     PlanCells stay(int surface, PlanCells cells) {
+        if (map.surfaces[surface].perch) {
+            return null;
+        }
         double height = map.surfaces[surface].height;
         double distance = cells.speed + push(map.surfaces[surface].slipperiness);
         double speed = distance * DRAG * map.surfaces[surface].slipperiness;
@@ -394,6 +411,9 @@ final class PlanReach {
                 cells = within(cells, map.free(y, nextY + WindowScene.BODY));
             } else {
                 land(leg, cells, t, y, nextY, vy, distance, speed, first > 0.0);
+                if (first == 0.0 && !leg.bumped()) {
+                    lift(leg, cells, t, y, nextY, distance, speed);
+                }
                 cells = within(cells, map.free(nextY, y + WindowScene.BODY));
             }
             if (cells == null) {
@@ -597,15 +617,15 @@ final class PlanReach {
         PlanCells cells = from;
         double y = height;
         for (int t = tick; cells != null && t < limit; t++) {
-            boolean ends = !ladder.spans(y + PlanLadder.LIFT);
-            if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(PlanLadder.LIFT), y + PEAK)) {
-                fly(leg.on(held.until(t)), cells, t, y, PlanLadder.LIFT, 0.0, limit);
+            boolean ends = !ladder.spans(y + CLIMB);
+            if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB), y + PEAK)) {
+                fly(leg.on(held.until(t)), cells, t, y, CLIMB, 0.0, limit);
             }
             if (ends) {
                 return;
             }
-            cells = within(crept(cells, y, y + PlanLadder.LIFT, AIR_PUSH, SLIDE), map.strips[held.ladder]);
-            y += PlanLadder.LIFT;
+            cells = within(crept(cells, y, y + CLIMB, AIR_PUSH, SLIDE), map.strips[held.ladder]);
+            y += CLIMB;
         }
     }
 
@@ -649,6 +669,15 @@ final class PlanReach {
             }
             below = within(moved(below, distance, speed, feet), map.free(feet, feet + WindowScene.BODY));
             fly(leg.under(feet), below, t + 1, feet, RESTING, 0.0, limit);
+        }
+    }
+
+    private void lift(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed) {
+        for (PlanLift lift : map.lifts) {
+            PlanCells out = lift.fits(map.surfaces, y, nextY) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
+            if (out != null) {
+                landings.land(leg.over(lift.floor), lift.onto, t + 1, out, 0.0);
+            }
         }
     }
 

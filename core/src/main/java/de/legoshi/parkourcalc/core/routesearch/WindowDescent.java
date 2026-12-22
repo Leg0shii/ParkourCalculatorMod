@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
+import java.util.function.DoublePredicate;
 
 final class WindowDescent {
 
@@ -28,6 +29,9 @@ final class WindowDescent {
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
     private static final double DEAD_END_SHARE = 0.02;
+    private static final int SLOW_ROUNDS = 3;
+    private static final double SLOW_SHARE = 0.8;
+    private static final double SLOW_ABOVE = 3.0e-3;
 
     interface Replay {
         boolean lands(WindowRollout rollout);
@@ -38,8 +42,11 @@ final class WindowDescent {
     final WindowRollout rollout;
     final WindowRows rows;
     final WindowMath math = new WindowMath();
+    private final WindowChain chain;
     boolean climbing;
     boolean alongWalls = true;
+    boolean hurried;
+    DoublePredicate repeats = miss -> false;
     int longest = WindowRollout.MAX_TICKS;
     double worst;
     boolean impossible;
@@ -53,6 +60,7 @@ final class WindowDescent {
         this.rollout = rollout;
         this.rows = rows;
         this.replay = replay;
+        this.chain = new WindowChain(rollout, rows, math);
         this.spent = spent;
     }
 
@@ -71,6 +79,9 @@ final class WindowDescent {
     boolean solve(WindowPlan plan, double[] headings, int rounds) {
         if (descend(plan, headings, rounds)) {
             return true;
+        }
+        if (repeats.test(worst)) {
+            return false;
         }
         if (worst < (climbing ? 0.01 : 0.001) && !impossible && evolve(plan, headings)) {
             return true;
@@ -109,7 +120,12 @@ final class WindowDescent {
         int stalls = 0;
         boolean retried = false;
         rollout.ignoreInertia = false;
+        double[] costs = new double[rounds];
         for (int round = 0; round < rounds; round++) {
+            costs[round] = cost;
+            if (hurried && round >= SLOW_ROUNDS && cost > SLOW_ABOVE && cost > SLOW_SHARE * costs[round - SLOW_ROUNDS]) {
+                break;
+            }
             int n = rollout.length;
             if (rows.worst() <= SOLVED) {
                 if (replay.lands(rollout)) {
@@ -121,17 +137,15 @@ final class WindowDescent {
                     return false;
                 }
             }
-            rollout.linearise(rows.gates);
-            int count = rows.count;
-            double[] values = Arrays.copyOf(rows.value, count);
-            WindowMath.Rows turn = math.rows(turnRows(count, n), count, n);
-            if (!rollout.realWalls && !climbing && alongWalls && ruledOut()) {
+            rollout.chain(rows.gates, chain);
+            chain.load();
+            if (!rollout.realWalls && !climbing && alongWalls && chain.ruledOut(rows.margin)) {
                 impossible = true;
                 break;
             }
             boolean gained = false;
             for (int attempt = 0; attempt < 8 && !gained; attempt++) {
-                double[] next = turned(best, math.hingeStep(turn, values, damping), n, climbing ? 0.3 : 0.7);
+                double[] next = turned(best, chain.step(damping), n, climbing ? 0.3 : 0.7);
                 if (play(plan, next) && (rollout.length == n || climbing && rollout.length <= longest)) {
                     rows.collect(plan);
                     double now = rows.cost();
@@ -179,16 +193,6 @@ final class WindowDescent {
         return worst < POLISH_BELOW && polish(plan, headings);
     }
 
-    private double[][] turnRows(int count, int n) {
-        double[][] out = new double[count][n];
-        for (int k = 0; k < count; k++) {
-            for (int j = 0; j < rows.tick[k]; j++) {
-                out[k][j] = rows.turnGain(k, j);
-            }
-        }
-        return out;
-    }
-
     private static double[] turned(double[] headings, double[] step, int n, double cap) {
         double most = 0.0;
         for (double v : step) {
@@ -200,30 +204,6 @@ final class WindowDescent {
             out[j] += scale * step[j] / RADIANS;
         }
         return out;
-    }
-
-    private boolean ruledOut() {
-        int n = rollout.length;
-        double total = 0.0;
-        double[] pullX = new double[n];
-        double[] pullZ = new double[n];
-        for (int k = 0; k < rows.count; k++) {
-            double v = rows.value[k];
-            if (v <= 0.0) {
-                continue;
-            }
-            total += v * (v - rows.margin);
-            for (int j = 0; j < rows.tick[k]; j++) {
-                pullX[j] += v * rows.gainX(k, j);
-                pullZ[j] += v * rows.gainZ(k, j);
-            }
-        }
-        for (int j = 0; j < n; j++) {
-            double tx = rollout.thrustX[j];
-            double tz = rollout.thrustZ[j];
-            total -= pullX[j] * tx + pullZ[j] * tz + Math.hypot(pullX[j], pullZ[j]) * Math.hypot(tx, tz);
-        }
-        return total > 0.0;
     }
 
     private boolean polish(WindowPlan plan, double[] headings) {
@@ -446,17 +426,29 @@ final class WindowDescent {
     }
 
     private void push(WindowPlan plan, double[] headings, WindowRows.Gate gate) {
-        double before = headings[gate.tick - 1];
+        int turned = gate.tick - 1;
+        double before = headings[turned];
+        rollout.begin(plan);
+        for (int t = 0; t < turned; t++) {
+            if (!rollout.step(plan, headings[t])) {
+                return;
+            }
+        }
+        WindowRollout.Mark mark = rollout.mark();
         for (int i = 0; i <= 60; i++) {
-            headings[gate.tick - 1] = before + (i + 1) / 2 * 2 * (i % 2 == 0 ? 1.0 : -1.0);
-            if (play(plan, headings) && gate.tick < rollout.length) {
-                double v = gate.alongX ? rollout.states[gate.tick].motionX : rollout.states[gate.tick].motionZ;
+            double heading = before + (i + 1) / 2 * 2 * (i % 2 == 0 ? 1.0 : -1.0);
+            rollout.resume(mark);
+            if (rollout.step(plan, heading)) {
+                double v = gate.alongX ? rollout.player().motionX : rollout.player().motionZ;
                 if (v * gate.sign > GATE_SPEED) {
-                    return;
+                    headings[turned] = heading;
+                    if (play(plan, headings) && gate.tick < rollout.length) {
+                        return;
+                    }
                 }
             }
         }
-        headings[gate.tick - 1] = before;
+        headings[turned] = before;
     }
 
     PlanRelax quick;
