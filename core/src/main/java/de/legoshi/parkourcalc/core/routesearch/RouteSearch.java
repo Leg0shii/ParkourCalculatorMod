@@ -2751,7 +2751,7 @@ public final class RouteSearch {
                 sim.tick();
                 ticks++;
                 if (y0 >= box.min.y && q.posY < box.min.y + 1.0e-7 && q.motionY <= 0.0) {
-                    nearMiss(box, x0, z0, q.posX, q.posY, q.posZ, row);
+                    nearMiss(box, x0, y0, z0, q.posX, q.posY, q.posZ, row);
                 }
                 return;
             }
@@ -2763,7 +2763,7 @@ public final class RouteSearch {
             }
             Vec3dCore to = sim.getCurrentPosition();
             if (to.y < box.min.y + 1.0e-7 && sim.getCurrentVelocity().y <= 0.0) {
-                nearMiss(box, from.x, from.z, to.x, to.y, to.z, row);
+                nearMiss(box, from.x, from.y, from.z, to.x, to.y, to.z, row);
             }
         }
 
@@ -2780,7 +2780,7 @@ public final class RouteSearch {
             return known;
         }
 
-        private void nearMiss(AABB box, double x0, double z0, double x1, double y1, double z1, int row) {
+        private void nearMiss(AABB box, double x0, double y0, double z0, double x1, double y1, double z1, int row) {
             boolean fell = y1 < box.min.y - 1.0e-7;
             double gx = gap(fell ? x0 : x1, box.min.x, box.max.x);
             double gz = gap(fell ? z0 : z1, box.min.z, box.max.z);
@@ -2788,7 +2788,7 @@ public final class RouteSearch {
             if (d > config.nearMissRadius) return;
             if (StandPatch.ON) {
                 StandPatch place = standPatch(box);
-                if (place != null) d = place.distance(fell ? x0 : x1, fell ? z0 : z1);
+                if (place != null) d = place.distance(fell ? x0 : x1, fell ? y0 : box.min.y, fell ? z0 : z1);
             }
             if (d > 0.0 && d <= config.nearMissRadius) {
                 int ticks = row - startRow + 1;

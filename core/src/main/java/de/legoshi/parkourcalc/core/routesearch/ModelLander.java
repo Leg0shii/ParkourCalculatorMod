@@ -4,11 +4,12 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.StandPatch;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 public final class ModelLander {
 
@@ -26,8 +27,6 @@ public final class ModelLander {
     private static final double AIR_FRICTION = 0.91;
     private static final double RESTING_FALL = -0.0784000015258789;
     private static final double SUPPORT_REACH = 0.6;
-    private static final double SPOT_REACH = 1.5;
-    private static final int SPOT_STEPS = 8;
     private static final float STRAFE_TURN = 45f;
     private static final int MOVE = FastMovement.W | FastMovement.A | FastMovement.S | FastMovement.D;
 
@@ -42,7 +41,6 @@ public final class ModelLander {
 
     private final FastPlayer player = new FastPlayer();
     private final FastPlayer probe = new FastPlayer();
-    private final FastPlayer spot = new FastPlayer();
     private final FastPlayer[] at = new FastPlayer[MAX + 1];
     private long ticks;
     private int startTick;
@@ -64,9 +62,7 @@ public final class ModelLander {
     private float[] bestYaws;
     private String note = "";
 
-    private List<double[]> spots;
-    private FastWorld spotsWorld;
-    private boolean spotsKept;
+    private final Map<FastWorld, StandPatch> stands = new IdentityHashMap<FastWorld, StandPatch>();
 
     private final double[] turn = new double[MAX];
     private final double[] bestTurn = new double[MAX];
@@ -259,7 +255,8 @@ public final class ModelLander {
         supportRows(first, goalTick, keys);
         int supports = rows;
         if (!goalRows(goalTick)) {
-            note = "no place to stand in the goal box";
+            restError = Double.POSITIVE_INFINITY;
+            note = "the body does not fit over the goal at this height";
             return false;
         }
         double closest = crossingMiss;
@@ -332,29 +329,26 @@ public final class ModelLander {
 
     private boolean goalRows(int goalTick) {
         FastPlayer cross = at[goalTick];
-        double[] near = spotNear(cross, goalTick);
+        FastWorld w = worldAt(goalTick);
+        if (!stands.containsKey(w)) {
+            stands.put(w, StandPatch.of(w, null, x0, x1, z0, z1, height));
+        }
+        StandPatch stand = stands.get(w);
+        double[] near = stand == null ? new double[]{x0, x1, z0, z1} : stand.nearest(cross.posX, cross.posY, cross.posZ);
         if (near == null) {
             return false;
         }
-        spot.copyFrom(cross);
-        spot.posX = near[0];
-        spot.posZ = near[1];
-        double insetX = Math.min(EDGE, (x1 - x0) * 0.1);
-        double insetZ = Math.min(EDGE, (z1 - z0) * 0.1);
-        double lowX = Math.max(x0 + insetX, near[0] - extent(spot, goalTick, height, -1.0, 0.0) + EDGE);
-        double highX = Math.min(x1 - insetX, near[0] + extent(spot, goalTick, height, 1.0, 0.0) - EDGE);
-        double lowZ = Math.max(z0 + insetZ, near[1] - extent(spot, goalTick, height, 0.0, -1.0) + EDGE);
-        double highZ = Math.min(z1 - insetZ, near[1] + extent(spot, goalTick, height, 0.0, 1.0) - EDGE);
-        patch = new double[]{lowX, highX, lowZ, highZ};
+        double insetX = Math.min(EDGE, (near[1] - near[0]) * 0.1);
+        double insetZ = Math.min(EDGE, (near[3] - near[2]) * 0.1);
+        patch = new double[]{near[0] + insetX, near[1] - insetX, near[2] + insetZ, near[3] - insetZ};
         crossingMiss = Math.max(LEVEL, offPatch(cross.posX, cross.posZ));
-        bound(goalTick, true, 1.0, highX);
-        bound(goalTick, true, -1.0, -lowX);
-        bound(goalTick, false, 1.0, highZ);
-        bound(goalTick, false, -1.0, -lowZ);
-        bound(goalTick + 1, true, 1.0, x1 - insetX);
-        bound(goalTick + 1, true, -1.0, -(x0 + insetX));
-        bound(goalTick + 1, false, 1.0, z1 - insetZ);
-        bound(goalTick + 1, false, -1.0, -(z0 + insetZ));
+        for (int t = goalTick; t <= goalTick + 1; t++) {
+            boolean over = t == goalTick;
+            bound(t, true, 1.0, over ? patch[1] : x1 - insetX);
+            bound(t, true, -1.0, over ? -patch[0] : -(x0 + insetX));
+            bound(t, false, 1.0, over ? patch[3] : z1 - insetZ);
+            bound(t, false, -1.0, over ? -patch[2] : -(z0 + insetZ));
+        }
         return true;
     }
 
@@ -366,40 +360,6 @@ public final class ModelLander {
         rowOnX[rows] = onX;
         rowSign[rows] = sign;
         rowBound[rows++] = limit;
-    }
-
-    private double[] spotNear(FastPlayer s, int tick) {
-        FastWorld w = worldAt(tick);
-        double cx = Math.max(x0, Math.min(x1, s.posX));
-        double cz = Math.max(z0, Math.min(z1, s.posZ));
-        double lowX = Math.max(x0, cx - SPOT_REACH);
-        double highX = Math.min(x1, cx + SPOT_REACH);
-        double lowZ = Math.max(z0, cz - SPOT_REACH);
-        double highZ = Math.min(z1, cz + SPOT_REACH);
-        if (spots == null || !spotsKept || spotsWorld != w) {
-            spots = new ArrayList<double[]>();
-            spotsWorld = w;
-            spotsKept = lowX == x0 && highX == x1 && lowZ == z0 && highZ == z1;
-            for (int i = 0; i <= SPOT_STEPS; i++) {
-                for (int j = 0; j <= SPOT_STEPS; j++) {
-                    double px = lowX + (highX - lowX) * (0.01 + 0.98 * i / SPOT_STEPS);
-                    double pz = lowZ + (highZ - lowZ) * (0.01 + 0.98 * j / SPOT_STEPS);
-                    if (stands(s, tick, px, height, pz)) {
-                        spots.add(new double[]{px, pz});
-                    }
-                }
-            }
-        }
-        double[] best = null;
-        double near = Double.POSITIVE_INFINITY;
-        for (double[] p : spots) {
-            double d = (p[0] - s.posX) * (p[0] - s.posX) + (p[1] - s.posZ) * (p[1] - s.posZ);
-            if (d < near) {
-                near = d;
-                best = p;
-            }
-        }
-        return best;
     }
 
     private FastWorld worldAt(int tick) {

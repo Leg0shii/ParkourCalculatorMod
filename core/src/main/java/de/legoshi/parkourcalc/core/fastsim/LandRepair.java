@@ -434,18 +434,19 @@ public final class LandRepair {
             return 0.0;
         }
         if (p.onGround && Math.abs(p.posY - config.height) < LEVEL) {
-            return Math.max(LEVEL, flat(p.posX, p.posZ));
+            return Math.max(LEVEL, off(p.posX, config.height, p.posZ));
         }
         if (fromY >= config.height && p.posY < config.height && fall < 0.0) {
-            return Math.max(LEVEL, flat(fromX, fromZ));
+            return Math.max(LEVEL, off(fromX, fromY, fromZ));
         }
         return Double.POSITIVE_INFINITY;
     }
 
+    private double off(double x, double feet, double z) {
+        return config.stand != null ? config.stand.distance(x, feet, z) : flat(x, z);
+    }
+
     private double flat(double x, double z) {
-        if (config.stand != null) {
-            return config.stand.distance(x, z);
-        }
         double dx = x < config.x0 ? config.x0 - x : (x > config.x1 ? x - config.x1 : 0.0);
         double dz = z < config.z0 ? config.z0 - z : (z > config.z1 ? z - config.z1 : 0.0);
         return Math.sqrt(dx * dx + dz * dz);
