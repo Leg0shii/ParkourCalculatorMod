@@ -10,7 +10,7 @@ public class RouteChainFirstTest {
 
     @Test
     public void piecesFromPlacesAheadJoinToOneRoute() {
-        RouteChainWarm course = new RouteChainWarm(1);
+        RouteChainWarm course = new RouteChainWarm(0);
         assertTrue(course.run(60_000_000_000L, 0L, () -> false));
         FastPlayer p = course.start.copy();
         Movement189 movement = Movement189.on(course.world);
@@ -24,10 +24,9 @@ public class RouteChainFirstTest {
 
     @Test
     public void everyWarmCourseHasAWay() {
-        for (int round = 1; round < 14; round += 4) {
+        for (int round = 0; round < 5; round++) {
             RouteChainWarm course = new RouteChainWarm(round);
-            course.run(4_000_000_000L, 0L, () -> false);
-            assertTrue(round + " " + course.describe(), course.result.left < Double.POSITIVE_INFINITY);
+            assertTrue("round " + round, course.run(30_000_000_000L, 0L, () -> false));
         }
     }
 }

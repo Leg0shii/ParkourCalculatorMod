@@ -93,6 +93,7 @@ public final class RouteChain {
     private static final double GRAB_LOOSE = 20.0;
     private static final double HIGH_GRAB = 2.0;
     private static final long GRAB_AFTER = 200_000L;
+    private static final long GRAB_FIRST = 40_000L;
     private static final long GRAB_WORK = 250_000L;
     private static final long GRAB_NANOS = 1_500_000_000L;
     private static final double GRIP = 0.3;
@@ -101,6 +102,7 @@ public final class RouteChain {
     private static final int MOST_ARRIVALS = 40;
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
+    private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 8);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_LOOKS = 3;
     private static final int CLOSED = 6;
@@ -325,7 +327,7 @@ public final class RouteChain {
             if (!done && opened) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
-                search.slice(grabs ? GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
+                search.slice(grabs ? work == 0L ? GRAB_FIRST : GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
                 work += Math.max(1L, search.work() - before);
                 if (fresh && !swims) {
                     fresh = false;
@@ -366,6 +368,7 @@ public final class RouteChain {
     private int arrivals;
     private volatile int outside = Integer.MAX_VALUE;
     private final RouteChainSeams seams;
+    private final RouteChainSeams.Config sewing = new RouteChainSeams.Config();
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
@@ -374,6 +377,7 @@ public final class RouteChain {
     private int turn;
     private RouteChainFirst first;
     private int head;
+    private boolean rested;
     private final List<Stop> roots = new ArrayList<Stop>();
 
     public RouteChain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, Config config) {
@@ -384,7 +388,6 @@ public final class RouteChain {
         this.reach = WaveRoute.reach(goal);
         this.config = config;
         this.arrivals = config.behind;
-        RouteChainSeams.Config sewing = new RouteChainSeams.Config();
         sewing.cancelled = this::over;
         sewing.full = () -> config.crowded.getAsBoolean();
         sewing.threads = config.threads;
@@ -453,12 +456,20 @@ public final class RouteChain {
         outside = ticks;
     }
 
+    public double look() {
+        if (map == null) {
+            map = new RouteChainMap(world, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
+            map.aim(goal.region());
+            seams.map(map.map, map.fallen);
+        }
+        return map.start.left;
+    }
+
     public Result run() {
-        map = new RouteChainMap(world, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
-        map.aim(goal.region());
-        seams.map(map.map, map.fallen);
+        look();
+        sewing.threads = config.threads;
         result.left = map.start.left;
-        note(String.format(Locale.ROOT, "map %s left %.0f", map, map.start.left));
+        note(String.format(Locale.ROOT, "map %s left %.0f, %s", map, map.start.left, map.times));
         if (config.leastLeft > 0.0 && (map.start.left < config.leastLeft || map.start.left == Double.POSITIVE_INFINITY)) {
             result.work += map.work();
             result.note = note.toString();
@@ -473,6 +484,9 @@ public final class RouteChain {
         }
         int ahead = !result.found() ? RouteChainFirst.heads(config, map.start.left) : 0;
         first = ahead > 0 ? new RouteChainFirst(this, map, origin, goal, config, ahead) : null;
+        if (guesses()) {
+            guess(stops.get(0));
+        }
         PlanLoose.together(config.threads, () -> {
             long idle = 0L;
             if (first != null) {
@@ -528,9 +542,11 @@ public final class RouteChain {
         this.mapped = true;
         RouteChainMap.Node own = map.nodes.get(node.id);
         for (FastPlayer player : new FastPlayer[]{moving, resting}) {
-            roots.add(new Stop(null, player, new int[0], new float[0], own));
+            Stop root = new Stop(null, player, new int[0], new float[0], own);
+            guess(root);
+            roots.add(root);
         }
-        stops.addAll(roots);
+        stops.add(roots.get(0));
     }
 
     synchronized String notes() {
@@ -568,6 +584,11 @@ public final class RouteChain {
             leg = over() ? null : next();
             if (leg == null) {
                 boolean dry = busy == 0 && arrivals >= MOST_ARRIVALS;
+                if (busy == 0 && !rested && !roots.isEmpty()) {
+                    rested = true;
+                    stops.add(roots.get(1));
+                    return BUSY;
+                }
                 arrivals += busy == 0 && !dry ? config.behind : 0;
                 return dry || over() ? DRY : BUSY;
             }
@@ -1013,6 +1034,9 @@ public final class RouteChain {
                 stop.looks = 1;
             } else {
                 borrow(stop, way);
+                if (guesses() && !stop.lent && stop.node.bounce == 0.0) {
+                    guess(stop);
+                }
             }
             stop.crowd = config.crowd * stop.node.visits++;
             beat(stop, way);
@@ -1033,6 +1057,16 @@ public final class RouteChain {
             notifyAll();
             return leg.to.left == 0.0 ? null : way;
         }
+    }
+
+    private boolean guesses() {
+        return first != null && !result.found() && config.threads >= GUESS_THREADS;
+    }
+
+    private void guess(Stop stop) {
+        stop.ahead = map.guessed(stop.node, LOOKS[0], config.sight);
+        stop.looking = true;
+        stop.lent = true;
     }
 
     private void borrow(Stop stop, double[] way) {

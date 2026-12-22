@@ -114,7 +114,7 @@ public final class RouteWarmup {
                     boolean mixed = round >= known && round % MIX_EVERY != 0;
                     int turn = first + round;
                     if (CHAINS && first == 0 && round % CHAIN_EVERY == CHAIN_FROM) {
-                        RouteChainWarm chain = new RouteChainWarm(round);
+                        RouteChainWarm chain = new RouteChainWarm(round / CHAIN_EVERY);
                         chain.run(CHAIN_NANOS, CHAIN_AFTER_NANOS, over);
                         if (LOG) System.out.println("WARM " + chain.describe());
                     }
