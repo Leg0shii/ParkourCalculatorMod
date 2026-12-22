@@ -272,6 +272,16 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
+    PlanLadder[] sides(int ladder) {
+        List<PlanLadder> out = new ArrayList<PlanLadder>();
+        for (PlanLadder o : ladders) {
+            if (o.sameColumn(ladders[ladder])) {
+                out.add(o);
+            }
+        }
+        return out.toArray(new PlanLadder[0]);
+    }
+
     int ladderUnder(FastPlayer player) {
         for (int i = 0; i < ladders.length; i++) {
             if (ladders[i].holds(player)) {

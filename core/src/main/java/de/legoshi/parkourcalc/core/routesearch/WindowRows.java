@@ -19,6 +19,7 @@ final class WindowRows {
     private static final int OBSTACLES = 400;
     private static final int CANDIDATES = 300;
     private static final int AROUNDS = 4096;
+    private static final boolean BESIDE_CLIMB = !"false".equals(System.getProperty("pkc.plan.besideClimb"));
     private static final double CLOSE_BY = 0.6;
     private static final double REACH = 1.5;
     private static final double RELEVANT = 1.0;
@@ -68,6 +69,7 @@ final class WindowRows {
     double margin;
     boolean stepsFromEdge;
     boolean anyMotion;
+    boolean wallsAfterClimb;
     int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
     int offset;
@@ -255,8 +257,11 @@ final class WindowRows {
             double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
             add(t, -face.normalX, -face.normalZ, left + HAIR);
         }
-        if (climbing && !end && flown.climbedTo && flown.grip != null && flown.endsAtGrab && t <= flown.release) {
-            stayOn(flown.grip, t);
+        if (BESIDE_CLIMB && climbing && !end && flown.climbedTo && flown.grip != null && t <= flown.release) {
+            besideClimb(flown, t);
+        }
+        if (climbing && !end && flown.climbedTo && flown.grip != null && (flown.endsAtGrab || BESIDE_CLIMB) && t <= flown.release) {
+            stayOn(BESIDE_CLIMB && flown.beside != null && t >= flown.turn ? flown.beside : flown.grip, t);
         }
         if (climbing && (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab)) {
             boolean floats = !end && flown.ladder.wet() && (!flown.climbedTo || t > flown.release + 1);
@@ -267,7 +272,7 @@ final class WindowRows {
                 return;
             }
             climbing = false;
-        } else if (climbing && rollout.whole != null && rollout.whole.covers(flown) && t > flown.release) {
+        } else if (climbing && (wallsAfterClimb && flown.climbedTo && flown.grip != null || rollout.whole != null && rollout.whole.covers(flown)) && t > flown.release) {
             climbing = false;
         } else if (climbing && flown.climbedTo) {
             boolean leaves = !end && !stands && climb < 0 && rollout.states[t].onGround;
@@ -420,6 +425,16 @@ final class WindowRows {
             }
             if (ladder.dry != null) {
                 stayDry(ladder, t);
+            }
+        }
+    }
+
+    private void besideClimb(WindowContact flown, int t) {
+        FastPlayer p = rollout.states[t];
+        PlanLadder face = flown.beside != null && t >= flown.turn ? flown.beside : flown.grip;
+        for (PlanLadder side : flown.sides) {
+            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY)) {
+                add(t, side.normalX, side.normalZ, (side.normalX != 0 ? side.normalX * (p.posX - side.wall) : side.normalZ * (p.posZ - side.wall)) - margin);
             }
         }
     }

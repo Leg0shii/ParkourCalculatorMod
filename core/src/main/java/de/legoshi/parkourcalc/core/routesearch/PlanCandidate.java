@@ -25,6 +25,7 @@ final class PlanCandidate {
     double miss = Double.MAX_VALUE;
     double[] start;
     boolean walls;
+    boolean blocked;
     Runnable paid = () -> { };
     double[] pull;
     double[] played;
@@ -128,6 +129,7 @@ final class PlanCandidate {
             }
             if (c.climbedTo && !map.ladders[map.held.ladder].wet()) {
                 c.grip = map.ladders[map.held.ladder];
+                c.sides = map.sides(map.held.ladder);
                 c.beside = draft.climbs[0].beside < 0 ? null : map.ladders[draft.climbs[0].beside];
                 c.turn = c.beside == null ? Integer.MAX_VALUE : draft.climbs[0].turn;
             }
