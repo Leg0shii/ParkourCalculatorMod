@@ -889,6 +889,12 @@ final class WindowRows {
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
                 }
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && tooEarly(t - 1, i, most == north) > Math.min(-west, -east)) {
+                if (west > east) {
+                    box[1] = Math.min(box[1], obstacles[i * 4]);
+                } else {
+                    box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
+                }
             } else {
                 boolean stopsNorth = most == north;
                 if (stopsNorth) {
@@ -925,6 +931,11 @@ final class WindowRows {
         if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
             add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
+    }
+
+    private double tooEarly(int before, int i, boolean stopsNorth) {
+        double z = rollout.states[before].posZ;
+        return stopsNorth ? z - obstacles[i * 4 + 2] : obstacles[i * 4 + 3] - z;
     }
 
     private static final double HALF_BODY = 0.3;
