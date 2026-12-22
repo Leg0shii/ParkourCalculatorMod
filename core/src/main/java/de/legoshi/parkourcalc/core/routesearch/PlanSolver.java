@@ -19,6 +19,7 @@ final class PlanSolver {
     private static final int STEER_FAR = 8;
     private static final double BEHIND = 0.14;
     private static final double TOUCHING = 2.0e-4;
+    private static final double TOO_FAST = 2.0e-3;
     private static final boolean BUMPS = !"false".equals(System.getProperty("pkc.plan.bumps"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.near", "0.03"));
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
@@ -477,7 +478,7 @@ final class PlanSolver {
             better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
             better(c, chased(c));
         }
-        if (start == 1 && intoWalls(c)) {
+        if (start == (c.miss < TOO_FAST ? 4 : 1) && intoWalls(c)) {
             return true;
         }
         rollout.realWalls = c.walls;
