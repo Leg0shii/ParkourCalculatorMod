@@ -118,6 +118,7 @@ public final class InputOverlay {
     private static final String MENU_SAVE_AS_NEW_TAS = "Save selected as new TAS";
     private static final String MENU_ADD_END = "Add End row";
     private static final String MENU_SHORTEN = "Shorten selection";
+    private static final String ROUTE_ADD_END_TIP = "Adds an End row after the last tick, to search a new route from where your TAS stops.";
     private static final String MENU_ROUTE_START = "Set Route Start to tick %d";
     private static final String MENU_ROUTE_END = "Set Route End to tick %d";
     private static final String MENU_ROUTE_SPAN = "Set Route Start and End to ticks %d and %d";
@@ -2567,6 +2568,8 @@ public final class InputOverlay {
         void setStart(int row);
 
         void setEnd(int row);
+
+        void addEndRow();
     }
 
     public void setRouteSpanMenu(RouteSpanMenu routeSpan) {
@@ -2576,7 +2579,7 @@ public final class InputOverlay {
     private void renderRouteSpanOptions() {
         if (routeSpan == null || !routeSpan.shown()) return;
         java.util.Set<Integer> rows = selection.getSelectedRows();
-        if (rows.isEmpty()) return;
+        if (rows.isEmpty() || routeSearch.isRunning()) return;
         int first = java.util.Collections.min(rows);
         int last = java.util.Collections.max(rows);
         ThemeManager.paddedSeparator();
@@ -2589,6 +2592,9 @@ public final class InputOverlay {
         }
         if (contextButton(String.format(MENU_ROUTE_START, first + 1))) routeSpan.setStart(first);
         if (contextButton(String.format(MENU_ROUTE_END, first + 1))) routeSpan.setEnd(first);
+        if (!routeSearch.canAddEnd()) return;
+        if (contextButton(MENU_ADD_END)) routeSpan.addEndRow();
+        TooltipUtil.onHover(ROUTE_ADD_END_TIP);
     }
 
     private void renderRowCountInput() {

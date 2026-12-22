@@ -352,7 +352,7 @@ public final class Application {
         if (RouteSpan.SHOWN) {
             routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, () -> settings.viewRoute, row -> {
                 TickState state = boxController.getState(row);
-                return state != null && state.onGround;
+                return state == null ? null : state.onGround;
             }, inputOverlay::addRouteEnd);
             angleSolverTable.setRouteMarks(routeSpan);
             inputOverlay.setRouteSpanMenu(routeSpan);

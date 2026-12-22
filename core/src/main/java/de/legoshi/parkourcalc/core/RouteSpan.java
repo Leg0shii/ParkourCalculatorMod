@@ -33,6 +33,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private int endId = NONE;
     private boolean improving;
     private int before;
+    private boolean[] groundAfter = new boolean[0];
 
     RouteSpan(InputData inputData, AngleSolverState solverState, RouteSearchController search, BooleanSupplier open,
               IntFunction<Boolean> onGround, Runnable addEnd) {
@@ -152,6 +153,9 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         endId = inputData.get(end()).getId();
         improving = improve;
         before = end() - start();
+        int after = end() + 1;
+        groundAfter = new boolean[Math.max(0, inputData.size() + 1 - after)];
+        for (int i = 0; i < groundAfter.length; i++) groundAfter[i] = Boolean.TRUE.equals(onGround.apply(after + i));
     }
 
     private void markStart(int row) {
@@ -219,6 +223,17 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     @Override
     public String warning() {
+        if (phase() != RouteWindow.Phase.FOUND || before == 0) return null;
+        int after = end() + 1;
+        if (after == 0 || inputData.size() + 1 - after != groundAfter.length) return null;
+        for (int i = 0; i < groundAfter.length; i++) {
+            Boolean now = onGround.apply(after + i);
+            if (now == null) return null;
+            if (now != groundAfter[i]) {
+                return String.format(Locale.ROOT, "From tick %d on the rows after End %s", after + i + 1,
+                        groundAfter[i] ? "miss a landing they made before." : "land where they were in the air before.");
+            }
+        }
         return null;
     }
 
