@@ -10,12 +10,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 public final class PlanWhole {
@@ -53,40 +51,15 @@ public final class PlanWhole {
         }
     }
 
-    private static final class Grab {
-        final PlanCandidate piece;
-        final int tick;
-        final List<Object> place;
-
-        Grab(PlanCandidate piece, int tick, List<Object> place) {
-            this.piece = piece;
-            this.tick = tick;
-            this.place = place;
-        }
-    }
-
-    private static final class Later {
-        final List<PlanCandidate> plans = new ArrayList<PlanCandidate>();
-        final List<Grab> grabs = new ArrayList<Grab>();
-    }
-
     private final FastWorld world;
     private final FastWorld[] timeline;
     private final FastPlayer origin;
     private final RouteGoal goal;
     private final Config config;
     private final Result result = new Result();
-    private final Map<List<Object>, Later> later = new HashMap<List<Object>, Later>();
-    private final Map<List<Object>, PlanMap> maps = new HashMap<List<Object>, PlanMap>();
-    private final List<Grab> waiting = new ArrayList<Grab>();
-    private final List<PlanCandidate> direct = new ArrayList<PlanCandidate>();
-    private int listedTo;
-    private boolean cut;
-    private final Set<List<Object>> known = new HashSet<List<Object>>();
     private final Map<List<PlanCandidate>, Boolean> chained = new HashMap<List<PlanCandidate>, Boolean>();
-    private final Map<List<Object>, PlanCandidate> drafts = new HashMap<List<Object>, PlanCandidate>();
     private PlanMap map;
-    private PlanWholeMap whole;
+    private PlanWholeList list;
     private WindowScene scene;
     private PlanWholeSolver solver;
     private long listed;
@@ -113,9 +86,8 @@ public final class PlanWhole {
             result.notes.add("no way in the map");
             return result;
         }
-        whole = new PlanWholeMap(map, forward, config.cancelled);
+        list = new PlanWholeList(new PlanWholeMap(map, forward, config.cancelled), config.mostPlans, config.listWork, config.laterWork, config.cancelled);
         scene = new WindowScene(this::worldAt, bounds());
-        listedTo = Math.max(config.leastTicks, first) - 1;
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         int least = Math.max(config.leastTicks, first);
         PriorityQueue<int[]> levels = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(l -> l[0] + LATER_TOUCH * (l[1] - 1)).thenComparingInt(l -> l[1]));
@@ -133,48 +105,20 @@ public final class PlanWhole {
         return result;
     }
 
-    private void list(int ticks) {
-        for (; listedTo < ticks; listedTo++) {
-            long began = System.nanoTime();
-            PlanTree tree = whole.tree(map, listedTo + 1, null, known, config.mostPlans, config.listWork);
-            cut |= tree.cut;
-            listed += System.nanoTime() - began;
-            for (PlanDraft draft : tree.plans) {
-                PlanCandidate piece = candidate(draft, map);
-                if (piece != null) {
-                    direct.add(piece);
-                }
-            }
-            for (PlanDraft draft : tree.grabs) {
-                PlanCandidate piece = candidate(draft, map);
-                if (piece != null) {
-                    Grab grab = grab(piece, map);
-                    waiting.add(grab);
-                }
-            }
-        }
-    }
-
     private void target(int ticks, int touches) {
         long began = System.nanoTime();
         listed = 0L;
         solved = 0L;
         relaxes = 0L;
-        list(ticks);
+        list.upTo(ticks);
         List<Way> open = new ArrayList<Way>();
         int[] tried = new int[2];
-        for (PlanCandidate piece : direct) {
-            if (touches == 1 && piece.ticks == ticks) {
-                weigh(new ArrayList<PlanCandidate>(Arrays.asList(piece)), open, tried);
-            }
+        if (touches == 1) {
+            end(new ArrayList<PlanCandidate>(), list.start, ticks, open, tried);
         }
         int without = tried[0];
         int withoutOpen = open.size();
-        for (Grab grab : waiting) {
-            if (grab.tick < ticks) {
-                join(Arrays.asList(grab.piece), grab, ticks, touches, open, tried);
-            }
-        }
+        join(new ArrayList<PlanCandidate>(), list.start, ticks, touches, open, tried);
         open.sort(Comparator.comparingDouble(w -> w.miss));
         int landed = 0;
         long landing = System.nanoTime();
@@ -199,39 +143,65 @@ public final class PlanWhole {
             }
         }
         result.notes.add(String.format(Locale.ROOT, "%d ticks: %d touches | %d ways without a ladder, %d open; %d touches listed; %d ways over a ladder, %d open%s; %d landed | %.2f s: list %.2f, relax %.2f (%d, %.0f us), land %.2f",
-                ticks, touches, without, withoutOpen, waiting.size(), tried[0] - without, open.size() - withoutOpen, cut ? ", list cut" : "", landed, 1.0e-9 * (System.nanoTime() - began),
+                ticks, touches, without, withoutOpen, list.pieces, tried[0] - without, open.size() - withoutOpen, list.cut ? ", list cut" : "", landed, 1.0e-9 * (System.nanoTime() - began),
                 1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | shut %d of %d nodes %d passes %d rounds %d", solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
     }
 
-    private void join(List<PlanCandidate> pieces, Grab grab, int ticks, int touches, List<Way> open, int[] tried) {
-        int left = ticks - grab.tick;
-        if (left <= 0 || config.cancelled.getAsBoolean()) {
-            return;
-        }
-        Later after = later(grab.place, left);
-        if (touches == 1) {
-            for (PlanCandidate piece : after.plans) {
-                if (!chains(pieces)) {
+    private void join(List<PlanCandidate> before, PlanWholePlace from, int ticks, int touches, List<Way> open, int[] tried) {
+        long began = System.nanoTime();
+        List<PlanWholePlace.Touch> touched = list.touches(from, ticks, touches);
+        listed += System.nanoTime() - began;
+        for (PlanWholePlace.Touch touch : touched) {
+            for (PlanWholePiece piece : new ArrayList<PlanWholePiece>(from.ways.get(touch))) {
+                if (config.cancelled.getAsBoolean()) {
                     return;
                 }
-                List<PlanCandidate> way = new ArrayList<PlanCandidate>(pieces);
-                way.add(piece);
+                List<PlanCandidate> way = with(before, piece);
+                if (way == null) {
+                    continue;
+                }
+                if (before.isEmpty() ? !opens(piece, way) : !chains(way)) {
+                    continue;
+                }
+                if (touches == 1) {
+                    end(way, touch.place, ticks - touch.tick, open, tried);
+                } else {
+                    join(way, touch.place, ticks - touch.tick, touches - 1, open, tried);
+                }
+            }
+        }
+    }
+
+    private void end(List<PlanCandidate> before, PlanWholePlace from, int ticks, List<Way> open, int[] tried) {
+        long began = System.nanoTime();
+        List<PlanWholePiece> ends = list.ends(from, ticks);
+        listed += System.nanoTime() - began;
+        for (PlanWholePiece piece : ends) {
+            List<PlanCandidate> way = with(before, piece);
+            if (way != null && !config.cancelled.getAsBoolean()) {
                 weigh(way, open, tried);
             }
-            return;
         }
-        for (Grab next : after.grabs) {
-            Later end = later(next.place, left - next.tick);
-            if (touches > 2 ? end.grabs.isEmpty() : end.plans.isEmpty()) {
-                continue;
-            }
-            if (!chains(pieces)) {
-                return;
-            }
-            List<PlanCandidate> way = new ArrayList<PlanCandidate>(pieces);
-            way.add(next.piece);
-            join(way, next, left, touches - 1, open, tried);
+    }
+
+    private List<PlanCandidate> with(List<PlanCandidate> before, PlanWholePiece piece) {
+        PlanCandidate last = piece.candidate(scene);
+        if (last == null) {
+            return null;
         }
+        List<PlanCandidate> way = new ArrayList<PlanCandidate>(before);
+        way.add(last);
+        return way;
+    }
+
+    private boolean opens(PlanWholePiece piece, List<PlanCandidate> way) {
+        if (!piece.chains) {
+            piece.chains = relaxed(way) < config.possible;
+            if (!piece.chains) {
+                piece.bury();
+            }
+        }
+        return piece.chains;
     }
 
     private boolean chains(List<PlanCandidate> way) {
@@ -260,44 +230,6 @@ public final class PlanWhole {
             System.out.println("EACH " + way.size() + " " + solver.ticks() + " nodes " + solver.nodes + " us " + (System.nanoTime() - began) / 1000L + " miss " + miss + " " + way.get(way.size() - 1).plan.text());
         }
         return miss;
-    }
-
-    private Later later(List<Object> place, int left) {
-        List<Object> key = new ArrayList<Object>(place);
-        key.add(left);
-        Later known = later.get(key);
-        if (known == null) {
-            long began = System.nanoTime();
-            known = new Later();
-            PlanMap at = maps.computeIfAbsent(place, p -> whole.along((Integer) p.get(0), (Double) p.get(1)));
-            PlanTree tree = whole.tree(at, left, null, new HashSet<List<Object>>(), config.mostPlans, config.laterWork);
-            for (PlanDraft draft : tree.plans) {
-                PlanCandidate piece = candidate(draft, at);
-                if (piece != null) {
-                    known.plans.add(piece);
-                }
-            }
-            for (PlanDraft draft : tree.grabs) {
-                List<Object> same = new ArrayList<Object>(place);
-                same.add(PlanDeadEnds.whole(draft.path));
-                PlanCandidate piece = drafts.computeIfAbsent(same, k -> candidate(draft, at));
-                if (piece != null) {
-                    known.grabs.add(grab(piece, at));
-                }
-            }
-            later.put(key, known);
-            listed += System.nanoTime() - began;
-        }
-        return known;
-    }
-
-    private static Grab grab(PlanCandidate piece, PlanMap from) {
-        return new Grab(piece, piece.ticks, Arrays.<Object>asList(piece.grab.ladder, piece.trail[piece.ticks][2]));
-    }
-
-    private PlanCandidate candidate(PlanDraft draft, PlanMap from) {
-        WindowPlan plan = PlanCandidate.plan(draft, from, scene);
-        return plan == null ? null : new PlanCandidate(plan, draft, from);
     }
 
     private boolean lands(int[] keys, float[] yaws) {
