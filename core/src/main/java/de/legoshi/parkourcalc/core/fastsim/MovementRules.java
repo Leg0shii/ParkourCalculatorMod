@@ -33,9 +33,9 @@ public final class MovementRules {
     public static final double BED_BOUNCE = 0.6600000262260437D;
 
     public static final MovementRules V1_8_9 = new MovementRules("1.8.9", SPEED_CUT_1_8, SNEAK_PROBE_1_8, SPRINT_TICKS_1_8,
-            false, false, false, false, false, false);
+            false, false, false, false, false, false, false);
     public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT, 0,
-            true, true, true, true, true, true);
+            true, true, true, true, true, true, true);
     public static final MovementRules V26_3 = new MovementRules();
 
     public final String version;
@@ -47,6 +47,7 @@ public final class MovementRules {
     public final boolean bouncyBeds;
     public final boolean hatchLadders;
     public final boolean openLiquidEdge;
+    public final boolean wideGather;
     public final boolean facedFlow;
     public final boolean joinedCut;
     public final boolean wideTable;
@@ -57,7 +58,8 @@ public final class MovementRules {
     public final boolean longAxisFirst;
 
     private MovementRules(String version, double speedCut, double sneakProbe, int sprintTicks, boolean lowSneak,
-                          boolean foldedYaw, boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge, boolean facedFlow) {
+                          boolean foldedYaw, boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge,
+                          boolean wideGather, boolean facedFlow) {
         longAxisFirst = false;
         this.version = version;
         this.speedCut = speedCut;
@@ -68,6 +70,7 @@ public final class MovementRules {
         this.bouncyBeds = bouncyBeds;
         this.hatchLadders = hatchLadders;
         this.openLiquidEdge = openLiquidEdge;
+        this.wideGather = wideGather;
         this.facedFlow = facedFlow;
         this.joinedCut = false;
         this.wideTable = false;
@@ -88,6 +91,7 @@ public final class MovementRules {
         this.bouncyBeds = true;
         this.hatchLadders = true;
         this.openLiquidEdge = true;
+        this.wideGather = false;
         this.facedFlow = true;
         this.joinedCut = true;
         this.wideTable = true;

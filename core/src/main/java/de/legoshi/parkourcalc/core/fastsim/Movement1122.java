@@ -52,6 +52,11 @@ public final class Movement1122 extends Movement189 {
     }
 
     @Override
+    boolean wideGather() {
+        return true;
+    }
+
+    @Override
     boolean facedFlow() {
         return true;
     }

@@ -62,6 +62,7 @@ public class Movement1122Test {
             assertEquals(rules.hatchLadders, m.hatchLadders());
             assertEquals(rules.hatchLadders, (m.climbNear() & FastWorld.NEAR_HATCH) != 0);
             assertEquals(rules.openLiquidEdge, m.openLiquidEdge());
+            assertEquals(rules.wideGather, m.wideGather());
             assertEquals(rules.facedFlow, m.facedFlow());
             assertSame(rules, MovementRules.forVersion(rules.version));
         }
