@@ -26,6 +26,7 @@ final class ExactLandCone {
     final double[][] keep;
     final boolean[][] stop;
     final double[][] wall;
+    final double[][] slide;
     final double[][] thrust;
     final double[][] aim;
     final double[][] centre;
@@ -108,6 +109,7 @@ final class ExactLandCone {
         keep = new double[2][n];
         stop = new boolean[2][n];
         wall = new double[2][n];
+        slide = new double[2][n];
         thrust = new double[2][n];
         aim = new double[2][n];
         centre = new double[2][n];
@@ -187,6 +189,9 @@ final class ExactLandCone {
                 if (stop[a][g]) {
                     p = wall[a][g];
                     v = 0.0;
+                } else if (slide[a][g] != 0.0) {
+                    p += slide[a][g] - v;
+                    v = slide[a][g];
                 }
                 v = (g == 0 ? speed[a] : keep[a][g] * v) + centre[a][g] + by[a][g];
                 p += v;
@@ -247,11 +252,17 @@ final class ExactLandCone {
             if (stopX[g]) {
                 px = 0.0;
                 vx = 0.0;
+            } else if (slide[0][g] != 0.0) {
+                px -= vx;
+                vx = 0.0;
             }
             vx = keepX[g] * vx + byX[g];
             px += vx;
             if (stopZ[g]) {
                 pz = 0.0;
+                vz = 0.0;
+            } else if (slide[1][g] != 0.0) {
+                pz -= vz;
                 vz = 0.0;
             }
             vz = keepZ[g] * vz + byZ[g];
@@ -283,6 +294,8 @@ final class ExactLandCone {
             if (stop[0][g]) {
                 px = 0.0;
                 vx = 0.0;
+            } else if (slide[0][g] != 0.0) {
+                vx = -px;
             }
             double bothZ = pz + vz;
             pullZ[g] = bothZ - aim[1][g];
@@ -290,6 +303,8 @@ final class ExactLandCone {
             if (stop[1][g]) {
                 pz = 0.0;
                 vz = 0.0;
+            } else if (slide[1][g] != 0.0) {
+                vz = -pz;
             }
         }
     }
@@ -734,9 +749,19 @@ final class ExactLandCone {
             dd = fdd + xd * kxd + zd * kzd;
             if (stop[0][g]) {
                 aa = ab = ac = ad = bb = bc = bd = 0.0;
+            } else if (slide[0][g] != 0.0) {
+                ab = -aa;
+                bb = aa;
+                bc = -ac;
+                bd = -ad;
             }
             if (stop[1][g]) {
                 cc = cd = dd = ac = ad = bc = bd = 0.0;
+            } else if (slide[1][g] != 0.0) {
+                cd = -cc;
+                dd = cc;
+                ad = -ac;
+                bd = -bc;
             }
             aa += stiff[at];
             bb += stiff[at + 1];
@@ -770,9 +795,13 @@ final class ExactLandCone {
             d += gain[from + 3] * x + gain[from + 7] * z;
             if (stop[0][g]) {
                 a = b = 0.0;
+            } else if (slide[0][g] != 0.0) {
+                b = -a;
             }
             if (stop[1][g]) {
                 c = d = 0.0;
+            } else if (slide[1][g] != 0.0) {
+                d = -c;
             }
             a += onState[at];
             b += onState[at + 1];
@@ -783,9 +812,15 @@ final class ExactLandCone {
         for (int g = 0; g < n; g++) {
             if (stop[0][g]) {
                 a = b = 0.0;
+            } else if (slide[0][g] != 0.0) {
+                a -= b;
+                b = 0.0;
             }
             if (stop[1][g]) {
                 c = d = 0.0;
+            } else if (slide[1][g] != 0.0) {
+                c -= d;
+                d = 0.0;
             }
             int from = GAINS * g;
             double x = outX[g] + gain[from] * a + gain[from + 1] * b + gain[from + 2] * c + gain[from + 3] * d;
@@ -817,6 +852,8 @@ final class ExactLandCone {
                 if (stop[a][g]) {
                     p = 0.0;
                     v = 0.0;
+                } else if (slide[a][g] != 0.0) {
+                    v = -p;
                 }
             }
         }
