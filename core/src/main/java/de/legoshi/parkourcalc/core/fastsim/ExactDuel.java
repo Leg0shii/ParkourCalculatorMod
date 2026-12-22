@@ -9,8 +9,6 @@ final class ExactDuel implements ExactRun.Decide {
     static final String WALK = "walk";
     static final String TREE = "tree";
     static final String CHAIN = "chain";
-    private static final double PROBED = Double.parseDouble(System.getProperty("pkc.proof.probed", "0.4"));
-    private static final double WORTH = 0.9;
 
     final ExactLandDecide walk;
     final ExactRivalDecide tree;
@@ -35,22 +33,14 @@ final class ExactDuel implements ExactRun.Decide {
         return thinned;
     }
 
-    private static int places(List<List<ProofSearch.Entry>> open) {
-        int n = 0;
-        for (List<ProofSearch.Entry> layer : open) for (ProofSearch.Entry e : layer) if (e.alive) n++;
-        return n;
-    }
-
-    private int chained(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
-        long begin = System.nanoTime();
-        int before = places(open);
+    @Override
+    public int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        thinned = false;
+        if (!chain || tree == null) return UNKNOWN;
         tree.probing = true;
-        int answer = tree.decide(trail, open, (long) (PROBED * nanos));
-        if (answer != UNKNOWN) return answer;
-        thinned = places(open) < WORTH * before;
-        if (thinned) return UNKNOWN;
-        tree.probing = false;
-        return side(trail, open, nanos - (System.nanoTime() - begin));
+        int answer = tree.decide(trail, open, nanos);
+        thinned = answer == UNKNOWN && tree.thinned();
+        return answer;
     }
 
     @Override
@@ -58,7 +48,7 @@ final class ExactDuel implements ExactRun.Decide {
         thinned = false;
         if (tree == null) return walk.decide(trail, open, nanos);
         if (walk == null) return tree.decide(trail, open, nanos);
-        if (chain) return chained(trail, open, nanos);
+        tree.probing = false;
         return side(trail, open, nanos);
     }
 
