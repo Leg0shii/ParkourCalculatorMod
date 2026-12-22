@@ -59,6 +59,7 @@ public final class PlanSearch {
         double eagerMiss = Double.parseDouble(System.getProperty("pkc.route.eagerMiss", "0.01"));
         End end;
         PlanForward mapped;
+        List<PlanKept.Contact> kept;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -390,6 +391,7 @@ public final class PlanSearch {
     private volatile int firstPossibleTick = -1;
     private volatile PlanMap map;
     private PlanTimed timed;
+    private PlanKept kept;
     private Root first;
     private volatile Root wading;
     private Ways ways;
@@ -595,6 +597,7 @@ public final class PlanSearch {
         high.posX = Math.max(high.posX, r.max.x);
         high.posY = Math.max(high.posY, r.max.y);
         high.posZ = Math.max(high.posZ, r.max.z);
+        kept = config.kept == null ? null : new PlanKept(config.kept, map);
         ways = new Ways(map, forward, false, this::abandoned);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
@@ -659,6 +662,7 @@ public final class PlanSearch {
         PlanWhole.Config c = new PlanWhole.Config();
         c.possible = SECOND_LOOK;
         c.onlyWithLadder = false;
+        c.onRoute = this::found;
         c.mapped = timed == null ? forward : null;
         return new PlanWhole(world, timeline, origin, goal, c);
     }
@@ -1349,6 +1353,7 @@ public final class PlanSearch {
         tree.alive = alive;
         tree.late = alive == null ? late(level) : alive.late;
         tree.guide = root.guide;
+        tree.kept = root.offset == 0 ? kept : null;
         tree.catches = root.ways.catches;
         tree.leaves = level.leaves;
         tree.coarse = config.coarse && round == 0;

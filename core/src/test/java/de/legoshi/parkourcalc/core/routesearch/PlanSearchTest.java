@@ -106,6 +106,36 @@ public class PlanSearchTest {
         assertFalse(r.found);
     }
 
+    private PlanKept.Contact firstLanding(PlanSearch.Result r) {
+        FastPlayer p = new FastPlayer();
+        p.copyFrom(from);
+        Movement189 movement = new Movement189(world);
+        for (int t = 0, leave = 0; t < r.ticks; t++) {
+            p.yaw = r.yaws[t];
+            movement.tick(p, r.keys[t]);
+            if (p.onGround && t + 1 - leave > 1) {
+                return new PlanKept.Contact(leave, t + 1, p);
+            }
+            leave = p.onGround ? t + 1 : leave;
+        }
+        return null;
+    }
+
+    @Test
+    public void keepsTheTicksOfAJumpAndMovesItsLanding() {
+        PlanSearch.Result free = search(on(9, 1, 2.0)).run();
+        PlanKept.Contact first = firstLanding(free);
+        config.byOrder = false;
+        config.kept = Collections.singletonList(new PlanKept.Contact(first.leave + 1, first.tick + 1, first.landed));
+        PlanSearch.Result later = new PlanSearch(world, null, from, on(9, 1, 2.0), config).run();
+        assertTrue(later.found);
+        assertLands(later, 9, 1, 2.0);
+        PlanKept.Contact kept = firstLanding(later);
+        assertEquals(first.leave + 1, kept.leave);
+        assertEquals(first.tick + 1, kept.tick);
+        assertTrue(later.ticks > free.ticks);
+    }
+
     @Test
     public void climbsAStairByTheVeryEdgeOfEveryStep() {
         BlockKind step = BlockKind.of("minecraft:stone_slab", 8, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
