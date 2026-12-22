@@ -516,8 +516,10 @@ final class ExactLearn {
     private int leapTo = -1;
     private int left = Integer.MAX_VALUE;
     private int landings;
+    private final Map<Edge, List<Split>> remembered = new IdentityHashMap<Edge, List<Split>>();
     private boolean prefix;
     private boolean replays;
+    private boolean moved;
     private List<Split> witness = new ArrayList<Split>();
     private long checked;
     private long leaps;
@@ -1101,7 +1103,7 @@ final class ExactLearn {
             clear();
             end = solve(length) ? LATER : open(length, own);
         }
-        if (end == FREE) keep();
+        if (end == FREE) keep(length);
         clear();
         left = Integer.MAX_VALUE;
         prefix = false;
@@ -1114,9 +1116,8 @@ final class ExactLearn {
         left = Integer.MAX_VALUE;
         if (end == FREE || end == OVER) return end;
         if (leapTo < 0) {
-            boolean tried = !levels.isEmpty();
             clear();
-            if (tried && solve(length)) {
+            if (moved && solve(length)) {
                 own.parts.add(leaf(length));
                 return DEAD;
             }
@@ -1128,12 +1129,29 @@ final class ExactLearn {
 
     private int replay(int length) {
         clear();
+        moved = false;
+        boolean more = false;
+        for (int t = 0; t < length; t++) {
+            List<Split> had = remembered.get(path[t]);
+            if (had == null) continue;
+            levels.addAll(had);
+            for (Split s : had) more |= !witness.contains(s);
+        }
+        if (more) {
+            int end = again(length);
+            if (end == FREE || end == OVER || leapTo >= 0) return end;
+            clear();
+        }
         for (Split s : witness) {
             int t = s.kind == HALVES ? s.index : s.index / 2;
-            if (t >= length || s.edge != path[t]) continue;
-            levels.add(s);
+            if (t < length && s.edge == path[t]) levels.add(s);
         }
+        return again(length);
+    }
+
+    private int again(int length) {
         if (levels.isEmpty()) return LATER;
+        moved = true;
         for (Split s : levels) s.back();
         left = REPLAY_SOLVES;
         if (solve(length)) return LATER;
@@ -1143,9 +1161,13 @@ final class ExactLearn {
         return end;
     }
 
-    private void keep() {
+    private void keep(int length) {
         witness = new ArrayList<Split>(levels);
-        for (Split s : witness) s.edge = path[s.kind == HALVES ? s.index : s.index / 2];
+        for (int t = 0; t < length; t++) remembered.remove(path[t]);
+        for (Split s : witness) {
+            s.edge = path[s.kind == HALVES ? s.index : s.index / 2];
+            remembered.computeIfAbsent(s.edge, k -> new ArrayList<Split>()).add(s);
+        }
     }
 
     private void clear() {
