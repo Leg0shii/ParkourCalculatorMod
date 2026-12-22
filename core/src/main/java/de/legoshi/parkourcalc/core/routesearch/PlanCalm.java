@@ -27,6 +27,9 @@ public final class PlanCalm {
         public long seed;
         public double warmth = 25.0;
         public BooleanSupplier cancelled = () -> false;
+        double[] motion;
+        int[] draftKeys;
+        float[] draftYaws;
     }
 
     public static final class Result {
@@ -201,6 +204,7 @@ public final class PlanCalm {
             return;
         }
         model = new PlanCalmModel(world, worlds, trace, keys, yaws, goalRect);
+        model.motion = config.motion;
         if (!model.gap.isEmpty()) {
             note = "not covered: " + model.gap + ", ";
             return;
@@ -218,6 +222,10 @@ public final class PlanCalm {
         double off = model.learn(trace, check.path);
         judge(check);
         note = String.format(Locale.ROOT, "%d rows, model off %.6f miss %.6f, ", model.count, off, check.path.missed);
+        if (config.draftKeys != null) {
+            join(lead);
+            return;
+        }
         for (int seed = seeds.getAndIncrement(); seed < config.runs && !spent(); seed = seeds.getAndIncrement()) {
             isle = isles.get();
             if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
@@ -518,6 +526,28 @@ public final class PlanCalm {
         }
         model.rows(rows);
         return null;
+    }
+
+    private void join(AtomicReference<Result> lead) {
+        isle = isles.get();
+        quicks = QUICKS[0];
+        lastPrice = LAST_PRICE;
+        Draft now = draft(config.draftKeys, config.draftYaws);
+        settle(now);
+        Draft kept = now.copy();
+        for (int k = STIFFS.length; k >= 0; k -= 3) {
+            now = kept.copy();
+            if (k < STIFFS.length) {
+                refine(now, Arrays.copyOfRange(STIFFS, k, STIFFS.length), 20, NONE);
+            }
+            if (now.path == null) {
+                judge(now);
+            }
+            tried++;
+            if (now.path.missed < CLOSE && land(now, lead) || spent()) {
+                return;
+            }
+        }
     }
 
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
