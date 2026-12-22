@@ -71,6 +71,7 @@ final class ExactLearn {
     private static final double ASIDE = SEEKS ? 1.1e-5 : 0.0;
     private static final double STEP = Double.parseDouble(System.getProperty("pkc.learn.step", "0"));
     private static final int CHECKS = Integer.getInteger("pkc.learn.checks", 0);
+    private static final int SKIP = Math.max(1, Integer.getInteger("pkc.learn.skip", 1));
     private static final int CHECK_SOLVES = 60;
     private static final int REPLAY_SOLVES = 6;
     private static final int MOST_STUCK = 2;
@@ -506,6 +507,9 @@ final class ExactLearn {
     final ExactLearn chief;
     Order order;
     private double wave;
+    private double miss;
+    final double[] misses;
+    final long[] shots;
     private double spare = FAR;
     private int leapTo = -1;
     private int left = Integer.MAX_VALUE;
@@ -576,6 +580,9 @@ final class ExactLearn {
         strongest = new double[problem.horizon + 1];
         least = new double[problem.horizon + 1];
         angle = new double[problem.horizon + 1];
+        misses = new double[problem.horizon + 1];
+        shots = new long[problem.horizon + 1];
+        Arrays.fill(misses, FAR);
         half = new double[problem.horizon + 1];
         plain();
         for (int t = 0; t <= problem.horizon + 1; t++) used.add(new ArrayList<double[]>());
@@ -705,7 +712,7 @@ final class ExactLearn {
         while (true) {
             programs++;
             load(length);
-            double miss = solver.solve();
+            miss = solver.solve();
             rounds += solver.rounds;
             if (miss > SURE) return true;
             boolean more = false;
@@ -1024,8 +1031,11 @@ final class ExactLearn {
 
     private int step(Edge e, int t, Reason reasons) {
         take(t, e);
-        if (solve(t + 1)) {
+        boolean ask = e.to == null || base > 0 || (t + 1) % SKIP == 0;
+        if (ask && solve(t + 1)) {
             refused++;
+            misses[t] = Math.min(misses[t], miss);
+            shots[t]++;
             Reason why = leaf(t + 1);
             reasons.parts.add(why);
             if (judge != null) judge.way(path, t, why.row);
@@ -1036,7 +1046,7 @@ final class ExactLearn {
         if (e.to != null) {
             budget = MOST_TESTS;
             pickedAt = t;
-            boolean dead = covered(e, t, own);
+            boolean dead = ask && covered(e, t, own);
             picks.clear();
             if (dead) {
                 covered++;
