@@ -893,6 +893,7 @@ final class ExactLearn {
         run.decide = (trail, open, nanos) -> {
             ExactLearn learn = new ExactLearn(c, trail, open);
             if (real != null) System.out.println("LEARN real way of " + (real.size() - 1) + " ticks followed up to " + learn.follow(real));
+            if (Boolean.getBoolean("pkc.learn.all")) learn.lander = way -> false;
             long begin = System.nanoTime();
             out[0] = learn.run((long) (learnSeconds * 1e9));
             learn.report(out[0], (System.nanoTime() - begin) / 1e9);
