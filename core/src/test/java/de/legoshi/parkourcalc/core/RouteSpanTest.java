@@ -95,6 +95,33 @@ public class RouteSpanTest {
 
     @Test
     public void startStaysAndEndMovesWhenARouteGoesInBetween() {
+        RouteSearchController search = anEndRowToSearch();
+        span.recalculate();
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        assertEquals(RouteWindow.Phase.FOUND, span.phase());
+        assertEquals(2, span.start());
+        assertEquals(2 + span.ticksNow(), span.end());
+        assertTrue(span.message(), span.message().contains("from tick 3 to"));
+        inputs.getRows().add(0, new InputRow());
+        state.onRowsInserted(0, 1, inputs.size());
+        assertEquals(3, span.start());
+    }
+
+    @Test
+    public void anotherTasLoadedDuringASearchKeepsItsOwnStart() {
+        RouteSearchController search = anEndRowToSearch();
+        span.recalculate();
+        assertTrue(search.isRunning());
+        assertEquals(2, span.start());
+        while (inputs.size() < 20) inputs.getRows().add(new InputRow());
+        state.setRouteStartTick(7);
+        state.setRouteEndTick(12);
+        search.onDocumentReplaced();
+        assertEquals(7, span.start());
+        assertEquals(12, span.end());
+    }
+
+    private RouteSearchController anEndRowToSearch() {
         MediumWorldFakeSimulator sim = new MediumWorldFakeSimulator(new MediumWorldFakeSimulator.World()
                 .add(MediumWorldFakeSimulator.Cell.SOLID, -10, -1, -10, 30, 0, 10));
         sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
@@ -112,14 +139,6 @@ public class RouteSpanTest {
         span = new RouteSpan(inputs, state, search, () -> true, row -> true, search::addEnd, () -> { });
         span.addEndRow();
         state.tickConstraints(2).getConstraints().add(Constraint.range(Constraint.Field.X, 3.0, 4.0, true, true));
-        span.recalculate();
-        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
-        assertEquals(RouteWindow.Phase.FOUND, span.phase());
-        assertEquals(2, span.start());
-        assertEquals(2 + span.ticksNow(), span.end());
-        assertTrue(span.message(), span.message().contains("from tick 3 to"));
-        inputs.getRows().add(0, new InputRow());
-        state.onRowsInserted(0, 1, inputs.size());
-        assertEquals(3, span.start());
+        return search;
     }
 }

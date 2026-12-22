@@ -4424,7 +4424,11 @@ public final class RouteSearchController {
         SimTrace.enter("shorten plan");
         beside.start();
         try {
-            plan.run(old);
+            try {
+                plan.run(old);
+            } catch (RuntimeException e) {
+                calmNote += " | plan search stopped: " + e;
+            }
             long planOver = System.nanoTime();
             while (!plan.shortest() && !portfolioStopped && beside.isAlive() && System.nanoTime() < until
                     && System.nanoTime() - planOver < TRIM_SWAP_NANOS) {
