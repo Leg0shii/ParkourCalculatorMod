@@ -931,7 +931,7 @@ public final class WaveSearch {
     }
 
     private Refined refine(int id, int tick, int span, int direction, double first) {
-        Movement189 movement = new Movement189(world).boost(config.boost).lift(config.lift);
+        Movement189 movement = Movement189.on(world).boost(config.boost).lift(config.lift);
         FastPlayer p = new FastPlayer();
         FastPlayer from = new FastPlayer();
         int[] keys = new int[tick];
@@ -1214,7 +1214,7 @@ public final class WaveSearch {
         int walked = action < 0 ? ticks : ticks - 1;
         int[] chain = chain(parent, walked);
         FastPlayer p = start.copy();
-        Movement189 movement = new Movement189(world).boost(config.boost).lift(config.lift);
+        Movement189 movement = Movement189.on(world).boost(config.boost).lift(config.lift);
         for (int d = 0; d < walked; d++) {
             step(p, movement, chain[d + 1], logAction[chain[d + 1]], keys, yaws, d);
         }
@@ -1339,7 +1339,7 @@ public final class WaveSearch {
     }
 
     private final class Worker {
-        final Movement189 movement = new Movement189(world).boost(config.boost).lift(config.lift);
+        final Movement189 movement = Movement189.on(world).boost(config.boost).lift(config.lift);
         private final FastPlayer scratch = new FastPlayer();
         private final LongSet local = new LongSet(1 << 16);
         private final Records localRecords = records != null ? new Records(1 << 14) : null;

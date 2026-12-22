@@ -19,6 +19,8 @@ import java.util.function.BooleanSupplier;
 
 public final class PlanWhole {
 
+    private static final double SURE = 1.0e-3;
+
     private static final int LATER_TOUCH = 5;
     private static final double WIDE = 1.0e6;
 
@@ -191,14 +193,30 @@ public final class PlanWhole {
         for (int touches = 1; touches <= config.mostTouches && ticks >= first; touches++) {
             out.ways += target(ticks, touches);
             for (Way way : lastOpen) {
-                out.open.add(way.miss);
-                out.plans.add(way.text());
+                double miss = way.miss < SURE ? way.miss : slowed(way);
+                if (miss < SURE) {
+                    out.open.add(miss);
+                    out.plans.add(way.text());
+                }
             }
         }
         out.cut = list.cut;
         out.unsettled = unsettled;
         out.finished = !config.cancelled.getAsBoolean();
         return out;
+    }
+
+    private double slowed(Way way) {
+        if (config.cancelled.getAsBoolean()) {
+            return way.miss;
+        }
+        solver.begin(way.pieces);
+        solver.slows = true;
+        try {
+            return solver.relax();
+        } finally {
+            solver.slows = false;
+        }
     }
 
     private int target(int ticks, int touches) {
@@ -335,7 +353,7 @@ public final class PlanWhole {
     }
 
     private boolean lands(int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         WaveSearch.Goal reach = WaveRoute.reach(goal);
         FastPlayer p = origin.copy();
         for (int t = 0; t < keys.length; t++) {

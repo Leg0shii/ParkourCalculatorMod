@@ -21,6 +21,7 @@ final class PlanCorners {
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "4.0"));
     private static final int FROM = Integer.getInteger("pkc.route.cornerFrom", 0);
     private static final long WORK_PER_ROUND = 15L;
+    private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.cornerPatience", "15"));
 
     interface Lander {
         boolean lands(int[] keys, float[] yaws);
@@ -70,6 +71,8 @@ final class PlanCorners {
     private int answered;
     private int open;
     private int landed;
+    private int barren;
+    private int firstOpen;
 
     PlanCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin) {
         this.scene = scene;
@@ -87,7 +90,7 @@ final class PlanCorners {
         while (!asks.isEmpty() && asks.peek().target >= limit) {
             asks.poll();
         }
-        double share = found ? SHORTENING : SEARCHING;
+        double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         return asks.isEmpty() || !idle && (others < FROM || spent * share >= others) ? null : asks.poll();
     }
 
@@ -98,11 +101,13 @@ final class PlanCorners {
     private synchronized void tell(boolean isOpen, boolean isLanded) {
         answered++;
         open += isOpen ? 1 : 0;
+        barren = isOpen ? 0 : barren + 1;
+        firstOpen = firstOpen == 0 && isOpen ? answered : firstOpen;
         landed += isLanded ? 1 : 0;
     }
 
     @Override
     public synchronized String toString() {
-        return String.format(Locale.ROOT, "corners: %d asked, %d open, %d landed, %d waiting", answered, open, landed, asks.size());
+        return String.format(Locale.ROOT, "corners: %d asked, %d open (first %d), %d landed, %d waiting", answered, open, firstOpen, landed, asks.size());
     }
 }

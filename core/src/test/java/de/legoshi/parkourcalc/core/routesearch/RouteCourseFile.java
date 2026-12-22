@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 
 import java.io.File;
@@ -22,6 +23,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 final class RouteCourseFile {
 
@@ -38,6 +40,7 @@ final class RouteCourseFile {
     final boolean calms;
     final int[] keys;
     final float[] yaws;
+    final Map<String, Integer> versions = new TreeMap<String, Integer>();
     final double[] end;
 
     static List<String> names() {
@@ -59,6 +62,11 @@ final class RouteCourseFile {
 
     static RouteCourseFile named(String name) {
         return new RouteCourseFile(text(name));
+    }
+
+    RouteCourseFile on(String version) {
+        world.play(MovementRules.forVersion(version));
+        return this;
     }
 
     static String text(String name) {
@@ -98,7 +106,7 @@ final class RouteCourseFile {
         for (JsonElement e : json.getAsJsonArray("blocks")) {
             put(e.getAsJsonArray(), kinds);
         }
-        new Movement189(world).setPosition(start, at[0], at[1], at[2]);
+        Movement189.on(world).setPosition(start, at[0], at[1], at[2]);
         double[] motion = numbers(from.get("motion"));
         start.motionX = motion[0];
         start.motionY = motion[1];
@@ -128,6 +136,11 @@ final class RouteCourseFile {
         for (int i = 0; i < pressed.length; i++) {
             keys[i] = (int) pressed[i];
             yaws[i] = json.getAsJsonArray("yaws").get(i).getAsFloat();
+        }
+        if (json.has("versions")) {
+            for (Map.Entry<String, JsonElement> e : json.getAsJsonObject("versions").entrySet()) {
+                versions.put(e.getKey(), e.getValue().getAsInt());
+            }
         }
         end = json.has("end") ? numbers(json.get("end")) : null;
     }
@@ -166,7 +179,7 @@ final class RouteCourseFile {
 
     private void step(FastPlayer player, int pressed, float yaw) {
         player.yaw = yaw;
-        new Movement189(world).tick(player, pressed);
+        Movement189.on(world).tick(player, pressed);
     }
 
     private void put(JsonArray row, Map<String, BlockKind> kinds) {

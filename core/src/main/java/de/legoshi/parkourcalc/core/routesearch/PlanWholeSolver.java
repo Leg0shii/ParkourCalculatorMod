@@ -79,6 +79,10 @@ final class PlanWholeSolver {
     private static final double TIES = 1.0e-4;
     private static final double FASTEST = 0.8;
     private static final double FAILED = Double.MAX_VALUE;
+    private static final double CUT = 0.99;
+    private static final int MOST_CUTS = 3;
+    private static final int CUT_NODES = 40;
+    private static final double SLOW = 0.04;
 
     final PlanWholeChain chain = new PlanWholeChain(WindowRollout.MAX_TICKS);
     double worst;
@@ -126,6 +130,10 @@ final class PlanWholeSolver {
     private final PlanWholeSides.Choice[][] walls = new PlanWholeSides.Choice[2][WindowRollout.MAX_TICKS + 1];
     private boolean walled;
     boolean stops;
+    boolean slows;
+    private final int[] cutAxis = new int[MOST_CUTS];
+    private final int[] cutTick = new int[MOST_CUTS];
+    private int cuts;
     long stopped;
     private Hint hint;
     private final double[] bestZ = new double[WindowRollout.MAX_TICKS];
@@ -138,7 +146,7 @@ final class PlanWholeSolver {
         this.target = target;
         this.origin = origin;
         this.judge = judge;
-        this.movement = new Movement189(scene.empty);
+        this.movement = Movement189.on(scene.empty);
     }
 
     long sims() {
@@ -290,6 +298,7 @@ final class PlanWholeSolver {
                 chain.freeZ[t + 1] = b.posZ - z;
             }
         }
+        chain.uncut();
     }
 
     private void coast(Node node) {
@@ -305,6 +314,14 @@ final class PlanWholeSolver {
         chain.freeZ[0] = start.posZ;
         double x = 0.0;
         double z = 0.0;
+        chain.uncut();
+        for (int c = 0; c < cuts; c++) {
+            int axis = cutAxis[c];
+            int t = cutTick[c];
+            double[] carry = axis == 0 ? chain.carryX : chain.carryZ;
+            chain.cut(axis, t - 1, CUT * STILL / carry[t]);
+            carry[t] = 0.0;
+        }
         for (int t = 0; t < ticks; t++) {
             x = t == 0 ? start.motionX : chain.carryX[t] * x;
             z = t == 0 ? start.motionZ : chain.carryZ[t] * z;
@@ -551,6 +568,7 @@ final class PlanWholeSolver {
             kept.addAll(hint.sides);
             aimed.addAll(hint.aims);
         }
+        cuts = 0;
         for (int outer = 0; outer < OUTER; outer++) {
             if (!play()) {
                 return best;
@@ -598,6 +616,9 @@ final class PlanWholeSolver {
                 }
             }
             branch(root, settle(HOLDS));
+            if (coasting && leaf && slows && least > done * done) {
+                slowed();
+            }
             double miss = Math.sqrt(least);
             if (!leaf) {
                 best = coasting && proven ? Math.min(best, besideWalls()) : best;
@@ -621,6 +642,72 @@ final class PlanWholeSolver {
             }
         }
         return best;
+    }
+
+    private void slowed() {
+        for (int more = 0; more < MOST_CUTS && least > done * done; more++) {
+            chain.follow();
+            double[] x = Arrays.copyOf(chain.stepX, ticks + 1);
+            double[] z = Arrays.copyOf(chain.stepZ, ticks + 1);
+            int bestAxis = -1;
+            int bestTick = -1;
+            double before = least;
+            double[] thrustX = Arrays.copyOf(bestX, ticks);
+            double[] thrustZ = Arrays.copyOf(bestZ, ticks);
+            for (int t = 1; t < ticks; t++) {
+                for (int axis = 0; axis < 2; axis++) {
+                    double step = Math.abs(axis == 0 ? x[t] : z[t]);
+                    double carry = axis == 0 ? baseX[t] : baseZ[t];
+                    double keep = axis == 0 ? keptX[t] : keptZ[t];
+                    if (carry == 0.0 || keep == 0.0 || step > SLOW || known(axis, t)) {
+                        continue;
+                    }
+                    cutAxis[cuts] = axis;
+                    cutTick[cuts] = t;
+                    cuts++;
+                    Node node = new Node(null, null);
+                    choose(node);
+                    if (forces(node)) {
+                        if (!forced.isEmpty()) {
+                            node.forced = forced.toArray(new PlanWholeSides.Choice[0]);
+                            choose(node);
+                        }
+                        System.arraycopy(thrustX, 0, chain.thrustX, 0, ticks);
+                        System.arraycopy(thrustZ, 0, chain.thrustZ, 0, ticks);
+                        chain.follow();
+                        place();
+                        collect();
+                        stop = nodes + CUT_NODES;
+                        branch(node, settle(NEXT));
+                    }
+                    cuts--;
+                    if (least < before) {
+                        before = least;
+                        bestAxis = axis;
+                        bestTick = t;
+                    }
+                }
+            }
+            if (bestAxis < 0) {
+                break;
+            }
+            cutAxis[cuts] = bestAxis;
+            cutTick[cuts] = bestTick;
+            cuts++;
+            choose(new Node(null, null));
+            System.arraycopy(bestX, 0, chain.thrustX, 0, ticks);
+            System.arraycopy(bestZ, 0, chain.thrustZ, 0, ticks);
+            chain.follow();
+        }
+    }
+
+    private boolean known(int axis, int t) {
+        for (int c = 0; c < cuts; c++) {
+            if (cutAxis[c] == axis && cutTick[c] == t) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private double besideWalls() {
