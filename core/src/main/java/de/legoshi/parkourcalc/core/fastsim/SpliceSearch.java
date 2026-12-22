@@ -34,16 +34,22 @@ public final class SpliceSearch {
     public static final class Config {
         public int beam = 300;
         public int depth = 18;
+        public int deepDepth = 64;
         public int stride = 2;
         public int ahead = 2;
+        public double lead = 0.0;
         public double reachPos = 0.15;
         public double reachSpeed = 0.04;
         public int tries = 4;
         public int pool = 48;
-        public long tryNanos = 300_000_000L;
+        public long tryNanos = 150_000_000L;
         public long budgetNanos = 10_000_000_000L;
         public int threads = 2;
         public int passes = 64;
+        public int levels = 3;
+        public int chains = 2;
+        public int leadAhead = 5;
+        public double leadBonus = 0.25;
         public BooleanSupplier cancelled;
     }
 
@@ -101,6 +107,15 @@ public final class SpliceSearch {
     private final AtomicInteger joins = new AtomicInteger();
     private final AtomicInteger landings = new AtomicInteger();
     private long end;
+    private int beam;
+    private int stride;
+    private int ahead;
+    private int tries;
+    private double reachPos;
+    private double reachSpeed;
+    private long tryNanos;
+    private int depth;
+    private double lead;
 
     private SpliceSearch(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, Landing landing,
                          Config config) {
@@ -114,22 +129,50 @@ public final class SpliceSearch {
 
     public static Result improve(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws,
                                  WaveSearch.Goal goal, Landing landing, Config config) throws Exception {
-        return new SpliceSearch(world, worlds, origin, goal, landing, config).run(keys, yaws);
+        SpliceSearch search = new SpliceSearch(world, worlds, origin, goal, landing, config);
+        long began = System.nanoTime();
+        search.end = began + config.budgetNanos;
+        Result plain = search.run(keys, yaws, new int[]{0, 1, 2}, "plain first");
+        Result out = plain;
+        if (config.chains > 1 && config.levels > 2 && !search.stopped()) {
+            Result led = search.run(keys, yaws, new int[]{2, 0, 1}, "lead first");
+            if (led.keys.length < plain.keys.length) {
+                led.passes.addAll(0, plain.passes);
+                out = led;
+            } else {
+                plain.passes.addAll(led.passes);
+            }
+        }
+        out.sims = search.sims.get();
+        out.landTicks = search.landTicks.get();
+        out.nanos = System.nanoTime() - began;
+        out.cpuNanos = search.cpu.get();
+        return out;
     }
 
     private boolean stopped() {
         return System.nanoTime() > end || config.cancelled != null && config.cancelled.getAsBoolean();
     }
 
-    private Result run(int[] startKeys, float[] startYaws) throws Exception {
+    private Result run(int[] startKeys, float[] startYaws, int[] order, String name) throws Exception {
         Result result = new Result();
         long began = System.nanoTime();
-        end = began + config.budgetNanos;
         int[] keys = startKeys.clone();
         float[] yaws = startYaws.clone();
         ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, config.threads));
         try {
+            int step = 0;
             for (int pass = 0; pass < config.passes && !stopped(); pass++) {
+                int level = order[step];
+                beam = config.beam;
+                stride = Math.max(1, config.stride);
+                ahead = level >= 2 ? config.leadAhead : config.ahead;
+                lead = level >= 2 ? config.leadBonus : config.lead;
+                tries = config.tries;
+                reachPos = config.reachPos;
+                reachSpeed = config.reachSpeed;
+                tryNanos = config.tryNanos;
+                depth = level == 0 ? config.depth : config.deepDepth;
                 long passBegan = System.nanoTime();
                 long simsBefore = sims.get();
                 long landBefore = landTicks.get();
@@ -145,7 +188,7 @@ public final class SpliceSearch {
                 final int[] passKeys = keys;
                 final float[] passYaws = yaws;
                 final List<Integer> windows = new ArrayList<Integer>();
-                for (int a = 0; a + 2 < n; a += Math.max(1, config.stride)) {
+                for (int a = 0; a + 2 < n; a += stride) {
                     windows.add(a);
                 }
                 final AtomicInteger cursor = new AtomicInteger();
@@ -178,13 +221,18 @@ public final class SpliceSearch {
                     }
                 }
                 result.passes.add(String.format(Locale.ROOT,
-                        "pass %d: %d to %d%s, wall %.2fs, cpu %.2fs, beam sims %d, lander ticks %d, joins %d, landings %d",
-                        pass + 1, n, best == null ? n : best.keys.length, best == null ? "" : " (window " + best.from + ", " + best.how + ")",
+                        "%s pass %d level %d: %d to %d%s, wall %.2fs, cpu %.2fs, beam sims %d, lander ticks %d, joins %d, landings %d",
+                        name, pass + 1, level, n, best == null ? n : best.keys.length, best == null ? "" : " (window " + best.from + ", " + best.how + ")",
                         (System.nanoTime() - passBegan) / 1e9, (cpu.get() - cpuBefore) / 1e9, sims.get() - simsBefore,
                         landTicks.get() - landBefore, joins.get() - joinsBefore, landings.get() - landingsBefore));
                 if (best == null) {
-                    break;
+                    step++;
+                    if (step >= Math.min(order.length, config.levels)) {
+                        break;
+                    }
+                    continue;
                 }
+                step = 0;
                 keys = best.keys;
                 yaws = best.yaws;
                 result.improved = true;
@@ -220,7 +268,7 @@ public final class SpliceSearch {
 
     private Found window(Movement189 movement, FastPlayer[] ref, int[] keys, float[] yaws, int a) {
         int n = keys.length;
-        int depth = Math.min(config.depth, n - a - 1);
+        int depth = Math.min(this.depth, n - a - 1);
         if (depth < 1) {
             return null;
         }
@@ -302,7 +350,7 @@ public final class SpliceSearch {
                         }
                         double bestFull = Double.POSITIVE_INFINITY;
                         double bestFlat = Double.POSITIVE_INFINITY;
-                        for (int i = a + t + 1; i <= Math.min(n - 1, a + t + config.ahead + 1); i++) {
+                        for (int i = a + t + 1; i <= Math.min(n, a + t + ahead + 1); i++) {
                             FastPlayer q = ref[i];
                             double dx = scratch.posX - q.posX;
                             double dz = scratch.posZ - q.posZ;
@@ -315,14 +363,14 @@ public final class SpliceSearch {
                             boolean same = scratch.onGround == q.onGround && scratch.medium == q.medium
                                     && scratch.inWater == q.inWater;
                             double f = pos + 2.0 * dy + 4.0 * speed + 2.0 * vy + (same ? 0.0 : 0.5);
-                            double g = pos + 4.0 * speed + 0.25 * dy;
-                            if (i <= a + t + config.ahead && f < bestFull) {
+                            double g = pos + 4.0 * speed + 0.25 * dy - lead * (i - a - t);
+                            if (i <= a + t + ahead && f < bestFull) {
                                 bestFull = f;
                             }
                             if (g < bestFlat) {
                                 bestFlat = g;
                             }
-                            if (same && dy < SYNC && vy < SYNC && pos < config.reachPos && speed < config.reachSpeed
+                            if (i < n && same && dy < SYNC && vy < SYNC && pos < reachPos && speed < reachSpeed
                                     && scratch.sneaking == q.sneaking) {
                                 Join j = new Join();
                                 j.layer = t;
@@ -364,7 +412,7 @@ public final class SpliceSearch {
         int tried = 0;
         HashSet<Long> done = new HashSet<Long>();
         for (Join j : pool) {
-            if (tried >= config.tries || stopped()) {
+            if (tried >= tries || stopped()) {
                 break;
             }
             if (j.node < 0 || !done.add(((long) j.layer << 40) | ((long) j.at << 20) | j.node)) {
@@ -380,7 +428,7 @@ public final class SpliceSearch {
             path(layers, j.layer, j.node, k, y, a);
             System.arraycopy(keys, j.at, k, head, n - j.at);
             System.arraycopy(yaws, j.at, y, head, n - j.at);
-            LandRepair.Config c = landing.config(Math.min(config.tryNanos, Math.max(1L, end - System.nanoTime())));
+            LandRepair.Config c = landing.config(Math.min(tryNanos, Math.max(1L, end - System.nanoTime())));
             LandRepair.Result fixed = LandRepair.repair(world, worlds, origin, k, y, goal, c);
             landTicks.addAndGet(fixed.ticksRun);
             if (fixed.landed && fixed.ticks < n) {
@@ -421,7 +469,7 @@ public final class SpliceSearch {
         int[] slot = new int[count];
         Arrays.fill(slot, -1);
         Layer out = new Layer();
-        int keep = Math.min(count, config.beam);
+        int keep = Math.min(count, beam);
         out.states = new FastPlayer[keep];
         out.parent = new int[keep];
         out.key = new int[keep];

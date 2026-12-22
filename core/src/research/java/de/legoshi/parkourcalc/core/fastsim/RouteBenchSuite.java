@@ -763,9 +763,12 @@ public class RouteBenchSuite {
             c.stride = Integer.getInteger("pkc.splice.stride", c.stride);
             c.ahead = Integer.getInteger("pkc.splice.ahead", c.ahead);
             c.tries = Integer.getInteger("pkc.splice.tries", c.tries);
+            c.levels = Integer.getInteger("pkc.splice.levels", c.levels);
+            c.chains = Integer.getInteger("pkc.splice.chains", c.chains);
+            c.lead = Double.parseDouble(System.getProperty("pkc.splice.lead", String.valueOf(c.lead)));
             c.reachPos = Double.parseDouble(System.getProperty("pkc.splice.pos", String.valueOf(c.reachPos)));
             c.reachSpeed = Double.parseDouble(System.getProperty("pkc.splice.speed", String.valueOf(c.reachSpeed)));
-            c.tryNanos = (long) (Double.parseDouble(System.getProperty("pkc.splice.trySec", "0.3")) * 1e9);
+            c.tryNanos = (long) (Double.parseDouble(System.getProperty("pkc.splice.trySec", "0.15")) * 1e9);
         });
         res.total = (System.nanoTime() - t0) / 1e9;
         res.found = cut != null;
