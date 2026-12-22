@@ -50,8 +50,9 @@ final class RouteSiblings {
     private static final long ROUND_NANOS = Long.getLong("pkc.route.siblingRoundMs", 2000L) * 1_000_000L;
     private static final long OWN_NANOS = Long.getLong("pkc.route.siblingOwnMs", 4000L) * 1_000_000L;
     private static final long DRY_NANOS = Long.getLong("pkc.route.siblingDryMs", 700L) * 1_000_000L;
-    private static final long NOTHING_NANOS = Long.getLong("pkc.route.siblingNothingMs", 1500L) * 1_000_000L;
-    private static final long QUIET_NANOS = Long.getLong("pkc.route.siblingQuietMs", 3000L) * 1_000_000L;
+    private static final long NOTHING_NANOS = Long.getLong("pkc.route.siblingNothingMs", 1000L) * 1_000_000L;
+    private static final long QUIET_NANOS = Long.getLong("pkc.route.siblingQuietMs", 2500L) * 1_000_000L;
+    private static final long LAST_NANOS = 800_000_000L;
     private static final double CALM_ENOUGH = 45.0;
     private static final double GAIN = 0.97;
     private static final long WORK = 1_000_000_000L;
@@ -119,7 +120,7 @@ final class RouteSiblings {
         hire(config.threads - config.threads / 2);
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
-        for (int next = 0; !over() && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
+        for (int next = 0; !over() && !quiet() && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
             PlanCalm.Result now = best;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
                 from = now;
@@ -129,8 +130,8 @@ final class RouteSiblings {
             }
         }
         hire(config.threads / 2);
-        gained = Math.max(gained, System.nanoTime() - QUIET_NANOS / 2);
-        while (!over() && System.nanoTime() - gained < QUIET_NANOS) {
+        gained = Math.max(gained, System.nanoTime() - QUIET_NANOS + LAST_NANOS);
+        while (!over() && !quiet()) {
             pause();
         }
         settled = true;
@@ -151,6 +152,10 @@ final class RouteSiblings {
             t.start();
             crew.add(t);
         }
+    }
+
+    private boolean quiet() {
+        return System.nanoTime() - gained > QUIET_NANOS;
     }
 
     private boolean over() {
@@ -193,7 +198,10 @@ final class RouteSiblings {
         running[0] = search;
         try {
             search.run();
-            base = base == null ? search.ways() : base;
+            if (base == null) {
+                base = search.ways();
+                gained = Math.max(gained, ready.get());
+            }
         } catch (RuntimeException e) {
             note.append(", search threw ").append(e);
         }

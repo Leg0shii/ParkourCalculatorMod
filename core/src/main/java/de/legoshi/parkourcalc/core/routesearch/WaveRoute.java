@@ -621,7 +621,7 @@ public final class WaveRoute {
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 2);
     private static final long SEEDS_APART = 1000L;
     private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "2.0"));
-    private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 6000L) * 1_000_000L;
+    private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 0L) * 1_000_000L;
     private static final double SETTLED = 0.97;
     private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
@@ -800,7 +800,9 @@ public final class WaveRoute {
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
                 PlanCalm.Result next = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, threads, note);
-                next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
+                if (quick || from > 0) {
+                    next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
+                }
                 plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
                 if (!sought && !cancelled) {
                     sought = true;
@@ -814,7 +816,7 @@ public final class WaveRoute {
                     }
                 }
             }
-            tracks = !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
+            tracks = TRACK_BESIDE_NANOS > 0L && !quick && plan != null && swapped < TRACK_WORTH * plan.cost;
         }
         if (!cancelled && (plan == null || tracks)) {
             TurnTrack.Config config = new TurnTrack.Config();
