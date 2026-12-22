@@ -185,7 +185,7 @@ public final class RouteSearchController {
     private boolean hopCarry = !"false".equals(System.getProperty("pkc.route.hopCarry"));
     private boolean improveLane = !"false".equals(System.getProperty("pkc.route.improveLane"));
     private boolean windowLane = !"false".equals(System.getProperty("pkc.route.window"));
-    private boolean windowPlain = !"false".equals(System.getProperty("pkc.route.windowPlain"));
+    private boolean windowPlain = Boolean.getBoolean("pkc.route.windowPlain");
     private boolean improveSqueeze = !"false".equals(System.getProperty("pkc.route.improveSqueeze"));
     private boolean waveLate = !"false".equals(System.getProperty("pkc.route.waveLate"));
     private boolean shortenLate = !"false".equals(System.getProperty("pkc.route.shortenLate"));

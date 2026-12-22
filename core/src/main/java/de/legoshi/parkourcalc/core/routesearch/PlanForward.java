@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.function.BooleanSupplier;
+
 final class PlanForward implements PlanReach.Landings {
 
     final PlanMap map;
@@ -8,11 +10,13 @@ final class PlanForward implements PlanReach.Landings {
     private final int limit;
     private final PlanCells[][] nodes;
     private final PlanBackward backward;
+    private final BooleanSupplier stopped;
     private double speed;
     private int next;
 
-    PlanForward(PlanMap map, int limit) {
+    PlanForward(PlanMap map, int limit, BooleanSupplier stopped) {
         this.map = map;
+        this.stopped = stopped;
         this.limit = limit;
         this.reach = new PlanReach(map, this, false);
         this.backward = new PlanBackward(map);
@@ -29,7 +33,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     int seekGoal() {
-        while (firstGoalTick < 0 && next <= limit) {
+        while (firstGoalTick < 0 && next <= limit && !stopped.getAsBoolean()) {
             advance(next);
         }
         return firstGoalTick;
@@ -66,7 +70,7 @@ final class PlanForward implements PlanReach.Landings {
 
     @Override
     public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-        if (tick > limit) {
+        if (tick > limit || stopped.getAsBoolean()) {
             return;
         }
         if (bounce > 0.0 && tick < limit) {

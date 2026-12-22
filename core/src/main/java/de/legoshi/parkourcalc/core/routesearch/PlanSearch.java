@@ -156,9 +156,9 @@ public final class PlanSearch {
         if (!map.hasGoal()) {
             return "no ground in the goal";
         }
-        forward = new PlanForward(map, limit - 1);
+        forward = new PlanForward(map, limit - 1, config.cancelled);
         firstPossibleTick = forward.seekGoal();
-        return firstPossibleTick < 0 ? "goal out of reach" : "";
+        return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : "goal out of reach";
     }
 
     private void search() {
