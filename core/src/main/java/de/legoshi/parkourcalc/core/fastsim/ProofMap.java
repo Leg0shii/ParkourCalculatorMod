@@ -554,7 +554,8 @@ final class ProofMap {
             p.trips = false;
             if (p.touch()) continue;
             if (p.near.length > 0) p.foot = p.low - STEP - EDGE;
-            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= past) p.foot = begin.posY;
+            else if (beside(around, p)) p.foot = p.low - STEP - EDGE;
+            else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= walked[1]) p.foot = begin.posY;
         }
         around.bound();
         boolean more = true;
@@ -580,6 +581,13 @@ final class ProofMap {
                 break;
             }
         }
+    }
+
+    private boolean beside(ExactPads around, Pad p) {
+        for (Pad q : around.around(p, past + walked[1], p.low - STEP - EDGE, p.low)) {
+            if (!q.touch() && q.low < p.low - EDGE && q.low >= p.low - STEP - EDGE && gap(p, q.x0, q.x1, q.z0, q.z1) <= past + walked[1]) return true;
+        }
+        return false;
     }
 
     private static boolean above(Pad q, double low, double high) {
