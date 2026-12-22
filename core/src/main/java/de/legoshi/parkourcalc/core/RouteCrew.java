@@ -46,11 +46,11 @@ final class RouteCrew {
 
     <T> T make(Rank rank, Supplier<T> maker) {
         AtomicReference<T> made = new AtomicReference<T>();
-        AtomicReference<RuntimeException> failed = new AtomicReference<RuntimeException>();
+        AtomicReference<Throwable> failed = new AtomicReference<Throwable>();
         Thread t = thread(rank, "pkc-route-make", () -> {
             try {
                 made.set(maker.get());
-            } catch (RuntimeException e) {
+            } catch (Throwable e) {
                 failed.set(e);
             }
         });
@@ -64,7 +64,9 @@ final class RouteCrew {
             }
         }
         if (interrupted) Thread.currentThread().interrupt();
-        if (failed.get() != null) throw failed.get();
+        Throwable thrown = failed.get();
+        if (thrown instanceof RuntimeException) throw (RuntimeException) thrown;
+        if (thrown instanceof Error) throw (Error) thrown;
         return made.get();
     }
 

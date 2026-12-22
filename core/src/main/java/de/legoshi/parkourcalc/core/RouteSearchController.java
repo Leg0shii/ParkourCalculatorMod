@@ -229,7 +229,8 @@ public final class RouteSearchController {
     private volatile Object planRun;
     private volatile Object carriedRun;
     private volatile List<InputRow> carriedLead;
-    private volatile List<InputRow> carriedRows;
+    private final java.util.concurrent.atomic.AtomicReference<List<InputRow>> carriedRows =
+            new java.util.concurrent.atomic.AtomicReference<List<InputRow>>();
     private volatile boolean tailWarm;
     private volatile WaveRoute unlooping;
     private volatile int unloopTicks;
@@ -1596,23 +1597,37 @@ public final class RouteSearchController {
     private void dropCarried() {
         carriedRun = null;
         carriedLead = null;
-        carriedRows = null;
+        carriedRows.set(null);
     }
 
     private void planRoute(Object run, List<InputRow> rows) {
-        if (carriedRun != run) {
-            tailRoute(run, rows, "plan");
-            return;
+        synchronized (frontLock) {
+            if (carriedRun == run) {
+                List<InputRow> had = carriedRows.get();
+                if (had == null || rows.size() < had.size()) carriedRows.set(rows);
+                return;
+            }
+            if (frontRun == run && frontRows == null) {
+                frontSource = "plan";
+                frontRows = rows;
+                return;
+            }
         }
-        List<InputRow> had = carriedRows;
-        if (had == null || rows.size() < had.size()) carriedRows = rows;
+        tailRoute(run, rows, "plan");
+    }
+
+    private boolean carryPlanOver() {
+        synchronized (frontLock) {
+            if (frontRows != null) return false;
+            carriedRun = planRun;
+            return true;
+        }
     }
 
     private List<InputRow> carriedRoute() {
-        List<InputRow> rows = carriedRows;
         List<InputRow> lead = carriedLead;
-        if (rows == null || lead == null) return null;
-        carriedRows = null;
+        List<InputRow> rows = lead == null ? null : carriedRows.getAndSet(null);
+        if (rows == null) return null;
         List<InputRow> whole = new ArrayList<InputRow>(lead.size() + rows.size());
         for (InputRow row : lead) whole.add(row.copy());
         whole.addAll(rows);
@@ -2016,6 +2031,7 @@ public final class RouteSearchController {
                 frontRows = rows;
                 return;
             }
+            if (frontRun != run && !hopKept) return;
             List<InputRow> later = hopLater;
             if (later == null || rows.size() < later.size()) hopLater = rows;
         }
@@ -2840,6 +2856,10 @@ public final class RouteSearchController {
                             .stall(SHORTEN_STALL_NANOS).stallSims(SHORTEN_STALL_SIMS);
                     if (shortenStream) sh.onBest(got -> submit(got, "shorten"));
                     shortener = sh;
+                    if (laneStop || portfolioStopped) {
+                        shortener = null;
+                        break;
+                    }
                     long ts = System.nanoTime();
                     SimTrace.enter("improve shorten");
                     long since = crew.enter("shorten");
@@ -3404,7 +3424,7 @@ public final class RouteSearchController {
         waveStarted = System.nanoTime();
         wave = w;
         try {
-            if (portfolioStopped) return null;
+            if (portfolioStopped || laneStop) return null;
             return w.guided(lead, threads, nanos);
         } finally {
             wave = null;
@@ -3724,8 +3744,32 @@ public final class RouteSearchController {
         return start;
     }
 
+    private void refusedUnseen(RouteFeed.Candidate c) {
+        if (feed.refuse(c, null, "")) return;
+        List<InputRow> first = firstRaw;
+        if (first == null || first == c.plain || feed.best() != c.plain) return;
+        synchronized (laneLock) {
+            refusedRows.add(c.plain);
+            if (laneBest == c.plain) {
+                laneBest = first;
+                laneBestTicks = first.size();
+                laneVersion++;
+            }
+            if (plainBest == c.plain) {
+                plainBest = first;
+                plainVersion++;
+            }
+        }
+        feed.forget(c);
+        feed.found(first, firstSource);
+    }
+
     private void refused(RouteFeed.Candidate c) {
-        if (liveTicks == 0 || !feed.refuse(c, liveRows, liveSource)) return;
+        if (liveTicks == 0) {
+            refusedUnseen(c);
+            return;
+        }
+        if (!feed.refuse(c, liveRows, liveSource)) return;
         synchronized (laneLock) {
             refusedRows.add(c.plain);
             if (laneBest == c.plain) {
@@ -3807,6 +3851,11 @@ public final class RouteSearchController {
                 if (!seedCarried) {
                     s.cancel();
                     s.run(1_000_000L);
+                }
+                if (retryRow >= 0) {
+                    stopStaged();
+                    stagedRows = null;
+                    hopLater = null;
                 }
                 if (portfolio && retryRow >= 0) startRetryPlan(template, g);
             } else if (portfolio) {
@@ -3910,12 +3959,11 @@ public final class RouteSearchController {
                 expireAttempt(s);
             }
             SimTrace.enter("worker settle");
-            if (seed == null && current.status() != RouteSearch.Status.FOUND && landed() == null && switchReady()) {
+            if (seed == null && current.status() != RouteSearch.Status.FOUND && landed() == null && switchReady() && carryPlanOver()) {
                 if (s.status() == RouteSearch.Status.RUNNING) {
                     s.cancel();
                     s.run(1_000_000L);
                 }
-                carriedRun = planRun;
                 switchPending = true;
                 return;
             }
@@ -3981,7 +4029,9 @@ public final class RouteSearchController {
                 carry.join();
             }
             stopStaged();
+            tailRun = null;
             collectLater();
+            dropCarried();
             closeLander();
             feed.finish();
             calmTheSmoothest(template);
