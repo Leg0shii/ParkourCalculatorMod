@@ -390,11 +390,15 @@ final class PlanTree implements PlanReach.Landings {
             return;
         }
         for (Landing o : found) {
-            if (o.surface == surface && o.tick == tick && o.bounce == bounce && o.leg.same(leg)) {
+            if (o.surface == surface && o.tick == tick && o.bounce == bounce && o.leg.same(leg) && leavesTheWaterAlike(o.leg, leg)) {
                 o.cells.add(kept);
                 return;
             }
         }
         found.add(new Landing(leg, surface, tick, kept, bounce));
+    }
+
+    private boolean leavesTheWaterAlike(PlanReach.Leg a, PlanReach.Leg b) {
+        return a.climb == null || !map.ladders[a.climb.ladder].wet() || a.climb.release == b.climb.release;
     }
 }

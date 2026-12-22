@@ -203,4 +203,28 @@ public class PlanWholeTest {
         }
         assertEquals(PATHS, tried);
     }
+
+    @Test
+    public void keepsTheWayThatSwimsOneMoreTickAfterTheKick() {
+        assertCourse("water-kick", 28);
+        assertCourse("pool-fall", 49);
+    }
+
+    private static void assertCourse(String name, int ticks) {
+        RouteCourseFile course = RouteCourseFile.named(name);
+        PlanWhole.Config kicks = new PlanWhole.Config();
+        kicks.leastTicks = ticks;
+        kicks.maxTicks = ticks;
+        kicks.mostTouches = 3;
+        kicks.onlyWithLadder = false;
+        PlanWhole.Result found = new PlanWhole(course.world, null, course.start.copy(), course.goal, kicks).run();
+        assertEquals(name, ticks, found.ticks);
+        FastPlayer p = course.start.copy();
+        Movement189 movement = Movement189.on(course.world);
+        for (int t = 0; t < ticks; t++) {
+            p.yaw = found.yaws[t];
+            movement.tick(p, found.keys[t]);
+        }
+        assertTrue(name, WaveRoute.reach(course.goal).reached(p));
+    }
 }
