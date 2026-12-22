@@ -126,7 +126,7 @@ final class PlanFalls {
         double vy = motion;
         int first = from;
         for (int n = ticks; cells != null; n++) {
-            while (first < to && (!lasts(y[first], vy) || falls.get(first).tick + n >= limit && to - first == 1)) {
+            while (first < to && (!lasts(falls.get(first), y[first], vy) || falls.get(first).tick + n >= limit && to - first == 1)) {
                 first++;
             }
             if (first == to) {
@@ -176,8 +176,8 @@ final class PlanFalls {
         }
     }
 
-    private boolean lasts(double y, double vy) {
-        return vy > 0.0 || y >= map.lowest - PlanReach.DEPTH;
+    private boolean lasts(Fall fall, double y, double vy) {
+        return vy > 0.0 || y >= reach.deepest(fall.leg);
     }
 
     private boolean same(double y, double other, double vy) {

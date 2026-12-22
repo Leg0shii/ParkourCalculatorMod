@@ -202,7 +202,6 @@ final class PlanReach {
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.plan.turns"));
     private static final int TURN_STEP = 2;
     private static final boolean CROSSES = !"false".equals(System.getProperty("pkc.plan.crosses"));
-    private static final int MOST_ACROSS = 4;
     private static final int ACROSS_TICKS = 7;
     private static final int COARSE = 20;
     static final double CLIMB = falling(0.2);
@@ -589,7 +588,7 @@ final class PlanReach {
     }
 
     boolean flies(Flight f) {
-        return f.cells != null && f.tick < f.limit && (f.vy > 0.0 || f.y >= Math.max(map.lowest - DEPTH, landings.lowest(f.tick + 1) - STEP));
+        return f.cells != null && f.tick < f.limit && (f.vy > 0.0 || f.y >= Math.max(deepest(f.leg), landings.lowest(f.tick + 1) - STEP));
     }
 
     void step(Flight f) {
@@ -668,14 +667,19 @@ final class PlanReach {
     }
 
     private boolean across(int face, int tick, double y) {
+        PlanLadder from = map.ladders[face];
         for (int i = 0; i < map.ladders.length && CROSSES; i++) {
             PlanLadder ladder = map.ladders[i];
-            if (!ladder.wet() && !ladder.sameColumn(map.ladders[face]) && ladder.low < y + PEAK && landings.wants(PlanOrders.ladder(i), tick + 1)
-                    && Math.max(Math.abs(ladder.x - map.ladders[face].x), Math.abs(ladder.z - map.ladders[face].z)) <= MOST_ACROSS) {
+            int ticks = ladder.wet() || ladder.sameColumn(from) ? PlanMap.NONE : PlanAcross.ticks(from, ladder);
+            if (ticks > 0 && y + PlanAcross.fallen(ticks) >= ladder.low && landings.wants(PlanOrders.ladder(i), tick + ticks)) {
                 return true;
             }
         }
         return false;
+    }
+
+    double deepest(Leg leg) {
+        return leg.climb != null && leg.climb.across ? map.lowestBeside(leg.climb.ladder) : map.lowest - DEPTH;
     }
 
     private PlanCells grab(Leg leg, PlanCells cells, int t, double y, double vy, int limit) {

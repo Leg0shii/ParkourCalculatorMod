@@ -255,6 +255,16 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
+    double lowestBeside(int face) {
+        double low = Double.MAX_VALUE;
+        for (PlanLadder ladder : ladders) {
+            if (!ladder.wet() && !ladder.sameColumn(ladders[face]) && PlanAcross.ticks(ladders[face], ladder) > 0) {
+                low = Math.min(low, ladder.low);
+            }
+        }
+        return low;
+    }
+
     private PlanReach.Climb grip(FastPlayer player, int ladder) {
         int height = ladders[ladder].wet() ? PlanPool.height(player.posY) : PlanReach.rounded(player.posY, this);
         return new PlanReach.Climb(ladder, 0, 0, 0, height, PlanReach.NEVER);
