@@ -23,6 +23,8 @@ public class PlanSearchTest {
 
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
 
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
@@ -132,6 +134,30 @@ public class PlanSearchTest {
         PlanSearch.Result r = new PlanSearch(world, null, from, goal, config).run();
         assertTrue(r.note, r.found);
         assertLands(r, 8, 0, 2.0);
+    }
+
+    @Test
+    public void bouncesOnASlimeBlockBetweenOtherBlocks() {
+        ConstraintGoal goal = on(8, 0, 3.0);
+        search(goal);
+        for (int y = 1; y <= 3; y++) {
+            world.set(0, y, 0, STONE);
+        }
+        new Movement189(world).setPosition(from, 0.5, 4.0, 0.5);
+        world.set(9, 1, 1, AIR);
+        world.set(8, 2, 0, STONE);
+        config.maxWork = 20_000_000L;
+        for (int z = -1; z <= 1; z++) {
+            for (int x = 3; x <= 7; x++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        assertFalse(new PlanSearch(world, null, from, goal, config).run().found);
+        world.set(5, 0, 0, SLIME);
+        config.cancelled = () -> !lengths.isEmpty();
+        PlanSearch.Result r = new PlanSearch(world, null, from, goal, config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 8, 0, 3.0);
     }
 
     private void assertClimbs() {

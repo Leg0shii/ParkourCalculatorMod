@@ -230,6 +230,9 @@ final class WindowRows {
         if (backOn) {
             region = plan.contact(rollout.standsOn[0]).rects;
         }
+        if (!end && region == null && bounced(plan, t)) {
+            region = plan.contact(rollout.standsOn[t - 1]).bounces;
+        }
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
         sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
@@ -248,6 +251,10 @@ final class WindowRows {
             return;
         }
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
+    }
+
+    private boolean bounced(WindowPlan plan, int t) {
+        return rollout.standsOn[t - 1] >= 0 && !rollout.states[t - 1].onGround && !plan.contact(rollout.standsOn[t - 1]).bounces.isEmpty();
     }
 
     private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {
