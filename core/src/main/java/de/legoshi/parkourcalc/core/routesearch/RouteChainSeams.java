@@ -121,6 +121,7 @@ public final class RouteChainSeams {
     private static final double RETURN_MOTION = 0.08;
     private static final boolean CROSS = "true".equals(System.getProperty("pkc.route.cross"));
     private static final double CROSS_SHARE = 0.15;
+    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "0.15"));
     private static final double RETURN_FAR = 1.2;
     private static final double MOTION_WEIGHT = 5.0;
     private static final double SAME_STATE = 0.004;
@@ -169,6 +170,8 @@ public final class RouteChainSeams {
     private final AtomicLong sliced = new AtomicLong();
     private final RouteCross cross;
     private final AtomicLong crossed = new AtomicLong();
+    private final AtomicLong wholed = new AtomicLong();
+    private volatile int wholeFrom = Integer.MAX_VALUE;
     private int barren;
     private final RouteJointRows whole;
 
@@ -438,7 +441,7 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
-        if (WHOLE && solveWhole()) {
+        if (WHOLE && solveWhole(false)) {
             return true;
         }
         long began = System.nanoTime();
@@ -464,15 +467,24 @@ public final class RouteChainSeams {
         }
         boolean more = !BEAM && walks() || narrow();
         sliced.addAndGet(System.nanoTime() - began);
-        return more;
+        return more || WHOLE && solveWhole(true);
     }
 
-    private boolean solveWhole() {
+    private boolean solveWhole(boolean idle) {
+        int now = ticks();
+        if (!idle && now >= wholeFrom && wholed.get() > WHOLE_SHARE * sliced.get()) {
+            return false;
+        }
+        long began = System.nanoTime();
         try {
-            return whole.slice(this::tell);
+            boolean ran = whole.slice(this::tell);
+            wholeFrom = ran ? now : wholeFrom;
+            return ran;
         } catch (RuntimeException e) {
             note("whole route stopped by " + e);
             return false;
+        } finally {
+            wholed.addAndGet(System.nanoTime() - began);
         }
     }
 

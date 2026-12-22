@@ -108,7 +108,7 @@ final class RouteChainBeam {
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.beam.quick", "1.5"));
     private static final double QUICK_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.quickAhead", "2.3"));
     private static final boolean FREE_FIRST = !"false".equals(System.getProperty("pkc.beam.freeFirst"));
-    private static final double FREE_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.freeAhead", "0.9"));
+    private static final double FREE_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.freeAhead", "0"));
     private static final int SLOW_LOOK = 2;
     private static final int ASKED_LOOK = 2;
     private static final int ASKED_PATIENCE = 3;
