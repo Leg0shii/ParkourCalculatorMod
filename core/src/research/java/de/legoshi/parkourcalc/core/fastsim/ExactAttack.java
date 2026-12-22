@@ -26,6 +26,7 @@ public final class ExactAttack {
     private final boolean shrink = !"false".equals(System.getProperty("pkc.attack.shrink"));
     private final String looks = System.getProperty("pkc.attack.look", "");
     private final String back = System.getProperty("pkc.attack.back", "");
+    private final boolean edges = Boolean.getBoolean("pkc.attack.edges");
     private final String passes = System.getProperty("pkc.attack.passes", "");
     private final Map<String, Long> notes = new TreeMap<String, Long>();
     private final Map<String, Integer> shown = new TreeMap<String, Integer>();
@@ -142,6 +143,13 @@ public final class ExactAttack {
             for (ExactLookAhead a : ahead) if (!wet && fault == null && a.dead(node, last - t)) fault = "AHEAD " + a.getClass().getSimpleName() + " CALLS IT DEAD: " + (last - t) + " ticks left";
         }
         if (fault != null) return fault;
+        if (edges) {
+            long[] seen = new long[2];
+            fault = ExactAttackEdges.wrong(c, path, random, seen);
+            count("edge rows checked", seen[0]);
+            count("edge rows without a record", seen[1]);
+            if (fault != null) return fault;
+        }
         ExactRun run = new ExactRun(c);
         run.ahead.addAll(ahead);
         run.threads = 1 + random.nextInt(2);
@@ -164,8 +172,9 @@ public final class ExactAttack {
         ExactReport report = run.run((long) (each * 1e9));
         nodes.addAndGet(report.nodes);
         if (count) count(report.stopped ? "stopped by time" : !report.certain() ? "unsupported" : report.open != null ? "open at " + (report.open.ticks() == last ? "the same length" : "fewer ticks") : "refused");
-        if (!report.certain()) return null;
+        if (report.unsupported) return null;
         String where = "tick " + lost[0] + " of " + last + " pass " + lost[1] + " of " + run.passes.size() + why[0];
+        if (report.stopped && lost[0] < 0) return null;
         if (!back.isEmpty()) {
             String cut = pulled(c, path, plan(random), random);
             if (cut != null) return cut;
@@ -279,9 +288,13 @@ public final class ExactAttack {
         return out.length() == 0 ? "-" : out.toString();
     }
 
-    private synchronized void count(String name) {
+    private void count(String name) {
+        count(name, 1L);
+    }
+
+    private synchronized void count(String name, long more) {
         Long n = notes.get(name);
-        notes.put(name, n == null ? 1L : n + 1L);
+        notes.put(name, n == null ? more : n + more);
     }
 
     private synchronized void report() throws Exception {
