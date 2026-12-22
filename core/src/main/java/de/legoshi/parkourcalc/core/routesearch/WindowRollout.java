@@ -24,6 +24,9 @@ final class WindowRollout {
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
+    static final int SOONER = "false".equals(System.getProperty("pkc.plan.turnsSooner")) ? 0 : 1;
+    private static final boolean KEEPS_OFF = !"false".equals(System.getProperty("pkc.plan.keepsOffWalls"));
+    private static final PlanLadder[] NO_SIDES = {};
     private static final boolean GRIPS = !"false".equals(System.getProperty("pkc.route.grips"));
     private static final double LEAST_PRESS = 1.0e-4;
     private static final double TURN_HAIR = 1.0e-9;
@@ -430,9 +433,9 @@ final class WindowRollout {
         double x = -Math.sin(Math.toRadians(heading));
         double z = Math.cos(Math.toRadians(heading));
         double[] way = {x, z};
-        if (t < contact.release) {
-            boolean turned = t >= contact.turn && contact.beside.within(p, push);
-            hold(turned ? contact.beside : contact.grip, turned ? contact.grip : null, p, push, way);
+        if (t < contact.release && t != contact.slipAt) {
+            boolean turned = t >= contact.turn - SOONER && contact.beside.within(p, push);
+            hold(turned ? contact.beside : contact.grip, turned ? contact.grip : null, KEEPS_OFF && !contact.endsAtGrab ? contact.sides : NO_SIDES, p, push, way);
         } else {
             letGo(contact.grip, p, push, way);
             letGo(contact.beside, p, push, way);
@@ -464,15 +467,19 @@ final class WindowRollout {
         }
     }
 
-    private static void hold(PlanLadder face, PlanLadder left, FastPlayer p, double push, double[] way) {
+    private void hold(PlanLadder face, PlanLadder left, PlanLadder[] sides, FastPlayer p, double push, double[] way) {
         boolean alongX = face.normalX == 0;
         double motion = alongX ? p.motionX : p.motionZ;
         double kept = Math.abs(motion) < INERTIA ? 0.0 : motion;
         double low = (-SLIDE - kept) / push;
         double high = (SLIDE - kept) / push;
-        if (left != null) {
-            int side = left.normalX + left.normalZ;
-            double most = side * (left.wall - (alongX ? p.posX : p.posZ) - kept) / push - LEAST_PRESS;
+        for (int i = left == null ? 0 : -1; i < sides.length; i++) {
+            PlanLadder wall = i < 0 ? left : sides[i];
+            if (i >= 0 && ((wall.normalX != 0) != alongX || !wall.touches(p.posY + p.motionY))) {
+                continue;
+            }
+            int side = wall.normalX + wall.normalZ;
+            double most = side * (wall.wall - (alongX ? p.posX : p.posZ) - kept) / push - LEAST_PRESS;
             low = side < 0 ? Math.max(low, -most) : low;
             high = side > 0 ? Math.min(high, most) : high;
         }
