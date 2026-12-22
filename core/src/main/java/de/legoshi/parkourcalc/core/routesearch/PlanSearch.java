@@ -110,6 +110,7 @@ public final class PlanSearch {
         final List<Integer> order;
         PlanOpening opening;
         PlanKicks.Kick kick;
+        int pools;
         private final Map<List<Integer>, int[]> kicks = new HashMap<List<Integer>, int[]>();
         final Set<List<Object>> grabs = ConcurrentHashMap.<List<Object>>newKeySet();
 
@@ -129,6 +130,7 @@ public final class PlanSearch {
                 known = new Root(start, keys, yaws, map, new PlanOrders.Guide(contacts, 0), order);
                 known.deadEnds = deadEnds;
                 known.kick = kick;
+                known.pools = pools;
                 byOrder.put(contacts, known);
             }
             return known;
@@ -203,6 +205,7 @@ public final class PlanSearch {
     }
 
     private static final int BEHIND_RANK = 8;
+    private static final double POOL_DIVE = 20.0;
     private static final int MOST_ORDER_RANK = 8;
     private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
@@ -372,7 +375,7 @@ public final class PlanSearch {
         if (!map.hasGoal()) {
             return "no ground in the goal";
         }
-        forward = new PlanForward(map, limit - 1, config.cancelled);
+        forward = new PlanForward(map, limit - 1, config.cancelled, config.threads);
         firstPossibleTick = forward.seekGoal();
         return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : NO_WAY;
     }
@@ -515,7 +518,7 @@ public final class PlanSearch {
 
     private synchronized void add(Task task) {
         task.order = orders++;
-        task.dive += config.dive * task.level.root.offset;
+        task.dive += config.dive * task.level.root.offset + POOL_DIVE * task.level.root.pools;
         lanes.get(SHARED ? task.level.lane : TO_GOAL).add(task);
         notifyAll();
     }
@@ -944,6 +947,7 @@ public final class PlanSearch {
         roots.incrementAndGet();
         PlanLadder wall = map.ladders[touch.ladder];
         next.kick = wall.wet() ? firstKicks.add(map, wall, player, next.offset) : null;
+        next.pools = root.pools + (wall.wet() && (root.map.held == null || root.map.ladders[root.map.held.ladder].pool != wall.pool) ? 1 : 0);
         open(next, level.target, level.extra + later);
         return next.kick != null && !next.kick.behind;
     }
