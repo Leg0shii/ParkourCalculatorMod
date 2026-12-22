@@ -71,6 +71,14 @@ public class PlanLooseTest {
     }
 
     @Test
+    public void severalThreadsEndOnTheSameLength() {
+        config.threads = 4;
+        PlanLoose.Result r = loose().run();
+        assertTrue(r.note, r.found());
+        assertEquals(r.note, shortest(), r.keys.length);
+    }
+
+    @Test
     public void offersNothingAsLongAsARouteFoundElsewhere() {
         PlanLoose search = loose();
         search.shorterThan(shortest());

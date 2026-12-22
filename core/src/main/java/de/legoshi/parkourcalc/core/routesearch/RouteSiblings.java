@@ -51,7 +51,7 @@ final class RouteSiblings {
     private final long end;
     private final List<double[]> paths = new ArrayList<double[]>();
     private volatile long fresh;
-    private PlanSearch base;
+    private PlanForward base;
     private PlanCalm.Result best;
     private int landed;
     private int seen;
@@ -102,7 +102,7 @@ final class RouteSiblings {
         c.maxWork = WORK;
         c.siblings = true;
         c.ownOrders = own;
-        c.twin = base;
+        c.mapped = base;
         fresh = Long.MAX_VALUE;
         c.cancelled = () -> over() || System.nanoTime() > until || System.nanoTime() - fresh > DRY_NANOS;
         if (own) {
@@ -125,7 +125,7 @@ final class RouteSiblings {
         for (Thread t : crew) {
             finish(t);
         }
-        base = base == null && search.firstPossibleTick() >= 0 ? search : base;
+        base = base == null ? search.ways() : base;
         double after = best == null ? Double.MAX_VALUE : best.cost;
         note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", own ? "own " : "", best == null ? -1.0 : after, (System.nanoTime() - began) / 1e9));
         return after < GAIN * before;

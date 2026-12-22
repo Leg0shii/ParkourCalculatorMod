@@ -47,12 +47,13 @@ final class PlanMap implements Cloneable {
     final double goalX;
     final double goalZ;
     final double lowest;
+    final PlanHop[] hops;
     int start;
     final int rows;
     final int words;
     private final int cornerX;
     private final int cornerZ;
-    private final double[][] blocks;
+    final double[][] blocks;
     private final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
@@ -139,6 +140,7 @@ final class PlanMap implements Cloneable {
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
         }
         lowest = deepest;
+        hops = PlanHop.collect(this);
         int ground = origin.onGround ? under(stands, origin) : NONE;
         start = origin.onGround && ground < 0 ? surfaces.length - 1 : ground;
         int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
@@ -170,7 +172,7 @@ final class PlanMap implements Cloneable {
     }
 
     private PlanReach.Climb grip(FastPlayer player, int ladder) {
-        int height = ladders[ladder].wet() ? PlanPool.height(player.posY) : PlanReach.rounded(player.posY, lowest);
+        int height = ladders[ladder].wet() ? PlanPool.height(player.posY) : PlanReach.rounded(player.posY, this);
         return new PlanReach.Climb(ladder, 0, 0, 0, height, PlanReach.NEVER);
     }
 
@@ -201,6 +203,12 @@ final class PlanMap implements Cloneable {
 
     int size() {
         return rows * words;
+    }
+
+    long[] area(double[] rect) {
+        long[] out = new long[size()];
+        fill(out, rect, true);
+        return out;
     }
 
     boolean kicks() {
@@ -345,6 +353,14 @@ final class PlanMap implements Cloneable {
             }
         }
         return false;
+    }
+
+    boolean keepsHeight(double from, double to) {
+        boolean out = ceilingsBetween(from + 2.0 * SAME, to).length > 0;
+        for (PlanHop hop : hops) {
+            out |= surfaces[hop.surface].height == from;
+        }
+        return out;
     }
 
     double[] ceilingsBetween(double from, double to) {
