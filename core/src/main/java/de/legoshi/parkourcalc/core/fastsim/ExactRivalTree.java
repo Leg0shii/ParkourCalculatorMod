@@ -116,6 +116,7 @@ final class ExactRivalTree {
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int SORTS = 8;
     private static final int PATIENCE = Integer.getInteger("pkc.rival.patience", 60);
+    private static final int HALF_PATIENCE = Integer.getInteger("pkc.rival.halfPatience", 15);
     private static final double ALIVE = Double.parseDouble(System.getProperty("pkc.rival.alive", "0.5"));
     private final java.util.Set<Long> alive = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicInteger spared = new java.util.concurrent.atomic.AtomicInteger();
@@ -250,6 +251,7 @@ final class ExactRivalTree {
             own.front = new int[] {first, Math.min(high, last)};
             own.stop = stop;
             own.truth = truth;
+            own.say = say;
             own.root = new Step(null, null, true);
             Leaf leaf = new Leaf(join.join(f, coarse, first, own.front[1], 0, null), own.root);
             leaf.level = 0;
@@ -378,7 +380,7 @@ final class ExactRivalTree {
                 alive.clear();
                 for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
                 boolean[] seen = new boolean[last + 1];
-                while (f.openEdges() > 0 && vain < (until > 0 ? PATIENCE / 4 : PATIENCE)) {
+                while (f.openEdges() > 0 && vain < (until > 0 ? HALF_PATIENCE : PATIENCE)) {
                     int t = narrow(f, level, seen);
                     if (t < 0) break;
                     seen[t] = true;
@@ -971,7 +973,19 @@ final class ExactRivalTree {
         return split != null ? made(leaf, split, memo) : fail(leaf, flow);
     }
 
-    private List<Leaf> made(Leaf leaf, List<ExactRivalCut> cuts, ExactRivalCone.Memo memo) {
+    private List<ExactRivalCut> covering(Leaf leaf, List<ExactRivalCut> cuts) {
+        ExactRivalCut one = cuts.get(0);
+        if (cuts.size() != 2 || !one.aims()) return cuts;
+        for (Step s = leaf.step; s != null; s = s.parent) if (s.cut != null && s.cut.sorts(one)) return cuts;
+        List<ExactRivalCut> out = new ArrayList<ExactRivalCut>(cuts);
+        out.add(one.others());
+        out.get(2).what = one.what;
+        tell("SECTOR at tick %d without a split before it, the other ways stay in a part of their own", one.tick);
+        return out;
+    }
+
+    private List<Leaf> made(Leaf leaf, List<ExactRivalCut> split, ExactRivalCone.Memo memo) {
+        List<ExactRivalCut> cuts = covering(leaf, split);
         List<Leaf> out = new ArrayList<Leaf>();
         for (ExactRivalCut cut : cuts) {
             Leaf l = new Leaf(leaf.field.with(Collections.singletonList(cut)), new Step(leaf.step, cut, leaf.base == null));
@@ -982,10 +996,7 @@ final class ExactRivalTree {
             out.add(l);
         }
         leaf.step.left = cuts.size();
-        for (Step s = leaf.step; s != null; s = s.parent) if (cuts.get(0).aimed() && s.cut != null && s.cut.aims() && s.cut.tick == cuts.get(0).tick) {
-            leaf.step.reason.set(s.depth);
-            break;
-        }
+        for (Step s = leaf.step; s != null; s = s.parent) if (cuts.get(0).aimed() && s.cut != null && s.cut.aims() && s.cut.tick == cuts.get(0).tick) leaf.step.reason.set(s.depth);
         return out;
     }
 
