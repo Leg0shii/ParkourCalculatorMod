@@ -125,7 +125,7 @@ final class ExactLandDecide implements ExactRun.Decide {
             ExactLandStep step = way.steps.get(t);
             if (!step.crept || step.unknown) continue;
             for (int axis = 0; axis < 2; axis++) {
-                if (!step.free(axis)) continue;
+                if (!step.free(axis) || !learn.solver.crept[2 * t + axis]) continue;
                 double wanted = learn.solver.value[ExactChainSolver.MOVE][2 * t + axis];
                 double move = learn.solver.value[ExactChainSolver.CREEP][2 * t + axis];
                 if (Math.abs(wanted - move) > HELD) way.hold(t, axis, move, wanted);
