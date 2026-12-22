@@ -82,7 +82,7 @@ final class ExactCase {
         check(stop);
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
-        heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
+        heights = map != null ? map.heights() : reach.heights(horizon, start.posY, start.motionY, start.onGround);
         check(stop);
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;

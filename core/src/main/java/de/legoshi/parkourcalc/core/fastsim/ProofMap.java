@@ -24,6 +24,7 @@ final class ProofMap {
     private static final double RUNG = 0.1181;
     private static final double AIR_PUSH = 0.02601;
     private static final int LONGEST = 200;
+    private static final double LARGEST_FALL = 4.0;
     private static final double[] DROP = arc(-0.0784000015258789);
     private static final double[] HANG = arc(CLIMB);
     private static final double[] SLIP = arc(-0.15D);
@@ -824,9 +825,9 @@ final class ProofMap {
             if (p.toGoal > ticks) break;
             if (wet && !p.pool) continue;
             if (inside(p, low, high, ground, x0, x1, z0, z1)) return true;
-            if (i >= window.ready) window.fill(this, i);
             int most = Math.min(LONGEST, ticks - p.toGoal);
-            if (most < 1) continue;
+            if (!near(p, most, leads, pushes, x0, x1, z0, z1, left, right, back, forth)) continue;
+            if (i >= window.ready) window.fill(this, i);
             if (near(p, last(window.ways[i], most), leads, pushes, x0, x1, z0, z1, left, right, back, forth)) return true;
             for (Bump bump : window.bumps) {
                 if (bump.tick > most) break;
@@ -846,6 +847,16 @@ final class ProofMap {
 
     int pools() {
         return pools;
+    }
+
+    double[] heights() {
+        double low = Math.min(goal.y, lowStart);
+        double high = Math.max(goal.y, highest);
+        for (Pad p : useful) {
+            low = Math.min(low, p.low);
+            high = Math.max(high, p.high + effects.apex);
+        }
+        return new double[] {low - LARGEST_FALL, high + 0.1, 0};
     }
 
     double top() {
