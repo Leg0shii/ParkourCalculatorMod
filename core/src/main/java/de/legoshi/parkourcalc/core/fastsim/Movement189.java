@@ -46,6 +46,10 @@ public class Movement189 implements FastMovement {
         return MovementRules.SNEAK_PROBE_1_8;
     }
 
+    int sprintTicks() {
+        return MovementRules.SPRINT_TICKS_1_8;
+    }
+
     boolean lowSneak() {
         return false;
     }
@@ -63,6 +67,10 @@ public class Movement189 implements FastMovement {
     }
 
     boolean openLiquidEdge() {
+        return false;
+    }
+
+    boolean wideGather() {
         return false;
     }
 
@@ -185,7 +193,8 @@ public class Movement189 implements FastMovement {
 
     private void sprintMachine(FastPlayer p, int keys) {
         int toggle = p.sprintToggleTimer > 0 ? p.sprintToggleTimer - 1 : 0;
-        int left = p.sprintingTicksLeft;
+        int full = sprintTicks();
+        int left = full == 0 ? 0 : p.sprintingTicksLeft;
         boolean sprinting = p.sprinting;
         if (left > 0) {
             left--;
@@ -206,12 +215,12 @@ public class Movement189 implements FastMovement {
                 toggle = 7;
             } else {
                 sprinting = true;
-                left = 600;
+                left = full;
             }
         }
         if (!sprinting && forward >= 0.8F && sprintKey) {
             sprinting = true;
-            left = 600;
+            left = full;
         }
         if (sprinting && (forward < 0.8F || p.collidedHorizontally)) {
             sprinting = false;
@@ -597,6 +606,10 @@ public class Movement189 implements FastMovement {
         FastWorld w = world;
         int near = w.near(i, k - 1, i1, j - 1, l - 1, j1 - 1);
         gatherNear = near;
+        if (w.overhanging() && wideGather()) {
+            gatherWide(minX, minY, minZ, maxX, maxY, maxZ);
+            return;
+        }
         if ((near & FastWorld.NEAR_BOXED) == 0) {
             return;
         }
@@ -636,23 +649,44 @@ public class Movement189 implements FastMovement {
         for (int x = i; x < j; x++) {
             for (int z = i1; z < j1; z++) {
                 for (int y = k - 1; y < l; y++) {
-                    BlockKind kind = world.at(x, y, z);
-                    int n = kind.boxCount;
-                    if (n == 0) continue;
-                    double[] b = kind.boxes;
-                    for (int q = 0; q < n; q++) {
-                        int o = q * 6;
-                        double bMinX = (double) x + b[o];
-                        double bMinY = (double) y + b[o + 1];
-                        double bMinZ = (double) z + b[o + 2];
-                        double bMaxX = (double) x + b[o + 3];
-                        double bMaxY = (double) y + b[o + 4];
-                        double bMaxZ = (double) z + b[o + 5];
-                        if (bMaxX > minX && bMinX < maxX && bMaxY > minY && bMinY < maxY && bMaxZ > minZ && bMinZ < maxZ) {
-                            add(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ);
-                        }
-                    }
+                    addTouching(world.at(x, y, z), x, y, z, minX, minY, minZ, maxX, maxY, maxZ);
                 }
+            }
+        }
+    }
+
+    private void gatherWide(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        int x0 = floor(minX) - 1;
+        int x1 = ceil(maxX);
+        int y0 = floor(minY) - 1;
+        int y1 = ceil(maxY);
+        int z0 = floor(minZ) - 1;
+        int z1 = ceil(maxZ);
+        for (int x = x0; x <= x1; x++) {
+            boolean sideX = x == x0 || x == x1;
+            for (int z = z0; z <= z1; z++) {
+                boolean sideZ = z == z0 || z == z1;
+                if (sideX && sideZ) continue;
+                int top = sideX || sideZ ? y1 - 1 : y1;
+                for (int y = y0; y <= top; y++) {
+                    addTouching(world.at(x, y, z), x, y, z, minX, minY, minZ, maxX, maxY, maxZ);
+                }
+            }
+        }
+    }
+
+    private void addTouching(BlockKind kind, int x, int y, int z, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        double[] b = kind.boxes;
+        for (int q = 0; q < kind.boxCount; q++) {
+            int o = q * 6;
+            double bMinX = (double) x + b[o];
+            double bMinY = (double) y + b[o + 1];
+            double bMinZ = (double) z + b[o + 2];
+            double bMaxX = (double) x + b[o + 3];
+            double bMaxY = (double) y + b[o + 4];
+            double bMaxZ = (double) z + b[o + 5];
+            if (bMaxX > minX && bMinX < maxX && bMaxY > minY && bMinY < maxY && bMaxZ > minZ && bMinZ < maxZ) {
+                add(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ);
             }
         }
     }
