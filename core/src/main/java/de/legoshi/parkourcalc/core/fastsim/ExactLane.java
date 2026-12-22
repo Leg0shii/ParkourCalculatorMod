@@ -194,7 +194,7 @@ public final class ExactLane implements Runnable {
     }
 
     private int first() {
-        if (config.door == null || refused >= HUNGER_MOST || System.nanoTime() - began < config.hungerNanos) return 0;
+        if (config.door == null || Math.max(refused, hopeless) >= HUNGER_MOST || System.nanoTime() - began < config.hungerNanos) return 0;
         if (ceiling == NONE) return climb(config.most + 1);
         tried = Math.max(tried, ceiling) + 1;
         return tried <= Math.min(ceiling + REACH, config.most) ? tried : 0;
@@ -230,7 +230,7 @@ public final class ExactLane implements Runnable {
         if (from <= 0) {
             asked = best - 1;
             put(best - 1, config.tailNanos, true);
-            if (refused < best - 1 && ticks() == best) shorter();
+            if (refused < best - 1 && !tailsOver && ticks() == best) shorter();
             return true;
         }
         FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
@@ -302,7 +302,7 @@ public final class ExactLane implements Runnable {
     private int tail(FastWorld there, FastWorld[] later, FastPlayer at, int horizon, BooleanSupplier stop, long since) throws Exception {
         ExactCase problem;
         try {
-            problem = new ExactCase(later, there, at, target(), horizon, true, null, stop);
+            problem = new ExactCase(later, there, at, target(), horizon, true, null, stop, () -> 0);
         } catch (CancellationException e) {
             check();
             note("last %d %s in the setup", horizon + 1, full ? "too big" : "cut");
@@ -339,7 +339,7 @@ public final class ExactLane implements Runnable {
         BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
         ExactCase problem;
         try {
-            problem = new ExactCase(timeline, world, start, target(), horizon, true, null, stop, () -> above(stop));
+            problem = new ExactCase(timeline, world, start, target(), horizon, true, null, stop, () -> config.climbs ? above(stop) : 0);
         } catch (CancellationException e) {
             note("%d %s in the setup %.2fs", horizon, full ? "too big" : "cut", (System.nanoTime() - since) / 1.0e9);
             if (!glance || full) unfinished(horizon);
@@ -364,7 +364,13 @@ public final class ExactLane implements Runnable {
             note("%d found%s %.2fs %d", horizon, open(end.found, 0, start) ? "" : " but not taken", seconds, report.nodes);
             if (overtaken(horizon)) return;
         }
-        if (report.refused >= horizon && known) {
+        if (report.refused >= horizon && !known) {
+            tailsOver = true;
+            hopeless = Math.max(hopeless, horizon);
+            note("%d no in the known blocks %.2fs %d", horizon, seconds, report.nodes);
+            return;
+        }
+        if (report.refused >= horizon) {
             refuse(horizon, problem.region);
             lastSeconds = seconds;
             step = seconds < QUICK_SECONDS ? Math.min(STEP_MOST, 2 * step) : seconds > SLOW_SECONDS ? 1 : STEP;
