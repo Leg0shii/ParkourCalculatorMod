@@ -185,6 +185,11 @@ final class WindowDescent {
         return thrift == null ? hit : thrift.spent(stage, rollout.ticks - before, hit);
     }
 
+    void against(WindowSides.Side side) {
+        rollout.stop = side;
+        rows.sides.passed = side;
+    }
+
     boolean stopped(WindowPlan plan, double[] headings, int rounds, WindowSides.Side side) {
         rollout.stop = side;
         try {
@@ -794,7 +799,9 @@ final class WindowDescent {
             }
             quick.afresh();
             quick.mayGiveUp(outer == 0, trail != null);
+            rows.sides.relaxed = true;
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
+            rows.sides.relaxed = false;
             rows.until = Integer.MAX_VALUE;
             relaxedMiss = Math.sqrt(cost);
             now = quick.headings(headings);
