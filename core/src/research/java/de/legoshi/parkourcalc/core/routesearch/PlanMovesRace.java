@@ -314,7 +314,8 @@ public final class PlanMovesRace {
                         row = row(seed, tally);
                     } catch (RuntimeException e) {
                         count(tally, "THREW");
-                        row = "THREW " + seed + " " + e + " " + Arrays.asList(e.getStackTrace()).subList(0, 3);
+                        Throwable why = e.getCause() == null ? e : e.getCause();
+                        row = "THREW " + seed + " " + why + " " + Arrays.asList(why.getStackTrace()).subList(0, Math.min(9, why.getStackTrace().length));
                     }
                     if (!row.isEmpty()) {
                         System.out.println(row);

@@ -1228,7 +1228,7 @@ final class PlanReach {
         int slips = 0;
         for (int t = tick; cells != null && t < limit && !landings.over(); t++) {
             boolean ends = !map.ladders[face].spans(y + CLIMB);
-            if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB) - LATE, y + PEAK)) {
+            if (ends || t - tick < EARLY_RELEASES || PlanMovesHalfway.leaves(t - tick) || map.topBetween(y + falling(CLIMB) - LATE, y + PEAK)) {
                 drop(leg.on(held.until(t)), cells, t, y, limit);
             } else if (across(face, t, y)) {
                 drop(leg.on(held.acrossAt(t)), cells, t, y, limit);
