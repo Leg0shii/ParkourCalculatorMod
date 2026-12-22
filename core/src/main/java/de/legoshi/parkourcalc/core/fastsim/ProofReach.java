@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 final class ProofReach {
 
     private static final double HEIGHT = 1.8F;
+    private static final double LOW = 1.65F;
     private static final double STEP = 0.6F;
     private static final double EDGE = 1.0e-6;
     private static final double REST = -0.08D * 0.9800000190734863D;
@@ -40,6 +41,7 @@ final class ProofReach {
     private final boolean[] iceRows;
     private final boolean[] slimeRows;
     private final boolean[] bounceRows;
+    private boolean beds;
     private final double[] bounceTops;
     private final int baseRow;
     private final double goalHeight;
@@ -131,7 +133,7 @@ final class ProofReach {
         double highest = Double.POSITIVE_INFINITY;
         if (map != null) {
             double[] b = map.bounds();
-            lowest = Math.min(b[1], map.lowStart) + HEIGHT - 0.1;
+            lowest = Math.min(b[1], map.lowStart) + (effects.game.lowSneak ? LOW : HEIGHT) - 0.1;
             if (map.slimes() == 0) highest = Math.max(b[4] + effects.apex + 0.01, map.apex) + HEIGHT + effects.leap;
         }
         for (FastWorld w : worlds) {
@@ -139,9 +141,10 @@ final class ProofReach {
                 for (int z = floor(region[2]) - 1; z <= floor(region[5]) + 1; z++) {
                     for (int y = y0; y <= y1; y++) {
                         BlockKind kind = w.at(x, y, z);
-                        if (kind.has(BlockKind.LADDER)) ladderRows[y - y0] = true;
+                        if (effects.game.grips(kind)) ladderRows[y - y0] = true;
                         if (kind.slipperiness > 0.9F) iceRows[y - y0] = true;
-                        if (kind.has(BlockKind.SLIME)) slimeRows[y - y0] = true;
+                        if (effects.game.bounces(kind)) slimeRows[y - y0] = true;
+                        beds |= effects.game.bouncyBeds && kind.has(BlockKind.BED);
                         for (int i = 0; i < kind.boxCount; i++) {
                             top.add(y + kind.boxes[i * 6 + 4]);
                             double under = y + kind.boxes[i * 6 + 1];
@@ -384,7 +387,7 @@ final class ProofReach {
     }
 
     void next(double y, double vy, boolean ground, boolean loose, boolean jump, Sink out) {
-        double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
+        double speed = effects.game.cut(vy);
         if (jump) speed = effects.leap;
         move(y, speed, ground, loose, false, out);
         if (speed < 0.0D && rows(ladderRows, y, loose)) {
@@ -416,6 +419,7 @@ final class ProofReach {
         emit(y, REST, ground, loose, held, out);
         if (rows(bounceRows, y - 0.20000000298023224D, loose)) {
             emit(y, (Math.abs(speed) - 0.08D) * 0.9800000190734863D, ground, loose, held, out);
+            if (beds) emit(y, (Math.abs(speed) * MovementRules.BED_BOUNCE - 0.08D) * 0.9800000190734863D, ground, loose, held, out);
         }
     }
 
@@ -426,9 +430,8 @@ final class ProofReach {
         boolean lip = false;
         boolean floats = false;
         if (speed > 0.0D) {
-            for (int i = from(bottoms, y + HEIGHT - EDGE); i < bottoms.length && bottoms[i] < y + width + HEIGHT + speed; i++) {
-                settle(Math.max(y, bottoms[i] - HEIGHT), speed, false, false, false, out);
-            }
+            bump(y, speed, width, HEIGHT, out);
+            if (effects.game.lowSneak) bump(y, speed, width, LOW, out);
         } else if (speed < 0.0D) {
             for (int i = from(floors, y + speed - EDGE); i < floors.length && floors[i] <= y + width + EDGE; i++) {
                 lip |= lips[i] <= y + width + STEP + EDGE;
@@ -445,6 +448,12 @@ final class ProofReach {
                 land(tops[i], speed, lands, out);
             }
             if (step || floats) settle(y, speed, lands, loose, held || loose || !ground, out);
+        }
+    }
+
+    private void bump(double y, double speed, double width, double body, Sink out) {
+        for (int i = from(bottoms, y + body - EDGE); i < bottoms.length && bottoms[i] < y + width + body + speed; i++) {
+            settle(Math.max(y, bottoms[i] - body), speed, false, false, false, out);
         }
     }
 

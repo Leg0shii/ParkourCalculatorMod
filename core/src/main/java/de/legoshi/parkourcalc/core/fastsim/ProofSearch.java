@@ -346,7 +346,7 @@ final class ProofSearch {
             own.step(n, sink(from, n.y, n.y, n.y, null, made));
             return;
         }
-        ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy, ExactBlocksEffects.leap(own.constants.jumpBoost));
+        ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy, own.effects);
         ProofTiles.Tile tile = own.tile(n);
         for (double[] part : heights.parts(from.low, from.high, n.vy)) {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
