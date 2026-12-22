@@ -45,6 +45,31 @@ final class AheadBench {
         return out;
     }
 
+    private static double kept() {
+        for (int i = 0; i < 3; i++) System.gc();
+        Runtime r = Runtime.getRuntime();
+        return (r.totalMemory() - r.freeMemory()) / 1e6;
+    }
+
+    private static RouteBenchSuite.Result memory(RouteBenchSuite.Problem p, FastPlayer start, double seconds) throws Exception {
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
+        RouteAhead ahead = new RouteAhead(new RouteMemory());
+        double empty = kept();
+        double cpu = cpu();
+        ahead.prepare(new RouteMemory.Request(w0, p.timeline, start, p.goal));
+        for (int i = 1; i <= 4; i++) {
+            Thread.sleep((long) (seconds * 250));
+            System.out.println(String.format(Locale.ROOT, "AHEAD %s after %.0f s ahead: %.0f MB kept, thread %.1f s", p.label, seconds * i / 4, kept() - empty, cpu() - cpu));
+        }
+        ahead.close();
+        Thread.sleep(500L);
+        System.out.println(String.format(Locale.ROOT, "AHEAD %s closed: %.0f MB", p.label, kept() - empty));
+        return new RouteBenchSuite.Result();
+    }
+
     static RouteBenchSuite.Result run(RouteBenchSuite.Problem p, long budget) throws Exception {
         RouteBenchSuite.Result res = new RouteBenchSuite.Result();
         int threads = Integer.getInteger("pkc.probe.threads", 2);
@@ -52,6 +77,7 @@ final class AheadBench {
         double before = Double.parseDouble(System.getProperty("pkc.ahead.before", "3"));
         String parts = System.getProperty("pkc.ahead.parts", "first,second,ahead,later,earlier");
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        if (parts.equals("memory")) return memory(p, start, seconds);
         start.speed = 0;
         start.slowness = 0;
         start.jumpBoost = 0;

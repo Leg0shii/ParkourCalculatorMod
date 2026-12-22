@@ -21,6 +21,7 @@ final class RouteAheadSearch {
     private int threads;
     private int priority;
     private long until;
+    private long waterUntil;
     private long crewUntil;
     private int shortest = Integer.MAX_VALUE;
     private volatile long worked;
@@ -57,7 +58,8 @@ final class RouteAheadSearch {
         this.threads = threads;
         this.priority = priority;
         this.listener = listener;
-        until = most;
+        until = listener == null ? most : worked + most;
+        waterUntil = listener == null ? most : worked + Math.max(most, RouteAhead.WATER_WORK);
         crewUntil = worked + CREW_WORK;
         wanted = true;
         if (driver != null) {
@@ -117,7 +119,7 @@ final class RouteAheadSearch {
     }
 
     private synchronized boolean goesOn() {
-        if (!wanted || closed || finished || worked >= until) {
+        if (!wanted || closed || finished || worked >= (search.swims() ? waterUntil : until)) {
             driver = null;
             notifyAll();
             return false;

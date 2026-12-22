@@ -370,6 +370,11 @@ public final class PlanSearch {
         return result;
     }
 
+    boolean swims() {
+        PlanMap known = map;
+        return known != null && known.pools.length > 0;
+    }
+
     void settle(long budget) {
         mostWork = work.get() + budget;
         if (config.proves && searching && result.bound.triedUnder(limit) && !stopped()) {
