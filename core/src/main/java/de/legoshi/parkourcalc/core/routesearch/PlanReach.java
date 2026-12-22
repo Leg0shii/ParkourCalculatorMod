@@ -123,6 +123,14 @@ final class PlanReach {
             return true;
         }
 
+        default boolean wants(int contact, int tick) {
+            return true;
+        }
+
+        default double lowest(int tick) {
+            return Double.NEGATIVE_INFINITY;
+        }
+
         boolean touch(Leg leg, Climb climb, PlanCells cells);
 
         void land(Leg leg, int surface, int tick, PlanCells cells, double bounce);
@@ -462,7 +470,7 @@ final class PlanReach {
         Leg step = new Leg(surface, tick, WindowContact.Exit.STEP);
         for (int other = 0; other < map.surfaces.length; other++) {
             double up = map.surfaces[other].height - height;
-            if (other == surface || map.surfaces[other].perch || up < -SAME || up > STEP) {
+            if (other == surface || map.surfaces[other].perch || up < -SAME || up > STEP || !landings.wants(other, tick + 1) && !landings.wants(other, tick + PlanVault.TICKS)) {
                 continue;
             }
             PlanCells vaulted = tick + PlanVault.TICKS <= limit && PlanVault.fits(map, surface, other) ? PlanVault.forward(this, surface, other, cells) : null;
@@ -512,7 +520,7 @@ final class PlanReach {
         double y = height;
         double vy = motion;
         double first = push;
-        for (int t = tick; cells != null && t < limit && (vy > 0.0 || y >= map.lowest - DEPTH); t++) {
+        for (int t = tick; cells != null && t < limit && (vy > 0.0 || y >= Math.max(map.lowest, landings.lowest(t + 1)) - DEPTH); t++) {
             vy = settled(vy);
             if (first == 0.0) {
                 cells = grab(leg, cells, t, y, vy, limit);
@@ -548,7 +556,7 @@ final class PlanReach {
 
     private void touchWalls(Leg leg, PlanCells cells, int tick, double height, int limit) {
         for (int i = 0; i < map.ladders.length && leg.climb == null; i++) {
-            PlanCells touching = map.ladders[i].wet() || !map.ladders[i].spans(height) ? null : within(cells, map.strips[i]);
+            PlanCells touching = map.ladders[i].wet() || !map.ladders[i].spans(height) || !landings.wants(PlanOrders.ladder(i), tick) ? null : within(cells, map.strips[i]);
             if (touching != null) {
                 climb(leg, new Climb(i, tick, 0, tick, rounded(height), NEVER), touching, tick, height, limit);
             }
@@ -565,8 +573,11 @@ final class PlanReach {
             if (inside == null) {
                 continue;
             }
-            hang(leg, i, 0, inside, t, y, vy, limit);
-            if (vy < 0.0) {
+            boolean wanted = landings.wants(PlanOrders.ladder(i), t + 1);
+            if (wanted) {
+                hang(leg, i, 0, inside, t, y, vy, limit);
+            }
+            if (wanted && vy < 0.0) {
                 hang(leg, i, ALL, inside, t, y, vy, limit);
                 for (int slides = 1; slides <= MOST_SLIDES; slides++) {
                     hang(leg, i, ALL << slides, inside, t, y, vy, limit);
@@ -830,7 +841,7 @@ final class PlanReach {
 
     private void lift(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed) {
         for (PlanLift lift : map.lifts) {
-            PlanCells out = lift.fits(map.surfaces, y, nextY) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
+            PlanCells out = landings.wants(lift.onto, t + 1) && lift.fits(map.surfaces, y, nextY) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
             if (out != null) {
                 landings.land(leg.over(lift.floor), lift.onto, t + 1, out, 0.0);
             }
@@ -840,6 +851,9 @@ final class PlanReach {
     private void land(Leg leg, PlanCells cells, int t, double y, double nextY, double vy, double distance, double speed, boolean leaving) {
         for (int s : map.landings(y, nextY, leaving)) {
             double top = map.surfaces[s].height;
+            if (!landings.wants(s, t + 1)) {
+                continue;
+            }
             PlanCells on = within(standing(cells, s), map.free(top, y + WindowScene.BODY));
             if (on == null) {
                 continue;

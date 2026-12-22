@@ -116,15 +116,27 @@ final class PlanClimbs {
 
     synchronized boolean arrives(PlanReach.Climb climb, PlanCells[][] remaining, int target) {
         Node node = nodes.get(Arrays.asList(climb.ladder, climb.height));
-        if (node == null) {
-            return false;
-        }
+        return node != null && PlanTicks.has(reach(remaining).ticks[node.id], target - climb.touch);
+    }
+
+    private Reach reach(PlanCells[][] remaining) {
         Reach reach = reaches.get(remaining);
         if (reach == null || reach.size != size) {
             reach = new Reach(size, backward(remaining));
             reaches.put(remaining, reach);
         }
-        return PlanTicks.has(reach.ticks[node.id], target - climb.touch);
+        return reach;
+    }
+
+    synchronized int[] latest(PlanCells[][] remaining, int target, int ladders) {
+        int[] out = new int[ladders];
+        Arrays.fill(out, -1);
+        Reach reach = reach(remaining);
+        for (Node node : all) {
+            int left = PlanTicks.next(reach.ticks[node.id], 0);
+            out[node.ladder] = left < 0 ? out[node.ladder] : Math.max(out[node.ladder], target - left);
+        }
+        return out;
     }
 
     private long[][] backward(PlanCells[][] remaining) {

@@ -20,6 +20,10 @@ final class PlanOrders {
         return FIRST_LADDER - index;
     }
 
+    static int ladderOf(int contact) {
+        return FIRST_LADDER - contact;
+    }
+
     static int contact(PlanTree.Landing landing) {
         return landing.leg.grab == null ? landing.surface : ladder(landing.leg.grab.ladder);
     }
@@ -76,6 +80,10 @@ final class PlanOrders {
         boolean allows(int steps, int contact) {
             int at = depth + steps;
             return at < order.size() && order.get(at) == contact;
+        }
+
+        int next(int steps) {
+            return depth + steps < order.size() ? order.get(depth + steps) : PlanMap.NONE;
         }
 
         boolean ends(int steps) {
