@@ -43,13 +43,22 @@ final class PlanCalmModel {
     private static final double SAFE = 3.0e-5;
     private static final double PUSH = 1.0e-4;
     private static final double NEAR = 2.0;
+    private static final double WATER = 0.8F;
+    private static final double FLOW = 0.03;
+    private static final double SOAK = 0.401;
+    private static final double SKIN = 0.001;
     private static final double FAR = 1.0e9;
     private static final double ALIKE = 1.0e-3;
-    private static final double RUNG_WATCH = 0.08;
+    private static final double SINK = 0.02;
+    private static final double CLIMB = 0.6000000238418579;
+    private static final double KICKED = 0.30000001192092896;
+    private static final double DOUBT = 0.003;
+    private static final double CLEAR = 2.0e-5;
 
     private static final int PLACE = 0;
     private static final int RAW = 1;
     private static final int MOVE = 2;
+    private static final int REACH = 3;
 
     private final FastPlayer[] trace;
     private final int[] keys;
@@ -71,11 +80,16 @@ final class PlanCalmModel {
     private final double[][] wall;
     private final double[][] fixed;
     private final double[][] bias;
+    private final boolean[] wet;
+    private final double[][] push;
+    private final double[][] kick;
     private final boolean[] rung;
     private final boolean[] rungCounts;
     private final List<List<double[]>> bodies = new ArrayList<List<double[]>>();
     private final List<List<double[]>> sweeps = new ArrayList<List<double[]>>();
     private final List<List<double[]>> floors = new ArrayList<List<double[]>>();
+    private final List<List<double[]>> pools = new ArrayList<List<double[]>>();
+    private final List<List<double[]>> tops = new ArrayList<List<double[]>>();
     private final List<List<double[]>> rungs = new ArrayList<List<double[]>>();
 
     int count;
@@ -113,6 +127,9 @@ final class PlanCalmModel {
         wall = new double[2][n];
         fixed = new double[2][n];
         bias = new double[2][n];
+        wet = new boolean[n];
+        push = new double[2][n];
+        kick = new double[2][n];
         rung = new boolean[n + 1];
         rungCounts = new boolean[n + 1];
         read();
@@ -155,19 +172,20 @@ final class PlanCalmModel {
         for (int t = 0; t < n; t++) {
             FastPlayer a = trace[t];
             FastPlayer b = trace[t + 1];
-            if ((b.medium & ~Movement189.MEDIUM_LADDER) != 0) {
+            if ((b.medium & ~(Movement189.MEDIUM_LADDER | Movement189.MEDIUM_WATER)) != 0) {
                 gap = "medium at " + t;
                 return;
             }
-            ground[t] = a.onGround;
-            jumps[t] = a.onGround && (keys[t] & FastMovement.JUMP) != 0 && b.posY > a.posY && b.jumpTicks == 10;
+            wet[t] = (b.medium & Movement189.MEDIUM_WATER) != 0;
+            ground[t] = a.onGround && !wet[t];
+            jumps[t] = ground[t] && (keys[t] & FastMovement.JUMP) != 0 && b.posY > a.posY && b.jumpTicks == 10;
             sneaks[t] = (keys[t] & FastMovement.SNEAK) != 0;
             blocked[t] = a.collidedHorizontally;
-            double slip = a.onGround ? worldAt(t).at(floor(a.posX), floor(a.minY) - 1, floor(a.posZ)).slipperiness * AIR : AIR;
+            double slip = wet[t] ? WATER : a.onGround ? worldAt(t).at(floor(a.posX), floor(a.minY) - 1, floor(a.posZ)).slipperiness * AIR : AIR;
             drag[t] = slip;
-            pace[t] = a.onGround ? 0.1 * (1.0 + 0.2 * a.speed) * Math.max(0.0, 1.0 - 0.15 * a.slowness) * GRIP / (slip * slip * slip) : 0.02;
-            rung[t] = (b.medium & Movement189.MEDIUM_LADDER) != 0;
-            rungCounts[t] = a.motionY < -RUNG_SPEED || sneaks[t] && a.motionY < 0.0 || a.collidedHorizontally;
+            pace[t] = ground[t] ? 0.1 * (1.0 + 0.2 * a.speed) * Math.max(0.0, 1.0 - 0.15 * a.slowness) * GRIP / (slip * slip * slip) : 0.02;
+            rung[t] = !wet[t] && (b.medium & Movement189.MEDIUM_LADDER) != 0;
+            rungCounts[t] = !wet[t] && (a.motionY < -RUNG_SPEED || sneaks[t] && a.motionY < 0.0) || a.collidedHorizontally && t > 0 && !wet[t - 1];
             thrust(t, yaws[t], setOf(keys[t]), t == 0 ? sprintsAtStart : trace[t].jumpMovementFactor > 0.021F, v);
             for (int i = 0; i < 2; i++) {
                 double from = motion(a, i);
@@ -177,10 +195,18 @@ final class PlanCalmModel {
                     move = fixed[i][t];
                 }
                 double moved = x(b, i) - x(a, i);
-                if (Math.abs(move - moved) <= ALIKE && !(b.collidedHorizontally && motion(b, i) == 0.0)) {
+                boolean stopped = b.collidedHorizontally && motion(b, i) == 0.0;
+                if (wet[t] && !stopped && Math.abs(moved - move) < FLOW) {
+                    push[i][t] = moved - move;
+                    move = moved;
+                }
+                if (!stopped) {
+                    kick[i][t] = motion(b, i) - drag[t] * moved;
+                }
+                if (Math.abs(move - moved) <= ALIKE && !stopped) {
                     continue;
                 }
-                if (!b.collidedHorizontally || motion(b, i) != 0.0) {
+                if (!stopped) {
                     gap = "move at " + t;
                     return;
                 }
@@ -199,7 +225,7 @@ final class PlanCalmModel {
     }
 
     private void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
-        boolean fast = ground[t] ? sprintsAfter(t, set) : sprintBefore;
+        boolean fast = !wet[t] && (ground[t] ? sprintsAfter(t, set) : sprintBefore);
         double size = set == STILL ? 0.0 : pace[t] * (fast ? FAST : 1.0) * length(set, sneaks[t]);
         double rad = Math.toRadians(yaw);
         double sin = Math.sin(rad);
@@ -225,6 +251,10 @@ final class PlanCalmModel {
         List<double[]> sweep = new ArrayList<double[]>();
         List<double[]> floor = new ArrayList<double[]>();
         List<double[]> ladders = new ArrayList<double[]>();
+        List<double[]> pool = new ArrayList<double[]>();
+        List<double[]> over = new ArrayList<double[]>();
+        double out = a.posY + (b.posY - a.posY) * WATER - SINK + CLIMB;
+        boolean leans = wet[t] && b.collidedHorizontally;
         boolean stands = b.onGround;
         boolean bumps = b.collidedVertically && !b.onGround && b.posY >= a.posY;
         for (int bx = floor(b.posX - NEAR); bx <= floor(b.posX + NEAR); bx++) {
@@ -246,6 +276,21 @@ final class PlanCalmModel {
                             sweep.add(rect);
                         }
                     }
+                    if (leans) {
+                        for (int q = 0; q < block.boxCount; q++) {
+                            if (by + block.boxes[q * 6 + 4] > out && by + block.boxes[q * 6 + 1] < out + WindowScene.BODY) {
+                                over.add(WindowScene.grown(block.boxes, q * 6, bx, bz));
+                            }
+                        }
+                        if ((block.has(BlockKind.WATER) || block.has(BlockKind.LAVA)) && by >= floor(out) && by <= floor(out + WindowScene.BODY)) {
+                            over.add(new double[]{bx - WindowScene.HALF_WIDTH, bx + 1 + WindowScene.HALF_WIDTH,
+                                    bz - WindowScene.HALF_WIDTH, bz + 1 + WindowScene.HALF_WIDTH});
+                        }
+                    }
+                    if (block.has(BlockKind.WATER) && by + 1 > a.posY + SOAK && by < a.posY + WindowScene.BODY - SOAK) {
+                        pool.add(new double[]{bx - WindowScene.HALF_WIDTH + SKIN, bx + 1 + WindowScene.HALF_WIDTH - SKIN,
+                                bz - WindowScene.HALF_WIDTH + SKIN, bz + 1 + WindowScene.HALF_WIDTH - SKIN});
+                    }
                     if (rungCounts[t] && by == floor(a.posY) && block.has(BlockKind.LADDER)) {
                         ladders.add(new double[]{bx, bx + 1, bz, bz + 1});
                     }
@@ -256,8 +301,11 @@ final class PlanCalmModel {
         sweeps.add(sweep);
         floors.add(floor);
         rungs.add(ladders);
+        pools.add(pool);
+        tops.add(over);
     }
 
+    private boolean[][] held;
     private double[][] low;
     private double[][] high;
 
@@ -271,7 +319,7 @@ final class PlanCalmModel {
         count = 0;
         for (int t = 0; t < n; t++) {
             if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
-                boolean steps = trace[t].onGround && trace[t + 1].posY > trace[t].posY + SAME && !jumps[t];
+                boolean steps = ground[t] && trace[t + 1].posY > trace[t].posY + SAME && !jumps[t];
                 stay(floors.get(t), steps ? t + 1 : t, place);
                 if (sneaks[t] && trace[t + 1].onGround) {
                     stay(floors.get(t), t + 1, place);
@@ -279,6 +327,12 @@ final class PlanCalmModel {
             }
             if (rungCounts[t] && rung[t]) {
                 stay(rungs.get(t), t, place);
+            }
+            if (wet[t] && t > 0) {
+                stay(pools.get(t), t, place);
+            }
+            if (!tops.get(t).isEmpty()) {
+                reach(t, place);
             }
             for (int i = 0; i < 2; i++) {
                 if (hit[i][t] != 0) {
@@ -302,6 +356,11 @@ final class PlanCalmModel {
                 for (double[] box : sweeps.get(t)) {
                     avoid(box, t, t, place, pass == 0);
                 }
+                if (!wet[t] && t > 0) {
+                    for (double[] box : pools.get(t)) {
+                        avoid(box, t, t, place, pass == 0);
+                    }
+                }
                 if (rungCounts[t] && !rung[t]) {
                     for (double[] box : rungs.get(t)) {
                         avoid(box, t, t, place, pass == 0);
@@ -322,6 +381,69 @@ final class PlanCalmModel {
                 if (high[i][t] < FAR) {
                     row(PLACE, t, i, 1, -high[i][t] + SAFE);
                 }
+            }
+        }
+    }
+
+    private void reach(int t, double[][] place) {
+        double[] at = new double[2];
+        double[] from = {-FAR, -FAR};
+        double[] to = {FAR, FAR};
+        for (int i = 0; i < 2; i++) {
+            at[i] = place[i][t + 1] + (hit[i][t] != 0 ? 0.0 : drag[t] * (place[i][t + 1] - place[i][t]) + kick[i][t]);
+        }
+        if (trace[t + 1].motionY == KICKED) {
+            for (double[] box : tops.get(t)) {
+                int best = -1;
+                double most = -FAR;
+                for (int side = 0; side < 4; side++) {
+                    int i = side / 2;
+                    double room = side % 2 == 0 ? box[2 * i] - at[i] : at[i] - box[2 * i + 1];
+                    if (hit[i][t] != 0) {
+                        room = room >= -SAME ? FAR : -FAR;
+                    }
+                    if (room > most) {
+                        most = room;
+                        best = side;
+                    }
+                }
+                if (most > NEAR || best < 0) {
+                    continue;
+                }
+                int i = best / 2;
+                if (best % 2 == 0) {
+                    to[i] = Math.min(to[i], box[2 * i]);
+                } else {
+                    from[i] = Math.max(from[i], box[2 * i + 1]);
+                }
+            }
+        } else {
+            double[] best = null;
+            double most = -FAR;
+            for (double[] r : tops.get(t)) {
+                double room = Math.min(Math.min(at[0] - r[0], r[1] - at[0]), Math.min(at[1] - r[2], r[3] - at[1]));
+                if (room > most) {
+                    most = room;
+                    best = r;
+                }
+            }
+            if (best == null || most > NEAR) {
+                return;
+            }
+            for (int i = 0; i < 2; i++) {
+                from[i] = best[2 * i];
+                to[i] = best[2 * i + 1];
+            }
+        }
+        for (int i = 0; i < 2; i++) {
+            if (hit[i][t] != 0) {
+                continue;
+            }
+            if (from[i] > -FAR) {
+                row(REACH, t, i, -1, from[i] + SAFE);
+            }
+            if (to[i] < FAR) {
+                row(REACH, t, i, 1, -to[i] + SAFE);
             }
         }
     }
@@ -447,6 +569,27 @@ final class PlanCalmModel {
         count++;
     }
 
+    void hold(Path path) {
+        held = path.keeps.clone();
+        for (int i = 0; i < 2; i++) {
+            held[i] = path.keeps[i].clone();
+            for (int t = 1; t < n; t++) {
+                double speed = drag[t - 1] * path.move[i][t - 1] + kick[i][t - 1] + push[i][t];
+                if (hit[i][t - 1] != 0 || fixed[i][t - 1] != 0.0 || Math.abs(Math.abs(speed) - INERTIA) > DOUBT) {
+                    continue;
+                }
+                double rest = kick[i][t - 1] + push[i][t];
+                if (held[i][t]) {
+                    double way = Math.signum(speed);
+                    row(MOVE, t - 1, i, -way, (INERTIA + CLEAR - way * rest) / drag[t - 1]);
+                } else {
+                    row(MOVE, t - 1, i, 1, (rest - INERTIA + CLEAR) / drag[t - 1]);
+                    row(MOVE, t - 1, i, -1, (-rest - INERTIA + CLEAR) / drag[t - 1]);
+                }
+            }
+        }
+    }
+
     void run(double[] yaw, int[] set, Path out) {
         double[] v = new double[2];
         boolean fast = sprintsAtStart;
@@ -462,7 +605,8 @@ final class PlanCalmModel {
             double[] place = out.place[i];
             place[0] = p;
             for (int t = 0; t < n; t++) {
-                boolean keeps = Math.abs(speed) >= INERTIA;
+                speed += push[i][t];
+                boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= INERTIA;
                 double move = (keeps ? speed : 0.0) + out.thrust[i][t];
                 out.keeps[i][t] = keeps;
                 out.move[i][t] = move;
@@ -473,7 +617,7 @@ final class PlanCalmModel {
                     speed = 0.0;
                 } else {
                     p += goes + bias[i][t];
-                    speed = drag[t] * goes;
+                    speed = drag[t] * goes + kick[i][t];
                 }
                 place[t + 1] = p;
             }
@@ -483,12 +627,17 @@ final class PlanCalmModel {
         }
         double sum = 0.0;
         for (int k = 0; k < count; k++) {
-            double at = kind[k] == PLACE ? out.place[axis[k]][tick[k]] : kind[k] == RAW ? out.raw[axis[k]][tick[k]] : out.move[axis[k]][tick[k]];
+            double at = kind[k] == PLACE ? out.place[axis[k]][tick[k]] : kind[k] == RAW ? out.raw[axis[k]][tick[k]] : kind[k] == REACH ? out.place[axis[k]][tick[k] + 1] + drag[tick[k]] * goes(out, axis[k], tick[k]) + kick[axis[k]][tick[k]]
+                    : out.move[axis[k]][tick[k]];
             double miss = limit[k] + sign[k] * at;
             out.miss[k] = miss;
             sum += miss > 0.0 ? miss * miss : 0.0;
         }
         out.missed = Math.sqrt(sum);
+    }
+
+    private double goes(Path path, int i, int t) {
+        return fixed[i][t] != 0.0 ? fixed[i][t] : path.move[i][t];
     }
 
     void slope(int k, Path path, double[] line, double[] pull) {
@@ -498,7 +647,10 @@ final class PlanCalmModel {
         double place = kind[k] == MOVE ? 0.0 : 1.0;
         double speed = 0.0;
         int t = tick[k] - 1;
-        if (kind[k] != PLACE) {
+        if (kind[k] == REACH) {
+            t = tick[k];
+            speed = 1.0;
+        } else if (kind[k] != PLACE) {
             t = tick[k];
             boolean stiff = kind[k] == RAW && fixed[i][t] != 0.0;
             put(k, t, stiff ? 0.0 : 1.0, path, line, pull);
@@ -518,13 +670,13 @@ final class PlanCalmModel {
         pull[t] = -g * path.thrust[axis[k]][t] * Math.PI / 180.0;
     }
 
-    boolean same(FastPlayer[] played) {
+    int breaks(FastPlayer[] played) {
         for (int t = 1; t <= n; t++) {
             if (played[t] == null || played[t].onGround != trace[t].onGround || Math.abs(played[t].posY - trace[t].posY) > SAME) {
-                return false;
+                return t;
             }
         }
-        return true;
+        return 0;
     }
 
     double learn(FastPlayer[] played, Path path) {
@@ -549,6 +701,7 @@ final class PlanCalmModel {
     }
 
     void forget() {
+        held = null;
         Arrays.fill(bias[0], 0.0);
         Arrays.fill(bias[1], 0.0);
     }

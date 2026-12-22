@@ -33,6 +33,15 @@ final class PlanTicks {
         return (a[0] & b[0]) != 0L || (a[1] & b[1]) != 0L || (a[2] & b[2]) != 0L;
     }
 
+    static int first(long[] bits) {
+        for (int i = 0; i < WORDS; i++) {
+            if (bits[i] != 0L) {
+                return 64 * i + Long.numberOfTrailingZeros(bits[i]);
+            }
+        }
+        return -1;
+    }
+
     static int join(long[] to, long[] from) {
         int fresh = 0;
         for (int i = 0; i < WORDS; i++) {

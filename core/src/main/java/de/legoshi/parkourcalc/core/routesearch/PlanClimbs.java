@@ -12,6 +12,8 @@ final class PlanClimbs {
 
     static final class Node {
         final int id;
+        final int ladder;
+        final int height;
         private final Map<Node, long[]> next = new HashMap<Node, long[]>();
         private Node[] links = new Node[4];
         private long[][] delays = new long[4][];
@@ -20,8 +22,10 @@ final class PlanClimbs {
         private long[][] fallTicks = new long[2][];
         private int falls;
 
-        private Node(int id) {
+        private Node(int id, PlanReach.Climb climb) {
             this.id = id;
+            this.ladder = climb.ladder;
+            this.height = climb.height;
         }
 
         private long[] to(Node node) {
@@ -66,6 +70,10 @@ final class PlanClimbs {
                 ticks[node.id] = PlanTicks.none();
             }
             return ticks[node.id];
+        }
+
+        int first(Node node) {
+            return node.id < ticks.length && ticks[node.id] != null ? PlanTicks.first(ticks[node.id]) : -1;
         }
 
         void add(Node node, int tick) {
@@ -164,7 +172,7 @@ final class PlanClimbs {
     synchronized Node node(PlanReach.Climb climb) {
         Node known = nodes.get(key(climb));
         if (known == null) {
-            known = new Node(all.size());
+            known = new Node(all.size(), climb);
             all.add(known);
             nodes.put(key(climb), known);
         }
