@@ -65,7 +65,7 @@ public final class PlanSearch {
         public int firstAttempts = 16;
         public int attemptGrowth = 4;
         public int mostStarts = 200;
-        public int rounds = 7;
+        public int rounds = 12;
         public int mostTouches = Integer.getInteger("pkc.plan.touches", 12);
         public boolean spreadTouches = !"false".equals(System.getProperty("pkc.route.spreadTouches"));
         public boolean proves;
@@ -830,7 +830,7 @@ public final class PlanSearch {
                 order.add(grabs ? PlanOrders.ladder(ladder) : ground);
                 FastPlayer at = p.copy();
                 Root root = new Root(at, Arrays.copyOf(given.keys, t + 1), Arrays.copyOf(given.yaws, t + 1), ways,
-                        grabs ? map.holding(at, ladder) : map.standing(at, ground), null, order);
+                        (grabs ? map.holding(at, ladder) : map.standing(at, ground)).since(t + 1), null, order);
                 roots.incrementAndGet();
                 if (grabs) {
                     open(root, given.keys.length, 0);
@@ -864,7 +864,9 @@ public final class PlanSearch {
                     plan(target, level.lane, PlanAlive.Aim.ALL, 0L);
                 }
                 if (target + 1 < limit && target < least + config.extraTicks) {
-                    add(ahead(target + 1));
+                    Task next = ahead(target + 1);
+                    next.lag = waits(first);
+                    add(next);
                 }
             }
         };
@@ -1657,7 +1659,7 @@ public final class PlanSearch {
         if (config.ways && !column.wet()) {
             later += Math.min(MOST_AGAIN, touches.merge(Arrays.<Object>asList(column.x, column.z, root.offset + touch.keys.length), 1, Integer::sum) / SAME_AGAIN);
         }
-        Root next = new Root(player, joined(root.keys, touch.keys), joined(root.yaws, touch.yaws), after, after.map.holding(player, touch.ladder),
+        Root next = new Root(player, joined(root.keys, touch.keys), joined(root.yaws, touch.yaws), after, after.map.holding(player, touch.ladder).since(root.offset + touch.keys.length),
                 next(root, candidate), PlanOrders.after(root.order, candidate.path));
         next.lag = config.ways && !column.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(column.x, column.z), 1, Integer::sum)) : 0;
         if (leads) {
