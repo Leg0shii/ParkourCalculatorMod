@@ -561,7 +561,7 @@ final class PlanReach {
                 cells = within(cells, map.free(y, nextY + WindowScene.BODY));
             } else {
                 land(leg, cells, t, y, nextY, vy, distance, speed, first > 0.0);
-                if (first == 0.0 && !leg.bumped()) {
+                if (first == 0.0) {
                     lift(leg, cells, t, y, nextY, distance, speed);
                 }
                 cells = within(cells, map.free(nextY, y + WindowScene.BODY));
