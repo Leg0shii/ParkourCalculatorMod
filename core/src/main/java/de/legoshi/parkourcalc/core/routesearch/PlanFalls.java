@@ -30,7 +30,7 @@ final class PlanFalls {
             this.tick = tick;
             this.height = height;
             this.to = to;
-            this.hash = Arrays.asList(cells.low, cells.high, cells.west, cells.east, cells.speed, cells.spill, cells.drift, motion, pool, Arrays.hashCode(cells.bits)).hashCode();
+            this.hash = Arrays.asList(cells.low, cells.high, cells.west, cells.east, cells.speed, cells.spill, cells.lag, cells.drift, motion, pool, Arrays.hashCode(cells.bits)).hashCode();
         }
 
         @Override
@@ -46,7 +46,7 @@ final class PlanFalls {
             Fall o = (Fall) other;
             PlanCells a = cells;
             PlanCells b = o.cells;
-            return motion == o.motion && pool == o.pool && (a == b || a.low == b.low && a.high == b.high && a.west == b.west && a.east == b.east && a.speed == b.speed && a.spill == b.spill
+            return motion == o.motion && pool == o.pool && (a == b || a.low == b.low && a.high == b.high && a.west == b.west && a.east == b.east && a.speed == b.speed && a.spill == b.spill && a.lag == b.lag
                     && a.drift == b.drift && Arrays.equals(a.bits, b.bits));
         }
 

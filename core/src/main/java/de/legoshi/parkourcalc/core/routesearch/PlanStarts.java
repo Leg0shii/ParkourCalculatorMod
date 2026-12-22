@@ -12,7 +12,8 @@ final class PlanStarts {
             {0.02, 0.045, 0.006, 0.003, 0.0005},
             {0.005, 0.013, 0.005, 0.004, 0.004},
             {0.0005, 0.001, 0.0005, 0.0002, 0.0002}};
-    private static final int KINDS = 4;
+    private static final int KINDS = 8;
+    private static final boolean CAUGHT = !"false".equals(System.getProperty("pkc.plan.caughtShares"));
     private static final double SURE = 100.0;
     private static final double WORTH = Double.parseDouble(System.getProperty("pkc.plan.startWorth", "0.01"));
     private static final int SELDOM = Integer.getInteger("pkc.plan.startSeldom", 32);
@@ -58,7 +59,8 @@ final class PlanStarts {
     }
 
     private static int at(PlanCandidate c, int start) {
-        int kind = (c.held != null ? 2 : 0) + (c.grab != null ? 1 : 0);
+        boolean caught = CAUGHT && start > 0 && c.touches.get() > 0;
+        int kind = (c.held != null ? 2 : 0) + (c.grab != null ? 1 : 0) + (caught ? 4 : 0);
         return (kind * USUAL.length + missClass(c)) * USUAL[0].length + startClass(start);
     }
 }

@@ -138,7 +138,8 @@ public class RouteSearchControllerTest {
         assertFalse(live.calmerThan(calmed(1.5, 17.0, 3.4)));
         assertFalse(live.calmerThan(live));
         assertFalse(calmed(1.75, 59.0, 7.0).calmerThan(live));
-        assertFalse(calmed(4.0, 30.0, 12.0).calmerThan(live));
+        assertTrue(calmed(4.0, 30.0, 12.0).calmerThan(live));
+        assertFalse(calmed(4.0, 30.0, 70.0).calmerThan(live));
         assertTrue(calmed(4.5, 20.0, 7.2).calmerThan(live));
         assertTrue(live.calmerThan(null));
     }
@@ -168,14 +169,14 @@ public class RouteSearchControllerTest {
         List<InputRow> calm = rowsOf(3);
         List<InputRow> tidy = rowsOf(3);
         List<InputRow> raw = rowsOf(3);
-        RouteSearchController.Candidate c = new RouteSearchController.Candidate(Arrays.asList(calm, tidy), raw, false);
+        RouteFeed.Candidate c = new RouteFeed.Candidate(Arrays.asList(calm, tidy), raw, false);
         assertSame(calm, rig.controller.firstPassing(c, r -> null));
         assertSame(tidy, rig.controller.firstPassing(c, r -> r == calm ? "off" : null));
         assertSame(raw, rig.controller.firstPassing(c, r -> r == raw ? null : "off"));
         assertNull(rig.controller.firstPassing(c, r -> "off"));
-        RouteSearchController.Candidate recalm = new RouteSearchController.Candidate(Arrays.asList(calm), raw, true);
+        RouteFeed.Candidate recalm = new RouteFeed.Candidate(Arrays.asList(calm), raw, true);
         assertNull(rig.controller.firstPassing(recalm, r -> r == raw ? null : "off"));
-        RouteSearchController.Candidate none = new RouteSearchController.Candidate(new ArrayList<List<InputRow>>(), raw, false);
+        RouteFeed.Candidate none = new RouteFeed.Candidate(new ArrayList<List<InputRow>>(), raw, false);
         assertSame(raw, rig.controller.firstPassing(none, r -> null));
     }
 
