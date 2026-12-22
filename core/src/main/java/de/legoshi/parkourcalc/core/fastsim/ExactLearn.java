@@ -313,9 +313,16 @@ final class ExactLearn {
                 for (double[][] o : claims) if (o.length == 1 && e.implies(rows[0], o[0])) return true;
                 for (int i = claims.size() - 1; i >= 0; i--) if (within(e, rows[0], claims.get(i))) claims.remove(i);
             }
-            if (claims.size() >= MOST_CLAIMS) return false;
+            if (claims.size() < MOST_CLAIMS) {
+                claims.add(rows);
+                return true;
+            }
+            int longest = 0;
+            for (int i = 1; i < claims.size(); i++) if (claims.get(i).length > claims.get(longest).length) longest = i;
+            if (claims.get(longest).length < rows.length) return false;
+            claims.remove(longest);
             claims.add(rows);
-            return true;
+            return false;
         }
 
         private static boolean within(Edge e, double[] row, double[][] other) {
@@ -631,6 +638,7 @@ final class ExactLearn {
     private final Map<Integer, Arc> betweenArcs = new HashMap<Integer, Arc>();
     ExactLearn older;
     private long heirs;
+    private long lent;
     Order order;
     private long parted;
     private static final boolean TOGETHER = "true".equals(System.getProperty("pkc.learn.together"));
@@ -643,7 +651,7 @@ final class ExactLearn {
     private final Map<Integer, List<Known>> known = new HashMap<Integer, List<Known>>();
     private final Map<Integer, Double> active = new HashMap<Integer, Double>();
     private static final boolean MIXED = !"false".equals(System.getProperty("pkc.learn.mixed"));
-    private static final int MOST_CLAIMS = 400;
+    private static final int MOST_CLAIMS = Integer.getInteger("pkc.learn.claims", 400);
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.learn.deep", "0.0"));
     private int groups;
     private long mixed;
@@ -1288,6 +1296,9 @@ final class ExactLearn {
         if (!mix(about, e, new ArrayList<Edge>(), state(t), best)) return false;
         Reason group = null;
         int number = -1;
+        List<double[]> done = new ArrayList<double[]>();
+        List<Reason> whys = new ArrayList<Reason>();
+        boolean fresh = false;
         for (Pick p : best) {
             if (--budget < 0 || halted()) return false;
             if (p.group != number) {
@@ -1297,11 +1308,32 @@ final class ExactLearn {
                 own.parts.add(group);
             }
             if (p.row == null) continue;
+            Reason same = null;
+            for (int i = 0; i < done.size() && same == null; i++) if (e.implies(done.get(i), p.row)) same = whys.get(i);
+            if (same != null) {
+                group.parts.add(same);
+                lent++;
+                continue;
+            }
             tests++;
             picks.add(p.row);
-            boolean dead = solve(t + 1);
-            if (dead) group.parts.add(leaf(t + 1));
-            else if (!mixed(e, t, group, false)) return false;
+            boolean dead = false;
+            if (fresh) {
+                solver.recall();
+                solver.lend(t - off, done.get(done.size() - 1), p.row);
+                dead = stands(t + 1);
+                if (dead) lent++;
+            }
+            if (!dead) dead = solve(t + 1);
+            fresh = dead;
+            if (dead) {
+                Reason why = leaf(t + 1);
+                group.parts.add(why);
+                done.add(p.row);
+                whys.add(why);
+            } else if (!mixed(e, t, group, false)) {
+                return false;
+            }
             picks.remove(picks.size() - 1);
         }
         return true;
@@ -2027,7 +2059,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d parted %d heirs %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, parted, heirs);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d parted %d heirs %d lent %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, parted, heirs, lent);
     }
 }
