@@ -43,7 +43,7 @@ public final class BlockCourseBench {
         List<BlockCourses.Course> courses = Integer.getInteger("pkc.blocks.mixed", 0) == 0 ? BlockCourses.all() : new ArrayList<BlockCourses.Course>();
         for (int i = 0; i < Integer.getInteger("pkc.blocks.mixed", 0); i++) {
             int seed = Integer.getInteger("pkc.blocks.from", 1) + i;
-            courses.add(Boolean.getBoolean("pkc.blocks.wild") ? BlockCourses.wild(seed) : BlockCourses.mixed(seed));
+            courses.add(Boolean.getBoolean("pkc.blocks.odd") ? BlockCourses.odd(seed) : Boolean.getBoolean("pkc.blocks.wild") ? BlockCourses.wild(seed) : BlockCourses.mixed(seed));
         }
         for (BlockCourses.Course c : courses) {
             if (only.isEmpty() || java.util.Arrays.asList(only.split(",")).contains(c.name)) {
