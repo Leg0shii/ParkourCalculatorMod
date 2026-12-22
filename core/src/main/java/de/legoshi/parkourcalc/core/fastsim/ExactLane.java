@@ -459,7 +459,7 @@ public final class ExactLane implements Runnable {
             ExactRail rail = new ExactRail(later, there, way.states.subList(from, best + 1), at - from, to - from, 1, stop);
             ExactCase problem = rail.whole(later, there, target());
             ExactDuel end = new ExactDuel(problem, stop, nanos, config.decides);
-            if (end.walk != null) end.walk.before = walk -> rail.lead(walk, stop);
+            if (end.walk != null) end.walk.before = walk -> rail.lead(walk, again ? ExactRail.AHEAD : ExactRail.NEAREST, stop);
             ExactRun run = ExactLane.this.run(problem, stop, end);
             run.threads = 1;
             run.ahead.add(rail);

@@ -13,6 +13,10 @@ import java.util.function.BooleanSupplier;
 
 final class ExactRail implements ExactLookAhead {
 
+    static final int NEAREST = 0;
+    static final int AHEAD = 1;
+    static final int EVEN = 2;
+    static final int KINDS = 3;
     private static final double BESIDE = 1.5;
     private static final double AROUND = 4.0;
     private static final double HEIGHT = 1.0e-5;
@@ -78,7 +82,7 @@ final class ExactRail implements ExactLookAhead {
         return false;
     }
 
-    void lead(ExactLearn walk, BooleanSupplier stop) {
+    void lead(ExactLearn walk, int kind, BooleanSupplier stop) {
         Deque<ExactLearn.Spot> open = new ArrayDeque<ExactLearn.Spot>();
         Set<ExactLearn.Spot> seen = Collections.newSetFromMap(new IdentityHashMap<ExactLearn.Spot, Boolean>());
         open.add(walk.start);
@@ -87,17 +91,21 @@ final class ExactRail implements ExactLookAhead {
             if (spot.edges == null) walk.expand(spot);
             Map<ExactLearn.Edge, Double> away = new IdentityHashMap<ExactLearn.Edge, Double>();
             for (ExactLearn.Edge edge : spot.edges) {
-                away.put(edge, edge.to == null ? -1.0 : away(edge));
+                away.put(edge, edge.to == null ? -1.0 : away(edge, kind));
                 if (edge.to != null && seen.add(edge.to)) open.add(edge.to);
             }
             Arrays.sort(spot.edges, Comparator.comparingDouble(away::get));
         }
     }
 
-    private double away(ExactLearn.Edge edge) {
+    private double away(ExactLearn.Edge edge, int kind) {
         int t = edge.to.tick;
         double least = Double.MAX_VALUE;
-        for (int i = t >= to - less ? t + less : t; i <= (t <= from ? t : t + less); i++) {
+        int first = t >= to - less ? t + less : t;
+        int last = t <= from ? t : t + less;
+        if (kind == AHEAD) first = last;
+        if (kind == EVEN && last > first) first = last = t + (int) Math.round(less * (t - from) / (double) (to - less - from));
+        for (int i = first; i <= last; i++) {
             FastPlayer p = path.get(i - 1);
             FastPlayer q = path.get(i);
             least = Math.min(least, Math.abs(q.posY - edge.to.y) + 3.0 * Math.abs(q.motionY - edge.to.vy) + (q.onGround == edge.to.ground ? 0.0 : 0.5)
