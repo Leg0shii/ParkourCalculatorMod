@@ -177,6 +177,10 @@ final class PlanReach {
         default void catches(PlanAcross.Catches caught, int tick, int limit) {
         }
 
+        default boolean over() {
+            return false;
+        }
+
         boolean touch(Leg leg, Climb climb, PlanCells cells);
 
         void land(Leg leg, int surface, int tick, PlanCells cells, double bounce);
@@ -599,7 +603,7 @@ final class PlanReach {
     }
 
     boolean flies(Flight f) {
-        return f.cells != null && f.tick < f.limit && (f.vy > 0.0 || f.y >= Math.max(deepest(f.leg), landings.lowest(f.tick + 1) - STEP));
+        return f.cells != null && f.tick < f.limit && !landings.over() && (f.vy > 0.0 || f.y >= Math.max(deepest(f.leg), landings.lowest(f.tick + 1) - STEP));
     }
 
     void step(Flight f) {
@@ -1074,7 +1078,7 @@ final class PlanReach {
         double y = height;
         int turns = 0;
         int slips = 0;
-        for (int t = tick; cells != null && t < limit; t++) {
+        for (int t = tick; cells != null && t < limit && !landings.over(); t++) {
             boolean ends = !map.ladders[face].spans(y + CLIMB);
             if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB) - LATE, y + PEAK)) {
                 drop(leg.on(held.until(t)), cells, t, y, limit);
