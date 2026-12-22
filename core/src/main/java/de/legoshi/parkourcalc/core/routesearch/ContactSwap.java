@@ -282,7 +282,6 @@ public final class ContactSwap {
             if (shorter != null && shorter.ticks() < h.line.route.ticks()) {
                 h.line.route = shorter;
                 note(String.format(Locale.ROOT, "%n -> %d at %.1fM work by %s", shorter.ticks(), work.get() / 1.0e6, h));
-                h.line.plan();
                 gainedAt = work.get();
                 if (shorter.ticks() < best.ticks()) {
                     best = shorter;
@@ -290,6 +289,7 @@ public final class ContactSwap {
                         config.onRoute.accept(best.keys.clone(), best.yaws.clone());
                     }
                 }
+                h.line.plan();
             }
         }
         notifyAll();
@@ -365,7 +365,7 @@ public final class ContactSwap {
                 }
             }
             for (Hunt h : hunts.values()) {
-                if (next.get(h.name) != h) {
+                if (next.get(h.name) != h && !h.busy) {
                     h.describe();
                 }
             }

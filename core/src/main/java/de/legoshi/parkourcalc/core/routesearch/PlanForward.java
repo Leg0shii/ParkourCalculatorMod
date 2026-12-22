@@ -43,6 +43,10 @@ final class PlanForward implements PlanReach.Landings {
     private double speed;
     private int next;
 
+    int limit() {
+        return limit;
+    }
+
     PlanForward(PlanMap map, int limit, BooleanSupplier stopped) {
         this(map, limit, stopped, new PlanCrew(null));
     }

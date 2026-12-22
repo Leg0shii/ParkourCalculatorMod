@@ -33,6 +33,7 @@ final class PlanTree implements PlanReach.Landings {
         }
     }
 
+    private static final int GRABS_PER_PLAN = 4;
     private static final int[] WAITS = {0, 1, 2, 3, 4, 6, 8, 11, 14, 18, 23};
     private static final int TICK_SPAN = 1000;
     private static final double BOUNCE_SCALE = 1000.0;
@@ -137,7 +138,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private void descend(int surface, int landed, PlanCells cells, double bounce) {
-        if (plans.size() >= mostPlans || reach.work() > mostWork || stopped.getAsBoolean()) {
+        if (plans.size() >= mostPlans || grabs.size() >= mostPlans * GRABS_PER_PLAN || reach.work() > mostWork || stopped.getAsBoolean()) {
             cut = true;
             return;
         }
