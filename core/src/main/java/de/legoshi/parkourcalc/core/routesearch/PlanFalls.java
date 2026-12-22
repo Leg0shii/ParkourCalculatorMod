@@ -595,7 +595,7 @@ final class PlanFalls {
             for (int s : map.landings(here, next, false)) {
                 PlanCells out = landing(spot, s, here, distance, speed);
                 if (out != null) {
-                    land(from, to, s, ticks + 1, out, map.surfaces[s].bouncy ? PlanReach.bounce(vy) : 0.0);
+                    land(from, to, s, ticks + 1, out, reach.bounce(s, here, vy));
                 }
             }
             for (PlanLift lift : bumped ? new PlanLift[0] : map.liftsBetween(here, next)) {

@@ -39,7 +39,7 @@ final class PlanMap implements Cloneable {
     PlanReach.Climb held;
     final PlanTimed timed;
     private final long[][] grips;
-    private final FastWorld ground;
+    final FastWorld ground;
     private final BitSet[] present;
     private int since;
     PlanCells anywhere;

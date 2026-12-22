@@ -100,6 +100,11 @@ public final class MovementRules {
         return null;
     }
 
+    public double slimeSpeed(double vy, double share) {
+        double up = longAxisFirst ? (share * GRAVITY - vy) * (1.0D + share * (FALL_DRAG - 1.0D)) : -vy;
+        return (up - GRAVITY) * FALL_DRAG;
+    }
+
     public Movement189 movement(FastWorld world) {
         if (this == V26_3) return Newest.movement(world);
         return this == V1_12_2 ? Later.movement(world) : new Movement189(world);
