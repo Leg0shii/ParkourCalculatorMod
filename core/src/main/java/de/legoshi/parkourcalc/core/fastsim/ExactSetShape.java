@@ -11,7 +11,7 @@ final class ExactSetShape {
     static final double HOLLOW = 1e-12;
     static final double WORTH = Double.parseDouble(System.getProperty("pkc.proofset.worth", "1e-7"));
     private static final Map<String, ExactSetShape> SHAPES = new ConcurrentHashMap<String, ExactSetShape>();
-    static final ExactSetShape USUAL = of(Integer.getInteger("pkc.proofset.angles", 16), Integer.getInteger("pkc.proofset.back", 2), Integer.getInteger("pkc.proofset.air", 12));
+    static final ExactSetShape USUAL = of(Integer.getInteger("pkc.proofset.angles", 32), Integer.getInteger("pkc.proofset.back", 12), Integer.getInteger("pkc.proofset.air", 3));
 
     final int angles;
     final int half;

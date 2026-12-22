@@ -17,9 +17,11 @@ class ProofSet {
     private static final boolean EACH_MEET = Boolean.getBoolean("pkc.proofset.eachMeet");
 
     static final int ANGLES = ExactSetShape.USUAL.angles;
+    static final int HALF = ExactSetShape.USUAL.half;
     static final int COUNT = ExactSetShape.USUAL.count;
     static final int WIDTH = ExactSetShape.USUAL.width;
     static final int SPEED = ExactSetShape.USUAL.speed;
+    static final int ZERO = ExactSetShape.USUAL.zero;
     static final double[] LEADS = ExactSetShape.USUAL.leads;
     static final double[] PX = ExactSetShape.USUAL.px;
     static final double[] PZ = ExactSetShape.USUAL.pz;
@@ -40,6 +42,10 @@ class ProofSet {
 
     static ProofSet point(double x, double z, double vx, double vz) {
         return point(ExactSetShape.USUAL, x, z, vx, vz, ProofPair.ON);
+    }
+
+    static int below(double lead) {
+        return ExactSetShape.USUAL.below(lead);
     }
 
     ProofSet in(ExactSetShape other) {

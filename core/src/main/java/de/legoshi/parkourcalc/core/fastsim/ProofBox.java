@@ -34,6 +34,16 @@ final class ProofBox extends ProofSet {
         return out;
     }
 
+    static ProofBox around(ProofSet set) {
+        ProofBox out = new ProofBox(new double[SIDES], new double[SIDES], new double[SIDES]);
+        for (int d = 0; d < SIDES; d++) {
+            out.place[d] = set.support(DX[d], DZ[d], 0.0) + PAD;
+            out.next[d] = set.support(DX[d], DZ[d], 1.0) + PAD;
+            out.speed[d] = set.supportSpeed(DX[d], DZ[d]) + PAD;
+        }
+        return out;
+    }
+
     private static double most(double[] points, int d) {
         double most = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < points.length; i += 2) most = Math.max(most, DX[d] * points[i] + DZ[d] * points[i + 1]);
