@@ -102,6 +102,7 @@ final class ExactRival {
             List<Spot> next = t + 1 < spots.size() ? spots.get(t + 1) : new ArrayList<Spot>();
             for (Spot s : spots.get(t)) expand(s, next);
         }
+        unsure |= rules.unsupported || rules.leftRegion;
         return field();
     }
 
