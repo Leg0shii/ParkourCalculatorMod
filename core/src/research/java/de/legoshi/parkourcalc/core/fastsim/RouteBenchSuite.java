@@ -585,12 +585,74 @@ public class RouteBenchSuite {
         if (name.equals("wave")) return (p, budget) -> plainWave(p, budget);
         if (name.equals("repairrows")) return (p, budget) -> repairRows(p, budget, false);
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
+        if (name.equals("hop")) return (p, budget) -> hop(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("beamrace")) return (p, budget) -> beamRace(p, budget);
         if (name.equals("anchor")) return (p, budget) -> anchorLand(p, budget);
         if (name.equals("staged")) return (p, budget) -> staged(p, budget);
         if (name.equals("trimrows")) return (p, budget) -> trimRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
+    }
+
+    static Result hop(final Problem p, long budget) throws Exception {
+        Result res = new Result();
+        de.legoshi.parkourcalc.core.routesearch.HopSearch.Config c = new de.legoshi.parkourcalc.core.routesearch.HopSearch.Config();
+        c.nanos = budget;
+        c.weight = Double.parseDouble(System.getProperty("pkc.hop.w", String.valueOf(c.weight)));
+        c.maxTargets = Integer.getInteger("pkc.hop.targets", c.maxTargets);
+        c.maxNodes = Integer.getInteger("pkc.hop.nodes", c.maxNodes);
+        c.reach = Double.parseDouble(System.getProperty("pkc.hop.reach", String.valueOf(c.reach)));
+        c.shots = Integer.getInteger("pkc.hop.shots", c.shots);
+        c.afterShare = Double.parseDouble(System.getProperty("pkc.hop.after", String.valueOf(c.afterShare)));
+        c.fallback = !"false".equals(System.getProperty("pkc.hop.fallback"));
+        c.trace = Integer.getInteger("pkc.hop.trace", 0);
+        c.traceFrom = Integer.getInteger("pkc.hop.traceFrom", 0);
+        c.sideRuns = !"false".equals(System.getProperty("pkc.hop.side"));
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
+        if (System.getProperty("pkc.suite.rows") != null) {
+            List<InputRow> known = loadRows(System.getProperty("pkc.suite.rows"));
+            FastSimulator check = p.newSim();
+            check.restoreCheckpoint(p.start);
+            StringBuilder sb = new StringBuilder("KNOWN");
+            for (int i = 0; i < known.size(); i++) {
+                if (p.patches != null) check.setBlockPatches(p.patches.at(p.startRow + i));
+                check.applyInput(known.get(i));
+                check.tick();
+                FastPlayer q = check.player();
+                sb.append(String.format(Locale.ROOT, "%n  %d %.3f %.3f %.3f v %.2f %.2f %.2f yaw %.0f g%s m%d h %.1f", i + 1, q.posX, q.posY, q.posZ,
+                        q.motionX, q.motionY, q.motionZ, q.yaw, q.onGround ? "1" : "0", q.medium, p.field.distance(RouteProbe.read(check))));
+            }
+            System.out.println(sb);
+        }
+        int rounds = Integer.getInteger("pkc.hop.rounds", 1);
+        de.legoshi.parkourcalc.core.routesearch.HopSearch.Result hr = null;
+        long t0 = System.nanoTime();
+        for (int i = 0; i < rounds; i++) {
+            t0 = System.nanoTime();
+            hr = new de.legoshi.parkourcalc.core.routesearch.HopSearch(w0, p.timeline, start, p.goal, p.field, c).run();
+        }
+        long t1 = System.nanoTime();
+        res.note = hr.profile();
+        if (hr.found) {
+            de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                    w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+            List<InputRow> rows = w.rows(hr.keys, hr.yaws);
+            long t2 = System.nanoTime();
+            res.note += String.format(Locale.ROOT, " rows+replay %.1f ms", (t2 - t1) / 1e6);
+            if (rows != null) {
+                res.found = true;
+                res.rows = rows;
+                res.ticks = rows.size();
+                res.valid = p.replays(rows);
+                res.first = hr.nanosFirst / 1e9;
+                res.best = (t2 - t0) / 1e9;
+            } else {
+                res.note += " ROWS-FAILED " + hr.ticks;
+            }
+        }
+        res.total = (System.nanoTime() - t0) / 1e9;
+        return res;
     }
 
     static void gameStart(FastPlayer fp, String[] t) {
