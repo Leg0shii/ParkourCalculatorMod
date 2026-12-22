@@ -1,0 +1,683 @@
+package de.legoshi.parkourcalc.core;
+
+import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastParityRun;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.RouteBenchSuite;
+import de.legoshi.parkourcalc.core.fastsim.SimTrace;
+import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
+import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.save.SaveFile;
+import de.legoshi.parkourcalc.core.save.SaveIO;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.StartResumeState;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputData;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Supplier;
+
+public final class ControllerBench {
+
+    private static final int RETRY_SPAN = 32;
+    private static final int WARM_ROWS = 12;
+    private static final long SAMPLE_MILLIS = 5L;
+
+    private ControllerBench() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (!"wall".equals(System.getProperty("pkc.ctl.clock", "fair"))
+                && !(ControllerBench.class.getClassLoader().getClass().getName().equals(RouteClock.Loader.class.getName()))) {
+            ClassLoader fair = new RouteClock.Loader(ControllerBench.class.getClassLoader());
+            Thread.currentThread().setContextClassLoader(fair);
+            fair.loadClass(ControllerBench.class.getName()).getMethod("main", String[].class).invoke(null, (Object) args);
+            return;
+        }
+        String tasPath = System.getProperty("pkc.probe.tas");
+        SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(tasPath)), StandardCharsets.UTF_8));
+        FastWorld base = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
+        List<FastParityRun.OverrideRow> overrides = FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides"));
+        double seconds = Double.parseDouble(System.getProperty("pkc.suite.seconds", "60"));
+        int threads = Integer.getInteger("pkc.probe.threads", 2);
+        int presses = Integer.getInteger("pkc.ctl.presses", 2);
+        boolean warmup = Boolean.getBoolean("pkc.ctl.warmup");
+        String only = System.getProperty("pkc.suite.only", "");
+        for (String line : Files.readAllLines(Paths.get(System.getProperty("pkc.suite.segments")), StandardCharsets.UTF_8)) {
+            if (line.trim().isEmpty()) continue;
+            String[] f = line.trim().split("\\s+");
+            if (!only.isEmpty() && !only.equals(f[0])) continue;
+            for (int i = 0; i < presses; i++) {
+                Rig rig = new Rig(tas, base, overrides, f, threads);
+                String how = i == 0 ? "cold" : "warm";
+                if (i == 0 && warmup) {
+                    how = "after warm-up";
+                    long t = System.nanoTime();
+                    rig.controller.windowShown(false);
+                    Thread.sleep(200L);
+                    while (alive("pkc-route-warmup")) Thread.sleep(20L);
+                    System.out.println(String.format(Locale.ROOT, "WARMUP %.1f s", (System.nanoTime() - t) / 1e9));
+                }
+                press(rig, f[0], how, seconds, threads);
+            }
+        }
+        System.exit(0);
+    }
+
+    private static boolean alive(String name) {
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals(name)) return true;
+        return false;
+    }
+
+    private static void press(Rig rig, String name, String how, double seconds, int threads) throws Exception {
+        boolean untilFirst = "first".equals(System.getProperty("pkc.ctl.until"));
+        double realCap = Double.parseDouble(System.getProperty("pkc.ctl.realCap", "90"));
+        long frame = Long.getLong("pkc.ctl.frameMs", 16L);
+        RouteSearchController c = rig.controller;
+        System.gc();
+        SimTrace.clear();
+        long real0 = System.currentTimeMillis();
+        Meter meter = new Meter();
+        meter.start();
+        long t0 = System.nanoTime();
+        c.search();
+        long pressNanos = System.nanoTime() - t0;
+        StringBuilder trail = new StringBuilder();
+        int last = 0;
+        int firstTicks = 0;
+        double firstAt = Double.NaN;
+        double finalAt = Double.NaN;
+        Snapshot first = null;
+        boolean stopped = false;
+        long pollMax = 0L;
+        long stoppedAt = 0L;
+        while (c.isRunning()) {
+            long p = System.nanoTime();
+            c.poll();
+            pollMax = Math.max(pollMax, System.nanoTime() - p);
+            int live = c.isRunning() ? c.improvingTicks() : c.phase() == RouteSearchController.Phase.FOUND ? c.foundTicks() : last;
+            if (live > 0 && live != last) {
+                double at = (System.nanoTime() - t0) / 1e9;
+                if (last == 0) {
+                    firstTicks = live;
+                    firstAt = at;
+                    first = meter.snapshot(t0);
+                }
+                trail.append(String.format(Locale.ROOT, "%s%.1fs %d (%s)", last == 0 ? "" : " > ", at, live, c.liveSource()));
+                last = live;
+                String out = System.getProperty("pkc.ctl.rowsOut");
+                if (out != null) RouteBenchSuite.saveRows(out + "." + live, rig.inputs.getRows().subList(c.insertedAt(), c.insertedAt() + live));
+                finalAt = at;
+                if (untilFirst) {
+                    c.cancel();
+                    stopped = true;
+                }
+            }
+            boolean capped = System.currentTimeMillis() - real0 > realCap * 1e3;
+            if (!stopped && (capped || System.nanoTime() - t0 > seconds * 1e9)) {
+                c.cancel();
+                stopped = true;
+            }
+            if (stopped && stoppedAt == 0L) stoppedAt = System.currentTimeMillis();
+            if (stopped && System.currentTimeMillis() - stoppedAt > 12_000L) {
+                System.out.println("  STUCK: the controller still runs 12 s after Stop");
+                stacks();
+                break;
+            }
+            Thread.sleep(frame);
+        }
+        c.poll();
+        double total = (System.nanoTime() - t0) / 1e9;
+        Snapshot end = meter.snapshot(t0);
+        meter.close();
+        boolean valid = last > 0 && rig.lands(c.insertedAt(), last);
+        System.out.println(String.format(Locale.ROOT, "CTL %s %s threads %d | first %s | final %s | total %.1f s%s, real %.1f s | %s%s", name, how, threads,
+                last == 0 ? "none" : String.format(Locale.ROOT, "%.2f s %d ticks", firstAt, firstTicks),
+                last == 0 ? "none" : String.format(Locale.ROOT, "%d ticks at %.1f s", last, finalAt), total, stopped ? " (stopped)" : "",
+                (System.currentTimeMillis() - real0) / 1e3,
+                last == 0 ? "FAILED " + c.failure() : valid ? "replay ok" : "REPLAY FAILED",
+                c.retryTick() > 0 ? " | from retry tick " + c.retryTick() : ""));
+        System.out.println("  routes: " + (last == 0 ? "-" : trail.toString()));
+        System.out.println(String.format(Locale.ROOT, "  press blocks the client %.0f ms, longest poll %.0f ms, found at %.2f s, inserted at %.2f s | world reads %dk state strings, %dk snapshot cells | start %s",
+                pressNanos / 1e6, pollMax / 1e6, c.firstFoundSeconds(), c.firstInsertSeconds(),
+                rig.access.blockReads.get() / 1000, rig.access.snapshotCells.get() / 1000, rig.parity));
+        Snapshot f = first == null ? end : first;
+        System.out.println("  path to " + (first == null ? "the end" : "the first route") + ": " + f.path());
+        System.out.println(table(f, end));
+        if (Boolean.getBoolean("pkc.ctl.log")) System.out.println("  " + c.runLine());
+    }
+
+    private static void stacks() {
+        for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+            if (e.getValue().length == 0) continue;
+            boolean route = false;
+            for (StackTraceElement f : e.getValue()) route |= f.getClassName().contains("routesearch") || f.getClassName().contains("RouteSearchController");
+            if (!route) continue;
+            StringBuilder sb = new StringBuilder("  " + e.getKey().getName() + ":");
+            for (StackTraceElement f : e.getValue()) {
+                if (f.getClassName().startsWith("de.legoshi")) sb.append(" < ").append(f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1)).append('.').append(f.getMethodName()).append(':').append(f.getLineNumber());
+            }
+            System.out.println(sb);
+        }
+    }
+
+    private static String table(Snapshot first, Snapshot end) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(Locale.ROOT, "  %-22s | %8s %8s %9s | %8s %8s %9s", "stage", "wall s", "cpu s", "Msims", "wall s", "cpu s", "Msims"));
+        sb.append("   (left: up to the first route, right: whole run)");
+        for (String stage : end.order) {
+            double[] a = first.of(stage);
+            double[] b = end.of(stage);
+            if (b[0] < 0.005 && b[1] < 0.005 && b[2] < 0.005) continue;
+            sb.append(String.format(Locale.ROOT, "%n  %-22s | %8.2f %8.2f %9.2f | %8.2f %8.2f %9.2f", stage, a[0], a[1], a[2], b[0], b[1], b[2]));
+        }
+        double[] a = first.sum();
+        double[] b = end.sum();
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8.2f %8.2f %9.2f | %8.2f %8.2f %9.2f", "all stages", first.at, a[1], a[2], end.at, b[1], b[2]));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "whole process", "", first.process, "", "", end.process, ""));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "JIT threads", "", first.jit, "", "", end.jit, ""));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "GC threads", "", first.gc, "", "", end.gc, ""));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "bench's own threads", "", first.own, "", "", end.own, ""));
+        return sb.toString();
+    }
+
+    private static final class Snapshot {
+        final Map<String, double[]> stages = new HashMap<String, double[]>();
+        final List<String> order = new ArrayList<String>();
+        final Map<String, Double> path = new LinkedHashMap<String, Double>();
+        double at;
+        double process;
+        double jit;
+        double gc;
+        double own;
+
+        double[] of(String stage) {
+            double[] v = stages.get(stage);
+            return v == null ? new double[3] : v;
+        }
+
+        double[] row(String stage) {
+            double[] v = stages.get(stage);
+            if (v == null) {
+                v = new double[3];
+                stages.put(stage, v);
+                order.add(stage);
+            }
+            return v;
+        }
+
+        double[] sum() {
+            double[] out = new double[3];
+            for (double[] v : stages.values()) for (int i = 0; i < 3; i++) out[i] += v[i];
+            return out;
+        }
+
+        String path() {
+            StringBuilder sb = new StringBuilder();
+            double sum = 0.0;
+            for (Map.Entry<String, Double> e : path.entrySet()) {
+                sum += e.getValue();
+                if (e.getValue() < 0.001) continue;
+                sb.append(sb.length() == 0 ? "" : " + ").append(String.format(Locale.ROOT, "%s %.3f", e.getKey(), e.getValue()));
+            }
+            return sb.append(String.format(Locale.ROOT, " + untracked and frame wait %.3f = %.2f s", at - sum, at)).toString();
+        }
+    }
+
+    private static final class Meter extends Thread {
+        private final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        private final Map<Thread, SimTrace.Slot> live = new IdentityHashMap<Thread, SimTrace.Slot>();
+        private final Map<Thread, Long> seen = new IdentityHashMap<Thread, Long>();
+        private final Map<String, Long> cpu = new HashMap<String, Long>();
+        private final List<SimTrace.Slot> all = new ArrayList<SimTrace.Slot>();
+        private final double process0 = processCpu();
+        private final double jit0 = RouteClock.jitCpu();
+        private final double gc0 = RouteClock.gcCpu();
+        private final double own0 = RouteClock.ownCpu();
+        private volatile boolean closed;
+
+        Meter() {
+            super("ctl-meter");
+            setDaemon(true);
+            setPriority(MAX_PRIORITY);
+        }
+
+        private static String label(SimTrace.Slot s) {
+            return s.stage == null ? "untagged" : s.stage;
+        }
+
+        @Override
+        public void run() {
+            while (!closed) {
+                sample();
+                try {
+                    Thread.sleep(SAMPLE_MILLIS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }
+
+        private synchronized void sample() {
+            for (SimTrace.Slot s : SimTrace.slotsFrom(all.size())) {
+                all.add(s);
+                live.put(s.thread, s);
+            }
+            for (java.util.Iterator<Map.Entry<Thread, SimTrace.Slot>> it = live.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<Thread, SimTrace.Slot> e = it.next();
+                long now = threads.getThreadCpuTime(e.getKey().getId());
+                if (now < 0L) {
+                    if (!e.getKey().isAlive()) it.remove();
+                    continue;
+                }
+                Long before = seen.put(e.getKey(), now);
+                long from = before != null ? before : e.getValue().driver ? now : 0L;
+                String k = label(e.getValue());
+                Long sum = cpu.get(k);
+                cpu.put(k, (sum == null ? 0L : sum) + now - from);
+            }
+        }
+
+        synchronized Snapshot snapshot(long t0) {
+            sample();
+            long now = System.nanoTime();
+            Snapshot out = new Snapshot();
+            out.at = (now - t0) / 1e9;
+            Map<String, List<long[]>> spans = new HashMap<String, List<long[]>>();
+            for (SimTrace.Slot s : all) {
+                String k = label(s);
+                out.row(k)[2] += s.ticks / 1e6;
+                if (!s.driver || s.stage == null) continue;
+                long to = s.to == 0L ? now : s.to;
+                List<long[]> l = spans.get(k);
+                if (l == null) {
+                    l = new ArrayList<long[]>();
+                    spans.put(k, l);
+                }
+                l.add(new long[] {s.from, to});
+                String thread = s.thread.getName();
+                if (thread.equals("main") || thread.equals("pkc-route-search")) {
+                    Double d = out.path.get(k);
+                    out.path.put(k, (d == null ? 0.0 : d) + (to - s.from) / 1e9);
+                }
+            }
+            for (Map.Entry<String, List<long[]>> e : spans.entrySet()) {
+                List<long[]> l = e.getValue();
+                Collections.sort(l, (x, y) -> Long.compare(x[0], y[0]));
+                long sum = 0L;
+                long end = Long.MIN_VALUE;
+                for (long[] s : l) {
+                    long from = Math.max(s[0], end);
+                    if (s[1] > from) sum += s[1] - from;
+                    end = Math.max(end, s[1]);
+                }
+                out.row(e.getKey())[0] = sum / 1e9;
+            }
+            for (Map.Entry<String, Long> e : cpu.entrySet()) out.row(e.getKey())[1] = e.getValue() / 1e9;
+            out.process = processCpu() - process0;
+            out.jit = RouteClock.jitCpu() - jit0;
+            out.gc = RouteClock.gcCpu() - gc0;
+            out.own = RouteClock.ownCpu() - own0;
+            return out;
+        }
+
+        void close() {
+            closed = true;
+        }
+
+        private static double processCpu() {
+            java.lang.management.OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
+            return os instanceof com.sun.management.OperatingSystemMXBean
+                    ? ((com.sun.management.OperatingSystemMXBean) os).getProcessCpuTime() / 1e9 : Double.NaN;
+        }
+    }
+
+    private static final class Rig {
+        final InputData inputs = new InputData();
+        final AngleSolverState state = new AngleSolverState();
+        final Map<Integer, Checkpoint> checkpoints = new TreeMap<Integer, Checkpoint>();
+        final Simulator real;
+        final FastSimulator model;
+        final RouteSearchController controller;
+        final WorldAccess access;
+        final String parity;
+
+        Rig(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads) {
+            int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]);
+            FastWorld world = base.copy();
+            FastParityRun.applyOverrides(world, overrides, end + 1);
+            for (FastParityRun.OverrideRow r : overrides) {
+                inputs.getBlockOverrides().add(new BlockOverride(r.startTick, r.endTick, r.x, r.y, r.z, r.block, r.before));
+            }
+            for (int i = 0; i < end; i++) inputs.getRows().add(RouteBenchSuite.row(tas.rows.get(i)));
+            model = new FastSimulator(new Movement189(world));
+            model.setPatchHandler(new Patcher(world));
+            parity = replay(tas, end);
+            real = resuming(model);
+            access = new WorldAccess(base, world, model);
+            controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, t -> { });
+            controller.setFastThreads(threads);
+            String opening = System.getProperty("pkc.ctl.from");
+            if (opening != null) {
+                try {
+                    controller.setOpeningRoute(RouteBenchSuite.loadRows(opening));
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            String cfg = System.getProperty("pkc.suite.cfg", "");
+            if (!cfg.isEmpty()) controller.setTuning(c -> tune(c, cfg));
+            controller.addEnd();
+            state.setFootprint(controller.endIndex(), Double.parseDouble(f[3]), Double.parseDouble(f[4]),
+                    Double.parseDouble(f[5]), Double.parseDouble(f[6]), Double.parseDouble(f[7]));
+        }
+
+        Checkpoint checkpoint(int row) {
+            return checkpoints.get(row);
+        }
+
+        private String replay(SaveFile tas, int end) {
+            int keep = Math.max(0, end - RETRY_SPAN);
+            int from = Math.max(0, keep - WARM_ROWS);
+            place(tas.debug.get(from), new FastPlayer());
+            int off = 0;
+            for (int i = from; i <= end; i++) {
+                SaveFile.DebugTick d = tas.debug.get(i);
+                FastPlayer p = model.player();
+                double gap = Math.max(Math.abs(p.posX - d.pos[0]), Math.max(Math.abs(p.posY - d.pos[1]), Math.abs(p.posZ - d.pos[2])));
+                if (gap > 1.0e-9) {
+                    off++;
+                    place(d, p.copy());
+                }
+                if (i >= keep) checkpoints.put(i, model.saveCheckpoint());
+                if (i == end) break;
+                model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(i));
+                model.applyInput(inputs.get(i));
+                model.tick();
+            }
+            return String.format(Locale.ROOT, "tick %d, %d of %d lead ticks off the game", end + 1, off, end - from);
+        }
+
+        private void place(SaveFile.DebugTick d, FastPlayer machine) {
+            model.setStartPosition(new Vec3dCore(d.pos[0], d.pos[1], d.pos[2]));
+            model.setStartVelocity(new Vec3dCore(d.vel[0], d.vel[1], d.vel[2]));
+            model.setStartYaw(d.yaw);
+            model.resetToStart();
+            FastPlayer p = model.player();
+            p.onGround = d.onGround;
+            p.sprinting = d.sprinting;
+            p.collidedHorizontally = d.wallCollision;
+            p.jumpMovementFactor = d.sprinting ? 0.026F : 0.02F;
+            p.jumpTicks = machine.jumpTicks;
+            p.prevMoveForward = machine.prevMoveForward;
+            p.prevSneak = machine.prevSneak;
+            p.sprintingTicksLeft = machine.sprintingTicksLeft;
+            p.sprintToggleTimer = machine.sprintToggleTimer;
+        }
+
+        boolean lands(int at, int ticks) {
+            Checkpoint cp = checkpoints.get(at);
+            if (cp == null) return false;
+            model.restoreCheckpoint(cp);
+            for (int i = 0; i < ticks; i++) {
+                model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(at + i));
+                model.applyInput(inputs.get(at + i));
+                model.tick();
+            }
+            if (state.tickConstraintsOrNull(at + ticks) == null) return false;
+            return new ConstraintGoal(state.tickConstraintsOrNull(at + ticks).getConstraints())
+                    .reached(RouteProbe.read(model));
+        }
+    }
+
+    private static final class Patcher implements java.util.function.Consumer<List<BlockPatch>> {
+        private final FastWorld world;
+        private List<BlockPatch> applied;
+
+        Patcher(FastWorld world) {
+            this.world = world;
+        }
+
+        @Override
+        public void accept(List<BlockPatch> list) {
+            if (list == null || list.isEmpty() || list == applied) return;
+            applied = list;
+            patch(world, list);
+        }
+    }
+
+    private static void patch(FastWorld world, List<BlockPatch> list) {
+        for (BlockPatch p : list) {
+            BlockKind kind = FastParityRun.kindOf(p.block);
+            world.set(p.x, p.y, p.z, kind);
+            if (p.block.contains("door") && !p.block.contains("trapdoor") && p.block.contains("half=lower")) {
+                world.set(p.x, p.y + 1, p.z, kind);
+            }
+        }
+    }
+
+    private static Simulator resuming(final FastSimulator model) {
+        return proxy(Simulator.class, model, (method, args) -> {
+            if (!method.getName().equals("describeCheckpoint")) return null;
+            FastPlayer p = ((FastSimulator.State) args[0]).player;
+            StartResumeState r = new StartResumeState();
+            r.onGround = p.onGround;
+            r.wallContact = p.collidedHorizontally;
+            r.sprinting = p.sprinting;
+            r.jumpCooldown = p.jumpTicks;
+            r.airSprintFactor = p.jumpMovementFactor;
+            if (p.inWeb) r.stuckMultiplier = new Vec3dCore(0.25, 0.05, 0.25);
+            r.sprintWindow = p.sprintToggleTimer;
+            r.sprintTicksLeft = p.sprintingTicksLeft;
+            if (p.prevSneak) r.heldLastTick.add(InputRow.Key.SNEAK);
+            if (p.prevMoveForward > 0.0F) r.heldLastTick.add(InputRow.Key.W);
+            if (p.prevMoveForward < 0.0F) r.heldLastTick.add(InputRow.Key.S);
+            return r;
+        });
+    }
+
+    private interface Hook {
+        Object call(Method method, Object[] args);
+    }
+
+    private static <T> T proxy(Class<T> type, final T target, final Hook override) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, new InvocationHandler() {
+            @Override
+            public Object invoke(Object self, Method method, Object[] args) throws Throwable {
+                Object own = override.call(method, args);
+                if (own != null) return own;
+                try {
+                    return method.invoke(target, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            }
+        }));
+    }
+
+    private static void tune(RouteSearchConfig config, String text) {
+        for (String kv : text.split(";")) {
+            String[] p = kv.split("=");
+            try {
+                java.lang.reflect.Field f = RouteSearchConfig.class.getField(p[0].trim());
+                Class<?> t = f.getType();
+                if (t == int.class) f.setInt(config, Integer.parseInt(p[1].trim()));
+                else if (t == double.class) f.setDouble(config, Double.parseDouble(p[1].trim()));
+                else if (t == boolean.class) f.setBoolean(config, Boolean.parseBoolean(p[1].trim()));
+                else throw new IllegalArgumentException("unsupported field " + p[0]);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalArgumentException(kv, e);
+            }
+        }
+    }
+
+    private static final class WorldAccess implements MinecraftAccess {
+        private final FastWorld base;
+        private final FastWorld shown;
+        private final FastSimulator model;
+        final java.util.concurrent.atomic.AtomicLong blockReads = new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong snapshotCells = new java.util.concurrent.atomic.AtomicLong();
+
+        WorldAccess(FastWorld base, FastWorld live, FastSimulator model) {
+            this.base = base;
+            this.shown = live.copy();
+            this.model = model;
+        }
+
+        @Override
+        public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+            snapshotCells.addAndGet((long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1));
+            FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1);
+            for (int y = Math.max(y0, base.minY()); y <= Math.min(y1, base.maxY()); y++) {
+                for (int z = Math.max(z0, base.minZ()); z <= Math.min(z1, base.maxZ()); z++) {
+                    for (int x = Math.max(x0, base.minX()); x <= Math.min(x1, base.maxX()); x++) {
+                        BlockKind k = shown.at(x, y, z);
+                        if (k != BlockKind.EMPTY) out.set(x, y, z, k);
+                    }
+                }
+            }
+            patch(out, patches);
+            return out;
+        }
+
+        @Override
+        public boolean isClimbable(int x, int y, int z) {
+            return shown.at(x, y, z).has(BlockKind.LADDER);
+        }
+
+        @Override
+        public String describeBlockState(int x, int y, int z) {
+            blockReads.incrementAndGet();
+            BlockKind k = shown.at(x, y, z);
+            return k.has(BlockKind.LAVA) ? "minecraft:lava" : k.has(BlockKind.WATER) ? "minecraft:water" : k.id;
+        }
+
+        @Override
+        public List<AABB> getBlockCollisionBoxes(int x, int y, int z) {
+            BlockKind k = shown.at(x, y, z);
+            List<AABB> out = new ArrayList<AABB>();
+            for (int i = 0; i < k.boxCount; i++) {
+                out.add(new AABB(new Vec3dCore(x + k.boxes[i * 6], y + k.boxes[i * 6 + 1], z + k.boxes[i * 6 + 2]),
+                        new Vec3dCore(x + k.boxes[i * 6 + 3], y + k.boxes[i * 6 + 4], z + k.boxes[i * 6 + 5])));
+            }
+            return out;
+        }
+
+        @Override
+        public List<AABB> getCollisionBoxes(int x0, int y0, int z0, int x1, int y1, int z1) {
+            List<AABB> out = new ArrayList<AABB>();
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    for (int x = x0; x <= x1; x++) out.addAll(getBlockCollisionBoxes(x, y, z));
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public Vec3dCore getPlayerPosition() {
+            return model.getCurrentPosition();
+        }
+
+        @Override
+        public float getPlayerYaw() {
+            return 0.0F;
+        }
+
+        @Override
+        public float getPlayerPitch() {
+            return 0.0F;
+        }
+
+        @Override
+        public Vec3dCore getEyePosition() {
+            return Vec3dCore.ZERO;
+        }
+
+        @Override
+        public Vec3dCore getLookDirection() {
+            return Vec3dCore.ZERO;
+        }
+
+        @Override
+        public double getInsideBlockInset() {
+            return 0.001;
+        }
+
+        @Override
+        public boolean isMousePressedLeft() {
+            return false;
+        }
+
+        @Override
+        public boolean isMousePressedRight() {
+            return false;
+        }
+
+        @Override
+        public double getCursorScreenX() {
+            return 0.0;
+        }
+
+        @Override
+        public double getCursorScreenY() {
+            return 0.0;
+        }
+
+        @Override
+        public boolean isCtrlDown() {
+            return false;
+        }
+
+        @Override
+        public boolean isShiftDown() {
+            return false;
+        }
+
+        @Override
+        public boolean isReady() {
+            return true;
+        }
+
+        @Override
+        public boolean isSinglePlayer() {
+            return true;
+        }
+
+        @Override
+        public <T> T runOnServerThread(Supplier<T> task) {
+            synchronized (model) {
+                return task.get();
+            }
+        }
+    }
+}

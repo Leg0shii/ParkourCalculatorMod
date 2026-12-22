@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ public final class RouteLander {
     private final Set<Long> tried = new HashSet<Long>();
     private final AtomicInteger tries = new AtomicInteger();
     private final long began = System.nanoTime();
+    private final String stage = SimTrace.stage() == null ? "lander" : SimTrace.stage() + "/lander";
     private final Object lock = new Object();
     private volatile List<InputRow> best;
     private volatile boolean closed;
@@ -104,6 +106,15 @@ public final class RouteLander {
 
         @Override
         public void run() {
+            SimTrace.enter(stage);
+            try {
+                attempt();
+            } finally {
+                SimTrace.enter(null);
+            }
+        }
+
+        private void attempt() {
             if (closed || !shorter(miss.ticks)) {
                 return;
             }

@@ -88,6 +88,7 @@ public final class Movement189 implements FastMovement {
 
     @Override
     public void tick(FastPlayer p, int keys) {
+        if (SimTrace.ON) SimTrace.tick();
         handleWaterMovement(p);
         sprintMachine(p, keys);
         if (p.jumpTicks > 0) p.jumpTicks--;
