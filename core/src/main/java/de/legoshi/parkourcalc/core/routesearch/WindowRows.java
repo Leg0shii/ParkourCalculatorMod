@@ -293,6 +293,9 @@ final class WindowRows {
             }
         }
         int gatheredCount = obstacleCount;
+        if (chosen != null && support != null && !stepped) {
+            support = chosen.standing(t, support, obstacles, obstacleCount);
+        }
         obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;
         double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
         nearX = p.posX;

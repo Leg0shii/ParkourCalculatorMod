@@ -1087,6 +1087,13 @@ final class PlanWholeSolver {
             PlanReach.Climb held = piece.plan.held;
             out.append("piece ").append(i).append(" ticks ").append(piece.from).append(" to ").append(piece.from + piece.plan.ticks).append(": ").append(piece.plan.plan.text());
             out.append(held == null ? "" : String.format(java.util.Locale.ROOT, ", climb until %d, turn %d, ladder %d, touched at y %.4f", held.release, held.turn, held.ladder, piece.plan.trail[0][2])).append("\n");
+            for (int k = 0; k < piece.plan.plan.size(); k++) {
+                out.append("  contact ").append(k).append(":");
+                for (double[] r : piece.plan.plan.contact(k).rects == null ? new ArrayList<double[]>() : piece.plan.plan.contact(k).rects) {
+                    out.append(" ").append(Arrays.toString(r));
+                }
+                out.append("\n");
+            }
             for (int j = 0; j < piece.plan.ticks; j++) {
                 FastPlayer p = piece.rollout.states[j];
                 int t = piece.from + j;

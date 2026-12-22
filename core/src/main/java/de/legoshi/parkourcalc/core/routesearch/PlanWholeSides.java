@@ -36,6 +36,7 @@ final class PlanWholeSides {
     static final int SOUTH = 3;
     private static final double HAIR = 1.0e-9;
 
+    private static final boolean hides = !"false".equals(System.getProperty("pkc.whole.hides"));
     boolean open;
     int from;
     final List<Choice> made = new ArrayList<Choice>();
@@ -72,6 +73,35 @@ final class PlanWholeSides {
             deepestTick = from + t;
             System.arraycopy(rects, at, deepestRect, 0, 4);
             System.arraycopy(now, 0, ways, 0, 4);
+        }
+        return true;
+    }
+
+    List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
+        List<double[]> out = null;
+        for (int k = 0; k < support.size(); k++) {
+            boolean stands = stands(from + t, support.get(k), rects, count);
+            if (!stands && out == null) {
+                out = new ArrayList<double[]>(support.subList(0, k));
+            } else if (stands && out != null) {
+                out.add(support.get(k));
+            }
+        }
+        return out == null || out.isEmpty() && !hides ? support : out;
+    }
+
+    private boolean stands(int tick, double[] r, double[] rects, int count) {
+        for (int i = 0; i < count; i++) {
+            int at = 4 * i;
+            if (rects[at] <= r[0] + HAIR && rects[at + 1] >= r[1] - HAIR && rects[at + 2] <= r[2] + HAIR && rects[at + 3] >= r[3] - HAIR) {
+                return false;
+            }
+        }
+        for (Choice c : made) {
+            if (c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
+                    || c.side == NORTH && r[2] >= c.rect[2] - HAIR || c.side == SOUTH && r[3] <= c.rect[3] + HAIR)) {
+                return false;
+            }
         }
         return true;
     }
